@@ -63,7 +63,7 @@ update value ifaces =
                     , ( "interface"
                       , case result.interface of
                             Just iface ->
-                                E.string (Base64.fromBytes (BE.encode (Checker.interfaceEncoder iface)))
+                                E.string (Base64.fromBytes (BE.encode (Checker.encodeInterface iface)))
 
                             Nothing ->
                                 E.null

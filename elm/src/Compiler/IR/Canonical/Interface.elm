@@ -5,7 +5,7 @@ module Compiler.IR.Canonical.Interface exposing
     , Binop(..), BinopData
     , fromModule
     , toPublicUnion, toPublicAlias
-    , interfaceEncoder, interfaceDecoder
+    , encodeInterface, decodeInterface
     )
 
 {-| What a compiled module offers to the modules that import it, recorded so
@@ -77,7 +77,7 @@ interfaces, in the format `Utils.Bytes.Encode` describes.
 
 # Binary Encoding/Decoding
 
-@docs interfaceEncoder, interfaceDecoder, dependencyInterfaceEncoder, dependencyInterfaceDecoder
+@docs encodeInterface, decodeInterface, dependencyInterfaceEncoder, dependencyInterfaceDecoder
 
 -}
 
@@ -328,8 +328,8 @@ toPublicAlias iAlias =
 values, custom types, type aliases and operators, each as a dictionary keyed by
 name.
 -}
-interfaceEncoder : Interface -> Bytes.Encode.Encoder
-interfaceEncoder (Interface i) =
+encodeInterface : Interface -> Bytes.Encode.Encoder
+encodeInterface (Interface i) =
     Bytes.Encode.sequence
         [ Bytes.Encode.unsignedInt8 interfaceFormatVersion
         , Pkg.nameEncoder i.home
@@ -340,12 +340,12 @@ interfaceEncoder (Interface i) =
         ]
 
 
-{-| A decoder for an interface as `interfaceEncoder` writes it. It fails on an
+{-| A decoder for an interface as `encodeInterface` writes it. It fails on an
 interface stored in another format version, and on a visibility tag
-`interfaceEncoder` does not write.
+`encodeInterface` does not write.
 -}
-interfaceDecoder : Bytes.Decode.Decoder Interface
-interfaceDecoder =
+decodeInterface : Bytes.Decode.Decoder Interface
+decodeInterface =
     formatVersionDecoder
         |> Bytes.Decode.andThen
             (\() ->

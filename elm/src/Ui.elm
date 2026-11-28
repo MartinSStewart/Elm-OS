@@ -170,6 +170,7 @@ type ElementFull id lazy
     | CodeEditor
         { id : id
         , style : CodeEditor.Style
+        , underlines : CodeEditor.Underlines
         }
     | Text
         { fontSize : Sprite.FontSize
@@ -325,7 +326,7 @@ elementToScreenshotHelper model element acc =
                 ( acc2, id ) =
                     screenshotId (Just (CodeEditorState (getCodeEditor data.id model))) acc
             in
-            ( acc2, CodeEditor { id = id, style = data.style } )
+            ( acc2, CodeEditor { id = id, style = data.style, underlines = data.underlines } )
 
         Text data ->
             ( acc, Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
@@ -1292,7 +1293,7 @@ textInputMultiline data =
 
 {-| The Code app's text box (CodeEditor.elm).
 -}
-codeEditor : { id : id, style : CodeEditor.Style } -> Element id
+codeEditor : { id : id, style : CodeEditor.Style, underlines : CodeEditor.Underlines } -> Element id
 codeEditor data =
     CodeEditor data |> Element
 
@@ -2991,6 +2992,7 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                         data.style
                         position
                         (model.focus == Just data.id)
+                        data.underlines
                         (getCodeEditor data.id model)
 
                 Text data ->

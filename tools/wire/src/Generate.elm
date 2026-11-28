@@ -713,13 +713,16 @@ unsavedCache ( moduleName, name ) =
     else if unfreezeAny moduleName == "ImageCache" && name == "ImageCache" then
         Just "empty"
 
+    else if unfreezeAny moduleName == "TypeCheck" && name == "TypeCheckCache" then
+        Just "emptyCache"
+
     else
         Nothing
 
 
 unsavedBody : String -> Body
 unsavedBody name =
-    if name == "LazyCache" || name == "ImageCache" then
+    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" then
         Custom [ ( "Empty", [] ) ]
 
     else

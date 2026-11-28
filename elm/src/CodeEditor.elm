@@ -4,6 +4,7 @@ module CodeEditor exposing
     , Selection
     , Step
     , Style
+    , Underlines
     , cursorLineAndColumn
     , init
     , isSaved
@@ -16,6 +17,7 @@ module CodeEditor exposing
     , mouseDownMove
     , mouseUp
     , nextMatch
+    , noUnderlines
     , overScrollbar
     , paste
     , previousMatch
@@ -92,6 +94,24 @@ type alias Model =
     , scrollbarShown : Float
     , scrollbarWidened : Float
     }
+
+
+{-| The parts of the text to underline, where a check of the text's version `revision`
+found problems: from line and column to line and column (counted from 1, the end just
+past the last character). They show only while the text is that version: a change
+hides them until the next check.
+-}
+type alias Underlines =
+    { revision : Int
+    , regions : List { startLine : Int, startColumn : Int, endLine : Int, endColumn : Int }
+    }
+
+
+{-| Nothing underlined.
+-}
+noUnderlines : Underlines
+noUnderlines =
+    { revision = -1, regions = [] }
 
 
 {-| One thing to undo: its changes (made in order), the cursor before and after, and the
@@ -1335,8 +1355,8 @@ gutter style document =
         * pad
 
 
-view : UiScale -> Bounds UiPixels -> Style -> Coord UiPixels -> Bool -> Model -> List (Triangle DevicePixels)
-view scale viewport style offset hasFocus model =
+view : UiScale -> Bounds UiPixels -> Style -> Coord UiPixels -> Bool -> Underlines -> Model -> List (Triangle DevicePixels)
+view scale viewport style offset hasFocus underlines model =
     let
         document =
             model.document
@@ -1468,6 +1488,63 @@ view scale viewport style offset hasFocus model =
 
         matchSize =
             Document.matchLength document
+
+        -- A thin band along the bottom of the row.
+        underline n row from to =
+            let
+                positions =
+                    carets style row.text
+
+                left =
+                    textLeft + indent style row + caretX positions (from - row.index)
+
+                right =
+                    textLeft + indent style row + caretX positions (to - row.index)
+
+                thickness =
+                    max 1 (height // 8)
+            in
+            Sprite.rectangle
+                Color.errorColor
+                textArea
+                (Coord.xy (max clip.left left) (top n + height - thickness))
+                (Coord.xy (max 0 (min clip.right right - max clip.left left)) thickness)
+
+        place line column =
+            Document.lineStart (line - 1) document + column - 1
+
+        problems : List ( Int, Int )
+        problems =
+            List.map
+                (\region -> ( place region.startLine region.startColumn, max (place region.startLine region.startColumn + 1) (place region.endLine region.endColumn) ))
+                underlines.regions
+
+        -- The problems a check found, on each row, while the text is the version it checked.
+        problemMarks =
+            if underlines.revision /= model.revision then
+                []
+
+            else
+                List.concatMap
+                    (\( n, row ) ->
+                        List.concatMap
+                            (\( problemFrom, problemTo ) ->
+                                let
+                                    from =
+                                        max problemFrom row.index
+
+                                    to =
+                                        min problemTo (rowEnd row)
+                                in
+                                if from < to then
+                                    underline n row from to
+
+                                else
+                                    []
+                            )
+                            problems
+                    )
+                    visible
 
         -- The search's matches on each row.
         marks =
@@ -1604,7 +1681,7 @@ view scale viewport style offset hasFocus model =
                         []
                    )
     in
-    Sprite.toDevice scale (box ++ marks ++ selection)
+    Sprite.toDevice scale (box ++ marks ++ selection ++ problemMarks)
         ++ List.concatMap
             (\( n, _, segments ) ->
                 Sprite.customText scale style.fontSize textArea segments (Coord.xy textLeft (top n))

@@ -18,12 +18,16 @@ import HackerNews
 import HackerNews.Types
 import HtmlParser
 import Keyboard
+import Quantity
 import ScreenshotViewer
 import ScreenshotViewer.Types
 import Scroll
+import SeqDict
+import SourceCode
 import Sprite
 import Task exposing (Task)
 import Time
+import TypeCheck
 import Ui
 import UiId
 import Units
@@ -129,6 +133,7 @@ steps =
                 |> Task.andThen (\_ -> webViewer "front page" Fixture.top)
                 |> Task.andThen (\_ -> webViewer "item page" Fixture.item)
                 |> Task.andThen (\_ -> codeEditor (String.left 300000 Fixture.item))
+                |> Task.andThen (\_ -> typeCheck "Main")
 
 
 {-| One frame of the comments page on a screen this big (device pixels), at its UI scale:
@@ -409,7 +414,7 @@ codeEditor text =
             CodeEditor.scroll style (Scroll.ScrollPixels (Units.ui 1.0e12)) editor
 
         drawn model () =
-            CodeEditor.view scale (Bounds.fromTopLeftAndSize Coord.origin screen) style (Coord.xy 10 10) True model |> List.length
+            CodeEditor.view scale (Bounds.fromTopLeftAndSize Coord.origin screen) style (Coord.xy 10 10) True CodeEditor.noUnderlines model |> List.length
 
         named label =
             "code editor (" ++ String.fromInt (String.length text) ++ " chars, " ++ String.fromInt lineCount ++ " lines): " ++ label
@@ -422,7 +427,7 @@ codeEditor text =
         |> Task.andThen (\_ -> timedMean (named "ArrowDown") (\() -> (Tuple.first (CodeEditor.keyMsg style False False Keyboard.ArrowDown searching)).cursorPosition))
         |> Task.andThen (\_ -> timedMean (named "type a character") (\() -> (Tuple.first (CodeEditor.keyMsg style False False (Keyboard.Character "x") searching)).cursorPosition))
         |> Task.andThen (\_ -> timedMean (named "type {- (lexes on to the end)") (\() -> (Tuple.first (CodeEditor.keyMsg style False False (Keyboard.Character "{-") searching)).cursorPosition))
-        |> Task.andThen (\_ -> timedMean (named "touchpad scroll") (\() -> (CodeEditor.scroll style (Scroll.ScrollPixels (Units.ui 18)) searching).offset))
+        |> Task.andThen (\_ -> timedMean (named "touchpad scroll") (\() -> (CodeEditor.scroll style (Scroll.ScrollPixels (Units.ui 18)) searching).offset |> Quantity.unwrap |> round))
         |> Task.map (\_ -> ())
 
 
@@ -462,3 +467,74 @@ timedMean name f =
                             result
                         )
             )
+
+
+{-| The Code app's type check (TypeCheck) of module `name` as built: every step, from
+reading the packages' interfaces to checking `name` itself, each timed once, then
+`name` checked again with everything it imports up to date.
+-}
+typeCheck : String -> Task Never ()
+typeCheck name =
+    let
+        moduleText : String -> Maybe String
+        moduleText module_ =
+            SeqDict.get module_ SourceCode.sourceCode
+
+        text : String
+        text =
+            Maybe.withDefault "" (moduleText name)
+
+        go : Int -> TypeCheck.TypeCheckCache -> Int -> Task Never ()
+        go count cache total =
+            Time.now
+                |> Task.andThen
+                    (\t0 ->
+                        let
+                            ( next, progress ) =
+                                TypeCheck.step moduleText name text cache
+                        in
+                        Time.now
+                            |> Task.andThen
+                                (\t1 ->
+                                    let
+                                        ms : Int
+                                        ms =
+                                            Time.posixToMillis t1 - Time.posixToMillis t0
+                                    in
+                                    case progress of
+                                        TypeCheck.Working sofar ->
+                                            let
+                                                _ =
+                                                    if ms >= 50 then
+                                                        Debug.log ("type check step " ++ String.fromInt count ++ " (" ++ String.fromInt sofar.done ++ " of " ++ String.fromInt sofar.total ++ ")") (String.fromInt ms ++ " ms")
+
+                                                    else
+                                                        ""
+                                            in
+                                            go (count + 1) next (total + ms)
+
+                                        TypeCheck.Checked problems ->
+                                            let
+                                                _ =
+                                                    Debug.log ("type check: everything " ++ name ++ " imports, in " ++ String.fromInt count ++ " steps") (String.fromInt total ++ " ms")
+
+                                                _ =
+                                                    List.map (\problem -> Debug.log "type check problem" ( problem.title, problem.startLine, String.left 300 problem.message )) problems
+
+                                                _ =
+                                                    Debug.log ("type check: " ++ name ++ " itself, " ++ String.fromInt (List.length problems) ++ " problems") (String.fromInt ms ++ " ms")
+                                            in
+                                            timed ("type check: " ++ name ++ " again")
+                                                (\() ->
+                                                    case TypeCheck.step moduleText name text next of
+                                                        ( _, TypeCheck.Checked again ) ->
+                                                            List.length again
+
+                                                        ( _, TypeCheck.Working _ ) ->
+                                                            -1
+                                                )
+                                                |> Task.map (\_ -> ())
+                                )
+                    )
+    in
+    go 0 TypeCheck.emptyCache 0

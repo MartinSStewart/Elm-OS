@@ -78,6 +78,7 @@ import TextInputMultiline
 import TicTacToe
 import TicTacToe.Types
 import Time
+import TypeCheck exposing (TypeCheckCache)
 import Ui exposing (ElementState(..), Length(..))
 import UiId exposing (UiId(..))
 import Units exposing (DevicePixels, UiPixels, UiScale)
@@ -354,6 +355,8 @@ type alias Model =
     , -- Where the image chunks on screen are in the image texture: never saved (tools/wire
       -- saves it as empty).
       imageCache : ImageCache
+    , -- The Code app's type check: never saved (tools/wire saves it as empty).
+      typeCheck : TypeCheckCache
     , shift : Bool
     , ctrl : Bool
     , alt : Bool
@@ -473,6 +476,7 @@ init =
     , frames = 0
     , lazyCache = Ui.noLazyCache
     , imageCache = ImageCache.empty
+    , typeCheck = TypeCheck.emptyCache
     , shift = False
     , ctrl = False
     , alt = False
@@ -1537,6 +1541,9 @@ appButton id =
                     Nothing
 
                 Code.Types.UsagesCloseButton ->
+                    Nothing
+
+                Code.Types.ProblemsViewport ->
                     Nothing
 
         ScreenshotViewer id2 ->
@@ -3635,6 +3642,7 @@ appConfig app model =
                         (Ui.getCodeEditor (Code Code.Types.Input) model.uiState)
                         (Maybe.map .build model.system |> Maybe.withDefault "")
                         model.upgradingTo
+                        model.typeCheck
                         model.code
             , limits = Code.appSize
             }
@@ -3722,10 +3730,23 @@ last frame's `Ui.lazy` elements, which are kept for the next. Persist calls it a
 `update`, except while replaying the log.
 -}
 draw : Msg -> Model -> ( Model, List Effect )
-draw msg unfaded =
+draw msg beforeDraw =
     case msg of
         GotInput (Ok (Frame _ _)) ->
             let
+                -- The Code app's type check goes a step further (TypeCheck.frame), here
+                -- rather than in `update` as it is a cache that isn't saved.
+                unfaded : Model
+                unfaded =
+                    { beforeDraw
+                        | typeCheck =
+                            Code.typeCheckFrame
+                                (List.head beforeDraw.frameIntervals |> Maybe.withDefault 0 |> clamp 0 1000)
+                                beforeDraw.uiState
+                                beforeDraw.code
+                                beforeDraw.typeCheck
+                    }
+
                 uis : List ( Display, Ui.Element UiId )
                 uis =
                     List.map (\display -> ( display, displayUi unfaded display )) unfaded.displays
@@ -3785,7 +3806,7 @@ draw msg unfaded =
                         Nothing ->
                             ( Nothing, [] )
             in
-            ( { model | lazyCache = Ui.lazyCache (List.map Tuple.second uis), imageCache = imageCache, testFacts = facts }
+            ( { model | typeCheck = unfaded.typeCheck, lazyCache = Ui.lazyCache (List.map Tuple.second uis), imageCache = imageCache, testFacts = facts }
             , Effect.SetCursor { image = Cursor.image (uiScale model) cursor, color = cursorColor model, scale = uiScale model }
                 :: imageWrites
                 ++ Effect.Render (\() -> List.map2 (\scene triangles -> { scene | triangles = triangles }) scenes placed)
@@ -3793,13 +3814,13 @@ draw msg unfaded =
             )
 
         GotInput _ ->
-            ( unfaded, [] )
+            ( beforeDraw, [] )
 
         Tick _ ->
-            ( unfaded, [] )
+            ( beforeDraw, [] )
 
         SnapshotWritten _ ->
-            ( unfaded, [] )
+            ( beforeDraw, [] )
 
 
 {-| The id of the request for the kernel's command line (`CommandLine`).

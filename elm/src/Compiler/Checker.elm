@@ -1,4 +1,4 @@
-module Compiler.Checker exposing (Problem, Result, check, interfaceDecoder, interfaceEncoder, packageName)
+module Compiler.Checker exposing (Problem, Result, check, decodeInterface, encodeInterface, packageName)
 
 import Bytes.Decode
 import Bytes.Encode
@@ -126,14 +126,14 @@ toProblem (Report.Report props) =
     { title = props.title, region = props.region, message = D.toString props.doc }
 
 
-interfaceEncoder : I.Interface -> Bytes.Encode.Encoder
-interfaceEncoder =
-    I.interfaceEncoder
+encodeInterface : I.Interface -> Bytes.Encode.Encoder
+encodeInterface =
+    I.encodeInterface
 
 
-interfaceDecoder : Bytes.Decode.Decoder I.Interface
-interfaceDecoder =
-    I.interfaceDecoder
+decodeInterface : Bytes.Decode.Decoder I.Interface
+decodeInterface =
+    I.decodeInterface
 
 
 packageName : String -> String -> Pkg.Name

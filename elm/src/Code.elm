@@ -23,6 +23,7 @@ module Code exposing
     , style
     , syncSearch
     , testFact
+    , typeCheckFrame
     , uncommittedChanges
     , uncommittedModules
     , view
@@ -59,6 +60,7 @@ import SeqDict exposing (SeqDict)
 import SourceCode
 import Sprite
 import TextInput
+import TypeCheck exposing (TypeCheckCache)
 import Ui exposing (Element)
 import UiId
 import Units exposing (UiPixels)
@@ -379,6 +381,9 @@ onClick id boxStyle uiState model =
 
         UsagesCloseButton ->
             ( { model | usages = Nothing }, Ui.setFocus (Just (UiId.Code Input)) uiState, [] )
+
+        ProblemsViewport ->
+            ( model, uiState, [] )
 
 
 
@@ -1259,6 +1264,12 @@ style windowSize model =
                    else
                     0
                   )
+                + (if problemsShown model then
+                    problemsPanelHeight
+
+                   else
+                    0
+                  )
     in
     { fontSize = Sprite.Small
     , width = width
@@ -1270,8 +1281,8 @@ style windowSize model =
 last build's errors), where the cursor is, whether the text is saved, and how the last
 build went. `input` is the text box's model.
 -}
-view : Ui.LazyCache UiId.UiId -> Coord UiPixels -> CodeEditor.Model -> String -> Maybe String -> Model -> Element UiId.UiId
-view lazyCache windowSize input running switchingTo model =
+view : Ui.LazyCache UiId.UiId -> Coord UiPixels -> CodeEditor.Model -> String -> Maybe String -> TypeCheckCache -> Model -> Element UiId.UiId
+view lazyCache windowSize input running switchingTo typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -1436,6 +1447,51 @@ view lazyCache windowSize input running switchingTo model =
         boxHeight =
             Units.ui (Coord.yRaw (CodeEditor.size boxStyle))
 
+        -- The last check of the module shown, if any.
+        checked : Maybe { revision : Int, problems : List TypeCheck.Problem }
+        checked =
+            Maybe.andThen (\name -> TypeCheck.latest name typeCheck) editing
+
+        underlines : CodeEditor.Underlines
+        underlines =
+            case checked of
+                Just result ->
+                    { revision = result.revision
+                    , regions =
+                        List.map
+                            (\problem -> { startLine = problem.startLine, startColumn = problem.startColumn, endLine = problem.endLine, endColumn = problem.endColumn })
+                            result.problems
+                    }
+
+                Nothing ->
+                    CodeEditor.noUnderlines
+
+        checkStatus =
+            case ( editing, TypeCheck.progress typeCheck, checked ) of
+                ( Nothing, _, _ ) ->
+                    []
+
+                ( Just _, Just working, _ ) ->
+                    [ segment Color.dimTextColor ("   Checking: " ++ String.fromInt working.done ++ " of " ++ String.fromInt working.total ++ " modules it imports") ]
+
+                ( Just _, Nothing, Just result ) ->
+                    if result.revision /= input.revision then
+                        [ segment Color.dimTextColor "   Checking..." ]
+
+                    else
+                        case List.length result.problems of
+                            0 ->
+                                [ segment Color.successColor "   No problems" ]
+
+                            1 ->
+                                [ segment Color.errorColor "   1 problem" ]
+
+                            count ->
+                                [ segment Color.errorColor ("   " ++ String.fromInt count ++ " problems") ]
+
+                ( Just _, Nothing, Nothing ) ->
+                    [ segment Color.dimTextColor "   Checking..." ]
+
         errors =
             case model.build of
                 Just (BuildFailed step output) ->
@@ -1471,7 +1527,7 @@ view lazyCache windowSize input running switchingTo model =
                               else
                                 []
                              )
-                                ++ [ Ui.codeEditor { id = UiId.Code Input, style = boxStyle } ]
+                                ++ [ Ui.codeEditor { id = UiId.Code Input, style = boxStyle, underlines = underlines } ]
                                 ++ (case model.usages of
                                         Just usages ->
                                             [ usagesPanel boxStyle.width usages ]
@@ -1479,6 +1535,7 @@ view lazyCache windowSize input running switchingTo model =
                                         Nothing ->
                                             []
                                    )
+                                ++ [ problemsPanel boxStyle.width line checked ]
                             )
 
                     Nothing ->
@@ -1493,7 +1550,7 @@ view lazyCache windowSize input running switchingTo model =
                     (Ui.customText Sprite.Big [ segment Color.textColor title ])
                     (Ui.row 6 buttons)
                 , Ui.row gap [ Ui.lazy3 lazyCache modulesList boxHeight editing model.saved, pane ]
-                , Ui.customText Sprite.Small (fileStatus ++ buildStatus)
+                , Ui.customText Sprite.Small (fileStatus ++ checkStatus ++ buildStatus)
                 ]
     in
     Ui.elWithId
@@ -1504,6 +1561,110 @@ view lazyCache windowSize input running switchingTo model =
         , style = Ui.windowBorderAndFill
         }
         content
+
+
+{-| A frame (from Main's `draw`, `elapsed` milliseconds after the last): the type check
+of the module shown goes a step further, once its text has stayed the same for a moment
+(TypeCheck.frame). Only while the Code app is open on a module's code.
+-}
+typeCheckFrame : Float -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> TypeCheckCache
+typeCheckFrame elapsed uiState model typeCheck =
+    case ( model.isOpen && problemsShown model, model.module_ ) of
+        ( True, Just name ) ->
+            let
+                editor : CodeEditor.Model
+                editor =
+                    Ui.getCodeEditor (UiId.Code Input) uiState
+            in
+            TypeCheck.frame elapsed
+                (\module_ -> moduleText module_ model)
+                (Just { module_ = name, revision = editor.revision, text = \() -> CodeEditor.text editor })
+                typeCheck
+
+        _ ->
+            typeCheck
+
+
+{-| Whether the panel with the type check's problems shows under the code: whenever a
+module's code shows, so the code's height doesn't change as problems come and go.
+-}
+problemsShown : Model -> Bool
+problemsShown model =
+    not model.showErrors && not model.committing && model.module_ /= Nothing
+
+
+{-| How tall the problems panel is, with the gap above it.
+-}
+problemsPanelHeight : Int
+problemsPanelHeight =
+    Coord.yRaw (Ui.size (problemsPanel (Units.ui 600) 0 Nothing)) + gap
+
+
+problemsPanelLines : Int
+problemsPanelLines =
+    6
+
+
+{-| The problems the last check of the module found: the one on the cursor's `line` (from
+0), or the first after it, or the first, in full, and how many there are. The message
+scrolls when it is longer than the panel.
+-}
+problemsPanel : Quantity Int UiPixels -> Int -> Maybe { revision : Int, problems : List TypeCheck.Problem } -> Element UiId.UiId
+problemsPanel width line checked =
+    let
+        mono color text =
+            { text = text, color = color, font = Sprite.Mono, decorations = [], link = Nothing }
+
+        problems : List TypeCheck.Problem
+        problems =
+            Maybe.map .problems checked |> Maybe.withDefault []
+
+        count : Int
+        count =
+            List.length problems
+
+        -- The first problem that ends on or after the cursor's line, else the first.
+        shown : Maybe ( Int, TypeCheck.Problem )
+        shown =
+            case List.filter (\( _, problem ) -> problem.endLine >= line + 1) (List.indexedMap Tuple.pair problems) of
+                first :: _ ->
+                    Just first
+
+                [] ->
+                    List.head (List.indexedMap Tuple.pair problems)
+
+        segments =
+            case shown of
+                Just ( index, problem ) ->
+                    [ mono Color.errorColor problem.title
+                    , mono Color.dimTextColor
+                        ("  line "
+                            ++ String.fromInt problem.startLine
+                            ++ (if count > 1 then
+                                    "  (" ++ String.fromInt (index + 1) ++ " of " ++ String.fromInt count ++ ")"
+
+                                else
+                                    ""
+                               )
+                            ++ "\n\n"
+                        )
+                    , mono Color.textColor problem.message
+                    ]
+
+                Nothing ->
+                    [ mono Color.dimTextColor
+                        (case checked of
+                            Just _ ->
+                                "The last check found no problems."
+
+                            Nothing ->
+                                "Problems the type check finds show here."
+                        )
+                    ]
+    in
+    Ui.viewport
+        { id = UiId.Code ProblemsViewport, viewportHeight = Units.ui (problemsPanelLines * lineHeight) }
+        (Ui.customTextWrapped Sprite.Small (width |> Quantity.minus (Units.ui 16)) segments)
 
 
 {-| Whether the usages of a definition show under the code: only over the code of a

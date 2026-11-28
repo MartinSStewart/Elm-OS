@@ -15,7 +15,7 @@ This folder runs the same code in node, for `make`:
 
 Elm OS has the source of its own modules (SourceCode.elm) but not of the packages it uses,
 so their interfaces are checked here and kept in elm/src/Generated/PackageInterfaces.elm
-(encoded with `Compiler.Checker.interfaceEncoder`, in base 64). Write them again after a
+(encoded with `Compiler.Checker.encodeInterface`, in base 64). Write them again after a
 package in elm/elm.json changes, or after a change to the checker that changes what an
 interface holds or how it is encoded.
 
@@ -31,7 +31,7 @@ tools/format/README.md), sharing the formatter's parser:
   `Text.PrettyPrint.ANSI.Leijen` is `Extra.Leijen`) and the-sett/elm-pretty-printer 3.3.1
   as `Extra.Pretty*`.
 - `eco-import/` has the scripts that made the copy: tools/format/eco-import/prune.py with
-  `Checker.check`, `Checker.interfaceEncoder`, `Checker.interfaceDecoder` and
+  `Checker.check`, `Checker.encodeInterface`, `Checker.decodeInterface` and
   `Checker.packageName` as the roots, then `merge.py` (the modules the formatter already
   had keep Elm OS's copy, with the declarations only the checker needs added), `patches.py`
   and `install.py`. As with the formatter, the copy has been edited since, so they show how

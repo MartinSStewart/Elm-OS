@@ -43,6 +43,8 @@ type UiId
     | UsagesViewport
     | UsageButton Int
     | UsagesCloseButton
+      -- The type check's problems, under the code.
+    | ProblemsViewport
 
 
 {-| Where a definition (the module it is in and its name) is used.
