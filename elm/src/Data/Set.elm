@@ -2,9 +2,9 @@ module Data.Set exposing
     ( EverySet
     , empty, insert
     , member
-    , union
+    , union, diff
     , toList, fromList
-    , filter
+    , foldr, filter
     )
 
 {-| Elm's core `Set` accepts only `comparable` elements, which rules out custom
@@ -125,3 +125,19 @@ fromList toComparable xs =
 filter : (a -> Bool) -> EverySet comparable a -> EverySet comparable a
 filter p (EverySet d) =
     Dict.filter (\k _ -> p k) d |> EverySet
+
+
+{-| Returns the elements of the first set whose projection is not in the
+second.
+-}
+diff : EverySet comparable a -> EverySet comparable a -> EverySet comparable a
+diff (EverySet d1) (EverySet d2) =
+    Dict.diff d1 d2 |> EverySet
+
+
+{-| Folds `f` over the elements in descending order of their projections,
+highest first. The ordering function is ignored.
+-}
+foldr : (a -> b -> b) -> b -> EverySet c a -> b
+foldr f b (EverySet d) =
+    Dict.foldr (\k _ result -> f k result) b d

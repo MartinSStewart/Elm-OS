@@ -1,8 +1,8 @@
 module Compiler.Core.Annotation exposing
     ( Located(..), Position(..), Region(..)
-    , at, toValue
-    , merge
-    , mergeRegions, zero, isMultiline
+    , at, toValue, toRegion
+    , traverse, merge
+    , mergeRegions, zero, one, isMultiline
     )
 
 {-| An error found in a late phase of the compiler still has to point at the
@@ -127,3 +127,33 @@ not looked at.
 isMultiline : Region -> Bool
 isMultiline (Region (Position startRow _) (Position endRow _)) =
     startRow /= endRow
+
+
+{-| Applies `func` to the value inside a located value, threading a state
+through it, and returns the final state with the result at the original region.
+
+The type checker's `IO` from `Compiler.Type.State.IO` is a function of this
+shape, so this works with it without this module importing the type checker.
+
+-}
+traverse : (a -> s -> ( s, b )) -> Located a -> s -> ( s, Located b )
+traverse func (At region value) s0 =
+    let
+        ( s1, b ) =
+            func value s0
+    in
+    ( s1, At region b )
+
+
+{-| Returns the region of a located value, without the value.
+-}
+toRegion : Located a -> Region
+toRegion (At region _) =
+    region
+
+
+{-| An empty region at row 1, column 1, the first character of a file.
+-}
+one : Region
+one =
+    Region (Position 1 1) (Position 1 1)

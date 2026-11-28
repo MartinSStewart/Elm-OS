@@ -1,9 +1,12 @@
 module Compiler.Core.Name exposing
     ( Name
-    , fromPtr
-    , bool, char, string, maybe, result, list, tuple, cmd, sub
-    , platform, debug, basics
-    , value, program
+    , toChars
+    , fromPtr, fromTypeVariable, fromTypeVariableScheme, fromManyNames
+    , isKernel, toKernel
+    , isNumberType, isComparableType, isAppendableType, isCompappendType
+    , int, float, bool, char, string, maybe, result, list, array, dict, bytes, tuple, task, router, cmd, sub
+    , platform, shader, debug, basics
+    , true, false, value, node, program, mainModule
     )
 
 {-| Every identifier the compiler handles is a `Name`, and this module holds the
@@ -211,3 +214,295 @@ value =
 program : Name
 program =
     "Program"
+
+
+{-| Returns the characters of a name, first to last.
+-}
+toChars : Name -> List Char
+toChars =
+    String.toList
+
+
+{-| Splits the name of a kernel module into its kernel prefix, `Elm` or `Eco`, and
+the rest of the name, so `Elm.Kernel.List` gives `Just ( "Elm", "List" )`.
+
+It gives `Nothing` for a name that starts with neither `Elm.Kernel.` nor
+`Eco.Kernel.`; `isKernel` accepts exactly the names it can split.
+
+-}
+toKernel : Name -> Maybe ( Name, Name )
+toKernel name =
+    if String.startsWith prefixEcoKernel name then
+        Just ( "Eco", String.dropLeft (String.length prefixEcoKernel) name )
+
+    else if String.startsWith prefixKernel name then
+        Just ( "Elm", String.dropLeft (String.length prefixKernel) name )
+
+    else
+        Nothing
+
+
+{-| Tells whether the name is that of a kernel module: one that starts with
+`Elm.Kernel.` or `Eco.Kernel.`.
+-}
+isKernel : Name -> Bool
+isKernel name =
+    String.startsWith prefixKernel name || String.startsWith prefixEcoKernel name
+
+
+{-| Tells whether a type variable with this name is constrained to numbers, which
+it is whenever the name starts with `number`.
+-}
+isNumberType : Name -> Bool
+isNumberType =
+    String.startsWith prefixNumber
+
+
+{-| Tells whether a type variable with this name is constrained to comparable
+types, which it is whenever the name starts with `comparable`.
+-}
+isComparableType : Name -> Bool
+isComparableType =
+    String.startsWith prefixComparable
+
+
+{-| Tells whether a type variable with this name is constrained to appendable
+types, which it is whenever the name starts with `appendable`.
+-}
+isAppendableType : Name -> Bool
+isAppendableType =
+    String.startsWith prefixAppendable
+
+
+{-| Tells whether a type variable with this name is constrained to types that are
+both comparable and appendable, which it is whenever the name starts with
+`compappend`.
+-}
+isCompappendType : Name -> Bool
+isCompappendType =
+    String.startsWith prefixCompappend
+
+
+{-| The start of the name of every kernel module whose kernel prefix is `Elm`.
+-}
+prefixKernel : Name
+prefixKernel =
+    "Elm.Kernel."
+
+
+{-| The start of the name of every kernel module whose kernel prefix is `Eco`.
+-}
+prefixEcoKernel : Name
+prefixEcoKernel =
+    "Eco.Kernel."
+
+
+{-| The start of the name of every type variable constrained to numbers.
+-}
+prefixNumber : Name
+prefixNumber =
+    "number"
+
+
+{-| The start of the name of every type variable constrained to comparable
+types.
+-}
+prefixComparable : Name
+prefixComparable =
+    "comparable"
+
+
+{-| The start of the name of every type variable constrained to appendable
+types.
+-}
+prefixAppendable : Name
+prefixAppendable =
+    "appendable"
+
+
+{-| The start of the name of every type variable constrained to types that are
+both comparable and appendable.
+-}
+prefixCompappend : Name
+prefixCompappend =
+    "compappend"
+
+
+{-| Returns `prefix` followed by the decimal digits of `n`.
+-}
+writeDigitsAtEnd : String -> Int -> String
+writeDigitsAtEnd prefix n =
+    prefix ++ String.fromInt n
+
+
+{-| Returns `name` numbered with `index`, for telling apart type variables that
+share a name.
+
+An `index` of zero or less leaves the name unchanged, and so does an empty
+name. Otherwise the digits of `index` are appended, after an underscore when
+the name already ends in a digit: `a` with 3 gives `a3`, and `a2` with 3 gives
+`a2_3`, which keeps it apart from `a` with 23.
+
+-}
+fromTypeVariable : Name -> Int -> Name
+fromTypeVariable name index =
+    if index <= 0 then
+        name
+
+    else
+        name
+            |> String.toList
+            |> List.reverse
+            |> List.head
+            |> Maybe.map
+                (\lastChar ->
+                    if Char.isDigit lastChar then
+                        writeDigitsAtEnd (name ++ "_") index
+
+                    else
+                        writeDigitsAtEnd name index
+                )
+            |> Maybe.withDefault name
+
+
+{-| Returns the name for the type variable numbered `scheme`, counting from 0.
+
+The first 26 are the letters `a` to `z`. From 26 on, the letter is the one for
+`scheme` modulo 26, and the number after it is `scheme` divided by 26, as
+upstream Elm's `quotRem`: 26 gives `a1`, 27 gives `b1` and 52 gives `a2`.
+Different non-negative numbers give different names.
+
+-}
+fromTypeVariableScheme : Int -> Name
+fromTypeVariableScheme scheme =
+    if scheme < 26 then
+        (0x61 + scheme)
+            |> Char.fromCode
+            |> String.fromChar
+
+    else
+        let
+            letter : Int
+            letter =
+                remainderBy 26 scheme
+
+            extra : Int
+            extra =
+                scheme // 26
+        in
+        writeDigitsAtEnd
+            ((0x61 + letter)
+                |> Char.fromCode
+                |> String.fromChar
+            )
+            extra
+
+
+{-| Returns one name standing for a group of names: `_M$` followed by the first
+of them, so `[ "x", "y" ]` gives `_M$x`.
+
+Only the first name is used, so the result is as unique as that name: two
+groups with the same first name get the same name. It never equals a name from
+source, including the first name itself. An empty list gives `_M$` alone.
+
+-}
+fromManyNames : List Name -> Name
+fromManyNames names =
+    case names of
+        [] ->
+            blank
+
+        firstName :: _ ->
+            blank ++ firstName
+
+
+{-| The start of every name `fromManyNames` makes. The parser never starts a name
+with `_`, so no name from source begins this way.
+-}
+blank : Name
+blank =
+    "_M$"
+
+
+{-| The name of the type `Int`.
+-}
+int : Name
+int =
+    "Int"
+
+
+{-| The name of the type `Float`.
+-}
+float : Name
+float =
+    "Float"
+
+
+{-| The name `Array`, of both the module and its type.
+-}
+array : Name
+array =
+    "Array"
+
+
+{-| The name of the module `Dict`.
+-}
+dict : Name
+dict =
+    "Dict"
+
+
+{-| The name of the type `Bytes`.
+-}
+bytes : Name
+bytes =
+    "Bytes"
+
+
+{-| The name of the type `Task`.
+-}
+task : Name
+task =
+    "Task"
+
+
+{-| The name of the type `Router`.
+-}
+router : Name
+router =
+    "Router"
+
+
+{-| The name of the type `Shader`, the type of a GLSL shader literal.
+-}
+shader : Name
+shader =
+    "Shader"
+
+
+{-| The name of the constructor `True`.
+-}
+true : Name
+true =
+    "True"
+
+
+{-| The name of the constructor `False`.
+-}
+false : Name
+false =
+    "False"
+
+
+{-| The name of the type `Node`, as in `VirtualDom.Node`.
+-}
+node : Name
+node =
+    "Node"
+
+
+{-| The name `Main`, given to a module whose source has no `module` line.
+-}
+mainModule : Name
+mainModule =
+    "Main"

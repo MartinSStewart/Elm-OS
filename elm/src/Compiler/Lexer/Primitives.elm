@@ -4,7 +4,7 @@ module Compiler.Lexer.Primitives exposing
     , Row, Col, getPosition, addLocation, addEnd
     , withIndent, withBacksetIndent
     , inContext, specialize
-    , fromByteString, Snippet
+    , fromByteString, fromByteStringWithRows, Snippet
     , word1, word2, unsafeIndex, isWord, charWidthAt, codePointAt
     , Step(..)
     )
@@ -84,7 +84,7 @@ the state instead of being built from the combinators.
 
 # Running Parsers
 
-@docs fromByteString, fromSnippet, Snippet
+@docs fromByteString, fromByteStringWithRows, fromSnippet, Snippet
 
 
 # Character Utilities
@@ -158,6 +158,7 @@ type alias StateData =
     , col : Col
     , eol : Maybe EolComment
     , layoutRow : Row
+    , layoutRows : Bool
     }
 
 
@@ -176,9 +177,12 @@ type alias EolComment =
 the current indent, as `StateData` describes.
 
 The positions in the syntax tree (`getPosition`, `addLocation`, `addEnd`) use
-`layoutRow`, not `row`: it counts only the line breaks between tokens, not those
-inside a `"""` string or a `{- -}` comment. The formatter keeps something on one
-line when its region is on one `layoutRow`, as elm-format does. Errors use `row`.
+`layoutRow`, not `row`, when `layoutRows` is set (`fromByteString`): it counts only
+the line breaks between tokens, not those inside a `"""` string or a `{- -}`
+comment. The formatter keeps something on one line when its region is on one
+`layoutRow`, as elm-format does. Errors use `row`, and so does the whole tree when
+parsing for the type checker (`fromByteStringWithRows`), whose reports quote the
+lines a region is on.
 
 The constructor is exposed, and nothing checks that the fields agree with one
 another, for example that `pos` is no greater than `end`.
@@ -378,11 +382,23 @@ where it stopped. A failure gives its own error.
 
 -}
 fromByteString : Parser x a -> (Row -> Col -> x) -> String -> Result x a
-fromByteString (Parser parser) toBadEnd src =
+fromByteString =
+    run True
+
+
+{-| `fromByteString` with the syntax tree's positions on the text's own rows.
+-}
+fromByteStringWithRows : Parser x a -> (Row -> Col -> x) -> String -> Result x a
+fromByteStringWithRows =
+    run False
+
+
+run : Bool -> Parser x a -> (Row -> Col -> x) -> String -> Result x a
+run layoutRows (Parser parser) toBadEnd src =
     let
         initialState : State
         initialState =
-            State { src = src, pos = 0, end = String.length src, indent = 0, row = 1, col = 1, eol = Nothing, layoutRow = 1 }
+            State { src = src, pos = 0, end = String.length src, indent = 0, row = 1, col = 1, eol = Nothing, layoutRow = 1, layoutRows = layoutRows }
     in
     case parser initialState of
         Cok a state ->
@@ -433,13 +449,24 @@ type alias Snippet =
 -- ====== POSITION ======
 
 
+{-| The row positions in the syntax tree are on (see `State`).
+-}
+treeRow : StateData -> Row
+treeRow s =
+    if s.layoutRows then
+        s.layoutRow
+
+    else
+        s.row
+
+
 {-| A parser that succeeds with the current row and column, consuming nothing.
 -}
 getPosition : Parser x A.Position
 getPosition =
     Parser
         (\((State s) as state) ->
-            Eok (A.Position s.layoutRow s.col) state
+            Eok (A.Position (treeRow s) s.col) state
         )
 
 
@@ -453,10 +480,10 @@ addLocation (Parser parser) =
         (\((State startS) as state) ->
             case parser state of
                 Cok a ((State endS) as s) ->
-                    Cok (A.At (A.Region (A.Position startS.layoutRow startS.col) (A.Position endS.layoutRow endS.col)) a) s
+                    Cok (A.At (A.Region (A.Position (treeRow startS) startS.col) (A.Position (treeRow endS) endS.col)) a) s
 
                 Eok a ((State endS) as s) ->
-                    Eok (A.At (A.Region (A.Position startS.layoutRow startS.col) (A.Position endS.layoutRow endS.col)) a) s
+                    Eok (A.At (A.Region (A.Position (treeRow startS) startS.col) (A.Position (treeRow endS) endS.col)) a) s
 
                 Cerr r c t ->
                     Cerr r c t
@@ -473,7 +500,7 @@ addEnd : A.Position -> a -> Parser x (A.Located a)
 addEnd start value =
     Parser
         (\((State s) as state) ->
-            Eok (A.at start (A.Position s.layoutRow s.col) value) state
+            Eok (A.at start (A.Position (treeRow s) s.col) value) state
         )
 
 

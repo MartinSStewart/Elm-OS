@@ -33,6 +33,7 @@
 #   make elm-tests  run the Elm program's unit tests (elm/tests, e.g. the calculator)
 #   make test-wire  test tools/wire, which writes the encoders and decoders for the Model and Msg
 #   make test-format  run tools/format (Elm OS's Elm formatter) over every Elm file and check it
+#   make test-typecheck  type check elm/src with tools/typecheck (the Code app's checker); make package-interfaces
 #   make migration  after changing the Model's types: freeze the program as the next version
 #                   (elm/src/Evergreen/V<n>) and write the migration to fill in (Evergreen/Migrate);
 #                   again after filling it in, to copy the code it calls
@@ -133,7 +134,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: format format-check test-format FORCE eco atlas migration migration-reset check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration migration-reset check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -905,7 +906,7 @@ bench: $(BUILD)/wire/.done
 # written in Elm (eco's parser and its port of elm-format's printer; it writes what
 # elm-format 0.8.8 writes; see tools/format/README.md). `make migration` formats what it writes.
 
-ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/src tools/wire/test tools/format/cli
+ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/src tools/wire/test tools/format/cli tools/typecheck/cli
 FORMAT = node tools/format/format.js $(BUILD)/format.js
 
 format: $(BUILD)/format.js
@@ -927,6 +928,28 @@ $(BUILD)/format.js: $(FORMAT_SRC) $(BUILD)/eco-setting | check-deps
 test-format: $(BUILD)/format.js
 	$(FORMAT) --test $(ELM_DIRS)
 	@echo "passed: test-format" $(SAY)
+
+# ---- type checking: Elm OS's copy of eco's type checker (elm/src/Compiler/Checker.elm,
+# see tools/typecheck/README.md), run in node. The Code app checks the module it shows with
+# it, starting from the packages' interfaces in elm/src/Generated/PackageInterfaces.elm.
+# `make package-interfaces` writes those again (after a package changes in elm/elm.json);
+# test-typecheck checks every module in elm/src, which eco compiles, so it must find no
+# problem, and that PackageInterfaces.elm is up to date.
+
+ECO_PACKAGES := $(ECO_DIR)/home/.eco/0.2.0/packages
+TYPECHECK = node tools/typecheck/typecheck.js $(BUILD)/typecheck.js $(ECO_PACKAGES)
+TYPECHECK_SRC := tools/typecheck/elm.json $(shell find elm/src tools/typecheck/cli -name "*.elm")
+
+$(BUILD)/typecheck.js: $(TYPECHECK_SRC) $(BUILD)/eco-setting | check-deps
+	@mkdir -p $(BUILD)
+	cd tools/typecheck && $(ECO) make cli/TypeCheckCli.elm --output=$(abspath $@)
+
+package-interfaces: $(BUILD)/typecheck.js
+	$(TYPECHECK) --package-interfaces elm/src/Generated/PackageInterfaces.elm
+
+test-typecheck: $(BUILD)/typecheck.js
+	$(TYPECHECK) --check
+	@echo "passed: test-typecheck" $(SAY)
 
 # ---- elm-review (rules in elm/review; review/suppressed lists the findings left for later)
 
@@ -970,7 +993,7 @@ dev-check:
 	@echo "passed: dev-check" $(SAY)
 
 check:
-	+$(MAKE) -j1 check-migration format-check test-format review review-tests elm-tests test-wire protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck review review-tests elm-tests test-wire protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. The host builds it in memory at boot (atlas::build),

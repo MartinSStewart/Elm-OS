@@ -1,7 +1,11 @@
 module Compiler.Elm.Package exposing
     ( Name, Author, Project
+    , compareName, toChars
     , isKernel
-    , core
+    , core, json, bytes, webgl, linearAlgebra
+    , suggestions
+    , nameEncoder, nameDecoder
+    , nameEncoderS, nameDecoderS
     )
 
 {-| An Elm package is identified by a name in two parts, its author and its
@@ -74,6 +78,13 @@ describes; the others write them inline.
 @docs nameEncoderS, nameDecoderS, collectStringsFromName
 
 -}
+
+import Bytes.Decode
+import Bytes.Encode
+import Compiler.Core.StringTable as StringTable exposing (StringTable)
+import Dict exposing (Dict)
+
+
 
 -- ====== PACKAGE NAMES ======
 
@@ -159,3 +170,168 @@ elmExplorations =
 eco : String
 eco =
     "eco"
+
+
+{-| Returns the order of two names: by author, and by project where the authors
+are equal.
+-}
+compareName : Name -> Name -> Order
+compareName ( name1, project1 ) ( name2, project2 ) =
+    case compare name1 name2 of
+        LT ->
+            LT
+
+        EQ ->
+            compare project1 project2
+
+        GT ->
+            GT
+
+
+{-| Returns the name as `author/project`, the same text as `toString`.
+-}
+toChars : Name -> String
+toChars ( author, project ) =
+    author ++ "/" ++ project
+
+
+{-| The package name `elm/browser`.
+-}
+browser : Name
+browser =
+    toName elm "browser"
+
+
+{-| The package name `elm/html`.
+-}
+html : Name
+html =
+    toName elm "html"
+
+
+{-| The package name `elm/json`.
+-}
+json : Name
+json =
+    toName elm "json"
+
+
+{-| The package name `elm/bytes`.
+-}
+bytes : Name
+bytes =
+    toName elm "bytes"
+
+
+{-| The package name `elm/http`.
+-}
+http : Name
+http =
+    toName elm "http"
+
+
+{-| The package name `elm/random`.
+-}
+random : Name
+random =
+    toName elm "random"
+
+
+{-| The package name `elm/time`.
+-}
+time : Name
+time =
+    toName elm "time"
+
+
+{-| The package name `elm/url`.
+-}
+url : Name
+url =
+    toName elm "url"
+
+
+{-| The package name `elm-explorations/webgl`.
+-}
+webgl : Name
+webgl =
+    toName elmExplorations "webgl"
+
+
+{-| The package name `elm-explorations/linear-algebra`.
+-}
+linearAlgebra : Name
+linearAlgebra =
+    toName elmExplorations "linear-algebra"
+
+
+{-| A table from module name to the package that provides the module, for
+fourteen commonly imported modules of `elm/browser`, `elm/file`, `elm/html`,
+`elm/http`, `elm/json`, `elm/random`, `elm/time` and `elm/url`.
+
+A module that is not listed has no entry, even when it belongs to one of those
+packages, as `Browser.Navigation` does.
+
+-}
+suggestions : Dict String Name
+suggestions =
+    let
+        file : Name
+        file =
+            toName elm "file"
+    in
+    Dict.fromList
+        [ ( "Browser", browser )
+        , ( "File", file )
+        , ( "File.Download", file )
+        , ( "File.Select", file )
+        , ( "Html", html )
+        , ( "Html.Attributes", html )
+        , ( "Html.Events", html )
+        , ( "Http", http )
+        , ( "Json.Decode", json )
+        , ( "Json.Encode", json )
+        , ( "Random", random )
+        , ( "Time", time )
+        , ( "Url.Parser", url )
+        , ( "Url", url )
+        ]
+
+
+{-| Encodes a name as its author followed by its project, each written inline
+as a string, with no string table. It is `nameEncoderS StringTable.disabled`.
+-}
+nameEncoder : Name -> Bytes.Encode.Encoder
+nameEncoder =
+    nameEncoderS StringTable.disabled
+
+
+{-| A decoder for a name written by `nameEncoder`: two inline strings, the
+author and then the project.
+-}
+nameDecoder : Bytes.Decode.Decoder Name
+nameDecoder =
+    nameDecoderS StringTable.disabled
+
+
+{-| Encodes a name as its author followed by its project, each written through
+`st` as `StringTable.string` writes a string.
+
+Both strings must be in `st`, unless it is `StringTable.disabled`; what happens
+to a missing string is described in `Compiler.Core.StringTable`.
+
+-}
+nameEncoderS : StringTable -> Name -> Bytes.Encode.Encoder
+nameEncoderS st ( author, project ) =
+    Bytes.Encode.sequence
+        [ StringTable.string st author
+        , StringTable.string st project
+        ]
+
+
+{-| Produces a decoder for a name written by `nameEncoderS` with the same
+table.
+-}
+nameDecoderS : StringTable -> Bytes.Decode.Decoder Name
+nameDecoderS st =
+    Bytes.Decode.map2 Tuple.pair (StringTable.stringDec st) (StringTable.stringDec st)

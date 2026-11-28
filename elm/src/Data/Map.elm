@@ -1,10 +1,10 @@
 module Data.Map exposing
     ( Dict
     , empty, insert
-    , member, get
+    , isEmpty, member, get
     , keys, values, toList, fromList
-    , filter
-    , union
+    , map, foldl, foldr, filter
+    , union, diff
     )
 
 {-| Elm's core `Dict` accepts only `comparable` keys, which rules out custom
@@ -175,3 +175,42 @@ fromList : (k -> comparable) -> List ( k, v ) -> Dict comparable k v
 fromList toComparable =
     List.foldl (\( key, value ) -> Dict.insert (toComparable key) ( key, value )) Dict.empty
         >> D
+
+
+{-| Returns whether the dictionary has no entries.
+-}
+isEmpty : Dict c k v -> Bool
+isEmpty (D dict) =
+    Dict.isEmpty dict
+
+
+{-| Returns the entries of the first dictionary whose projected key has no
+entry in the second.
+-}
+diff : Dict comparable k a -> Dict comparable k b -> Dict comparable k a
+diff (D leftDict) (D rightDict) =
+    D (Dict.diff leftDict rightDict)
+
+
+{-| Returns the dictionary with each value replaced by `alter` applied to the
+entry's key and value. The keys are unchanged.
+-}
+map : (k -> a -> b) -> Dict c k a -> Dict c k b
+map alter (D dict) =
+    D (Dict.map (\_ ( key, value ) -> ( key, alter key value )) dict)
+
+
+{-| Folds `func` over the entries in ascending order of their projected keys,
+lowest first. The ordering function is ignored.
+-}
+foldl : (k -> v -> b -> b) -> b -> Dict c k v -> b
+foldl func initialResult (D dict) =
+    Dict.foldl (\_ ( key, value ) result -> func key value result) initialResult dict
+
+
+{-| Folds `func` over the entries in descending order of their projected keys,
+highest first. The ordering function is ignored.
+-}
+foldr : (k -> v -> b -> b) -> b -> Dict c k v -> b
+foldr func initialResult (D dict) =
+    Dict.foldr (\_ ( key, value ) result -> func key value result) initialResult dict
