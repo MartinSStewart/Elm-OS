@@ -167,6 +167,10 @@ fn build(modules: Vec<(String, String)>) -> Result<String, Failure> {
             // Four pieces compiled at once, whatever the number of cores: the bytes depend
             // on it, and the Makefile uses four too (ECO_SPLIT_CODEGEN there).
             .env("ECO_SPLIT_CODEGEN", "4")
+            // eco's dev optimization tier at O1, as the Makefile builds: faster to build,
+            // and as fast to run.
+            .env("ECO_PARALLEL_OPT", "dev")
+            .env("ECO_DEV_OPT_O1", "1")
             // eco writes the pieces to temporary files first, and Elm OS has no /tmp.
             .env("TMPDIR", &tmp)
             .args(["make", "src/ElmOs.elm", &format!("--output={}", path_str(&object))]),

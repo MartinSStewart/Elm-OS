@@ -79,6 +79,11 @@ ifeq ($(origin ECO),undefined)
 # default is one per core, but the bytes depend on the count, so it's fixed: builds on computers
 # with other numbers of cores stay the same. host/init/src/build.rs uses the same number.
 export ECO_SPLIT_CODEGEN := 4
+# eco's "dev" optimization tier with each piece optimized at O1 (tools/eco-patched/0002): a
+# one-line rebuild took 145 s instead of 172 s at the default (cgu tier, O2), on 4 cores, and
+# `make bench` ran as fast (2026-11-28). host/init/src/build.rs uses the same.
+export ECO_PARALLEL_OPT := dev
+export ECO_DEV_OPT_O1 := 1
 # elmos-bin/eco runs bin/eco with a package cache of its own (ECO_DIR/home/.eco), not
 # ~/.eco, which every other 0.2.0 eco shares and fills with files this one can't read.
 ECO        := $(ECO_DIR)/elmos-bin/eco
@@ -285,7 +290,7 @@ $(BUILD)/BOOTX64.EFI: $(KOUT_USB)/.config $(BUILD)/initramfs-usb.cpio $(BUILD)/k
 # decoders for the Model added by tools/wire (for Persist.elm), and the
 # program's entry module, ElmOs.elm. Errors still name src/<Module>.elm and the
 # original line numbers.
-$(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
+$(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/eco-setting $(BUILD)/eco-backend | check-deps
 	cd $(BUILD)/wire && $(ECO) make src/ElmOs.elm --output=$(abspath $@)
 
 WIRE_FLAGS := --runtime elm/src/Wire.elm --entry ElmOs \
@@ -629,6 +634,11 @@ FORCE:
 $(BUILD)/eco-setting: FORCE
 	@mkdir -p $(BUILD); s="$(ECO_BIN) $$($(ECO) --version)"; \
 	  echo "$$s" | cmp -s - $@ || { rm -rf $(BUILD)/wire/eco-stuff $(BUILD)/wire-test/eco-stuff tools/wire/eco-stuff elm/eco-stuff; echo "$$s" > $@; }
+
+# eco's backend settings (above, by ECO): elm.o is made again when they change.
+$(BUILD)/eco-backend: FORCE
+	@mkdir -p $(BUILD); s="$(ECO_SPLIT_CODEGEN) $(ECO_PARALLEL_OPT) $(ECO_DEV_OPT_O1) $(ECO_OPT_LEVEL)"; \
+	  echo "$$s" | cmp -s - $@ || echo "$$s" > $@
 
 # /usr/share/licenses/elmos: Elm OS's LICENSE, THIRD_PARTY.md, and the license texts of
 # everything built into the image (licenses/, Linux's and wpa_supplicant's from their
