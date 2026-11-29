@@ -815,6 +815,109 @@ countForward document line chars phase count =
                     count
 
 
+{-| Takes up to four spaces (or one tab) off the start of each line the selection touches, as
+one change to undo, keeping the selection on the same text. `Nothing` if none of the lines
+starts with whitespace.
+-}
+outdent : Model -> Maybe Model
+outdent model =
+    let
+        document : Document
+        document =
+            model.document
+
+        ( first, _ ) =
+            Document.position (selectionMin model) document
+
+        ( last, _ ) =
+            Document.position (selectionMax model) document
+
+        -- Each line's start and the whitespace to remove from it.
+        removals : List ( Int, Int )
+        removals =
+            Document.lines first (last - first + 1) document
+                |> List.filterMap
+                    (\( n, l ) ->
+                        let
+                            start : Int
+                            start =
+                                Document.lineStart n document
+
+                            spaces : Int
+                            spaces =
+                                if String.startsWith "\t" l.text then
+                                    1
+
+                                else
+                                    leadingSpaces l.text
+                        in
+                        if spaces > 0 then
+                            Just ( start, start + spaces )
+
+                        else
+                            Nothing
+                    )
+
+        -- Where a position in the text is once the whitespace is gone.
+        moved : Int -> Int
+        moved position =
+            List.foldl
+                (\( from, to ) acc -> acc - (min position to - min position from))
+                position
+                removals
+
+        anchor : Int
+        anchor =
+            model.cursorPosition + model.cursorSize
+
+        newCursor : Int
+        newCursor =
+            moved model.cursorPosition
+    in
+    if List.isEmpty removals then
+        Nothing
+
+    else
+        Just
+            (change
+                (List.map (\( from, to ) -> ( from, to, "" )) removals)
+                { cursorPosition = newCursor, cursorSize = moved anchor - newCursor }
+                model
+            )
+
+
+takeWhileBlank : List Char -> List Char
+takeWhileBlank chars =
+    case chars of
+        ch :: rest ->
+            if ch == ' ' || ch == '\t' then
+                ch :: takeWhileBlank rest
+
+            else
+                []
+
+        [] ->
+            []
+
+
+{-| How many spaces (at most four) a line starts with.
+-}
+leadingSpaces : String -> Int
+leadingSpaces string =
+    String.left 4 string
+        |> String.toList
+        |> List.foldl
+            (\ch ( count, going ) ->
+                if going && ch == ' ' then
+                    ( count + 1, True )
+
+                else
+                    ( count, False )
+            )
+            ( 0, True )
+        |> Tuple.first
+
+
 {-| Join Lines (Ctrl+Shift+J): the line break after the cursor's line goes, and so does the
 next line's indentation, leaving one space between the two (none if either side is empty
 or the first ends in a space). With a selection, every line it touches is joined into one
@@ -997,10 +1100,32 @@ keyMsg style ctrl shift key model0 =
                 edit (insert " " model)
 
             Keyboard.Enter ->
-                edit (insert "\n" model)
+                let
+                    -- The new line starts with the indentation of this one (as much of it
+                    -- as is before the cursor).
+                    lineText : String
+                    lineText =
+                        (Document.line line document).text
+
+                    indentation : String
+                    indentation =
+                        String.left
+                            (selectionMin model - lineStart)
+                            (String.fromList (takeWhileBlank (String.toList lineText)))
+                in
+                edit (insert ("\n" ++ indentation) model)
 
             Keyboard.Tab ->
-                edit (insert "    " model)
+                if shift then
+                    case outdent model of
+                        Just outdented ->
+                            edit outdented
+
+                        Nothing ->
+                            edit (insert "    " model)
+
+                else
+                    edit (insert "    " model)
 
             Keyboard.ArrowUp ->
                 moveVertically (toRow (row - 1))
@@ -1672,6 +1797,7 @@ view scale viewport style offset hasFocus underlines model =
                 model
                 ++ (if matchSize > 0 then
                         Scrollbar.marks
+                            Color.scrollbarMarkColor
                             viewport
                             (Coord.plus (scrollbarPosition style) offset)
                             geometry
@@ -1680,6 +1806,25 @@ view scale viewport style offset hasFocus underlines model =
                     else
                         []
                    )
+                ++ (if underlines.revision == model.revision then
+                        Scrollbar.marks
+                            Color.scrollbarErrorMarkColor
+                            viewport
+                            (Coord.plus (scrollbarPosition style) offset)
+                            geometry
+                            (underlines.regions
+                                |> List.map (\region -> problemRow region * height)
+                                |> List.sort
+                            )
+
+                    else
+                        []
+                   )
+
+        -- The row (from 0) a problem starts on.
+        problemRow region =
+            Document.firstRowOf c (region.startLine - 1) document
+                + Document.rowInLine c (Document.line (region.startLine - 1) document).length (region.startColumn - 1)
     in
     Sprite.toDevice scale (box ++ marks ++ selection ++ problemMarks)
         ++ List.concatMap

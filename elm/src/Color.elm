@@ -30,6 +30,7 @@ module Color exposing
     , rgb255
     , rgba255
     , scrollbarColor
+    , scrollbarErrorMarkColor
     , scrollbarMarkColor
     , selectionColor
     , successColor
@@ -215,6 +216,13 @@ dangerColor =
 scrollbarColor : Int -> Color
 scrollbarColor alpha =
     rgba255 232 226 220 alpha
+
+
+{-| The bars on a scroll bar's track that show where the problems of a check are.
+-}
+scrollbarErrorMarkColor : Color
+scrollbarErrorMarkColor =
+    rgb255 255 105 95
 
 
 {-| The bars on a scroll bar's track that show where the matches of a search are.

@@ -22,7 +22,7 @@ is scrolled down: 0 at its top.
 -}
 
 import Bounds exposing (Bounds)
-import Color
+import Color exposing (Color)
 import Coord exposing (Coord)
 import Duration exposing (Duration)
 import Sprite exposing (Triangle)
@@ -241,10 +241,10 @@ view clip trackPosition geometry scrolled state =
 {-| Short bars across the track at the places of the content (each a distance down it, in
 UI pixels) that are marked, such as the matches of a search: the way to see where they are
 without scrolling. They are always shown (never faded) as long as the content scrolls, and
-lie over the thumb. Marks that land on the same pixels are drawn once.
+lie over the thumb, in `color`. Marks that land on the same pixels are drawn once.
 -}
-marks : Bounds UiPixels -> Coord UiPixels -> Geometry -> List Int -> List (Triangle UiPixels)
-marks clip trackPosition geometry places =
+marks : Color -> Bounds UiPixels -> Coord UiPixels -> Geometry -> List Int -> List (Triangle UiPixels)
+marks color clip trackPosition geometry places =
     if scrollable geometry <= 0 || geometry.track <= 0 then
         []
 
@@ -255,7 +255,7 @@ marks clip trackPosition geometry places =
             |> List.concatMap
                 (\top ->
                     Sprite.rectangle
-                        Color.scrollbarMarkColor
+                        color
                         clip
                         (Coord.plus (Coord.xy (width - markWidth) (min top (geometry.track - markHeight))) trackPosition)
                         (Coord.xy markWidth markHeight)

@@ -309,6 +309,31 @@ editing =
                     |> CodeEditor.text
                     |> Expect.equal "axb"
             )
+        , Test.test "Enter keeps the line's indentation"
+            (\_ ->
+                CodeEditor.withText "    ab"
+                    |> CodeEditor.select style 6 6
+                    |> press Keyboard.Enter
+                    |> press (Keyboard.Character "x")
+                    |> CodeEditor.text
+                    |> Expect.equal "    ab\n    x"
+            )
+        , Test.test "Shift+Tab takes the indentation off every selected line"
+            (\_ ->
+                CodeEditor.withText "      a\n  b\nc"
+                    |> pressCtrl (Keyboard.Character "a")
+                    |> (\editor -> Tuple.first (CodeEditor.keyMsg style False True Keyboard.Tab editor))
+                    |> CodeEditor.text
+                    |> Expect.equal "  a\nb\nc"
+            )
+        , Test.test "Shift+Tab with no indentation to remove indents"
+            (\_ ->
+                CodeEditor.withText "a"
+                    |> CodeEditor.select style 0 0
+                    |> (\editor -> Tuple.first (CodeEditor.keyMsg style False True Keyboard.Tab editor))
+                    |> CodeEditor.text
+                    |> Expect.equal "    a"
+            )
         , Test.test "Down keeps the column through a short line"
             (\_ ->
                 CodeEditor.withText "abcdef\nab\nabcdef"
