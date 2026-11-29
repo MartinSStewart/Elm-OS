@@ -51,7 +51,7 @@
     {"key": {"code": 30, "down": true, "repeat": false}},
     {"key": {"code": 30, "down": true, "repeat": true}},
     {"renderer": {"gpu": true, "name": "virgl", "hardwareCursor": true}},
-    {"system": {"kernel": "Linux 6.12.115", "cpu": "QEMU Virtual CPU", "commit": "fe45b53", "build": "local-1a2b3c"}},
+    {"system": {"kernel": "Linux 6.12.115", "cpu": "QEMU Virtual CPU", "commit": "fe45b53", "build": "local-1a2b3c", "restarts": [{"at": 1764450000000, "why": "hung (no answer to a frame for 30 s), so stopped, after 375 s"}]}},
     {"boot": {"initMs": 812, "elmMs": 830, "frameMs": 1204}},
     {"stats": {"cores": 4, "cpu": 12.5, "cpuElm": 3.1, "cpuHost": 1.2, "cpuGpu": 8.2, "memUsed": 120, "memTotal": 1990, "gpuMs": 1.25, "elmMs": 2.5, "drawMs": -1}},
     {"wifiDevice": {"name": "wlan0"}},

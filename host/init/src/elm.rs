@@ -247,6 +247,8 @@ struct State {
     /// these are the ones it may not have got through: if it hangs or crashes, one of
     /// them is the likely cause (see the top).
     sent_since: VecDeque<SentSince>,
+    /// The programs that hung or crashed since boot, the last few, for `ToElm::System`.
+    restarts: VecDeque<protocol::Restart>,
 }
 
 struct Switch {
@@ -378,6 +380,7 @@ fn encode(s: &State, msg: &ToElm) -> Vec<u8> {
             cpu: cpu.clone(),
             commit: commit.clone(),
             build: s.build.clone().unwrap_or_default(),
+            restarts: s.restarts.iter().cloned().collect(),
         }
         .to_bytes(),
         msg => msg.to_bytes(),
@@ -642,6 +645,7 @@ fn supervise() {
                 };
                 let how = describe_exit(&status, hung);
                 log!("host", "the Elm program exited ({how}) after {ran:.1} s");
+                note_restart(&how, ran, hung || !status.as_ref().is_ok_and(|s| s.success()));
                 skip_suspects(drawn, hung || !status.as_ref().is_ok_and(|s| s.success()));
                 if !crate::sys::is_pid1() {
                     // Not Elm OS's /init (a test on a build machine): don't loop.
@@ -705,6 +709,20 @@ fn drop_answered(sent: &mut VecDeque<SentSince>) {
 /// logged messages it got since its last frame are left out of replays (see the top).
 /// One that never drew failed on its start or its replay, not on something it was sent
 /// live, so nothing is skipped for it.
+/// Keeps a program that hung or crashed (`failed`, and not stopped for a switch) for the
+/// next programs' `ToElm::System`.
+fn note_restart(how: &str, ran: f64, failed: bool) {
+    const KEPT: usize = 5;
+    let mut s = state();
+    if !failed || s.switch.is_some() {
+        return;
+    }
+    if s.restarts.len() >= KEPT {
+        s.restarts.pop_front();
+    }
+    s.restarts.push_back(protocol::Restart { at: protocol::wall_clock_ms(), why: format!("{how}, after {ran:.0} s") });
+}
+
 fn skip_suspects(drawn: bool, failed: bool) {
     let seqs: Vec<u64> = {
         let mut s = state();

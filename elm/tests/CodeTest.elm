@@ -1,4 +1,4 @@
-module CodeTest exposing (forgetting, history, navigation, running, suite)
+module CodeTest exposing (forgetting, history, navigation, reopening, running, suite)
 
 import Code
 import Code.Types exposing (BuildStatus(..), GitStatus(..), UiId(..))
@@ -330,4 +330,52 @@ navigation =
                     |> (\( model, _ ) -> ( model.module_, model.usages ))
                     |> Expect.equal ( Just "TextInputMultiline", Nothing )
             )
+        ]
+
+
+{-| Changing module saves the one that was open only when its text box has changes of
+its own: a box that doesn't hold the module (a migration that couldn't carry it over
+leaves it empty) mustn't empty the module, and is filled with it again as a program
+starts.
+-}
+reopening : Test
+reopening =
+    let
+        window =
+            Coord.xy 832 1035
+
+        start =
+            Code.init
+                |> (\init -> { init | saved = SeqDict.fromList [ ( "A", "module A exposing (a)\n" ), ( "B", "module B exposing (b)\n" ) ], module_ = Just "A" })
+
+        emptied =
+            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState CodeEditor.init) Ui.init
+
+        boxText uiState =
+            CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState)
+    in
+    Test.describe "reopening"
+        [ Test.test "an emptied box isn't saved over the module"
+            (\_ ->
+                let
+                    ( model, _, _ ) =
+                        Code.onClick (ModuleButton "B") (Code.style window start) emptied start
+                in
+                SeqDict.get "A" model.saved |> Expect.equal (Just "module A exposing (a)\n")
+            )
+        , Test.test "changes in the box are saved"
+            (\_ ->
+                let
+                    edited =
+                        Ui.insertElement (UiId.Code Input)
+                            (Ui.CodeEditorState (CodeEditor.withText "module A exposing (a)\n" |> CodeEditor.replaceAll (Code.style window start) "module A exposing (a, b)\n"))
+                            Ui.init
+
+                    ( model, _, _ ) =
+                        Code.onClick (ModuleButton "B") (Code.style window start) edited start
+                in
+                SeqDict.get "A" model.saved |> Maybe.map (String.contains "exposing (a, b)") |> Expect.equal (Just True)
+            )
+        , Test.test "an emptied box shows the module again as a program starts"
+            (\_ -> boxText (Code.reloadShown emptied start) |> Expect.equal "module A exposing (a)\n")
         ]

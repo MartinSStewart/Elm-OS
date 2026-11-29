@@ -95,6 +95,15 @@ pub struct Scene {
 /// A screen the host draws on. Displays sit side by side in one space that the mouse
 /// moves through (`ToElm::Mouse` is in it): `x`, `y` is where the display's top left
 /// corner is in that space, in pixels.
+/// A program that hung or crashed: when (the wall clock, in whole milliseconds since
+/// 1970) and how, as the host's log says it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Restart {
+    pub at: f64,
+    pub why: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Display {
@@ -396,7 +405,9 @@ pub enum ToElm {
     /// For the about page. `build` is the build running (programs on the data disk):
     /// "" for the built-in one, the commit's first 12 digits for a deployed one, or
     /// "local-..." for one made on this computer. Each program is told its own.
-    System { kernel: String, cpu: String, commit: String, build: String },
+    /// `restarts`: the times since boot that a program hung or crashed and was started
+    /// again, oldest first (the last few), for the Debug app.
+    System { kernel: String, cpu: String, commit: String, build: String, restarts: Vec<Restart> },
     /// Once, when the first frame is on screen: milliseconds since the kernel started.
     Boot { init_ms: f64, elm_ms: f64, frame_ms: f64 },
     /// For the debug overlay, every second. -1 for a time the host doesn't know.

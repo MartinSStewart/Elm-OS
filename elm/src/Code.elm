@@ -18,6 +18,7 @@ module Code exposing
     , onClick
     , openFind
     , programStarted
+    , reloadShown
     , save
     , saveShown
     , style
@@ -190,7 +191,7 @@ saveShown boxStyle uiState model =
 
         formatted : String
         formatted =
-            Formatter.format text |> Maybe.withDefault text
+            Formatter.format text |> Maybe.withDefault (Formatter.flat text)
     in
     ( saveText formatted model
     , Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle formatted editor |> CodeEditor.markSaved)) uiState
@@ -204,7 +205,7 @@ goes on top of the commit it was made from).
 -}
 save : String -> Model -> Model
 save text model =
-    saveText (Formatter.format text |> Maybe.withDefault text) model
+    saveText (Formatter.format text |> Maybe.withDefault (Formatter.flat text)) model
 
 
 saveText : String -> Model -> Model
@@ -255,7 +256,7 @@ onClick id boxStyle uiState model =
             ( model, uiState, [] )
 
         ModuleButton name ->
-            openModule name (CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState)) uiState model
+            openModule name (Ui.getCodeEditor (UiId.Code Input) uiState) uiState model
 
         SaveButton ->
             let
@@ -883,11 +884,13 @@ buildUpdate status model =
             { model | build = Just status }
 
 
-{-| Shows the module in the text box (when it isn't already there). The text of the module
-that was open is saved first, so changing module never loses a change.
+{-| Shows the module in the text box (when it isn't already there). The module that was
+open is saved first when `editor` has changes that aren't saved, so changing module never
+loses a change. (Only then: a box with no changes of its own may not hold the module, such
+as one emptied by a migration, and saving it would empty the module.)
 -}
-openModule : String -> String -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
-openModule name text uiState model =
+openModule : String -> CodeEditor.Model -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
+openModule name editor uiState model =
     if model.module_ == Just name then
         ( { model | showErrors = False, committing = False }
         , Ui.setFocus (Just (UiId.Code Input)) uiState
@@ -898,13 +901,36 @@ openModule name text uiState model =
         let
             saved : Model
             saved =
-                if model.module_ == Nothing then
+                if model.module_ == Nothing || CodeEditor.isSaved editor then
                     model
 
                 else
-                    save text model
+                    save (CodeEditor.text editor) model
         in
         load name uiState { saved | module_ = Just name, committing = False }
+
+
+{-| As a program starts: shows the open module's text again if the text box has no
+changes of its own but doesn't hold it, as after a migration that couldn't carry the box
+over (it comes back empty).
+-}
+reloadShown : Ui.Model UiId.UiId -> Model -> Ui.Model UiId.UiId
+reloadShown uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Input) uiState
+    in
+    case Maybe.andThen (\name -> moduleText name model) model.module_ of
+        Just text ->
+            if CodeEditor.isSaved editor && CodeEditor.text editor /= text then
+                Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText text)) uiState
+
+            else
+                uiState
+
+        Nothing ->
+            uiState
 
 
 
@@ -1164,12 +1190,8 @@ remember (the caller keeps the history).
 goTo : CodeEditor.Style -> Place -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
 goTo boxStyle target uiState model =
     let
-        text : String
-        text =
-            CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState)
-
         ( opened, uiState2, _ ) =
-            openModule target.module_ text uiState model
+            openModule target.module_ (Ui.getCodeEditor (UiId.Code Input) uiState) uiState model
 
         editor : CodeEditor.Model
         editor =

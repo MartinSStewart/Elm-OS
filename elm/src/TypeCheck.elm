@@ -4,6 +4,7 @@ module TypeCheck exposing
     , Shown
     , TypeCheckCache
     , emptyCache
+    , forgetResults
     , frame
     , latest
     , progress
@@ -36,6 +37,7 @@ import Compiler.IR.Canonical.Interface as I
 import Compiler.Parse.Module as Parse
 import Dict exposing (Dict)
 import Extra.Base64 as Base64
+import Formatter
 import Generated.PackageInterfaces
 import Set exposing (Set)
 
@@ -148,7 +150,10 @@ frame elapsed moduleText maybeShown ((TypeCheckCache data) as cache) =
                     TypeCheckCache waited
 
                 else
-                    case step moduleText shown.module_ (shown.text ()) (TypeCheckCache waited) of
+                    -- Flat: the text box's text is built from its lines, and eco's
+                    -- parser takes minutes over a String built from thousands of pieces
+                    -- (see Formatter.format), so the hang watchdog stopped Elm OS.
+                    case step moduleText shown.module_ (Formatter.flat (shown.text ())) (TypeCheckCache waited) of
                         ( TypeCheckCache stepped, Working sofar ) ->
                             TypeCheckCache { stepped | working = Just sofar }
 
@@ -158,6 +163,14 @@ frame elapsed moduleText maybeShown ((TypeCheckCache data) as cache) =
                                     | working = Nothing
                                     , results = Dict.insert shown.module_ { revision = shown.revision, problems = problems } stepped.results
                                 }
+
+
+{-| Forgets what the checks of the modules shown found, so the one shown is checked again
+(against the modules it imports, which are checked again when their text changed).
+-}
+forgetResults : TypeCheckCache -> TypeCheckCache
+forgetResults (TypeCheckCache data) =
+    TypeCheckCache { data | results = Dict.empty }
 
 
 {-| The last check of `module_`: the version of its text it checked, and what it found.
@@ -244,7 +257,7 @@ step sourceText name text (TypeCheckCache cache) =
 
                         result : Checker.Result
                         result =
-                            Checker.check Parse.Application applicationPackage (interfaces packages upToDate) nextText
+                            Checker.check Parse.Application applicationPackage (interfaces packages upToDate) (Formatter.flat nextText)
                     in
                     ( TypeCheckCache
                         { cache

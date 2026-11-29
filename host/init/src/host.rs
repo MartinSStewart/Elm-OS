@@ -511,7 +511,8 @@ fn send_system() {
         commit: std::fs::read_to_string("/etc/elmos/commit")
             .map(|s| s.trim().to_owned())
             .unwrap_or_else(|_| "unknown".into()),
-        build: String::new(), // filled in for each program (elm.rs)
+        build: String::new(),     // filled in for each program (elm.rs)
+        restarts: Vec::new(), // the same
     });
 }
 

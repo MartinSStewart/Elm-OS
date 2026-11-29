@@ -48,7 +48,7 @@ model put value =
 
 
 tree_About_Types_SystemInfo put value =
-    ModelTree.record [ "kernel", "cpu", "commit", "build" ] (field_About_Types_SystemInfo put value)
+    ModelTree.record [ "kernel", "cpu", "commit", "build", "restarts" ] (field_About_Types_SystemInfo put value)
 
 
 field_About_Types_SystemInfo put value i =
@@ -62,8 +62,11 @@ field_About_Types_SystemInfo put value i =
         2 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | commit = x })) value.commit
 
-        _ ->
+        3 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | build = x })) value.build
+
+        _ ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "at", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ), ( "why", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | why = x1 })) value1.why ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | restarts = x })) value.restarts
 
 
 tree_About_Types_UiId put value =

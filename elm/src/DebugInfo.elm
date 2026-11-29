@@ -33,6 +33,7 @@ type alias Info =
     , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix }
     , time : Maybe Time.Posix -- the wall clock now
     , utcOffsetMinutes : Maybe Int
+    , restarts : List { at : Int, why : String } -- programs that hung or crashed since boot
     }
 
 
@@ -184,6 +185,7 @@ view model size =
                        , line "Frame" (frameText model.frameIntervals) size2
                        , line "Snapshot" (snapshotText model) size2
                        ]
+                    ++ restartLines model size2
                     ++ statsLines
                     ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
                             :: line "Battery" (BootInfo.batteryText model.bootInfo) size2
@@ -270,6 +272,31 @@ percentOfFrame ms frameIntervals =
 
         intervals ->
             " (" ++ Weather.fixed 0 (100 * ms * toFloat (List.length intervals) / max 0.001 (List.sum intervals)) ++ "%)"
+
+
+{-| Each time since boot that a program hung or crashed and Elm OS started again, newest
+first, or that there were none.
+-}
+restartLines : Info -> Coord UiPixels -> List (Ui.Element UiId)
+restartLines model size =
+    case List.reverse model.restarts of
+        [] ->
+            [ line "Restarts" "none since boot" size ]
+
+        restarts ->
+            List.indexedMap
+                (\i restart ->
+                    line
+                        (if i == 0 then
+                            "Restarts"
+
+                         else
+                            ""
+                        )
+                        (Clock.timeOnly model.utcOffsetMinutes (Time.millisToPosix restart.at) ++ ": " ++ restart.why)
+                        size
+                )
+                restarts
 
 
 {-| The size of the Model's newest snapshot, and when it was written.

@@ -535,6 +535,22 @@ frameWindow =
 
 update : Msg -> Model -> ( Model, List Effect )
 update msg model =
+    let
+        ( updated, effects ) =
+            updateHelp msg model
+    in
+    -- A module's check also depends on the modules it imports: when one of them is saved
+    -- (or reverted), the shown module is checked again. (The same SeqDict when nothing
+    -- was saved, which == sees at once.)
+    if updated.code.saved == model.code.saved then
+        ( updated, effects )
+
+    else
+        ( { updated | typeCheck = TypeCheck.forgetResults updated.typeCheck }, effects )
+
+
+updateHelp : Msg -> Model -> ( Model, List Effect )
+updateHelp msg model =
     case msg of
         Tick time ->
             let
@@ -1199,9 +1215,15 @@ step event model =
 
         System info ->
             -- The host says this as a program starts.
+            let
+                code : Code.Model
+                code =
+                    Code.programStarted info.build model.code |> Code.forgetPushed BuildInfo.commit
+            in
             ( { model
                 | system = Just info
-                , code = Code.programStarted info.build model.code |> Code.forgetPushed BuildInfo.commit
+                , code = code
+                , uiState = Code.reloadShown model.uiState code
                 , install = Install.programStarted model.install
               }
             , -- Also to know whether Elm OS started from the USB stick (Install.fromUsbStick).
@@ -3661,6 +3683,7 @@ appConfig app model =
                     , lastSnapshot = model.lastSnapshot
                     , time = model.time
                     , utcOffsetMinutes = model.utcOffsetMinutes
+                    , restarts = Maybe.map .restarts model.system |> Maybe.withDefault []
                     }
             , limits = DebugInfo.limits
             }
@@ -3890,6 +3913,19 @@ testFacts model uis =
     , json "editor" (E.string (Ui.getTextInputMultiline (Editor Editor.Types.Input) model.uiState).input.current.text)
     , json "calculator" (E.string (Calculator.display model.calculator))
     , json "code" (Code.testFact model.code)
+    , json "typecheck"
+        (case TypeCheck.progress model.typeCheck of
+            Just working ->
+                E.object [ ( "done", E.int working.done ), ( "total", E.int working.total ) ]
+
+            Nothing ->
+                case Maybe.andThen (\name -> TypeCheck.latest name model.typeCheck) model.code.module_ of
+                    Just checked ->
+                        E.object [ ( "problems", E.list (\problem -> E.string problem.title) checked.problems ) ]
+
+                    Nothing ->
+                        E.null
+        )
     , json "install" (Install.testFact model.install)
     , json "history" (History.testFact model.history)
     , json "wifi"

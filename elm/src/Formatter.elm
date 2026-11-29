@@ -1,4 +1,4 @@
-module Formatter exposing (format)
+module Formatter exposing (flat, format)
 
 {-| Formats Elm code as elm-format 0.8.8 does, with eco's parser and its port of
 elm-format's printer (src/Compiler, src/Common: see tools/format/README.md).
@@ -28,7 +28,8 @@ format text =
 
 
 {-| The same text, in one piece (String.map makes a new String of its own). Not
-`String.map identity`, which elm-review's Simplify would turn back into `text`.
+`String.map identity`, which elm-review's Simplify would turn back into `text`. Anything
+that parses a text built from pieces (the text box's) needs it first (see `format`).
 -}
 flat : String -> String
 flat text =
