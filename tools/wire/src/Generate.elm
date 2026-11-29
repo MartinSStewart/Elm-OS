@@ -1200,7 +1200,7 @@ walk defs used path ty ( found, errors ) =
                 Tuple.mapFirst (\f -> ( key, keyName key ) :: f) inner
 
             else
-                ( found, (path ++ ": " ++ keyName key ++ " comes from a package, and tools/wire doesn't know how to save it") :: errors )
+                ( found, (path ++ ": " ++ missingOrPackageError defs key) :: errors )
 
         TFunction ->
             ( found, (path ++ ": a function can't be saved") :: errors )
@@ -1210,6 +1210,29 @@ walk defs used path ty ( found, errors ) =
 
         TUnknown name ->
             ( found, (path ++ ": " ++ unknownTypeError defs name) :: errors )
+
+
+{-| A type that has no definition: either the module is ours and doesn't define
+it (the reference is stale, e.g. the type moved), or it comes from a package.
+-}
+missingOrPackageError : Dict Key Def -> Key -> String
+missingOrPackageError defs ( moduleName, name ) =
+    if Dict.keys defs |> List.any (\( m, _ ) -> m == moduleName) then
+        keyName ( moduleName, name )
+            ++ " not found: "
+            ++ moduleName
+            ++ " doesn't define a type "
+            ++ name
+            ++ (case Dict.keys defs |> List.filter (\( _, n ) -> n == name) |> List.map keyName of
+                    [] ->
+                        ""
+
+                    candidates ->
+                        "; did you mean " ++ String.join " or " candidates ++ "?"
+               )
+
+    else
+        keyName ( moduleName, name ) ++ " comes from a package, and tools/wire doesn't know how to save it"
 
 
 userRefs : Dict Key Def -> List Ty -> Set Key

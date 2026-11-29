@@ -444,6 +444,13 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	! grep -q "^type" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Leaf.elm
 	grep -q "^leaf : Evergreen.V1.Nest.Leaf.Leaf" $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	cd $(BUILD)/wire-freeze-test && $(ECO) make src/Evergreen/Migrate/V2.elm --output=/dev/null
+	# A reference to a type its own module doesn't define (it moved) is reported as missing,
+	# with where one of that name is, not as a package type.
+	rm -rf $(BUILD)/wire-stale && mkdir -p $(BUILD)/wire-stale && cp -r $(BUILD)/wire-test/in $(BUILD)/wire-stale/in
+	sed -i 's/^    , opaque : Opaque/    , opaque : Things.Colour/' $(BUILD)/wire-stale/in/WireApp.elm
+	! $(BUILD)/wire-tool --src $(BUILD)/wire-stale/in --out $(BUILD)/wire-stale/out --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg 2> $(BUILD)/wire-stale/err
+	grep -q "Sub.Things.Colour not found.*did you mean Sub.Everything.Colour" $(BUILD)/wire-stale/err
 	@echo "passed: test-wire" $(SAY)
 
 $(BUILD)/wire-tool: $(BUILD)/wire-tool.o
