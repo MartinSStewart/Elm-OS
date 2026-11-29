@@ -9,6 +9,7 @@ module Persist exposing
     , fromHost
     , hash
     , init
+    , namedShape
     , program
     , restore
     , unframe
@@ -41,12 +42,15 @@ by the host, as the bytes it sends, which is quick and needs nothing from the Ms
     (each carries its number) and then `HostMessage.ReplayDone upto`, the number of
     the last message an earlier program got. Every message after that is new.
   - Messages that come meanwhile wait, and are applied once the log is replayed.
-  - A snapshot is format, version, modelHash, n, model and pending, in Wire3
+  - A snapshot is format, version, modelHash, n, model, pending and structureHash, in Wire3
     (Wire.elm: Lamdera's format, which the Model's codecs write too), written with
     `Effect.WriteSnapshot { data, seq = n }`; the host adds its length and CRC-32
     (`frame`) and writes it atomically, then drops the logged messages up to `n`.
     `version` is the version of the Model's types (elm/src/Evergreen, see
-    tools/wire), and `modelHash` is of their shape. A snapshot of an earlier version
+    tools/wire), `modelHash` is of their shape, with the types' names, and
+    `structureHash` of their structure, without them (see `sameTypes`; snapshots
+    from before there was one end at `pending`, and a build from then reads only
+    as far as that, so it still reads a newer one). A snapshot of an earlier version
     is migrated to this build's. A snapshot that can't be read is kept as
     `snapshot-unreadable`, and the Model starts afresh (without the log, which
     belongs to that snapshot). `pending` is the ids of the HTTP requests not yet
@@ -602,6 +606,7 @@ writeSnapshot config codecs app pending seq =
                     , Wire.encodeSnapshotInt seq
                     , Wire.encodeBytes (Wire.toBytes (codecs.encodeModel app))
                     , Wire.encodeList Wire.encodeString pending
+                    , Wire.encodeString (structureShape codecs.modelShape |> Maybe.map hash |> Maybe.withDefault "")
                     ]
                 )
 
@@ -624,6 +629,38 @@ snapshotFormat =
 hash : String -> String
 hash shape =
     hex8 (crc32 (BE.encode (BE.string shape)))
+
+
+{-| The shape with the types' names in a shape from tools/wire (`Codecs.modelShape`,
+`versionShape`). tools/wire gives two lines, its structure and then that, and gave
+only that before structures.
+-}
+namedShape : String -> String
+namedShape shape =
+    String.lines shape |> List.filter (String.startsWith "root=") |> List.head |> Maybe.withDefault shape
+
+
+{-| The structure in a shape from tools/wire, if it has one: the Model's types without
+their names (tools/wire's `rootStructure`), so a type moved to another module keeps it.
+-}
+structureShape : String -> Maybe String
+structureShape shape =
+    String.lines shape |> List.filter (String.startsWith "structure;") |> List.head
+
+
+{-| Whether a snapshot's Model is of the types `shape` describes, so its bytes read as
+them: the same structure, or for a snapshot with no structure hash, the same shape.
+The same shape means the same structure too, but not the other way: moving a type to
+another module changes the shape only.
+-}
+sameTypes : String -> Saved -> Bool
+sameTypes shape snapshot =
+    case ( structureShape shape, snapshot.structureHash ) of
+        ( Just structure, Just savedStructure ) ->
+            hash structure == savedStructure
+
+        _ ->
+            hash (namedShape shape) == snapshot.modelHash
 
 
 
@@ -677,23 +714,43 @@ restore config codecs file =
 
 
 type alias Saved =
-    { version : Int, modelHash : String, seq : Int, model : Bytes, pending : List String }
+    { version : Int, modelHash : String, seq : Int, model : Bytes, pending : List String, structureHash : Maybe String }
 
 
-{-| This format only: earlier ones (JSON) start afresh.
+{-| This format only: earlier ones (JSON) start afresh. With its structure hash, or
+without when it has none (`withStructure` False).
 -}
-decodeSaved : BD.Decoder Saved
-decodeSaved =
+decodeSaved : Bool -> BD.Decoder Saved
+decodeSaved withStructure =
     Wire.decodeString
         |> BD.andThen
             (\format ->
                 if format == snapshotFormat then
-                    BD.map5 Saved
+                    BD.map5 (\version modelHash seq model pending -> Saved version modelHash seq model pending Nothing)
                         Wire.decodeSnapshotInt
                         Wire.decodeString
                         Wire.decodeSnapshotInt
                         Wire.decodeBytes
                         (Wire.decodeList Wire.decodeString)
+                        |> BD.andThen
+                            (\base ->
+                                if withStructure then
+                                    Wire.decodeString
+                                        |> BD.map
+                                            (\structureHash ->
+                                                { base
+                                                    | structureHash =
+                                                        if structureHash == "" then
+                                                            Nothing
+
+                                                        else
+                                                            Just structureHash
+                                                }
+                                            )
+
+                                else
+                                    BD.succeed base
+                            )
 
                 else
                     BD.fail
@@ -704,7 +761,7 @@ readSnapshot : Codecs model -> Bytes -> Result String (Restored model)
 readSnapshot codecs data =
     case unframe data of
         [ payload ] ->
-            case BD.decode decodeSaved payload of
+            case orElse (\_ -> BD.decode (decodeSaved False) payload) (BD.decode (decodeSaved True) payload) of
                 Nothing ->
                     Err "the snapshot isn't in this build's format"
 
@@ -712,7 +769,7 @@ readSnapshot codecs data =
                     if s.version > codecs.version then
                         Err ("the snapshot is of version " ++ String.fromInt s.version ++ " of the Model, newer than this build's " ++ String.fromInt codecs.version)
 
-                    else if Maybe.map hash (codecs.versionShape s.version) /= Just s.modelHash then
+                    else if Maybe.map (\shape -> sameTypes shape s) (codecs.versionShape s.version) /= Just True then
                         Err ("the snapshot's Model isn't of the types that version " ++ String.fromInt s.version ++ " has here")
 
                     else
@@ -917,3 +974,13 @@ crcTable =
                 n
                 (List.range 1 8)
         )
+
+
+orElse : (() -> Maybe a) -> Maybe a -> Maybe a
+orElse other first =
+    case first of
+        Just _ ->
+            first
+
+        Nothing ->
+            other ()

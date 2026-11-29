@@ -684,6 +684,7 @@ $(BUILD)/initramfs.cpio: $(INITRAMFS_DEPS) $(BUILD)/licenses/.done tools/copy-li
 	cp $(BUILD)/host-version $(BUILD)/rootfs/etc/elmos/host-version
 	cp $(BUILD)/model-version $(BUILD)/rootfs/etc/elmos/model-version
 	cp $(BUILD)/wire/src/model-shape $(BUILD)/rootfs/etc/elmos/model-shape
+	cp $(BUILD)/wire/src/model-structure $(BUILD)/rootfs/etc/elmos/model-structure
 ifeq ($(GPU),1)
 	mkdir -p $(BUILD)/rootfs/usr/bin
 	cp $(BUILD)/elmos-gpu $(BUILD)/rootfs/usr/bin/

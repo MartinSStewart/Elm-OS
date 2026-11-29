@@ -18,10 +18,13 @@
 //! afresh at each boot), in two halves:
 //!
 //!   1. Write the sources (only the files that changed, so eco recompiles less).
-//!   2. tools/wire into wire/src. It also writes wire/src/model-shape: the Model's
-//!      version and the shape of its types. Unless that is the running build's
-//!      (/etc/elmos/model-shape, or its manifest's), stop: carrying the Model over to
-//!      other types needs a migration, which builds made here don't do yet.
+//!   2. tools/wire into wire/src. It also writes wire/src/model-structure: the Model's
+//!      version and the structure of its types (without their names, so a type can
+//!      move to another module). Unless that is the running build's
+//!      (/etc/elmos/model-structure, or its manifest's), stop: carrying the Model over
+//!      to other types needs a migration, which builds made here don't do yet. A
+//!      running build from before there were structures has only model-shape, the
+//!      types with their names, which is compared then.
 //!   3. The quick build: eco's JavaScript build (a second or two), put on the data disk
 //!      as local-js-<SHA-256> and switched to (elm::switch_to, which carries the Model
 //!      over and goes back if it fails). It runs in /tools/node with
@@ -216,7 +219,7 @@ struct Quick {
     /// None when there's no quick build to switch to: the tools partition has no Node
     /// (one written before it had), or this quick build is running already.
     name: Option<String>,
-    shape: String,
+    shape: Shape,
     /// The JavaScript's SHA-256 (in hex), also in the native build's manifest: when the
     /// running build has it, nothing changed.
     js_hash: String,
@@ -249,8 +252,11 @@ fn quick_build(modules: Vec<(String, String)>) -> Result<Quick, Failure> {
             .args(["--entry", "ElmOs", "--config", "Main.persistConfig", "--model", "Main.Model", "--msg", "Main.Msg"])
             .args(["--draft", "yes"]),
     )?;
-    let shape = std::fs::read_to_string(wire.join("src/model-shape"))
-        .map_err(|e| fail("Writing the Model's codecs", format!("tools/wire wrote no model-shape: {e}")))?;
+    let shape = Shape {
+        named: std::fs::read_to_string(wire.join("src/model-shape"))
+            .map_err(|e| fail("Writing the Model's codecs", format!("tools/wire wrote no model-shape: {e}")))?,
+        structure: std::fs::read_to_string(wire.join("src/model-structure")).ok(),
+    };
     check_shape(&shape)?;
 
     if !Path::new(elm::NODE).exists() {
@@ -309,7 +315,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// The manifest of a build made here (programs.rs reads it).
-fn manifest(shape: &str, js_hash: &str) -> serde_json::Value {
+fn manifest(shape: &Shape, js_hash: &str) -> serde_json::Value {
     let base = programs::commit(&elm::running_build()).unwrap_or_default();
     let base = base.strip_suffix("-local").unwrap_or(&base).to_owned();
     serde_json::json!({
@@ -317,8 +323,9 @@ fn manifest(shape: &str, js_hash: &str) -> serde_json::Value {
         // The image's own build, so a newer image makes this one out of date (programs.rs).
         "builtIn": std::fs::read_to_string("/etc/elmos/commit").unwrap_or_default().trim(),
         "hostVersion": std::fs::read_to_string("/etc/elmos/host-version").unwrap_or_default().trim(),
-        "modelVersion": shape.lines().next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0),
-        "modelShape": shape,
+        "modelVersion": shape.named.lines().next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0),
+        "modelShape": shape.named,
+        "modelStructure": shape.structure,
         "jsHash": js_hash,
     })
 }
@@ -422,34 +429,178 @@ fn path_str(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// Refuses a build whose Model isn't of the running build's types.
-fn check_shape(shape: &str) -> Result<(), Failure> {
+/// What tools/wire says the Model's types are: model-shape (version, then the types
+/// with their names) and model-structure (version, then the types without their names),
+/// which tools/wire from before there were structures doesn't write.
+struct Shape {
+    named: String,
+    structure: Option<String>,
+}
+
+/// Refuses a build whose Model isn't of the running build's types. They are compared by
+/// structure, which a type moved to another module keeps, as it keeps the bytes the
+/// Model is saved as (Persist.elm compares snapshots the same way). Only when either
+/// build has no structure are they compared by name.
+fn check_shape(shape: &Shape) -> Result<(), Failure> {
     let step = "Checking the Model's types";
     running(step);
-    let Some(running_shape) = programs::model_shape(&elm::running_build()) else {
+    let running_build = elm::running_build();
+    let Some(running_shape) = programs::model_shape(&running_build) else {
         return Err(fail(
             step,
             "The running build doesn't say what its Model's types are (it was made before builds kept that), so there's no telling whether this one could carry its Model over.",
         ));
     };
-    if running_shape.trim() == shape.trim() {
+    let by_structure = match (programs::model_structure(&running_build), &shape.structure) {
+        (Some(running), Some(ours)) => Some(running.trim() == ours.trim()),
+        _ => None,
+    };
+    if by_structure.unwrap_or_else(|| running_shape.trim() == shape.named.trim()) {
         return Ok(());
     }
-    let ours: Vec<&str> = running_shape.trim().split(';').collect();
-    let theirs: Vec<&str> = shape.trim().split(';').collect();
-    let changed: Vec<String> = theirs
-        .iter()
-        .filter(|t| !ours.contains(t))
-        .map(|t| format!("  now:    {}", t.chars().take(300).collect::<String>()))
-        .chain(ours.iter().filter(|o| !theirs.contains(o)).map(|o| format!("  before: {}", o.chars().take(300).collect::<String>())))
-        .collect();
+    let differences = describe_differences(&running_shape, &shape.named);
+    let what = if differences.is_empty() {
+        if by_structure.is_none() {
+            "Only where the types are defined differs, but the running build was made before builds kept the types' structure, so it can't tell that from a change. Build and run once without moving types (or update first), then move them.".to_owned()
+        } else {
+            "Something in how the types are put together differs, though no type's fields or variants do (the order of a type's variables, say).".to_owned()
+        }
+    } else {
+        format!("What differs:\n{}", differences.join("\n"))
+    };
     Err(fail(
         step,
         format!(
-            "These changes change the types in the Model, so the running Model can't be carried over to the new build without a migration, which builds made here can't do yet. Change the code so the types stay the same.\n\nWhat differs:\n{}",
-            changed.join("\n")
+            "These changes change the types in the Model, so the running Model can't be carried over to the new build without a migration, which builds made here can't do yet. Change the code so the types stay the same. (Moving a type to another module is fine.)\n\n{what}"
         ),
     ))
+}
+
+/// The differences between two model-shape files, a line each, for people: types
+/// that only moved to another module are left out (two types are the same if their
+/// names and definitions are, with the modules taken out), and for a type in both
+/// only the fields or variants that differ are shown.
+fn describe_differences(before: &str, now: &str) -> Vec<String> {
+    let (before_version, before_types) = parse_shape(before);
+    let (now_version, now_types) = parse_shape(now);
+    let mut lines = Vec::new();
+    if before_version != now_version {
+        lines.push(format!("  The Model's version: {now_version} now, {before_version} before."));
+    }
+    let unqualified = |types: &[(String, String)]| -> Vec<(String, String)> {
+        types.iter().map(|(n, s)| (unqualify(n), unqualify(s))).collect()
+    };
+    let (before_plain, now_plain) = (unqualified(&before_types), unqualified(&now_types));
+    let mut before_left: Vec<&(String, String)> =
+        before_types.iter().zip(&before_plain).filter(|(_, p)| !now_plain.contains(p)).map(|(t, _)| t).collect();
+    let mut now_left: Vec<&(String, String)> =
+        now_types.iter().zip(&now_plain).filter(|(_, p)| !before_plain.contains(p)).map(|(t, _)| t).collect();
+    // Pair each type left with the one before of the same name, or failing that, the
+    // only one of the same name without its module.
+    let now_plain_left: Vec<String> = now_left.iter().map(|t| unqualify(&t.0)).collect();
+    let mut pairs = Vec::new();
+    now_left.retain(|now_type| {
+        let same_name = |b: &&(String, String)| b.0 == now_type.0;
+        let same_plain = |b: &&(String, String)| unqualify(&b.0) == unqualify(&now_type.0);
+        let found = before_left.iter().position(same_name).or_else(|| {
+            let matching: Vec<usize> = before_left.iter().enumerate().filter(|(_, b)| same_plain(b)).map(|(i, _)| i).collect();
+            let now_matching = now_plain_left.iter().filter(|n| **n == unqualify(&now_type.0)).count();
+            (matching.len() == 1 && now_matching == 1).then(|| matching[0])
+        });
+        match found {
+            Some(i) => {
+                pairs.push((before_left.remove(i), *now_type));
+                false
+            }
+            None => true,
+        }
+    });
+    for (before_type, now_type) in pairs {
+        if before_type.0 == now_type.0 {
+            lines.push(format!("  {} changed:", now_type.0));
+        } else {
+            lines.push(format!("  {} (now {}) changed:", before_type.0, now_type.0));
+        }
+        let (before_parts, now_parts) = (parts(&before_type.1), parts(&now_type.1));
+        let plain = |ps: &[String]| ps.iter().map(|p| unqualify(p)).collect::<Vec<_>>();
+        let (before_plain, now_plain) = (plain(&before_parts), plain(&now_parts));
+        for (p, q) in now_parts.iter().zip(&now_plain) {
+            if !before_plain.contains(q) {
+                lines.push(format!("    now:    {p}"));
+            }
+        }
+        for (p, q) in before_parts.iter().zip(&before_plain) {
+            if !now_plain.contains(q) {
+                lines.push(format!("    before: {p}"));
+            }
+        }
+    }
+    for (name, shape) in now_left {
+        lines.push(format!("  New type {name} = {shape}"));
+    }
+    for (name, shape) in before_left {
+        lines.push(format!("  Gone: type {name} = {shape}"));
+    }
+    lines
+}
+
+/// A model-shape file's version, and each type (but the root) as name and shape.
+fn parse_shape(text: &str) -> (String, Vec<(String, String)>) {
+    let mut lines = text.trim().lines();
+    let version = lines.next().unwrap_or("").trim().to_owned();
+    let types = lines
+        .collect::<Vec<_>>()
+        .join("\n")
+        .split(';')
+        .filter(|t| !t.starts_with("root="))
+        .filter_map(|t| t.split_once('=').map(|(n, s)| (n.to_owned(), s.to_owned())))
+        .collect();
+    (version, types)
+}
+
+/// A type's shape in parts: a record's fields, or a custom type's variants.
+fn parts(shape: &str) -> Vec<String> {
+    let (inner, separator) = match shape.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
+        Some(fields) => (fields, ','),
+        None => (shape, '|'),
+    };
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut current = String::new();
+    for c in inner.chars() {
+        match c {
+            '(' | '{' => depth += 1,
+            ')' | '}' => depth -= 1,
+            _ => {}
+        }
+        if c == separator && depth == 0 {
+            out.push(std::mem::take(&mut current));
+        } else {
+            current.push(c);
+        }
+    }
+    out.push(current);
+    out
+}
+
+/// `text` with every name's module taken out: `History.Types.Model` is `Model`.
+fn unqualify(text: &str) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String| {
+        out.push_str(word.rsplit('.').next().unwrap_or(""));
+        word.clear();
+    };
+    for c in text.chars() {
+        if c.is_alphanumeric() || c == '_' || c == '.' {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
 }
 
 /// Runs a tool, giving what it wrote if it fails.
@@ -582,3 +733,31 @@ fn mount_tools() -> Result<(), String> {
     Ok(())
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moved_types_are_left_out() {
+        let before = "29\nroot=Main.Model;History.Head={name:String.String};History.Model={heads:List.List(History.Head),n:Basics.Int};Main.Model={history:History.Model}\n";
+        let now = "29\nroot=Main.Model;History.Types.Head={name:String.String};History.Types.Model={heads:List.List(History.Types.Head),n:Basics.Int};Main.Model={history:History.Types.Model}\n";
+        assert_eq!(describe_differences(before, now), Vec::<String>::new());
+    }
+
+    #[test]
+    fn only_what_changed_is_shown() {
+        let before = "29\nroot=Main.Model;History.Model={heads:List.List(String.String),n:Basics.Int};Main.Model={history:History.Model}\n";
+        let now = "30\nroot=Main.Model;History.Types.Model={heads:List.List(String.String),n:Basics.Float};Main.Model={history:History.Types.Model};X.Y=A|B Basics.Int\n";
+        assert_eq!(
+            describe_differences(before, now),
+            vec![
+                "  The Model's version: 30 now, 29 before.",
+                "  History.Model (now History.Types.Model) changed:",
+                "    now:    n:Basics.Float",
+                "    before: n:Basics.Int",
+                "  New type X.Y = A|B Basics.Int",
+            ]
+        );
+    }
+}

@@ -62,20 +62,42 @@ v1Sample =
 -}
 v1Snapshot : Maybe Bytes
 v1Snapshot =
+    v1SnapshotWith (Persist.hash (Persist.namedShape v1Shape)) []
+
+
+{-| A snapshot of version 1 with the hash of its shape `modelHash`, and then `more`
+(a newer build writes its structure's hash).
+-}
+v1SnapshotWith : String -> List BE.Encoder -> Maybe Bytes
+v1SnapshotWith modelHash more =
     Just
         (Persist.frame
             (Wire.toBytes
                 (BE.sequence
-                    [ Wire.encodeString "elmos-persist-7"
-                    , Wire.encodeSnapshotInt 1
-                    , Wire.encodeString (Persist.hash (Maybe.withDefault "" (ElmOs.codecs.versionShape 1)))
-                    , Wire.encodeSnapshotInt 4
-                    , Wire.encodeBytes (Wire.toBytes (Evergreen.V1.WireApp.w3_encode_Model v1Sample))
-                    , Wire.encodeList Wire.encodeString []
-                    ]
+                    ([ Wire.encodeString "elmos-persist-7"
+                     , Wire.encodeSnapshotInt 1
+                     , Wire.encodeString modelHash
+                     , Wire.encodeSnapshotInt 4
+                     , Wire.encodeBytes (Wire.toBytes (Evergreen.V1.WireApp.w3_encode_Model v1Sample))
+                     , Wire.encodeList Wire.encodeString []
+                     ]
+                        ++ more
+                    )
                 )
             )
         )
+
+
+v1Shape : String
+v1Shape =
+    Maybe.withDefault "" (ElmOs.codecs.versionShape 1)
+
+
+{-| The hash of version 1's structure: its types without their names.
+-}
+v1StructureHash : String
+v1StructureHash =
+    String.lines v1Shape |> List.filter (String.startsWith "structure;") |> List.map Persist.hash |> String.concat
 
 
 text : String -> Bytes
@@ -117,6 +139,18 @@ suite =
                     ]
                     restored
             )
+        , test "a snapshot with its structure's hash is read by that, whatever its types are called"
+            (\_ ->
+                Persist.restore WireApp.config ElmOs.codecs (v1SnapshotWith "00000000" [ Wire.encodeString v1StructureHash ])
+                    |> (\r -> ( r.model.kind, r.unreadable ))
+                    |> Expect.equal ( WireApp.Beta 3, Nothing )
+            )
+        , test "a snapshot of another structure starts afresh, even with the same names"
+            (\_ ->
+                (Persist.restore WireApp.config ElmOs.codecs (v1SnapshotWith (Persist.hash (Persist.namedShape v1Shape)) [ Wire.encodeString "00000000" ])).seq
+                    |> Expect.equal Nothing
+            )
+        , test "version 1's shape has a structure" (\_ -> v1StructureHash |> String.isEmpty |> Expect.equal False)
         , test "a snapshot in an older format is kept, and the Model starts afresh"
             (\_ ->
                 let

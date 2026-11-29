@@ -320,7 +320,7 @@ def log_entries(data, torn_ok=False):
 
 def snapshot_text():
     """The snapshot as [format, version, modelHash, seq, model bytes, pending] (see
-    Persist.elm's snapshotEffect)."""
+    Persist.elm's writeSnapshot; structureHash, after them, isn't read)."""
     data = disk_file("snapshot")
     if data is None:
         fail("no snapshot on the disk")

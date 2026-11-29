@@ -168,6 +168,16 @@ pub fn model_shape(build: &Build) -> Option<String> {
     }
 }
 
+/// The version and structure of the Model's types a build saves (tools/wire's
+/// model-structure: its types without their names, so a type moved to another module
+/// keeps it), as model_shape finds it. None for a build made before there was one.
+pub fn model_structure(build: &Build) -> Option<String> {
+    match build {
+        None => std::fs::read_to_string("/etc/elmos/model-structure").ok(),
+        Some(_) => manifest_value(build, "modelStructure"),
+    }
+}
+
 /// A text field of a disk build's manifest (none for the built-in build).
 pub fn manifest_value(build: &Build, field: &str) -> Option<String> {
     let name = build.as_ref()?;
