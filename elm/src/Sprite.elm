@@ -7,6 +7,7 @@ module Sprite exposing
     , Style(..)
     , Tile
     , Triangle
+    , Wrapped
     , asciiChar
     , asciiIndex
     , atlasRectangle
@@ -27,6 +28,7 @@ module Sprite exposing
     , monoChar
     , move
     , rectangle
+    , rewrap
     , sampled
     , scaleAndMove
     , text
@@ -38,6 +40,8 @@ module Sprite exposing
     , wrapMarker
     , wrapSegments
     , wrapWithSize
+    , wrappedSize
+    , wrappedText
     )
 
 {-| Turning things into textured triangles for the render port, after town-collab's Sprite.
@@ -1667,22 +1671,201 @@ wrapWithSize fontSize maxWidth segments =
 -}
 wrapLinesHelper : FontSize -> Quantity Int UiPixels -> List Segment -> ( List (List Segment), Int )
 wrapLinesHelper fontSize maxWidth segments =
-    List.foldl
-        (\line ( lines, widest ) ->
-            let
-                state : WrapState
-                state =
-                    if List.all (\segment -> segment.font == Mono) line then
-                        wrapMonoLine fontSize (Quantity.unwrap maxWidth * 64) line
+    let
+        paragraphs : List Paragraph
+        paragraphs =
+            List.map (\line -> breakParagraph fontSize (Quantity.unwrap maxWidth * 64) (measureParagraph fontSize line)) (segmentLines segments)
+    in
+    ( List.concatMap .lines paragraphs, List.foldl (\paragraph widest -> max paragraph.widest widest) 0 paragraphs )
 
-                    else
-                        wrapLine fontSize (Quantity.unwrap maxWidth * 64) line
-            in
-            ( List.reverse state.current :: state.lines ++ lines, max widest (max state.widest state.x) )
-        )
-        ( [], 0 )
-        (segmentLines segments)
-        |> Tuple.mapFirst List.reverse
+
+{-| Word wrapped text that can be wrapped again quickly, for a long text drawn frame after
+frame: see `rewrap`. `text` is its lines with a '\\n' between each two, for `customText`
+(the same lines as `wrapSegments` gives, but not joined into long segments, which would
+copy all the text whenever a line changes).
+-}
+type Wrapped
+    = Wrapped
+        { fontSize : FontSize
+        , limit64 : Int
+        , segments : List Segment
+        , paragraphs : List Paragraph
+        , text : List Segment
+        , size : Coord UiPixels
+        }
+
+
+{-| A line of the text between '\\n's: its segments, its words measured (`Nothing` if it's
+all in the pixel font, which is broken without measuring), and the lines it is broken
+into at `limit64` (1/64 UI pixels, -1 before it is broken), with how wide the widest is.
+-}
+type alias Paragraph =
+    { segments : List Segment, words : Maybe (List Word), limit64 : Int, lines : List (List Segment), widest : Int }
+
+
+{-| A paragraph with its words measured, not yet broken into lines.
+-}
+measureParagraph : FontSize -> List Segment -> Paragraph
+measureParagraph fontSize segments =
+    { segments = segments
+    , words =
+        if List.all (\segment -> segment.font == Mono) segments then
+            Nothing
+
+        else
+            Just (measureWords fontSize segments)
+    , limit64 = -1
+    , lines = []
+    , widest = 0
+    }
+
+
+{-| A paragraph broken into lines at most `limit64` wide, from its measured words.
+-}
+breakParagraph : FontSize -> Int -> Paragraph -> Paragraph
+breakParagraph fontSize limit64 paragraph =
+    if paragraph.limit64 == limit64 then
+        paragraph
+
+    else
+        let
+            state : WrapState
+            state =
+                case paragraph.words of
+                    Just words ->
+                        breakWords fontSize limit64 (Array.fromList paragraph.segments) words
+
+                    Nothing ->
+                        wrapMonoLine fontSize limit64 paragraph.segments
+        in
+        { paragraph
+            | limit64 = limit64
+            , lines = List.reverse (List.reverse state.current :: state.lines)
+            , widest = max state.widest state.x
+        }
+
+
+{-| `segments` word wrapped as `wrapSegments` wraps them, reusing what wrapping them last
+time (`previous`) worked out: when nothing has changed, all of it; when only the width has,
+the measured words, so only the lines are broken again; and when the text has changed, the
+paragraphs at its start and end that are the same as before, so that only the ones in
+between are measured.
+-}
+rewrap : Maybe Wrapped -> FontSize -> Quantity Int UiPixels -> List Segment -> Wrapped
+rewrap previous fontSize maxWidth segments =
+    let
+        limit64 : Int
+        limit64 =
+            Quantity.unwrap maxWidth * 64
+
+        breakAll : List Paragraph -> Wrapped
+        breakAll paragraphs =
+            wrapped fontSize limit64 segments (List.map (breakParagraph fontSize limit64) paragraphs)
+    in
+    case previous of
+        Just (Wrapped old) ->
+            if old.fontSize /= fontSize then
+                breakAll (List.map (measureParagraph fontSize) (segmentLines segments))
+
+            else if old.segments /= segments then
+                breakAll (reuseParagraphs fontSize old.paragraphs (segmentLines segments))
+
+            else if old.limit64 /= limit64 then
+                breakAll old.paragraphs
+
+            else
+                Wrapped old
+
+        Nothing ->
+            breakAll (List.map (measureParagraph fontSize) (segmentLines segments))
+
+
+{-| The paragraphs of a changed text: the old ones the text still starts and ends with,
+and the ones between measured afresh.
+-}
+reuseParagraphs : FontSize -> List Paragraph -> List (List Segment) -> List Paragraph
+reuseParagraphs fontSize olds news =
+    let
+        front : Int
+        front =
+            sameCount 0 olds news
+
+        oldRest : List Paragraph
+        oldRest =
+            List.drop front olds
+
+        newRest : List (List Segment)
+        newRest =
+            List.drop front news
+
+        back : Int
+        back =
+            sameCount 0 (List.reverse oldRest) (List.reverse newRest)
+    in
+    List.take front olds
+        ++ List.map (measureParagraph fontSize) (List.take (List.length newRest - back) newRest)
+        ++ List.drop (List.length oldRest - back) oldRest
+
+
+{-| How many paragraphs at the start of `olds` have the segments at the start of `news`
+(counted on from `count`).
+-}
+sameCount : Int -> List Paragraph -> List (List Segment) -> Int
+sameCount count olds news =
+    case ( olds, news ) of
+        ( old :: oldRest, new :: newRest ) ->
+            if old.segments == new then
+                sameCount (count + 1) oldRest newRest
+
+            else
+                count
+
+        _ ->
+            count
+
+
+{-| Wrapped text made of its paragraphs, each broken into lines.
+-}
+wrapped : FontSize -> Int -> List Segment -> List Paragraph -> Wrapped
+wrapped fontSize limit64 segments paragraphs =
+    let
+        lines : List (List Segment)
+        lines =
+            List.concatMap .lines paragraphs
+    in
+    Wrapped
+        { fontSize = fontSize
+        , limit64 = limit64
+        , segments = segments
+        , paragraphs = paragraphs
+        , text = List.concat (List.intersperse [ newline ] lines)
+        , size =
+            Coord.xy
+                (toUiCeiling (List.foldl (\paragraph widest -> max paragraph.widest widest) 0 paragraphs))
+                (List.length lines * lineHeightRaw fontSize)
+        }
+
+
+{-| What goes between lines in `wrappedText`. It doesn't matter how it looks: it's drawn
+as nothing.
+-}
+newline : Segment
+newline =
+    { text = "\n", color = Color.textColor, font = Sans Regular, decorations = [], link = Nothing }
+
+
+{-| Wrapped text's lines with a '\\n' between each two, ready for `customText`.
+-}
+wrappedText : Wrapped -> List Segment
+wrappedText (Wrapped data) =
+    data.text
+
+
+{-| How big wrapped text is (as `customTextSize` would measure its lines).
+-}
+wrappedSize : Wrapped -> Coord UiPixels
+wrappedSize (Wrapped data) =
+    data.size
 
 
 {-| Where the greedy line breaking has got to: the lines done (last first), the
@@ -1691,31 +1874,6 @@ the widest line done (1/64 UI pixels).
 -}
 type alias WrapState =
     { lines : List (List Segment), current : List Segment, x : Int, widest : Int }
-
-
-{-| Part of a line's `index`th segment: its text from `start` to `end` (as String.slice
-counts), and how wide that is (1/64 UI pixels). A word is one or more of these, and so
-is the space before it.
--}
-type alias Piece =
-    { index : Int, segment : Segment, start : Int, end : Int, width : Int }
-
-
-{-| `WrapState` while a line is being broken, with the word being read: the space before
-it, its pieces (last first) and their width. The end of the current line is kept as
-`open`, a piece of one segment that grows while the words placed come one after another
-in it, so that its text is cut out (String.slice) once rather than added up word by word.
--}
-type alias Scan =
-    { lines : List (List Segment)
-    , current : List Segment
-    , open : Maybe Piece
-    , x : Int
-    , widest : Int
-    , space : Maybe Piece
-    , pieces : List Piece
-    , wordWidth : Int
-    }
 
 
 {-| `wrapLine` for a line all in the pixel font, where every character is as wide as the
@@ -1806,169 +1964,183 @@ type alias MonoWrap =
     { lines : List (List Segment), current : List Segment, column : Int }
 
 
-{-| One line (no '\\n' in it) broken at the spaces before words that would go past
-`limit64`. Words are found with String.indexes and each is measured once.
+{-| Where a line's text is: its `index`th segment, at `offset` (as String.slice counts).
 -}
-wrapLine : FontSize -> Int -> List Segment -> WrapState
-wrapLine fontSize limit64 line =
-    let
-        scanSegment : Segment -> ( Int, Scan ) -> ( Int, Scan )
-        scanSegment segment ( index, scan ) =
-            let
-                addPiece : Int -> Int -> Scan -> Scan
-                addPiece start end scan2 =
-                    if start == end then
-                        scan2
+type alias Position =
+    ( Int, Int )
 
-                    else
-                        let
-                            width : Int
-                            width =
-                                width64 fontSize segment.font (String.slice start end segment.text)
-                        in
-                        { scan2
-                            | pieces = { index = index, segment = segment, start = start, end = end, width = width } :: scan2.pieces
-                            , wordWidth = scan2.wordWidth + width
-                        }
+
+{-| A word of a line, which can run on across segments: how wide it is (1/64 UI pixels),
+how wide the space before it is (0 for the line's first word, which has none), and where
+it starts (just after that space) and ends (at the next space or the end of the line). Two
+spaces in a row have an empty word between them.
+-}
+type alias Word =
+    { space : Int, width : Int, start : Position, end : Position }
+
+
+{-| The words of a line: the spaces are found with String.indexes, and each piece of a
+word in one segment is measured once (so kerning starts afresh in each segment, as
+`layoutSegments` lays them out). Apart from `breakWord`, this is all of wrapping that
+looks at characters.
+-}
+measureWords : FontSize -> List Segment -> List Word
+measureWords fontSize line =
+    let
+        measure : Segment -> ( Int, Word, List Word ) -> ( Int, Word, List Word )
+        measure segment ( index, word, words ) =
+            let
+                -- The piece of the word in this segment, up to `end`.
+                addPiece : Int -> Int -> Word -> Word
+                addPiece start end word2 =
+                    { word2
+                        | width =
+                            if start == end then
+                                word2.width
+
+                            else
+                                word2.width + width64 fontSize segment.font (String.slice start end segment.text)
+                        , end = ( index, end )
+                    }
 
                 spaceWidth : Int
                 spaceWidth =
                     width64 fontSize segment.font " "
 
-                ( lastStart, scanned ) =
+                ( lastStart, lastWord, done ) =
                     List.foldl
-                        (\at ( start, scan2 ) ->
-                            let
-                                placed : Scan
-                                placed =
-                                    placeWord fontSize limit64 (addPiece start at scan2)
-                            in
+                        (\at ( start, word2, words2 ) ->
                             ( at + 1
-                            , { placed | space = Just { index = index, segment = segment, start = at, end = at + 1, width = spaceWidth } }
+                            , { space = spaceWidth, width = 0, start = ( index, at + 1 ), end = ( index, at + 1 ) }
+                            , addPiece start at word2 :: words2
                             )
                         )
-                        ( 0, scan )
+                        ( 0, word, words )
                         (String.indexes " " segment.text)
             in
-            ( index + 1, addPiece lastStart (String.length segment.text) scanned )
+            ( index + 1, addPiece lastStart (String.length segment.text) lastWord, done )
 
-        ( _, lastWord ) =
-            List.foldl
-                scanSegment
-                ( 0, { lines = [], current = [], open = Nothing, x = 0, widest = 0, space = Nothing, pieces = [], wordWidth = 0 } )
-                line
-
-        done : Scan
-        done =
-            placeWord fontSize limit64 lastWord
+        ( _, last, others ) =
+            List.foldl measure ( 0, { space = 0, width = 0, start = ( 0, 0 ), end = ( 0, 0 ) }, [] ) line
     in
-    { lines = done.lines, current = flushOpen done, x = done.x, widest = done.widest }
+    List.reverse (last :: others)
 
 
-{-| The segment a piece is.
+{-| `wrapLine`'s state: `WrapState`, with the text of the current line not yet cut out of
+the segments: it is all of it from `from` on.
 -}
-pieceSegment : Piece -> Segment
-pieceSegment piece =
+type alias Breaking =
+    { lines : List (List Segment), current : List Segment, from : Position, x : Int, widest : Int }
+
+
+{-| Words put on lines one after another: each goes on the current line with the space
+before it if it fits, otherwise on a new line without the space, and a word wider than a
+whole line is broken between characters (`breakWord`). A line's text is cut out of the
+segments once, when it is done.
+-}
+breakWords : FontSize -> Int -> Array Segment -> List Word -> WrapState
+breakWords fontSize limit64 segments words =
     let
-        segment : Segment
-        segment =
-            piece.segment
-    in
-    { segment | text = String.slice piece.start piece.end segment.text }
-
-
-{-| The current line's segments (last first), with its `open` piece made a segment.
--}
-flushOpen : Scan -> List Segment
-flushOpen scan =
-    case scan.open of
-        Just open ->
-            pushSegment (pieceSegment open) scan.current
-
-        Nothing ->
-            scan.current
-
-
-{-| Adds a piece to the end of the current line.
--}
-pushPiece : Piece -> Scan -> Scan
-pushPiece piece scan =
-    case scan.open of
-        Just open ->
-            if open.index == piece.index && open.end == piece.start then
-                { scan | open = Just { open | end = piece.end } }
+        place : Word -> Breaking -> Breaking
+        place word state =
+            if state.x + word.space + word.width <= limit64 then
+                { state | x = state.x + word.space + word.width }
 
             else
-                { scan | current = pushSegment (pieceSegment open) scan.current, open = Just piece }
+                let
+                    -- The line so far, without the space before the word.
+                    line : List Segment
+                    line =
+                        cut segments state.from (beforeSpace word) state.current
 
-        Nothing ->
-            { scan | open = Just piece }
+                    broken : WrapState -> Breaking
+                    broken from =
+                        let
+                            after : WrapState
+                            after =
+                                breakWord fontSize limit64 (slices segments word.start word.end) from
+                        in
+                        { lines = after.lines, current = after.current, from = word.end, x = after.x, widest = after.widest }
+                in
+                if state.x == 0 then
+                    -- Nothing (that takes room) on the line yet, and the word doesn't fit.
+                    broken { lines = state.lines, current = line, x = 0, widest = state.widest }
 
+                else if word.width <= limit64 then
+                    { lines = List.reverse line :: state.lines, current = [], from = word.start, x = word.width, widest = max state.widest state.x }
 
-{-| Puts the word read so far (and the space before it) on the current line if it fits,
-otherwise on a new line without the space, otherwise breaks it (`breakWord`).
--}
-placeWord : FontSize -> Int -> Scan -> Scan
-placeWord fontSize limit64 scan =
-    let
-        spaceWidth : Int
-        spaceWidth =
-            case scan.space of
-                Just space ->
-                    space.width
+                else
+                    broken { lines = List.reverse line :: state.lines, current = [], x = 0, widest = max state.widest state.x }
 
-                Nothing ->
-                    0
-
-        pieces : List Piece
-        pieces =
-            List.reverse scan.pieces
-
-        cleared : Scan
-        cleared =
-            { scan | space = Nothing, pieces = [], wordWidth = 0 }
-
-        breakPieces : Scan -> Scan
-        breakPieces from =
-            let
-                broken : WrapState
-                broken =
-                    breakWord
-                        fontSize
-                        limit64
-                        (List.map pieceSegment pieces)
-                        { lines = from.lines, current = flushOpen from, x = from.x, widest = from.widest }
-            in
-            { from | lines = broken.lines, current = broken.current, open = Nothing, x = broken.x, widest = broken.widest }
+        done : Breaking
+        done =
+            List.foldl place { lines = [], current = [], from = ( 0, 0 ), x = 0, widest = 0 } words
     in
-    if scan.x + spaceWidth + scan.wordWidth <= limit64 then
-        List.foldl
-            pushPiece
-            (case scan.space of
-                Just space ->
-                    pushPiece space cleared
+    -- The rest of the line: past its last segment is its end.
+    { lines = done.lines, current = cut segments done.from ( Array.length segments, 0 ) done.current, x = done.x, widest = done.widest }
 
-                Nothing ->
-                    cleared
-            )
-            pieces
-            |> (\placed -> { placed | x = scan.x + spaceWidth + scan.wordWidth })
 
-    else if scan.x == 0 then
-        -- Nothing on the line yet, and the word is too wide for it on its own.
-        breakPieces cleared
+{-| Where the space before a word is, or the word's start if it has none (only the line's
+first word, at its very start, has none: the others start just after their space).
+-}
+beforeSpace : Word -> Position
+beforeSpace word =
+    let
+        ( index, offset ) =
+            word.start
+    in
+    if offset == 0 then
+        word.start
 
     else
-        let
-            newLine : Scan
-            newLine =
-                { cleared | lines = List.reverse (flushOpen cleared) :: cleared.lines, current = [], open = Nothing, x = 0, widest = max scan.widest scan.x }
-        in
-        if scan.wordWidth <= limit64 then
-            List.foldl pushPiece { newLine | x = scan.wordWidth } pieces
+        ( index, offset - 1 )
 
-        else
-            breakPieces newLine
+
+{-| The text from one position to another added to the end of a line (kept last first).
+-}
+cut : Array Segment -> Position -> Position -> List Segment -> List Segment
+cut segments from to line =
+    List.foldl pushSegment line (slices segments from to)
+
+
+{-| The text from one position to another, a segment for each segment it is in (leaving
+out empty ones).
+-}
+slices : Array Segment -> Position -> Position -> List Segment
+slices segments ( fromIndex, fromOffset ) ( toIndex, toOffset ) =
+    List.range fromIndex (min toIndex (Array.length segments - 1))
+        |> List.filterMap
+            (\index ->
+                Array.get index segments
+                    |> Maybe.andThen
+                        (\segment ->
+                            let
+                                start : Int
+                                start =
+                                    if index == fromIndex then
+                                        fromOffset
+
+                                    else
+                                        0
+
+                                end : Int
+                                end =
+                                    if index == toIndex then
+                                        toOffset
+
+                                    else
+                                        String.length segment.text
+                            in
+                            if start >= end then
+                                Nothing
+
+                            else if start == 0 && end == String.length segment.text then
+                                Just segment
+
+                            else
+                                Just { segment | text = String.slice start end segment.text }
+                        )
+            )
 
 
 {-| A word too wide for a line, put on the current line (which is empty) one character

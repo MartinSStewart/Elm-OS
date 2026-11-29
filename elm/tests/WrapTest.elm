@@ -1,8 +1,10 @@
 module WrapTest exposing (suite)
 
+import Bounds
 import Color
+import Coord
 import Expect
-import Fuzz
+import Fuzz exposing (Fuzzer)
 import Quantity
 import Sprite exposing (Font(..), FontSize(..), Segment, Style(..))
 import Test exposing (Test)
@@ -64,6 +66,40 @@ suite =
             )
         , Test.test "no line is wider than the width, in Noto Sans" (\() -> fitsWidth)
         , Test.fuzz3
+            (Fuzz.pair (Fuzz.intRange 1 300) (Fuzz.intRange 1 300))
+            textFuzzer
+            editFuzzer
+            "wrapping a text again, after a change of width or an edit, gives what wrapping it afresh does"
+            (\( width, newWidth ) segments edit ->
+                Sprite.rewrap (Just (Sprite.rewrap Nothing Small (Units.ui width) segments)) Small (Units.ui newWidth) (edit segments)
+                    |> Expect.equal (Sprite.rewrap Nothing Small (Units.ui newWidth) (edit segments))
+            )
+        , Test.fuzz3
+            (Fuzz.intRange 1 300)
+            (Fuzz.pair (Fuzz.intRange -40 300) (Fuzz.intRange 0 200))
+            textFuzzer
+            "kept wrapped text is as big, draws the same and has the same links as wrapSegments"
+            (\width ( top, height ) segments ->
+                let
+                    kept : Sprite.Wrapped
+                    kept =
+                        Sprite.rewrap Nothing Small (Units.ui width) segments
+
+                    ( joined, size ) =
+                        Sprite.wrapWithSize Small (Units.ui width) segments
+
+                    draw : List Segment -> List (Sprite.Triangle Units.DevicePixels)
+                    draw text =
+                        Sprite.customText (Units.scaleFor (Quantity.Quantity 2560)) Small (Bounds.fromTopLeftAndSize (Coord.xy 0 top) (Coord.xy (width + 10) height)) text (Coord.xy 3 5)
+
+                    links : List Segment -> List (Maybe String)
+                    links text =
+                        List.range 0 30 |> List.map (\i -> Sprite.linkAt Small text (Coord.xy (modBy (width + 10) (i * 37)) (top + modBy (height + 10) (i * 23))))
+                in
+                ( Sprite.wrappedSize kept, draw (Sprite.wrappedText kept) == draw joined, links (Sprite.wrappedText kept) )
+                    |> Expect.equal ( size, True, links joined )
+            )
+        , Test.fuzz3
             (Fuzz.intRange 1 400)
             (Fuzz.intRange 0 60)
             (Fuzz.list (Fuzz.oneOf [ Fuzz.constant " ", Fuzz.constant "\n", Fuzz.constant "a", Fuzz.constant "bc", Fuzz.constant "defghijklmnopqrstuvwxyz0123456789" ]))
@@ -109,6 +145,79 @@ suite =
                 )
                     |> Expect.equal ( True, text )
             )
+        ]
+
+
+{-| Text in a few segments in both fonts and two colours, some of them links or
+underlined, made of words, runs of spaces, '\\n's and words too long for a line.
+-}
+textFuzzer : Fuzzer (List Segment)
+textFuzzer =
+    let
+        word : Fuzzer String
+        word =
+            Fuzz.oneOf (List.map Fuzz.constant [ " ", "  ", "\n", "a", "AV", "To", "Wavy.", "défghijklmnopqrstuvwxyz0123456789", "日本" ])
+
+        segment : Int -> String -> Segment
+        segment look text =
+            { text = text
+            , color =
+                if look == 1 then
+                    Color.white
+
+                else
+                    Color.black
+            , font =
+                if look == 2 then
+                    Mono
+
+                else
+                    Sans Regular
+            , decorations =
+                if look == 3 then
+                    [ Sprite.Underline ]
+
+                else
+                    []
+            , link =
+                if look == 3 then
+                    Just "a link"
+
+                else
+                    Nothing
+            }
+    in
+    Fuzz.listOfLengthBetween 1 4 (Fuzz.map2 segment (Fuzz.intRange 0 3) (Fuzz.map String.concat (Fuzz.listOfLengthBetween 0 20 word)))
+
+
+{-| A change to a text: none, more text after it, words or a new paragraph put in the
+middle of one segment, the end of one cut off, or its first segment dropped.
+-}
+editFuzzer : Fuzzer (List Segment -> List Segment)
+editFuzzer =
+    let
+        changeOne : Int -> (String -> String) -> List Segment -> List Segment
+        changeOne which change segments =
+            List.indexedMap
+                (\index segment ->
+                    if index == modBy (max 1 (List.length segments)) which then
+                        { segment | text = change segment.text }
+
+                    else
+                        segment
+                )
+                segments
+
+        insert : String -> String -> String
+        insert added text =
+            String.left (String.length text // 2) text ++ added ++ String.dropLeft (String.length text // 2) text
+    in
+    Fuzz.oneOf
+        [ Fuzz.constant identity
+        , Fuzz.map (\more segments -> segments ++ more) textFuzzer
+        , Fuzz.map2 (\which added -> changeOne which (insert added)) (Fuzz.intRange 0 3) (Fuzz.oneOf (List.map Fuzz.constant [ "x", " ", "\n", "new words\nand a paragraph" ]))
+        , Fuzz.map (\which -> changeOne which (String.dropRight 3)) (Fuzz.intRange 0 3)
+        , Fuzz.constant (List.drop 1)
         ]
 
 

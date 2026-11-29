@@ -3533,7 +3533,7 @@ appConfig app model =
 
         WebViewerApp ->
             { name = "WebViewer"
-            , view = \size -> WebViewer.view size model.webViewer
+            , view = \size -> WebViewer.view model.lazyCache size model.webViewer
             , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 900, max = Coord.xy 1400 100000 }
             }
 

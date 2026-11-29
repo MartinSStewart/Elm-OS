@@ -31,7 +31,9 @@ module Ui exposing
     , customButton2
     , customText
     , customText2
+    , customText2Kept
     , customTextWrapped
+    , customTextWrappedKept
     , defaultButtonBorderAndFillFocus
     , defaultElBorderAndFill
     , dragScrollbar
@@ -150,7 +152,15 @@ type alias ButtonData id lazy =
 
 
 type Element id
-    = Element (ElementFull id (SeqDict id (Element id)))
+    = Element (ElementFull id (Kept id))
+
+
+{-| What a `Lazy` element keeps for the next frame (see `LazyCache`): the `Lazy` elements
+inside it by key (`lazyKeyed`), or a text's wrapping (`customTextWrappedKept`).
+-}
+type Kept id
+    = LazyElements (SeqDict id (Element id))
+    | KeptText Sprite.Wrapped
 
 
 type alias Screenshot =
@@ -1268,6 +1278,35 @@ customTextWrapped fontSize maxWidth segments =
     Text { fontSize = fontSize, segments = wrapped, cachedSize = cachedSize, linkId = Nothing } |> Element
 
 
+{-| `customTextWrapped` for a long text drawn frame after frame, such as a page in a viewport.
+It starts from what wrapping the text with the same `id` worked out last frame (found in
+the lazy cache), so a frame where nothing changed costs next to nothing, a new width only
+breaks the lines again, and an edit only measures the paragraphs that changed (see
+Sprite.rewrap). The id only has to be this text's alone among those on screen.
+-}
+customTextWrappedKept : LazyCache id -> id -> Sprite.FontSize -> Quantity Int UiPixels -> List Sprite.Segment -> Element id
+customTextWrappedKept (LazyCache cache) id fontSize maxWidth segments =
+    let
+        lastFrame : Maybe Sprite.Wrapped
+        lastFrame =
+            case SeqDict.get id cache of
+                Just (Element (Lazy _ (KeptText kept) _)) ->
+                    Just kept
+
+                _ ->
+                    Nothing
+
+        wrapped : Sprite.Wrapped
+        wrapped =
+            Sprite.rewrap lastFrame fontSize maxWidth segments
+    in
+    -- In a `Lazy`, so that `lazyCache` finds it for the next frame.
+    Lazy id
+        (KeptText wrapped)
+        (Text { fontSize = fontSize, segments = Sprite.wrappedText wrapped, cachedSize = Sprite.wrappedSize wrapped, linkId = Nothing })
+        |> Element
+
+
 {-| Makes the segments of a text that have a `link` hoverable: over one, `hover` finds the
 text with this id, and the mouse cursor is a hand. `linkAt` then says which link. Anything but a text is left as it is.
 -}
@@ -1289,6 +1328,10 @@ linksHelper id element =
         -- What `fitTo` pads or clips a text with.
         Single data child ->
             Single data (linksHelper id child)
+
+        -- What `customTextWrappedKept` keeps a text in.
+        Lazy key kept child ->
+            Lazy key kept (linksHelper id child)
 
         _ ->
             element
@@ -1513,7 +1556,8 @@ viewport { id, viewportHeight } (Element child) =
 -- LAZY
 
 
-{-| The `lazy` elements of the last frame, by their keys.
+{-| The `lazy` elements of the last frame, by their keys, and its kept texts
+(`customTextWrappedKept`), by their ids.
 -}
 type LazyCache id
     = LazyCache (SeqDict id (Element id))
@@ -1556,13 +1600,16 @@ lazyElements elements =
 lazyParts : Element id -> List (SeqDict id (Element id)) -> List (SeqDict id (Element id))
 lazyParts (Element element) found =
     case element of
-        Lazy key inner child ->
+        Lazy key (LazyElements inner) child ->
             if SeqDict.isEmpty inner then
                 -- No Lazy inside it: look anyway, as it's quick.
                 lazyParts (Element child) (SeqDict.singleton key (Element element) :: found)
 
             else
                 SeqDict.insert key (Element element) inner :: found
+
+        Lazy key (KeptText _) _ ->
+            SeqDict.singleton key (Element element) :: found
 
         Button data child ->
             List.foldl lazyParts (lazyParts (Element child) found) (List.map Element data.inFront)
@@ -1640,7 +1687,7 @@ lazyKeyed (LazyCache cache) key build =
                 (Element child) =
                     build ()
             in
-            Lazy key (lazyElements [ Element child ]) child |> Element
+            Lazy key (LazyElements (lazyElements [ Element child ])) child |> Element
 
 
 quads : { size : Coord UiPixels, triangles : List (Triangle UiPixels) } -> Element id
@@ -2172,6 +2219,20 @@ customText2 fontSize segments target =
     (case target.width of
         Just width ->
             customTextWrapped fontSize (Units.ui width) segments
+
+        Nothing ->
+            customText fontSize segments
+    )
+        |> fitTo target
+
+
+{-| `customText2` for a long text drawn frame after frame (see `customTextWrappedKept`).
+-}
+customText2Kept : LazyCache id -> id -> Sprite.FontSize -> List Sprite.Segment -> TargetSize -> Element id
+customText2Kept cache id fontSize segments target =
+    (case target.width of
+        Just width ->
+            customTextWrappedKept cache id fontSize (Units.ui width) segments
 
         Nothing ->
             customText fontSize segments

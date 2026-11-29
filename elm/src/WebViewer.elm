@@ -400,8 +400,8 @@ urlStyle windowSize =
     }
 
 
-view : Coord UiPixels -> Model -> Element UiId
-view windowSize model =
+view : Ui.LazyCache UiId -> Coord UiPixels -> Model -> Element UiId
+view lazyCache windowSize model =
     let
         width : Int
         width =
@@ -439,6 +439,21 @@ view windowSize model =
                     ]
                 ]
 
+        viewportId : Types.UiId
+        viewportId =
+            case model.mode of
+                TextMode ->
+                    Types.TextViewport
+
+                HtmlMode ->
+                    Types.HtmlViewport
+
+        -- The page, which can be long, wrapped again from last frame's (kept by the
+        -- viewport's id).
+        page : Font -> String -> Element UiId
+        page font text =
+            Ui.customTextWrappedKept lazyCache (WebViewer viewportId) Small (Units.ui width) [ { text = text, color = Color.textColor, font = font, decorations = [], link = Nothing } ]
+
         content : Element UiId
         content =
             case model.page of
@@ -451,13 +466,13 @@ view windowSize model =
                 Failed { error } ->
                     wrapped width Color.errorColor (Sans Regular) error
 
-                Loaded page ->
+                Loaded loaded ->
                     case model.mode of
                         TextMode ->
-                            wrapped width Color.textColor (Sans Regular) page.text
+                            page (Sans Regular) loaded.text
 
                         HtmlMode ->
-                            wrapped width Color.textColor Mono page.html
+                            page Mono loaded.html
     in
     Ui.el
         { pad = Ui.paddingXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
@@ -466,15 +481,7 @@ view windowSize model =
             [ header
             , Ui.left (Units.ui width) content
                 |> Ui.viewport
-                    { id =
-                        WebViewer
-                            (case model.mode of
-                                TextMode ->
-                                    Types.TextViewport
-
-                                HtmlMode ->
-                                    Types.HtmlViewport
-                            )
+                    { id = WebViewer viewportId
                     , viewportHeight =
                         Units.ui
                             (Coord.yRaw windowSize - 2 * windowPadding - Coord.yRaw (Ui.size header) - gap)

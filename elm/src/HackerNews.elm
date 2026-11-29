@@ -905,7 +905,10 @@ commentView lazyCache (Comment comment) =
                     [ ( Ui.Shrink2, repliesButton )
                     , ( Ui.Fill2
                       , \target ->
-                            Ui.customText2
+                            -- Kept by the comment's toggle button's id, which is the comment's alone.
+                            Ui.customText2Kept
+                                lazyCache
+                                (HackerNews (HackerNews.Types.CommentToggle comment.index))
                                 Small
                                 (commentHeader comment.author comment.date
                                     ++ List.map (spanSegment (greyColor comment.grey)) comment.content

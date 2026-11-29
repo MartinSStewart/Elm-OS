@@ -128,6 +128,8 @@ steps =
                 |> Task.andThen (\_ -> webViewer "front page" Fixture.top)
                 |> Task.andThen (\_ -> webViewer "item page" Fixture.item)
                 |> Task.andThen (\_ -> codeEditor (String.left 300000 Fixture.item))
+                |> Task.andThen (\_ -> keptPage "100,000 characters of prose" Fixture.prose)
+                |> Task.andThen (\_ -> keptPage "1,000,000 characters of prose" (String.repeat 10 Fixture.prose))
 
 
 {-| One frame of the comments page on a screen this big (device pixels), at its UI scale:
@@ -333,7 +335,7 @@ webViewer name html =
             }
 
         element () =
-            WebViewer.view window model
+            WebViewer.view Ui.noLazyCache window model
 
         named label =
             "web viewer, " ++ name ++ " (" ++ String.fromInt (String.length html) ++ " chars): " ++ label
@@ -404,4 +406,57 @@ codeEditor text =
     timed (named "view (triangles)")
         (\() -> TextInputMultiline.view scale (Bounds.fromTopLeftAndSize Coord.origin (Coord.xy 1280 800)) style (Coord.xy 10 10) True model |> List.length)
         |> Task.andThen (\_ -> timed (named "ArrowDown") (\() -> TextInputMultiline.keyMsg style False False Keyboard.ArrowDown model |> Tuple.first |> .scroll))
+        |> Task.map (\_ -> ())
+
+
+{-| The web viewer showing `text` as its page (word wrapped in a viewport), drawn 20 frames
+in a row as Main draws them, each from the last one's lazy cache (after a first frame,
+which wraps it all): while nothing changes, while the window gets 1 pixel narrower each
+frame, and while a character is typed in the middle each frame.
+-}
+keptPage : String -> String -> Task Never ()
+keptPage name text =
+    let
+        screen =
+            Coord.xy 1280 800
+
+        scale =
+            Units.scaleFor (Coord.x screen)
+
+        model : String -> WebViewer.Model
+        model pageText =
+            { isOpen = True
+            , mode = WebViewer.TextMode
+            , page = WebViewer.Loaded { url = "https://example.com", status = 200, html = "", text = pageText }
+            , requestCount = 1
+            }
+
+        -- A frame with this window width and page text, after the frame before: the lazy
+        -- cache for the next, and how many triangles have been drawn.
+        draw : ( Ui.LazyCache UiId.UiId, Int ) -> ( Int, String ) -> ( Ui.LazyCache UiId.UiId, Int )
+        draw ( lazyCache, triangles ) ( width, pageText ) =
+            let
+                ui =
+                    WebViewer.view lazyCache (Coord.xy width 800) (model pageText)
+            in
+            ( Ui.lazyCache [ ui ], triangles + List.length (Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui) )
+
+        -- Frames 1 to 20, frame i's window width and page text given by `frameAt i`.
+        scenario : String -> (Int -> ( Int, String )) -> Task Never Int
+        scenario label frameAt =
+            let
+                first =
+                    draw ( Ui.noLazyCache, 0 ) (frameAt 0)
+            in
+            timed
+                ("web viewer, " ++ name ++ ": 20 frames " ++ label)
+                (\() -> List.foldl (\i drawn -> draw drawn (frameAt i)) first (List.range 1 20) |> Tuple.second)
+
+        typed : Int -> String
+        typed count =
+            String.left (String.length text // 2) text ++ String.repeat count "x" ++ String.dropLeft (String.length text // 2) text
+    in
+    scenario "while nothing changes" (\_ -> ( 1000, text ))
+        |> Task.andThen (\_ -> scenario "while it gets narrower" (\i -> ( 1000 - i, text )))
+        |> Task.andThen (\_ -> scenario "while typing in the middle" (\i -> ( 1000, typed i )))
         |> Task.map (\_ -> ())
