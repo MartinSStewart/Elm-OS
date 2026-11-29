@@ -17,5 +17,12 @@ ECO_COMMIT := dcab1dba02f612a02db00309d29e5c90ee3565d4
 ECO_LLVM_IMAGE := ghcr.io/eco-lang/eco-llvm-alpine:8d4fc8f1d17e64e1826346a0230a87b50ec371e4-e73f3c2e9447
 ECO_VER := 0.2.0-elmos.dcab1db
 
+# Node.js, which runs the quick JavaScript build of the Elm program that the Code app's
+# "Build and run" switches to while the native build is being made (host/init/src/build.rs).
+# The musl build from unofficial-builds.nodejs.org, on the tools partition only. SHA-256 of
+# the tarball. `make refresh` doesn't move it yet: change both by hand.
+NODE_VER := 26.13.1
+NODE_SHA256 := 1b8a8a393c7fa5b2f66eaf0314aaa23c2f3cd3a3be14d5c7bac011bf9de236ea
+
 # When `make refresh` last ran (seconds since 1970). `make` warns when it's 30 days old.
 REFRESHED := 1793970461

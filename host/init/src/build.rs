@@ -12,23 +12,32 @@
 //!   /tools/elm.json            elm/elm.json
 //!   /tools/link-args           ld.lld's arguments, one a line, with @ELM_O@ and @OUT@
 //!   /tools/libelmos_link.a     host/link, whose arguments name it
+//!   /tools/node                Node.js and its musl libraries, for the quick build
 //!
 //! A build goes the way `make` does it, in /run/elmos-build (in memory, so it starts
-//! afresh at each boot):
+//! afresh at each boot), in two halves:
 //!
 //!   1. Write the sources (only the files that changed, so eco recompiles less).
 //!   2. tools/wire into wire/src. It also writes wire/src/model-shape: the Model's
 //!      version and the shape of its types. Unless that is the running build's
 //!      (/etc/elmos/model-shape, or its manifest's), stop: carrying the Model over to
 //!      other types needs a migration, which builds made here don't do yet.
-//!   3. eco make, to an object file. About two minutes, 1.5 GB of memory at the most.
-//!   4. Link it with the runtime and host/link.
-//!   5. Put it on the data disk as build local-<SHA-256> (programs.rs) and switch to
-//!      it (elm::switch_to), which carries the Model over and goes back if it fails.
+//!   3. The quick build: eco's JavaScript build (a second or two), put on the data disk
+//!      as local-js-<SHA-256> and switched to (elm::switch_to, which carries the Model
+//!      over and goes back if it fails). It runs in /tools/node with
+//!      host/protocol/link.js standing in for host/link. Its Ints are JavaScript's
+//!      (exact to 2^53, Bitwise on 32 bits), and it is never made the build to start
+//!      at boot: Node is on the tools partition, which isn't mounted then.
+//!   4. The native build, at idle priority while the quick build runs: eco make to an
+//!      object file (about two minutes, 1.5 GB of memory at the most), linked with the
+//!      runtime and host/link, put on the disk as local-<SHA-256> and switched to.
+//!
+//! A new request while a build is going waits for its quick half, and stops its native
+//! half (it would be out of date), so the newest sources are built next.
 //!
 //! Elm hears how it goes from ToElm::Build. No shell is involved: each tool is started
-//! directly, with only the environment it needs, at idle priority so Elm OS stays
-//! responsive meanwhile (see run).
+//! directly, with only the environment it needs; the native build at idle priority so
+//! Elm OS stays responsive meanwhile (see run).
 
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -47,8 +56,6 @@ const WORK: &str = "/run/elmos-build";
 
 /// The stub that SourceCode.elm is in the repository; tools/wire fills it in.
 const SOURCE_CODE_STUB: &str = "module SourceCode exposing (sourceCode)\n\nimport SeqDict exposing (SeqDict)\n\n\nsourceCode : SeqDict String String\nsourceCode =\n    SeqDict.empty\n";
-
-static BUILDING: AtomicBool = AtomicBool::new(false);
 
 /// The step the build going now is on, said again when another is asked for meanwhile.
 static STEP: Mutex<String> = Mutex::new(String::new());
@@ -70,41 +77,120 @@ fn log_step_time() {
     }
 }
 
-/// Starts a build on a thread of its own, unless one is going already (then says
-/// which step that one is on).
+/// Whether a build is going, and the sources of one asked for meanwhile, which goes
+/// next (only the newest: each request carries every module).
+struct Queue {
+    building: bool,
+    pending: Option<Vec<(String, String)>>,
+}
+
+static QUEUE: Mutex<Queue> = Mutex::new(Queue { building: false, pending: None });
+
+/// The tool running for the native half of a build (eco, ld.lld), which a newer
+/// request stops: that build is out of date, and only its quick build mattered.
+static NATIVE_TOOL: Mutex<Option<u32>> = Mutex::new(None);
+
+/// Whether the native half of the build going now is running, so a newer request stops it.
+static NATIVE: AtomicBool = AtomicBool::new(false);
+
+fn queue() -> std::sync::MutexGuard<'static, Queue> {
+    QUEUE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Starts a build on a thread of its own. One asked for while another is going waits
+/// for it, except that it stops that one's native half (see the top).
 pub fn request(modules: Vec<(String, String)>) {
-    if BUILDING.swap(true, Ordering::SeqCst) {
-        let step = STEP.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        status(BuildStatus::Running { step });
-        return;
-    }
-    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    let spawned = std::thread::Builder::new().name("build".into()).spawn(move || {
-        let result = build(modules);
-        log_step_time();
-        BUILDING.store(false, Ordering::SeqCst);
-        match result {
-            Ok(name) => {
-                status(BuildStatus::Built { build: name.clone() });
-                *STEP.lock().unwrap_or_else(|e| e.into_inner()) = "Switching to the new build".into();
-                let switched = elm::switch_to(name.clone());
-                log_step_time();
-                if !switched {
-                    log!("build", "couldn't switch to build {name}");
-                    status(BuildStatus::Failed {
-                        step: "Switching to the new build".into(),
-                        output: format!("Build {name} was made, but switching to it didn't work: it crashed or drew nothing, or the running program wasn't ready. The program from before is running again. The serial console's log says more."),
-                    });
+    {
+        let mut q = queue();
+        if q.building {
+            q.pending = Some(modules);
+            drop(q);
+            if NATIVE.load(Ordering::SeqCst) {
+                if let Some(pid) = *NATIVE_TOOL.lock().unwrap_or_else(|e| e.into_inner()) {
+                    log!("build", "a newer build was asked for: stopping this one's native build");
+                    // SAFETY: a plain system call; the pid is our own child's, still waited for.
+                    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
                 }
             }
-            Err((step, output)) => {
-                log!("build", "failed at {step}: {}", output.lines().next().unwrap_or(""));
-                status(BuildStatus::Failed { step, output });
+            status(BuildStatus::Running { step: "Waiting for the build going now".into() });
+            return;
+        }
+        q.building = true;
+    }
+    let spawned = std::thread::Builder::new().name("build".into()).spawn(move || {
+        let mut modules = modules;
+        loop {
+            build_and_switch(modules);
+            let mut q = queue();
+            match q.pending.take() {
+                Some(next) => modules = next,
+                None => {
+                    q.building = false;
+                    return;
+                }
             }
         }
     });
     if spawned.is_err() {
-        BUILDING.store(false, Ordering::SeqCst);
+        queue().building = false;
+    }
+}
+
+/// Whether a newer build has been asked for, which makes the one going now out of date.
+fn superseded() -> bool {
+    queue().pending.is_some()
+}
+
+/// One build: the quick JavaScript build first, switched to, then the native one.
+fn build_and_switch(modules: Vec<(String, String)>) {
+    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let quick = quick_build(modules);
+    log_step_time();
+    let js = match quick {
+        Ok(js) => js,
+        Err((step, output)) => {
+            log!("build", "failed at {step}: {}", summary(&output));
+            status(BuildStatus::Failed { step, output });
+            return;
+        }
+    };
+    if let Some(name) = &js.name {
+        if !superseded() {
+            switch(name, "Switching to the quick build");
+        }
+    }
+    if superseded() {
+        return;
+    }
+    NATIVE.store(true, Ordering::SeqCst);
+    let native = native_build(&js);
+    NATIVE.store(false, Ordering::SeqCst);
+    log_step_time();
+    if superseded() {
+        log!("build", "stopped: a newer build was asked for");
+        return;
+    }
+    match native {
+        Ok(name) => switch(&name, "Switching to the new build"),
+        Err((step, output)) => {
+            log!("build", "failed at {step}: {}", summary(&output));
+            status(BuildStatus::Failed { step, output });
+        }
+    }
+}
+
+/// Switches to build `name`, saying so (`step`), and says if that didn't work.
+fn switch(name: &str, step: &str) {
+    status(BuildStatus::Built { build: name.to_owned() });
+    *STEP.lock().unwrap_or_else(|e| e.into_inner()) = step.into();
+    let switched = elm::switch_to(name.to_owned());
+    log_step_time();
+    if !switched {
+        log!("build", "couldn't switch to build {name}");
+        status(BuildStatus::Failed {
+            step: step.into(),
+            output: format!("Build {name} was made, but switching to it didn't work: it crashed or drew nothing, or the running program wasn't ready. The program from before is running again. The serial console's log says more."),
+        });
     }
 }
 
@@ -125,7 +211,20 @@ fn fail(step: &str, output: impl Into<String>) -> Failure {
     (step.to_owned(), output.into())
 }
 
-fn build(modules: Vec<(String, String)>) -> Result<String, Failure> {
+/// The quick build: its name, and what its native build needs.
+struct Quick {
+    /// None when there's no quick build to switch to: the tools partition has no Node
+    /// (one written before it had), or this quick build is running already.
+    name: Option<String>,
+    shape: String,
+    /// The JavaScript's SHA-256 (in hex), also in the native build's manifest: when the
+    /// running build has it, nothing changed.
+    js_hash: String,
+}
+
+/// Steps 1 and 2, then eco's JavaScript build of the same sources (about 2 s), put on
+/// the data disk as build local-js-<SHA-256> for Node to run (programs.rs).
+fn quick_build(modules: Vec<(String, String)>) -> Result<Quick, Failure> {
     running("Getting the tools ready");
     if !persist::wait_mounted() {
         return Err(fail("Getting the tools ready", "There's no data disk to put the new build on."));
@@ -154,19 +253,93 @@ fn build(modules: Vec<(String, String)>) -> Result<String, Failure> {
         .map_err(|e| fail("Writing the Model's codecs", format!("tools/wire wrote no model-shape: {e}")))?;
     check_shape(&shape)?;
 
-    running("Compiling (about 2 minutes)");
+    if !Path::new(elm::NODE).exists() {
+        log!("build", "no {}: an older tools partition, so no quick build", elm::NODE);
+        return Ok(Quick { name: None, shape, js_hash: String::new() });
+    }
+    running("Compiling the quick build");
+    let js = work.join("elm.js");
+    let _ = std::fs::remove_file(&js);
+    // --optimize (it halves the time a frame takes), unless the code uses Debug: eco
+    // refuses it then, saying DEBUG REMNANTS, and it's built again without. At normal
+    // priority: it takes seconds, and the change shows once it's done.
+    let compile = |optimize: bool| {
+        let mut eco = eco_command(&wire);
+        eco.args(["make", "src/ElmOs.elm", &format!("--output={}", path_str(&js))]);
+        if optimize {
+            eco.arg("--optimize");
+        }
+        run_tool("Compiling the quick build", &mut eco, false)
+    };
+    match compile(true) {
+        Err((_, output)) if output.contains("DEBUG REMNANTS") => compile(false)?,
+        result => result?,
+    }
+
+    running("Installing the quick build");
+    let bytes = std::fs::read(&js).map_err(|e| fail("Installing the quick build", e.to_string()))?;
+    let js_hash = sha256_hex(&bytes);
+    let running_build = elm::running_build();
+    if programs::manifest_value(&running_build, "jsHash").as_deref() == Some(js_hash.as_str()) {
+        if programs::is_js(&running_build) {
+            // This quick build is running already (its native build was stopped, say):
+            // only the native build is left to do.
+            return Ok(Quick { name: None, shape, js_hash });
+        }
+        return Err(fail("Installing the quick build", "This build is the one running already: nothing changed."));
+    }
+    let name = format!("local-js-{}", &js_hash[..12]);
+    let manifest = manifest(&shape, &js_hash);
+    if !(programs::exists(&name) && running_build.as_deref() == Some(name.as_str())) {
+        programs::install_js(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the quick build", e.to_string()))?;
+    }
+    Ok(Quick { name: Some(name), shape, js_hash })
+}
+
+/// eco, as build.rs runs it, in `dir`.
+fn eco_command(dir: &Path) -> Command {
+    let mut command = Command::new(Path::new(TOOLS).join("eco/bin/eco"));
+    command.current_dir(dir).env("HOME", Path::new(TOOLS).join("home"));
+    command
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, bytes);
+    digest.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The manifest of a build made here (programs.rs reads it).
+fn manifest(shape: &str, js_hash: &str) -> serde_json::Value {
+    let base = programs::commit(&elm::running_build()).unwrap_or_default();
+    let base = base.strip_suffix("-local").unwrap_or(&base).to_owned();
+    serde_json::json!({
+        "commit": format!("{base}-local"),
+        // The image's own build, so a newer image makes this one out of date (programs.rs).
+        "builtIn": std::fs::read_to_string("/etc/elmos/commit").unwrap_or_default().trim(),
+        "hostVersion": std::fs::read_to_string("/etc/elmos/host-version").unwrap_or_default().trim(),
+        "modelVersion": shape.lines().next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0),
+        "modelShape": shape,
+        "jsHash": js_hash,
+    })
+}
+
+/// Steps 3 to 5 for the sources the quick build `quick` was made from, at idle priority.
+fn native_build(quick: &Quick) -> Result<String, Failure> {
+    let work = Path::new(WORK);
+    let wire = work.join("wire");
+    running("Compiling natively (about 2 minutes; the quick build runs meanwhile)");
     let tmp = work.join("tmp");
     std::fs::create_dir_all(&tmp).map_err(|e| fail("Compiling", e.to_string()))?;
     let object = work.join("elm.o");
     let _ = std::fs::remove_file(&object);
+    let pieces = codegen_pieces()?;
     run(
         "Compiling",
-        Command::new(Path::new(TOOLS).join("eco/bin/eco"))
-            .current_dir(&wire)
-            .env("HOME", Path::new(TOOLS).join("home"))
-            // Four pieces compiled at once, whatever the number of cores: the bytes depend
-            // on it, and the Makefile uses four too (ECO_SPLIT_CODEGEN there).
-            .env("ECO_SPLIT_CODEGEN", "4")
+        eco_command(&wire)
+            // Pieces compiled at once, as many as memory allows (the Makefile uses four,
+            // ECO_SPLIT_CODEGEN there; with fewer the bytes differ, which only changes the
+            // build's name).
+            .env("ECO_SPLIT_CODEGEN", pieces.to_string())
             // eco's dev optimization tier at O1, as the Makefile builds: faster to build,
             // and as fast to run.
             .env("ECO_PARALLEL_OPT", "dev")
@@ -176,6 +349,9 @@ fn build(modules: Vec<(String, String)>) -> Result<String, Failure> {
             .args(["make", "src/ElmOs.elm", &format!("--output={}", path_str(&object))]),
     )?;
 
+    if superseded() {
+        return Err(fail("Compiling", "A newer build was asked for."));
+    }
     running("Linking");
     let program = work.join("elm");
     let args = std::fs::read_to_string(Path::new(TOOLS).join("link-args"))
@@ -189,24 +365,57 @@ fn build(modules: Vec<(String, String)>) -> Result<String, Failure> {
 
     running("Installing the build");
     let bytes = std::fs::read(&program).map_err(|e| fail("Installing the build", e.to_string()))?;
-    let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
-    let hex: String = digest.as_ref().iter().take(6).map(|b| format!("{b:02x}")).collect();
-    let name = format!("local-{hex}");
-    let base = programs::commit(&elm::running_build()).unwrap_or_default();
-    let base = base.strip_suffix("-local").unwrap_or(&base).to_owned();
-    let manifest = serde_json::json!({
-        "commit": format!("{base}-local"),
-        // The image's own build, so a newer image makes this one out of date (programs.rs).
-        "builtIn": std::fs::read_to_string("/etc/elmos/commit").unwrap_or_default().trim(),
-        "hostVersion": std::fs::read_to_string("/etc/elmos/host-version").unwrap_or_default().trim(),
-        "modelVersion": shape.lines().next().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0),
-        "modelShape": shape,
-    });
+    let name = format!("local-{}", &sha256_hex(&bytes)[..12]);
     if programs::exists(&name) && elm::running_build().as_deref() == Some(name.as_str()) {
         return Err(fail("Installing the build", "This build is the one running already: nothing changed."));
     }
+    let manifest = manifest(&quick.shape, &quick.js_hash);
     programs::install(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the build", e.to_string()))?;
     Ok(name)
+}
+
+/// How many pieces eco can compile at once in the memory that's free now, the quick
+/// build's included. Measured on Elm OS itself (2026-11-29): about 3.3 GB, and 0.9 GB more
+/// for each piece (6.8 GB for four, in 170 s; 4.1 GB for one, in 460 s). Running out
+/// would first slow everything down (there's no swap), the quick build too, and then
+/// kill the compile anyway.
+fn codegen_pieces() -> Result<usize, Failure> {
+    const BASE_MB: u64 = 3300;
+    const PER_PIECE_MB: u64 = 900;
+    const SPARE_MB: u64 = 500;
+    let available_mb = std::fs::read_to_string("/proc/meminfo")
+        .ok()
+        .and_then(|text| {
+            let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
+            line.split_whitespace().nth(1)?.parse::<u64>().ok()
+        })
+        .map(|kb| kb / 1024)
+        .ok_or_else(|| fail("Compiling", "Couldn't read how much memory is free (/proc/meminfo)."))?;
+    let pieces = available_mb.saturating_sub(BASE_MB + SPARE_MB) / PER_PIECE_MB;
+    if pieces == 0 {
+        return Err(fail(
+            "Compiling",
+            format!(
+                "Compiling natively takes about {:.1} GB of memory, and only {:.1} GB is free, so the quick build stays.",
+                (BASE_MB + PER_PIECE_MB + SPARE_MB) as f64 / 1000.0,
+                available_mb as f64 / 1000.0
+            ),
+        ));
+    }
+    let pieces = pieces.min(4) as usize;
+    log!("build", "{available_mb} MB of memory free: compiling {pieces} piece(s) at once");
+    Ok(pieces)
+}
+
+/// A failure's first line, and its last when that's another (where a tool's exit status
+/// goes, such as being killed for memory).
+fn summary(output: &str) -> String {
+    let mut lines = output.lines().map(str::trim).filter(|l| !l.is_empty());
+    let first = lines.next().unwrap_or("");
+    match lines.last() {
+        Some(last) => format!("{first} ... {last}"),
+        None => first.to_string(),
+    }
 }
 
 fn path_str(p: &Path) -> String {
@@ -253,24 +462,27 @@ fn check_shape(shape: &str) -> Result<(), Failure> {
 /// Elm OS is idle (rather than leaving a core unused, which would be). It isn't starved
 /// either: idle tasks still get a small share, so a busy app slows a build but can't stop it.
 fn run(step: &str, command: &mut Command) -> Result<(), Failure> {
-    // SAFETY: only a system call between fork and exec. musl's sched_setscheduler does
-    // nothing (it's per-process in POSIX), so it's the system call itself. eco's threads
-    // inherit the policy from its first.
-    unsafe {
-        command.pre_exec(|| {
-            // Priority 0, the only one SCHED_IDLE has (musl's struct has more fields).
-            let param: libc::sched_param = std::mem::zeroed();
-            if libc::syscall(libc::SYS_sched_setscheduler, 0, libc::SCHED_IDLE, &param) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
+    run_tool(step, command, true)
+}
+
+/// Runs a tool as `run` does, at idle priority if `idle`.
+fn run_tool(step: &str, command: &mut Command, idle: bool) -> Result<(), Failure> {
+    if idle {
+        set_idle(command);
     }
-    let output = command
+    let child = command
         .env_remove("LD_LIBRARY_PATH")
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| fail(step, format!("couldn't start {:?}: {e}", command.get_program())))?;
+    if NATIVE.load(Ordering::SeqCst) {
+        *NATIVE_TOOL.lock().unwrap_or_else(|e| e.into_inner()) = Some(child.id());
+    }
+    let output = child.wait_with_output();
+    *NATIVE_TOOL.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let output = output.map_err(|e| fail(step, format!("{:?}: {e}", command.get_program())))?;
     if output.status.success() {
         return Ok(());
     }
@@ -284,6 +496,31 @@ fn run(step: &str, command: &mut Command) -> Result<(), Failure> {
         .collect::<Vec<_>>()
         .join("\n");
     Err(fail(step, format!("{}\n\n({})", text.trim(), output.status)))
+}
+
+/// Makes `command` run at idle priority (see `run`), and the first thing the kernel
+/// kills when memory runs out: the native compile can take gigabytes while the quick
+/// build runs in Node beside it, and losing the compile is better than losing the
+/// running program.
+fn set_idle(command: &mut Command) {
+    // SAFETY: only system calls between fork and exec. musl's sched_setscheduler does
+    // nothing (it's per-process in POSIX), so it's the system call itself. eco's threads
+    // inherit the policy from its first.
+    unsafe {
+        command.pre_exec(|| {
+            let fd = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_WRONLY);
+            if fd >= 0 {
+                libc::write(fd, b"1000".as_ptr().cast(), 4);
+                libc::close(fd);
+            }
+            // Priority 0, the only one SCHED_IDLE has (musl's struct has more fields).
+            let param: libc::sched_param = std::mem::zeroed();
+            if libc::syscall(libc::SYS_sched_setscheduler, 0, libc::SCHED_IDLE, &param) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
 }
 
 /// Writes each module under `src`, leaving files whose text is the same alone, and

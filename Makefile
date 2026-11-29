@@ -498,7 +498,7 @@ release: check-migration
 # assembly, which cargo compiles with musl-gcc.
 CARGO       ?= cargo
 RUST_TARGET := x86_64-unknown-linux-musl
-HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu -name '*.rs' -o -name '*.rle' -o -name Cargo.toml) $(wildcard sprites/*)
+HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu -name '*.rs' -o -name '*.rle' -o -name '*.js' -o -name Cargo.toml) $(wildcard sprites/*)
 # Paths to this checkout and to cargo's crate sources end up in panic messages and in
 # ring's C code; map them to fixed names so the output doesn't depend on where they are.
 CARGO_HOME_DIR := $(or $(CARGO_HOME),$(HOME)/.cargo)
@@ -554,12 +554,23 @@ $(BUILD)/link-args: $(BUILD)/eco-setting Makefile
 	@mkdir -p $(BUILD)
 	printf '%s\n' $(subst $(RT),/tools/eco/lib/eco-runtime,$(call ELM_LINK_ARGS,@OUT@,@ELM_O@,/tools/libelmos_link.a)) > $@
 
+# Node.js for the tools partition (versions.mk), checked against its SHA-256 every time.
+NODE_TARBALL := $(BUILD)/src/node-v$(NODE_VER)-linux-x64-musl.tar.xz
+$(NODE_TARBALL): versions.mk
+	@mkdir -p $(BUILD)/src
+	[ -f $@ ] || { curl -fsSL -o $@.tmp https://unofficial-builds.nodejs.org/download/release/v$(NODE_VER)/$(notdir $@) && mv $@.tmp $@; }
+	echo "$(NODE_SHA256)  $@" | sha256sum -c --quiet || { echo "$@ doesn't match NODE_SHA256 in versions.mk"; rm -f $@; exit 1; }
+	touch $@
+
 # After elm.o, so that every package elm.json names is downloaded and compiled, but not
 # remade when only the Elm code changes: `make run` would spend 10 s on it each time.
 $(BUILD)/tools.fs: $(BUILD)/wire-tool $(BUILD)/libelmos_link.a $(BUILD)/link-args elm/elm.json \
-                   scripts/make-tools-fs.sh $(BUILD)/source-date $(TOOLS_ECO_ROOT)/bin/eco | $(BUILD)/elm.o
-	@echo "Making the tools partition (eco and its libraries, about 600 MB)" $(SAY)
-	scripts/make-tools-fs.sh $(TOOLS_ECO_ROOT) elm/elm.json $(BUILD)/wire-tool $(BUILD)/libelmos_link.a $(BUILD)/link-args $@ > /dev/null
+                   scripts/make-tools-fs.sh tools/copy-libs.sh $(BUILD)/source-date $(TOOLS_ECO_ROOT)/bin/eco \
+                   $(NODE_TARBALL) $(ALPINE)/.done | $(BUILD)/elm.o
+	@echo "Making the tools partition (eco, Node and their libraries, about 750 MB)" $(SAY)
+	scripts/make-tools-fs.sh $(TOOLS_ECO_ROOT) elm/elm.json $(BUILD)/wire-tool $(BUILD)/libelmos_link.a $(BUILD)/link-args \
+	  $(NODE_TARBALL) $(ALPINE)/root $@ > /dev/null
+
 
 $(BUILD)/tools-qemu.img: $(BUILD)/tools.fs scripts/make-tools-image.sh
 	scripts/make-tools-image.sh $< $@
@@ -865,9 +876,12 @@ DEV_DATA ?= $(BUILD)/dev-data
 DEV_SRC  := $(HOST_SRC) $(shell find host/dev -name '*.rs' -o -name '*.js' -o -name Cargo.toml)
 
 # --optimize halves the time Elm takes a frame in JavaScript, but refuses Debug.log
-# and the rest of Debug, so it is left out while elm/src uses them.
+# and the rest of Debug (DEBUG REMNANTS), so then it's built again without. (Not
+# decided by grepping for "Debug.": comments and strings have it.)
 $(BUILD)/elm.js: $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
-	cd $(BUILD)/wire && $(ECO) make src/ElmOs.elm $$(grep -rqE '\bDebug\.' $(abspath elm/src) || echo --optimize) --output=$(abspath $@)
+	cd $(BUILD)/wire && { $(ECO) make src/ElmOs.elm --optimize --output=$(abspath $@) > $(abspath $(BUILD)/elm.js.log) 2>&1 \
+	  || { grep -q 'DEBUG REMNANTS' $(abspath $(BUILD)/elm.js.log) && $(ECO) make src/ElmOs.elm --output=$(abspath $@); } \
+	  || { cat $(abspath $(BUILD)/elm.js.log); exit 1; }; }
 
 # For this computer, not Elm OS: no musl target, and the window library is dynamic.
 $(BUILD)/elmos-dev: $(DEV_SRC)

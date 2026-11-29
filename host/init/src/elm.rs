@@ -69,6 +69,9 @@ const MAX_QUEUE: usize = 10_000;
 const RAN_WELL: Duration = Duration::from_secs(30);
 /// How long a new build has to draw its first frame.
 const FIRST_FRAME_WITHIN: Duration = Duration::from_secs(30);
+/// The same for a JavaScript build (build.rs's quick build): Node compiles it first, and
+/// its first frame is slower.
+const FIRST_FRAME_WITHIN_JS: Duration = Duration::from_secs(90);
 /// How long a program has to answer "switching".
 const SWITCH_READY_WITHIN: Duration = Duration::from_secs(10);
 /// The most messages kept as suspects for a hang or crash (see `SentSince`): if frames
@@ -808,7 +811,8 @@ pub fn switch_to(name: String) -> bool {
 
     // 3. Its first frame, or back to the old build (after_switch).
     let new = wait_until(Duration::from_secs(10), |s| (s.program != old && s.to_elm.is_some()).then_some(s.program));
-    let drawn = wait_until(FIRST_FRAME_WITHIN, |s| {
+    let within = if programs::is_js(&Some(name.clone())) { FIRST_FRAME_WITHIN_JS } else { FIRST_FRAME_WITHIN };
+    let drawn = wait_until(within, |s| {
         if s.switch.is_none() {
             Some(false) // rolled back
         } else if new.is_some_and(|n| s.program == n) && s.drawn {
@@ -818,6 +822,15 @@ pub fn switch_to(name: String) -> bool {
         }
     });
     match drawn {
+        Some(true) if programs::is_js(&Some(name.clone())) => {
+            // A JavaScript build only stands in until its native build is made, so the
+            // next boot runs the current build, which stays on the disk.
+            state().switch = None;
+            log!("host", "switched to build {name}, for now");
+            programs::drop_kept_snapshot();
+            programs::remove_all_but_these(&[programs::current(), Some(name.clone())]);
+            true
+        }
         Some(true) => {
             state().switch = None;
             if programs::set_current(&Some(name.clone())) {
@@ -831,7 +844,7 @@ pub fn switch_to(name: String) -> bool {
         }
         Some(false) => false,
         None => {
-            log!("host", "build {name} drew nothing for {} s; stopping it", FIRST_FRAME_WITHIN.as_secs());
+            log!("host", "build {name} drew nothing for {} s; stopping it", within.as_secs());
             stop(&state()); // after_switch rolls back
             false
         }
@@ -916,12 +929,25 @@ pub fn switch_ready(program: u64) {
     link().ready.notify_all();
 }
 
+/// Node, on the tools partition (scripts/make-tools-fs.sh), for JavaScript builds.
+pub const NODE: &str = "/tools/node/bin/node";
+
+/// The JavaScript build's end of the link (what host/link is to the native build).
+const LINK_JS: &str = include_str!("../../protocol/link.js");
+
 /// Starts the program with its end of a new socket as fd 3 (ELMOS_HOST_FD).
 fn spawn(build: &Build) -> std::io::Result<(std::process::Child, UnixStream)> {
     // Both ends are close-on-exec, so no other child of ours gets one.
     let (ours, theirs) = UnixStream::pair()?;
     let fd = theirs.as_raw_fd();
-    let mut command = Command::new(programs::path(build));
+    let mut command = if programs::is_js(build) {
+        // A JavaScript build (build.rs): Node runs it, with link.js as its end of the link.
+        let mut node = Command::new(NODE);
+        node.arg("-e").arg(LINK_JS).arg(programs::path(build));
+        node
+    } else {
+        Command::new(programs::path(build))
+    };
     command.env("ELMOS_HOST_FD", "3");
     command.stderr(Stdio::piped()); // forward_stderr
     // SAFETY: only async-signal-safe calls between fork and exec.

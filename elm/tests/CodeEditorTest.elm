@@ -283,6 +283,21 @@ editing =
                 ( CodeEditor.text undone, CodeEditor.isSaved undone )
                     |> Expect.equal ( initial, True )
             )
+        , Test.test "typing at the end of a long text after Ctrl+End"
+            (\_ ->
+                let
+                    initial =
+                        String.concat (List.map (\i -> "line " ++ String.fromInt i ++ "\n") (List.range 1 500))
+                in
+                CodeEditor.withText initial
+                    |> pressCtrl Keyboard.End
+                    |> press (Keyboard.Character "-")
+                    |> press Keyboard.Spacebar
+                    |> press (Keyboard.Character "x")
+                    |> press Keyboard.Enter
+                    |> CodeEditor.text
+                    |> Expect.equal (initial ++ "- x\n")
+            )
         , Test.test "Enter, Backspace and typing"
             (\_ ->
                 CodeEditor.withText "ab"

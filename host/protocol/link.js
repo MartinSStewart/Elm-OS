@@ -1,9 +1,9 @@
-// The Elm program's end of its link to the dev runner when it is eco's JavaScript
-// build (build/elm.js), run by Node: what host/link is to the native build. The dev
-// runner (main.rs) starts `node -e <this> <elm.js>` with its socket as fd 3 and the
-// same framing (host/protocol/src/link.rs): a kind byte, the length as a
-// little-endian u32, then the bytes. Both ports carry postcard bytes, passed on as
-// they are.
+// The Elm program's end of its link to the host when it is eco's JavaScript build,
+// run by Node: what host/link is to the native build. The dev runner (host/dev) and
+// /init (host/init/src/elm.rs, for build.rs's quick build) start
+// `node -e <this> <elm.js>` with their socket as fd 3 and the same framing
+// (host/protocol/src/link.rs): a kind byte, the length as a little-endian u32, then
+// the bytes. Both ports carry postcard bytes, passed on as they are.
 
 const net = require("net");
 const path = require("path");
@@ -42,6 +42,6 @@ socket.on("data", (chunk) => {
   }
 });
 
-// When the dev runner goes, so do we.
+// When the host goes, so do we.
 socket.on("close", () => process.exit(0));
 socket.on("error", () => process.exit(0));
