@@ -23,6 +23,7 @@ import Bounds exposing (Bounds)
 import Brightness
 import BuildInfo
 import Bytes exposing (Bytes)
+import Bytes.Encode
 import Calculator
 import Calculator.Types
 import Clock
@@ -355,8 +356,10 @@ type alias Model =
     , -- Where the image chunks on screen are in the image texture: never saved (tools/wire
       -- saves it as empty).
       imageCache : ImageCache
-    , -- The Code app's type check: never saved (tools/wire saves it as empty).
+    , -- The Code app's type check: never saved (tools/wire saves it as empty)...
       typeCheck : TypeCheckCache
+    , -- ...but what it found is (TypeCheck.toSave), for after a restart or a switch.
+      typeCheckSaved : Bytes
     , shift : Bool
     , ctrl : Bool
     , alt : Bool
@@ -477,6 +480,7 @@ init =
     , lazyCache = Ui.noLazyCache
     , imageCache = ImageCache.empty
     , typeCheck = TypeCheck.emptyCache
+    , typeCheckSaved = Bytes.Encode.encode (Bytes.Encode.sequence [])
     , shift = False
     , ctrl = False
     , alt = False
@@ -3761,14 +3765,22 @@ draw msg beforeDraw =
                 -- rather than in `update` as it is a cache that isn't saved.
                 unfaded : Model
                 unfaded =
-                    { beforeDraw
-                        | typeCheck =
+                    let
+                        checked : TypeCheckCache
+                        checked =
                             Code.typeCheckFrame
                                 (List.head beforeDraw.frameIntervals |> Maybe.withDefault 0 |> clamp 0 1000)
+                                beforeDraw.typeCheckSaved
                                 beforeDraw.uiState
                                 beforeDraw.code
                                 beforeDraw.typeCheck
-                    }
+                    in
+                    case TypeCheck.toSave checked of
+                        Just ( saved, cache ) ->
+                            { beforeDraw | typeCheck = cache, typeCheckSaved = saved }
+
+                        Nothing ->
+                            { beforeDraw | typeCheck = checked }
 
                 uis : List ( Display, Ui.Element UiId )
                 uis =

@@ -46,6 +46,7 @@ Commit and push sends the saved modules to GitHub as a commit (Code/GitHub.elm).
 
 import App
 import BuildInfo
+import Bytes exposing (Bytes)
 import Code.GitHub
 import Code.Index
 import Code.Types exposing (BuildStatus(..), Git, GitStatus(..), Place, UiId(..), UsageList)
@@ -1587,10 +1588,11 @@ view lazyCache windowSize input running switchingTo typeCheck model =
 
 {-| A frame (from Main's `draw`, `elapsed` milliseconds after the last): the type check
 of the module shown goes a step further, once its text has stayed the same for a moment
-(TypeCheck.frame). Only while the Code app is open on a module's code.
+(TypeCheck.frame), starting from what was `saved` (TypeCheck.restore). Only while the
+Code app is open on a module's code.
 -}
-typeCheckFrame : Float -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> TypeCheckCache
-typeCheckFrame elapsed uiState model typeCheck =
+typeCheckFrame : Float -> Bytes -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> TypeCheckCache
+typeCheckFrame elapsed saved uiState model typeCheck =
     case ( model.isOpen && problemsShown model, model.module_ ) of
         ( True, Just name ) ->
             let
@@ -1601,7 +1603,7 @@ typeCheckFrame elapsed uiState model typeCheck =
             TypeCheck.frame elapsed
                 (\module_ -> moduleText module_ model)
                 (Just { module_ = name, revision = editor.revision, text = \() -> CodeEditor.text editor })
-                typeCheck
+                (TypeCheck.restore (\module_ -> moduleText module_ model) saved typeCheck)
 
         _ ->
             typeCheck

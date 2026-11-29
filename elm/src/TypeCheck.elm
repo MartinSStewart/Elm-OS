@@ -8,7 +8,9 @@ module TypeCheck exposing
     , frame
     , latest
     , progress
+    , restore
     , step
+    , toSave
     )
 
 {-| The Code app's type check of the module it shows, with Elm OS's copy of eco's
@@ -20,16 +22,25 @@ Generated/PackageInterfaces.elm, Elm OS's own from their text (as saved in the C
 or as built). A module is checked again only when its text changed or a module it
 imports was checked again.
 
-The cache is never saved with the Model (tools/wire saves it as empty): it is worked out
-again from the text after a restart. So it is worked on in Main's `draw` (`frame`), which
-isn't run again when the Model is restored from the log, and not in `update`.
+The cache itself isn't saved with the Model (tools/wire saves it as empty), so it is
+worked on in Main's `draw` (`frame`), which isn't run again when the Model is restored
+from the log, and not in `update`. What it found is saved instead, as Bytes in the Model
+(`toSave`, `restore`): each module's interface in the checker's own encoding (as in
+Generated/PackageInterfaces.elm) with a hash of the text it was checked from, so a
+restart or a switch to another build doesn't check everything again, and a change to
+the checker doesn't change the Model's types. Saved by another Elm OS commit (or another
+`savedVersion`), or unreadable, it is ignored.
 
 A check waits for the text to stay the same for `pause`, and does one step a frame: a
 module, however long it is, so a long one holds up its frame.
 
 -}
 
+import Bitwise
+import BuildInfo
+import Bytes exposing (Bytes)
 import Bytes.Decode
+import Bytes.Encode
 import Code.Index
 import Compiler.Checker as Checker
 import Compiler.Core.Annotation as A
@@ -63,6 +74,11 @@ type alias Data =
     -- The last check of each module shown, and how far the check under way is.
     , results : Dict String { revision : Int, problems : List Problem }
     , working : Maybe { done : Int, total : Int }
+
+    -- Whether there is more to save than was (`toSave`), and whether the saved Bytes
+    -- were read (`restore`).
+    , unsaved : Bool
+    , restored : Bool
     }
 
 
@@ -78,12 +94,26 @@ type alias Entry =
     , imports : List String
     , interface : Maybe I.Interface
     , stamp : Int
+
+    -- The interface encoded (Checker.encodeInterface; empty without one) and the text's
+    -- `textHash`, for `toSave`.
+    , encoded : Bytes
+    , hash : Int
     }
 
 
 emptyCache : TypeCheckCache
 emptyCache =
-    TypeCheckCache { packages = Nothing, modules = Dict.empty, stamps = 0, waiting = Nothing, results = Dict.empty, working = Nothing }
+    TypeCheckCache
+        { packages = Nothing
+        , modules = Dict.empty
+        , stamps = 0
+        , waiting = Nothing
+        , results = Dict.empty
+        , working = Nothing
+        , unsaved = False
+        , restored = False
+        }
 
 
 {-| One of eco's error reports: its title, where it is (lines and columns from 1, the end
@@ -162,6 +192,7 @@ frame elapsed moduleText maybeShown ((TypeCheckCache data) as cache) =
                                 { stepped
                                     | working = Nothing
                                     , results = Dict.insert shown.module_ { revision = shown.revision, problems = problems } stepped.results
+                                    , unsaved = True
                                 }
 
 
@@ -267,6 +298,14 @@ step sourceText name text (TypeCheckCache cache) =
                                     , imports = importNames nextText
                                     , interface = result.interface
                                     , stamp = cache.stamps + 1
+                                    , hash = textHash nextText
+                                    , encoded =
+                                        case result.interface of
+                                            Just interface ->
+                                                Bytes.Encode.encode (Checker.encodeInterface interface)
+
+                                            Nothing ->
+                                                Bytes.Encode.encode (Bytes.Encode.sequence [])
                                     }
                                     cache.modules
                             , stamps = cache.stamps + 1
@@ -408,3 +447,217 @@ brokenImport text imported =
     , endColumn = 8 + String.length imported
     , message = "The " ++ imported ++ " module has problems of its own, so this one can't be checked until they are fixed. Open " ++ imported ++ " to see them."
     }
+
+
+
+-- SAVING
+
+
+{-| Bumped when the checker changes what an interface holds or how it is encoded, for
+builds of uncommitted code (BuildInfo.commit is "" then).
+-}
+savedVersion : Int
+savedVersion =
+    1
+
+
+{-| What the checks found, to keep in the Model, when there is more than last time: the
+modules' interfaces and the last check of each module shown. Cheap: each interface was
+encoded, and its text hashed, when it was checked.
+-}
+toSave : TypeCheckCache -> Maybe ( Bytes, TypeCheckCache )
+toSave (TypeCheckCache data) =
+    if data.unsaved then
+        Just
+            ( Bytes.Encode.encode
+                (Bytes.Encode.sequence
+                    [ encodeInt savedVersion
+                    , encodeString BuildInfo.commit
+                    , encodeInt data.stamps
+                    , encodeInt (Dict.size data.modules)
+                    , Bytes.Encode.sequence (List.map encodeEntry (Dict.toList data.modules))
+                    , encodeInt (Dict.size data.results)
+                    , Bytes.Encode.sequence (List.map encodeResult (Dict.toList data.results))
+                    ]
+                )
+            , TypeCheckCache { data | unsaved = False }
+            )
+
+    else
+        Nothing
+
+
+encodeInt : Int -> Bytes.Encode.Encoder
+encodeInt n =
+    Bytes.Encode.unsignedInt32 Bytes.BE n
+
+
+encodeString : String -> Bytes.Encode.Encoder
+encodeString text =
+    Bytes.Encode.sequence [ encodeInt (Bytes.Encode.getStringWidth text), Bytes.Encode.string text ]
+
+
+encodeEntry : ( String, Entry ) -> Bytes.Encode.Encoder
+encodeEntry ( name, entry ) =
+    Bytes.Encode.sequence
+        [ encodeString name
+        , encodeInt entry.hash
+        , encodeInt (String.length entry.text)
+        , encodeInt (List.length entry.imports)
+        , Bytes.Encode.sequence (List.map encodeString entry.imports)
+        , encodeInt entry.stamp
+        , encodeInt (Bytes.width entry.encoded)
+        , Bytes.Encode.bytes entry.encoded
+        ]
+
+
+encodeResult : ( String, { revision : Int, problems : List Problem } ) -> Bytes.Encode.Encoder
+encodeResult ( name, checked ) =
+    Bytes.Encode.sequence
+        [ encodeString name
+        , encodeInt checked.revision
+        , encodeInt (List.length checked.problems)
+        , Bytes.Encode.sequence (List.map encodeProblem checked.problems)
+        ]
+
+
+encodeProblem : Problem -> Bytes.Encode.Encoder
+encodeProblem p =
+    Bytes.Encode.sequence [ encodeString p.title, encodeInt p.startLine, encodeInt p.startColumn, encodeInt p.endLine, encodeInt p.endColumn, encodeString p.message ]
+
+
+{-| Starts from what `toSave` saved (once, on a cache no check has used yet): each module
+whose text (`moduleText`) is still the one it was checked from keeps its interface.
+-}
+restore : (String -> Maybe String) -> Bytes -> TypeCheckCache -> TypeCheckCache
+restore moduleText saved ((TypeCheckCache data) as cache) =
+    if data.restored || data.packages /= Nothing then
+        cache
+
+    else
+        let
+            int : Bytes.Decode.Decoder Int
+            int =
+                Bytes.Decode.unsignedInt32 Bytes.BE
+
+            string : Bytes.Decode.Decoder String
+            string =
+                int |> Bytes.Decode.andThen Bytes.Decode.string
+
+            list : Bytes.Decode.Decoder a -> Bytes.Decode.Decoder (List a)
+            list item =
+                int
+                    |> Bytes.Decode.andThen
+                        (\count ->
+                            Bytes.Decode.loop ( count, [] )
+                                (\( left, acc ) ->
+                                    if left <= 0 then
+                                        Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse acc))
+
+                                    else
+                                        Bytes.Decode.map (\x -> Bytes.Decode.Loop ( left - 1, x :: acc )) item
+                                )
+                        )
+
+            module_ : Bytes.Decode.Decoder ( String, { hash : Int, length : Int, imports : List String, stamp : Int, encoded : Bytes } )
+            module_ =
+                Bytes.Decode.map5 (\name hash length imports ( stamp, encoded ) -> ( name, { hash = hash, length = length, imports = imports, stamp = stamp, encoded = encoded } ))
+                    string
+                    int
+                    int
+                    (list string)
+                    (Bytes.Decode.map2 Tuple.pair int (int |> Bytes.Decode.andThen Bytes.Decode.bytes))
+
+            problem : Bytes.Decode.Decoder Problem
+            problem =
+                Bytes.Decode.map5 (\title startLine startColumn endLine ( endColumn, message ) -> { title = title, startLine = startLine, startColumn = startColumn, endLine = endLine, endColumn = endColumn, message = message })
+                    string
+                    int
+                    int
+                    int
+                    (Bytes.Decode.map2 Tuple.pair int string)
+
+            result : Bytes.Decode.Decoder ( String, { revision : Int, problems : List Problem } )
+            result =
+                Bytes.Decode.map3 (\name revision problems -> ( name, { revision = revision, problems = problems } )) string int (list problem)
+
+            decoder =
+                Bytes.Decode.map2 Tuple.pair int string
+                    |> Bytes.Decode.andThen
+                        (\( version, commit ) ->
+                            if version == savedVersion && commit == BuildInfo.commit then
+                                Bytes.Decode.map3 (\stamps modules results -> { stamps = stamps, modules = modules, results = results }) int (list module_) (list result)
+
+                            else
+                                Bytes.Decode.fail
+                        )
+
+            fresh : Data
+            fresh =
+                { data | restored = True }
+        in
+        case Bytes.Decode.decode decoder saved of
+            Just found ->
+                let
+                    modules : Dict String Entry
+                    modules =
+                        List.foldl
+                            (\( name, entry ) acc ->
+                                case moduleText name of
+                                    Just text ->
+                                        if String.length text == entry.length && textHash text == entry.hash then
+                                            Dict.insert name
+                                                { text = text
+                                                , imports = entry.imports
+                                                , interface =
+                                                    if Bytes.width entry.encoded == 0 then
+                                                        Nothing
+
+                                                    else
+                                                        Bytes.Decode.decode Checker.decodeInterface entry.encoded
+                                                , stamp = entry.stamp
+                                                , encoded = entry.encoded
+                                                , hash = entry.hash
+                                                }
+                                                acc
+
+                                        else
+                                            acc
+
+                                    Nothing ->
+                                        acc
+                            )
+                            Dict.empty
+                            found.modules
+                in
+                TypeCheckCache { fresh | modules = modules, stamps = found.stamps, results = Dict.fromList found.results }
+
+            Nothing ->
+                TypeCheckCache fresh
+
+
+{-| A text's FNV-1a hash over its characters, the same on both of eco's backends (the
+JavaScript one's Bitwise works on signed 32-bit numbers, the native one's on 64-bit).
+-}
+textHash : String -> Int
+textHash text =
+    String.foldl
+        (\char h ->
+            unsigned32 (Bitwise.xor (unsigned32 (Bitwise.shiftLeftBy 24 h + h * 403)) (Char.toCode char))
+        )
+        2166136261
+        text
+
+
+unsigned32 : Int -> Int
+unsigned32 n =
+    let
+        low : Int
+        low =
+            Bitwise.and n 0xFFFFFFFF
+    in
+    if low < 0 then
+        low + 4294967296
+
+    else
+        low
