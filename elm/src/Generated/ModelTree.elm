@@ -1560,8 +1560,24 @@ field_CodeEditor_Change put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | inserted = x })) value.inserted
 
 
+tree_CodeEditor_Changes put value =
+    ModelTree.record [ "revision", "key", "ranges" ] (field_CodeEditor_Changes put value)
+
+
+field_CodeEditor_Changes put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revision = x })) value.revision
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | key = x })) value.key
+
+        _ ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | ranges = x })) value.ranges
+
+
 tree_CodeEditor_Model put value =
-    ModelTree.record [ "document", "cursorPosition", "cursorSize", "undoHistory", "redoHistory", "lastClick", "revision", "nextRevision", "savedRevision", "offset", "target", "momentum", "bottom", "goalX", "grab", "scrollbarShown", "scrollbarWidened" ] (field_CodeEditor_Model put value)
+    ModelTree.record [ "document", "cursorPosition", "cursorSize", "undoHistory", "redoHistory", "lastClick", "revision", "nextRevision", "savedRevision", "offset", "target", "momentum", "bottom", "goalX", "grab", "scrollbarShown", "scrollbarWidened", "changes" ] (field_CodeEditor_Model put value)
 
 
 field_CodeEditor_Model put value i =
@@ -1614,8 +1630,11 @@ field_CodeEditor_Model put value i =
         15 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarShown = x })) value.scrollbarShown
 
-        _ ->
+        16 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarWidened = x })) value.scrollbarWidened
+
+        _ ->
+            tree_CodeEditor_Changes (ModelTree.Put (\x -> ModelTree.apply put { value | changes = x })) value.changes
 
 
 tree_CodeEditor_Selection put value =

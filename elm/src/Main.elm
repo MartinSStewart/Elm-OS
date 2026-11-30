@@ -592,7 +592,7 @@ updateHelp msg model =
             case value of
                 Ok event ->
                     step event model
-                        |> Tuple.mapFirst (\next -> { next | code = Code.afterEvent next.uiState next.code, uiState = Code.syncSearch next.code next.uiState })
+                        |> Tuple.mapFirst (\next -> { next | code = Code.afterEvent next.uiState next.code, uiState = Code.syncSearch next.code next.uiState |> Code.syncChanges next.code })
 
                 Err error ->
                     ( model, [ Effect.Log ("couldn't read a message from the host: " ++ error) ] )

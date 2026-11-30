@@ -28,6 +28,7 @@ module Code exposing
     , save
     , saveShown
     , style
+    , syncChanges
     , syncSearch
     , testFact
     , typeCheckFrame
@@ -588,6 +589,42 @@ syncSearch model uiState =
 
     else
         Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState synced) uiState
+
+
+{-| Finds the lines of the module in the box that differ from its last commit (the text
+the last push had, or else the text Elm OS was built from), for the scroll bar to mark.
+Does nothing while the text and that text are the ones it last compared.
+-}
+syncChanges : Model -> Ui.Model UiId.UiId -> Ui.Model UiId.UiId
+syncChanges model uiState =
+    case model.module_ of
+        Just name ->
+            let
+                baseline : String
+                baseline =
+                    case SeqDict.get name model.git.pushed of
+                        Just pushed ->
+                            pushed
+
+                        Nothing ->
+                            Maybe.withDefault "" (SeqDict.get name SourceCode.sourceCode)
+
+                editor : CodeEditor.Model
+                editor =
+                    Ui.getCodeEditor (UiId.Code Input) uiState
+
+                synced : CodeEditor.Model
+                synced =
+                    CodeEditor.syncChanges (name ++ ":" ++ String.fromInt (String.length baseline)) baseline editor
+            in
+            if synced.changes == editor.changes then
+                uiState
+
+            else
+                Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState synced) uiState
+
+        Nothing ->
+            uiState
 
 
 {-| Selects the next (or previous) match after the selection, wrapping around.

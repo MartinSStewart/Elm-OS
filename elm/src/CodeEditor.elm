@@ -1,5 +1,6 @@
 module CodeEditor exposing
     ( Change
+    , Changes
     , Model
     , Selection
     , Step
@@ -32,6 +33,7 @@ module CodeEditor exposing
     , selectCentered
     , selectedText
     , size
+    , syncChanges
     , text
     , view
     , withText
@@ -59,6 +61,8 @@ import CodeEditor.Document as Document exposing (Document, Row)
 import Color
 import Coord exposing (Coord)
 import ElmSyntax
+import Formatter
+import History.Diff as Diff
 import Keyboard
 import Quantity exposing (Quantity)
 import Scroll
@@ -94,7 +98,66 @@ type alias Model =
     , grab : Maybe Int
     , scrollbarShown : Float
     , scrollbarWidened : Float
+    , changes : Changes
     }
+
+
+{-| The lines that differ from a text to compare with (`syncChanges`), as runs (first line,
+last line; from 0), for the text's version `revision`. `key` says what it was compared with.
+-}
+type alias Changes =
+    { revision : Int
+    , key : String
+    , ranges : List ( Int, Int )
+    }
+
+
+{-| Finds the lines that differ from `baseline` (when the text or `key`, which names the
+baseline, is not what they were found for), to mark on the scroll bar.
+-}
+syncChanges : String -> String -> Model -> Model
+syncChanges key baseline model =
+    if model.changes.revision == model.revision && model.changes.key == key then
+        model
+
+    else
+        let
+            lines : List Int
+            lines =
+                Diff.changedLines
+                    (String.lines baseline)
+                    (String.lines (Formatter.flat (text model)))
+                    |> List.filter (\n -> n < Document.lineCount model.document)
+        in
+        { model | changes = { revision = model.revision, key = key, ranges = toRanges lines } }
+
+
+toRanges : List Int -> List ( Int, Int )
+toRanges lines =
+    case lines of
+        first :: rest ->
+            let
+                ( last, others ) =
+                    runEnd first rest
+            in
+            ( first, last ) :: toRanges others
+
+        [] ->
+            []
+
+
+runEnd : Int -> List Int -> ( Int, List Int )
+runEnd last rest =
+    case rest of
+        next :: more ->
+            if next == last + 1 then
+                runEnd next more
+
+            else
+                ( last, rest )
+
+        [] ->
+            ( last, [] )
 
 
 {-| The parts of the text to underline, where a check of the text's version `revision`
@@ -172,6 +235,7 @@ withText string =
     , grab = Nothing
     , scrollbarShown = 0
     , scrollbarWidened = 0
+    , changes = { revision = -1, key = "", ranges = [] }
     }
 
 
@@ -1822,6 +1886,22 @@ view scale viewport style offset hasFocus underlines model =
                     else
                         []
                    )
+                ++ (if model.changes.revision == model.revision then
+                        Scrollbar.marks
+                            Color.scrollbarChangedMarkColor
+                            viewport
+                            (Coord.plus (scrollbarPosition style) offset)
+                            geometry
+                            (model.changes.ranges
+                                |> List.concatMap
+                                    (\( fromLine, toLine ) ->
+                                        [ lineRow fromLine * height, lineRow toLine * height ]
+                                    )
+                            )
+
+                    else
+                        []
+                   )
                 ++ (if underlines.revision == model.revision then
                         Scrollbar.marks
                             Color.scrollbarErrorMarkColor
@@ -1836,6 +1916,10 @@ view scale viewport style offset hasFocus underlines model =
                     else
                         []
                    )
+
+        -- The row (from 0) a line starts on.
+        lineRow n =
+            Document.firstRowOf c n document
 
         -- The row (from 0) a problem starts on.
         problemRow region =
