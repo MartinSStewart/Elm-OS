@@ -973,13 +973,16 @@ field_Code_Types_Actions put value i =
 tree_Code_Types_ActionsStep put value =
     case value of
         Code.Types.ChoosingAction _ ->
-            ModelTree.variant "ChoosingAction" 1 (args_Code_Types_ActionsStep put value) [] (ModelTree.unchanged put value)
+            ModelTree.variant "ChoosingAction" 1 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
         Code.Types.ChoosingModule _ _ ->
-            ModelTree.variant "ChoosingModule" 2 (args_Code_Types_ActionsStep put value) [] (ModelTree.unchanged put value)
+            ModelTree.variant "ChoosingModule" 2 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
+
+        Code.Types.Renaming ->
+            ModelTree.variant "Renaming" 0 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
         Code.Types.ActionMessage _ _ ->
-            ModelTree.variant "ActionMessage" 2 (args_Code_Types_ActionsStep put value) [] (ModelTree.unchanged put value)
+            ModelTree.variant "ActionMessage" 2 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
 
 args_Code_Types_ActionsStep put value i =
@@ -995,6 +998,9 @@ args_Code_Types_ActionsStep put value i =
                 _ ->
                     ModelTree.list ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ChoosingModule a0 new))) a1
 
+        Code.Types.Renaming ->
+            ModelTree.noChild i
+
         Code.Types.ActionMessage a0 a1 ->
             case i of
                 0 ->
@@ -1002,6 +1008,15 @@ args_Code_Types_ActionsStep put value i =
 
                 _ ->
                     ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ActionMessage a0 new))) a1
+
+
+names_Code_Types_ActionsStep =
+    [ "Renaming"
+    ]
+
+
+choose_Code_Types_ActionsStep put _ =
+    ModelTree.apply put Code.Types.Renaming
 
 
 tree_Code_Types_BuildStatus put value =
@@ -1309,6 +1324,9 @@ tree_Code_Types_UiId put value =
         Code.Types.MoveTargetButton _ ->
             ModelTree.variant "MoveTargetButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
+        Code.Types.RenameInput ->
+            ModelTree.variant "RenameInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
 
 args_Code_Types_UiId put value i =
     case value of
@@ -1408,6 +1426,9 @@ args_Code_Types_UiId put value i =
         Code.Types.MoveTargetButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.MoveTargetButton new))) a0
 
+        Code.Types.RenameInput ->
+            ModelTree.noChild i
+
 
 names_Code_Types_UiId =
     [ "OpenButton"
@@ -1438,6 +1459,7 @@ names_Code_Types_UiId =
     , "UsagesCloseButton"
     , "ProblemsViewport"
     , "MoveTargetInput"
+    , "RenameInput"
     ]
 
 
@@ -1524,8 +1546,11 @@ choose_Code_Types_UiId put i =
         26 ->
             ModelTree.apply put Code.Types.ProblemsViewport
 
-        _ ->
+        27 ->
             ModelTree.apply put Code.Types.MoveTargetInput
+
+        _ ->
+            ModelTree.apply put Code.Types.RenameInput
 
 
 tree_Code_Types_UsageList put value =

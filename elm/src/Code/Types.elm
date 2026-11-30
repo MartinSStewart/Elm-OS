@@ -50,6 +50,8 @@ type UiId
     | ActionButton Int
     | MoveTargetInput
     | MoveTargetButton String
+      -- The box the new name is typed in, to rename it.
+    | RenameInput
 
 
 {-| The menu Alt+Enter shows by the cursor, for the top level declaration it is on
@@ -68,6 +70,8 @@ type ActionsStep
       -- Moving it: which module, as typed in MoveTargetInput, with the one Enter picks
       -- (by its place in the list shown) and the other declarations that go with it.
     | ChoosingModule Int (List String)
+      -- Renaming it: the new name is typed in RenameInput.
+    | Renaming
       -- How it went, until the next key or click.
     | ActionMessage Bool String
 

@@ -1140,6 +1140,14 @@ step event model =
                         in
                         ( { typed | code = Code.moveTargetTyped typed.code }, [] )
 
+            else if model.uiState.focus == Just (Code Code.Types.RenameInput) && model.code.isOpen then
+                case Code.renameKey (codeStyle model) key model.uiState model.code of
+                    Just ( codeApp, uiState ) ->
+                        ( { model | code = codeApp, uiState = uiState }, [] )
+
+                    Nothing ->
+                        ( singleLineKey (Code Code.Types.RenameInput) False key model, [] )
+
             else if
                 model.code.isOpen
                     && Code.findShown model.code
@@ -1575,6 +1583,9 @@ appButton id =
                     Nothing
 
                 Code.Types.MoveTargetButton _ ->
+                    Nothing
+
+                Code.Types.RenameInput ->
                     Nothing
 
         ScreenshotViewer id2 ->
