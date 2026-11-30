@@ -2,6 +2,10 @@
 //! one in the initramfs without flashing a new USB stick (elm.rs switches to them):
 //!
 //!   /data/programs/<name>/elm   a build (name: letters, digits, '.', '-', '_')
+//!   /data/programs/<name>/elm.js  or the JavaScript build of one, which Node runs
+//!                               (build.rs makes these as a quick stand-in while it makes
+//!                               the native build; never `current`, as Node is on the tools
+//!                               partition, which is only mounted once a build is asked for)
 //!   /data/programs/current      the name of the build to run; without it, the
 //!                               initramfs's /usr/lib/elmos/elm
 //!   /data/programs/next         the name of a build to switch to once the current one
@@ -36,10 +40,19 @@ pub fn valid_name(name: &str) -> bool {
 
 pub fn path(build: &Build) -> PathBuf {
     match build {
+        Some(name) if is_js(build) => persist::Disk::path(&format!("programs/{name}/elm.js")),
         Some(name) => persist::Disk::path(&format!("programs/{name}/elm")),
         // ELMOS_ELM (kernel command line) runs another program as the built-in build:
         // for scripts/test-errors.py, or to try a program by hand.
         None => PathBuf::from(std::env::var("ELMOS_ELM").unwrap_or_else(|_| BUILT_IN.to_owned())),
+    }
+}
+
+/// Whether `build` is a JavaScript build (elm.js), which Node runs.
+pub fn is_js(build: &Build) -> bool {
+    match build {
+        Some(name) => valid_name(name) && persist::Disk::path(&format!("programs/{name}/elm.js")).is_file(),
+        None => false,
     }
 }
 
@@ -51,7 +64,10 @@ pub fn exists(name: &str) -> bool {
 pub fn current() -> Build {
     let name = persist::on_disk(|d| d.read("programs/current"))??;
     let name = name.trim().to_owned();
-    if exists(&name) {
+    if is_js(&Some(name.clone())) {
+        log!("host", "programs/current names {name:?}, a JavaScript build, which only stands in for a while; running the built-in build");
+        None
+    } else if exists(&name) {
         Some(name)
     } else {
         log!("host", "programs/current names {name:?}, which isn't there; running the built-in build");
@@ -152,6 +168,23 @@ pub fn model_shape(build: &Build) -> Option<String> {
     }
 }
 
+/// The version and structure of the Model's types a build saves (tools/wire's
+/// model-structure: its types without their names, so a type moved to another module
+/// keeps it), as model_shape finds it. None for a build made before there was one.
+pub fn model_structure(build: &Build) -> Option<String> {
+    match build {
+        None => std::fs::read_to_string("/etc/elmos/model-structure").ok(),
+        Some(_) => manifest_value(build, "modelStructure"),
+    }
+}
+
+/// A text field of a disk build's manifest (none for the built-in build).
+pub fn manifest_value(build: &Build, field: &str) -> Option<String> {
+    let name = build.as_ref()?;
+    let text = std::fs::read_to_string(persist::Disk::path(&format!("programs/{name}/manifest.json"))).ok()?;
+    Some(serde_json::from_str::<serde_json::Value>(&text).ok()?.get(field)?.as_str()?.to_owned())
+}
+
 /// The commit a build was made from, as far as known: a disk build's name is the
 /// first 12 digits of its commit; the built-in one says in /etc/elmos/commit (with
 /// "-dirty" if it had uncommitted changes).
@@ -165,6 +198,15 @@ pub fn commit(build: &Build) -> Option<String> {
 /// Puts a downloaded build on the disk as programs/<name>/elm, with its manifest.
 /// Written to a temporary file and renamed, so a power cut never leaves half a build.
 pub fn install(name: &str, program: &[u8], manifest: &str) -> std::io::Result<()> {
+    install_as(name, "elm", program, manifest)
+}
+
+/// Puts a JavaScript build on the disk as programs/<name>/elm.js, as `install` does.
+pub fn install_js(name: &str, program: &[u8], manifest: &str) -> std::io::Result<()> {
+    install_as(name, "elm.js", program, manifest)
+}
+
+fn install_as(name: &str, file: &str, program: &[u8], manifest: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
     if !valid_name(name) {
@@ -173,22 +215,27 @@ pub fn install(name: &str, program: &[u8], manifest: &str) -> std::io::Result<()
     let dir = persist::Disk::path(&format!("programs/{name}"));
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join("manifest.json"), manifest)?;
-    let part = dir.join("elm.part");
+    let part = dir.join(format!("{file}.part"));
     let mut f = std::fs::File::create(&part)?;
     f.write_all(program)?;
     f.set_permissions(std::fs::Permissions::from_mode(0o755))?;
     f.sync_all()?;
-    std::fs::rename(&part, dir.join("elm"))?;
+    std::fs::rename(&part, dir.join(file))?;
     std::fs::File::open(&dir)?.sync_all()
 }
 
 /// Removes every build on the disk but `keep` (the data partition holds only a few:
 /// a build is about 9 MB). The built-in one is in the initramfs, so it's always there.
 pub fn remove_all_but(keep: &Build) {
+    remove_all_but_these(std::slice::from_ref(keep));
+}
+
+/// Removes every build on the disk but those in `keep`.
+pub fn remove_all_but_these(keep: &[Build]) {
     let Ok(entries) = std::fs::read_dir(persist::Disk::path("programs")) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !entry.path().is_dir() || keep.as_deref() == Some(name.as_str()) {
+        if !entry.path().is_dir() || keep.iter().any(|k| k.as_deref() == Some(name.as_str())) {
             continue;
         }
         match std::fs::remove_dir_all(entry.path()) {

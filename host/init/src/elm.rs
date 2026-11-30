@@ -41,10 +41,14 @@
 //! is given up on until the next boot, for the built-in one.
 //!
 //! A program that leaves a frame unanswered for 30 seconds (ELMOS_HANG_SECS) has hung,
-//! and is stopped like one that crashed. A build that crashes or hangs five times
-//! running, each time within 30 seconds of starting, isn't started again: the host
-//! shows how it exited and the last lines it wrote (error_screen.rs) until Enter is
-//! pressed. Everything the program writes on stderr goes through the host for that,
+//! and is stopped like one that crashed. A program that hangs or crashes after drawing
+//! most likely did so on one of the messages it got since its last frame (a click that
+//! sets off an endless loop, say), and would do it again on the replay, then again for
+//! ever: those messages are left out of every replay from then on (persist::skip), so
+//! the next program carries on from the Model just before them. A build that crashes or hangs five times
+//! running, each time within 30 seconds of starting or before drawing a frame, isn't
+//! started again: the host shows how it exited and the last lines it wrote
+//! (error_screen.rs) until Enter is pressed. Everything the program writes on stderr goes through the host for that,
 //! line by line, to the console as before.
 
 use std::collections::VecDeque;
@@ -65,9 +69,16 @@ const MAX_QUEUE: usize = 10_000;
 const RAN_WELL: Duration = Duration::from_secs(30);
 /// How long a new build has to draw its first frame.
 const FIRST_FRAME_WITHIN: Duration = Duration::from_secs(30);
+/// The same for a JavaScript build (build.rs's quick build): Node compiles it first, and
+/// its first frame is slower.
+const FIRST_FRAME_WITHIN_JS: Duration = Duration::from_secs(90);
 /// How long a program has to answer "switching".
 const SWITCH_READY_WITHIN: Duration = Duration::from_secs(10);
-/// Quick exits in a row (each within RAN_WELL) that make a crash loop.
+/// The most messages kept as suspects for a hang or crash (see `SentSince`): if frames
+/// stopped being answered one for one, the oldest are forgotten rather than skipped.
+const MAX_SUSPECTS: usize = 200;
+/// Quick exits in a row (each within RAN_WELL, or before drawing a frame) that make a
+/// crash loop.
 const CRASH_LOOP: u32 = 5;
 /// Lines of the program's output kept for the error screen.
 const OUTPUT_LINES: usize = 15;
@@ -192,6 +203,14 @@ impl Queued {
     }
 }
 
+/// A message that went to the program running now since the last frame it drew: a
+/// frame request, or another message, with its number in the log if it was logged when
+/// it went (not one being replayed).
+struct SentSince {
+    frame: bool,
+    seq: Option<u64>,
+}
+
 #[derive(Default)]
 struct State {
     /// The socket to the program running now.
@@ -223,6 +242,13 @@ struct State {
     /// Since when a frame has gone to the program running now without it drawing
     /// one: pointer motion and scrolling wait meanwhile (`coalesces`).
     frame_out: Option<Instant>,
+    /// What went to the program running now since the frame it last drew, oldest first.
+    /// It handles messages in order and answers each frame request with one frame, so
+    /// these are the ones it may not have got through: if it hangs or crashes, one of
+    /// them is the likely cause (see the top).
+    sent_since: VecDeque<SentSince>,
+    /// The programs that hung or crashed since boot, the last few, for `ToElm::System`.
+    restarts: VecDeque<protocol::Restart>,
 }
 
 struct Switch {
@@ -354,6 +380,7 @@ fn encode(s: &State, msg: &ToElm) -> Vec<u8> {
             cpu: cpu.clone(),
             commit: commit.clone(),
             build: s.build.clone().unwrap_or_default(),
+            restarts: s.restarts.iter().cloned().collect(),
         }
         .to_bytes(),
         msg => msg.to_bytes(),
@@ -410,6 +437,13 @@ fn writer() {
         let mut s = state();
         match written {
             Ok(()) => {
+                if s.program == program {
+                    if s.sent_since.len() >= MAX_SUSPECTS {
+                        s.sent_since.pop_front();
+                    }
+                    let frame = matches!(msg, ToElm::Frame { .. });
+                    s.sent_since.push_back(SentSince { frame, seq: if fresh { seq } else { None } });
+                }
                 if matches!(msg, ToElm::Frame { .. }) && s.program == program {
                     if s.unanswered_since.is_none() {
                         s.unanswered_since = Some(Instant::now());
@@ -611,6 +645,8 @@ fn supervise() {
                 };
                 let how = describe_exit(&status, hung);
                 log!("host", "the Elm program exited ({how}) after {ran:.1} s");
+                note_restart(&how, ran, hung || !status.as_ref().is_ok_and(|s| s.success()));
+                skip_suspects(drawn, hung || !status.as_ref().is_ok_and(|s| s.success()));
                 if !crate::sys::is_pid1() {
                     // Not Elm OS's /init (a test on a build machine): don't loop.
                     std::process::exit(status.ok().and_then(|s| s.code()).unwrap_or(1));
@@ -640,7 +676,9 @@ fn supervise() {
             exits.clear();
             continue;
         }
-        failures = if started.elapsed() >= RAN_WELL { 0 } else { failures + 1 };
+        // One that never drew a frame failed however long it ran: a hang at start (a
+        // log replay longer than the hang limit, say) would otherwise restart for ever.
+        failures = if drawn && started.elapsed() >= RAN_WELL { 0 } else { failures + 1 };
         if failures >= CRASH_LOOP {
             log!("host", "{} crashed {CRASH_LOOP} times running; not starting it again until Enter is pressed", programs::describe(&build));
             show_and_wait(crash_loop_screen(&build, &exits));
@@ -656,6 +694,49 @@ fn supervise() {
         }
         std::thread::sleep(pause);
     }
+}
+
+/// A frame came: the program got through everything up to the frame request it answers.
+fn drop_answered(sent: &mut VecDeque<SentSince>) {
+    while let Some(m) = sent.pop_front() {
+        if m.frame {
+            break;
+        }
+    }
+}
+
+/// After a program that had drawn hung or crashed (`failed`), outside a switch: the
+/// logged messages it got since its last frame are left out of replays (see the top).
+/// One that never drew failed on its start or its replay, not on something it was sent
+/// live, so nothing is skipped for it.
+/// Keeps a program that hung or crashed (`failed`, and not stopped for a switch) for the
+/// next programs' `ToElm::System`.
+fn note_restart(how: &str, ran: f64, failed: bool) {
+    const KEPT: usize = 5;
+    let mut s = state();
+    if !failed || s.switch.is_some() {
+        return;
+    }
+    if s.restarts.len() >= KEPT {
+        s.restarts.pop_front();
+    }
+    s.restarts.push_back(protocol::Restart { at: protocol::wall_clock_ms(), why: format!("{how}, after {ran:.0} s") });
+}
+
+fn skip_suspects(drawn: bool, failed: bool) {
+    let seqs: Vec<u64> = {
+        let mut s = state();
+        let sent = std::mem::take(&mut s.sent_since);
+        if !drawn || !failed || s.switch.is_some() {
+            return;
+        }
+        sent.into_iter().filter_map(|m| m.seq).collect()
+    };
+    if seqs.is_empty() {
+        return;
+    }
+    log!("host", "leaving the {} logged messages it got since its last frame out of replays: {:?}", seqs.len(), seqs);
+    crate::persist::skip(seqs);
 }
 
 /// After a program of `build` exited: true if that was part of a switch, and the
@@ -748,7 +829,8 @@ pub fn switch_to(name: String) -> bool {
 
     // 3. Its first frame, or back to the old build (after_switch).
     let new = wait_until(Duration::from_secs(10), |s| (s.program != old && s.to_elm.is_some()).then_some(s.program));
-    let drawn = wait_until(FIRST_FRAME_WITHIN, |s| {
+    let within = if programs::is_js(&Some(name.clone())) { FIRST_FRAME_WITHIN_JS } else { FIRST_FRAME_WITHIN };
+    let drawn = wait_until(within, |s| {
         if s.switch.is_none() {
             Some(false) // rolled back
         } else if new.is_some_and(|n| s.program == n) && s.drawn {
@@ -758,6 +840,15 @@ pub fn switch_to(name: String) -> bool {
         }
     });
     match drawn {
+        Some(true) if programs::is_js(&Some(name.clone())) => {
+            // A JavaScript build only stands in until its native build is made, so the
+            // next boot runs the current build, which stays on the disk.
+            state().switch = None;
+            log!("host", "switched to build {name}, for now");
+            programs::drop_kept_snapshot();
+            programs::remove_all_but_these(&[programs::current(), Some(name.clone())]);
+            true
+        }
         Some(true) => {
             state().switch = None;
             if programs::set_current(&Some(name.clone())) {
@@ -771,7 +862,7 @@ pub fn switch_to(name: String) -> bool {
         }
         Some(false) => false,
         None => {
-            log!("host", "build {name} drew nothing for {} s; stopping it", FIRST_FRAME_WITHIN.as_secs());
+            log!("host", "build {name} drew nothing for {} s; stopping it", within.as_secs());
             stop(&state()); // after_switch rolls back
             false
         }
@@ -807,7 +898,7 @@ fn capitalized(s: &str) -> String {
 fn crash_loop_screen(build: &Build, exits: &VecDeque<String>) -> crate::error_screen::Screen {
     let mut body = vec![
         format!(
-            "{} ended {} times in a row, each within {} s of starting, so the host stopped starting it.",
+            "{} ended {} times in a row, each within {} s of starting or before drawing anything, so the host stopped starting it.",
             capitalized(&programs::describe(build)),
             exits.len(),
             RAN_WELL.as_secs()
@@ -856,12 +947,25 @@ pub fn switch_ready(program: u64) {
     link().ready.notify_all();
 }
 
+/// Node, on the tools partition (scripts/make-tools-fs.sh), for JavaScript builds.
+pub const NODE: &str = "/tools/node/bin/node";
+
+/// The JavaScript build's end of the link (what host/link is to the native build).
+const LINK_JS: &str = include_str!("../../protocol/link.js");
+
 /// Starts the program with its end of a new socket as fd 3 (ELMOS_HOST_FD).
 fn spawn(build: &Build) -> std::io::Result<(std::process::Child, UnixStream)> {
     // Both ends are close-on-exec, so no other child of ours gets one.
     let (ours, theirs) = UnixStream::pair()?;
     let fd = theirs.as_raw_fd();
-    let mut command = Command::new(programs::path(build));
+    let mut command = if programs::is_js(build) {
+        // A JavaScript build (build.rs): Node runs it, with link.js as its end of the link.
+        let mut node = Command::new(NODE);
+        node.arg("-e").arg(LINK_JS).arg(programs::path(build));
+        node
+    } else {
+        Command::new(programs::path(build))
+    };
     command.env("ELMOS_HOST_FD", "3");
     command.stderr(Stdio::piped()); // forward_stderr
     // SAFETY: only async-signal-safe calls between fork and exec.
@@ -895,6 +999,7 @@ fn connect(stream: &UnixStream, pid: u32) -> u64 {
     s.unanswered_since = None;
     s.frame_out = None;
     s.hung = None;
+    s.sent_since.clear();
     // Messages an earlier program got (logged) come again in the replay instead.
     s.queue.retain(|m| !only_now(&m.msg) && (m.fresh || m.seq.is_none()));
     s.replay_upto = crate::persist::last_logged();
@@ -927,8 +1032,11 @@ fn disconnect(program: u64) -> bool {
 fn first_frame(program: u64) {
     let mut s = state();
     s.renders += 1;
-    if s.program == program && s.frame_out.take().is_some() {
-        link().ready.notify_all(); // what was held back can go
+    if s.program == program {
+        drop_answered(&mut s.sent_since);
+        if s.frame_out.take().is_some() {
+            link().ready.notify_all(); // what was held back can go
+        }
     }
     if s.drawn || s.program != program {
         return;
@@ -992,6 +1100,17 @@ mod tests {
             q.push_back(Queued::new(msg));
         }
         q.iter().map(|q| q.msg.clone()).collect()
+    }
+
+    #[test]
+    fn the_suspects_are_what_went_since_the_frame_it_answered() {
+        let sent = |frame, seq| SentSince { frame, seq };
+        let mut q: VecDeque<SentSince> =
+            [sent(false, Some(5)), sent(true, Some(6)), sent(false, Some(7)), sent(false, None), sent(true, Some(9))].into();
+        drop_answered(&mut q);
+        assert_eq!(q.iter().filter_map(|m| m.seq).collect::<Vec<_>>(), vec![7, 9]);
+        drop_answered(&mut q);
+        assert!(q.is_empty());
     }
 
     #[test]

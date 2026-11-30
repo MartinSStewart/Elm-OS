@@ -1,5 +1,11 @@
 module Compiler.Elm.ModuleName exposing
-    ( basics, char, string, maybe, result, list, tuple, platform, cmd, sub, debug
+    ( Raw
+    , compareCanonical
+    , basics, char, string, maybe, result, list, array, tuple, platform, cmd, sub, debug
+    , jsonEncode
+    , bytes
+    , webgl, texture, vector2, vector3, vector4, matrix4
+    , canonicalEncoderS, canonicalDecoderS
     , Canonical(..)
     )
 
@@ -78,7 +84,10 @@ canonical names, and constants naming particular modules of `elm/core`,
 
 -}
 
+import Bytes.Decode
+import Bytes.Encode
 import Compiler.Core.Name as Name exposing (Name)
+import Compiler.Core.StringTable as StringTable exposing (StringTable)
 import Compiler.Elm.Package as Pkg
 
 
@@ -172,3 +181,127 @@ sub =
 debug : Canonical
 debug =
     Canonical Pkg.core Name.debug
+
+
+{-| A module name as written in Elm source, such as `Html.Attributes`.
+
+This is a name for `Name`, which is a `String`, not a new type. Any string is
+accepted where a `Raw` is expected; of this module's exposed values, only
+`decoder` checks that it is a valid module name.
+
+-}
+type alias Raw =
+    Name
+
+
+{-| Returns the order of two canonical names: by raw module name, and where
+those are equal by package, as `Compiler.Elm.Package.compareName` orders
+packages.
+
+This is not the order of the strings `toComparableCanonical` makes, which
+begin with the package's author.
+
+-}
+compareCanonical : Canonical -> Canonical -> Order
+compareCanonical (Canonical pkg1 name1) (Canonical pkg2 name2) =
+    case compare name1 name2 of
+        LT ->
+            LT
+
+        EQ ->
+            Pkg.compareName pkg1 pkg2
+
+        GT ->
+            GT
+
+
+{-| The canonical name of `Array` in `elm/core`.
+-}
+array : Canonical
+array =
+    Canonical Pkg.core Name.array
+
+
+{-| The canonical name of `Json.Encode` in `elm/json`.
+-}
+jsonEncode : Canonical
+jsonEncode =
+    Canonical Pkg.json "Json.Encode"
+
+
+{-| The canonical name of `Bytes` in `elm/bytes`.
+-}
+bytes : Canonical
+bytes =
+    Canonical Pkg.bytes "Bytes"
+
+
+{-| The canonical name of `WebGL` in `elm-explorations/webgl`.
+-}
+webgl : Canonical
+webgl =
+    Canonical Pkg.webgl "WebGL"
+
+
+{-| The canonical name of `WebGL.Texture` in `elm-explorations/webgl`.
+-}
+texture : Canonical
+texture =
+    Canonical Pkg.webgl "WebGL.Texture"
+
+
+{-| The canonical name of `Math.Vector2` in `elm-explorations/linear-algebra`.
+-}
+vector2 : Canonical
+vector2 =
+    Canonical Pkg.linearAlgebra "Math.Vector2"
+
+
+{-| The canonical name of `Math.Vector3` in `elm-explorations/linear-algebra`.
+-}
+vector3 : Canonical
+vector3 =
+    Canonical Pkg.linearAlgebra "Math.Vector3"
+
+
+{-| The canonical name of `Math.Vector4` in `elm-explorations/linear-algebra`.
+-}
+vector4 : Canonical
+vector4 =
+    Canonical Pkg.linearAlgebra "Math.Vector4"
+
+
+{-| The canonical name of `Math.Matrix4` in `elm-explorations/linear-algebra`.
+-}
+matrix4 : Canonical
+matrix4 =
+    Canonical Pkg.linearAlgebra "Math.Matrix4"
+
+
+{-| Encodes a canonical name as its package, as
+`Compiler.Elm.Package.nameEncoderS` writes it, followed by its module name,
+each string written through `st` as `StringTable.string` writes it.
+
+Every string must be in `st`, unless its index width is 0, as
+`StringTable.disabled`'s is; what happens to a missing one is described in
+`Compiler.Core.StringTable`.
+
+`collectStringsFromCanonical` gives a collector the strings this writes.
+
+-}
+canonicalEncoderS : StringTable -> Canonical -> Bytes.Encode.Encoder
+canonicalEncoderS st (Canonical pkgName name) =
+    Bytes.Encode.sequence
+        [ Pkg.nameEncoderS st pkgName
+        , StringTable.string st name
+        ]
+
+
+{-| Produces a decoder for a canonical name written by `canonicalEncoderS`
+with the same table.
+-}
+canonicalDecoderS : StringTable -> Bytes.Decode.Decoder Canonical
+canonicalDecoderS st =
+    Bytes.Decode.map2 Canonical
+        (Pkg.nameDecoderS st)
+        (StringTable.stringDec st)

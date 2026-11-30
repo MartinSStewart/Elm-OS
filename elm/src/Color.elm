@@ -21,6 +21,7 @@ module Color exposing
     , historyLaneColor
     , historyRunningRowColor
     , historySelectedRowColor
+    , lineNumberColor
     , linkColor
     , outlineColor
     , paintPalette
@@ -29,6 +30,7 @@ module Color exposing
     , rgb255
     , rgba255
     , scrollbarColor
+    , scrollbarErrorMarkColor
     , scrollbarMarkColor
     , selectionColor
     , successColor
@@ -180,6 +182,13 @@ wrapMarkerColor =
     rgb255 92 85 80
 
 
+{-| The line numbers in the margin of the code editor: faint, like the wrap marker.
+-}
+lineNumberColor : Color
+lineNumberColor =
+    rgb255 112 105 100
+
+
 {-| Behind selected text.
 -}
 selectionColor : Color
@@ -207,6 +216,13 @@ dangerColor =
 scrollbarColor : Int -> Color
 scrollbarColor alpha =
     rgba255 232 226 220 alpha
+
+
+{-| The bars on a scroll bar's track that show where the problems of a check are.
+-}
+scrollbarErrorMarkColor : Color
+scrollbarErrorMarkColor =
+    rgb255 255 105 95
 
 
 {-| The bars on a scroll bar's track that show where the matches of a search are.

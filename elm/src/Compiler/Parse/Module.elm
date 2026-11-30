@@ -1,5 +1,6 @@
 module Compiler.Parse.Module exposing
-    ( Module, Header, ProjectType(..), Effects(..)
+    ( fromByteString
+    , Module, Header, ProjectType(..), Effects(..)
     , chompModule, chompImports
     , isKernel
     )
@@ -1024,3 +1025,264 @@ privacy =
                 )
         ]
         Src.Private
+
+
+{-| Parses and checks the whole of `source` as a module of a project of
+`projectType`.
+
+The error is `E.ParseError` when the text does not parse, including when text
+is left over after the last declaration it could read. In a kernel project it
+is `E.KernelImportAlias` for the first import of a kernel module written with
+`as`. Otherwise it is the error for the effect rule the module breaks.
+
+-}
+fromByteString : ProjectType -> String -> Result E.Error Src.Module
+fromByteString projectType source =
+    case P.fromByteStringWithRows (chompModule projectType) E.ModuleBadEnd source of
+        Ok modul ->
+            checkKernelImports projectType modul
+                |> Result.andThen (\() -> checkModule projectType modul)
+
+        Err err ->
+            Err (E.ParseError err)
+
+
+{-| Fails with `E.KernelImportAlias` at the first import of a kernel module
+(`Elm.Kernel.*`, `Eco.Kernel.*`) that has an `as`, when the project is a kernel
+project. A kernel module is always referred to by its own name. Outside a
+kernel project a kernel import is left to fail as a module that cannot be
+found.
+-}
+checkKernelImports : ProjectType -> Module -> Result E.Error ()
+checkKernelImports projectType module_ =
+    if isKernel projectType then
+        let
+            ( _, imports ) =
+                module_.imports
+
+            aliased : Src.Import -> Maybe E.Error
+            aliased (Src.Import ( _, A.At region name ) maybeAlias _) =
+                if Name.isKernel name && maybeAlias /= Nothing then
+                    Just (E.BadKernel (E.KernelImportAlias region name))
+
+                else
+                    Nothing
+        in
+        case List.filterMap (Src.c1Value >> aliased) imports of
+            err :: _ ->
+                Err err
+
+            [] ->
+                Ok ()
+
+    else
+        Ok ()
+
+
+{-| Builds the `Src.Module` for a parsed module, failing when its effects
+break the rules for `projectType`.
+
+Comments outside declarations are dropped, including those attached to each
+import and infix. A module without a header gets no name, an `exposing (..)`
+placed at `A.one`, docs that are missing at `A.one`, and `Src.Ports` effects
+exactly when it declares a port; it cannot fail.
+
+-}
+checkModule : ProjectType -> Module -> Result E.Error Src.Module
+checkModule projectType module_ =
+    let
+        ( ( values, unions ), ( aliases, ports ) ) =
+            categorizeDecls [] [] [] [] (List.map Src.c2Value module_.decls)
+
+        ( _, imports ) =
+            module_.imports
+    in
+    case module_.header of
+        Just ({ effects, docs } as header) ->
+            let
+                ( _, name ) =
+                    header.name
+
+                ( _, exports ) =
+                    header.exports
+            in
+            checkEffects projectType ports effects
+                |> Result.map
+                    (\checkedEffects ->
+                        Src.Module
+                            { name = Just name
+                            , exports = exports
+                            , docs = toDocs docs (List.map Src.c2Value module_.decls)
+                            , imports = List.map Src.c1Value imports
+                            , values = values
+                            , unions = unions
+                            , aliases = aliases
+                            , infixes = List.map Src.c1Value module_.infixes
+                            , effects = checkedEffects
+                            }
+                    )
+
+        Nothing ->
+            Ok
+                (Src.Module
+                    { name = Nothing
+                    , exports = A.At A.one (Src.Open [] [])
+                    , docs = toDocs (Err A.one) (List.map Src.c2Value module_.decls)
+                    , imports = List.map Src.c1Value imports
+                    , values = values
+                    , unions = unions
+                    , aliases = aliases
+                    , infixes = List.map Src.c1Value module_.infixes
+                    , effects =
+                        case ports of
+                            [] ->
+                                Src.NoEffects
+
+                            _ ->
+                                Src.Ports ports
+                    }
+                )
+
+
+{-| Returns the effects of a module with a header, given its declared `ports`,
+or the error that the combination of header and `projectType` earns.
+
+A plain module with ports fails with `E.NoPortsInPackage`, naming the first
+port in `ports`, in a package, and `E.UnexpectedPort` otherwise. A port module
+fails with `E.NoPortModulesInPackage` in a package and with `E.NoPorts` when
+it declares none. An effect module fails with `E.NoEffectsOutsideKernel`
+outside a kernel project and with `E.UnexpectedPort` when it declares a port.
+
+-}
+checkEffects : ProjectType -> List Src.Port -> Effects -> Result E.Error Src.Effects
+checkEffects projectType ports effects =
+    case effects of
+        NoEffects region ->
+            case ports of
+                [] ->
+                    Ok Src.NoEffects
+
+                (Src.Port _ ( _, name ) _) :: _ ->
+                    case projectType of
+                        Package _ ->
+                            Err (E.NoPortsInPackage name)
+
+                        Application ->
+                            Err (E.UnexpectedPort region)
+
+                        KernelApplication _ ->
+                            Err (E.UnexpectedPort region)
+
+        Ports region _ ->
+            case projectType of
+                Package _ ->
+                    Err (E.NoPortModulesInPackage region)
+
+                Application ->
+                    case ports of
+                        [] ->
+                            Err (E.NoPorts region)
+
+                        _ :: _ ->
+                            Ok (Src.Ports ports)
+
+                KernelApplication _ ->
+                    case ports of
+                        [] ->
+                            Err (E.NoPorts region)
+
+                        _ :: _ ->
+                            Ok (Src.Ports ports)
+
+        Manager region _ ( _, manager ) ->
+            if isKernel projectType then
+                case ports of
+                    [] ->
+                        Ok (Src.Manager region manager)
+
+                    _ :: _ ->
+                        Err (E.UnexpectedPort region)
+
+            else
+                Err (E.NoEffectsOutsideKernel region)
+
+
+{-| Sorts `decls` into values, custom types, type aliases and ports, each
+pushed onto the front of its accumulator, so that each list comes out in
+reverse order of `decls`.
+-}
+categorizeDecls :
+    List (A.Located Src.Value)
+    -> List (A.Located Src.Union)
+    -> List (A.Located Src.Alias)
+    -> List Src.Port
+    -> List Decl.Decl
+    -> ( ( List (A.Located Src.Value), List (A.Located Src.Union) ), ( List (A.Located Src.Alias), List Src.Port ) )
+categorizeDecls values unions aliases ports decls =
+    case decls of
+        [] ->
+            ( ( values, unions ), ( aliases, ports ) )
+
+        decl :: otherDecls ->
+            case decl of
+                Decl.Value _ value ->
+                    categorizeDecls (value :: values) unions aliases ports otherDecls
+
+                Decl.Union _ union ->
+                    categorizeDecls values (union :: unions) aliases ports otherDecls
+
+                Decl.Alias _ alias_ ->
+                    categorizeDecls values unions (alias_ :: aliases) ports otherDecls
+
+                Decl.Port _ port_ ->
+                    categorizeDecls values unions aliases (port_ :: ports) otherDecls
+
+
+{-| Builds the module's docs from the module doc comment, or the region where
+it was missing, and the doc comments of `decls`.
+-}
+toDocs : Result A.Region Src.Comment -> List Decl.Decl -> Src.Docs
+toDocs comment decls =
+    case comment of
+        Ok overview ->
+            Src.YesDocs overview (getComments decls [])
+
+        Err region ->
+            Src.NoDocs region (getComments decls [])
+
+
+{-| Pushes the name and doc comment of each of `decls` that has one onto the
+front of `comments`, so the declarations' pairs come out in reverse order.
+-}
+getComments : List Decl.Decl -> List ( Name.Name, Src.Comment ) -> List ( Name.Name, Src.Comment )
+getComments decls comments =
+    case decls of
+        [] ->
+            comments
+
+        decl :: otherDecls ->
+            case decl of
+                Decl.Value c (A.At _ (Src.Value v)) ->
+                    getComments otherDecls (addComment c (Tuple.second v.name) comments)
+
+                Decl.Union c (A.At _ (Src.Union ( _, n ) _ _ _)) ->
+                    getComments otherDecls (addComment c n comments)
+
+                Decl.Alias c (A.At _ (Src.Alias data)) ->
+                    getComments otherDecls (addComment c (Tuple.second data.name) comments)
+
+                Decl.Port c (Src.Port _ ( _, n ) _) ->
+                    getComments otherDecls (addComment c n comments)
+
+
+{-| Pushes `name` paired with the comment onto `comments` when there is a
+comment, and returns `comments` unchanged when there is none.
+-}
+addComment : Maybe Src.Comment -> A.Located Name.Name -> List ( Name.Name, Src.Comment ) -> List ( Name.Name, Src.Comment )
+addComment maybeComment (A.At _ name) comments =
+    case maybeComment of
+        Just comment ->
+            ( name, comment ) :: comments
+
+        Nothing ->
+            comments

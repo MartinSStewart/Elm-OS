@@ -1,13 +1,14 @@
-module CodeTest exposing (forgetting, history, navigation, running, suite)
+module CodeTest exposing (forgetting, history, navigation, reopening, running, suite)
 
 import Code
 import Code.Types exposing (BuildStatus(..), GitStatus(..), UiId(..))
+import CodeEditor
 import Coord
 import Expect
 import SeqDict
 import SourceCode
 import Test exposing (Test)
-import TextInputMultiline
+import TypeCheck
 import Ui
 import UiId
 
@@ -25,7 +26,7 @@ suite =
             Code.init
 
         sizeOf m =
-            Ui.size (Code.view window (TextInputMultiline.withText "module A exposing (a)\n") "a" "" Nothing m)
+            Ui.size (Code.view Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" Nothing TypeCheck.emptyCache m)
 
         failed =
             Just (BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))
@@ -88,6 +89,11 @@ forgetting =
             (\_ -> Code.forgetPushed "aaa" pushed |> Expect.equal pushed)
         , Test.test "without a push, nothing goes"
             (\_ -> Code.forgetPushed "bbb" { pushed | git = git } |> Expect.equal { pushed | git = git })
+        , Test.test "a build made here on top of another commit (after a pull) keeps everything, as its code is the saved modules"
+            (\_ ->
+                (pushed |> Code.programStarted "local-0123456789ab" |> Code.forgetPushed "bbb").saved
+                    |> Expect.equal pushed.saved
+            )
         ]
 
 
@@ -152,20 +158,17 @@ history =
         click name ( model, uiState ) =
             let
                 ( model2, uiState2, _ ) =
-                    Code.onClick (ModuleButton name) (boxStyle model) (typed uiState) uiState model
+                    Code.onClick (ModuleButton name) (boxStyle model) uiState model
             in
             ( Code.afterEvent uiState2 model2, uiState2 )
-
-        typed uiState =
-            (Ui.getTextInputMultiline (UiId.Code Input) uiState).input.current.text
 
         moveTo position ( model, uiState ) =
             let
                 uiState2 =
                     Ui.insertElement
                         (UiId.Code Input)
-                        (Ui.TextInputMultilineState
-                            (TextInputMultiline.select (boxStyle model) position position (Ui.getTextInputMultiline (UiId.Code Input) uiState))
+                        (Ui.CodeEditorState
+                            (CodeEditor.select (boxStyle model) position position (Ui.getCodeEditor (UiId.Code Input) uiState))
                         )
                         uiState
             in
@@ -179,7 +182,7 @@ history =
             ( Code.afterEvent uiState2 model2, uiState2 )
 
         place ( model, uiState ) =
-            ( model.module_, (Ui.getTextInputMultiline (UiId.Code Input) uiState).input.current.cursorPosition )
+            ( model.module_, (Ui.getCodeEditor (UiId.Code Input) uiState).cursorPosition )
 
         walked =
             ( start, Ui.init )
@@ -249,7 +252,7 @@ navigation =
             "module TextInputMultiline exposing (x)\n\nimport Scrollbar\n\nx =\n    Scrollbar.marks\n"
 
         start =
-            Code.init |> (\init -> { init | saved = SeqDict.fromList [ ( "Scrollbar", scrollbar ), ( "TextInputMultiline", editor ) ] })
+            Code.init |> (\init -> { init | saved = SeqDict.fromList [ ( "Scrollbar", scrollbar ), ( "TextInputMultiline", editor ), ( "CodeEditor", "module CodeEditor exposing (y)\n\ny =\n    1\n" ) ] })
 
         boxStyle model =
             Code.style window model
@@ -257,12 +260,12 @@ navigation =
         open name ( model, uiState ) =
             let
                 ( model2, uiState2, _ ) =
-                    Code.onClick (ModuleButton name) (boxStyle model) (typed uiState) uiState model
+                    Code.onClick (ModuleButton name) (boxStyle model) uiState model
             in
             ( Code.afterEvent uiState2 model2, uiState2 )
 
         typed uiState =
-            (Ui.getTextInputMultiline (UiId.Code Input) uiState).input.current.text
+            CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState)
 
         -- The cursor in the middle of the first `needle` in the open module, then Ctrl+click.
         clickOn needle ( model, uiState ) =
@@ -273,8 +276,8 @@ navigation =
                 uiState2 =
                     Ui.insertElement
                         (UiId.Code Input)
-                        (Ui.TextInputMultilineState
-                            (TextInputMultiline.select (boxStyle model) position position (Ui.getTextInputMultiline (UiId.Code Input) uiState))
+                        (Ui.CodeEditorState
+                            (CodeEditor.select (boxStyle model) position position (Ui.getCodeEditor (UiId.Code Input) uiState))
                         )
                         uiState
             in
@@ -286,7 +289,7 @@ navigation =
                     ( model, uiState2 )
 
         place ( model, uiState ) =
-            ( model.module_, (Ui.getTextInputMultiline (UiId.Code Input) uiState).input.current.cursorPosition )
+            ( model.module_, (Ui.getCodeEditor (UiId.Code Input) uiState).cursorPosition )
 
         usedFrom =
             ( start, Ui.init ) |> open "Scrollbar" |> clickOn "marks ="
@@ -327,4 +330,52 @@ navigation =
                     |> (\( model, _ ) -> ( model.module_, model.usages ))
                     |> Expect.equal ( Just "TextInputMultiline", Nothing )
             )
+        ]
+
+
+{-| Changing module saves the one that was open only when its text box has changes of
+its own: a box that doesn't hold the module (a migration that couldn't carry it over
+leaves it empty) mustn't empty the module, and is filled with it again as a program
+starts.
+-}
+reopening : Test
+reopening =
+    let
+        window =
+            Coord.xy 832 1035
+
+        start =
+            Code.init
+                |> (\init -> { init | saved = SeqDict.fromList [ ( "A", "module A exposing (a)\n" ), ( "B", "module B exposing (b)\n" ) ], module_ = Just "A" })
+
+        emptied =
+            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState CodeEditor.init) Ui.init
+
+        boxText uiState =
+            CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState)
+    in
+    Test.describe "reopening"
+        [ Test.test "an emptied box isn't saved over the module"
+            (\_ ->
+                let
+                    ( model, _, _ ) =
+                        Code.onClick (ModuleButton "B") (Code.style window start) emptied start
+                in
+                SeqDict.get "A" model.saved |> Expect.equal (Just "module A exposing (a)\n")
+            )
+        , Test.test "changes in the box are saved"
+            (\_ ->
+                let
+                    edited =
+                        Ui.insertElement (UiId.Code Input)
+                            (Ui.CodeEditorState (CodeEditor.withText "module A exposing (a)\n" |> CodeEditor.replaceAll (Code.style window start) "module A exposing (a, b)\n"))
+                            Ui.init
+
+                    ( model, _, _ ) =
+                        Code.onClick (ModuleButton "B") (Code.style window start) edited start
+                in
+                SeqDict.get "A" model.saved |> Maybe.map (String.contains "exposing (a, b)") |> Expect.equal (Just True)
+            )
+        , Test.test "an emptied box shows the module again as a program starts"
+            (\_ -> boxText (Code.reloadShown emptied start) |> Expect.equal "module A exposing (a)\n")
         ]

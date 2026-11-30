@@ -23,12 +23,14 @@ import Bounds exposing (Bounds)
 import Brightness
 import BuildInfo
 import Bytes exposing (Bytes)
+import Bytes.Encode
 import Calculator
 import Calculator.Types
 import Clock
 import Code
 import Code.GitHub
 import Code.Types
+import CodeEditor
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Cursor exposing (Cursor)
@@ -69,6 +71,7 @@ import Persist
 import Quantity exposing (Quantity)
 import ScreenshotViewer
 import ScreenshotViewer.Types
+import Scroll
 import SeqDict exposing (SeqDict)
 import Sprite exposing (Triangle)
 import TextInput
@@ -76,6 +79,7 @@ import TextInputMultiline
 import TicTacToe
 import TicTacToe.Types
 import Time
+import TypeCheck exposing (TypeCheckCache)
 import Ui exposing (ElementState(..), Length(..))
 import UiId exposing (UiId(..))
 import Units exposing (DevicePixels, UiPixels, UiScale)
@@ -352,6 +356,10 @@ type alias Model =
     , -- Where the image chunks on screen are in the image texture: never saved (tools/wire
       -- saves it as empty).
       imageCache : ImageCache
+    , -- The Code app's type check: never saved (tools/wire saves it as empty)...
+      typeCheck : TypeCheckCache
+    , -- ...but what it found is (TypeCheck.toSave), for after a restart or a switch.
+      typeCheckSaved : Bytes
     , shift : Bool
     , ctrl : Bool
     , alt : Bool
@@ -396,7 +404,7 @@ type alias Model =
     , inspected : Maybe { display : Int, sources : List Ui.Source }
     , screenshotViewer : ScreenshotViewer.Model
     , install : Install.Model
-    , history : History.Model
+    , history : History.Types.Model
     , modelViewer : ModelViewer.Model
     , takingScreenshot : Maybe ScreenshotPreview
     , screenshots : List Ui.Screenshot
@@ -471,6 +479,8 @@ init =
     , frames = 0
     , lazyCache = Ui.noLazyCache
     , imageCache = ImageCache.empty
+    , typeCheck = TypeCheck.emptyCache
+    , typeCheckSaved = Bytes.Encode.encode (Bytes.Encode.sequence [])
     , shift = False
     , ctrl = False
     , alt = False
@@ -512,7 +522,7 @@ init =
     , inspected = Nothing
     , screenshotViewer = ScreenshotViewer.init
     , install = Install.init
-    , history = History.init
+    , history = History.Types.init
     , modelViewer = ModelViewer.init
     , takingScreenshot = Nothing
     , screenshots = []
@@ -529,6 +539,22 @@ frameWindow =
 
 update : Msg -> Model -> ( Model, List Effect )
 update msg model =
+    let
+        ( updated, effects ) =
+            updateHelp msg model
+    in
+    -- A module's check also depends on the modules it imports: when one of them is saved
+    -- (or reverted), the shown module is checked again. (The same SeqDict when nothing
+    -- was saved, which == sees at once.)
+    if updated.code.saved == model.code.saved then
+        ( updated, effects )
+
+    else
+        ( { updated | typeCheck = TypeCheck.forgetResults updated.typeCheck }, effects )
+
+
+updateHelp : Msg -> Model -> ( Model, List Effect )
+updateHelp msg model =
     case msg of
         Tick time ->
             let
@@ -566,7 +592,7 @@ update msg model =
             case value of
                 Ok event ->
                     step event model
-                        |> Tuple.mapFirst (\next -> { next | code = Code.afterEvent next.uiState next.code })
+                        |> Tuple.mapFirst (\next -> { next | code = Code.afterEvent next.uiState next.code, uiState = Code.syncSearch next.code next.uiState })
 
                 Err error ->
                     ( model, [ Effect.Log ("couldn't read a message from the host: " ++ error) ] )
@@ -653,11 +679,7 @@ step event model =
                                 Nothing ->
                                     model.frameIntervals
                         , uiState =
-                            Ui.onAnimationFrame
-                                elapsedTime
-                                (uiMouse model)
-                                (hover model)
-                                model.uiState
+                            Ui.onAnimationFrame elapsedTime (uiMouse model) model.uiState
                     }
             in
             -- `draw` draws it, unless the message is being replayed.
@@ -944,6 +966,7 @@ step event model =
                                             | uiState =
                                                 Ui.onMouseDown
                                                     (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                                                    model.shift
                                                     relativePositionToUi
                                                     cursor
                                                     id
@@ -1008,7 +1031,7 @@ step event model =
                             ( { model | paint = Paint.wheel mouse model.ctrl model.shift clicks model.paint }, [] )
 
                         Nothing ->
-                            scrollUnderMouse (Ui.WheelClicks clicks) model
+                            scrollUnderMouse (Scroll.WheelClicks clicks) model
 
         Scroll across pixels pinch ->
             case paintCanvasUnderMouse model of
@@ -1016,14 +1039,14 @@ step event model =
                     ( { model | paint = Paint.scrolledBy mouse model.ctrl ( across, pixels ) pinch model.paint }, [] )
 
                 Nothing ->
-                    scrollUnderMouse (Ui.ScrollPixels (Units.ui pixels)) model
+                    scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
 
         ScrollMomentum velocity ->
             if velocity == 0 then
                 ( { model | uiState = Ui.stopMomentum model.uiState }, [] )
 
             else
-                scrollUnderMouse (Ui.Momentum velocity) model
+                scrollUnderMouse (Scroll.Momentum velocity) model
 
         Key code down repeat ->
             let
@@ -1097,29 +1120,25 @@ step event model =
                 ( multilineKey (Editor Editor.Types.Input) (Editor.style (appUiSize EditorApp model)) key model, [] )
 
             else if model.uiState.focus == Just (Code Code.Types.Input) && model.code.isOpen then
-                if model.ctrl && key == Keyboard.Character "s" then
-                    let
-                        ( savedCode, uiState ) =
-                            Code.saveShown (codeStyle model) model.uiState model.code
-                    in
-                    ( { model | code = savedCode, uiState = uiState }, [] )
+                case Code.actionsKey key model.uiState model.code of
+                    Just ( codeApp, uiState ) ->
+                        ( { model | code = codeApp, uiState = uiState }, [] )
 
-                else if model.ctrl && key == Keyboard.Character "f" then
-                    let
-                        ( codeApp, uiState ) =
-                            Code.openFind (appUiSize CodeApp model) model.uiState model.code
-                    in
-                    ( { model | code = codeApp, uiState = uiState }, [] )
+                    Nothing ->
+                        codeKey key { model | code = Code.closeActions model.code }
 
-                else if model.alt && model.shift && key == Keyboard.ArrowLeft then
-                    -- Back to where the cursor was before it last jumped (and Right goes on again).
-                    codeCursorHistory Code.cursorBack model
+            else if model.uiState.focus == Just (Code Code.Types.MoveTargetInput) && model.code.isOpen then
+                case Code.moveTargetKey (codeStyle model) key model.uiState model.code of
+                    Just ( codeApp, uiState ) ->
+                        ( { model | code = codeApp, uiState = uiState }, [] )
 
-                else if model.alt && model.shift && key == Keyboard.ArrowRight then
-                    codeCursorHistory Code.cursorForward model
-
-                else
-                    ( multilineKey (Code Code.Types.Input) (codeStyle model) key model, [] )
+                    Nothing ->
+                        let
+                            typed : Model
+                            typed =
+                                singleLineKey (Code Code.Types.MoveTargetInput) False key model
+                        in
+                        ( { typed | code = Code.moveTargetTyped typed.code }, [] )
 
             else if
                 model.code.isOpen
@@ -1196,9 +1215,15 @@ step event model =
 
         System info ->
             -- The host says this as a program starts.
+            let
+                code : Code.Model
+                code =
+                    Code.programStarted info.build model.code |> Code.forgetPushed BuildInfo.commit
+            in
             ( { model
                 | system = Just info
-                , code = Code.forgetPushed BuildInfo.commit model.code |> Code.programStarted info.build
+                , code = code
+                , uiState = Code.reloadShown model.uiState code
                 , install = Install.programStarted model.install
               }
             , -- Also to know whether Elm OS started from the USB stick (Install.fromUsbStick).
@@ -1437,6 +1462,9 @@ appButton id =
                 Paint.Types.ToolButton _ ->
                     Nothing
 
+                Paint.Types.SizeButton _ _ ->
+                    Nothing
+
         Editor editorId ->
             case editorId of
                 Editor.Types.OpenButton ->
@@ -1535,6 +1563,18 @@ appButton id =
                     Nothing
 
                 Code.Types.UsagesCloseButton ->
+                    Nothing
+
+                Code.Types.ProblemsViewport ->
+                    Nothing
+
+                Code.Types.ActionButton _ ->
+                    Nothing
+
+                Code.Types.MoveTargetInput ->
+                    Nothing
+
+                Code.Types.MoveTargetButton _ ->
                     Nothing
 
         ScreenshotViewer id2 ->
@@ -1851,7 +1891,7 @@ clickElement model id =
         Code codeId ->
             let
                 ( code, uiState, effects ) =
-                    Code.onClick codeId (codeStyle model) (codeText model) model.uiState model.code
+                    Code.onClick codeId (codeStyle model) model.uiState model.code
             in
             ( { model | code = code, uiState = uiState }, effects )
 
@@ -2415,7 +2455,7 @@ dragSelectEmail focus mouse position model =
 
 {-| What the History app shows besides its own Model.
 -}
-historyContext : Model -> History.Context
+historyContext : Model -> History.Types.Context
 historyContext model =
     { running = BuildInfo.commit
     , base = Tuple.first (Code.GitHub.startingPoint model.code.git)
@@ -2757,7 +2797,7 @@ dragSelect focus mouse position model =
             dragSelectMultiline (Editor Editor.Types.Input) (Editor.style (appUiSize EditorApp model)) mouse position model
 
         Code Code.Types.Input ->
-            dragSelectMultiline (Code Code.Types.Input) (codeStyle model) mouse position model
+            dragSelectCode (codeStyle model) mouse position model
 
         Code _ ->
             model
@@ -2877,7 +2917,97 @@ dragSelect focus mouse position model =
             model
 
 
-{-| A key for a text box with many lines (the text editor's or the Code app's), `id`.
+{-| Selects in the Code app's text box while the mouse drags.
+-}
+dragSelectCode : CodeEditor.Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+dragSelectCode style mouse position model =
+    let
+        id : UiId
+        id =
+            Code Code.Types.Input
+    in
+    { model
+        | uiState =
+            Ui.insertElement
+                id
+                (CodeEditorState (CodeEditor.mouseDownMove style mouse position (Ui.getCodeEditor id model.uiState)))
+                model.uiState
+    }
+
+
+{-| A key for the Code app's code (with the Alt+Enter menu closed): Ctrl+S saves, Ctrl+F
+finds, Alt+Enter shows the menu, Alt+Shift+Left and Right go through the cursor's history,
+and the rest go to the text box.
+-}
+codeKey : Key -> Model -> ( Model, List Effect )
+codeKey key model =
+    if model.alt && key == Keyboard.Enter then
+        ( { model | code = Code.openActions model.uiState model.code }, [] )
+
+    else if model.ctrl && key == Keyboard.Character "s" then
+        let
+            ( savedCode, uiState ) =
+                Code.saveShown (codeStyle model) model.uiState model.code
+        in
+        ( { model | code = savedCode, uiState = uiState }, [] )
+
+    else if model.ctrl && key == Keyboard.Character "f" then
+        let
+            ( codeApp, uiState ) =
+                Code.openFind (appUiSize CodeApp model) model.uiState model.code
+        in
+        ( { model | code = codeApp, uiState = uiState }, [] )
+
+    else if model.alt && model.shift && key == Keyboard.ArrowLeft then
+        -- Back to where the cursor was before it last jumped (and Right goes on again).
+        codeCursorHistory Code.cursorBack model
+
+    else if model.alt && model.shift && key == Keyboard.ArrowRight then
+        codeCursorHistory Code.cursorForward model
+
+    else
+        ( codeEditorKey (codeStyle model) key model, [] )
+
+
+{-| A key for the Code app's text box. Its copies go in the same clipboard as the other
+boxes'.
+-}
+codeEditorKey : CodeEditor.Style -> Key -> Model -> Model
+codeEditorKey style key model =
+    let
+        id : UiId
+        id =
+            Code Code.Types.Input
+
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor id model.uiState
+    in
+    case ( model.ctrl, key ) of
+        ( False, Keyboard.Escape ) ->
+            { model | uiState = Ui.setFocus Nothing model.uiState }
+
+        ( True, Keyboard.Character "v" ) ->
+            { model | uiState = Ui.insertElement id (CodeEditorState (CodeEditor.paste style model.clipboard editor)) model.uiState }
+
+        _ ->
+            let
+                ( typed, outMsg ) =
+                    CodeEditor.keyMsg style model.ctrl model.shift key editor
+            in
+            { model
+                | uiState = Ui.insertElement id (CodeEditorState typed) model.uiState
+                , clipboard =
+                    case outMsg of
+                        TextInput.CopyText text ->
+                            text
+
+                        TextInput.NoOutMsg ->
+                            model.clipboard
+            }
+
+
+{-| A key for a text box with many lines (the text editor's), `id`.
 Its copies go in the same clipboard as the password box's.
 -}
 multilineKey : UiId -> TextInputMultiline.Style -> Key -> Model -> Model
@@ -3287,7 +3417,7 @@ paintCanvasUnderMouse model =
 {-| The wheel or a touchpad scrolled: the grid or the innermost scrolling element under
 the mouse scrolls.
 -}
-scrollUnderMouse : Ui.ScrollBy -> Model -> ( Model, List Effect )
+scrollUnderMouse : Scroll.By -> Model -> ( Model, List Effect )
 scrollUnderMouse scrollBy model =
     case List.filter (\( id, _ ) -> id == ScreenshotViewer ScreenshotViewer.Types.ImageArea) (hover model) of
         ( _, { relativePositionToUi } ) :: _ ->
@@ -3295,13 +3425,13 @@ scrollUnderMouse scrollBy model =
             ( { model
                 | screenshotViewer =
                     case scrollBy of
-                        Ui.WheelClicks clicks ->
+                        Scroll.WheelClicks clicks ->
                             ScreenshotViewer.wheel (Coord.minus relativePositionToUi (uiMouse model)) clicks model.screenshotViewer
 
-                        Ui.ScrollPixels pixels ->
+                        Scroll.ScrollPixels pixels ->
                             ScreenshotViewer.scrolledBy model.shift (Quantity.unwrap pixels) model.screenshotViewer
 
-                        Ui.Momentum _ ->
+                        Scroll.Momentum _ ->
                             model.screenshotViewer
               }
             , []
@@ -3311,18 +3441,18 @@ scrollUnderMouse scrollBy model =
             scrollUnderMouseOutsideViewer scrollBy model
 
 
-scrollUnderMouseOutsideViewer : Ui.ScrollBy -> Model -> ( Model, List Effect )
+scrollUnderMouseOutsideViewer : Scroll.By -> Model -> ( Model, List Effect )
 scrollUnderMouseOutsideViewer scrollBy model =
     case List.filter (\( id, _ ) -> id == AsciiCollab AsciiCollab.Types.GridArea) (hover model) of
         _ :: _ ->
             (case scrollBy of
-                Ui.WheelClicks clicks ->
+                Scroll.WheelClicks clicks ->
                     AsciiCollab.wheel (appUiSize AsciiCollabApp model) model.shift clicks model.asciiCollab
 
-                Ui.ScrollPixels pixels ->
+                Scroll.ScrollPixels pixels ->
                     AsciiCollab.scrollPixels (appUiSize AsciiCollabApp model) (Quantity.unwrap pixels) model.asciiCollab
 
-                Ui.Momentum _ ->
+                Scroll.Momentum _ ->
                     -- the grid moves a whole row at a time, so it doesn't glide
                     ( model.asciiCollab, [] )
             )
@@ -3574,10 +3704,11 @@ appConfig app model =
                     Code.view
                         model.lazyCache
                         size
-                        (Ui.getTextInputMultiline (Code Code.Types.Input) model.uiState)
-                        (Code.findText model.uiState)
+                        (Ui.getCodeEditor (Code Code.Types.Input) model.uiState)
+                        (Code.moveTargetText model.uiState)
                         (Maybe.map .build model.system |> Maybe.withDefault "")
                         model.upgradingTo
+                        model.typeCheck
                         model.code
             , limits = Code.appSize
             }
@@ -3596,6 +3727,7 @@ appConfig app model =
                     , lastSnapshot = model.lastSnapshot
                     , time = model.time
                     , utcOffsetMinutes = model.utcOffsetMinutes
+                    , restarts = Maybe.map .restarts model.system |> Maybe.withDefault []
                     }
             , limits = DebugInfo.limits
             }
@@ -3626,7 +3758,7 @@ appConfig app model =
 
         HistoryApp ->
             { name = "History"
-            , view = History.view (historyContext model) model.history
+            , view = History.view model.lazyCache (historyContext model) model.history
             , limits = History.appSize
             }
 
@@ -3665,13 +3797,63 @@ last frame's `Ui.lazy` elements, which are kept for the next. Persist calls it a
 `update`, except while replaying the log.
 -}
 draw : Msg -> Model -> ( Model, List Effect )
-draw msg model =
+draw msg beforeDraw =
     case msg of
         GotInput (Ok (Frame _ _)) ->
             let
+                -- The Code app's type check goes a step further (TypeCheck.frame), here
+                -- rather than in `update` as it is a cache that isn't saved.
+                unfaded : Model
+                unfaded =
+                    let
+                        checked : TypeCheckCache
+                        checked =
+                            Code.typeCheckFrame
+                                (List.head beforeDraw.frameIntervals |> Maybe.withDefault 0 |> clamp 0 1000)
+                                beforeDraw.typeCheckSaved
+                                beforeDraw.uiState
+                                beforeDraw.code
+                                beforeDraw.typeCheck
+                    in
+                    case TypeCheck.toSave checked of
+                        Just ( saved, cache ) ->
+                            { beforeDraw | typeCheck = cache, typeCheckSaved = saved }
+
+                        Nothing ->
+                            { beforeDraw | typeCheck = checked }
+
                 uis : List ( Display, Ui.Element UiId )
                 uis =
-                    List.map (\display -> ( display, displayUi model display )) model.displays
+                    List.map (\display -> ( display, displayUi unfaded display )) unfaded.displays
+
+                -- The scroll bars fade here rather than in `update`, with the UI built
+                -- for drawing anyway: what is under the mouse takes building it.
+                model : Model
+                model =
+                    let
+                        mouseOn : Display
+                        mouseOn =
+                            mouseDisplay unfaded
+
+                        mouse : Coord UiPixels
+                        mouse =
+                            uiMouseOn mouseOn (mousePosition unfaded)
+
+                        hovered : List ( UiId, { relativePositionToUi : Coord UiPixels, ui : Ui.Element UiId } )
+                        hovered =
+                            case List.filter (\( display, _ ) -> display.id == mouseOn.id) uis of
+                                ( _, ui ) :: _ ->
+                                    Ui.hoverIdOnly unfaded.uiState mouse ui
+
+                                [] ->
+                                    hover unfaded
+
+                        -- The frame's step, as `update` took it.
+                        elapsed : Duration
+                        elapsed =
+                            List.head unfaded.frameIntervals |> Maybe.withDefault 0 |> clamp 0 1000 |> Duration.milliseconds
+                    in
+                    { unfaded | uiState = Ui.fadeScrollbars elapsed mouse hovered unfaded.uiState }
 
                 cursor =
                     cursorShape model uis
@@ -3699,7 +3881,7 @@ draw msg model =
                         Nothing ->
                             ( Nothing, [] )
             in
-            ( { model | lazyCache = Ui.lazyCache (List.map Tuple.second uis), imageCache = imageCache, testFacts = facts }
+            ( { model | typeCheck = unfaded.typeCheck, lazyCache = Ui.lazyCache (List.map Tuple.second uis), imageCache = imageCache, testFacts = facts }
             , Effect.SetCursor { image = Cursor.image (uiScale model) cursor, color = cursorColor model, scale = uiScale model }
                 :: imageWrites
                 ++ Effect.Render (\() -> List.map2 (\scene triangles -> { scene | triangles = triangles }) scenes placed)
@@ -3707,13 +3889,13 @@ draw msg model =
             )
 
         GotInput _ ->
-            ( model, [] )
+            ( beforeDraw, [] )
 
         Tick _ ->
-            ( model, [] )
+            ( beforeDraw, [] )
 
         SnapshotWritten _ ->
-            ( model, [] )
+            ( beforeDraw, [] )
 
 
 {-| The id of the request for the kernel's command line (`CommandLine`).
@@ -3783,6 +3965,19 @@ testFacts model uis =
     , json "editor" (E.string (Ui.getTextInputMultiline (Editor Editor.Types.Input) model.uiState).input.current.text)
     , json "calculator" (E.string (Calculator.display model.calculator))
     , json "code" (Code.testFact model.code)
+    , json "typecheck"
+        (case TypeCheck.progress model.typeCheck of
+            Just working ->
+                E.object [ ( "done", E.int working.done ), ( "total", E.int working.total ) ]
+
+            Nothing ->
+                case Maybe.andThen (\name -> TypeCheck.latest name model.typeCheck) model.code.module_ of
+                    Just checked ->
+                        E.object [ ( "problems", E.list (\problem -> E.string problem.title) checked.problems ) ]
+
+                    Nothing ->
+                        E.null
+        )
     , json "install" (Install.testFact model.install)
     , json "history" (History.testFact model.history)
     , json "wifi"
@@ -4106,7 +4301,7 @@ notice model text =
 
 {-| The Code app's text box, as big as its App.
 -}
-codeStyle : Model -> TextInputMultiline.Style
+codeStyle : Model -> CodeEditor.Style
 codeStyle model =
     Code.style (appUiSize CodeApp model) model.code
 
@@ -4147,7 +4342,7 @@ codeFindKey key model =
 through the places it jumped from, which can be in another module.
 -}
 codeCursorHistory :
-    (TextInputMultiline.Style -> Ui.Model UiId -> Code.Model -> ( Code.Model, Ui.Model UiId ))
+    (CodeEditor.Style -> Ui.Model UiId -> Code.Model -> ( Code.Model, Ui.Model UiId ))
     -> Model
     -> ( Model, List Effect )
 codeCursorHistory move model =
@@ -4156,13 +4351,6 @@ codeCursorHistory move model =
             move (codeStyle model) model.uiState model.code
     in
     ( { model | code = code, uiState = uiState }, [] )
-
-
-{-| The text in the Code app's text box.
--}
-codeText : Model -> String
-codeText model =
-    (Ui.getTextInputMultiline (Code Code.Types.Input) model.uiState).input.current.text
 
 
 {-| The Model as a tree, for the Model viewer (Generated/ModelTree.elm, which tools/wire

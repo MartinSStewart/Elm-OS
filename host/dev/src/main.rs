@@ -864,7 +864,7 @@ fn system(commit: &str) -> ToElm {
                 .map(|(_, v)| v.trim().to_owned())
         })
         .unwrap_or_else(|| "unknown".into());
-    ToElm::System { kernel: format!("Linux {kernel} (dev runner)"), cpu, commit: commit.to_owned(), build: String::new() }
+    ToElm::System { kernel: format!("Linux {kernel} (dev runner)"), cpu, commit: commit.to_owned(), build: String::new(), restarts: Vec::new() }
 }
 
 fn main() {

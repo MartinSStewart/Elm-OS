@@ -16,7 +16,7 @@ use protocol::{link, Effect};
 pub struct FromProgram(pub u64, pub Option<Vec<Effect>>);
 
 /// The JavaScript build's end of the link (what host/link is to the native build).
-const LINK_JS: &str = include_str!("link.js");
+const LINK_JS: &str = include_str!("../../protocol/link.js");
 
 /// Starts a copy of the program (so the build can replace the file meanwhile) with
 /// our socket as its ELMOS_HOST_FD, as /init does (host/init/src/elm.rs). A `.js`

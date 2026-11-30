@@ -605,17 +605,25 @@ generateWith options modules modelKey msgKey configKey =
                     modelShape =
                         rootShape defs used identity modelKey
 
+                    -- The entry module's shapes: the structure, which a snapshot must
+                    -- have (see Persist.elm), and the shape with names, which a
+                    -- snapshot made before there were structures must have.
+                    entryShape key rename =
+                        rootStructure defs used key ++ "\n" ++ rootShape defs used rename key
+
                     frozenShapes =
-                        List.map (\k -> ( k, rootShape defs used unfreezeAny (frozenKey k modelKey) )) versions
+                        List.map (\k -> ( k, entryShape (frozenKey k modelKey) unfreezeAny )) versions
 
                     shapes =
-                        { model = modelShape
+                        { model = entryShape modelKey identity
+                        , named = modelShape
+                        , structure = rootStructure defs used modelKey
                         , versions =
                             if List.isEmpty warnings then
                                 frozenShapes
 
                             else
-                                frozenShapes ++ [ ( draftVersion versions, modelShape ) ]
+                                frozenShapes ++ [ ( draftVersion versions, entryShape modelKey identity ) ]
                         , draft = not (List.isEmpty warnings)
                         }
                 in
@@ -626,7 +634,8 @@ generateWith options modules modelKey msgKey configKey =
                                , { path = String.replace "." "/" options.entry ++ ".elm"
                                  , source = entryModule options configKey modelKey msgKey shapes
                                  }
-                               , { path = "model-shape", source = modelShapeFile shapes }
+                               , { path = "model-shape", source = modelShapeFile shapes shapes.named }
+                               , { path = "model-structure", source = modelShapeFile shapes shapes.structure }
                                ]
                     , warnings = warnings
                     }
@@ -637,12 +646,17 @@ this build saves (a draft's is the one after the newest frozen version) and the 
 its types, one per line. Elm OS keeps it with each build (/etc/elmos/model-shape), so
 a build made on the device (host/init/src/build.rs) can be refused when its Model isn't
 of the same types as the running one's.
+
+`model-structure` is the same with `rootStructure` in place of the shape. Builds made
+before there was one have only `model-shape`, whose text (and what an Elm OS made
+then expects of it) stays as it was. A build is refused only when its structure isn't
+the running one's, so a type can move to another module.
 -}
-modelShapeFile : { a | model : String, versions : List ( Int, String ) } -> String
-modelShapeFile shapes =
+modelShapeFile : { a | versions : List ( Int, String ) } -> String -> String
+modelShapeFile shapes shape =
     String.fromInt (List.map Tuple.first shapes.versions |> List.maximum |> Maybe.withDefault 0)
         ++ "\n"
-        ++ shapes.model
+        ++ shape
         ++ "\n"
 
 
@@ -713,13 +727,16 @@ unsavedCache ( moduleName, name ) =
     else if unfreezeAny moduleName == "ImageCache" && name == "ImageCache" then
         Just "empty"
 
+    else if unfreezeAny moduleName == "TypeCheck" && name == "TypeCheckCache" then
+        Just "emptyCache"
+
     else
         Nothing
 
 
 unsavedBody : String -> Body
 unsavedBody name =
-    if name == "LazyCache" || name == "ImageCache" then
+    if name == "LazyCache" || name == "ImageCache" || name == "TypeCheckCache" then
         Custom [ ( "Empty", [] ) ]
 
     else
@@ -1197,7 +1214,7 @@ walk defs used path ty ( found, errors ) =
                 Tuple.mapFirst (\f -> ( key, keyName key ) :: f) inner
 
             else
-                ( found, (path ++ ": " ++ keyName key ++ " comes from a package, and tools/wire doesn't know how to save it") :: errors )
+                ( found, (path ++ ": " ++ missingOrPackageError defs key) :: errors )
 
         TFunction ->
             ( found, (path ++ ": a function can't be saved") :: errors )
@@ -1207,6 +1224,29 @@ walk defs used path ty ( found, errors ) =
 
         TUnknown name ->
             ( found, (path ++ ": " ++ unknownTypeError defs name) :: errors )
+
+
+{-| A type that has no definition: either the module is ours and doesn't define
+it (the reference is stale, e.g. the type moved), or it comes from a package.
+-}
+missingOrPackageError : Dict Key Def -> Key -> String
+missingOrPackageError defs ( moduleName, name ) =
+    if Dict.keys defs |> List.any (\( m, _ ) -> m == moduleName) then
+        keyName ( moduleName, name )
+            ++ " not found: "
+            ++ moduleName
+            ++ " doesn't define a type "
+            ++ name
+            ++ (case Dict.keys defs |> List.filter (\( _, n ) -> n == name) |> List.map keyName of
+                    [] ->
+                        ""
+
+                    candidates ->
+                        "; did you mean " ++ String.join " or " candidates ++ "?"
+               )
+
+    else
+        keyName ( moduleName, name ) ++ " comes from a package, and tools/wire doesn't know how to save it"
 
 
 userRefs : Dict Key Def -> List Ty -> Set Key
@@ -2023,6 +2063,16 @@ rootDefShapes defs used rename key =
 
 defShape : Dict Key (List Bool) -> (String -> String) -> Def -> String
 defShape used rename def =
+    shapeWith used (\key -> keyName (Tuple.mapFirst rename key)) identity def
+
+
+{-| A type's shape, with `name` naming the types in it, and `order` putting its record
+fields and variants in order: `rootShape` keeps them in the source's order, and its
+text mustn't change (snapshots keep a hash of it); `rootStructure` sorts them, as
+Wire3 saves them (`byName`).
+-}
+shapeWith : Dict Key (List Bool) -> (Key -> String) -> (List ( String, String ) -> List ( String, String )) -> Def -> String
+shapeWith used name order def =
     let
         vars =
             def.generics |> List.indexedMap (\i g -> ( g, i )) |> Dict.fromList
@@ -2039,10 +2089,10 @@ defShape used rename def =
                     "(" ++ String.join "," (List.map tyShape items) ++ ")"
 
                 TRecord fields ->
-                    "{" ++ String.join "," (List.map (\( f, t ) -> f ++ ":" ++ tyShape t) fields) ++ "}"
+                    "{" ++ String.join "," (order (List.map (\( f, t ) -> ( f, f ++ ":" ++ tyShape t )) fields) |> List.map Tuple.second) ++ "}"
 
                 TNamed key args ->
-                    keyName (Tuple.mapFirst rename key)
+                    name key
                         ++ (case dataArgs used key args of
                                 [] ->
                                     ""
@@ -2059,7 +2109,92 @@ defShape used rename def =
             tyShape ty
 
         Custom variants ->
-            String.join "|" (List.map (\( c, tys ) -> String.join " " (c :: List.map tyShape tys)) variants)
+            String.join "|" (order (List.map (\( c, tys ) -> ( c, String.join " " (c :: List.map tyShape tys) )) variants) |> List.map Tuple.second)
+
+
+{-| What the root type's data is made of, with no type names in it: the types it is
+made of are numbered in the order they are reached from it (`@0` is the root), and
+their record fields and variants are sorted by name, as Wire3 saves them. So moving a
+type to another module, renaming it, or reordering its fields or variants keeps the
+structure, as it keeps the bytes a Model is saved as. Its first line is
+`structure`, to tell it from `rootShape`'s.
+
+Only the program's own types are numbered: the others (Int, List, SeqDict, ...) have
+codecs of their own, and keep their names. Constructor and field names stay too, as
+Wire3 numbers variants and orders fields by them.
+
+-}
+rootStructure : Dict Key Def -> Dict Key (List Bool) -> Key -> String
+rootStructure defs used key =
+    let
+        order =
+            structureOrder defs used [ key ] Set.empty []
+
+        index =
+            order |> List.indexedMap (\i k -> ( k, "@" ++ String.fromInt i )) |> Dict.fromList
+
+        name k =
+            Dict.get k index |> Maybe.withDefault (keyName k)
+    in
+    "structure;"
+        ++ String.join ";"
+            (List.indexedMap
+                (\i k -> String.fromInt i ++ "=" ++ (Dict.get k defs |> Maybe.map (shapeWith used name byName) |> Maybe.withDefault "?"))
+                order
+            )
+
+
+{-| The program's types reached from `queue`, breadth first, each type's in the order
+`rootStructure` shows them (fields and variants by name).
+-}
+structureOrder : Dict Key Def -> Dict Key (List Bool) -> List Key -> Set Key -> List Key -> List Key
+structureOrder defs used queue seen found =
+    case queue of
+        [] ->
+            List.reverse found
+
+        key :: rest ->
+            if Set.member key seen then
+                structureOrder defs used rest seen found
+
+            else
+                case Dict.get key defs of
+                    Nothing ->
+                        structureOrder defs used rest seen found
+
+                    Just def ->
+                        structureOrder defs used (rest ++ structureRefs defs used def.body) (Set.insert key seen) (key :: found)
+
+
+structureRefs : Dict Key Def -> Dict Key (List Bool) -> Body -> List Key
+structureRefs defs used body =
+    let
+        refs ty =
+            case ty of
+                TTuple items ->
+                    List.concatMap refs items
+
+                TRecord fields ->
+                    List.concatMap (Tuple.second >> refs) (byName fields)
+
+                TNamed key args ->
+                    (if Dict.member key defs && not (Dict.member key builtins) then
+                        [ key ]
+
+                     else
+                        []
+                    )
+                        ++ List.concatMap refs (dataArgs used key args)
+
+                _ ->
+                    []
+    in
+    case body of
+        Alias ty ->
+            refs ty
+
+        Custom variants ->
+            List.concatMap (Tuple.second >> List.concatMap refs) (byName variants)
 
 
 
@@ -2067,7 +2202,14 @@ defShape used rename def =
 
 
 type alias Shapes =
-    { model : String
+    { -- The Model's structure and shape, a line each: Persist.elm reads them so.
+      model : String
+
+    -- model-shape's, as rootShape gives it, and model-structure's.
+    , named : String
+    , structure : String
+
+    -- Each version's, as `model` is.
     , versions : List ( Int, String )
 
     -- A draft build: the last of `versions` is the current types, not frozen.
@@ -2200,7 +2342,7 @@ entryModule options configKey modelKey msgKey shapes =
 
 stringLiteral : String -> String
 stringLiteral s =
-    "\"" ++ (s |> String.replace "\\" "\\\\" |> String.replace "\"" "\\\"") ++ "\""
+    "\"" ++ (s |> String.replace "\\" "\\\\" |> String.replace "\"" "\\\"" |> String.replace "\n" "\\n") ++ "\""
 
 
 
@@ -2348,7 +2490,8 @@ changeErrors defs used modelKey latest =
         frozen =
             rootDefShapes defs used unfreezeAny (frozenKey latest modelKey)
     in
-    if current == frozen then
+    -- By structure: a type that only moved to another module saves the same bytes.
+    if rootStructure defs used modelKey == rootStructure defs used (frozenKey latest modelKey) then
         []
 
     else

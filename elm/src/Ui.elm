@@ -10,7 +10,6 @@ module Ui exposing
     , Model
     , Padding
     , Screenshot
-    , ScrollBy(..)
     , Source
     , Style(..)
     , TargetSize
@@ -21,6 +20,7 @@ module Ui exposing
     , button2
     , buttons
     , center
+    , codeEditor
     , colorText
     , colorText2
     , column
@@ -43,8 +43,10 @@ module Ui exposing
     , elementToScreenshot
     , ellipsisText2
     , empty
+    , fadeScrollbars
     , findInput
     , fixed2
+    , getCodeEditor
     , getTextInput
     , getTextInputMultiline
     , hover
@@ -55,6 +57,7 @@ module Ui exposing
     , inspect
     , lazy2
     , lazy3
+    , lazy6
     , lazyCache
     , lazyKeyed
     , left
@@ -118,11 +121,13 @@ for now: underlined text and sprites from town-collab's texture.
 
 import Bounds exposing (Bounds)
 import Button
+import CodeEditor
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Cursor exposing (Cursor)
 import Duration exposing (Duration, Seconds)
 import Quantity exposing (Quantity, Rate)
+import Scroll
 import Scrollbar
 import SeqDict exposing (SeqDict)
 import Sprite exposing (Triangle)
@@ -163,6 +168,11 @@ type ElementFull id lazy
         { id : id
         , style : TextInputMultiline.Style
         }
+    | CodeEditor
+        { id : id
+        , style : CodeEditor.Style
+        , underlines : CodeEditor.Underlines
+        }
     | Text
         { fontSize : Sprite.FontSize
         , segments : List Sprite.Segment
@@ -202,6 +212,7 @@ type alias ViewportData id =
 type ElementState
     = TextInputState TextInput.Model
     | TextInputMultilineState TextInputMultiline.Model
+    | CodeEditorState CodeEditor.Model
     | ViewportState ViewportModel
     | ButtonState Button.Model
 
@@ -310,6 +321,13 @@ elementToScreenshotHelper model element acc =
                     screenshotId (Just (TextInputMultilineState (getTextInputMultiline data.id model))) acc
             in
             ( acc2, TextInputMultiline { id = id, style = data.style } )
+
+        CodeEditor data ->
+            let
+                ( acc2, id ) =
+                    screenshotId (Just (CodeEditorState (getCodeEditor data.id model))) acc
+            in
+            ( acc2, CodeEditor { id = id, style = data.style, underlines = data.underlines } )
 
         Text data ->
             ( acc, Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
@@ -426,26 +444,6 @@ screenshotView { time, uiState, uiScale, screenshot } =
         screenshot
 
 
-{-| How far to scroll: mouse wheel clicks (positive is up), which glide there, or the
-UI pixels two fingers moved on a touchpad (positive is down, the content moving
-the other way, as in the text editor), which move the content at once, or the speed the fingers lifted at, in UI
-pixels a second (positive is down), at which the content keeps going, slowing down.
--}
-type ScrollBy
-    = WheelClicks Int
-    | ScrollPixels (Quantity Float UiPixels)
-    | Momentum Float
-
-
-{-| How much of its speed a glide keeps after a second: it keeps 0.997 of it a
-millisecond, so it stops sooner than on iOS (0.998), which glided too far (Martin,
-2026-11-19). A flick goes 1/3 of a second's worth of its speed, not 1/2.
--}
-momentumKeptPerSecond : Float
-momentumKeptPerSecond =
-    0.997 ^ 1000
-
-
 {-| Stop every glide (a finger touched the touchpad).
 -}
 stopMomentum : Model id -> Model id
@@ -456,13 +454,16 @@ stopMomentum model =
                 (\_ value ->
                     case value of
                         ViewportState viewportModel ->
-                            ViewportState { viewportModel | momentum = 0 }
+                            ViewportState (Scroll.stop viewportModel)
 
                         TextInputState _ ->
                             value
 
                         TextInputMultilineState multiline ->
-                            TextInputMultilineState (TextInputMultiline.stopGlide multiline)
+                            TextInputMultilineState (Scroll.stop multiline)
+
+                        CodeEditorState editor ->
+                            CodeEditorState (Scroll.stop editor)
 
                         ButtonState _ ->
                             value
@@ -488,6 +489,9 @@ onMouseUp model =
 
                         TextInputMultilineState multiline ->
                             TextInputMultilineState (TextInputMultiline.mouseUp multiline)
+
+                        CodeEditorState editor ->
+                            CodeEditorState (CodeEditor.mouseUp editor)
 
                         ButtonState _ ->
                             value
@@ -548,6 +552,16 @@ getTextInputMultiline id model =
             TextInputMultiline.init
 
 
+getCodeEditor : id -> Model id -> CodeEditor.Model
+getCodeEditor id model =
+    case SeqDict.get id model.uiState of
+        Just (CodeEditorState data) ->
+            data
+
+        _ ->
+            CodeEditor.init
+
+
 getButton : id -> Model id -> Button.Model
 getButton id model =
     case SeqDict.get id model.uiState of
@@ -558,25 +572,56 @@ getButton id model =
             { buttonDown = Nothing }
 
 
-{-| A frame went by. `hovered` is what `hoverIdOnly` gives for the mouse, at `mouse`: the
-scroll bars of the viewports under it fade in, and widen if it is over them.
+{-| A frame went by: viewports glide or ease to where they are scrolling to, and the
+text editors' animations move on. The scroll bars' fading is `fadeScrollbars`, which `draw`
+does: it needs what is under the mouse, which takes building the whole UI, and replaying
+the message log (Persist.elm) has thousands of frames, so it mustn't do that for each.
 -}
-onAnimationFrame :
-    Duration
-    -> Coord UiPixels
-    -> List ( id, { relativePositionToUi : Coord UiPixels, ui : Element id } )
-    -> Model id
-    -> Model id
-onAnimationFrame timeElapsed mouse hovered model =
-    let
-        mouseStill : { at : Coord UiPixels, seconds : Duration }
-        mouseStill =
+onAnimationFrame : Duration -> Coord UiPixels -> Model id -> Model id
+onAnimationFrame timeElapsed mouse model =
+    { model
+        | mouseStill =
             if mouse == model.mouseStill.at then
                 { at = mouse, seconds = Quantity.plus model.mouseStill.seconds timeElapsed }
 
             else
                 { at = mouse, seconds = Quantity.zero }
+        , uiState =
+            SeqDict.map
+                (\_ value ->
+                    case value of
+                        TextInputState _ ->
+                            value
 
+                        TextInputMultilineState multiline ->
+                            Scroll.animate timeElapsed multiline |> TextInputMultilineState
+
+                        CodeEditorState editor ->
+                            Scroll.animate timeElapsed editor |> CodeEditorState
+
+                        ButtonState _ ->
+                            value
+
+                        ViewportState viewportModel ->
+                            Scroll.animate timeElapsed viewportModel |> ViewportState
+                )
+                model.uiState
+    }
+
+
+{-| After `onAnimationFrame`, as a frame is drawn. `hovered` is what `hoverIdOnly` gives
+for the mouse, at `mouse`: the scroll bars of the viewports under it fade in, and widen
+if it is over them; the others fade out. Only how the scroll bars look changes, so it
+doesn't matter that replaying the log leaves it out.
+-}
+fadeScrollbars :
+    Duration
+    -> Coord UiPixels
+    -> List ( id, { relativePositionToUi : Coord UiPixels, ui : Element id } )
+    -> Model id
+    -> Model id
+fadeScrollbars timeElapsed mouse hovered model =
+    let
         -- The hovered elements with a scroll bar, whether the mouse is over their scroll
         -- bar, and their state if they don't have one yet.
         hoveredScrollbars : SeqDict id ( Bool, ElementState )
@@ -600,6 +645,17 @@ onAnimationFrame timeElapsed mouse hovered model =
                                     (Coord.minus relativePositionToUi mouse)
                                     (getTextInputMultiline id model)
                                 , TextInputMultilineState TextInputMultiline.init
+                                )
+                                dict
+
+                        Element (CodeEditor data) ->
+                            SeqDict.insert
+                                data.id
+                                ( CodeEditor.overScrollbar
+                                    data.style
+                                    (Coord.minus relativePositionToUi mouse)
+                                    (getCodeEditor id model)
+                                , CodeEditorState CodeEditor.init
                                 )
                                 dict
 
@@ -627,15 +683,14 @@ onAnimationFrame timeElapsed mouse hovered model =
         -- whether it is over its scroll bar.
         scrollbarHovered : id -> Maybe Bool
         scrollbarHovered id =
-            if mouseStill.seconds |> Quantity.lessThan mouseStillDuration then
+            if model.mouseStill.seconds |> Quantity.lessThan mouseStillDuration then
                 SeqDict.get id hoveredScrollbars |> Maybe.map Tuple.first
 
             else
                 Nothing
     in
     { model
-        | mouseStill = mouseStill
-        , uiState =
+        | uiState =
             SeqDict.map
                 (\id value ->
                     case value of
@@ -643,22 +698,16 @@ onAnimationFrame timeElapsed mouse hovered model =
                             value
 
                         TextInputMultilineState multiline ->
-                            TextInputMultiline.animate timeElapsed multiline
-                                |> Scrollbar.fade timeElapsed (scrollbarHovered id)
-                                |> TextInputMultilineState
+                            Scrollbar.fade timeElapsed (scrollbarHovered id) multiline |> TextInputMultilineState
+
+                        CodeEditorState editor ->
+                            Scrollbar.fade timeElapsed (scrollbarHovered id) editor |> CodeEditorState
 
                         ButtonState _ ->
                             value
 
                         ViewportState viewportModel ->
-                            (if viewportModel.momentum /= 0 then
-                                glide timeElapsed viewportModel
-
-                             else
-                                ease timeElapsed viewportModel
-                            )
-                                |> Scrollbar.fade timeElapsed (scrollbarHovered id)
-                                |> ViewportState
+                            Scrollbar.fade timeElapsed (scrollbarHovered id) viewportModel |> ViewportState
                 )
                 withHovered
     }
@@ -684,31 +733,34 @@ updateElement id state model =
 
 onMouseDown :
     Time.Posix
+    -> Bool
     -> Coord UiPixels
     -> Coord UiPixels
     -> id
     -> Element id
     -> Model id
     -> Model id
-onMouseDown time relativePositionToUi cursor id (Element element) model =
-    onMouseDownHelper time relativePositionToUi cursor id element model
+onMouseDown time shift relativePositionToUi cursor id (Element element) model =
+    onMouseDownHelper time shift relativePositionToUi cursor id element model
 
 
 onMouseDownHelper :
     Time.Posix
+    -> Bool
     -> Coord UiPixels
     -> Coord UiPixels
     -> id
     -> ElementFull id lazy
     -> Model id
     -> Model id
-onMouseDownHelper time relativePositionToUi cursor id element model =
+onMouseDownHelper time shift relativePositionToUi cursor id element model =
     case element of
         TextInput textInput2 ->
             let
                 state3 =
                     TextInput.mouseDown
                         time
+                        shift
                         textInput2.style
                         cursor
                         relativePositionToUi
@@ -724,6 +776,7 @@ onMouseDownHelper time relativePositionToUi cursor id element model =
                 state3 =
                     TextInputMultiline.mouseDown
                         time
+                        shift
                         textInput2.style
                         cursor
                         relativePositionToUi
@@ -731,6 +784,22 @@ onMouseDownHelper time relativePositionToUi cursor id element model =
             in
             { model
                 | uiState = SeqDict.insert id (TextInputMultilineState state3) model.uiState
+                , focus = Just id
+            }
+
+        CodeEditor editor ->
+            let
+                state3 =
+                    CodeEditor.mouseDown
+                        time
+                        shift
+                        editor.style
+                        cursor
+                        relativePositionToUi
+                        (getCodeEditor id model)
+            in
+            { model
+                | uiState = SeqDict.insert id (CodeEditorState state3) model.uiState
                 , focus = Just id
             }
 
@@ -804,7 +873,7 @@ onMouseDownHelper time relativePositionToUi cursor id element model =
             { model | focus = Nothing }
 
         Sourced _ child ->
-            onMouseDownHelper time relativePositionToUi cursor id child model
+            onMouseDownHelper time shift relativePositionToUi cursor id child model
 
 
 {-| The mouse moved with its button down after pressing the scroll bar of the viewport
@@ -860,12 +929,12 @@ scrollTo viewportHeight contentSize pixels state =
     { state | offset = offset, target = offset, momentum = 0 }
 
 
-onWheel : id -> ScrollBy -> Element id -> Model id -> Model id
+onWheel : id -> Scroll.By -> Element id -> Model id -> Model id
 onWheel id scrollBy (Element element) model =
     onWheelHelper id scrollBy element { model | mouseStill = { at = model.mouseStill.at, seconds = Quantity.zero } }
 
 
-onWheelHelper : id -> ScrollBy -> ElementFull id lazy -> Model id -> Model id
+onWheelHelper : id -> Scroll.By -> ElementFull id lazy -> Model id -> Model id
 onWheelHelper id scrollBy element model =
     case element of
         TextInput _ ->
@@ -874,25 +943,16 @@ onWheelHelper id scrollBy element model =
         TextInputMultiline textInput2 ->
             let
                 state3 =
-                    (case scrollBy of
-                        WheelClicks clicks ->
-                            TextInputMultiline.wheel textInput2.style clicks
-
-                        ScrollPixels pixels ->
-                            TextInputMultiline.scrollPixels textInput2.style (Quantity.unwrap pixels)
-
-                        Momentum velocity ->
-                            TextInputMultiline.momentum textInput2.style momentumKeptPerSecond velocity
-                    )
-                        (case SeqDict.get id model.uiState of
-                            Just (TextInputMultilineState state2) ->
-                                state2
-
-                            _ ->
-                                TextInputMultiline.init
-                        )
+                    TextInputMultiline.scroll textInput2.style scrollBy (getTextInputMultiline id model)
             in
             { model | uiState = SeqDict.insert id (TextInputMultilineState state3) model.uiState }
+
+        CodeEditor editor ->
+            let
+                state3 =
+                    CodeEditor.scroll editor.style scrollBy (getCodeEditor id model)
+            in
+            { model | uiState = SeqDict.insert id (CodeEditorState state3) model.uiState }
 
         Text _ ->
             model
@@ -956,6 +1016,9 @@ scrolls (Element element) =
         TextInputMultiline _ ->
             True
 
+        CodeEditor _ ->
+            True
+
         TextInput _ ->
             False
 
@@ -1002,106 +1065,9 @@ initViewportModel =
     }
 
 
-{-| A frame of easing towards where the wheel scrolled to.
--}
-ease : Duration -> ViewportModel -> ViewportModel
-ease timeElapsed viewportModel =
-    let
-        distance : Quantity Float UiPixels
-        distance =
-            Quantity.plus
-                (Quantity.for timeElapsed scrollBaseSpeed)
-                (diff
-                    |> Quantity.minus
-                        (Quantity.multiplyBy (0.05 ^ Duration.inSeconds timeElapsed) diff)
-                )
-
-        target : Quantity Float UiPixels
-        target =
-            viewportModel.target
-
-        diff : Quantity Float UiPixels
-        diff =
-            target |> Quantity.minus viewportModel.offset |> Quantity.abs
-    in
-    { viewportModel
-        | offset =
-            -- Also mends an offset that a negative frame time made
-            -- NaN (NaN is never less than anything), which a saved
-            -- Model may still hold.
-            if isNaN (Quantity.unwrap viewportModel.offset) || (diff |> Quantity.lessThan distance) then
-                target
-
-            else if viewportModel.offset |> Quantity.lessThan target then
-                Quantity.plus distance viewportModel.offset
-
-            else
-                viewportModel.offset |> Quantity.minus distance
-    }
-
-
-{-| A frame of gliding after a touchpad scroll: move at the speed, then slow down,
-stopping once it is slow or at the top or bottom.
--}
-glide : Duration -> ViewportModel -> ViewportModel
-glide timeElapsed model =
-    let
-        seconds : Float
-        seconds =
-            Duration.inSeconds timeElapsed
-
-        moved : Quantity Float UiPixels
-        moved =
-            Quantity.plus (Units.ui (model.momentum * seconds)) model.offset
-
-        offset : Quantity Float UiPixels
-        offset =
-            Quantity.clamp model.bottom Quantity.zero moved
-
-        momentum : Float
-        momentum =
-            model.momentum * (momentumKeptPerSecond ^ seconds)
-    in
-    { model
-        | offset = offset
-        , target = offset
-        , momentum =
-            if offset /= moved || abs momentum < 10 || isNaN momentum then
-                0
-
-            else
-                momentum
-    }
-
-
-scroll : ScrollBy -> Coord UiPixels -> ViewportData id -> ViewportModel -> ViewportModel
+scroll : Scroll.By -> Coord UiPixels -> ViewportData id -> ViewportModel -> ViewportModel
 scroll scrollBy size2 data model =
-    let
-        clampOffset : Quantity Float UiPixels -> Quantity Float UiPixels
-        clampOffset =
-            clampScroll data.viewportHeight size2
-    in
-    case scrollBy of
-        WheelClicks clicks ->
-            { model
-                | target = Quantity.plus (Units.ui (toFloat (clicks * 150))) model.target |> clampOffset
-                , momentum = 0
-            }
-
-        ScrollPixels pixels ->
-            -- No easing: the content follows the fingers, reversed like the text editor's
-            -- (fingers moving down move the content up).
-            { offset = Quantity.minus pixels model.offset |> clampOffset
-            , target = Quantity.minus pixels model.target |> clampOffset
-            , momentum = 0
-            , bottom = model.bottom
-            , grab = model.grab
-            , scrollbarShown = model.scrollbarShown
-            , scrollbarWidened = model.scrollbarWidened
-            }
-
-        Momentum velocity ->
-            { model | momentum = negate velocity, bottom = clampOffset (Units.ui -1.0e9) }
+    Scroll.by scrollBy (maxScroll data.viewportHeight size2) model
 
 
 {-| Keep an offset between the top of the content and its bottom. Content no taller than
@@ -1158,11 +1124,6 @@ overScrollbar point viewportHeight child =
     Scrollbar.isOver
         (viewportGeometry viewportHeight childSize)
         (Coord.minus (Coord.xy (Coord.xRaw childSize - Scrollbar.width) 0) point)
-
-
-scrollBaseSpeed : Quantity Float (Rate UiPixels Seconds)
-scrollBaseSpeed =
-    Quantity.rate (Units.ui 1000) Duration.second
 
 
 type Style
@@ -1329,6 +1290,13 @@ textInput data =
 textInputMultiline : { id : id, style : TextInputMultiline.Style } -> Element id
 textInputMultiline data =
     TextInputMultiline data |> Element
+
+
+{-| The Code app's text box (CodeEditor.elm).
+-}
+codeEditor : { id : id, style : CodeEditor.Style, underlines : CodeEditor.Underlines } -> Element id
+codeEditor data =
+    CodeEditor data |> Element
 
 
 
@@ -1591,6 +1559,9 @@ lazyParts (Element element) found =
         TextInputMultiline _ ->
             found
 
+        CodeEditor _ ->
+            found
+
         Text _ ->
             found
 
@@ -1599,6 +1570,11 @@ lazyParts (Element element) found =
 
         Empty ->
             found
+
+
+lazy6 : LazyCache id -> (a -> b -> c -> d -> e -> f -> Element id) -> a -> b -> c -> d -> e -> f -> Element id
+lazy6 _ func a b c d e f =
+    func a b c d e f
 
 
 {-| `f a b c`, built only when `a`, `b` or `c` has changed since the last frame; like
@@ -1726,6 +1702,9 @@ sizeHelper element =
 
         TextInputMultiline data ->
             TextInputMultiline.size data.style
+
+        CodeEditor data ->
+            CodeEditor.size data.style
 
         Text data ->
             data.cachedSize
@@ -2445,6 +2424,9 @@ inspectHelper model point clip position element found =
             TextInputMultiline _ ->
                 Just found
 
+            CodeEditor _ ->
+                Just found
+
             Text _ ->
                 Just found
 
@@ -2611,6 +2593,9 @@ buttonsHelper model clip position element found =
         TextInputMultiline data ->
             add data.id True (getTextInputMultiline data.id model).input.current.text
 
+        CodeEditor data ->
+            add data.id True (CodeEditor.text (getCodeEditor data.id model))
+
         Text _ ->
             found
 
@@ -2657,6 +2642,9 @@ textsIn element found =
             found
 
         TextInputMultiline _ ->
+            found
+
+        CodeEditor _ ->
             found
 
         Quads _ ->
@@ -2711,6 +2699,13 @@ cursorAt uiState point element =
 
                 Element (TextInputMultiline data) ->
                     if TextInputMultiline.overScrollbar data.style (Coord.minus relativePositionToUi point) (getTextInputMultiline id uiState) then
+                        Cursor.Arrow
+
+                    else
+                        Cursor.Text
+
+                Element (CodeEditor data) ->
+                    if CodeEditor.overScrollbar data.style (Coord.minus relativePositionToUi point) (getCodeEditor id uiState) then
                         Cursor.Arrow
 
                     else
@@ -2780,6 +2775,9 @@ hoverHelper model hovers point position element =
                 ( Just data.id, { relativePositionToUi = position, ui = element } ) :: hovers
 
             TextInputMultiline data ->
+                ( Just data.id, { relativePositionToUi = position, ui = element } ) :: hovers
+
+            CodeEditor data ->
                 ( Just data.id, { relativePositionToUi = position, ui = element } ) :: hovers
 
             Button data _ ->
@@ -2878,6 +2876,13 @@ findInputHelper model id position element =
         TextInputMultiline data ->
             if data.id == id then
                 Just (TextInputType { position = position, size = TextInputMultiline.size data.style })
+
+            else
+                Nothing
+
+        CodeEditor data ->
+            if data.id == id then
+                Just (TextInputType { position = position, size = CodeEditor.size data.style })
 
             else
                 Nothing
@@ -2985,6 +2990,16 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                         position
                         (model.focus == Just data.id)
                         state
+
+                CodeEditor data ->
+                    CodeEditor.view
+                        scale
+                        viewport3
+                        data.style
+                        position
+                        (model.focus == Just data.id)
+                        data.underlines
+                        (getCodeEditor data.id model)
 
                 Text data ->
                     (if showUiBorder then

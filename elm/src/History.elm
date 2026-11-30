@@ -1,16 +1,11 @@
 module History exposing
-    ( Context
-    , Detail(..)
-    , Head
-    , Model
-    , Request
+    ( Request
     , appSize
     , baseRequestId
     , detailRequestId
     , gotBase
     , gotDetail
     , gotResponse
-    , init
     , onClick
     , parseTime
     , relativeTime
@@ -42,7 +37,7 @@ import Duration
 import Effect exposing (Effect)
 import History.Diff
 import History.Graph as Graph exposing (Row)
-import History.Types exposing (Commit, FileChange, UiId(..))
+import History.Types exposing (Commit, Context, Detail(..), FileChange, Head, Model, UiId(..))
 import Json.Decode as D
 import Json.Encode as E
 import Quantity
@@ -53,84 +48,6 @@ import Time
 import Ui
 import UiId
 import Units exposing (UiPixels)
-
-
-type alias Model =
-    { isOpen : Bool
-
-    -- Which refresh the answers being waited for belong to.
-    , generation : Int
-
-    -- The branches of the refresh that haven't answered yet, by their place in the list.
-    , waiting : List ( Int, String )
-
-    -- Where each branch was at its last answer.
-    , heads : List Head
-
-    -- Every commit seen so far, by hash. A commit never changes, so these are kept
-    -- when a refresh fails or finds fewer.
-    , commits : SeqDict String Commit
-
-    -- What went wrong with the last refresh, if something did.
-    , error : Maybe String
-
-    -- The commit clicked (or "uncommitted"), whose changes show under the graph.
-    , selected : Maybe String
-
-    -- What each commit changed, as far as asked for.
-    , details : SeqDict String Detail
-
-    -- The uncommitted changes are the saved modules against these texts of them in the
-    -- commit `baseCommit` (Nothing: the commit has no such module), fetched from GitHub.
-    , baseCommit : String
-    , bases : SeqDict String (Maybe String)
-    , baseGeneration : Int
-    , baseWaiting : List ( Int, String )
-
-    -- The host was asked to check for a newer deployed build (the Pull button) since the
-    -- last refresh: if it finds one, Elm OS says it is switching to it.
-    , asked : Bool
-    }
-
-
-type Detail
-    = DetailLoading
-    | DetailFailed String
-    | DetailFiles (List FileChange)
-
-
-type alias Head =
-    { name : String, sha : String }
-
-
-init : Model
-init =
-    { isOpen = False
-    , generation = 0
-    , waiting = []
-    , heads = []
-    , commits = SeqDict.empty
-    , error = Nothing
-    , selected = Nothing
-    , details = SeqDict.empty
-    , baseCommit = ""
-    , bases = SeqDict.empty
-    , baseGeneration = 0
-    , baseWaiting = []
-    , asked = False
-    }
-
-
-{-| What the app shows besides its own Model: the commit the running build was made from
-("" if it wasn't from a commit), the commit the Code app's next commit goes on top of
-("" if none), the modules it has saved but not committed (their names and texts), and the time.
--}
-type alias Context =
-    { running : String
-    , base : String
-    , uncommitted : List ( String, String )
-    , now : Maybe Time.Posix
-    }
 
 
 repository : String
@@ -756,11 +673,11 @@ appSize =
     }
 
 
-view : Context -> Model -> Coord.Coord UiPixels -> Ui.Element UiId.UiId
-view context model size =
+view : Ui.LazyCache UiId.UiId -> Context -> Model -> Coord.Coord UiPixels -> Ui.Element UiId.UiId
+view lazyCache context model size =
     App.smallWindow2
         { title = "Git History", close = UiId.History CloseButton }
-        (body context model)
+        (body lazyCache context model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
 
@@ -769,8 +686,8 @@ small =
     Ui.paddingXY 6 3
 
 
-body : Context -> Model -> Ui.TargetSize -> Ui.Element UiId.UiId
-body context model =
+body : Ui.LazyCache UiId.UiId -> Context -> Model -> Ui.TargetSize -> Ui.Element UiId.UiId
+body lazyCache context model =
     Ui.column2 8
         ([ ( Ui.Shrink2
            , Ui.row2 8
@@ -795,7 +712,22 @@ body context model =
          ]
             ++ (case model.selected of
                     Just sha ->
-                        [ ( Ui.Fill2, Ui.viewport2 (UiId.History DetailViewport) (detailView context model sha) ) ]
+                        [ ( Ui.Fill2
+                          , Ui.viewport2
+                                (UiId.History DetailViewport)
+                                (\targetSize ->
+                                    Ui.lazy6
+                                        lazyCache
+                                        detailView
+                                        context
+                                        model.bases
+                                        model.commits
+                                        model.details
+                                        sha
+                                        targetSize
+                                )
+                          )
+                        ]
 
                     Nothing ->
                         []
@@ -1100,8 +1032,8 @@ testFact model =
 -- WHAT A COMMIT CHANGED
 
 
-detailView : Context -> Model -> String -> Ui.TargetSize -> Ui.Element UiId.UiId
-detailView context model sha target =
+detailView : Context -> SeqDict String (Maybe String) -> SeqDict String Commit -> SeqDict String Detail -> String -> Ui.TargetSize -> Ui.Element UiId.UiId
+detailView context bases commits details sha target =
     let
         heading : String -> Ui.TargetSize -> Ui.Element UiId.UiId
         heading text =
@@ -1142,7 +1074,7 @@ detailView context model sha target =
                     else
                         List.concatMap
                             (\( name, text ) ->
-                                case SeqDict.get name model.bases of
+                                case SeqDict.get name bases of
                                     Just (Just before) ->
                                         file name "" ++ diffRows (String.join "\n" (History.Diff.diff before text))
 
@@ -1156,7 +1088,7 @@ detailView context model sha target =
                    )
 
          else
-            case ( SeqDict.get sha model.commits, SeqDict.get sha model.details ) of
+            case ( SeqDict.get sha commits, SeqDict.get sha details ) of
                 ( Just commit, Just (DetailFiles files) ) ->
                     ( Ui.Shrink2, heading (short sha ++ " " ++ commit.subject) )
                         :: (if List.isEmpty files then

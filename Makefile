@@ -33,6 +33,7 @@
 #   make elm-tests  run the Elm program's unit tests (elm/tests, e.g. the calculator)
 #   make test-wire  test tools/wire, which writes the encoders and decoders for the Model and Msg
 #   make test-format  run tools/format (Elm OS's Elm formatter) over every Elm file and check it
+#   make test-typecheck  type check elm/src with tools/typecheck (the Code app's checker); make package-interfaces
 #   make migration  after changing the Model's types: freeze the program as the next version
 #                   (elm/src/Evergreen/V<n>) and write the migration to fill in (Evergreen/Migrate);
 #                   again after filling it in, to copy the code it calls
@@ -78,6 +79,11 @@ ifeq ($(origin ECO),undefined)
 # default is one per core, but the bytes depend on the count, so it's fixed: builds on computers
 # with other numbers of cores stay the same. host/init/src/build.rs uses the same number.
 export ECO_SPLIT_CODEGEN := 4
+# eco's "dev" optimization tier with each piece optimized at O1 (tools/eco-patched/0002): a
+# one-line rebuild took 145 s instead of 172 s at the default (cgu tier, O2), on 4 cores, and
+# `make bench` ran as fast (2026-11-28). host/init/src/build.rs uses the same.
+export ECO_PARALLEL_OPT := dev
+export ECO_DEV_OPT_O1 := 1
 # elmos-bin/eco runs bin/eco with a package cache of its own (ECO_DIR/home/.eco), not
 # ~/.eco, which every other 0.2.0 eco shares and fills with files this one can't read.
 ECO        := $(ECO_DIR)/elmos-bin/eco
@@ -133,7 +139,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: format format-check test-format FORCE eco atlas migration migration-reset check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration migration-reset check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -284,7 +290,7 @@ $(BUILD)/BOOTX64.EFI: $(KOUT_USB)/.config $(BUILD)/initramfs-usb.cpio $(BUILD)/k
 # decoders for the Model added by tools/wire (for Persist.elm), and the
 # program's entry module, ElmOs.elm. Errors still name src/<Module>.elm and the
 # original line numbers.
-$(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
+$(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/eco-setting $(BUILD)/eco-backend | check-deps
 	cd $(BUILD)/wire && $(ECO) make src/ElmOs.elm --output=$(abspath $@)
 
 WIRE_FLAGS := --runtime elm/src/Wire.elm --entry ElmOs \
@@ -438,6 +444,13 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	! grep -q "^type" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Leaf.elm
 	grep -q "^leaf : Evergreen.V1.Nest.Leaf.Leaf" $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	cd $(BUILD)/wire-freeze-test && $(ECO) make src/Evergreen/Migrate/V2.elm --output=/dev/null
+	# A reference to a type its own module doesn't define (it moved) is reported as missing,
+	# with where one of that name is, not as a package type.
+	rm -rf $(BUILD)/wire-stale && mkdir -p $(BUILD)/wire-stale && cp -r $(BUILD)/wire-test/in $(BUILD)/wire-stale/in
+	sed -i 's/^    , opaque : Opaque/    , opaque : Things.Colour/' $(BUILD)/wire-stale/in/WireApp.elm
+	! $(BUILD)/wire-tool --src $(BUILD)/wire-stale/in --out $(BUILD)/wire-stale/out --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg 2> $(BUILD)/wire-stale/err
+	grep -q "Sub.Things.Colour not found.*did you mean Sub.Everything.Colour" $(BUILD)/wire-stale/err
 	@echo "passed: test-wire" $(SAY)
 
 $(BUILD)/wire-tool: $(BUILD)/wire-tool.o
@@ -492,7 +505,7 @@ release: check-migration
 # assembly, which cargo compiles with musl-gcc.
 CARGO       ?= cargo
 RUST_TARGET := x86_64-unknown-linux-musl
-HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu -name '*.rs' -o -name '*.rle' -o -name Cargo.toml) $(wildcard sprites/*)
+HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu -name '*.rs' -o -name '*.rle' -o -name '*.js' -o -name Cargo.toml) $(wildcard sprites/*)
 # Paths to this checkout and to cargo's crate sources end up in panic messages and in
 # ring's C code; map them to fixed names so the output doesn't depend on where they are.
 CARGO_HOME_DIR := $(or $(CARGO_HOME),$(HOME)/.cargo)
@@ -548,12 +561,23 @@ $(BUILD)/link-args: $(BUILD)/eco-setting Makefile
 	@mkdir -p $(BUILD)
 	printf '%s\n' $(subst $(RT),/tools/eco/lib/eco-runtime,$(call ELM_LINK_ARGS,@OUT@,@ELM_O@,/tools/libelmos_link.a)) > $@
 
+# Node.js for the tools partition (versions.mk), checked against its SHA-256 every time.
+NODE_TARBALL := $(BUILD)/src/node-v$(NODE_VER)-linux-x64-musl.tar.xz
+$(NODE_TARBALL): versions.mk
+	@mkdir -p $(BUILD)/src
+	[ -f $@ ] || { curl -fsSL -o $@.tmp https://unofficial-builds.nodejs.org/download/release/v$(NODE_VER)/$(notdir $@) && mv $@.tmp $@; }
+	echo "$(NODE_SHA256)  $@" | sha256sum -c --quiet || { echo "$@ doesn't match NODE_SHA256 in versions.mk"; rm -f $@; exit 1; }
+	touch $@
+
 # After elm.o, so that every package elm.json names is downloaded and compiled, but not
 # remade when only the Elm code changes: `make run` would spend 10 s on it each time.
 $(BUILD)/tools.fs: $(BUILD)/wire-tool $(BUILD)/libelmos_link.a $(BUILD)/link-args elm/elm.json \
-                   scripts/make-tools-fs.sh $(BUILD)/source-date $(TOOLS_ECO_ROOT)/bin/eco | $(BUILD)/elm.o
-	@echo "Making the tools partition (eco and its libraries, about 600 MB)" $(SAY)
-	scripts/make-tools-fs.sh $(TOOLS_ECO_ROOT) elm/elm.json $(BUILD)/wire-tool $(BUILD)/libelmos_link.a $(BUILD)/link-args $@ > /dev/null
+                   scripts/make-tools-fs.sh tools/copy-libs.sh $(BUILD)/source-date $(TOOLS_ECO_ROOT)/bin/eco \
+                   $(NODE_TARBALL) $(ALPINE)/.done | $(BUILD)/elm.o
+	@echo "Making the tools partition (eco, Node and their libraries, about 750 MB)" $(SAY)
+	scripts/make-tools-fs.sh $(TOOLS_ECO_ROOT) elm/elm.json $(BUILD)/wire-tool $(BUILD)/libelmos_link.a $(BUILD)/link-args \
+	  $(NODE_TARBALL) $(ALPINE)/root $@ > /dev/null
+
 
 $(BUILD)/tools-qemu.img: $(BUILD)/tools.fs scripts/make-tools-image.sh
 	scripts/make-tools-image.sh $< $@
@@ -629,6 +653,11 @@ $(BUILD)/eco-setting: FORCE
 	@mkdir -p $(BUILD); s="$(ECO_BIN) $$($(ECO) --version)"; \
 	  echo "$$s" | cmp -s - $@ || { rm -rf $(BUILD)/wire/eco-stuff $(BUILD)/wire-test/eco-stuff tools/wire/eco-stuff elm/eco-stuff; echo "$$s" > $@; }
 
+# eco's backend settings (above, by ECO): elm.o is made again when they change.
+$(BUILD)/eco-backend: FORCE
+	@mkdir -p $(BUILD); s="$(ECO_SPLIT_CODEGEN) $(ECO_PARALLEL_OPT) $(ECO_DEV_OPT_O1) $(ECO_OPT_LEVEL)"; \
+	  echo "$$s" | cmp -s - $@ || echo "$$s" > $@
+
 # /usr/share/licenses/elmos: Elm OS's LICENSE, THIRD_PARTY.md, and the license texts of
 # everything built into the image (licenses/, Linux's and wpa_supplicant's from their
 # sources, Noto Sans's, and the Rust crates' from tools/rust-licenses.py).
@@ -655,6 +684,7 @@ $(BUILD)/initramfs.cpio: $(INITRAMFS_DEPS) $(BUILD)/licenses/.done tools/copy-li
 	cp $(BUILD)/host-version $(BUILD)/rootfs/etc/elmos/host-version
 	cp $(BUILD)/model-version $(BUILD)/rootfs/etc/elmos/model-version
 	cp $(BUILD)/wire/src/model-shape $(BUILD)/rootfs/etc/elmos/model-shape
+	cp $(BUILD)/wire/src/model-structure $(BUILD)/rootfs/etc/elmos/model-structure
 ifeq ($(GPU),1)
 	mkdir -p $(BUILD)/rootfs/usr/bin
 	cp $(BUILD)/elmos-gpu $(BUILD)/rootfs/usr/bin/
@@ -854,9 +884,12 @@ DEV_DATA ?= $(BUILD)/dev-data
 DEV_SRC  := $(HOST_SRC) $(shell find host/dev -name '*.rs' -o -name '*.js' -o -name Cargo.toml)
 
 # --optimize halves the time Elm takes a frame in JavaScript, but refuses Debug.log
-# and the rest of Debug, so it is left out while elm/src uses them.
+# and the rest of Debug (DEBUG REMNANTS), so then it's built again without. (Not
+# decided by grepping for "Debug.": comments and strings have it.)
 $(BUILD)/elm.js: $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
-	cd $(BUILD)/wire && $(ECO) make src/ElmOs.elm $$(grep -rqE '\bDebug\.' $(abspath elm/src) || echo --optimize) --output=$(abspath $@)
+	cd $(BUILD)/wire && { $(ECO) make src/ElmOs.elm --optimize --output=$(abspath $@) > $(abspath $(BUILD)/elm.js.log) 2>&1 \
+	  || { grep -q 'DEBUG REMNANTS' $(abspath $(BUILD)/elm.js.log) && $(ECO) make src/ElmOs.elm --output=$(abspath $@); } \
+	  || { cat $(abspath $(BUILD)/elm.js.log); exit 1; }; }
 
 # For this computer, not Elm OS: no musl target, and the window library is dynamic.
 $(BUILD)/elmos-dev: $(DEV_SRC)
@@ -905,7 +938,7 @@ bench: $(BUILD)/wire/.done
 # written in Elm (eco's parser and its port of elm-format's printer; it writes what
 # elm-format 0.8.8 writes; see tools/format/README.md). `make migration` formats what it writes.
 
-ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/src tools/wire/test tools/format/cli
+ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/src tools/wire/test tools/format/cli tools/typecheck/cli
 FORMAT = node tools/format/format.js $(BUILD)/format.js
 
 format: $(BUILD)/format.js
@@ -927,6 +960,28 @@ $(BUILD)/format.js: $(FORMAT_SRC) $(BUILD)/eco-setting | check-deps
 test-format: $(BUILD)/format.js
 	$(FORMAT) --test $(ELM_DIRS)
 	@echo "passed: test-format" $(SAY)
+
+# ---- type checking: Elm OS's copy of eco's type checker (elm/src/Compiler/Checker.elm,
+# see tools/typecheck/README.md), run in node. The Code app checks the module it shows with
+# it, starting from the packages' interfaces in elm/src/Generated/PackageInterfaces.elm.
+# `make package-interfaces` writes those again (after a package changes in elm/elm.json);
+# test-typecheck checks every module in elm/src, which eco compiles, so it must find no
+# problem, and that PackageInterfaces.elm is up to date.
+
+ECO_PACKAGES := $(ECO_DIR)/home/.eco/0.2.0/packages
+TYPECHECK = node tools/typecheck/typecheck.js $(BUILD)/typecheck.js $(ECO_PACKAGES)
+TYPECHECK_SRC := tools/typecheck/elm.json $(shell find elm/src tools/typecheck/cli -name "*.elm")
+
+$(BUILD)/typecheck.js: $(TYPECHECK_SRC) $(BUILD)/eco-setting | check-deps
+	@mkdir -p $(BUILD)
+	cd tools/typecheck && $(ECO) make cli/TypeCheckCli.elm --output=$(abspath $@)
+
+package-interfaces: $(BUILD)/typecheck.js
+	$(TYPECHECK) --package-interfaces elm/src/Generated/PackageInterfaces.elm
+
+test-typecheck: $(BUILD)/typecheck.js
+	$(TYPECHECK) --check
+	@echo "passed: test-typecheck" $(SAY)
 
 # ---- elm-review (rules in elm/review; review/suppressed lists the findings left for later)
 
@@ -970,7 +1025,7 @@ dev-check:
 	@echo "passed: dev-check" $(SAY)
 
 check:
-	+$(MAKE) -j1 check-migration format-check test-format review review-tests elm-tests test-wire protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck review review-tests elm-tests test-wire protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. The host builds it in memory at boot (atlas::build),

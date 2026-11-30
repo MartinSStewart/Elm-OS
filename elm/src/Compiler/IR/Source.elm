@@ -1,15 +1,15 @@
 module Compiler.IR.Source exposing
     ( C1, C2, C0Eol, C1Eol, C2Eol
-    , c1map, c1Value, c2map, c0EolMap, c2EolMap
+    , c1map, c1Value, c2map, c2Value, c0EolMap, c2EolMap, c2EolValue
     , FComment(..), FComments, Comment(..), ForceMultiline(..)
     , Expr, Expr_(..), VarType(..)
     , Pattern, Pattern_(..)
     , Type, Type_(..)
     , Def(..), Value(..), ValueData
-    , Import(..)
+    , Module(..), ModuleData, Import(..), getName, getImportName
     , Union(..), Alias(..), AliasData, Infix(..), InfixData
-    , Manager(..), Port(..)
-    , Exposing(..), Exposed(..), Privacy(..)
+    , Effects(..), Manager(..), Port(..)
+    , Exposing(..), Exposed(..), Privacy(..), Docs(..)
     , OpenCommentedList(..), Pair(..), openCommentedListMap, mapPair, sequenceAC2
     )
 
@@ -675,3 +675,104 @@ type Exposed
 type Privacy
     = Public A.Region
     | Private
+
+
+{-| Returns the value in a `C2` without its comments.
+-}
+c2Value : C2 a -> a
+c2Value ( _, a ) =
+    a
+
+
+{-| Returns the value in a `C2Eol` without its comments.
+-}
+c2EolValue : C2Eol a -> a
+c2EolValue ( _, a ) =
+    a
+
+
+{-| Everything parsed from one module file.
+
+`name` is `Nothing` for a file with no `module` line, and for such a file
+`exports` is an open `exposing (..)` with the region `A.one`.
+
+`values`, `unions`, `aliases` and `infixes` are in reverse source order, as
+`Compiler.Parse.Module` describes. Ports are not among them; they are in
+`effects`.
+
+`imports` starts with the default imports the parser adds, except when the
+package is `elm/core`, followed by the file's `import` lines in source order.
+
+-}
+type alias ModuleData =
+    { name : Maybe (A.Located Name)
+    , exports : A.Located Exposing
+    , docs : Docs
+    , imports : List Import
+    , values : List (A.Located Value)
+    , unions : List (A.Located Union)
+    , aliases : List (A.Located Alias)
+    , infixes : List (A.Located Infix)
+    , effects : Effects
+    }
+
+
+{-| A parsed module. It wraps `ModuleData` and adds nothing to it.
+-}
+type Module
+    = Module ModuleData
+
+
+{-| Returns the name from the module's `module` line, or `Main`
+(`Name.mainModule`) for a file without one.
+-}
+getName : Module -> Name
+getName (Module data) =
+    case data.name of
+        Just (A.At _ name) ->
+            name
+
+        Nothing ->
+            Name.mainModule
+
+
+{-| Returns the name of the module an import brings in, as written, without any
+alias.
+-}
+getImportName : Import -> Name
+getImportName (Import ( _, A.At _ name ) _ _) =
+    name
+
+
+{-| The kind of effects a module declares.
+
+`NoEffects` is an ordinary module. `Ports` holds a port module's port
+declarations. `Manager` is an effect module, with the region of its
+`effect module` keywords and what it manages.
+
+The parser checks these against the kind of project, as `Compiler.Parse.Module`
+describes. A file with no `module` line skips that check and keeps any ports it
+declares as `Ports`.
+
+-}
+type Effects
+    = NoEffects
+    | Ports (List Port)
+    | Manager A.Region Manager
+
+
+{-| The doc comments of a module: the module's own, and those of its
+declarations.
+
+`YesDocs` carries the module's doc comment. `NoDocs` is a module without one,
+and carries the region where it was looked for, which is `A.one` for a file
+with no `module` line.
+
+Both carry the declarations' doc comments, each paired with the name it
+documents, in reverse source order, as `Compiler.Parse.Module` describes. A
+declaration with no doc comment has no entry.
+
+-}
+type Docs
+    = NoDocs A.Region (List ( Name, Comment ))
+    | YesDocs Comment (List ( Name, Comment ))

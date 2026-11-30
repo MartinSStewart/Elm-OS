@@ -35,7 +35,9 @@ type ToElm
       -- A key went down or up (evdev's code), and whether it's the keyboard's autorepeat.
     | Key Int Bool Bool
     | Renderer { gpu : Bool, name : String, hardwareCursor : Bool }
-    | System { kernel : String, cpu : String, commit : String, build : String }
+      -- `restarts`: when a program hung or crashed since boot (wall clock, milliseconds
+      -- since 1970), and how, oldest first.
+    | System { kernel : String, cpu : String, commit : String, build : String, restarts : List { at : Int, why : String } }
       -- Once, when the first frame is on screen: milliseconds since the kernel started.
     | Boot { initMs : Float, elmMs : Float, frameMs : Float }
       -- For the debug overlay. -1 for a time the host doesn't know.
@@ -171,11 +173,12 @@ decoder =
                             P.decodeBool
 
                     7 ->
-                        BD.map4 (\kernel cpu commit build -> System { kernel = kernel, cpu = cpu, commit = commit, build = build })
+                        BD.map5 (\kernel cpu commit build restarts -> System { kernel = kernel, cpu = cpu, commit = commit, build = build, restarts = restarts })
                             P.decodeString
                             P.decodeString
                             P.decodeString
                             P.decodeString
+                            (P.decodeList (BD.map2 (\at why -> { at = round at, why = why }) P.decodeFloat64 P.decodeString))
 
                     8 ->
                         BD.map3 (\initMs elmMs frameMs -> Boot { initMs = initMs, elmMs = elmMs, frameMs = frameMs })

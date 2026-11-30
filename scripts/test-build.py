@@ -111,7 +111,7 @@ def type_text(text):
 
 def settled():
     """Waits for the buttons an unsaved change brings (Save, Commit): they move the others."""
-    facts.wait("buttons", lambda bs: any(b["label"] == "Commit" for b in bs), "the Commit button")
+    facts.wait("buttons", lambda bs: any(b["label"] == "Commit" for b in bs), "the Commit button", timeout=1200)
     time.sleep(1)
 
 
@@ -128,8 +128,10 @@ def open_code_types():
     keys("ctrl", "end")
 
 
+# 8G: the native compile (4 to 7 GB, see build.rs codegen_pieces) runs while the quick
+# build runs in Node.
 qemu = subprocess.Popen(
-    ["qemu-system-x86_64", *accel, "-m", "4G", "-smp", "4",
+    ["qemu-system-x86_64", *accel, "-m", "8G", "-smp", "4",
      "-kernel", f"{ROOT}/build/bzImage", "-initrd", f"{ROOT}/build/initramfs-qemu.cpio",
      "-drive", f"if=virtio,format=raw,file={disk}",
      "-drive", f"if=virtio,format=raw,readonly=on,file={ROOT}/build/tools-qemu.img",
@@ -177,8 +179,21 @@ type_text("-- built on Elm OS\n")
 settled()
 mark = len(serial())
 press("Build and run")
-wait_for("[host] switched to build local-", timeout=COMPILE_MINUTES * 60, since=mark)
-name = re.search(r"\[host\] switched to build (local-[0-9a-f]+)", serial()[mark:]).group(1)
+# First the quick build (JavaScript in Node), then the native one replaces it.
+wait_for("[host] switched to build local-js-", timeout=10 * 60, since=mark)
+quick = re.search(r"\[host\] switched to build (local-js-[0-9a-f]+)", serial()[mark:]).group(1)
+after = serial().rindex("[host] switching from")
+code_fact(lambda c: c["edited"] == ["Code.Types"], "the quick build to still have Code.Types saved", since=after)
+print(f"made quick build {quick} on Elm OS and switched to it; the Model came along")
+native = re.compile(r"\[host\] switched to build (local-[0-9a-f]+)\r?$", re.M)
+end = time.time() + COMPILE_MINUTES * 60
+while not native.search(serial()[after:]):
+    if qemu.poll() is not None or time.time() > end:
+        fail("no switch to the native build")
+    if "[build] failed at" in serial()[after:]:
+        fail("the native build failed")
+    time.sleep(0.5)
+name = native.search(serial()[after:]).group(1)
 after = serial().rindex("[host] switching from")
 code_fact(lambda c: c["edited"] == ["Code.Types"], "the new build to still have Code.Types saved", since=after)
 print(f"built {name} on Elm OS and switched to it; the Model came along")

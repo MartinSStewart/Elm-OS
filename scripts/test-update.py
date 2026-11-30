@@ -165,7 +165,8 @@ LOCAL = "local-0123456789ab"
 manifest = os.path.join(tmp, "manifest.json")
 json.dump({"commit": f"{GOOD[:12]}-local", "builtIn": open(f"{ROOT}/build/commit").read().strip(),
            "hostVersion": host_version, "modelVersion": model_version,
-           "modelShape": open(f"{ROOT}/build/wire/src/model-shape").read()}, open(manifest, "w"))
+           "modelShape": open(f"{ROOT}/build/wire/src/model-shape").read(),
+           "modelStructure": open(f"{ROOT}/build/wire/src/model-structure").read()}, open(manifest, "w"))
 name_file = os.path.join(tmp, "current")
 open(name_file, "w").write(LOCAL + "\n")
 for c in [f"mkdir programs/{LOCAL}", f"write {ROOT}/build/elm programs/{LOCAL}/elm",
