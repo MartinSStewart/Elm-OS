@@ -16,7 +16,7 @@ ELMOS_TEST=1 (scripts/testfacts.py, Main.testFacts), not from the screen.
 
     python3 scripts/test-update.py      (make test-update)
 """
-import hashlib, http.server, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+import gzip, hashlib, http.server, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 
 from testfacts import Facts
 
@@ -30,6 +30,9 @@ serial_path = os.path.join(tmp, "serial.log")
 qemu = None
 
 program = open(f"{ROOT}/build/elm", "rb").read()
+# The good build is downloaded gzipped (elmGz, as tools/release.sh publishes it); the
+# host must unzip it and check the program's SHA-256.
+program_gz = gzip.compress(program, mtime=0)
 host_version = open(f"{ROOT}/build/host-version").read().strip()
 model_version = int(open(f"{ROOT}/build/model-version").read().strip())
 BAD, GOOD = "a" * 40, "b" * 40
@@ -37,7 +40,7 @@ builds = {
     BAD[:12]: {"commit": BAD, "hostVersion": "0" * 64, "modelVersion": model_version,
                "elmSha256": hashlib.sha256(program).hexdigest()},
     GOOD[:12]: {"commit": GOOD, "hostVersion": host_version, "modelVersion": model_version,
-                "elmSha256": hashlib.sha256(program).hexdigest()},
+                "elmSha256": hashlib.sha256(program).hexdigest(), "elmGz": True},
 }
 deployed = [BAD]
 downloads = []
@@ -54,8 +57,11 @@ class GitHub(http.server.BaseHTTPRequestHandler):
                 name, _, file = self.path[len(prefix):].partition("/")
                 if name in builds and file == "manifest.json":
                     body = json.dumps(builds[name]).encode()
-                elif name in builds and file == "elm":
+                elif name in builds and file == "elm" and not builds[name].get("elmGz"):
                     body = program
+                    downloads.append(name)
+                elif name in builds and file == "elm.gz" and builds[name].get("elmGz"):
+                    body = program_gz
                     downloads.append(name)
         if body is None:
             body, status = b'{"message": "Not Found"}', 404

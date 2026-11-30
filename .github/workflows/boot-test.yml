@@ -184,7 +184,7 @@ jobs:
           make release
           tag=build-$(git rev-parse --short=12 HEAD)
           gh release view "$tag" > /dev/null 2>&1 ||
-            gh release create "$tag" build/release/elm build/release/manifest.json \
+            gh release create "$tag" build/release/elm build/release/elm.gz build/release/manifest.json \
               --target "$GITHUB_SHA" --title "$tag" --prerelease \
               --notes "The Elm program built from $GITHUB_SHA, which passed the tests. See manifest.json."
           git fetch --quiet --unshallow origin || git fetch --quiet origin

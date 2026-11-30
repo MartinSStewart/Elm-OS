@@ -14,7 +14,8 @@
 //!      shows that: ToElm::ReflashNeeded); and
 //!      its Model version mustn't be older than the running build's, since a Model
 //!      can't be migrated backwards.
-//!   4. Download its `elm`, check its SHA-256, put it on the disk (programs.rs), and
+//!   4. Download its `elm.gz` (or `elm`, for a release from before there was one),
+//!      check the program's SHA-256, put it on the disk (programs.rs), and
 //!      switch to it (elm::switch_to), which goes back if it fails.
 //!
 //! A build made on this computer (build.rs, `local-...`) is left alone, so as not to drop
@@ -35,7 +36,9 @@ use std::time::Duration;
 
 use crate::{elm, persist, programs};
 
-const MAX_PROGRAM: u64 = 64 << 20;
+/// The largest program the host takes (unzipped). Hosts before this one stop at 64 MiB,
+/// so a bigger build reaches a computer only once its USB stick is flashed again.
+const MAX_PROGRAM: u64 = 256 << 20;
 
 /// Starts the thread, once, if updates are on.
 pub fn start() {
@@ -85,6 +88,18 @@ fn follow_failed(why: &str) {
 
 fn is_local(build: &programs::Build) -> bool {
     build.as_deref().is_some_and(|n| n.starts_with("local-"))
+}
+
+/// The commit `running` is made from, without "-dirty": `mine` (programs::commit), or
+/// for a build made on this computer, the one its manifest names ("<commit>-local").
+fn base_commit(running: &programs::Build, mine: &str) -> String {
+    let commit = if is_local(running) {
+        programs::manifest_value(running, "commit").unwrap_or_default()
+    } else {
+        mine.to_owned()
+    };
+    let commit = commit.strip_suffix("-local").unwrap_or(&commit);
+    commit.strip_suffix("-dirty").unwrap_or(commit).to_owned()
 }
 
 /// Sleeps for `how_long`, or until Effect::FollowDeployed; says which.
@@ -153,14 +168,20 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
     // 2. Is ours newer, or on another line (a build from a branch such as dev, which
     //    `deployed` hasn't got yet)? Then it isn't ours to replace, and an older host's
     //    build isn't news either. A build made with uncommitted changes counts as its
-    //    commit. (An unknown commit, such as one never pushed, is replaced.)
-    let base = mine.strip_suffix("-dirty").unwrap_or(&mine);
+    //    commit, and one made on this computer as the commit it was made from. (An
+    //    unknown commit, such as one never pushed, is replaced.)
+    let base = base_commit(&running, &mine);
     if !base.is_empty() && base.chars().all(|c| c.is_ascii_hexdigit()) {
         if let Ok(compare) = get_json(&format!("{api}/repos/{repo}/compare/{commit}...{base}")) {
             if let Some(status @ ("ahead" | "diverged")) = compare.get("status").and_then(|s| s.as_str()) {
                 given_up.insert(name.to_owned());
-                log!("update", "build {name} is deployed, but the running build's commit {base} is {status} of it: staying");
-                return Ok(());
+                let why = if status == "ahead" {
+                    format!("the deployed build {name} is older than {short}, which this build is made from: CI hasn't published anything newer yet", short = &base[..base.len().min(12)])
+                } else {
+                    format!("the deployed build {name} is on another line than {short}, which this build is made from", short = &base[..base.len().min(12)])
+                };
+                log!("update", "{why}: staying");
+                return if follow { Err(why) } else { Ok(()) };
             }
         }
     }
@@ -193,6 +214,7 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
         }
     }
     let sha = manifest.get("elmSha256").and_then(|v| v.as_str()).ok_or("manifest.json has no elmSha256")?;
+    let zipped = manifest.get("elmGz").and_then(|v| v.as_bool()) == Some(true);
 
     // 4. Download it, and switch.
     if !programs::exists(name) {
@@ -200,7 +222,21 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
         // stick's data partition is 32 MiB).
         programs::remove_all_but(&running);
         log!("update", "downloading build {name}");
-        let program = get(&format!("{base}/elm"), MAX_PROGRAM)?;
+        let program = if zipped {
+            // About a sixth of the size (tools/release.sh).
+            let gz = get(&format!("{base}/elm.gz"), MAX_PROGRAM)?;
+            let mut program = Vec::new();
+            flate2::read::GzDecoder::new(&gz[..])
+                .take(MAX_PROGRAM + 1)
+                .read_to_end(&mut program)
+                .map_err(|e| format!("unzipping build {name}'s elm.gz: {e}"))?;
+            if program.len() as u64 > MAX_PROGRAM {
+                return Err(format!("build {name}'s program is over {} MiB", MAX_PROGRAM >> 20));
+            }
+            program
+        } else {
+            get(&format!("{base}/elm"), MAX_PROGRAM)?
+        };
         if hex(ring::digest::digest(&ring::digest::SHA256, &program).as_ref()) != sha {
             return Err(format!("build {name}'s elm doesn't match its manifest's SHA-256"));
         }
