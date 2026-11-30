@@ -2234,11 +2234,12 @@ findBar width =
 
 
 {-| Whether the list of modules shows it: not the frozen copies of old versions (they
-are only there for migrations), nor BuildInfo (the build writes it).
+are only there for migrations), nor BuildInfo (the build writes it), but the migration
+made here (`migrationNeeded`), which is there to be filled in.
 -}
 shownModule : String -> Bool
 shownModule name =
-    not (String.startsWith "Evergreen." name) && name /= "BuildInfo"
+    name == localMigration || (not (String.startsWith "Evergreen." name) && name /= "BuildInfo")
 
 
 {-| The commit view: what a commit would hold and where it would go, the token and the
@@ -2576,7 +2577,7 @@ moveTargets typed actions model =
 
         names : List String
         names =
-            List.filter (\name -> shownModule name && name /= actions.module_) (moduleNames model.saved)
+            List.filter (\name -> shownModule name && name /= localMigration && name /= actions.module_) (moduleNames model.saved)
 
         ( starting, containing ) =
             names
