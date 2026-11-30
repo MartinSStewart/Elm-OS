@@ -30,6 +30,10 @@
 //!   {"t":"scrollMomentum","velocity":F}  the fingers lifted: keep going at F UI px/s
 //!   {"t":"key","code":C,"down":true}     C: Linux KEY_* code
 //!   {"t":"key","code":C,"down":true,"repeat":true}   held down (autorepeat)
+//!   ToElm::Lid { closed }                a laptop's lid closed or opened (EV_SW SW_LID)
+//!
+//! The lid: Elm decides what closing it does (Main.elm: sleep, unless a screen other
+//! than the built-in one is on). Sleeping is `PowerAction::Sleep` (host.rs).
 //!
 //! Keyboard lights: Elm decides whether Caps Lock is on (it toggles it on KEY_CAPSLOCK)
 //! and says so with `Effect::KeyboardLights`. The light is only lit here, on every
@@ -50,7 +54,9 @@ const SYN_REPORT: u16 = 0;
 const EV_KEY: u16 = 1;
 const EV_REL: u16 = 2;
 const EV_ABS: u16 = 3;
+const EV_SW: u16 = 0x05;
 const EV_LED: u16 = 0x11;
+const SW_LID: u16 = 0x00;
 const LED_CAPSL: u16 = 1;
 const REL_X: u16 = 0;
 const REL_Y: u16 = 1;
@@ -72,6 +78,8 @@ const MOMENTUM_STILL: f64 = 0.05;
 /// The fastest glide, in UI pixels a second: a flick shouldn't fly off to the end.
 const MOMENTUM_MAX: f64 = 8000.0;
 const KEY_POWER: u16 = 116;
+/// How long after waking the power button is ignored (`Inputs::woke`).
+const POWER_AFTER_WAKING: f64 = 3.0;
 const BTN_MISC: u16 = 0x100;
 const BTN_LEFT: u16 = 0x110;
 const BTN_RIGHT: u16 = 0x111;
@@ -136,6 +144,7 @@ struct Device {
     file: File,
     name: String,     // eventN
     caps_light: bool, // a keyboard with a Caps Lock light
+    lid: bool,        // a laptop's lid switch
     has_abs: bool,
     touchpad: bool,
     ax: AbsInfo,
@@ -193,6 +202,9 @@ impl Device {
         ioctl_read(&file, ior(0x20 + EV_KEY as u64, keys.len() as u64), &mut keys);
         let mut leds = [0u8; 2];
         ioctl_read(&file, ior(0x20 + EV_LED as u64, leds.len() as u64), &mut leds);
+        let mut switches = [0u8; 2];
+        ioctl_read(&file, ior(0x20 + EV_SW as u64, switches.len() as u64), &mut switches);
+        let lid = test_bit(&switches, SW_LID as usize);
         let touchpad = has_abs && (test_bit(&props, INPUT_PROP_POINTER) || test_bit(&keys, BTN_TOOL_FINGER as usize));
         // Slots, with the fingers' positions in their own ranges (usually ABS_X's).
         let (mut mslot, mut mx, mut my) = (AbsInfo::default(), AbsInfo::default(), AbsInfo::default());
@@ -225,6 +237,8 @@ impl Device {
                 " (touchpad)".into()
             } else if has_abs {
                 " (absolute)".into()
+            } else if lid {
+                " (lid switch)".into()
             } else {
                 String::new()
             }
@@ -234,6 +248,7 @@ impl Device {
         dev.mt = mt;
         dev.slot = (mslot.value.max(0) as usize).min(slots - 1);
         dev.caps_light = test_bit(&leds, LED_CAPSL as usize);
+        dev.lid = lid;
         Some(dev)
     }
 
@@ -242,6 +257,7 @@ impl Device {
             file,
             name: name.to_owned(),
             caps_light: false,
+            lid: false,
             has_abs,
             touchpad,
             ax,
@@ -271,6 +287,16 @@ impl Device {
 }
 
 impl Device {
+    /// Whether the lid is closed now (EVIOCGSW), if this is a lid switch.
+    fn lid_closed(&self) -> Option<bool> {
+        if !self.lid {
+            return None;
+        }
+        let mut switches = [0u8; 2];
+        ioctl_read(&self.file, ior(0x1b, switches.len() as u64), &mut switches)
+            .then(|| test_bit(&switches, SW_LID as usize))
+    }
+
     /// Lights the Caps Lock light, or puts it out.
     fn light_caps(&self, on: bool) {
         if !self.caps_light {
@@ -360,6 +386,8 @@ pub struct Inputs {
     /// Whether Elm last said Caps Lock is on (`Effect::KeyboardLights`), for keyboards
     /// plugged in later.
     caps_lock: bool,
+    /// The power button does nothing until then (just after waking: see `woke`).
+    power_ignored_until: f64,
 }
 
 /// How fast two fingers were scrolling as they lifted at `end`, in UI pixels a second,
@@ -420,6 +448,7 @@ impl Inputs {
             frac_y: 0.0,
             gliding: false,
             caps_lock: false,
+            power_ignored_until: 0.0,
         }
     }
 
@@ -428,6 +457,27 @@ impl Inputs {
         self.caps_lock = on;
         for d in &self.devices {
             d.light_caps(on);
+        }
+    }
+
+    /// Whether a lid switch says the lid is closed now; None without one.
+    pub fn lid_closed(&self) -> Option<bool> {
+        self.devices.iter().find_map(|d| d.lid_closed())
+    }
+
+    /// Just after waking from sleep. The press of the power button that woke the
+    /// computer can reach us as KEY_POWER, which would power it off: ignore the
+    /// button for a moment. And the fingers on a touchpad before sleeping have lifted.
+    pub fn woke(&mut self) {
+        self.power_ignored_until = sys::now() + POWER_AFTER_WAKING;
+        for d in &mut self.devices {
+            d.touching = false;
+            d.tools = 0;
+            d.buttons = 0;
+            d.scroll_reports.clear();
+            for c in &mut d.contacts {
+                *c = Contact::default();
+            }
         }
     }
 
@@ -678,6 +728,11 @@ impl Inputs {
                     elm::send(&ToElm::Wheel { dy: ev.value });
                 }
             }
+            EV_SW if ev.code == SW_LID => {
+                let closed = ev.value != 0;
+                log!("host", "lid {}", if closed { "closed" } else { "opened" });
+                elm::send(&ToElm::Lid { closed });
+            }
             EV_ABS if touchpad => self.touchpad_abs(i, ev.code, ev.value),
             EV_ABS if has_abs => {
                 // A tablet (QEMU's) spans every display.
@@ -798,7 +853,9 @@ impl Inputs {
                     self.send_motion_first(*moved, area);
                     send_button(b, down);
                 } else if ev.code == KEY_POWER {
-                    if down && sys::is_pid1() {
+                    if down && sys::now() < self.power_ignored_until {
+                        log!("host", "power button: ignored, just after waking");
+                    } else if down && sys::is_pid1() {
                         log!("host", "power button: powering off");
                         sys::reboot(true);
                     }
@@ -1177,5 +1234,20 @@ mod tests {
             .collect();
         // Only the keyboard: the touchpad (/dev/null) has no light.
         assert_eq!(events, vec![(EV_LED, LED_CAPSL, 1), SYN, (EV_LED, LED_CAPSL, 0), SYN]);
+    }
+
+    #[test]
+    fn the_lid_closing_and_opening_tells_elm() {
+        let _q = queue_lock();
+        elm::take_queued();
+        let mut inputs = Inputs::new(&Area::single(1000, 600));
+        let null = File::open("/dev/null").unwrap();
+        let mut lid = Device::new(null, "lid", false, false, AbsInfo::default(), AbsInfo::default(), 1);
+        lid.lid = true;
+        inputs.devices.push(lid);
+        assert_eq!(send(&mut inputs, &[(EV_SW, SW_LID, 1), SYN]), vec![ToElm::Lid { closed: true }]);
+        assert_eq!(send(&mut inputs, &[(EV_SW, SW_LID, 0), SYN]), vec![ToElm::Lid { closed: false }]);
+        // Other switches (a tablet mode switch, headphones) say nothing.
+        assert!(send(&mut inputs, &[(EV_SW, 1, 1), SYN]).is_empty());
     }
 }

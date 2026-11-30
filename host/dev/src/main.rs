@@ -449,6 +449,7 @@ impl Runner {
                 log!("dev", "Elm asked to power off: closing");
                 self.quit = true;
             }
+            Effect::Power { action: PowerAction::Sleep } => log!("dev", "Elm asked to sleep: ignored here"),
             Effect::Power { action: PowerAction::Restart } => {
                 log!("dev", "Elm asked to restart: starting the program again");
                 self.stop();

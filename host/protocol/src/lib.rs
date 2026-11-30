@@ -370,6 +370,9 @@ pub struct CursorImage {
 pub enum PowerAction {
     Off,
     Restart,
+    /// Suspend to RAM until something wakes the computer (opening the lid, a key, the
+    /// power button). No answer: messages simply start coming again.
+    Sleep,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -529,6 +532,10 @@ pub enum ToElm {
     Disks { disks: Vec<DiskInfo> },
     /// How `Effect::Install` or `UpdateInstall` is going.
     Install { status: InstallStatus },
+    /// A laptop's lid closed or opened (ACPI's lid switch). Also after the computer
+    /// woke from `PowerAction::Sleep` with the lid still closed (a key pressed in a bag,
+    /// say), unless it woke straight away.
+    Lid { closed: bool },
 }
 
 /// A build made on the computer (`Effect::Build`): the step it is on, why it stopped
@@ -838,9 +845,10 @@ mod tests {
             ToElm::Build { .. } => "build",
             ToElm::Disks { .. } => "disks",
             ToElm::Install { .. } => "install",
+            ToElm::Lid { .. } => "lid",
         }
     }
-    const TO_ELM_TAGS: usize = 40;
+    const TO_ELM_TAGS: usize = 41;
 
     #[test]
     fn reads_the_render_example() {

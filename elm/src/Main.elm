@@ -146,6 +146,8 @@ type Input
       -- The kernel's command line (/proc/cmdline), read at start: ELMOS_TEST=1 turns on
       -- the test facts (`testFacts`).
     | CommandLine (Maybe String)
+      -- A laptop's lid closed (True) or opened.
+    | Lid Bool
 
 
 {-| What a message from the host (HostMessage.elm) means here.
@@ -326,6 +328,9 @@ toInput message =
 
         HostMessage.Install status ->
             Ok (InstallUpdate status)
+
+        HostMessage.Lid closed ->
+            Ok (Lid closed)
 
 
 {-| The host sends -1 for a time it doesn't know.
@@ -656,6 +661,9 @@ step event model =
         DisplaysChanged displays ->
             -- The host sends where the mouse is next.
             ( { model | displays = displays }, [] )
+
+        Lid closed ->
+            ( model, lidEffects closed model.displays )
 
         Frame time posix ->
             let
@@ -3334,6 +3342,19 @@ inspectorList sources =
                 |> Ui.monoText
             ]
         )
+
+
+{-| Closing a laptop's lid puts it to sleep, unless a screen other than its own is
+connected: then the laptop is likely used closed, on a desk with that screen. Opening
+the lid wakes it (the firmware does that), so nothing needs doing then.
+-}
+lidEffects : Bool -> List Display -> List Effect
+lidEffects closed displays =
+    if closed && List.all Display.builtIn displays then
+        [ Effect.Power Effect.Sleep ]
+
+    else
+        []
 
 
 {-| The main display: the first, with the notices on it, and the apps that haven't been

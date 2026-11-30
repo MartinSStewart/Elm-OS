@@ -146,6 +146,8 @@ type Effect
 type PowerAction
     = PowerOff
     | Restart
+      -- Suspend to RAM until the lid opens (or a key or the power button wakes it).
+    | Sleep
 
 
 type alias HttpRequest =
@@ -300,6 +302,9 @@ encode effect =
 
                     Restart ->
                         Postcard.variant 1 []
+
+                    Sleep ->
+                        Postcard.variant 2 []
                 ]
 
         Http request ->

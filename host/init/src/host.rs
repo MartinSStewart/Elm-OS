@@ -54,6 +54,9 @@ use crate::{elm, error_screen, http, net, persist};
 /// second, ask again anyway.
 const FRAME_INTERVAL: f64 = 1.0 / 60.0;
 const FRAME_TIMEOUT: f64 = 1.0;
+/// Woken with the lid still closed after sleeping at least this long (seconds): sleep
+/// again (see `Host::sleep`).
+const SLEEP_AGAIN_AFTER: f64 = 10.0;
 
 enum Renderer {
     Gpu(Gpu),
@@ -332,6 +335,34 @@ impl Host {
         }
     }
 
+    /// `PowerAction::Sleep`: suspends the computer, here on the main loop, which carries
+    /// on after waking. Elm asks when the lid closes (Main.elm).
+    fn sleep(&mut self) {
+        if !sys::is_pid1() {
+            return;
+        }
+        log!("host", "going to sleep, as Elm asked");
+        // The message log and Elm's files, in case the battery runs out while asleep.
+        persist::flush();
+        match sys::sleep() {
+            Err(e) => log!("host", "couldn't sleep: {e}"),
+            Ok(slept) => {
+                log!("host", "awake after {slept:.1} s asleep");
+                self.inputs.woke();
+                // Woken with the lid still closed (a key pressed in a bag, say): no
+                // event says so, as the switch didn't change. Tell Elm, so it can sleep
+                // again; but not after waking straight away, which would only repeat.
+                if self.inputs.lid_closed() == Some(true) {
+                    if slept >= SLEEP_AGAIN_AFTER {
+                        elm::send(&ToElm::Lid { closed: true });
+                    } else {
+                        log!("host", "woke at once with the lid closed: staying awake until it opens and closes");
+                    }
+                }
+            }
+        }
+    }
+
     fn run_effects(&mut self) {
         let mut scene = None;
         let mut cursor_dirty = false;
@@ -389,6 +420,7 @@ impl Host {
                 Effect::WifiScan => net::command(net::Command::Scan),
                 Effect::WifiConnect { ssid, password } => net::command(net::Command::Connect { ssid, password }),
                 Effect::WifiDisconnect => net::command(net::Command::Disconnect),
+                Effect::Power { action: PowerAction::Sleep } => self.sleep(),
                 Effect::Power { action } => {
                     let restart = action == PowerAction::Restart;
                     if sys::is_pid1() {

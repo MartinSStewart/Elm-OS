@@ -123,6 +123,9 @@ type ToElm
     | Disks (List Install.Types.Disk)
       -- How an install (Effect.Install or UpdateInstall) is going.
     | Install Install.Types.Status
+      -- A laptop's lid closed (True) or opened. Also after waking from Effect.Sleep with
+      -- the lid still closed, unless the computer woke straight away.
+    | Lid Bool
 
 
 type HttpFailure
@@ -308,6 +311,9 @@ decoder =
 
                     39 ->
                         BD.map Install installStatus
+
+                    40 ->
+                        BD.map Lid P.decodeBool
 
                     _ ->
                         BD.fail

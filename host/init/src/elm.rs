@@ -139,7 +139,8 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::TlsClosed { .. }
         | ToElm::Build { .. }
         | ToElm::Disks { .. }
-        | ToElm::Install { .. } => return None,
+        | ToElm::Install { .. }
+        | ToElm::Lid { .. } => return None,
     })
 }
 
