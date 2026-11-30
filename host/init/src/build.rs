@@ -56,6 +56,13 @@ use crate::{elm, persist, programs};
 const TOOLS: &str = "/tools";
 const TOOLS_PARTITION: &str = crate::disks::TOOLS;
 const WORK: &str = "/run/elmos-build";
+/// Where the sources and eco's cache (wire/eco-stuff) go when the data disk has room:
+/// kept across reboots, the first build after one takes seconds, not the 15 s or so of
+/// compiling everything (eco's cache is only good in the same place, with the same files).
+const KEPT: &str = "/data/build";
+/// The room the data disk must have left, besides what's in KEPT, to keep the sources
+/// there (about 40 MB): the USB stick's 256 MiB data partition usually doesn't.
+const KEPT_IF_FREE: u64 = 300 << 20;
 
 /// The stub that SourceCode.elm is in the repository; tools/wire fills it in.
 const SOURCE_CODE_STUB: &str = "module SourceCode exposing (sourceCode)\n\nimport SeqDict exposing (SeqDict)\n\n\nsourceCode : SeqDict String String\nsourceCode =\n    SeqDict.empty\n";
@@ -223,6 +230,8 @@ struct Quick {
     /// The JavaScript's SHA-256 (in hex), also in the native build's manifest: when the
     /// running build has it, nothing changed.
     js_hash: String,
+    /// The wire folder it was made in, which the native build compiles too.
+    wire: PathBuf,
 }
 
 /// Steps 1 and 2, then eco's JavaScript build of the same sources (about 2 s), put on
@@ -234,14 +243,20 @@ fn quick_build(modules: Vec<(String, String)>) -> Result<Quick, Failure> {
     }
     mount_tools().map_err(|e| fail("Getting the tools ready", e))?;
     let work = Path::new(WORK);
-    let src = work.join("src");
-    let wire = work.join("wire");
+    let kept = sources_dir();
+    let src = kept.join("src");
+    let wire = kept.join("wire");
+    std::fs::create_dir_all(work).map_err(|e| fail("Getting the tools ready", format!("{WORK}: {e}")))?;
 
     running("Writing the sources");
     write_sources(&src, &modules).map_err(|e| fail("Writing the sources", e))?;
     std::fs::create_dir_all(&wire).map_err(|e| fail("Writing the sources", e.to_string()))?;
-    std::fs::copy(Path::new(TOOLS).join("elm.json"), wire.join("elm.json"))
+    // Only when it changed: eco compiles everything again when elm.json is newer.
+    let elm_json = std::fs::read(Path::new(TOOLS).join("elm.json"))
         .map_err(|e| fail("Writing the sources", format!("{TOOLS}/elm.json: {e}")))?;
+    if std::fs::read(wire.join("elm.json")).ok().as_deref() != Some(elm_json.as_slice()) {
+        std::fs::write(wire.join("elm.json"), &elm_json).map_err(|e| fail("Writing the sources", format!("elm.json: {e}")))?;
+    }
 
     running("Writing the Model's codecs");
     run(
@@ -261,7 +276,7 @@ fn quick_build(modules: Vec<(String, String)>) -> Result<Quick, Failure> {
 
     if !Path::new(elm::NODE).exists() {
         log!("build", "no {}: an older tools partition, so no quick build", elm::NODE);
-        return Ok(Quick { name: None, shape, js_hash: String::new() });
+        return Ok(Quick { name: None, shape, js_hash: String::new(), wire });
     }
     running("Compiling the quick build");
     let js = work.join("elm.js");
@@ -290,7 +305,7 @@ fn quick_build(modules: Vec<(String, String)>) -> Result<Quick, Failure> {
         if programs::is_js(&running_build) {
             // This quick build is running already (its native build was stopped, say):
             // only the native build is left to do.
-            return Ok(Quick { name: None, shape, js_hash });
+            return Ok(Quick { name: None, shape, js_hash, wire });
         }
         return Err(fail("Installing the quick build", "This build is the one running already: nothing changed."));
     }
@@ -299,7 +314,84 @@ fn quick_build(modules: Vec<(String, String)>) -> Result<Quick, Failure> {
     if !(programs::exists(&name) && running_build.as_deref() == Some(name.as_str())) {
         programs::install_js(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the quick build", e.to_string()))?;
     }
-    Ok(Quick { name: Some(name), shape, js_hash })
+    Ok(Quick { name: Some(name), shape, js_hash, wire })
+}
+
+/// Makes `to` hold what `from` holds (but eco-stuff), under `rel`: files whose bytes are
+/// the same are left alone, so eco's cache still counts them as unchanged.
+fn mirror(from: &Path, to: &Path, rel: &Path) -> std::io::Result<()> {
+    let (src, dst) = (from.join(rel), to.join(rel));
+    std::fs::create_dir_all(&dst)?;
+    let mut wanted = Vec::new();
+    for entry in std::fs::read_dir(&src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if rel.as_os_str().is_empty() && name == "eco-stuff" {
+            continue;
+        }
+        wanted.push(name.clone());
+        if entry.file_type()?.is_dir() {
+            mirror(from, to, &rel.join(&name))?;
+        } else {
+            let bytes = std::fs::read(entry.path())?;
+            if std::fs::read(dst.join(&name)).ok().as_deref() != Some(bytes.as_slice()) {
+                std::fs::write(dst.join(&name), &bytes)?;
+            }
+        }
+    }
+    for entry in std::fs::read_dir(&dst)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if wanted.contains(&name) || (rel.as_os_str().is_empty() && name == "eco-stuff") {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            std::fs::remove_dir_all(entry.path())?;
+        } else {
+            std::fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// Where the sources and the wire folder go (KEPT, or WORK when the data disk is short
+/// of room, which also removes KEPT).
+fn sources_dir() -> PathBuf {
+    let kept = Path::new(KEPT);
+    let used = dir_size(kept);
+    match free_bytes(Path::new(KEPT).parent().unwrap_or(Path::new("/"))) {
+        // As if KEPT weren't there: it can't be what leaves no room.
+        Some(free) if free + used >= KEPT_IF_FREE => kept.to_path_buf(),
+        _ => {
+            if kept.exists() {
+                log!("build", "the data disk is short of room: not keeping the sources there");
+                let _ = std::fs::remove_dir_all(kept);
+            }
+            PathBuf::from(WORK)
+        }
+    }
+}
+
+fn free_bytes(path: &Path) -> Option<u64> {
+    let c = std::ffi::CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    // SAFETY: a zeroed statvfs is a valid out parameter, and `c` is a C string.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    Some(st.f_bavail as u64 * st.f_frsize as u64)
+}
+
+fn dir_size(path: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else { return 0 };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&e.path()),
+            Ok(_) => e.metadata().map(|m| m.len()).unwrap_or(0),
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 /// eco, as build.rs runs it, in `dir`.
@@ -333,8 +425,12 @@ fn manifest(shape: &Shape, js_hash: &str) -> serde_json::Value {
 /// Steps 3 to 5 for the sources the quick build `quick` was made from, at idle priority.
 fn native_build(quick: &Quick) -> Result<String, Failure> {
     let work = Path::new(WORK);
-    let wire = work.join("wire");
     running("Compiling natively (about 2 minutes; the quick build runs meanwhile)");
+    // In a copy of the quick build's folder: eco's cache there is for JavaScript, and a
+    // native compile in the same place (or one stopped half way) makes the next quick
+    // build compile everything again.
+    let wire = quick.wire.with_file_name("wire-native");
+    mirror(&quick.wire, &wire, Path::new("")).map_err(|e| fail("Compiling", format!("copying the sources: {e}")))?;
     let tmp = work.join("tmp");
     std::fs::create_dir_all(&tmp).map_err(|e| fail("Compiling", e.to_string()))?;
     let object = work.join("elm.o");
