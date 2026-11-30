@@ -1120,29 +1120,25 @@ step event model =
                 ( multilineKey (Editor Editor.Types.Input) (Editor.style (appUiSize EditorApp model)) key model, [] )
 
             else if model.uiState.focus == Just (Code Code.Types.Input) && model.code.isOpen then
-                if model.ctrl && key == Keyboard.Character "s" then
-                    let
-                        ( savedCode, uiState ) =
-                            Code.saveShown (codeStyle model) model.uiState model.code
-                    in
-                    ( { model | code = savedCode, uiState = uiState }, [] )
+                case Code.actionsKey key model.uiState model.code of
+                    Just ( codeApp, uiState ) ->
+                        ( { model | code = codeApp, uiState = uiState }, [] )
 
-                else if model.ctrl && key == Keyboard.Character "f" then
-                    let
-                        ( codeApp, uiState ) =
-                            Code.openFind (appUiSize CodeApp model) model.uiState model.code
-                    in
-                    ( { model | code = codeApp, uiState = uiState }, [] )
+                    Nothing ->
+                        codeKey key { model | code = Code.closeActions model.code }
 
-                else if model.alt && model.shift && key == Keyboard.ArrowLeft then
-                    -- Back to where the cursor was before it last jumped (and Right goes on again).
-                    codeCursorHistory Code.cursorBack model
+            else if model.uiState.focus == Just (Code Code.Types.MoveTargetInput) && model.code.isOpen then
+                case Code.moveTargetKey (codeStyle model) key model.uiState model.code of
+                    Just ( codeApp, uiState ) ->
+                        ( { model | code = codeApp, uiState = uiState }, [] )
 
-                else if model.alt && model.shift && key == Keyboard.ArrowRight then
-                    codeCursorHistory Code.cursorForward model
-
-                else
-                    ( codeEditorKey (codeStyle model) key model, [] )
+                    Nothing ->
+                        let
+                            typed : Model
+                            typed =
+                                singleLineKey (Code Code.Types.MoveTargetInput) False key model
+                        in
+                        ( { typed | code = Code.moveTargetTyped typed.code }, [] )
 
             else if
                 model.code.isOpen
@@ -1570,6 +1566,15 @@ appButton id =
                     Nothing
 
                 Code.Types.ProblemsViewport ->
+                    Nothing
+
+                Code.Types.ActionButton _ ->
+                    Nothing
+
+                Code.Types.MoveTargetInput ->
+                    Nothing
+
+                Code.Types.MoveTargetButton _ ->
                     Nothing
 
         ScreenshotViewer id2 ->
@@ -2930,6 +2935,40 @@ dragSelectCode style mouse position model =
     }
 
 
+{-| A key for the Code app's code (with the Alt+Enter menu closed): Ctrl+S saves, Ctrl+F
+finds, Alt+Enter shows the menu, Alt+Shift+Left and Right go through the cursor's history,
+and the rest go to the text box.
+-}
+codeKey : Key -> Model -> ( Model, List Effect )
+codeKey key model =
+    if model.alt && key == Keyboard.Enter then
+        ( { model | code = Code.openActions model.uiState model.code }, [] )
+
+    else if model.ctrl && key == Keyboard.Character "s" then
+        let
+            ( savedCode, uiState ) =
+                Code.saveShown (codeStyle model) model.uiState model.code
+        in
+        ( { model | code = savedCode, uiState = uiState }, [] )
+
+    else if model.ctrl && key == Keyboard.Character "f" then
+        let
+            ( codeApp, uiState ) =
+                Code.openFind (appUiSize CodeApp model) model.uiState model.code
+        in
+        ( { model | code = codeApp, uiState = uiState }, [] )
+
+    else if model.alt && model.shift && key == Keyboard.ArrowLeft then
+        -- Back to where the cursor was before it last jumped (and Right goes on again).
+        codeCursorHistory Code.cursorBack model
+
+    else if model.alt && model.shift && key == Keyboard.ArrowRight then
+        codeCursorHistory Code.cursorForward model
+
+    else
+        ( codeEditorKey (codeStyle model) key model, [] )
+
+
 {-| A key for the Code app's text box. Its copies go in the same clipboard as the other
 boxes'.
 -}
@@ -3666,6 +3705,7 @@ appConfig app model =
                         model.lazyCache
                         size
                         (Ui.getCodeEditor (Code Code.Types.Input) model.uiState)
+                        (Code.moveTargetText model.uiState)
                         (Maybe.map .build model.system |> Maybe.withDefault "")
                         model.upgradingTo
                         model.typeCheck

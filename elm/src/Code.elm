@@ -1,9 +1,11 @@
 module Code exposing
     ( Model
+    , actionsKey
     , afterEvent
     , appSize
     , awaitedCommit
     , buildUpdate
+    , closeActions
     , ctrlClick
     , cursorBack
     , cursorForward
@@ -15,7 +17,11 @@ module Code exposing
     , githubToken
     , httpResponse
     , init
+    , moveTargetKey
+    , moveTargetText
+    , moveTargetTyped
     , onClick
+    , openActions
     , openFind
     , programStarted
     , reloadShown
@@ -49,7 +55,8 @@ import BuildInfo
 import Bytes exposing (Bytes)
 import Code.GitHub
 import Code.Index
-import Code.Types exposing (BuildStatus(..), Git, GitStatus(..), Place, UiId(..), UsageList)
+import Code.Move
+import Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Git, GitStatus(..), Place, UiId(..), UsageList)
 import CodeEditor
 import Color
 import Coord exposing (Coord)
@@ -103,6 +110,9 @@ type alias Model =
 
     -- Where a definition is used, shown under the code after Ctrl+click on it.
     , usages : Maybe UsageList
+
+    -- The Alt+Enter menu, by the cursor.
+    , actions : Maybe Actions
     }
 
 
@@ -121,6 +131,7 @@ init =
     , forward = []
     , lastPlace = Nothing
     , usages = Nothing
+    , actions = Nothing
     }
 
 
@@ -134,6 +145,16 @@ moduleText name model =
 
         Nothing ->
             SeqDict.get name SourceCode.sourceCode
+
+
+{-| Every module: those Elm OS was built from and those made here (by moving code to a new
+module), in order.
+-}
+moduleNames : SeqDict String String -> List String
+moduleNames saved =
+    SeqDict.keys SourceCode.sourceCode
+        ++ List.filter (\name -> not (SeqDict.member name SourceCode.sourceCode)) (SeqDict.keys saved)
+        |> List.sort
 
 
 {-| Whether the module was changed and saved here.
@@ -213,14 +234,19 @@ saveText : String -> Model -> Model
 saveText text model =
     case model.module_ of
         Just name ->
-            if SeqDict.get name SourceCode.sourceCode == Just text && not model.local then
-                { model | saved = SeqDict.remove name model.saved }
-
-            else
-                { model | saved = SeqDict.insert name text model.saved }
+            saveModule name text model
 
         Nothing ->
             model
+
+
+saveModule : String -> String -> Model -> Model
+saveModule name text model =
+    if SeqDict.get name SourceCode.sourceCode == Just text && not model.local then
+        { model | saved = SeqDict.remove name model.saved }
+
+    else
+        { model | saved = SeqDict.insert name text model.saved }
 
 
 {-| A click on one of the app's elements. Opening a module puts its text in the text
@@ -228,6 +254,36 @@ box, so this takes and gives the UI's state too, and the text box's current text
 -}
 onClick : UiId -> CodeEditor.Style -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
 onClick id boxStyle uiState model =
+    let
+        -- A click anywhere but in the Alt+Enter menu closes it.
+        inMenu : Bool
+        inMenu =
+            case id of
+                ActionButton _ ->
+                    True
+
+                MoveTargetInput ->
+                    True
+
+                MoveTargetButton _ ->
+                    True
+
+                _ ->
+                    False
+    in
+    onClickHelp id
+        boxStyle
+        uiState
+        (if inMenu then
+            model
+
+         else
+            { model | actions = Nothing }
+        )
+
+
+onClickHelp : UiId -> CodeEditor.Style -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
+onClickHelp id boxStyle uiState model =
     case id of
         OpenButton ->
             ( { model | isOpen = not model.isOpen }
@@ -386,6 +442,23 @@ onClick id boxStyle uiState model =
 
         ProblemsViewport ->
             ( model, uiState, [] )
+
+        ActionButton index ->
+            let
+                ( next, nextUi ) =
+                    doAction index uiState model
+            in
+            ( next, nextUi, [] )
+
+        MoveTargetInput ->
+            ( model, uiState, [] )
+
+        MoveTargetButton target ->
+            let
+                ( next, nextUi ) =
+                    runMove boxStyle target uiState model
+            in
+            ( next, nextUi, [] )
 
 
 
@@ -737,7 +810,7 @@ is this build's own, so the new build says the same commit and branch.
 -}
 buildModules : Model -> List ( String, String )
 buildModules model =
-    SeqDict.keys SourceCode.sourceCode
+    moduleNames model.saved
         |> List.filterMap
             (\name ->
                 (if name == "BuildInfo" then
@@ -1112,7 +1185,7 @@ ctrlClickWord windowSize thisModule state word uiState model =
 
         goToModule : String -> Maybe ( Model, Ui.Model UiId.UiId )
         goToModule name =
-            if SeqDict.member name SourceCode.sourceCode then
+            if moduleText name model /= Nothing then
                 Just (jump boxStyle { module_ = name, position = 0, line = 0 } uiState model)
 
             else
@@ -1140,7 +1213,7 @@ ctrlClickWord windowSize thisModule state word uiState model =
 
                         sources : List { name : String, text : String }
                         sources =
-                            SeqDict.keys SourceCode.sourceCode
+                            moduleNames model.saved
                                 |> List.filter shownModule
                                 |> List.filterMap (\name -> textOf name |> Maybe.map (\moduleText_ -> { name = name, text = moduleText_ }))
 
@@ -1302,10 +1375,11 @@ style windowSize model =
 
 {-| The window: the module's name and buttons, the code (or the list of modules, or the
 last build's errors), where the cursor is, whether the text is saved, and how the last
-build went. `input` is the text box's model.
+build went. `input` is the text box's model, and `moveTarget` what is typed in the Alt+Enter
+menu's box for the module to move to.
 -}
-view : Ui.LazyCache UiId.UiId -> Coord UiPixels -> CodeEditor.Model -> String -> Maybe String -> TypeCheckCache -> Model -> Element UiId.UiId
-view lazyCache windowSize input running switchingTo typeCheck model =
+view : Ui.LazyCache UiId.UiId -> Coord UiPixels -> CodeEditor.Model -> String -> String -> Maybe String -> TypeCheckCache -> Model -> Element UiId.UiId
+view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -1550,7 +1624,9 @@ view lazyCache windowSize input running switchingTo typeCheck model =
                               else
                                 []
                              )
-                                ++ [ Ui.codeEditor { id = UiId.Code Input, style = boxStyle, underlines = underlines } ]
+                                ++ [ Ui.codeEditor { id = UiId.Code Input, style = boxStyle, underlines = underlines }
+                                        |> withActionsMenu boxStyle input moveTarget model
+                                   ]
                                 ++ (case model.usages of
                                         Just usages ->
                                             [ usagesPanel boxStyle.width usages ]
@@ -1809,7 +1885,7 @@ modulesList height open saved =
                             ]
                         )
                 )
-                (List.filter shownModule (SeqDict.keys SourceCode.sourceCode))
+                (List.filter shownModule (moduleNames saved))
             )
         )
 
@@ -1967,3 +2043,529 @@ commitView width model =
          ]
             ++ status
         )
+
+
+
+-- THE ALT+ENTER MENU
+
+
+{-| What the menu offers to do with a declaration, in order (ActionButton's numbers).
+-}
+actionLabels : String -> List String
+actionLabels declaration =
+    [ "Move " ++ declaration ++ " to another module…" ]
+
+
+{-| The menu, if it shows: only over the code of the module it was opened in.
+-}
+shownActions : Model -> Maybe Actions
+shownActions model =
+    case model.actions of
+        Just actions ->
+            if model.module_ == Just actions.module_ && not model.showErrors && not model.committing then
+                Just actions
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+closeActions : Model -> Model
+closeActions model =
+    { model | actions = Nothing }
+
+
+{-| Alt+Enter in the code: the menu of what can be done with the top level declaration
+the cursor is on.
+-}
+openActions : Ui.Model UiId.UiId -> Model -> Model
+openActions uiState model =
+    case model.module_ of
+        Just name ->
+            let
+                editor : CodeEditor.Model
+                editor =
+                    Ui.getCodeEditor (UiId.Code Input) uiState
+
+                ( line, _ ) =
+                    CodeEditor.cursorLineAndColumn editor
+            in
+            { model
+                | actions =
+                    Just
+                        (case Code.Move.declarationAt line (CodeEditor.text editor) of
+                            Just declaration ->
+                                { module_ = name, declaration = declaration, step = ChoosingAction 0 }
+
+                            Nothing ->
+                                { module_ = name
+                                , declaration = ""
+                                , step = ActionMessage False "Alt+Enter works on a top level function, type or type alias, in a module that parses."
+                                }
+                        )
+            }
+
+        Nothing ->
+            model
+
+
+{-| A key in the code while the menu shows, before the code gets it: Up and Down pick an
+action, Enter does it and Escape closes the menu. Nothing for other keys: they close the
+menu and go on to the code.
+-}
+actionsKey : Keyboard.Key -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+actionsKey key uiState model =
+    case shownActions model of
+        Just actions ->
+            case actions.step of
+                ChoosingAction selected ->
+                    case key of
+                        Keyboard.ArrowUp ->
+                            Just ( { model | actions = Just { actions | step = ChoosingAction (max 0 (selected - 1)) } }, uiState )
+
+                        Keyboard.ArrowDown ->
+                            Just ( { model | actions = Just { actions | step = ChoosingAction (min (List.length (actionLabels actions.declaration) - 1) (selected + 1)) } }, uiState )
+
+                        Keyboard.Enter ->
+                            Just (doAction selected uiState model)
+
+                        Keyboard.Escape ->
+                            Just ( { model | actions = Nothing }, uiState )
+
+                        _ ->
+                            Nothing
+
+                ChoosingModule _ _ ->
+                    Nothing
+
+                ActionMessage _ _ ->
+                    case key of
+                        Keyboard.Enter ->
+                            Just ( { model | actions = Nothing }, uiState )
+
+                        Keyboard.Escape ->
+                            Just ( { model | actions = Nothing }, uiState )
+
+                        _ ->
+                            Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| The menu's action `index` (actionLabels): there is only "Move to another module", which
+asks which module, offering the module's own name and a dot to go on typing.
+-}
+doAction : Int -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+doAction _ uiState model =
+    case shownActions model of
+        Just actions ->
+            let
+                editor : CodeEditor.Model
+                editor =
+                    Ui.getCodeEditor (UiId.Code Input) uiState
+
+                start : String
+                start =
+                    actions.module_ ++ "."
+            in
+            case Code.Move.movesWith actions.declaration (CodeEditor.text editor) of
+                Ok others ->
+                    ( { model | actions = Just { actions | step = ChoosingModule 0 others } }
+                    , uiState
+                        |> Ui.insertElement
+                            (UiId.Code MoveTargetInput)
+                            (Ui.TextInputState
+                                { current = { text = start, cursorPosition = String.length start, cursorSize = 0 }
+                                , undoHistory = []
+                                , redoHistory = []
+                                , lastClick = Nothing
+                                }
+                            )
+                        |> Ui.setFocus (Just (UiId.Code MoveTargetInput))
+                    )
+
+                Err problem ->
+                    ( { model | actions = Just { actions | step = ActionMessage False problem } }, uiState )
+
+        Nothing ->
+            ( model, uiState )
+
+
+{-| What is typed in the box for the module to move to.
+-}
+moveTargetText : Ui.Model UiId.UiId -> String
+moveTargetText uiState =
+    inputText MoveTargetInput uiState
+
+
+{-| The modules the menu offers to move to, for what is typed: a new module of that name
+first, when it is a name and there's no such module, then the modules whose names have
+it in them (those starting with it first), up to `targetsShown` in all.
+-}
+moveTargets : String -> Actions -> Model -> List String
+moveTargets typed actions model =
+    let
+        wanted : String
+        wanted =
+            String.trim typed
+
+        query : String
+        query =
+            String.toLower wanted
+
+        names : List String
+        names =
+            List.filter (\name -> shownModule name && name /= actions.module_) (moduleNames model.saved)
+
+        ( starting, containing ) =
+            names
+                |> List.filter (\name -> String.contains query (String.toLower name))
+                |> List.partition (\name -> String.startsWith query (String.toLower name))
+
+        new : List String
+        new =
+            if isModuleName wanted && wanted /= actions.module_ && not (List.member wanted names) then
+                [ wanted ]
+
+            else
+                []
+    in
+    List.take targetsShown (new ++ starting ++ containing)
+
+
+targetsShown : Int
+targetsShown =
+    8
+
+
+isModuleName : String -> Bool
+isModuleName name =
+    String.split "." name
+        |> List.all
+            (\part ->
+                case String.uncons part of
+                    Just ( first, rest ) ->
+                        Char.isUpper first && String.all (\c -> Char.isAlphaNum c || c == '_') rest
+
+                    Nothing ->
+                        False
+            )
+
+
+{-| A key in the box for the module to move to, before the box gets it: Up and Down pick
+a module from the list, Enter moves there and Escape closes the menu. Nothing for the
+others, which type in the box (the first module listed is picked again).
+-}
+moveTargetKey : CodeEditor.Style -> Keyboard.Key -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+moveTargetKey boxStyle key uiState model =
+    case shownActions model of
+        Just actions ->
+            case actions.step of
+                ChoosingModule selected others ->
+                    let
+                        targets : List String
+                        targets =
+                            moveTargets (moveTargetText uiState) actions model
+
+                        pick : Int -> Maybe ( Model, Ui.Model UiId.UiId )
+                        pick n =
+                            Just ( { model | actions = Just { actions | step = ChoosingModule n others } }, uiState )
+                    in
+                    case key of
+                        Keyboard.ArrowUp ->
+                            pick (max 0 (selected - 1))
+
+                        Keyboard.ArrowDown ->
+                            pick (min (List.length targets - 1) (selected + 1) |> max 0)
+
+                        Keyboard.Enter ->
+                            case List.drop selected targets |> List.head of
+                                Just target ->
+                                    Just (runMove boxStyle target uiState model)
+
+                                Nothing ->
+                                    Just ( model, uiState )
+
+                        Keyboard.Escape ->
+                            Just ( { model | actions = Nothing }, Ui.setFocus (Just (UiId.Code Input)) uiState )
+
+                        _ ->
+                            Nothing
+
+                ChoosingAction _ ->
+                    Nothing
+
+                ActionMessage _ _ ->
+                    Nothing
+
+        Nothing ->
+            Just ( model, Ui.setFocus (Just (UiId.Code Input)) uiState )
+
+
+{-| After a key typed in the box for the module to move to: the first module listed is
+the one Enter picks again.
+-}
+moveTargetTyped : Model -> Model
+moveTargetTyped model =
+    case model.actions of
+        Just actions ->
+            case actions.step of
+                ChoosingModule _ others ->
+                    { model | actions = Just { actions | step = ChoosingModule 0 others } }
+
+                ChoosingAction _ ->
+                    model
+
+                ActionMessage _ _ ->
+                    model
+
+        Nothing ->
+            model
+
+
+{-| Moves the menu's declaration (and what goes with it) to module `target` (Code/Move.elm),
+saving every module that changes. The open one's new text shows in the box, as saving
+it would (one change to undo). The menu then says how it went.
+-}
+runMove : CodeEditor.Style -> String -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+runMove boxStyle target uiState model =
+    case shownActions model of
+        Just actions ->
+            let
+                editor : CodeEditor.Model
+                editor =
+                    Ui.getCodeEditor (UiId.Code Input) uiState
+
+                textOf : String -> Maybe String
+                textOf name =
+                    if name == actions.module_ then
+                        Just (CodeEditor.text editor)
+
+                    else
+                        moduleText name model
+
+                modules : List ( String, String )
+                modules =
+                    List.filterMap (\name -> textOf name |> Maybe.map (Tuple.pair name)) (moduleNames model.saved)
+
+                others : List String
+                others =
+                    case actions.step of
+                        ChoosingModule _ list ->
+                            list
+
+                        ChoosingAction _ ->
+                            []
+
+                        ActionMessage _ _ ->
+                            []
+
+                focused : Ui.Model UiId.UiId
+                focused =
+                    Ui.setFocus (Just (UiId.Code Input)) uiState
+            in
+            case Code.Move.move { from = actions.module_, name = actions.declaration, to = target } modules of
+                Ok changed ->
+                    let
+                        withSaved : Model
+                        withSaved =
+                            List.foldl (\( name, text ) acc -> saveModule name text acc) model changed
+
+                        alsoChanged : List String
+                        alsoChanged =
+                            List.map Tuple.first changed |> List.filter (\name -> name /= actions.module_ && name /= target)
+
+                        message : String
+                        message =
+                            "Moved "
+                                ++ namesList (actions.declaration :: others)
+                                ++ " to "
+                                ++ target
+                                ++ (if List.isEmpty alsoChanged then
+                                        "."
+
+                                    else
+                                        ", and changed " ++ namesList alsoChanged ++ " to match."
+                                   )
+                    in
+                    ( { withSaved | actions = Just { actions | step = ActionMessage True message } }
+                    , case List.filter (\( name, _ ) -> name == actions.module_) changed of
+                        ( _, text ) :: _ ->
+                            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle text editor |> CodeEditor.markSaved)) focused
+
+                        [] ->
+                            focused
+                    )
+
+                Err problem ->
+                    ( { model | actions = Just { actions | step = ActionMessage False problem } }, focused )
+
+        Nothing ->
+            ( model, uiState )
+
+
+{-| "a", "a and b", "a, b and c".
+-}
+namesList : List String -> String
+namesList names =
+    case List.reverse names of
+        [] ->
+            ""
+
+        [ one ] ->
+            one
+
+        last :: rest ->
+            String.join ", " (List.reverse rest) ++ " and " ++ last
+
+
+{-| The menu, as big as it is: the declaration, then the actions, or the box for the
+module to move to with the modules for what's typed in it, or how it went.
+-}
+actionsMenu : String -> Actions -> Model -> Element UiId.UiId
+actionsMenu typed actions model =
+    let
+        width : Quantity Int UiPixels
+        width =
+            Units.ui menuWidth
+
+        wrapped : Color.Color -> String -> Element UiId.UiId
+        wrapped color text =
+            Ui.customTextWrapped Sprite.Small width [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+
+        -- The one Enter picks has the focus colour's border, as the keys move it.
+        option : UiId -> Bool -> String -> Element UiId.UiId
+        option id isSelected label =
+            let
+                look : Ui.Style
+                look =
+                    Ui.BorderAndFill
+                        { borderWidth = 2
+                        , borderColor =
+                            if isSelected then
+                                Color.focusedUiColor
+
+                            else
+                                Color.outlineColor
+                        , fillColor =
+                            if isSelected then
+                                Color.highlightColor
+
+                            else
+                                Color.fillColor2
+                        }
+            in
+            Ui.left width
+                (Ui.customButton
+                    { id = UiId.Code id, pad = Ui.paddingXY 6 3, inFront = [], style = look, borderAndFillFocus = look }
+                    (Ui.text label)
+                )
+
+        content : List (Element UiId.UiId)
+        content =
+            case actions.step of
+                ChoosingAction selected ->
+                    wrapped Color.dimTextColor actions.declaration
+                        :: List.indexedMap (\n label -> option (ActionButton n) (n == selected) label) (actionLabels actions.declaration)
+
+                ChoosingModule selected others ->
+                    [ wrapped Color.dimTextColor ("Move " ++ actions.declaration ++ " to the module")
+                    , Ui.textInput
+                        { id = UiId.Code MoveTargetInput
+                        , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = width, masked = False }
+                        , isValid = True
+                        }
+                    ]
+                        ++ (if List.isEmpty others then
+                                []
+
+                            else
+                                [ wrapped Color.dimTextColor ("It takes " ++ namesList (shortList others) ++ " with it, as it uses them.") ]
+                           )
+                        ++ List.indexedMap
+                            (\n target ->
+                                option (MoveTargetButton target)
+                                    (n == selected)
+                                    (if moduleText target model == Nothing then
+                                        "New module " ++ target
+
+                                     else
+                                        target
+                                    )
+                            )
+                            (moveTargets typed actions model)
+
+                ActionMessage succeeded text ->
+                    [ wrapped
+                        (if succeeded then
+                            Color.successColor
+
+                         else
+                            Color.errorColor
+                        )
+                        text
+                    , wrapped Color.dimTextColor "Enter or Escape closes this."
+                    ]
+    in
+    Ui.el
+        { pad = Ui.paddingXY 6 6
+        , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.highlightColor, fillColor = Color.fillColor }
+        }
+        (Ui.column 4 content)
+
+
+{-| The first few names, and how many more.
+-}
+shortList : List String -> List String
+shortList names =
+    if List.length names > 6 then
+        List.take 5 names ++ [ String.fromInt (List.length names - 5) ++ " more" ]
+
+    else
+        names
+
+
+menuWidth : Int
+menuWidth =
+    300
+
+
+{-| The code box with the menu over it, by the cursor: under its line, or over it when
+there isn't room below, and always inside the box.
+-}
+withActionsMenu : CodeEditor.Style -> CodeEditor.Model -> String -> Model -> Element UiId.UiId -> Element UiId.UiId
+withActionsMenu boxStyle input typed model box =
+    case shownActions model of
+        Just actions ->
+            let
+                menu : Element UiId.UiId
+                menu =
+                    actionsMenu typed actions model
+
+                ( menuW, menuH ) =
+                    Coord.toTuple (Ui.size menu)
+
+                ( boxW, boxH ) =
+                    Coord.toTuple (CodeEditor.size boxStyle)
+
+                ( caretX, caretY ) =
+                    Coord.toTuple (CodeEditor.caretPosition boxStyle input)
+
+                below : Int
+                below =
+                    if caretY + menuH <= boxH then
+                        caretY
+
+                    else
+                        caretY - Quantity.unwrap (Sprite.lineHeight boxStyle.fontSize) - menuH
+            in
+            Ui.inFront
+                [ ( Coord.origin, box )
+                , ( Coord.xy (clamp 0 (max 0 (boxW - menuW)) caretX) (clamp 0 (max 0 (boxH - menuH)) below), menu )
+                ]
+
+        Nothing ->
+            box

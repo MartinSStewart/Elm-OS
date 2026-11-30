@@ -5,6 +5,7 @@ module CodeEditor exposing
     , Step
     , Style
     , Underlines
+    , caretPosition
     , cursorLineAndColumn
     , init
     , isSaved
@@ -631,6 +632,21 @@ rowOfIndex style document index =
             Document.position index document
     in
     Document.firstRowOf c line document + Document.rowInLine c (Document.line line document).length column
+
+
+{-| Where the cursor shows in the box, as it is scrolled now, in UI pixels from the box's
+top left: the left of the caret and the bottom of its row. For a menu by the cursor.
+-}
+caretPosition : Style -> Model -> Coord UiPixels
+caretPosition style model =
+    let
+        row : Int
+        row =
+            cursorRow style model
+    in
+    Coord.xy
+        (pad + gutter style model.document + caretWidth style + rowX style (rowAt style model.document row) model.cursorPosition)
+        (pad + (row + 1) * lineHeight style - shownPixels style model)
 
 
 cursorRow : Style -> Model -> Int

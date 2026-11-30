@@ -1,4 +1,4 @@
-module Code.Types exposing (BuildStatus(..), Git, GitStatus(..), GitStep(..), GitWork, Place, UiId(..), UsageList)
+module Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Git, GitStatus(..), GitStep(..), GitWork, Place, UiId(..), UsageList)
 
 import Code.Index
 import SeqDict exposing (SeqDict)
@@ -45,6 +45,31 @@ type UiId
     | UsagesCloseButton
       -- The type check's problems, under the code.
     | ProblemsViewport
+      -- The Alt+Enter menu by the cursor: an action in it (by its place in the list), the
+      -- box the module to move to is typed in, and one of the modules it lists.
+    | ActionButton Int
+    | MoveTargetInput
+    | MoveTargetButton String
+
+
+{-| The menu Alt+Enter shows by the cursor, for the top level declaration it is on
+(`declaration`, in `module_`), and what it shows.
+-}
+type alias Actions =
+    { module_ : String
+    , declaration : String
+    , step : ActionsStep
+    }
+
+
+type ActionsStep
+    = -- The actions, and the one Enter does (by its place in the list).
+      ChoosingAction Int
+      -- Moving it: which module, as typed in MoveTargetInput, with the one Enter picks
+      -- (by its place in the list shown) and the other declarations that go with it.
+    | ChoosingModule Int (List String)
+      -- How it went, until the next key or click.
+    | ActionMessage Bool String
 
 
 {-| Where a definition (the module it is in and its name) is used.

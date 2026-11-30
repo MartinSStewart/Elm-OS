@@ -888,7 +888,7 @@ choose_Calculator_Types_UiId put i =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "isOpen", "local", "module_", "saved", "build", "showErrors", "committing", "git", "finding", "back", "forward", "lastPlace", "usages" ] (field_Code_Model put value)
+    ModelTree.record [ "isOpen", "local", "module_", "saved", "build", "showErrors", "committing", "git", "finding", "back", "forward", "lastPlace", "usages", "actions" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
@@ -929,8 +929,11 @@ field_Code_Model put value i =
         11 ->
             ModelTree.maybe tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | lastPlace = x })) value.lastPlace
 
-        _ ->
+        12 ->
             ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
+
+        _ ->
+            ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
 
 
 tree_Code_Index_Usage put value =
@@ -950,6 +953,56 @@ field_Code_Index_Usage put value i =
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+
+tree_Code_Types_Actions put value =
+    ModelTree.record [ "module_", "declaration", "step" ] (field_Code_Types_Actions put value)
+
+
+field_Code_Types_Actions put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | module_ = x })) value.module_
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | declaration = x })) value.declaration
+
+        _ ->
+            tree_Code_Types_ActionsStep (ModelTree.Put (\x -> ModelTree.apply put { value | step = x })) value.step
+
+
+tree_Code_Types_ActionsStep put value =
+    case value of
+        Code.Types.ChoosingAction _ ->
+            ModelTree.variant "ChoosingAction" 1 (args_Code_Types_ActionsStep put value) [] (ModelTree.unchanged put value)
+
+        Code.Types.ChoosingModule _ _ ->
+            ModelTree.variant "ChoosingModule" 2 (args_Code_Types_ActionsStep put value) [] (ModelTree.unchanged put value)
+
+        Code.Types.ActionMessage _ _ ->
+            ModelTree.variant "ActionMessage" 2 (args_Code_Types_ActionsStep put value) [] (ModelTree.unchanged put value)
+
+
+args_Code_Types_ActionsStep put value i =
+    case value of
+        Code.Types.ChoosingAction a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ChoosingAction new))) a0
+
+        Code.Types.ChoosingModule a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ChoosingModule new a1))) a0
+
+                _ ->
+                    ModelTree.list ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ChoosingModule a0 new))) a1
+
+        Code.Types.ActionMessage a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.bool (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ActionMessage new a1))) a0
+
+                _ ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ActionMessage a0 new))) a1
 
 
 tree_Code_Types_BuildStatus put value =
@@ -1248,6 +1301,15 @@ tree_Code_Types_UiId put value =
         Code.Types.ProblemsViewport ->
             ModelTree.variant "ProblemsViewport" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
+        Code.Types.ActionButton _ ->
+            ModelTree.variant "ActionButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
+        Code.Types.MoveTargetInput ->
+            ModelTree.variant "MoveTargetInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
+        Code.Types.MoveTargetButton _ ->
+            ModelTree.variant "MoveTargetButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
 
 args_Code_Types_UiId put value i =
     case value of
@@ -1338,6 +1400,15 @@ args_Code_Types_UiId put value i =
         Code.Types.ProblemsViewport ->
             ModelTree.noChild i
 
+        Code.Types.ActionButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ActionButton new))) a0
+
+        Code.Types.MoveTargetInput ->
+            ModelTree.noChild i
+
+        Code.Types.MoveTargetButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.MoveTargetButton new))) a0
+
 
 names_Code_Types_UiId =
     [ "OpenButton"
@@ -1367,6 +1438,7 @@ names_Code_Types_UiId =
     , "UsagesViewport"
     , "UsagesCloseButton"
     , "ProblemsViewport"
+    , "MoveTargetInput"
     ]
 
 
@@ -1450,8 +1522,11 @@ choose_Code_Types_UiId put i =
         25 ->
             ModelTree.apply put Code.Types.UsagesCloseButton
 
-        _ ->
+        26 ->
             ModelTree.apply put Code.Types.ProblemsViewport
+
+        _ ->
+            ModelTree.apply put Code.Types.MoveTargetInput
 
 
 tree_Code_Types_UsageList put value =
