@@ -534,22 +534,43 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
     std::fs::create_dir_all(&tmp).map_err(|e| fail("Compiling", e.to_string()))?;
     let object = work.join("elm.o");
     let _ = std::fs::remove_file(&object);
-    let pieces = codegen_pieces()?;
-    run(
-        "Compiling",
-        eco_command(&wire)
-            // Pieces compiled at once, as many as memory allows (the Makefile uses four,
-            // ECO_SPLIT_CODEGEN there; with fewer the bytes differ, which only changes the
-            // build's name).
-            .env("ECO_SPLIT_CODEGEN", pieces.to_string())
-            // eco's dev optimization tier at O1, as the Makefile builds: faster to build,
-            // and as fast to run.
-            .env("ECO_PARALLEL_OPT", "dev")
-            .env("ECO_DEV_OPT_O1", "1")
-            // eco writes the pieces to temporary files first, and Elm OS has no /tmp.
-            .env("TMPDIR", &tmp)
-            .args(["make", "src/ElmOs.elm", &format!("--output={}", path_str(&object))]),
-    )?;
+    let mut pieces = codegen_pieces()?;
+    loop {
+        let compiled = run(
+            "Compiling",
+            eco_command(&wire)
+                // Pieces compiled at once, as many as memory allows (the Makefile uses four,
+                // ECO_SPLIT_CODEGEN there; with fewer the bytes differ, which only changes the
+                // build's name).
+                .env("ECO_SPLIT_CODEGEN", pieces.to_string())
+                // eco's dev optimization tier at O1, as the Makefile builds: faster to build,
+                // and as fast to run.
+                .env("ECO_PARALLEL_OPT", "dev")
+                .env("ECO_DEV_OPT_O1", "1")
+                // eco writes the pieces to temporary files first, and Elm OS has no /tmp.
+                .env("TMPDIR", &tmp)
+                .args(["make", "src/ElmOs.elm", &format!("--output={}", path_str(&object))]),
+        );
+        match compiled {
+            Ok(()) => break,
+            // Killed, and not for a newer build: the kernel ran out of memory (the compile
+            // is what it kills first, see set_idle), the estimate in codegen_pieces being
+            // short. One piece at a time takes the least.
+            Err(failure) if was_killed(&failure.1) && !superseded() => {
+                if pieces > 1 {
+                    log!("build", "the native compile ran out of memory with {pieces} pieces: again with 1");
+                    pieces = 1;
+                    let _ = std::fs::remove_file(&object);
+                    continue;
+                }
+                return Err(fail(
+                    "Compiling",
+                    "Compiling natively ran out of memory, even one piece at a time, so the quick build stays.",
+                ));
+            }
+            Err(failure) => return Err(failure),
+        }
+    }
 
     if superseded() {
         return Err(fail("Compiling", "A newer build was asked for."));
@@ -577,13 +598,15 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
 }
 
 /// How many pieces eco can compile at once in the memory that's free now, the quick
-/// build's included. Measured on Elm OS itself (2026-11-29): about 3.3 GB, and 0.9 GB more
-/// for each piece (6.8 GB for four, in 170 s; 4.1 GB for one, in 460 s). Running out
+/// build's included. Measured on Elm OS itself (2026-11-30, with a migration made here,
+/// which adds about 0.5 GB): about 3.6 GB, and 1.25 GB more for each piece (8.7 GB for
+/// four, in 215 s; 4.9 GB for one, in 540 s). It grows with the program (2026-11-29 it was
+/// 3.3 + 0.9), hence the margin, and a compile killed anyway is tried again with one piece. Running out
 /// would first slow everything down (there's no swap), the quick build too, and then
 /// kill the compile anyway.
 fn codegen_pieces() -> Result<usize, Failure> {
-    const BASE_MB: u64 = 3300;
-    const PER_PIECE_MB: u64 = 900;
+    const BASE_MB: u64 = 4000;
+    const PER_PIECE_MB: u64 = 1300;
     const SPARE_MB: u64 = 500;
     let available_mb = std::fs::read_to_string("/proc/meminfo")
         .ok()
@@ -607,6 +630,11 @@ fn codegen_pieces() -> Result<usize, Failure> {
     let pieces = pieces.min(4) as usize;
     log!("build", "{available_mb} MB of memory free: compiling {pieces} piece(s) at once");
     Ok(pieces)
+}
+
+/// Whether a tool's output (from `run`) ends with it having been killed (SIGKILL).
+fn was_killed(output: &str) -> bool {
+    output.trim_end().ends_with("(signal: 9 (SIGKILL))")
 }
 
 /// A failure's first line, and its last when that's another (where a tool's exit status
@@ -923,6 +951,12 @@ fn mount_tools() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn killed_tools_are_told_apart() {
+        assert!(was_killed("Dependencies ready!\nSuccess! Compiled 360 modules.\n\n(signal: 9 (SIGKILL))"));
+        assert!(!was_killed("-- MISSING PATTERNS --\n\n(exit status: 1)"));
+    }
 
     #[test]
     fn holes_are_found_but_not_the_word_in_comments() {
