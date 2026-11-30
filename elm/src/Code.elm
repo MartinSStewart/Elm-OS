@@ -185,16 +185,27 @@ uncommittedModules model =
 -}
 uncommittedChanges : Model -> List ( String, String )
 uncommittedChanges model =
-    SeqDict.foldr
-        (\name text changes ->
-            if SeqDict.get name model.git.pushed /= Just text then
-                ( name, text ) :: changes
+    let
+        changes : List ( String, String )
+        changes =
+            SeqDict.foldr
+                (\name text acc ->
+                    if SeqDict.get name model.git.pushed /= Just text then
+                        ( name, text ) :: acc
 
-            else
-                changes
-        )
+                    else
+                        acc
+                )
+                []
+                model.saved
+    in
+    -- A generated module (`generatedModules`) goes with the changes it was made from, and
+    -- is never one by itself: a build that wrote it as it was keeps it in `saved` too.
+    if List.all (\( name, _ ) -> List.member name generatedModules) changes then
         []
-        model.saved
+
+    else
+        changes
 
 
 {-| Saves the text box's text, formatted (Formatter) when it parses, and shows the
@@ -342,7 +353,7 @@ onClickHelp id boxStyle uiState model =
                         saveShown boxStyle uiState model
             in
             if differsFromRunning saved then
-                ( { saved | build = Just (BuildRunning "Starting"), showErrors = False }
+                ( keepGenerated { saved | build = Just (BuildRunning "Starting"), showErrors = False }
                 , savedUiState
                 , [ Effect.Build (buildModules saved) ]
                 )
@@ -900,7 +911,88 @@ builds, so without this the line under the code kept naming a build long gone.)
 -}
 programStarted : String -> Model -> Model
 programStarted build model =
-    programStartedHelp build { model | local = String.startsWith "local-" build }
+    let
+        local : Bool
+        local =
+            String.startsWith "local-" build
+    in
+    programStartedHelp build
+        { model
+            | local = local
+            , saved =
+                if local then
+                    followGenerated model.saved
+
+                else
+                    model.saved
+        }
+
+
+{-| The modules tools/wire writes on every build, from the others (`make` copies them
+back into elm/src): editing one changes nothing, the build writes it again. A build made
+here has them in its SourceCode as it wrote them, so `followGenerated` brings them back.
+-}
+generatedModules : List String
+generatedModules =
+    [ "Generated.ModelTree" ]
+
+
+{-| As a build is asked for: the generated modules' texts from before it, in `saved`, so
+that once it runs `followGenerated` can tell whether it wrote them differently.
+-}
+keepGenerated : Model -> Model
+keepGenerated model =
+    { model
+        | saved =
+            List.foldl
+                (\name saved ->
+                    case ( SeqDict.member name saved, SeqDict.get name SourceCode.sourceCode ) of
+                        ( False, Just text ) ->
+                            SeqDict.insert name text saved
+
+                        _ ->
+                            saved
+                )
+                model.saved
+                generatedModules
+    }
+
+
+{-| After a build failed: the generated modules `keepGenerated` put in `saved`, as the
+running build has them, are not changes (but while a build made here runs, `saved` is
+the changes since the commit, so they stay).
+-}
+dropUnchangedGenerated : Model -> SeqDict String String
+dropUnchangedGenerated model =
+    if model.local then
+        model.saved
+
+    else
+        SeqDict.filter
+            (\name text -> not (List.member name generatedModules && SeqDict.get name SourceCode.sourceCode == Just text))
+            model.saved
+
+
+{-| As a build made here starts: each generated module as the build wrote it, when it
+wrote it differently (`keepGenerated` put the text from before it in `saved`). With a
+tools/wire from before SourceCode had them as written, it is always the same.
+-}
+followGenerated : SeqDict String String -> SeqDict String String
+followGenerated saved =
+    List.foldl
+        (\name acc ->
+            case ( SeqDict.member name acc, SeqDict.get name SourceCode.sourceCode ) of
+                ( True, Just built ) ->
+                    SeqDict.insert name built acc
+
+                ( True, Nothing ) ->
+                    acc
+
+                ( False, _ ) ->
+                    acc
+        )
+        saved
+        generatedModules
 
 
 programStartedHelp : String -> Model -> Model
@@ -949,7 +1041,7 @@ buildUpdate : BuildStatus -> Model -> Model
 buildUpdate status model =
     case status of
         BuildFailed _ _ ->
-            { model | build = Just status, showErrors = True, isOpen = True }
+            { model | build = Just status, showErrors = True, isOpen = True, saved = dropUnchangedGenerated model }
 
         BuildRunning _ ->
             { model | build = Just status }
