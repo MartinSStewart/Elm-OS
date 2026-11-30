@@ -213,9 +213,13 @@ pub enum Effect {
     },
     /// Compiles these sources into a new build of the Elm program and switches to it
     /// (host/init/src/build.rs): every module, each as its path under elm/src (such as
-    /// "Code/Types.elm") and its text. Refused unless the Model's types are the running
-    /// build's. Answered with `ToElm::Build`s as it goes.
-    Build { modules: Vec<(String, String)> },
+    /// "Code/Types.elm") and its text. `running` is the running build's sources, the
+    /// same way (its SourceCode.elm): when the Model's types aren't the running build's,
+    /// the host freezes those as Evergreen.Local and needs a migration from them,
+    /// "Evergreen/Migrate/Local.elm" in `modules` (tools/wire's --freeze-local, build.rs);
+    /// without one, or with holes still in it, the build stops at
+    /// `BuildStatus::MigrationNeeded`. Answered with `ToElm::Build`s as it goes.
+    Build { modules: Vec<(String, String)>, running: Vec<(String, String)> },
     /// Lists the computer's disks and what is on them (host/init/src/install.rs), for
     /// the Install app. Answered with `ToElm::Disks`.
     ListDisks,
@@ -536,6 +540,11 @@ pub enum BuildStatus {
     Running { step: String },
     Failed { step: String, output: String },
     Built { build: String },
+    /// The Model's types aren't the running build's, and `Effect::Build` had no
+    /// migration from them, or one with `Unimplemented` holes: `text` is the migration
+    /// to fill in (the one sent, or tools/wire's draft), as module `path`, and `changes`
+    /// which types differ.
+    MigrationNeeded { path: String, text: String, changes: String },
 }
 
 /// Whether the host writes this message in the log (on the data disk) before sending

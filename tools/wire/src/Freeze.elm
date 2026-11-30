@@ -1,4 +1,4 @@
-module Freeze exposing (Frozen, Source, freeze)
+module Freeze exposing (Frozen, Source, freeze, freezeLocal, freezeLocalNew)
 
 {-| How `make migration` freezes the code: the program's modules are copied into
 `Evergreen.V<n>`, so that a migration can call any of it (an app's `init`, say) and
@@ -89,10 +89,51 @@ freeze :
     -> { modules : List Source, names : List ( String, String ), always : List String }
     -> Frozen
 freeze version program earlier roots =
-    let
-        prefix =
-            frozenPrefix version
+    freezeAs (frozenPrefix version) (latestEarlier version earlier |> Dict.map (\_ ( j, s ) -> ( frozenPrefix j, s ))) program roots
 
+
+{-| The copies of `program`'s modules as `Evergreen.Local.<Module>`: the running
+build's types, frozen on the computer for a one-off migration to the types of the
+build made there (tools/wire's `--freeze-local`, host/init/src/build.rs). Nothing is
+shared: every module needed is copied.
+-}
+freezeLocal :
+    List Source
+    -> { modules : List Source, names : List ( String, String ), always : List String }
+    -> Frozen
+freezeLocal program roots =
+    freezeAs "Evergreen.Local." Dict.empty program roots
+
+
+{-| The copies of `program`'s modules as `Evergreen.LocalNew.<Module>`, for the
+migration made on the computer to name the new types by (a program's own modules
+needn't expose them): `local` are `freezeLocal`'s copies, which are shared where they
+are the same, as `freeze` shares an earlier version's.
+-}
+freezeLocalNew :
+    List Source
+    -> List Source
+    -> { modules : List Source, names : List ( String, String ), always : List String }
+    -> Frozen
+freezeLocalNew program local roots =
+    freezeAs "Evergreen.LocalNew."
+        (local
+            |> List.filter (\s -> String.startsWith "Evergreen.Local." s.name)
+            |> List.map (\s -> ( String.dropLeft (String.length "Evergreen.Local.") s.name, ( "Evergreen.Local.", s ) ))
+            |> Dict.fromList
+        )
+        program
+        roots
+
+
+freezeAs :
+    String
+    -> Dict String ( String, Source )
+    -> List Source
+    -> { modules : List Source, names : List ( String, String ), always : List String }
+    -> Frozen
+freezeAs prefix earlierByModule program roots =
+    let
         infos =
             program
                 |> List.map (\s -> ( s.name, moduleInfo identity s ))
@@ -131,9 +172,6 @@ freeze version program earlier roots =
                 |> List.filter keptModule
                 |> List.filterMap (\m -> Dict.get m infos)
 
-        earlierByModule =
-            latestEarlier version earlier
-
         ctx found =
             { prefix = prefix, homes = found, programNames = programNames, infos = infos, kept = kept }
 
@@ -153,13 +191,13 @@ freeze version program earlier roots =
 
                          else
                             case Dict.get m earlierByModule of
-                                Just ( j, old ) ->
+                                Just ( earlierPrefix, old ) ->
                                     case compareWithEarlier (ctx (Dict.map (\_ -> Tuple.first) acc)) info old of
                                         Same ->
-                                            ( { shared = frozenPrefix j ++ m, extra = Set.empty }, Shared )
+                                            ( { shared = earlierPrefix ++ m, extra = Set.empty }, Shared )
 
                                         Supplement extra ->
-                                            ( { shared = frozenPrefix j ++ m, extra = extra }, Supplemented old )
+                                            ( { shared = earlierPrefix ++ m, extra = extra }, Supplemented old )
 
                                         Different ->
                                             own

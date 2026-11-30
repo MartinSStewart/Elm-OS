@@ -136,6 +136,8 @@ type Input
     | TlsClosed String String
       -- How a build of Elm OS made here is going (the Code app's Build button).
     | BuildUpdate Code.Types.BuildStatus
+      -- A build of Elm OS made here needs a migration from the running Model's types.
+    | BuildMigrationNeeded { path : String, text : String, changes : String }
       -- The computer's disks, and how an install is going (the Install app).
     | DisksListed (List Install.Types.Disk)
     | InstallUpdate Install.Types.Status
@@ -315,6 +317,9 @@ toInput message =
 
         HostMessage.Build status ->
             Ok (BuildUpdate status)
+
+        HostMessage.MigrationNeeded need ->
+            Ok (BuildMigrationNeeded need)
 
         HostMessage.Disks disks ->
             Ok (DisksListed disks)
@@ -814,6 +819,14 @@ step event model =
                         HistoryBaseRequest generation i ->
                             ( { model | history = History.gotBase generation i result model.history }, [] )
 
+                        HistoryTreeRequest generation ->
+                            History.gotCheckoutTree generation result model.history
+                                |> Tuple.mapFirst (\history -> takeCheckout { model | history = history })
+
+                        HistoryFileRequest generation i ->
+                            History.gotCheckoutFile generation i result model.history
+                                |> Tuple.mapFirst (\history -> takeCheckout { model | history = history })
+
                         HistoryRequest generation i ->
                             ( { model | history = History.gotResponse generation i result model.history }, [] )
 
@@ -1275,6 +1288,9 @@ step event model =
 
         BuildUpdate status ->
             ( { model | code = Code.buildUpdate status model.code }, [] )
+
+        BuildMigrationNeeded need ->
+            ( { model | code = Code.migrationNeeded need model.code }, [] )
 
         DisksListed disks ->
             ( { model | install = Install.disksListed disks model.install }, [] )
@@ -2502,6 +2518,8 @@ type HttpRequestId
       -- in the commit the uncommitted changes are on top of.
     | HistoryDetailRequest String
     | HistoryBaseRequest Int Int
+    | HistoryTreeRequest Int
+    | HistoryFileRequest Int Int
       -- The History app's commits: which refresh, and which branch of it.
     | HistoryRequest Int Int
 
@@ -2535,6 +2553,12 @@ httpRequestIdToString request =
 
         HistoryBaseRequest generation i ->
             History.baseRequestId generation i
+
+        HistoryTreeRequest generation ->
+            History.checkoutTreeRequestId generation
+
+        HistoryFileRequest generation i ->
+            History.checkoutFileRequestId generation i
 
         HistoryRequest generation i ->
             History.requestId generation i
@@ -2570,11 +2594,33 @@ stringToHttpRequestId string =
         [ "historybase", generation, i ] ->
             Maybe.map2 HistoryBaseRequest (String.toInt generation) (String.toInt i)
 
+        [ "historytree", generation ] ->
+            Maybe.map HistoryTreeRequest (String.toInt generation)
+
+        [ "historyfile", generation, i ] ->
+            Maybe.map2 HistoryFileRequest (String.toInt generation) (String.toInt i)
+
         [ "history", generation, i ] ->
             Maybe.map2 HistoryRequest (String.toInt generation) (String.toInt i)
 
         _ ->
             Nothing
+
+
+{-| Once the History app has all of a commit's modules (its "Go to this commit"), the Code
+app takes them as its edits, to build with Build and run.
+-}
+takeCheckout : Model -> Model
+takeCheckout model =
+    case History.checkedOut model.history of
+        Just ( sha, files ) ->
+            { model
+                | history = History.clearCheckout model.history
+                , code = Code.checkoutCommit sha files model.code
+            }
+
+        Nothing ->
+            model
 
 
 {-| Keys go to the calculator after a click on it, until a click somewhere else.

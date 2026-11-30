@@ -887,7 +887,7 @@ choose_Calculator_Types_UiId put i =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "isOpen", "local", "module_", "saved", "build", "showErrors", "committing", "git", "finding", "back", "forward", "lastPlace", "usages", "actions" ] (field_Code_Model put value)
+    ModelTree.record [ "isOpen", "local", "module_", "saved", "build", "showErrors", "committing", "git", "finding", "back", "forward", "lastPlace", "usages", "actions", "checkedOut", "removed" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
@@ -931,8 +931,14 @@ field_Code_Model put value i =
         12 ->
             ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
 
-        _ ->
+        13 ->
             ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
+
+        14 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | checkedOut = x })) value.checkedOut
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
 
 
 tree_Code_Index_Usage put value =
@@ -2538,6 +2544,31 @@ choose_HackerNews_Types_UiId put i =
             ModelTree.apply put HackerNews.Types.CommentLink
 
 
+tree_History_Types_Checkout put value =
+    ModelTree.record [ "sha", "generation", "todo", "waiting", "files", "error" ] (field_History_Types_Checkout put value)
+
+
+field_History_Types_Checkout put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | generation = x })) value.generation
+
+        2 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | todo = x })) value.todo
+
+        3 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x })) value.waiting
+
+        4 ->
+            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+
 tree_History_Types_Commit put value =
     ModelTree.record [ "sha", "parents", "subject", "description", "author", "time" ] (field_History_Types_Commit put value)
 
@@ -2626,7 +2657,7 @@ field_History_Types_Head put value i =
 
 
 tree_History_Types_Model put value =
-    ModelTree.record [ "isOpen", "generation", "waiting", "heads", "commits", "error", "selected", "details", "baseCommit", "bases", "baseGeneration", "baseWaiting", "asked" ] (field_History_Types_Model put value)
+    ModelTree.record [ "isOpen", "generation", "waiting", "heads", "commits", "error", "selected", "details", "baseCommit", "bases", "baseGeneration", "baseWaiting", "asked", "checkout" ] (field_History_Types_Model put value)
 
 
 field_History_Types_Model put value i =
@@ -2667,8 +2698,11 @@ field_History_Types_Model put value i =
         11 ->
             ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | baseWaiting = x })) value.baseWaiting
 
-        _ ->
+        12 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | asked = x })) value.asked
+
+        _ ->
+            ModelTree.maybe tree_History_Types_Checkout (ModelTree.Put (\x -> ModelTree.apply put { value | checkout = x })) value.checkout
 
 
 tree_History_Types_UiId put value =
@@ -2690,6 +2724,9 @@ tree_History_Types_UiId put value =
 
         History.Types.RowButton _ ->
             ModelTree.variant "RowButton" 1 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
+
+        History.Types.CheckoutButton _ ->
+            ModelTree.variant "CheckoutButton" 1 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
         History.Types.DetailViewport ->
             ModelTree.variant "DetailViewport" 0 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
@@ -2714,6 +2751,9 @@ args_History_Types_UiId put value i =
 
         History.Types.RowButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (History.Types.RowButton new))) a0
+
+        History.Types.CheckoutButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (History.Types.CheckoutButton new))) a0
 
         History.Types.DetailViewport ->
             ModelTree.noChild i

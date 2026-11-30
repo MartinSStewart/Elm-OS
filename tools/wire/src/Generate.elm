@@ -1,4 +1,4 @@
-module Generate exposing (Options, SourceFile, freeze, generate, placeholder)
+module Generate exposing (Options, SourceFile, freeze, freezeLocal, generate, isLocalCopyPath, isLocalPath, placeholder)
 
 {-| Writes encoders and decoders for the types the Model is made of (the Msg isn't saved:
 the host logs its own messages, see elm/src/Persist.elm),
@@ -257,6 +257,7 @@ placeholder options files =
                            , "    , modelShape = \"\""
                            , "    , versionShape = \\_ -> Nothing"
                            , "    , migrate = \\_ _ -> Nothing"
+                           , "    , local = Nothing"
                            , "    }"
                            , ""
                            ]
@@ -488,8 +489,18 @@ generateWith options modules modelKey msgKey configKey =
         versions =
             frozenVersions modules modelKey
 
+        -- The running build's types frozen on the computer, for a one-off migration
+        -- (`freezeLocal`), if there are.
+        local =
+            if Dict.member (localKey modelKey) defs then
+                Just (localKey modelKey)
+
+            else
+                Nothing
+
         frozenRoots =
             List.map (\k -> ( frozenKey k modelKey, keyName (frozenKey k modelKey) )) versions
+                ++ (Maybe.map (\k -> [ ( k, keyName k ), ( localNewKey modelKey, keyName (localNewKey modelKey) ) ]) local |> Maybe.withDefault [])
 
         rootErrors =
             [ ( "--model", modelKey ), ( "--msg", msgKey ) ]
@@ -552,8 +563,19 @@ generateWith options modules modelKey msgKey configKey =
     else if not (List.isEmpty reachErrors) then
         Err (List.reverse reachErrors)
 
+    else if local /= Nothing && not (Dict.member localMigrationModule modules && Dict.member (localNewKey modelKey) defs) then
+        Err [ "there are types frozen on the computer (Evergreen.Local), but no migration from them (" ++ localMigrationModule ++ ") or no copy of the new ones (Evergreen.LocalNew)." ]
+
     else
-        case versionCheck options modules defs used modelKey versions of
+        case
+            if local == Nothing then
+                versionCheck options modules defs used modelKey versions
+
+            else
+                -- A build made on the computer with a migration of its own: its types
+                -- needn't be the newest version's, and it is called that version still.
+                Result.map (\_ -> []) (versionCheck { options | draft = True } modules defs used modelKey versions)
+        of
             Err problems ->
                 Err problems
 
@@ -639,7 +661,18 @@ generateWith options modules modelKey msgKey configKey =
                             else
                                 frozenShapes ++ [ ( draftVersion versions, entryShape modelKey identity ) ]
                         , draft = not (List.isEmpty warnings)
+                        , local = Maybe.map (\k -> entryShape k unfreezeAny) local
                         }
+
+                    -- Whether this build's types are the newest version's (they needn't be
+                    -- with a migration made on the computer): host/init/src/build.rs.
+                    typesChanged =
+                        case List.maximum versions of
+                            Just latest ->
+                                rootStructure defs used modelKey /= rootStructure defs used (frozenKey latest modelKey)
+
+                            Nothing ->
+                                True
                 in
                 Ok
                     { files =
@@ -651,6 +684,22 @@ generateWith options modules modelKey msgKey configKey =
                                , { path = "model-shape", source = modelShapeFile shapes shapes.named }
                                , { path = "model-structure", source = modelShapeFile shapes shapes.structure }
                                ]
+                            ++ (case local of
+                                    Just k ->
+                                        [ { path = "local-structure", source = rootStructure defs used k ++ "\n" }
+                                        , { path = "types-changed"
+                                          , source =
+                                                if typesChanged then
+                                                    "yes\n"
+
+                                                else
+                                                    "no\n"
+                                          }
+                                        ]
+
+                                    Nothing ->
+                                        []
+                               )
                     , warnings = warnings
                     }
 
@@ -2228,6 +2277,9 @@ type alias Shapes =
 
     -- A draft build: the last of `versions` is the current types, not frozen.
     , draft : Bool
+
+    -- The shape of the types frozen on the computer (Evergreen.Local), as `model` is.
+    , local : Maybe String
     }
 
 
@@ -2263,6 +2315,13 @@ entryModule options configKey modelKey msgKey shapes =
             ([ Tuple.first configKey, Tuple.first modelKey, Tuple.first msgKey, "Persist", "Bytes", "Wire" ]
                 ++ List.map frozenModule versions
                 ++ List.map migrationModule (List.filter (\k -> k > first) versions)
+                ++ (case shapes.local of
+                        Just _ ->
+                            [ Tuple.first (localKey modelKey), Tuple.first (localNewKey modelKey), localMigrationModule ]
+
+                        Nothing ->
+                            []
+                   )
             )
                 |> Set.fromList
                 |> Set.toList
@@ -2326,6 +2385,12 @@ entryModule options configKey modelKey msgKey shapes =
                , "    , modelShape = " ++ stringLiteral shapes.model
                , "    , versionShape = versionShape"
                , "    , migrate = migrate"
+               , case shapes.local of
+                    Just shape ->
+                        "    , local = Just { shape = " ++ stringLiteral shape ++ ", migrate = migrateLocal }"
+
+                    Nothing ->
+                        "    , local = Nothing"
                , "    }"
                , ""
                , ""
@@ -2351,6 +2416,22 @@ entryModule options configKey modelKey msgKey shapes =
                , "            Nothing"
                , ""
                ]
+            ++ (case shapes.local of
+                    Just _ ->
+                        [ ""
+                        , "{-| A Model saved by the build this one was made on the computer from (Evergreen.Local),"
+                        , "as this build would have saved it."
+                        , "-}"
+                        , "migrateLocal : Bytes.Bytes -> Maybe Bytes.Bytes"
+                        , "migrateLocal bytes ="
+                        , "    Wire.fromBytes " ++ Tuple.first (localKey modelKey) ++ ".w3_decode_" ++ Tuple.second modelKey ++ " bytes"
+                        , "        |> Maybe.map (\\old -> Wire.toBytes (" ++ Tuple.first (localNewKey modelKey) ++ ".w3_encode_" ++ Tuple.second modelKey ++ " (" ++ localMigrationModule ++ ".model old)))"
+                        , ""
+                        ]
+
+                    Nothing ->
+                        []
+               )
         )
 
 
@@ -2414,13 +2495,46 @@ migrationModule version =
     "Evergreen.Migrate.V" ++ String.fromInt version
 
 
+{-| The Model's type in the running build's types, frozen on the computer for a one-off
+migration to a build made there (`freezeLocal`).
+-}
+localKey : Key -> Key
+localKey ( moduleName, name ) =
+    ( "Evergreen.Local." ++ moduleName, name )
+
+
+{-| The same, for the new types' copy (Evergreen.LocalNew), which a Model migrated from
+the running build's types is written as: it saves the same bytes as the program's own.
+-}
+localNewKey : Key -> Key
+localNewKey ( moduleName, name ) =
+    ( "Evergreen.LocalNew." ++ moduleName, name )
+
+
+localMigrationModule : String
+localMigrationModule =
+    "Evergreen.Migrate.Local"
+
+
+{-| Whether a source file is one `freezeLocal` writes (the migration, or a copy).
+-}
+isLocalPath : String -> Bool
+isLocalPath path =
+    isLocalCopyPath path || path == "Evergreen/Migrate/Local.elm"
+
+
+isLocalCopyPath : String -> Bool
+isLocalCopyPath path =
+    String.startsWith "Evergreen/Local/" path || String.startsWith "Evergreen/LocalNew/" path
+
+
 {-| Any frozen module's name as the module it is a copy of.
 -}
 unfreezeAny : String -> String
 unfreezeAny moduleName =
     case String.split "." moduleName of
         "Evergreen" :: v :: rest ->
-            if String.startsWith "V" v && String.toInt (String.dropLeft 1 v) /= Nothing then
+            if (String.startsWith "V" v && String.toInt (String.dropLeft 1 v) /= Nothing) || ((v == "Local" || v == "LocalNew") && rest /= []) then
                 String.join "." rest
 
             else
@@ -2652,6 +2766,182 @@ freezeWith original givenVersion _ modules modelKey _ _ =
         Ok (frozen.files ++ frozen.roots ++ migration)
 
 
+{-| `--freeze-local`, for a build made on the computer (host/init/src/build.rs) whose
+Model's types aren't the running build's. From the running build's sources `running`
+and those of the build to make, `program`, the files to add to `program`:
+
+  - Evergreen.Local: the running build's types, frozen (Freeze.freezeLocal).
+  - Evergreen.LocalNew: `program`'s, frozen too, sharing what's the same as
+    Evergreen.Local (Freeze.freezeLocalNew), so a migration can name every type and
+    variant, as `make migration`'s versions let it.
+  - Evergreen/Migrate/Local.elm, unless `program` has one: the migration from the
+    first to the second, as far as tools/wire can write it, with `Unimplemented` holes.
+
+Any Evergreen.Local or LocalNew in `program` is replaced. Unlike `freeze`'s versions
+these are never committed: they carry one Model over once.
+
+-}
+freezeLocal : Options -> List SourceFile -> List SourceFile -> Result (List String) (List SourceFile)
+freezeLocal options running program =
+    let
+        inRunning problems =
+            List.map (\problem -> "the running build's sources: " ++ problem) problems
+
+        unsavedRootsOf original =
+            original
+                |> Dict.values
+                |> List.filter (\m -> not (isFrozen m.name))
+                |> List.concatMap (\m -> Dict.keys m.types |> List.filterMap (unsavedValue m) |> List.filter (not << startsUpper) |> List.map (Tuple.pair m.name))
+
+        programSources original =
+            original
+                |> Dict.values
+                |> List.filter (\m -> not (isFrozen m.name) && m.name /= "Wire")
+                |> List.map toFreezeSource
+
+        programFiles =
+            List.filter (\f -> not (isLocalCopyPath f.path)) program
+
+        existingMigration =
+            List.filter (\f -> f.path == localMigrationPath) programFiles
+    in
+    case ( parseModules running, parseModules programFiles ) of
+        ( Err problems, _ ) ->
+            Err (inRunning problems)
+
+        ( _, Err problems ) ->
+            Err problems
+
+        ( Ok runningOriginal, Ok programOriginal ) ->
+            withModules options
+                running
+                (\_ modules modelKey _ _ ->
+                    let
+                        defs =
+                            allDefs modules
+
+                        ( _, reachErrors ) =
+                            reach defs (usedParams defs) [ ( modelKey, keyName modelKey ) ] Set.empty []
+                    in
+                    if List.isEmpty reachErrors then
+                        Ok (Freeze.freezeLocal (programSources runningOriginal.modules) { modules = [], names = modelKey :: unsavedRootsOf runningOriginal.modules, always = [ Tuple.first modelKey ] })
+
+                    else
+                        Err (List.reverse reachErrors)
+                )
+                |> Result.mapError inRunning
+                |> Result.andThen
+                    (\local ->
+                        case parseModules local.files of
+                            Err problems ->
+                                Err problems
+
+                            Ok localParsed ->
+                                withModules options
+                                    programFiles
+                                    (\_ _ modelKey _ _ ->
+                                        let
+                                            rootModules =
+                                                Dict.get localMigrationModule programOriginal.modules
+                                                    |> Maybe.map (\m -> [ toFreezeSource m ])
+                                                    |> Maybe.withDefault []
+                                        in
+                                        Ok
+                                            ( modelKey
+                                            , Freeze.freezeLocalNew
+                                                (programSources programOriginal.modules)
+                                                (List.map toFreezeSource (Dict.values localParsed.modules))
+                                                { modules = rootModules, names = modelKey :: unsavedRootsOf programOriginal.modules, always = [ Tuple.first modelKey ] }
+                                            )
+                                    )
+                                    |> Result.andThen
+                                        (\( modelKey, new ) ->
+                                            if List.isEmpty existingMigration then
+                                                withModules options
+                                                    (programFiles ++ local.files ++ new.files)
+                                                    (\_ modules _ _ _ ->
+                                                        let
+                                                            defs =
+                                                                allDefs modules
+                                                        in
+                                                        Ok (local.files ++ new.files ++ [ localMigrationFile defs (usedParams defs) modelKey new.homes ])
+                                                    )
+
+                                            else
+                                                Ok (local.files ++ new.files ++ new.roots)
+                                        )
+                    )
+
+
+localMigrationPath : String
+localMigrationPath =
+    "Evergreen/Migrate/Local.elm"
+
+
+{-| Evergreen/Migrate/Local.elm: `model`, from the types frozen as Evergreen.Local to
+those frozen as Evergreen.LocalNew (where each module is: `newHomes`).
+-}
+localMigrationFile : Dict Key Def -> Dict Key (List Bool) -> Key -> Dict String String -> SourceFile
+localMigrationFile defs used modelKey newHomes =
+    let
+        mig =
+            { defs = defs
+            , used = used
+            , old = 0
+            , new = 0
+            , newLabel = "the new build"
+            , oldHome = \m -> "Evergreen.Local." ++ m
+            , newHome = \m -> Dict.get m newHomes |> Maybe.withDefault ("Evergreen.LocalNew." ++ m)
+            }
+
+        functions =
+            migrationFunctions mig [ modelKey ] Set.empty []
+
+        body =
+            String.join "\n\n\n"
+                (("model : "
+                    ++ keyName (localKey modelKey)
+                    ++ " -> "
+                    ++ keyName (homeKey mig.newHome modelKey)
+                    ++ "\nmodel old =\n    "
+                    ++ migrateName modelKey
+                    ++ " old"
+                 )
+                    :: functions
+                )
+
+        changes =
+            describeChanges
+                (rootDefShapes defs used unfreezeAny (localKey modelKey))
+                (rootDefShapes defs used identity modelKey)
+    in
+    { path = localMigrationPath
+    , source =
+        String.join "\n"
+            ([ "module " ++ localMigrationModule ++ " exposing (model)"
+             , ""
+             , "{-| How the running build's Model becomes this build's (" ++ changes ++ ")."
+             , ""
+             , "Made on this computer, for this build only, and never committed. Evergreen.Local is a copy"
+             , "of the running build's types and code, and Evergreen.LocalNew of this build's (sharing the"
+             , "modules that didn't change, whose types are passed on as they are). Where tools/wire couldn't"
+             , "tell what to do, it wrote `Unimplemented`, which doesn't compile: replace each one. It can"
+             , "call either build's code, such as `Evergreen.LocalNew.Calculator.init`."
+             , "-}"
+             , ""
+             ]
+                ++ List.map (\i -> "import " ++ i)
+                    (importsIn body
+                        ((defs |> Dict.keys |> List.map Tuple.first |> List.filter isFrozen)
+                            ++ Dict.values newHomes
+                            ++ packageModules
+                        )
+                    )
+                ++ [ "", "", body, "" ]
+            )
+    }
+
+
 toFreezeSource : Module -> Freeze.Source
 toFreezeSource m =
     { name = m.name, path = m.path, source = m.source, file = m.file }
@@ -2835,6 +3125,10 @@ type alias Mig =
     , old : Int
     , new : Int
 
+    -- What the new types are called in the holes' messages: "version 12", or "the new
+    -- build" for a migration made on the computer (`localMigrationFile`).
+    , newLabel : String
+
     -- Where each module's types are in the old version and the new one: its own
     -- copy (Evergreen.V<n>.Ui) or an earlier version's that it shares (see Freeze.elm).
     , oldHome : String -> String
@@ -2855,6 +3149,7 @@ migrationFile defs used modelKey old newHomes =
             , used = used
             , old = old
             , new = old + 1
+            , newLabel = "version " ++ String.fromInt (old + 1)
             , oldHome = \m -> Dict.get m oldHomes |> Maybe.withDefault (frozenModuleName old m)
             , newHome = \m -> Dict.get m newHomes |> Maybe.withDefault (frozenModuleName (old + 1) m)
             }
@@ -3058,10 +3353,10 @@ migrationFunction mig key =
                                                         )
 
                                                     else
-                                                        ( "        " ++ pattern ++ " ->\n            " ++ hole (ctor ++ "'s arguments changed in version " ++ String.fromInt mig.new), Set.empty )
+                                                        ( "        " ++ pattern ++ " ->\n            " ++ hole (ctor ++ "'s arguments changed in " ++ mig.newLabel), Set.empty )
 
                                                 _ ->
-                                                    ( "        " ++ pattern ++ " ->\n            " ++ hole (ctor ++ " is gone in version " ++ String.fromInt mig.new), Set.empty )
+                                                    ( "        " ++ pattern ++ " ->\n            " ++ hole (ctor ++ " is gone in " ++ mig.newLabel), Set.empty )
                                         )
                                         oldVariants
                             in
@@ -3070,7 +3365,7 @@ migrationFunction mig key =
                             )
 
                         _ ->
-                            ( "    " ++ hole (keyName key ++ " became a different kind of type in version " ++ String.fromInt mig.new), Set.empty )
+                            ( "    " ++ hole (keyName key ++ " became a different kind of type in " ++ mig.newLabel), Set.empty )
             in
             ( signature ++ "\n" ++ migrateName key ++ params ++ " old =\n" ++ body, needs )
 
@@ -3160,7 +3455,7 @@ convRecordFields env depth oldFields newFields value =
                             conv env depth oldTy newTy (value ++ "." ++ f) |> Tuple.mapFirst (\c -> ( f ++ " = " ++ c.expr, c.same ))
 
                         Nothing ->
-                            ( ( f ++ " = " ++ hole (f ++ " is new in version " ++ String.fromInt env.mig.new), False ), Set.empty )
+                            ( ( f ++ " = " ++ hole (f ++ " is new in " ++ env.mig.newLabel), False ), Set.empty )
                 )
                 newFields
     in

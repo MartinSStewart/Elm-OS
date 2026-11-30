@@ -73,7 +73,7 @@ effects =
     , Effect.TlsSend { id = "email", data = byteList [ 97, 49, 32, 76, 79, 71, 79, 85, 84, 13, 10 ] }
     , Effect.TlsClose "email"
     , Effect.WriteImage { left = 3, top = 300, width = 2, pixels = byteList [ 255, 0, 0, 255, 0, 0, 255, 128 ] }
-    , Effect.Build [ ( "Main.elm", "module Main exposing (main)\n" ), ( "Code/Types.elm", "" ) ]
+    , Effect.Build { modules = [ ( "Main.elm", "module Main exposing (main)\n" ), ( "Code/Types.elm", "" ) ], running = [ ( "Main.elm", "module Main exposing (main)\n" ) ] }
     , Effect.ListDisks
     , Effect.Install { disk = "nvme0n1", layout = "3f2a", target = Install.Types.FreeSpace 1048576, keepData = True }
     , Effect.Install { disk = "sda", layout = "", target = Install.Types.InPartition 4, keepData = False }

@@ -152,6 +152,11 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
         // build would drop the edits from what runs, unless Elm asks for it.
         return Ok(());
     }
+    if is_local(&running) && programs::manifest_bool(&running, "typesChanged") {
+        // Its Model's types aren't any version's (a migration made here, build.rs): a
+        // deployed build would start the Model afresh.
+        return Err("This build was made here with Model types of its own, which the deployed build can't read. Go back with the History app instead: pick a commit and \"Go to this commit\", then Build and run, which makes a migration to its types.".into());
+    }
     let mine = programs::commit(&running).unwrap_or_default();
     let clean = !mine.is_empty() && !mine.ends_with("-dirty") && mine.chars().all(|c| c.is_ascii_hexdigit());
     if clean && (commit.starts_with(&mine) || mine.starts_with(name)) {

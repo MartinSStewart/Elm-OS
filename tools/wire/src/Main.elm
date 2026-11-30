@@ -45,6 +45,11 @@ type alias Flags =
     -- `--version <n>` as that version rather than the one after the newest.
     , freeze : Bool
     , version : Maybe Int
+
+    -- `--freeze-local <dir>`: freeze the running build's sources, in <dir>, as
+    -- Evergreen.Local, with a migration from them to --src's types (Generate.freezeLocal),
+    -- and write those files into --src. For a build made on the computer.
+    , freezeLocal : Maybe String
     }
 
 
@@ -62,36 +67,29 @@ run env =
                 (elmFiles f.src "" |> Task.andThen (List.map (\p -> readText (f.src ++ "/" ++ p) |> Task.map (Generate.SourceFile p)) >> Task.sequence))
                 |> Task.andThen
                     (\( runtime, sources ) ->
-                        if f.freeze then
-                            case Generate.freeze f.options f.version sources of
-                                Err problems ->
-                                    Task.succeed problems
+                        case f.freezeLocal of
+                            Just runningDir ->
+                                elmFiles runningDir ""
+                                    |> Task.andThen (List.map (\p -> readText (runningDir ++ "/" ++ p) |> Task.map (Generate.SourceFile p)) >> Task.sequence)
+                                    |> Task.andThen
+                                        (\running ->
+                                            case Generate.freezeLocal f.options running sources of
+                                                Err problems ->
+                                                    Task.succeed problems
 
-                                Ok outputs ->
-                                    outputs
-                                        |> List.map (\file -> writeIfChanged f.src file |> Task.andThen (\_ -> Stream.logLine ("wire: wrote " ++ f.src ++ "/" ++ file.path) env.stdout))
-                                        |> Task.sequence
-                                        |> Task.map (\_ -> [])
+                                                Ok outputs ->
+                                                    -- In place of the copies there were.
+                                                    sources
+                                                        |> List.filter (\file -> Generate.isLocalCopyPath file.path)
+                                                        |> List.map (\file -> FileSystem.remove { recursive = False } (Path.fromPosixString (f.src ++ "/" ++ file.path)))
+                                                        |> Task.sequence
+                                                        |> Task.andThen (\_ -> outputs |> List.map (writeIfChanged f.src) |> Task.sequence)
+                                                        |> Task.andThen (\_ -> Stream.logLine ("wire: wrote " ++ String.join ", " (List.map .path outputs)) env.stdout)
+                                                        |> Task.map (\_ -> [])
+                                        )
 
-                        else
-                            case Generate.generate f.options sources of
-                                Err problems ->
-                                    -- Still write something the compiler can check (see
-                                    -- Generate.placeholder), as its errors are often better.
-                                    writeAll f.out ({ path = "Wire.elm", source = runtime } :: Generate.placeholder f.options sources)
-                                        |> Task.map (\_ -> problems)
-
-                                Ok { files, warnings } ->
-                                    writeAll f.out ({ path = "Wire.elm", source = runtime } :: files)
-                                        |> Task.andThen
-                                            (\_ ->
-                                                if List.isEmpty warnings then
-                                                    Task.succeed ()
-
-                                                else
-                                                    Stream.logLine (String.join "\n" (List.map (\w -> "wire: WARNING: " ++ w) warnings)) env.stderr
-                                            )
-                                        |> Task.map (\_ -> [])
+                            Nothing ->
+                                runOther f env runtime sources
                     )
                 |> Task.onError (\e -> Task.succeed [ FileSystem.errorToString e ])
                 |> Task.andThen
@@ -102,6 +100,40 @@ run env =
                         else
                             fail env problems
                     )
+
+
+runOther : Flags -> System.Environment -> String -> List Generate.SourceFile -> Task FileSystem.Error (List String)
+runOther f env runtime sources =
+    if f.freeze then
+        case Generate.freeze f.options f.version sources of
+            Err problems ->
+                Task.succeed problems
+
+            Ok outputs ->
+                outputs
+                    |> List.map (\file -> writeIfChanged f.src file |> Task.andThen (\_ -> Stream.logLine ("wire: wrote " ++ f.src ++ "/" ++ file.path) env.stdout))
+                    |> Task.sequence
+                    |> Task.map (\_ -> [])
+
+    else
+        case Generate.generate f.options sources of
+            Err problems ->
+                -- Still write something the compiler can check (see
+                -- Generate.placeholder), as its errors are often better.
+                writeAll f.out ({ path = "Wire.elm", source = runtime } :: Generate.placeholder f.options sources)
+                    |> Task.map (\_ -> problems)
+
+            Ok { files, warnings } ->
+                writeAll f.out ({ path = "Wire.elm", source = runtime } :: files)
+                    |> Task.andThen
+                        (\_ ->
+                            if List.isEmpty warnings then
+                                Task.succeed ()
+
+                            else
+                                Stream.logLine (String.join "\n" (List.map (\w -> "wire: WARNING: " ++ w) warnings)) env.stderr
+                        )
+                    |> Task.map (\_ -> [])
 
 
 flags : List String -> Result String Flags
@@ -143,6 +175,7 @@ flags args =
                                     , options = { entry = entry, config = config, model = model, msg = msg, draft = Dict.get "draft" d == Just "yes" }
                                     , freeze = Dict.get "freeze" d == Just "yes"
                                     , version = Dict.get "version" d |> Maybe.andThen String.toInt
+                                    , freezeLocal = Dict.get "freeze-local" d
                                     }
                                 )
                                 (need d "config")

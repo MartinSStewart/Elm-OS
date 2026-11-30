@@ -135,6 +135,11 @@ type alias Codecs model =
 
     -- A Model saved by version n, as version n + 1 would have saved it.
     , migrate : Int -> Bytes -> Maybe Bytes
+
+    -- For a build made on the computer whose types aren't the running build's: the
+    -- running build's types (their shape), frozen there, and the one-off migration from
+    -- a Model saved by them (tools/wire's --freeze-local, Evergreen.Migrate.Local).
+    , local : Maybe { shape : String, migrate : Bytes -> Maybe Bytes }
     }
 
 
@@ -766,7 +771,40 @@ readSnapshot codecs data =
                     Err "the snapshot isn't in this build's format"
 
                 Just s ->
-                    if s.version > codecs.version then
+                    let
+                        restored model notes =
+                            Ok { model = model, seq = Just s.seq, pending = s.pending, unreadable = Nothing, notes = notes }
+
+                        local =
+                            codecs.local
+                                |> Maybe.andThen
+                                    (\l ->
+                                        if sameTypes l.shape s then
+                                            Just l
+
+                                        else
+                                            Nothing
+                                    )
+                    in
+                    if structureShape codecs.modelShape /= Nothing && sameTypes codecs.modelShape s then
+                        -- Of this build's very types, whatever version it says (a build made
+                        -- on the computer keeps its version's number with types of its own).
+                        case BD.decode codecs.modelDecoder s.model of
+                            Just model ->
+                                restored model []
+
+                            Nothing ->
+                                Err "the snapshot's Model is of this build's types, but couldn't be read"
+
+                    else if local /= Nothing then
+                        case local |> Maybe.andThen (\l -> l.migrate s.model) |> Maybe.andThen (BD.decode codecs.modelDecoder) of
+                            Just model ->
+                                restored model [ "migrated the Model with the migration made on this computer" ]
+
+                            Nothing ->
+                                Err "the snapshot's Model is of the types frozen on this computer, but couldn't be read or migrated"
+
+                    else if s.version > codecs.version then
                         Err ("the snapshot is of version " ++ String.fromInt s.version ++ " of the Model, newer than this build's " ++ String.fromInt codecs.version)
 
                     else if Maybe.map (\shape -> sameTypes shape s) (codecs.versionShape s.version) /= Just True then

@@ -21,9 +21,17 @@
 //!   2. tools/wire into wire/src. It also writes wire/src/model-structure: the Model's
 //!      version and the structure of its types (without their names, so a type can
 //!      move to another module). Unless that is the running build's
-//!      (/etc/elmos/model-structure, or its manifest's), stop: carrying the Model over
-//!      to other types needs a migration, which builds made here don't do yet. A
-//!      running build from before there were structures has only model-shape, the
+//!      (/etc/elmos/model-structure, or its manifest's), the Model needs a migration to
+//!      be carried over: tools/wire's --freeze-local copies the running build's sources
+//!      (which Elm sends, its SourceCode.elm) as Evergreen.Local and the new ones as
+//!      Evergreen.LocalNew, and the migration between them is the sources'
+//!      Evergreen/Migrate/Local.elm. Without one, or with `Unimplemented` holes left in
+//!      it, the build stops with BuildStatus::MigrationNeeded: the migration to fill in
+//!      (tools/wire's draft, or the one sent). Elm OS never commits these: they carry
+//!      the Model over once, and Persist.elm reads a snapshot of the running build's
+//!      types with them. The build's manifest says `typesChanged` when its types aren't
+//!      its version's (Evergreen), so a deployed build couldn't read its Model (update.rs).
+//!      A running build from before there were structures has only model-shape, the
 //!      types with their names, which is compared then.
 //!   3. The quick build: eco's JavaScript build (a second or two), put on the data disk
 //!      as local-js-<SHA-256> and switched to (elm::switch_to, which carries the Model
@@ -91,7 +99,33 @@ fn log_step_time() {
 /// next (only the newest: each request carries every module).
 struct Queue {
     building: bool,
-    pending: Option<Vec<(String, String)>>,
+    pending: Option<Request>,
+}
+
+/// What Effect::Build asks for: the sources to build, and the running build's.
+struct Request {
+    modules: Vec<(String, String)>,
+    running: Vec<(String, String)>,
+}
+
+/// The migration from the running build's Model, in the sources, made on the computer.
+const LOCAL_MIGRATION: &str = "Evergreen/Migrate/Local.elm";
+
+/// The commit the sources say they were made from: the full hash in their BuildInfo.elm
+/// (which the Code app writes: the running build's commit, or the one the History app's
+/// "Go to this commit" fetched), if it names one.
+fn built_from(modules: &[(String, String)]) -> Option<String> {
+    let (_, text) = modules.iter().find(|(p, _)| p == "BuildInfo.elm")?;
+    let after = text.split("\ncommit =").nth(1)?;
+    let quoted = after.trim_start().strip_prefix('"')?;
+    let hash = &quoted[..quoted.find('"')?];
+    (hash.len() == 40 && hash.chars().all(|c| c.is_ascii_hexdigit())).then(|| hash.to_owned())
+}
+
+/// Whether a source is one of the copies tools/wire's --freeze-local writes, which the
+/// host writes again for each build rather than taking Elm's.
+fn is_local_copy(path: &str) -> bool {
+    path.starts_with("Evergreen/Local/") || path.starts_with("Evergreen/LocalNew/")
 }
 
 static QUEUE: Mutex<Queue> = Mutex::new(Queue { building: false, pending: None });
@@ -109,11 +143,12 @@ fn queue() -> std::sync::MutexGuard<'static, Queue> {
 
 /// Starts a build on a thread of its own. One asked for while another is going waits
 /// for it, except that it stops that one's native half (see the top).
-pub fn request(modules: Vec<(String, String)>) {
+pub fn request(modules: Vec<(String, String)>, running: Vec<(String, String)>) {
+    let request = Request { modules, running };
     {
         let mut q = queue();
         if q.building {
-            q.pending = Some(modules);
+            q.pending = Some(request);
             drop(q);
             if NATIVE.load(Ordering::SeqCst) {
                 if let Some(pid) = *NATIVE_TOOL.lock().unwrap_or_else(|e| e.into_inner()) {
@@ -128,12 +163,12 @@ pub fn request(modules: Vec<(String, String)>) {
         q.building = true;
     }
     let spawned = std::thread::Builder::new().name("build".into()).spawn(move || {
-        let mut modules = modules;
+        let mut request = request;
         loop {
-            build_and_switch(modules);
+            build_and_switch(request);
             let mut q = queue();
             match q.pending.take() {
-                Some(next) => modules = next,
+                Some(next) => request = next,
                 None => {
                     q.building = false;
                     return;
@@ -152,12 +187,14 @@ fn superseded() -> bool {
 }
 
 /// One build: the quick JavaScript build first, switched to, then the native one.
-fn build_and_switch(modules: Vec<(String, String)>) {
+fn build_and_switch(request: Request) {
     *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    let quick = quick_build(modules);
+    let quick = quick_build(request);
     log_step_time();
     let js = match quick {
         Ok(js) => js,
+        // Said already (BuildStatus::MigrationNeeded).
+        Err((step, _)) if step.is_empty() => return,
         Err((step, output)) => {
             log!("build", "failed at {step}: {}", summary(&output));
             status(BuildStatus::Failed { step, output });
@@ -232,11 +269,27 @@ struct Quick {
     js_hash: String,
     /// The wire folder it was made in, which the native build compiles too.
     wire: PathBuf,
+    /// Whether the Model's types aren't those of its version (a migration made here).
+    types_changed: bool,
+    /// The commit the sources' BuildInfo.elm names (the Code app's, see `built_from`).
+    commit: Option<String>,
 }
 
 /// Steps 1 and 2, then eco's JavaScript build of the same sources (about 2 s), put on
 /// the data disk as build local-js-<SHA-256> for Node to run (programs.rs).
-fn quick_build(modules: Vec<(String, String)>) -> Result<Quick, Failure> {
+/// Whether a migration still has holes tools/wire left in it (Generate.elm's `hole`):
+/// `Unimplemented {- why -}`. Its comments name the word too, so the word alone isn't one.
+fn has_holes(migration: &str) -> bool {
+    migration.contains("Unimplemented {-")
+}
+
+fn quick_build(request: Request) -> Result<Quick, Failure> {
+    // The copies a migration made here needs are written below, not taken from Elm (a
+    // build made with one has them among its sources), and its migration only if needed.
+    let migration = request.modules.iter().find(|(p, _)| p == LOCAL_MIGRATION).map(|(_, t)| t.clone());
+    let modules: Vec<(String, String)> =
+        request.modules.into_iter().filter(|(p, _)| p != LOCAL_MIGRATION && !is_local_copy(p)).collect();
+    let commit = built_from(&modules);
     running("Getting the tools ready");
     if !persist::wait_mounted() {
         return Err(fail("Getting the tools ready", "There's no data disk to put the new build on."));
@@ -258,25 +311,65 @@ fn quick_build(modules: Vec<(String, String)>) -> Result<Quick, Failure> {
         std::fs::write(wire.join("elm.json"), &elm_json).map_err(|e| fail("Writing the sources", format!("elm.json: {e}")))?;
     }
 
-    running("Writing the Model's codecs");
-    run(
-        "Writing the Model's codecs",
-        Command::new(Path::new(TOOLS).join("wire-tool"))
+    let wire_tool = |extra: &[&str]| {
+        let mut command = Command::new(Path::new(TOOLS).join("wire-tool"));
+        command
             .args(["--src", &path_str(&src), "--out", &path_str(&wire.join("src"))])
             .args(["--runtime", &path_str(&src.join("Wire.elm"))])
             .args(["--entry", "ElmOs", "--config", "Main.persistConfig", "--model", "Main.Model", "--msg", "Main.Msg"])
-            .args(["--draft", "yes"]),
-    )?;
-    let shape = Shape {
-        named: std::fs::read_to_string(wire.join("src/model-shape"))
-            .map_err(|e| fail("Writing the Model's codecs", format!("tools/wire wrote no model-shape: {e}")))?,
-        structure: std::fs::read_to_string(wire.join("src/model-structure")).ok(),
+            .args(extra);
+        command
     };
-    check_shape(&shape)?;
+    let read_shape = || -> Result<Shape, Failure> {
+        Ok(Shape {
+            named: std::fs::read_to_string(wire.join("src/model-shape"))
+                .map_err(|e| fail("Writing the Model's codecs", format!("tools/wire wrote no model-shape: {e}")))?,
+            structure: std::fs::read_to_string(wire.join("src/model-structure")).ok(),
+        })
+    };
+    running("Writing the Model's codecs");
+    run("Writing the Model's codecs", &mut wire_tool(&["--draft", "yes"]))?;
+    let mut shape = read_shape()?;
+    let mut types_changed = false;
+    if !same_types(&shape)? {
+        // The running build's types, frozen, and a migration from them (see the top).
+        let step = "Writing the migration from the running build's types";
+        running(step);
+        let running_src = work.join("running");
+        let _ = std::fs::remove_dir_all(&running_src);
+        write_sources(&running_src, &request.running).map_err(|e| fail(step, e))?;
+        if let Some(text) = &migration {
+            std::fs::write(src.join(LOCAL_MIGRATION), text).map_err(|e| fail(step, e.to_string()))?;
+        }
+        run(step, &mut wire_tool(&["--freeze-local", &path_str(&running_src)]))?;
+        let _ = std::fs::remove_dir_all(&running_src);
+        let text = std::fs::read_to_string(src.join(LOCAL_MIGRATION)).map_err(|e| fail(step, e.to_string()))?;
+        if migration.is_none() || has_holes(&text) {
+            let running_shape = programs::model_shape(&elm::running_build()).unwrap_or_default();
+            let changes = describe_differences(&running_shape, &shape.named);
+            log!("build", "the Model's types changed: a migration is needed");
+            status(BuildStatus::MigrationNeeded {
+                path: LOCAL_MIGRATION.into(),
+                // As sent when there was one: tools/wire may have renamed modules in it.
+                text: migration.unwrap_or(text),
+                changes: if changes.is_empty() { "how the types are put together".into() } else { changes.join("; ") },
+            });
+            return Err(fail("", ""));
+        }
+        running("Writing the Model's codecs");
+        run("Writing the Model's codecs", &mut wire_tool(&["--draft", "yes"]))?;
+        shape = read_shape()?;
+        let local = std::fs::read_to_string(wire.join("src/local-structure")).unwrap_or_default();
+        let running_structure = programs::model_structure(&elm::running_build()).unwrap_or_default();
+        if structure_line(&local) != structure_line(&running_structure) || structure_line(&local).is_none() {
+            return Err(fail(step, "tools/wire froze the running build's types, but not as the running build has them."));
+        }
+        types_changed = std::fs::read_to_string(wire.join("src/types-changed")).unwrap_or_default().trim() != "no";
+    }
 
     if !Path::new(elm::NODE).exists() {
         log!("build", "no {}: an older tools partition, so no quick build", elm::NODE);
-        return Ok(Quick { name: None, shape, js_hash: String::new(), wire });
+        return Ok(Quick { name: None, shape, js_hash: String::new(), wire, types_changed, commit });
     }
     running("Compiling the quick build");
     let js = work.join("elm.js");
@@ -305,16 +398,16 @@ fn quick_build(modules: Vec<(String, String)>) -> Result<Quick, Failure> {
         if programs::is_js(&running_build) {
             // This quick build is running already (its native build was stopped, say):
             // only the native build is left to do.
-            return Ok(Quick { name: None, shape, js_hash, wire });
+            return Ok(Quick { name: None, shape, js_hash, wire, types_changed, commit });
         }
         return Err(fail("Installing the quick build", "This build is the one running already: nothing changed."));
     }
     let name = format!("local-js-{}", &js_hash[..12]);
-    let manifest = manifest(&shape, &js_hash);
+    let manifest = manifest(&shape, &js_hash, types_changed, commit.as_deref());
     if !(programs::exists(&name) && running_build.as_deref() == Some(name.as_str())) {
         programs::install_js(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the quick build", e.to_string()))?;
     }
-    Ok(Quick { name: Some(name), shape, js_hash, wire })
+    Ok(Quick { name: Some(name), shape, js_hash, wire, types_changed, commit })
 }
 
 /// Makes `to` hold what `from` holds (but eco-stuff), under `rel`: files whose bytes are
@@ -407,8 +500,11 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// The manifest of a build made here (programs.rs reads it).
-fn manifest(shape: &Shape, js_hash: &str) -> serde_json::Value {
-    let base = programs::commit(&elm::running_build()).unwrap_or_default();
+fn manifest(shape: &Shape, js_hash: &str, types_changed: bool, commit: Option<&str>) -> serde_json::Value {
+    let base = match commit {
+        Some(commit) => commit.to_owned(),
+        None => programs::commit(&elm::running_build()).unwrap_or_default(),
+    };
     let base = base.strip_suffix("-local").unwrap_or(&base).to_owned();
     serde_json::json!({
         "commit": format!("{base}-local"),
@@ -419,6 +515,9 @@ fn manifest(shape: &Shape, js_hash: &str) -> serde_json::Value {
         "modelShape": shape.named,
         "modelStructure": shape.structure,
         "jsHash": js_hash,
+        // Its Model's types aren't its version's: no build but one made here from this
+        // build's types can read its Model (update.rs).
+        "typesChanged": types_changed,
     })
 }
 
@@ -472,7 +571,7 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
     if programs::exists(&name) && elm::running_build().as_deref() == Some(name.as_str()) {
         return Err(fail("Installing the build", "This build is the one running already: nothing changed."));
     }
-    let manifest = manifest(&quick.shape, &quick.js_hash);
+    let manifest = manifest(&quick.shape, &quick.js_hash, quick.types_changed, quick.commit.as_deref());
     programs::install(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the build", e.to_string()))?;
     Ok(name)
 }
@@ -533,11 +632,11 @@ struct Shape {
     structure: Option<String>,
 }
 
-/// Refuses a build whose Model isn't of the running build's types. They are compared by
-/// structure, which a type moved to another module keeps, as it keeps the bytes the
-/// Model is saved as (Persist.elm compares snapshots the same way). Only when either
-/// build has no structure are they compared by name.
-fn check_shape(shape: &Shape) -> Result<(), Failure> {
+/// Whether a build's Model is of the running build's types, so it carries the Model over
+/// as it is. They are compared by structure, which a type moved to another module keeps,
+/// as it keeps the bytes the Model is saved as (Persist.elm compares snapshots the same
+/// way). Only when either build has no structure are they compared by name.
+fn same_types(shape: &Shape) -> Result<bool, Failure> {
     let step = "Checking the Model's types";
     running(step);
     let running_build = elm::running_build();
@@ -547,29 +646,20 @@ fn check_shape(shape: &Shape) -> Result<(), Failure> {
             "The running build doesn't say what its Model's types are (it was made before builds kept that), so there's no telling whether this one could carry its Model over.",
         ));
     };
-    let by_structure = match (programs::model_structure(&running_build), &shape.structure) {
-        (Some(running), Some(ours)) => Some(running.trim() == ours.trim()),
-        _ => None,
-    };
-    if by_structure.unwrap_or_else(|| running_shape.trim() == shape.named.trim()) {
-        return Ok(());
+    match (programs::model_structure(&running_build), &shape.structure) {
+        (Some(running), Some(ours)) => Ok(running.trim() == ours.trim() || (structure_line(&running).is_some() && structure_line(&running) == structure_line(ours))),
+        _ if running_shape.trim() == shape.named.trim() => Ok(true),
+        _ => Err(fail(
+            step,
+            "The running build was made before builds kept the types' structure, so it can't tell whether the Model's types changed, and can't make a migration from them. Update to a newer build first.",
+        )),
     }
-    let differences = describe_differences(&running_shape, &shape.named);
-    let what = if differences.is_empty() {
-        if by_structure.is_none() {
-            "Only where the types are defined differs, but the running build was made before builds kept the types' structure, so it can't tell that from a change. Build and run once without moving types (or update first), then move them.".to_owned()
-        } else {
-            "Something in how the types are put together differs, though no type's fields or variants do (the order of a type's variables, say).".to_owned()
-        }
-    } else {
-        format!("What differs:\n{}", differences.join("\n"))
-    };
-    Err(fail(
-        step,
-        format!(
-            "These changes change the types in the Model, so the running Model can't be carried over to the new build without a migration, which builds made here can't do yet. Change the code so the types stay the same. (Moving a type to another module is fine.)\n\n{what}"
-        ),
-    ))
+}
+
+/// The structure in a model-structure file (or local-structure): its line that starts
+/// with "structure;", without the version line before it.
+fn structure_line(text: &str) -> Option<&str> {
+    text.lines().find(|l| l.starts_with("structure;"))
 }
 
 /// The differences between two model-shape files, a line each, for people: types
@@ -833,6 +923,13 @@ fn mount_tools() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn holes_are_found_but_not_the_word_in_comments() {
+        let filled = "{-| ... it wrote `Unimplemented`, which doesn't compile: replace each one.\n-}\nmodel old = old\n";
+        assert!(!has_holes(filled));
+        assert!(has_holes("int = Unimplemented {- was Int, is Float -}\n"));
+    }
 
     #[test]
     fn moved_types_are_left_out() {

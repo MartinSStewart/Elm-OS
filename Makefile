@@ -451,6 +451,26 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	! $(BUILD)/wire-tool --src $(BUILD)/wire-stale/in --out $(BUILD)/wire-stale/out --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg 2> $(BUILD)/wire-stale/err
 	grep -q "Sub.Things.Colour not found.*did you mean Sub.Everything.Colour" $(BUILD)/wire-stale/err
+	# A build made on the computer whose Model's types aren't the running build's
+	# (host/init/src/build.rs): --freeze-local copies the running types as Evergreen.Local
+	# and the new ones as Evergreen.LocalNew, sharing what didn't change, and drafts the
+	# migration, whose hole (Int became Float) is filled in here; the program compiles,
+	# reading a snapshot of the running types through it (ElmOs.codecs.local).
+	rm -rf $(BUILD)/wire-local && mkdir -p $(BUILD)/wire-local
+	cp -r $(BUILD)/wire-test/in $(BUILD)/wire-local/running && cp -r $(BUILD)/wire-test/in $(BUILD)/wire-local/in
+	cp elm/elm.json $(BUILD)/wire-local/
+	sed -i 's/^    { int : Int$$/    { int : Float/' $(BUILD)/wire-local/in/WireApp.elm
+	$(BUILD)/wire-tool --src $(BUILD)/wire-local/in --out $(BUILD)/wire-local/src --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg --freeze-local $(BUILD)/wire-local/running
+	test -e $(BUILD)/wire-local/in/Evergreen/Local/WireApp.elm
+	test -e $(BUILD)/wire-local/in/Evergreen/LocalNew/WireApp.elm
+	grep -q "Unimplemented" $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
+	sed -i 's/Unimplemented {- was Int, is Float -}/toFloat old.int/' $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
+	$(BUILD)/wire-tool --src $(BUILD)/wire-local/in --out $(BUILD)/wire-local/src --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
+	grep -q "local = Just" $(BUILD)/wire-local/src/ElmOs.elm
+	test "$$(cat $(BUILD)/wire-local/src/types-changed)" = yes
+	cd $(BUILD)/wire-local && $(ECO) make src/ElmOs.elm --output=/dev/null
 	@echo "passed: test-wire" $(SAY)
 
 $(BUILD)/wire-tool: $(BUILD)/wire-tool.o

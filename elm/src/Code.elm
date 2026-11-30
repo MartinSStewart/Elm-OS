@@ -5,6 +5,7 @@ module Code exposing
     , appSize
     , awaitedCommit
     , buildUpdate
+    , checkoutCommit
     , closeActions
     , ctrlClick
     , cursorBack
@@ -17,6 +18,7 @@ module Code exposing
     , githubToken
     , httpResponse
     , init
+    , migrationNeeded
     , moveTargetKey
     , moveTargetText
     , moveTargetTyped
@@ -115,6 +117,12 @@ type alias Model =
 
     -- The Alt+Enter menu, by the cursor.
     , actions : Maybe Actions
+
+    -- The commit whose modules `saved` holds, when the History app's "Go to this commit"
+    -- put them there: the next build says it was made from that commit (BuildInfo), and
+    -- `removed` are the running build's modules that commit hasn't, which it leaves out.
+    , checkedOut : Maybe String
+    , removed : List String
     }
 
 
@@ -134,6 +142,8 @@ init =
     , lastPlace = Nothing
     , usages = Nothing
     , actions = Nothing
+    , checkedOut = Nothing
+    , removed = []
     }
 
 
@@ -159,6 +169,13 @@ moduleNames saved =
         |> List.sort
 
 
+{-| `moduleNames`, but those a commit gone to hasn't (`removed`).
+-}
+buildModuleNames : Model -> List String
+buildModuleNames model =
+    List.filter (\name -> not (List.member name model.removed)) (moduleNames model.saved)
+
+
 {-| Whether the module was changed and saved here.
 -}
 isEdited : String -> SeqDict String String -> Bool
@@ -172,7 +189,8 @@ make the running program again.
 -}
 differsFromRunning : Model -> Bool
 differsFromRunning model =
-    SeqDict.foldl (\name text acc -> acc || SeqDict.get name SourceCode.sourceCode /= Just text) False model.saved
+    not (List.isEmpty model.removed)
+        || SeqDict.foldl (\name text acc -> acc || SeqDict.get name SourceCode.sourceCode /= Just text) False model.saved
 
 
 {-| The saved modules whose text isn't what the last push committed: changes no commit has.
@@ -203,11 +221,12 @@ uncommittedChanges model =
     in
     -- A generated module (`generatedModules`) goes with the changes it was made from, and
     -- is never one by itself: a build that wrote it as it was keeps it in `saved` too.
+    -- A build's own migration from other Model types is never committed.
     if List.all (\( name, _ ) -> List.member name generatedModules) changes then
         []
 
     else
-        changes
+        List.filter (\( name, _ ) -> not (isLocalMigrationModule name)) changes
 
 
 {-| Saves the text box's text, formatted (Formatter) when it parses, and shows the
@@ -360,7 +379,7 @@ onClickHelp id boxStyle uiState model =
             if differsFromRunning saved then
                 ( keepGenerated { saved | build = Just (BuildRunning "Starting"), showErrors = False }
                 , savedUiState
-                , [ Effect.Build (buildModules saved) ]
+                , [ Effect.Build { modules = buildModules saved, running = runningModules } ]
                 )
 
             else
@@ -860,16 +879,73 @@ inputText id uiState =
     (Ui.getTextInput (UiId.Code id) uiState).current.text
 
 
+{-| The running build's modules, as `buildModules` gives them: when the new build's Model
+isn't of the same types, the host freezes these for the migration (Effect.Build).
+-}
+runningModules : List ( String, String )
+runningModules =
+    SourceCode.sourceCode
+        |> SeqDict.toList
+        |> List.map (\( name, text ) -> ( String.replace "." "/" name ++ ".elm", text ))
+
+
+{-| Whether a module is one a build made on this computer with other Model types has, and
+never committed: the migration (Evergreen.Migrate.Local) or the frozen copies of the types
+it migrates between (Evergreen.Local, Evergreen.LocalNew), which the host writes again
+for each build (host/init/src/build.rs).
+-}
+isLocalMigrationModule : String -> Bool
+isLocalMigrationModule name =
+    name == localMigration || String.startsWith "Evergreen.Local." name || String.startsWith "Evergreen.LocalNew." name
+
+
+localMigration : String
+localMigration =
+    "Evergreen.Migrate.Local"
+
+
+{-| The build stopped as its Model's types aren't the running build's, and it needs the
+migration `text` (`path` under elm/src), filled in: it goes among the saved modules,
+unless one is there already (being filled in), to open and build again.
+-}
+migrationNeeded : { path : String, text : String, changes : String } -> Model -> Model
+migrationNeeded need model =
+    let
+        name =
+            String.replace "/" "." (String.dropRight 4 need.path)
+    in
+    { model
+        | saved =
+            if SeqDict.member name model.saved then
+                model.saved
+
+            else
+                SeqDict.insert name need.text model.saved
+        , build =
+            Just
+                (BuildFailed "Checking the Model's types"
+                    ("The Model's types aren't the running build's ("
+                        ++ need.changes
+                        ++ "), so this build needs a migration from them: "
+                        ++ name
+                        ++ ", which is among the modules now. Fill in each Unimplemented in it, then Build and run again.\n\nIt is never committed: going back to a commit later makes a migration again, the same way."
+                    )
+                )
+        , showErrors = True
+        , isOpen = True
+    }
+
+
 {-| Every module, saved or as built, as its path under elm/src and its text. BuildInfo
 is this build's own, so the new build says the same commit and branch.
 -}
 buildModules : Model -> List ( String, String )
 buildModules model =
-    moduleNames model.saved
+    buildModuleNames model
         |> List.filterMap
             (\name ->
                 (if name == "BuildInfo" then
-                    Just buildInfoModule
+                    Just (buildInfoModule (Maybe.withDefault BuildInfo.commit model.checkedOut))
 
                  else
                     moduleText name model
@@ -878,8 +954,8 @@ buildModules model =
             )
 
 
-buildInfoModule : String
-buildInfoModule =
+buildInfoModule : String -> String
+buildInfoModule commit =
     String.join "\n"
         [ "module BuildInfo exposing (branch, commit)"
         , ""
@@ -888,7 +964,7 @@ buildInfoModule =
         , ""
         , "commit : String"
         , "commit ="
-        , "    " ++ E.encode 0 (E.string BuildInfo.commit)
+        , "    " ++ E.encode 0 (E.string commit)
         , ""
         , ""
         , "branch : String"
@@ -961,15 +1037,71 @@ programStarted build model =
             String.startsWith "local-" build
     in
     programStartedHelp build
-        { model
-            | local = local
-            , saved =
-                if local then
-                    followGenerated model.saved
+        (arrivedAtCheckout
+            { model
+                | local = local
+                , saved =
+                    if local then
+                        followGenerated model.saved
 
-                else
+                    else
+                        model.saved
+            }
+        )
+
+
+{-| Once a build of the commit "Go to this commit" fetched runs: its modules are what
+the build was made from, not edits, and the ones it left out are gone.
+-}
+arrivedAtCheckout : Model -> Model
+arrivedAtCheckout model =
+    if model.checkedOut == Just BuildInfo.commit && model.checkedOut /= Just "" then
+        { model
+            | checkedOut = Nothing
+            , removed = []
+            , saved =
+                SeqDict.filter
+                    (\name text -> isLocalMigrationModule name || SeqDict.get name SourceCode.sourceCode /= Just text)
                     model.saved
         }
+
+    else
+        model
+
+
+{-| The History app's "Go to this commit" fetched commit `sha`'s modules (`files`, by path
+under elm/src): they become the edits, in place of any there were, to Build and run. With
+other Model types than the running build's, the build asks for a migration from them, as
+for any edit (Effect.Build).
+-}
+checkoutCommit : String -> SeqDict String String -> Model -> Model
+checkoutCommit sha files model =
+    let
+        byName : SeqDict String String
+        byName =
+            files
+                |> SeqDict.toList
+                |> List.map (\( path, text ) -> ( String.replace "/" "." (String.dropRight 4 path), text ))
+                |> List.filter (\( name, _ ) -> name /= "SourceCode" && name /= "BuildInfo" && not (isLocalMigrationModule name))
+                |> SeqDict.fromList
+    in
+    { model
+        | saved = SeqDict.filter (\name text -> SeqDict.get name SourceCode.sourceCode /= Just text) byName
+        , removed =
+            SeqDict.keys SourceCode.sourceCode
+                |> List.filter (\name -> not (SeqDict.member name byName) && name /= "BuildInfo" && not (isLocalMigrationModule name))
+        , checkedOut = Just sha
+        , isOpen = True
+        , showErrors = True
+        , build =
+            Just
+                (BuildFailed "Going to a commit"
+                    ("The Code app has commit "
+                        ++ String.left 7 sha
+                        ++ "'s modules now, in place of the edits there were. Build and run makes it. If its Model's types aren't the running build's, the build first asks for a migration from them."
+                    )
+                )
+    }
 
 
 {-| The modules tools/wire writes on every build, from the others (`make` copies them

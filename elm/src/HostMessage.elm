@@ -115,6 +115,10 @@ type ToElm
     | ScrollMomentum Float
       -- How a build asked for with Effect.Build is going.
     | Build Code.Types.BuildStatus
+      -- A build asked for with Effect.Build stopped: the Model's types aren't the
+      -- running build's, and it needs this migration (Evergreen/Migrate/Local.elm),
+      -- filled in, among its modules (host/init/src/build.rs).
+    | MigrationNeeded { path : String, text : String, changes : String }
       -- The computer's disks (Effect.ListDisks).
     | Disks (List Install.Types.Disk)
       -- How an install (Effect.Install or UpdateInstall) is going.
@@ -294,7 +298,7 @@ decoder =
                         BD.map2 TlsClosed P.decodeString P.decodeString
 
                     36 ->
-                        BD.map Build buildStatus
+                        buildMessage
 
                     37 ->
                         BD.map3 Gesture P.decodeFloat64 P.decodeFloat64 P.decodeFloat64
@@ -432,20 +436,23 @@ installStatus =
             )
 
 
-buildStatus : BD.Decoder Code.Types.BuildStatus
-buildStatus =
+buildMessage : BD.Decoder ToElm
+buildMessage =
     P.decodeUnsigned
         |> BD.andThen
             (\index ->
                 case index of
                     0 ->
-                        BD.map Code.Types.BuildRunning P.decodeString
+                        BD.map (\step -> Build (Code.Types.BuildRunning step)) P.decodeString
 
                     1 ->
-                        BD.map2 Code.Types.BuildFailed P.decodeString P.decodeString
+                        BD.map2 (\step output -> Build (Code.Types.BuildFailed step output)) P.decodeString P.decodeString
 
                     2 ->
-                        BD.map Code.Types.Built P.decodeString
+                        BD.map (\build -> Build (Code.Types.Built build)) P.decodeString
+
+                    3 ->
+                        BD.map3 (\path text changes -> MigrationNeeded { path = path, text = text, changes = changes }) P.decodeString P.decodeString P.decodeString
 
                     _ ->
                         BD.fail
