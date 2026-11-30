@@ -404,7 +404,7 @@ type alias Model =
     , inspected : Maybe { display : Int, sources : List Ui.Source }
     , screenshotViewer : ScreenshotViewer.Model
     , install : Install.Model
-    , history : History.Model
+    , history : History.Types.Model
     , modelViewer : ModelViewer.Model
     , takingScreenshot : Maybe ScreenshotPreview
     , screenshots : List Ui.Screenshot
@@ -522,7 +522,7 @@ init =
     , inspected = Nothing
     , screenshotViewer = ScreenshotViewer.init
     , install = Install.init
-    , history = History.init
+    , history = History.Types.init
     , modelViewer = ModelViewer.init
     , takingScreenshot = Nothing
     , screenshots = []
@@ -2455,7 +2455,7 @@ dragSelectEmail focus mouse position model =
 
 {-| What the History app shows besides its own Model.
 -}
-historyContext : Model -> History.Context
+historyContext : Model -> History.Types.Context
 historyContext model =
     { running = BuildInfo.commit
     , base = Tuple.first (Code.GitHub.startingPoint model.code.git)
@@ -3758,7 +3758,7 @@ appConfig app model =
 
         HistoryApp ->
             { name = "History"
-            , view = History.view (historyContext model) model.history
+            , view = History.view model.lazyCache (historyContext model) model.history
             , limits = History.appSize
             }
 

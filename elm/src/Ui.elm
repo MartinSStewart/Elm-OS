@@ -57,6 +57,7 @@ module Ui exposing
     , inspect
     , lazy2
     , lazy3
+    , lazy6
     , lazyCache
     , lazyKeyed
     , left
@@ -1569,6 +1570,11 @@ lazyParts (Element element) found =
 
         Empty ->
             found
+
+
+lazy6 : LazyCache id -> (a -> b -> c -> d -> e -> f -> Element id) -> a -> b -> c -> d -> e -> f -> Element id
+lazy6 _ func a b c d e f =
+    func a b c d e f
 
 
 {-| `f a b c`, built only when `a`, `b` or `c` has changed since the last frame; like
