@@ -1,4 +1,4 @@
-module Code.Move exposing (declarationAt, move, movesWith)
+module Code.Move exposing (declarationAt, move, movesWith, rename)
 
 {-| Moving a top level declaration (a function, a custom type or a type alias) from one
 module to another, for the Code app's Alt+Enter menu: what has to go with it, and the new
@@ -81,6 +81,10 @@ type alias Item =
     , last : Int
     , refs : List Ref
     , bound : Set String
+
+    -- Where its own name is written (line and column, from 0): in its annotation and
+    -- definition, or after `type` or `type alias`.
+    , names : List ( Int, Int )
     }
 
 
@@ -150,8 +154,8 @@ parse name text =
                         |> List.head
                         |> Maybe.map (\( _, Src.Comment (Snippet.Snippet snippet) ) -> snippet.offRow - 1)
 
-                item : String -> Kind -> A.Region -> Found -> Item
-                item itemName kind (A.Region (A.Position startRow _) (A.Position endRow _)) found =
+                item : String -> Kind -> List A.Region -> A.Region -> Found -> Item
+                item itemName kind nameRegions (A.Region (A.Position startRow _) (A.Position endRow _)) found =
                     let
                         start : Int
                         start =
@@ -163,14 +167,17 @@ parse name text =
                     , last = endRow - 1
                     , refs = found.refs
                     , bound = found.bound
+                    , names = List.map (\(A.Region (A.Position row col) _) -> ( row - 1, col - 1 )) nameRegions |> dedupe
                     }
 
                 valueItems : List Item
                 valueItems =
                     List.map
-                        (\(A.At region (Src.Value v)) ->
+                        (\(A.At ((A.Region start _) as region) (Src.Value v)) ->
                             item (A.toValue (Tuple.second v.name))
                                 ValueItem
+                                -- With an annotation, the declaration starts with its name.
+                                [ A.Region start start, A.toRegion (Tuple.second v.name) ]
                                 region
                                 (none
                                     |> maybeType (Maybe.map (\( _, ( _, t ) ) -> t) v.tipe)
@@ -183,7 +190,7 @@ parse name text =
                 unionItems : List Item
                 unionItems =
                     List.map
-                        (\(A.At region (Src.Union ( _, A.At _ unionName ) _ firstCtor ctors)) ->
+                        (\(A.At region (Src.Union ( _, A.At nameRegion unionName ) _ firstCtor ctors)) ->
                             let
                                 all : List ( A.Located String, List (Src.C1 Src.Type) )
                                 all =
@@ -191,6 +198,7 @@ parse name text =
                             in
                             item unionName
                                 (UnionItem (List.map (\( A.At _ ctor, _ ) -> ctor) all))
+                                [ nameRegion ]
                                 region
                                 (List.foldl (\( _, args ) found -> types (List.map Tuple.second args) found) none all)
                         )
@@ -207,6 +215,7 @@ parse name text =
                             in
                             item (A.toValue (Src.c2Value a.name))
                                 (AliasItem (isRecord aliased))
+                                [ A.toRegion (Src.c2Value a.name) ]
                                 region
                                 (tipe aliased none)
                         )
@@ -217,8 +226,8 @@ parse name text =
                     case data.effects of
                         Src.Ports ports ->
                             List.map
-                                (\(Src.Port _ ( _, A.At (A.Region start _) portName ) ((A.At (A.Region _ end) _) as t)) ->
-                                    item portName PortItem (A.Region start end) (tipe t none)
+                                (\(Src.Port _ ( _, A.At ((A.Region start _) as nameRegion) portName ) ((A.At (A.Region _ end) _) as t)) ->
+                                    item portName PortItem [ nameRegion ] (A.Region start end) (tipe t none)
                                 )
                                 ports
 
@@ -2083,3 +2092,369 @@ checkCycles texts changed =
 
         Nothing ->
             Ok changed
+
+
+
+-- RENAMING
+
+
+{-| Renames the top level `name` of module `module_` (a function, a type or a type alias)
+to `newName`: where it is declared, everywhere it is used, in `exposing` lists, and in
+every module that uses it. Gives the modules that change, formatted. A custom type's
+constructors keep their names.
+-}
+rename : { module_ : String, name : String, newName : String } -> List ( String, String ) -> Result String (List ( String, String ))
+rename { module_, name, newName } modules =
+    let
+        texts : Dict String String
+        texts =
+            Dict.fromList modules
+    in
+    case Dict.get module_ texts |> Maybe.andThen (parse module_) of
+        Nothing ->
+            Err (module_ ++ " doesn't parse, so nothing in it can be renamed.")
+
+        Just source ->
+            case List.filter (\item -> item.name == name) source.items |> List.head of
+                Nothing ->
+                    Err ("There's no top level " ++ name ++ " in " ++ module_ ++ ".")
+
+                Just item ->
+                    case renameProblem source item newName of
+                        Just problem ->
+                            Err problem
+
+                        Nothing ->
+                            renameIn source item newName texts
+
+
+isTypeItem : Item -> Bool
+isTypeItem item =
+    case item.kind of
+        UnionItem _ ->
+            True
+
+        AliasItem _ ->
+            True
+
+        ValueItem ->
+            False
+
+        PortItem ->
+            False
+
+
+renameProblem : Parsed -> Item -> String -> Maybe String
+renameProblem source item newName =
+    let
+        isType : Bool
+        isType =
+            isTypeItem item
+
+        wellFormed : Bool
+        wellFormed =
+            case String.uncons newName of
+                Just ( first, rest ) ->
+                    (if isType then
+                        Char.isUpper first
+
+                     else
+                        Char.isLower first
+                    )
+                        && String.all (\c -> Char.isAlphaNum c || c == '_') rest
+
+                Nothing ->
+                    False
+
+        taken : Bool
+        taken =
+            if isType then
+                Dict.member newName source.types || (item.kind == AliasItem True && Dict.member newName source.values)
+
+            else
+                Dict.member newName source.values
+    in
+    if newName == item.name then
+        Just "That's its name already."
+
+    else if item.kind == PortItem then
+        Just "Ports can't be renamed here: the host knows them by name."
+
+    else if not wellFormed then
+        Just
+            (if isType then
+                "A type's name is a capital letter, then letters, digits or _."
+
+             else
+                "A function's name is a small letter, then letters, digits or _."
+            )
+
+    else if List.member newName keywords then
+        Just (newName ++ " is one of Elm's keywords.")
+
+    else if taken then
+        Just (source.name ++ " has a " ++ newName ++ " already.")
+
+    else
+        Nothing
+
+
+keywords : List String
+keywords =
+    [ "if", "then", "else", "case", "of", "let", "in", "type", "module", "where", "import", "exposing", "as", "port", "alias", "infix" ]
+
+
+{-| Whether a name used somewhere names the renamed declaration, once it is known to come
+from its module: a type's name, or a function's (or a record alias's constructor).
+-}
+namesItem : Item -> Ref -> Bool
+namesItem item ref =
+    ref.name
+        == item.name
+        && (case ( ref.namespace, item.kind ) of
+                ( TypeName, UnionItem _ ) ->
+                    True
+
+                ( TypeName, AliasItem _ ) ->
+                    True
+
+                ( TypeName, ValueItem ) ->
+                    False
+
+                ( TypeName, PortItem ) ->
+                    False
+
+                ( ValueName, UnionItem _ ) ->
+                    False
+
+                ( ValueName, AliasItem isRecordAlias ) ->
+                    isRecordAlias
+
+                ( ValueName, ValueItem ) ->
+                    True
+
+                ( ValueName, PortItem ) ->
+                    True
+           )
+
+
+renameExposed : Item -> String -> Exposing -> Exposing
+renameExposed item newName exposing_ =
+    case exposing_ of
+        Open ->
+            Open
+
+        Items items ->
+            Items
+                (List.map
+                    (\x ->
+                        case x of
+                            ExposedType n withCtors ->
+                                if n == item.name && isTypeItem item then
+                                    ExposedType newName withCtors
+
+                                else
+                                    x
+
+                            ExposedValue n ->
+                                if n == item.name && not (isTypeItem item) then
+                                    ExposedValue newName
+
+                                else
+                                    x
+
+                            ExposedOperator _ ->
+                                x
+                    )
+                    items
+                )
+
+
+renameIn : Parsed -> Item -> String -> Dict String String -> Result String (List ( String, String ))
+renameIn source renamed newName texts =
+    let
+        nameEdit : ( Int, Int ) -> { line : Int, column : Int, length : Int, text : String }
+        nameEdit ( line, column ) =
+            { line = line, column = column, length = String.length renamed.name, text = newName }
+
+        sourceEdits : List { line : Int, column : Int, length : Int, text : String }
+        sourceEdits =
+            List.map nameEdit renamed.names
+                ++ List.concatMap
+                    (\item ->
+                        item.refs
+                            |> List.filter (\ref -> ownerIn source item.bound ref == Just renamed.name && namesItem renamed ref)
+                            |> List.map (\ref -> nameEdit ( ref.line, ref.column ))
+                    )
+                    source.items
+
+        sourceExposing : Exposing
+        sourceExposing =
+            renameExposed renamed newName source.exposing_
+
+        sourceWork : Work
+        sourceWork =
+            startWork source
+                |> (\w -> { w | inline = sourceEdits, exposing_ = sourceExposing, exposingChanged = sourceExposing /= source.exposing_ })
+
+        mayUse : String -> Code.Index.Import -> Bool
+        mayUse text i =
+            case i.exposing_ of
+                Code.Index.ExposesAll ->
+                    True
+
+                Code.Index.ExposesSome names _ ->
+                    List.member renamed.name names || String.contains (Maybe.withDefault i.module_ i.alias_ ++ "." ++ renamed.name) text
+
+                Code.Index.ExposesNone ->
+                    String.contains (Maybe.withDefault i.module_ i.alias_ ++ "." ++ renamed.name) text
+
+        importers : List String
+        importers =
+            Dict.toList texts
+                |> List.filter
+                    (\( name, text ) ->
+                        name /= source.name && List.any (mayUse text) (List.filter (\i -> i.module_ == source.name) (Code.Index.imports text))
+                    )
+                |> List.map Tuple.first
+
+        importerResults : List (Result String Work)
+        importerResults =
+            List.map
+                (\name ->
+                    case Dict.get name texts |> Maybe.andThen (parse name) of
+                        Just parsed ->
+                            renameInImporter source.name renamed newName parsed
+
+                        Nothing ->
+                            Err (name ++ " uses " ++ source.name ++ " but doesn't parse, so it can't be changed to match.")
+                )
+                importers
+    in
+    combine importerResults
+        |> Result.andThen
+            (\works ->
+                (sourceWork :: List.filter isChanged works)
+                    |> List.map
+                        (\w ->
+                            case Formatter.format (render False "" w) of
+                                Just formatted ->
+                                    Ok ( w.parsed.name, formatted )
+
+                                Nothing ->
+                                    Err ("Renaming it would leave " ++ w.parsed.name ++ " not parsing, so nothing was changed. That's a bug in the rename.")
+                        )
+                    |> combine
+            )
+
+
+renameInImporter : String -> Item -> String -> Parsed -> Result String Work
+renameInImporter sourceName renamed newName parsed =
+    let
+        sourceImports : List ImportLine
+        sourceImports =
+            List.filter (\i -> i.module_ == sourceName) parsed.imports
+
+        qualifiers : Set String
+        qualifiers =
+            Set.fromList (List.map qualifierOf sourceImports)
+
+        exposesIt : Exposing -> Bool
+        exposesIt exposing_ =
+            case exposing_ of
+                Open ->
+                    True
+
+                Items items ->
+                    List.any
+                        (\x ->
+                            case x of
+                                ExposedType n _ ->
+                                    n == renamed.name && isTypeItem renamed
+
+                                ExposedValue n ->
+                                    n == renamed.name && not (isTypeItem renamed)
+
+                                ExposedOperator _ ->
+                                    False
+                        )
+                        items
+
+        unqualified : Bool
+        unqualified =
+            List.any (\i -> exposesIt i.exposing_) sourceImports
+
+        edits : List { line : Int, column : Int, length : Int, text : String }
+        edits =
+            List.concatMap
+                (\item ->
+                    item.refs
+                        |> List.filterMap
+                            (\ref ->
+                                if not (namesItem renamed ref) then
+                                    Nothing
+
+                                else
+                                    case ref.qualifier of
+                                        Just q ->
+                                            if Set.member q qualifiers then
+                                                Just { line = ref.line, column = ref.column + String.length q + 1, length = String.length renamed.name, text = newName }
+
+                                            else
+                                                Nothing
+
+                                        Nothing ->
+                                            if unqualified && ownerIn parsed item.bound ref == Nothing && not (ref.namespace == ValueName && Set.member ref.name item.bound) then
+                                                Just { line = ref.line, column = ref.column, length = String.length renamed.name, text = newName }
+
+                                            else
+                                                Nothing
+                            )
+                )
+                parsed.items
+
+        clash : Bool
+        clash =
+            unqualified
+                && (if isTypeItem renamed then
+                        Dict.member newName parsed.types
+
+                    else
+                        Dict.member newName parsed.values
+                   )
+
+        work : Work
+        work =
+            startWork parsed
+    in
+    if clash then
+        Err (parsed.name ++ " has its own " ++ newName ++ " and uses " ++ renamed.name ++ " unqualified, so the new name would clash there.")
+
+    else
+        Ok
+            { work
+                | inline = edits
+                , imports =
+                    List.map
+                        (\i ->
+                            if i.line.module_ == sourceName then
+                                let
+                                    line : ImportLine
+                                    line =
+                                        i.line
+
+                                    exposing_ : Exposing
+                                    exposing_ =
+                                        renameExposed renamed newName line.exposing_
+                                in
+                                if exposing_ /= line.exposing_ then
+                                    { line = { line | exposing_ = exposing_ }, state = Changed }
+
+                                else
+                                    i
+
+                            else
+                                i
+                        )
+                        work.imports
+            }

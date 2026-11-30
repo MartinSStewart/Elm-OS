@@ -322,4 +322,37 @@ x =
                     |> changed "B"
                     |> Expect.equal (Just (format "module B exposing (g, f)\n\nimport A\n\n\ng : Int\ng =\n    f + A.h\n\n\nf : Int\nf =\n    1\n"))
             )
+        , Test.test "renames a type everywhere, keeping its constructors"
+            (\_ ->
+                Code.Move.rename { module_ = "History", name = "Page", newName = "Screen" } modules
+                    |> Result.map (List.map Tuple.first)
+                    |> Expect.equal (Ok [ "History" ])
+            )
+        , Test.test "renames a type alias in the modules that use it"
+            (\_ ->
+                Code.Move.rename { module_ = "History", name = "Model", newName = "State" } modules
+                    |> Result.map List.sort
+                    |> Result.map (List.map (\( name, text ) -> ( name, List.length (String.indexes "State" text), List.length (String.indexes "Model" text) )))
+                    |> Expect.equal (Ok [ ( "History", 6, 0 ), ( "Main", 1, 2 ), ( "Other", 2, 0 ) ])
+            )
+        , Test.test "renames a function, qualified and exposed uses"
+            (\_ ->
+                Code.Move.rename { module_ = "A", name = "f", newName = "g" }
+                    [ ( "A", "module A exposing (f, h)\n\n\n{-| f -}\nf : Int\nf =\n    1\n\n\nh : Int\nh =\n    f + 1\n" )
+                    , ( "B", "module B exposing (b)\n\nimport A exposing (f)\n\n\nb : Int\nb =\n    f + A.f\n" )
+                    , ( "C", "module C exposing (c)\n\nimport A as X\n\n\nc : Int\nc =\n    X.f\n" )
+                    ]
+                    |> Expect.equal
+                        (Ok
+                            [ ( "A", format "module A exposing (g, h)\n\n\n{-| f -}\ng : Int\ng =\n    1\n\n\nh : Int\nh =\n    g + 1\n" )
+                            , ( "B", format "module B exposing (b)\n\nimport A exposing (g)\n\n\nb : Int\nb =\n    g + A.g\n" )
+                            , ( "C", format "module C exposing (c)\n\nimport A as X\n\n\nc : Int\nc =\n    X.g\n" )
+                            ]
+                        )
+            )
+        , Test.test "refuses a name the module has"
+            (\_ ->
+                Code.Move.rename { module_ = "History", name = "init", newName = "update" } modules
+                    |> Expect.err
+            )
         ]

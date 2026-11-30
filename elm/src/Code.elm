@@ -25,9 +25,11 @@ module Code exposing
     , openFind
     , programStarted
     , reloadShown
+    , renameKey
     , save
     , saveShown
     , style
+    , syncChanges
     , syncSearch
     , testFact
     , typeCheckFrame
@@ -185,16 +187,27 @@ uncommittedModules model =
 -}
 uncommittedChanges : Model -> List ( String, String )
 uncommittedChanges model =
-    SeqDict.foldr
-        (\name text changes ->
-            if SeqDict.get name model.git.pushed /= Just text then
-                ( name, text ) :: changes
+    let
+        changes : List ( String, String )
+        changes =
+            SeqDict.foldr
+                (\name text acc ->
+                    if SeqDict.get name model.git.pushed /= Just text then
+                        ( name, text ) :: acc
 
-            else
-                changes
-        )
+                    else
+                        acc
+                )
+                []
+                model.saved
+    in
+    -- A generated module (`generatedModules`) goes with the changes it was made from, and
+    -- is never one by itself: a build that wrote it as it was keeps it in `saved` too.
+    if List.all (\( name, _ ) -> List.member name generatedModules) changes then
         []
-        model.saved
+
+    else
+        changes
 
 
 {-| Saves the text box's text, formatted (Formatter) when it parses, and shows the
@@ -266,6 +279,9 @@ onClick id boxStyle uiState model =
                     True
 
                 MoveTargetButton _ ->
+                    True
+
+                RenameInput ->
                     True
 
                 _ ->
@@ -342,7 +358,7 @@ onClickHelp id boxStyle uiState model =
                         saveShown boxStyle uiState model
             in
             if differsFromRunning saved then
-                ( { saved | build = Just (BuildRunning "Starting"), showErrors = False }
+                ( keepGenerated { saved | build = Just (BuildRunning "Starting"), showErrors = False }
                 , savedUiState
                 , [ Effect.Build (buildModules saved) ]
                 )
@@ -451,6 +467,9 @@ onClickHelp id boxStyle uiState model =
             ( next, nextUi, [] )
 
         MoveTargetInput ->
+            ( model, uiState, [] )
+
+        RenameInput ->
             ( model, uiState, [] )
 
         MoveTargetButton target ->
@@ -577,6 +596,42 @@ syncSearch model uiState =
 
     else
         Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState synced) uiState
+
+
+{-| Finds the lines of the module in the box that differ from its last commit (the text
+the last push had, or else the text Elm OS was built from), for the scroll bar to mark.
+Does nothing while the text and that text are the ones it last compared.
+-}
+syncChanges : Model -> Ui.Model UiId.UiId -> Ui.Model UiId.UiId
+syncChanges model uiState =
+    case model.module_ of
+        Just name ->
+            let
+                baseline : String
+                baseline =
+                    case SeqDict.get name model.git.pushed of
+                        Just pushed ->
+                            pushed
+
+                        Nothing ->
+                            Maybe.withDefault "" (SeqDict.get name SourceCode.sourceCode)
+
+                editor : CodeEditor.Model
+                editor =
+                    Ui.getCodeEditor (UiId.Code Input) uiState
+
+                synced : CodeEditor.Model
+                synced =
+                    CodeEditor.syncChanges (name ++ ":" ++ String.fromInt (String.length baseline)) baseline editor
+            in
+            if synced.changes == editor.changes then
+                uiState
+
+            else
+                Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState synced) uiState
+
+        Nothing ->
+            uiState
 
 
 {-| Selects the next (or previous) match after the selection, wrapping around.
@@ -900,7 +955,88 @@ builds, so without this the line under the code kept naming a build long gone.)
 -}
 programStarted : String -> Model -> Model
 programStarted build model =
-    programStartedHelp build { model | local = String.startsWith "local-" build }
+    let
+        local : Bool
+        local =
+            String.startsWith "local-" build
+    in
+    programStartedHelp build
+        { model
+            | local = local
+            , saved =
+                if local then
+                    followGenerated model.saved
+
+                else
+                    model.saved
+        }
+
+
+{-| The modules tools/wire writes on every build, from the others (`make` copies them
+back into elm/src): editing one changes nothing, the build writes it again. A build made
+here has them in its SourceCode as it wrote them, so `followGenerated` brings them back.
+-}
+generatedModules : List String
+generatedModules =
+    [ "Generated.ModelTree" ]
+
+
+{-| As a build is asked for: the generated modules' texts from before it, in `saved`, so
+that once it runs `followGenerated` can tell whether it wrote them differently.
+-}
+keepGenerated : Model -> Model
+keepGenerated model =
+    { model
+        | saved =
+            List.foldl
+                (\name saved ->
+                    case ( SeqDict.member name saved, SeqDict.get name SourceCode.sourceCode ) of
+                        ( False, Just text ) ->
+                            SeqDict.insert name text saved
+
+                        _ ->
+                            saved
+                )
+                model.saved
+                generatedModules
+    }
+
+
+{-| After a build failed: the generated modules `keepGenerated` put in `saved`, as the
+running build has them, are not changes (but while a build made here runs, `saved` is
+the changes since the commit, so they stay).
+-}
+dropUnchangedGenerated : Model -> SeqDict String String
+dropUnchangedGenerated model =
+    if model.local then
+        model.saved
+
+    else
+        SeqDict.filter
+            (\name text -> not (List.member name generatedModules && SeqDict.get name SourceCode.sourceCode == Just text))
+            model.saved
+
+
+{-| As a build made here starts: each generated module as the build wrote it, when it
+wrote it differently (`keepGenerated` put the text from before it in `saved`). With a
+tools/wire from before SourceCode had them as written, it is always the same.
+-}
+followGenerated : SeqDict String String -> SeqDict String String
+followGenerated saved =
+    List.foldl
+        (\name acc ->
+            case ( SeqDict.member name acc, SeqDict.get name SourceCode.sourceCode ) of
+                ( True, Just built ) ->
+                    SeqDict.insert name built acc
+
+                ( True, Nothing ) ->
+                    acc
+
+                ( False, _ ) ->
+                    acc
+        )
+        saved
+        generatedModules
 
 
 programStartedHelp : String -> Model -> Model
@@ -949,7 +1085,7 @@ buildUpdate : BuildStatus -> Model -> Model
 buildUpdate status model =
     case status of
         BuildFailed _ _ ->
-            { model | build = Just status, showErrors = True, isOpen = True }
+            { model | build = Just status, showErrors = True, isOpen = True, saved = dropUnchangedGenerated model }
 
         BuildRunning _ ->
             { model | build = Just status }
@@ -2053,7 +2189,7 @@ commitView width model =
 -}
 actionLabels : String -> List String
 actionLabels declaration =
-    [ "Move " ++ declaration ++ " to another module…" ]
+    [ "Move " ++ declaration ++ " to another module…", "Rename " ++ declaration ++ "…" ]
 
 
 {-| The menu, if it shows: only over the code of the module it was opened in.
@@ -2140,6 +2276,9 @@ actionsKey key uiState model =
                 ChoosingModule _ _ ->
                     Nothing
 
+                Renaming ->
+                    Nothing
+
                 ActionMessage _ _ ->
                     case key of
                         Keyboard.Enter ->
@@ -2155,43 +2294,130 @@ actionsKey key uiState model =
             Nothing
 
 
-{-| The menu's action `index` (actionLabels): there is only "Move to another module", which
-asks which module, offering the module's own name and a dot to go on typing.
+{-| The menu's action `index` (actionLabels): moving it to another module, or renaming it.
 -}
 doAction : Int -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
-doAction _ uiState model =
+doAction index uiState model =
     case shownActions model of
         Just actions ->
-            let
-                editor : CodeEditor.Model
-                editor =
-                    Ui.getCodeEditor (UiId.Code Input) uiState
+            if index == 1 then
+                startRename actions uiState model
 
-                start : String
-                start =
-                    actions.module_ ++ "."
-            in
-            case Code.Move.movesWith actions.declaration (CodeEditor.text editor) of
-                Ok others ->
-                    ( { model | actions = Just { actions | step = ChoosingModule 0 others } }
-                    , uiState
-                        |> Ui.insertElement
-                            (UiId.Code MoveTargetInput)
-                            (Ui.TextInputState
-                                { current = { text = start, cursorPosition = String.length start, cursorSize = 0 }
-                                , undoHistory = []
-                                , redoHistory = []
-                                , lastClick = Nothing
-                                }
-                            )
-                        |> Ui.setFocus (Just (UiId.Code MoveTargetInput))
-                    )
-
-                Err problem ->
-                    ( { model | actions = Just { actions | step = ActionMessage False problem } }, uiState )
+            else
+                startMove actions uiState model
 
         Nothing ->
             ( model, uiState )
+
+
+{-| "Rename": a box with the name in it, all selected, so typing replaces it.
+-}
+startRename : Actions -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+startRename actions uiState model =
+    let
+        name : String
+        name =
+            actions.declaration
+    in
+    ( { model | actions = Just { actions | step = Renaming } }
+    , uiState
+        |> Ui.insertElement
+            (UiId.Code RenameInput)
+            (Ui.TextInputState
+                { current = { text = name, cursorPosition = String.length name, cursorSize = -(String.length name) }
+                , undoHistory = []
+                , redoHistory = []
+                , lastClick = Nothing
+                }
+            )
+        |> Ui.setFocus (Just (UiId.Code RenameInput))
+    )
+
+
+{-| A key in the box for the new name, before the box gets it: Enter renames, Escape closes
+the menu. Nothing for the others, which type in the box.
+-}
+renameKey : CodeEditor.Style -> Keyboard.Key -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+renameKey boxStyle key uiState model =
+    case shownActions model of
+        Just actions ->
+            case key of
+                Keyboard.Enter ->
+                    Just (runRename boxStyle actions uiState model)
+
+                Keyboard.Escape ->
+                    Just ( { model | actions = Nothing }, Ui.setFocus (Just (UiId.Code Input)) uiState )
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            Just ( model, Ui.setFocus (Just (UiId.Code Input)) uiState )
+
+
+{-| Renames the menu's declaration to what is typed (Code.Move.rename), in every module
+that uses it, saving them all. As with a move, the open module's new text shows in the box.
+-}
+runRename : CodeEditor.Style -> Actions -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+runRename boxStyle actions uiState model =
+    let
+        newName : String
+        newName =
+            String.trim (inputText RenameInput uiState)
+    in
+    applyChanges
+        boxStyle
+        actions
+        (\modules -> Code.Move.rename { module_ = actions.module_, name = actions.declaration, newName = newName } modules)
+        (\changed ->
+            "Renamed "
+                ++ actions.declaration
+                ++ " to "
+                ++ newName
+                ++ (case List.filter (\name -> name /= actions.module_) changed of
+                        [] ->
+                            "."
+
+                        others ->
+                            ", here and in " ++ namesList others ++ "."
+                   )
+        )
+        uiState
+        model
+
+
+{-| "Move to another module": asks which module, offering the module's own name and a dot
+to go on typing.
+-}
+startMove : Actions -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+startMove actions uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Input) uiState
+
+        start : String
+        start =
+            actions.module_ ++ "."
+    in
+    case Code.Move.movesWith actions.declaration (CodeEditor.text editor) of
+        Ok others ->
+            ( { model | actions = Just { actions | step = ChoosingModule 0 others } }
+            , uiState
+                |> Ui.insertElement
+                    (UiId.Code MoveTargetInput)
+                    (Ui.TextInputState
+                        { current = { text = start, cursorPosition = String.length start, cursorSize = 0 }
+                        , undoHistory = []
+                        , redoHistory = []
+                        , lastClick = Nothing
+                        }
+                    )
+                |> Ui.setFocus (Just (UiId.Code MoveTargetInput))
+            )
+
+        Err problem ->
+            ( { model | actions = Just { actions | step = ActionMessage False problem } }, uiState )
 
 
 {-| What is typed in the box for the module to move to.
@@ -2298,6 +2524,9 @@ moveTargetKey boxStyle key uiState model =
                 ChoosingAction _ ->
                     Nothing
 
+                Renaming ->
+                    Nothing
+
                 ActionMessage _ _ ->
                     Nothing
 
@@ -2319,6 +2548,9 @@ moveTargetTyped model =
                 ChoosingAction _ ->
                     model
 
+                Renaming ->
+                    model
+
                 ActionMessage _ _ ->
                     model
 
@@ -2335,22 +2567,6 @@ runMove boxStyle target uiState model =
     case shownActions model of
         Just actions ->
             let
-                editor : CodeEditor.Model
-                editor =
-                    Ui.getCodeEditor (UiId.Code Input) uiState
-
-                textOf : String -> Maybe String
-                textOf name =
-                    if name == actions.module_ then
-                        Just (CodeEditor.text editor)
-
-                    else
-                        moduleText name model
-
-                modules : List ( String, String )
-                modules =
-                    List.filterMap (\name -> textOf name |> Maybe.map (Tuple.pair name)) (moduleNames model.saved)
-
                 others : List String
                 others =
                     case actions.step of
@@ -2360,51 +2576,93 @@ runMove boxStyle target uiState model =
                         ChoosingAction _ ->
                             []
 
-                        ActionMessage _ _ ->
+                        Renaming ->
                             []
 
-                focused : Ui.Model UiId.UiId
-                focused =
-                    Ui.setFocus (Just (UiId.Code Input)) uiState
+                        ActionMessage _ _ ->
+                            []
             in
-            case Code.Move.move { from = actions.module_, name = actions.declaration, to = target } modules of
-                Ok changed ->
+            applyChanges
+                boxStyle
+                actions
+                (\modules -> Code.Move.move { from = actions.module_, name = actions.declaration, to = target } modules)
+                (\changed ->
                     let
-                        withSaved : Model
-                        withSaved =
-                            List.foldl (\( name, text ) acc -> saveModule name text acc) model changed
-
                         alsoChanged : List String
                         alsoChanged =
-                            List.map Tuple.first changed |> List.filter (\name -> name /= actions.module_ && name /= target)
-
-                        message : String
-                        message =
-                            "Moved "
-                                ++ namesList (actions.declaration :: others)
-                                ++ " to "
-                                ++ target
-                                ++ (if List.isEmpty alsoChanged then
-                                        "."
-
-                                    else
-                                        ", and changed " ++ namesList alsoChanged ++ " to match."
-                                   )
+                            List.filter (\name -> name /= actions.module_ && name /= target) changed
                     in
-                    ( { withSaved | actions = Just { actions | step = ActionMessage True message } }
-                    , case List.filter (\( name, _ ) -> name == actions.module_) changed of
-                        ( _, text ) :: _ ->
-                            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle text editor |> CodeEditor.markSaved)) focused
+                    "Moved "
+                        ++ namesList (actions.declaration :: others)
+                        ++ " to "
+                        ++ target
+                        ++ (if List.isEmpty alsoChanged then
+                                "."
 
-                        [] ->
-                            focused
-                    )
-
-                Err problem ->
-                    ( { model | actions = Just { actions | step = ActionMessage False problem } }, focused )
+                            else
+                                ", and changed " ++ namesList alsoChanged ++ " to match."
+                           )
+                )
+                uiState
+                model
 
         Nothing ->
             ( model, uiState )
+
+
+{-| Runs a change of many modules (`change`, given every module with its text: the open one
+as it is in the box) and saves the modules it changes. The open one's new text shows in the
+box (one change to undo). The menu then says how it went (`message`, given the names of the
+modules changed), or what stopped it.
+-}
+applyChanges :
+    CodeEditor.Style
+    -> Actions
+    -> (List ( String, String ) -> Result String (List ( String, String )))
+    -> (List String -> String)
+    -> Ui.Model UiId.UiId
+    -> Model
+    -> ( Model, Ui.Model UiId.UiId )
+applyChanges boxStyle actions change message uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Input) uiState
+
+        textOf : String -> Maybe String
+        textOf name =
+            if name == actions.module_ then
+                Just (CodeEditor.text editor)
+
+            else
+                moduleText name model
+
+        modules : List ( String, String )
+        modules =
+            List.filterMap (\name -> textOf name |> Maybe.map (Tuple.pair name)) (moduleNames model.saved)
+
+        focused : Ui.Model UiId.UiId
+        focused =
+            Ui.setFocus (Just (UiId.Code Input)) uiState
+    in
+    case change modules of
+        Ok changed ->
+            let
+                withSaved : Model
+                withSaved =
+                    List.foldl (\( name, text ) acc -> saveModule name text acc) model changed
+            in
+            ( { withSaved | actions = Just { actions | step = ActionMessage True (message (List.map Tuple.first changed)) } }
+            , case List.filter (\( name, _ ) -> name == actions.module_) changed of
+                ( _, text ) :: _ ->
+                    Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle text editor |> CodeEditor.markSaved)) focused
+
+                [] ->
+                    focused
+            )
+
+        Err problem ->
+            ( { model | actions = Just { actions | step = ActionMessage False problem } }, focused )
 
 
 {-| "a", "a and b", "a, b and c".
@@ -2497,6 +2755,16 @@ actionsMenu typed actions model =
                                     )
                             )
                             (moveTargets typed actions model)
+
+                Renaming ->
+                    [ wrapped Color.dimTextColor ("Rename " ++ actions.declaration ++ " to")
+                    , Ui.textInput
+                        { id = UiId.Code RenameInput
+                        , style = { font = Sprite.Mono, fontSize = Sprite.Small, width = width, masked = False }
+                        , isValid = True
+                        }
+                    , wrapped Color.dimTextColor "Enter renames it here and in every module that uses it."
+                    ]
 
                 ActionMessage succeeded text ->
                     [ wrapped

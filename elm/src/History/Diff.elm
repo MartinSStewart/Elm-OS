@@ -1,4 +1,4 @@
-module History.Diff exposing (diff)
+module History.Diff exposing (changedLines, diff)
 
 {-| A line diff of two texts, written like the body of a unified diff: every line starts
 with " " (in both), "-" (only in the first) or "+" (only in the second), and "@@" lines
@@ -6,6 +6,7 @@ stand for the stretches left out, so only the changes and three lines around the
 -}
 
 import Array exposing (Array)
+import Dict exposing (Dict)
 
 
 type Op
@@ -298,3 +299,283 @@ toLine op =
 
         Added text ->
             "+" ++ text
+
+
+{-| The lines of `after` (counted from 0) that are not in `before`, in order: those that
+were added or changed, and, where lines were only removed, the line that now follows.
+Lines that moved far (past what the comparison below can match) count as changed.
+-}
+changedLines : List String -> List String -> List Int
+changedLines before after =
+    changedIn (Array.fromList before) (Array.fromList after) 0 (List.length before) 0 (List.length after)
+        |> List.sort
+        |> dedupeSorted
+
+
+dedupeSorted : List Int -> List Int
+dedupeSorted list =
+    case list of
+        a :: b :: rest ->
+            if a == b then
+                dedupeSorted (b :: rest)
+
+            else
+                a :: dedupeSorted (b :: rest)
+
+        _ ->
+            list
+
+
+{-| The changed lines of `after` between `bFrom` and `bTo` when `before` is only taken
+between `aFrom` and `aTo`.
+-}
+changedIn : Array String -> Array String -> Int -> Int -> Int -> Int -> List Int
+changedIn a b aFrom aTo bFrom bTo =
+    let
+        same : Int -> Int -> Bool
+        same i j =
+            Array.get i a == Array.get j b
+
+        prefix : Int
+        prefix =
+            countWhile (\k -> aFrom + k < aTo && bFrom + k < bTo && same (aFrom + k) (bFrom + k)) 0
+
+        aStart : Int
+        aStart =
+            aFrom + prefix
+
+        bStart : Int
+        bStart =
+            bFrom + prefix
+
+        suffix : Int
+        suffix =
+            countWhile (\k -> aTo - 1 - k >= aStart && bTo - 1 - k >= bStart && same (aTo - 1 - k) (bTo - 1 - k)) 0
+
+        aEnd : Int
+        aEnd =
+            aTo - suffix
+
+        bEnd : Int
+        bEnd =
+            bTo - suffix
+
+        n : Int
+        n =
+            aEnd - aStart
+
+        m : Int
+        m =
+            bEnd - bStart
+    in
+    if m <= 0 && n <= 0 then
+        []
+
+    else if m <= 0 then
+        -- Only removed: the line after them.
+        [ bEnd ]
+
+    else if n <= 0 then
+        List.range bStart (bEnd - 1)
+
+    else if n * m <= maxCells then
+        let
+            slice arr from to =
+                Array.toList (Array.slice from to arr)
+        in
+        opsChanged (middle (slice a aStart aEnd) (slice b bStart bEnd)) bStart []
+
+    else
+        case anchors a b aStart aEnd bStart bEnd of
+            [] ->
+                List.range bStart (bEnd - 1)
+
+            found ->
+                -- Between the lines that are the same and only once in each side.
+                let
+                    gaps : List ( Int, Int ) -> Int -> Int -> List Int
+                    gaps remaining aAt bAt =
+                        case remaining of
+                            ( i, j ) :: rest ->
+                                changedIn a b aAt i bAt j ++ gaps rest (i + 1) (j + 1)
+
+                            [] ->
+                                changedIn a b aAt aEnd bAt bEnd
+                in
+                gaps found aStart bStart
+
+
+countWhile : (Int -> Bool) -> Int -> Int
+countWhile test k =
+    if test k then
+        countWhile test (k + 1)
+
+    else
+        k
+
+
+opsChanged : List Op -> Int -> List Int -> List Int
+opsChanged ops j done =
+    case ops of
+        (Added _) :: rest ->
+            opsChanged rest (j + 1) (j :: done)
+
+        (Removed _) :: rest ->
+            -- The line that follows, unless it is added itself.
+            opsChanged rest j (j :: done)
+
+        (Same _) :: rest ->
+            opsChanged rest (j + 1) done
+
+        Skipped :: rest ->
+            opsChanged rest j done
+
+        [] ->
+            done
+
+
+{-| Pairs of positions (in `a`, in `b`) of lines found exactly once in each part, the
+longest run of them that keeps their order.
+-}
+anchors : Array String -> Array String -> Int -> Int -> Int -> Int -> List ( Int, Int )
+anchors a b aStart aEnd bStart bEnd =
+    let
+        counts : Array String -> Int -> Int -> Dict String ( Int, Int )
+        counts arr from to =
+            List.foldl
+                (\i acc ->
+                    case Array.get i arr of
+                        Just line ->
+                            Dict.update line
+                                (\existing ->
+                                    case existing of
+                                        Just ( count, first ) ->
+                                            Just ( count + 1, first )
+
+                                        Nothing ->
+                                            Just ( 1, i )
+                                )
+                                acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                (List.range from (to - 1))
+
+        inA : Dict String ( Int, Int )
+        inA =
+            counts a aStart aEnd
+
+        inB : Dict String ( Int, Int )
+        inB =
+            counts b bStart bEnd
+
+        pairs : List ( Int, Int )
+        pairs =
+            Dict.foldl
+                (\line ( countA, i ) acc ->
+                    case Dict.get line inB of
+                        Just ( 1, j ) ->
+                            if countA == 1 then
+                                ( i, j ) :: acc
+
+                            else
+                                acc
+
+                        _ ->
+                            acc
+                )
+                []
+                inA
+                |> List.sortBy Tuple.first
+    in
+    longestIncreasing pairs
+
+
+{-| The longest run of the pairs (sorted by the first number) whose second numbers rise.
+-}
+longestIncreasing : List ( Int, Int ) -> List ( Int, Int )
+longestIncreasing pairs =
+    let
+        -- tails: for each length - 1, the smallest ending second number and its pair's index
+        step ( pair, index ) ( tails, previous ) =
+            let
+                second : Int
+                second =
+                    Tuple.second pair
+
+                position : Int
+                position =
+                    search second tails 0 (Array.length tails)
+
+                entry : ( Int, Int )
+                entry =
+                    ( second, index )
+
+                before : Maybe Int
+                before =
+                    if position == 0 then
+                        Nothing
+
+                    else
+                        Array.get (position - 1) tails |> Maybe.map Tuple.second
+            in
+            ( if position == Array.length tails then
+                Array.push entry tails
+
+              else
+                Array.set position entry tails
+            , Dict.insert index before previous
+            )
+
+        search : Int -> Array ( Int, Int ) -> Int -> Int -> Int
+        search value tails low high =
+            if low >= high then
+                low
+
+            else
+                let
+                    mid : Int
+                    mid =
+                        (low + high) // 2
+                in
+                case Array.get mid tails of
+                    Just ( tail, _ ) ->
+                        if tail < value then
+                            search value tails (mid + 1) high
+
+                        else
+                            search value tails low mid
+
+                    Nothing ->
+                        low
+
+        indexed : List ( ( Int, Int ), Int )
+        indexed =
+            List.indexedMap (\i pair -> ( pair, i )) pairs
+
+        ( finalTails, links ) =
+            List.foldl step ( Array.empty, Dict.empty ) indexed
+
+        pairsArray : Array ( Int, Int )
+        pairsArray =
+            Array.fromList pairs
+
+        walkBack : Maybe Int -> List ( Int, Int ) -> List ( Int, Int )
+        walkBack index acc =
+            case index of
+                Just i ->
+                    walkBack (Dict.get i links |> Maybe.andThen identity)
+                        (case Array.get i pairsArray of
+                            Just pair ->
+                                pair :: acc
+
+                            Nothing ->
+                                acc
+                        )
+
+                Nothing ->
+                    acc
+    in
+    walkBack (Array.get (Array.length finalTails - 1) finalTails |> Maybe.map Tuple.second) []

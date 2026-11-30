@@ -22,7 +22,6 @@ import Email
 import Email.Types
 import HackerNews
 import HackerNews.Types
-import History
 import History.Types
 import Install
 import Install.Types
@@ -974,13 +973,16 @@ field_Code_Types_Actions put value i =
 tree_Code_Types_ActionsStep put value =
     case value of
         Code.Types.ChoosingAction _ ->
-            ModelTree.variant "ChoosingAction" 1 (args_Code_Types_ActionsStep put value) [] (ModelTree.unchanged put value)
+            ModelTree.variant "ChoosingAction" 1 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
         Code.Types.ChoosingModule _ _ ->
-            ModelTree.variant "ChoosingModule" 2 (args_Code_Types_ActionsStep put value) [] (ModelTree.unchanged put value)
+            ModelTree.variant "ChoosingModule" 2 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
+
+        Code.Types.Renaming ->
+            ModelTree.variant "Renaming" 0 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
         Code.Types.ActionMessage _ _ ->
-            ModelTree.variant "ActionMessage" 2 (args_Code_Types_ActionsStep put value) [] (ModelTree.unchanged put value)
+            ModelTree.variant "ActionMessage" 2 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
 
 args_Code_Types_ActionsStep put value i =
@@ -996,6 +998,9 @@ args_Code_Types_ActionsStep put value i =
                 _ ->
                     ModelTree.list ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ChoosingModule a0 new))) a1
 
+        Code.Types.Renaming ->
+            ModelTree.noChild i
+
         Code.Types.ActionMessage a0 a1 ->
             case i of
                 0 ->
@@ -1003,6 +1008,15 @@ args_Code_Types_ActionsStep put value i =
 
                 _ ->
                     ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ActionMessage a0 new))) a1
+
+
+names_Code_Types_ActionsStep =
+    [ "Renaming"
+    ]
+
+
+choose_Code_Types_ActionsStep put _ =
+    ModelTree.apply put Code.Types.Renaming
 
 
 tree_Code_Types_BuildStatus put value =
@@ -1310,6 +1324,9 @@ tree_Code_Types_UiId put value =
         Code.Types.MoveTargetButton _ ->
             ModelTree.variant "MoveTargetButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
+        Code.Types.RenameInput ->
+            ModelTree.variant "RenameInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
 
 args_Code_Types_UiId put value i =
     case value of
@@ -1409,6 +1426,9 @@ args_Code_Types_UiId put value i =
         Code.Types.MoveTargetButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.MoveTargetButton new))) a0
 
+        Code.Types.RenameInput ->
+            ModelTree.noChild i
+
 
 names_Code_Types_UiId =
     [ "OpenButton"
@@ -1439,6 +1459,7 @@ names_Code_Types_UiId =
     , "UsagesCloseButton"
     , "ProblemsViewport"
     , "MoveTargetInput"
+    , "RenameInput"
     ]
 
 
@@ -1525,8 +1546,11 @@ choose_Code_Types_UiId put i =
         26 ->
             ModelTree.apply put Code.Types.ProblemsViewport
 
-        _ ->
+        27 ->
             ModelTree.apply put Code.Types.MoveTargetInput
+
+        _ ->
+            ModelTree.apply put Code.Types.RenameInput
 
 
 tree_Code_Types_UsageList put value =
@@ -1561,8 +1585,24 @@ field_CodeEditor_Change put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | inserted = x })) value.inserted
 
 
+tree_CodeEditor_Changes put value =
+    ModelTree.record [ "revision", "key", "ranges" ] (field_CodeEditor_Changes put value)
+
+
+field_CodeEditor_Changes put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revision = x })) value.revision
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | key = x })) value.key
+
+        _ ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | ranges = x })) value.ranges
+
+
 tree_CodeEditor_Model put value =
-    ModelTree.record [ "document", "cursorPosition", "cursorSize", "undoHistory", "redoHistory", "lastClick", "revision", "nextRevision", "savedRevision", "offset", "target", "momentum", "bottom", "goalX", "grab", "scrollbarShown", "scrollbarWidened" ] (field_CodeEditor_Model put value)
+    ModelTree.record [ "document", "cursorPosition", "cursorSize", "undoHistory", "redoHistory", "lastClick", "revision", "nextRevision", "savedRevision", "offset", "target", "momentum", "bottom", "goalX", "grab", "scrollbarShown", "scrollbarWidened", "changes" ] (field_CodeEditor_Model put value)
 
 
 field_CodeEditor_Model put value i =
@@ -1615,8 +1655,11 @@ field_CodeEditor_Model put value i =
         15 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarShown = x })) value.scrollbarShown
 
-        _ ->
+        16 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarWidened = x })) value.scrollbarWidened
+
+        _ ->
+            tree_CodeEditor_Changes (ModelTree.Put (\x -> ModelTree.apply put { value | changes = x })) value.changes
 
 
 tree_CodeEditor_Selection put value =
@@ -2495,98 +2538,6 @@ choose_HackerNews_Types_UiId put i =
             ModelTree.apply put HackerNews.Types.CommentLink
 
 
-tree_History_Detail put value =
-    case value of
-        History.DetailLoading ->
-            ModelTree.variant "DetailLoading" 0 (args_History_Detail put value) names_History_Detail (choose_History_Detail put)
-
-        History.DetailFailed _ ->
-            ModelTree.variant "DetailFailed" 1 (args_History_Detail put value) names_History_Detail (choose_History_Detail put)
-
-        History.DetailFiles _ ->
-            ModelTree.variant "DetailFiles" 1 (args_History_Detail put value) names_History_Detail (choose_History_Detail put)
-
-
-args_History_Detail put value i =
-    case value of
-        History.DetailLoading ->
-            ModelTree.noChild i
-
-        History.DetailFailed a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (History.DetailFailed new))) a0
-
-        History.DetailFiles a0 ->
-            ModelTree.list tree_History_Types_FileChange (ModelTree.Put (\new -> ModelTree.apply put (History.DetailFiles new))) a0
-
-
-names_History_Detail =
-    [ "DetailLoading"
-    ]
-
-
-choose_History_Detail put _ =
-    ModelTree.apply put History.DetailLoading
-
-
-tree_History_Head put value =
-    ModelTree.record [ "name", "sha" ] (field_History_Head put value)
-
-
-field_History_Head put value i =
-    case i of
-        0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
-
-        _ ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
-
-
-tree_History_Model put value =
-    ModelTree.record [ "isOpen", "generation", "waiting", "heads", "commits", "error", "selected", "details", "baseCommit", "bases", "baseGeneration", "baseWaiting", "asked" ] (field_History_Model put value)
-
-
-field_History_Model put value i =
-    case i of
-        0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
-
-        1 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | generation = x })) value.generation
-
-        2 ->
-            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x })) value.waiting
-
-        3 ->
-            ModelTree.list tree_History_Head (ModelTree.Put (\x -> ModelTree.apply put { value | heads = x })) value.heads
-
-        4 ->
-            ModelTree.seqDict ModelTree.string tree_History_Types_Commit (ModelTree.Put (\x -> ModelTree.apply put { value | commits = x })) value.commits
-
-        5 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
-
-        6 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
-
-        7 ->
-            ModelTree.seqDict ModelTree.string tree_History_Detail (ModelTree.Put (\x -> ModelTree.apply put { value | details = x })) value.details
-
-        8 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | baseCommit = x })) value.baseCommit
-
-        9 ->
-            ModelTree.seqDict ModelTree.string (ModelTree.maybe ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | bases = x })) value.bases
-
-        10 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | baseGeneration = x })) value.baseGeneration
-
-        11 ->
-            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | baseWaiting = x })) value.baseWaiting
-
-        _ ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | asked = x })) value.asked
-
-
 tree_History_Types_Commit put value =
     ModelTree.record [ "sha", "parents", "subject", "description", "author", "time" ] (field_History_Types_Commit put value)
 
@@ -2612,6 +2563,39 @@ field_History_Types_Commit put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | time = x })) value.time
 
 
+tree_History_Types_Detail put value =
+    case value of
+        History.Types.DetailLoading ->
+            ModelTree.variant "DetailLoading" 0 (args_History_Types_Detail put value) names_History_Types_Detail (choose_History_Types_Detail put)
+
+        History.Types.DetailFailed _ ->
+            ModelTree.variant "DetailFailed" 1 (args_History_Types_Detail put value) names_History_Types_Detail (choose_History_Types_Detail put)
+
+        History.Types.DetailFiles _ ->
+            ModelTree.variant "DetailFiles" 1 (args_History_Types_Detail put value) names_History_Types_Detail (choose_History_Types_Detail put)
+
+
+args_History_Types_Detail put value i =
+    case value of
+        History.Types.DetailLoading ->
+            ModelTree.noChild i
+
+        History.Types.DetailFailed a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (History.Types.DetailFailed new))) a0
+
+        History.Types.DetailFiles a0 ->
+            ModelTree.list tree_History_Types_FileChange (ModelTree.Put (\new -> ModelTree.apply put (History.Types.DetailFiles new))) a0
+
+
+names_History_Types_Detail =
+    [ "DetailLoading"
+    ]
+
+
+choose_History_Types_Detail put _ =
+    ModelTree.apply put History.Types.DetailLoading
+
+
 tree_History_Types_FileChange put value =
     ModelTree.record [ "filename", "status", "patch" ] (field_History_Types_FileChange put value)
 
@@ -2626,6 +2610,65 @@ field_History_Types_FileChange put value i =
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | patch = x })) value.patch
+
+
+tree_History_Types_Head put value =
+    ModelTree.record [ "name", "sha" ] (field_History_Types_Head put value)
+
+
+field_History_Types_Head put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
+
+
+tree_History_Types_Model put value =
+    ModelTree.record [ "isOpen", "generation", "waiting", "heads", "commits", "error", "selected", "details", "baseCommit", "bases", "baseGeneration", "baseWaiting", "asked" ] (field_History_Types_Model put value)
+
+
+field_History_Types_Model put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | generation = x })) value.generation
+
+        2 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x })) value.waiting
+
+        3 ->
+            ModelTree.list tree_History_Types_Head (ModelTree.Put (\x -> ModelTree.apply put { value | heads = x })) value.heads
+
+        4 ->
+            ModelTree.seqDict ModelTree.string tree_History_Types_Commit (ModelTree.Put (\x -> ModelTree.apply put { value | commits = x })) value.commits
+
+        5 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+        6 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
+
+        7 ->
+            ModelTree.seqDict ModelTree.string tree_History_Types_Detail (ModelTree.Put (\x -> ModelTree.apply put { value | details = x })) value.details
+
+        8 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | baseCommit = x })) value.baseCommit
+
+        9 ->
+            ModelTree.seqDict ModelTree.string (ModelTree.maybe ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | bases = x })) value.bases
+
+        10 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | baseGeneration = x })) value.baseGeneration
+
+        11 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | baseWaiting = x })) value.baseWaiting
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | asked = x })) value.asked
 
 
 tree_History_Types_UiId put value =
@@ -3344,7 +3387,7 @@ field_Main_Model put value i =
             tree_Install_Model (ModelTree.Put (\x -> ModelTree.apply put { value | install = x })) value.install
 
         55 ->
-            tree_History_Model (ModelTree.Put (\x -> ModelTree.apply put { value | history = x })) value.history
+            tree_History_Types_Model (ModelTree.Put (\x -> ModelTree.apply put { value | history = x })) value.history
 
         56 ->
             tree_ModelViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | modelViewer = x })) value.modelViewer

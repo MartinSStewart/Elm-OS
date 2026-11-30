@@ -5,6 +5,7 @@ import CodeEditor.Document as Document exposing (Document)
 import ElmSyntax
 import Expect
 import Fuzz exposing (Fuzzer)
+import History.Diff as Diff
 import Keyboard
 import Sprite
 import Test exposing (Test)
@@ -333,6 +334,35 @@ editing =
                     |> (\editor -> Tuple.first (CodeEditor.keyMsg style False True Keyboard.Tab editor))
                     |> CodeEditor.text
                     |> Expect.equal "    a"
+            )
+        , Test.test "changed lines: added, changed and removed"
+            (\_ ->
+                Diff.changedLines [ "a", "b", "c", "d", "e" ] [ "a", "B", "c", "x", "y", "e" ]
+                    |> Expect.equal [ 1, 3, 4 ]
+            )
+        , Test.test "changed lines: a removed line marks the one after it"
+            (\_ ->
+                Diff.changedLines [ "a", "b", "c" ] [ "a", "c" ]
+                    |> Expect.equal [ 1 ]
+            )
+        , Test.test "changed lines: two edits far apart in a long file stay small"
+            (\_ ->
+                let
+                    before =
+                        List.map (\i -> "line " ++ String.fromInt i) (List.range 1 3000)
+
+                    after =
+                        List.indexedMap
+                            (\i l ->
+                                if i == 10 || i == 2900 then
+                                    l ++ "!"
+
+                                else
+                                    l
+                            )
+                            before
+                in
+                Diff.changedLines before after |> Expect.equal [ 10, 2900 ]
             )
         , Test.test "Down keeps the column through a short line"
             (\_ ->

@@ -179,13 +179,27 @@ generate options files =
             generateWith options2 (Dict.map (\_ m -> { m | source = Source.rewrite m.file m.source }) modules) modelKey msgKey configKey
                 |> Result.map
                     (\result ->
-                        -- SourceCode.elm holding every module's text, as it was written.
+                        -- SourceCode.elm holding every module's text, as it was written,
+                        -- but Generated/ModelTree.elm as written here: the Code app shows
+                        -- the program's sources as it was built, and a build made on the
+                        -- computer (host/init/src/build.rs) brings this one back to it.
+                        let
+                            builtText s =
+                                if s.path == modelTreePath then
+                                    List.filter (\f -> f.path == modelTreePath) result.files
+                                        |> List.head
+                                        |> Maybe.map .source
+                                        |> Maybe.withDefault s.source
+
+                                else
+                                    s.source
+                        in
                         { result
                             | files =
                                 List.map
                                     (\f ->
                                         if f.path == "SourceCode.elm" then
-                                            { f | source = Source.sourceCodeModule (List.map (\s -> ( s.path, s.source )) files) }
+                                            { f | source = Source.sourceCodeModule (List.map (\s -> ( s.path, builtText s )) files) }
 
                                         else
                                             f

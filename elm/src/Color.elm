@@ -29,6 +29,7 @@ module Color exposing
     , rgb
     , rgb255
     , rgba255
+    , scrollbarChangedMarkColor
     , scrollbarColor
     , scrollbarErrorMarkColor
     , scrollbarMarkColor
@@ -216,6 +217,13 @@ dangerColor =
 scrollbarColor : Int -> Color
 scrollbarColor alpha =
     rgba255 232 226 220 alpha
+
+
+{-| The bars on a scroll bar's track that show which lines differ from the last commit.
+-}
+scrollbarChangedMarkColor : Color
+scrollbarChangedMarkColor =
+    rgb255 92 170 255
 
 
 {-| The bars on a scroll bar's track that show where the problems of a check are.
