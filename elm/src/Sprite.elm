@@ -72,6 +72,7 @@ import Bytes.Encode as BE
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
+import FlatArray exposing (FlatArray)
 import Image exposing (Image)
 import NotoSans
 import Quantity exposing (Quantity(..))
@@ -685,40 +686,57 @@ asciiChars =
         )
 
 
-charToInt : Dict Char Int
-charToInt =
-    asciiChars |> List.indexedMap (\index char -> ( char, index )) |> Dict.fromList
+{-| Each character's place in `asciiChars`, by character code, or -1 where the pixel font
+doesn't have it.
+-}
+charIndexes : FlatArray Int
+charIndexes =
+    asciiChars
+        |> List.foldl
+            (\char ( index, array ) -> ( index + 1, Array.set (Char.toCode char) index array ))
+            ( 0, Array.repeat (List.foldl (\char high -> max (Char.toCode char) high) 0 asciiChars + 1) -1 )
+        |> Tuple.second
+        |> FlatArray.fromArray
 
 
 {-| A character's place in `asciiChars`, if the pixel font has it.
 -}
 asciiIndex : Char -> Maybe Int
 asciiIndex char =
-    Dict.get char charToInt
+    case FlatArray.get (Char.toCode char) charIndexes of
+        Just index ->
+            if index < 0 then
+                Nothing
+
+            else
+                Just index
+
+        Nothing ->
+            Nothing
 
 
 {-| The character at a place in `asciiChars` (a space if there is none there).
 -}
 asciiChar : Int -> Char
 asciiChar index =
-    Array.get index asciiCharArray |> Maybe.withDefault ' '
+    FlatArray.get index asciiCharArray |> Maybe.withDefault ' '
 
 
-asciiCharArray : Array Char
+asciiCharArray : FlatArray Char
 asciiCharArray =
-    Array.fromList asciiChars
+    FlatArray.fromList asciiChars
 
 
 questionMark : Int
 questionMark =
-    Dict.get '?' charToInt |> Maybe.withDefault 0
+    asciiIndex '?' |> Maybe.withDefault 0
 
 
 charTexturePosition : Char -> ( Int, Int )
 charTexturePosition char =
     let
         index =
-            Dict.get char charToInt |> Maybe.withDefault questionMark
+            asciiIndex char |> Maybe.withDefault questionMark
     in
     -- Each glyph's edge pixels are repeated around it in the atlas, so they are 2 pixels apart.
     ( modBy charsPerRow index * (Tuple.first charSize + 2) + 1, index // charsPerRow * (Tuple.second charSize + 2) + 1 )
@@ -824,45 +842,41 @@ layoutLine fontSize font string =
             )
 
         Sans style ->
-            let
-                v =
-                    variant style
-
-                ( placed, end ) =
-                    layoutSans v.kerning (face v (sansSize fontSize)) string
-            in
-            ( List.map (\( at, char, _ ) -> ( at, char )) placed, end )
+            layoutSans (metrics style) (face (variant style) (sansSize fontSize)).size string
 
 
-{-| Noto Sans's glyphs for one line, with where each starts (1/64 device pixels), kerned.
-The pen moves in font units and is only turned into pixels for each glyph, so rounding
-never adds up along the line.
+{-| Where each of a line's Noto Sans characters starts (1/64 device pixels), kerned, for a face
+of `size`. The pen moves in font units and is only turned into pixels for each character, so
+rounding never adds up along the line. Advances are the same in every face, so `Metrics` has them.
 -}
-layoutSans : Dict ( Char, Char ) Int -> NotoSans.Face -> String -> ( List ( Int, Char, NotoSans.Glyph ), Int )
-layoutSans kerning f string =
+layoutSans : Metrics -> Int -> String -> ( List ( Int, Char ), Int )
+layoutSans m size string =
     let
-        missing =
-            missingGlyph f
-
         step char ( pen, previous, acc ) =
             let
+                code : Int
+                code =
+                    Char.toCode char
+
+                at : Int
                 at =
-                    case Dict.get ( previous, char ) kerning of
-                        Just k ->
-                            pen + k
+                    case FlatArray.get previous m.kerning of
+                        Just after ->
+                            if Dict.isEmpty after then
+                                pen
+
+                            else
+                                pen + (Dict.get code after |> Maybe.withDefault 0)
 
                         Nothing ->
                             pen
-
-                glyph =
-                    Dict.get char f.glyphs |> Maybe.withDefault missing
             in
-            ( at + glyph.advance, char, ( unitsTo64 f.size at, char, glyph ) :: acc )
+            ( at + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance), code, ( unitsTo64 size at, char ) :: acc )
 
         ( end, _, placed ) =
-            String.foldl step ( 0, ' ', [] ) string
+            String.foldl step ( 0, Char.toCode ' ', [] ) string
     in
-    ( List.reverse placed, unitsTo64 f.size end )
+    ( List.reverse placed, unitsTo64 size end )
 
 
 {-| Where each segment of one line starts, in 1/64 UI pixels from the left, and
@@ -1243,7 +1257,7 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
 
                         at : Int
                         at =
-                            case Array.get previous m.kerning of
+                            case FlatArray.get previous m.kerning of
                                 Just after ->
                                     if Dict.isEmpty after then
                                         pen
@@ -1256,7 +1270,7 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
 
                         glyph : NotoSans.Glyph
                         glyph =
-                            Array.get code table.glyphs |> Maybe.withDefault table.missing
+                            FlatArray.get code table.glyphs |> Maybe.withDefault table.missing
                     in
                     ( at + glyph.advance
                     , code
@@ -1293,11 +1307,11 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
     ( List.concat (List.reverse drawn), unitsTo64 (faceTable style (sansSize fontSize)).size end )
 
 
-{-| A face's glyphs in an Array by character code (quicker to look up than its Dict),
-with the one drawn for characters it doesn't have.
+{-| A face's glyphs in a FlatArray by character code (quicker to look up than its Dict,
+or an Array), with the one drawn for characters it doesn't have.
 -}
 type alias FaceTable =
-    { size : Int, glyphs : Array NotoSans.Glyph, missing : NotoSans.Glyph }
+    { size : Int, glyphs : FlatArray NotoSans.Glyph, missing : NotoSans.Glyph }
 
 
 makeFaceTable : NotoSans.Face -> FaceTable
@@ -1313,6 +1327,7 @@ makeFaceTable f =
             (\char glyph array -> Array.set (Char.toCode char) glyph array)
             (Array.repeat (Dict.foldl (\char _ high -> max (Char.toCode char) high) 0 f.glyphs + 1) missing)
             f.glyphs
+            |> FlatArray.fromArray
     , missing = missing
     }
 
@@ -1336,7 +1351,7 @@ faceTable style size =
                     t
 
                 [] ->
-                    { size = size, glyphs = Array.empty, missing = { x = 0, y = 0, w = 0, h = 0, left = 0, top = 0, advance = 0 } }
+                    { size = size, glyphs = FlatArray.empty, missing = { x = 0, y = 0, w = 0, h = 0, left = 0, top = 0, advance = 0 } }
 
 
 {-| Every face of a style as a `FaceTable`, made once.
@@ -2047,13 +2062,13 @@ width64 fontSize font string =
                             Char.toCode char
                     in
                     if code < 128 && previous < 128 then
-                        ( pen + (Array.get (previous * 128 + code) m.asciiPairs |> Maybe.withDefault 0), code )
+                        ( pen + (FlatArray.get (previous * 128 + code) m.asciiPairs |> Maybe.withDefault 0), code )
 
                     else
                         let
                             kern : Int
                             kern =
-                                case Array.get previous m.kerning of
+                                case FlatArray.get previous m.kerning of
                                     Just after ->
                                         if Dict.isEmpty after then
                                             0
@@ -2064,7 +2079,7 @@ width64 fontSize font string =
                                     Nothing ->
                                         0
                         in
-                        ( pen + kern + (Array.get code m.advances |> Maybe.withDefault m.missingAdvance), code )
+                        ( pen + kern + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance), code )
                 )
                 ( 0, Char.toCode ' ' )
                 string
@@ -2073,14 +2088,14 @@ width64 fontSize font string =
 
 
 {-| A Noto Sans style's advances and kerning (font units, the same at every size), in
-Arrays indexed by character code: an Array.get is a good deal quicker than a Dict.get
+FlatArrays indexed by character code: a FlatArray.get is a good deal quicker than a Dict.get
 with a Char, let alone a pair of them. `kerning` has, for each character, how much
 closer or further the characters after it go. `asciiPairs` has, for two ASCII characters
 (at first \* 128 + second), the kerning between them plus the second's advance: one
 look-up for most characters.
 -}
 type alias Metrics =
-    { advances : Array Int, missingAdvance : Int, kerning : Array (Dict Int Int), asciiPairs : Array Int }
+    { advances : FlatArray Int, missingAdvance : Int, kerning : FlatArray (Dict Int Int), asciiPairs : FlatArray Int }
 
 
 makeMetrics : Style -> Metrics
@@ -2121,15 +2136,16 @@ makeMetrics style =
                 (Array.repeat (List.foldl (\( code, _ ) high -> max code high) 0 glyphs + 1) missing)
                 glyphs
     in
-    { advances = advances
+    { advances = FlatArray.fromArray advances
     , missingAdvance = missing
     , kerning =
         Dict.foldl
             (\code after array -> Array.set code after array)
             (Array.repeat (Dict.foldl (\code _ high -> max code high) 0 kerning + 1) Dict.empty)
             kerning
+            |> FlatArray.fromArray
     , asciiPairs =
-        Array.initialize (128 * 128)
+        FlatArray.initialize (128 * 128)
             (\i ->
                 let
                     code : Int

@@ -125,6 +125,7 @@ steps =
                         in
                         timed "snapshot of HackerNews.Model" (\() -> Wire.toBytes (HackerNews.w3_encode_Model open) |> Bytes.width)
                             |> Task.andThen (\_ -> timed "lay out 100,000 characters (Sprite.textSize)" (\() -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) (String.slice 1000000 1100000 Fixture.item)))
+                            |> Task.andThen (\_ -> timed "lay out 2,000,000 characters (Sprite.textSize)" (\() -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) (String.slice 1000000 3000000 Fixture.item)))
                             |> Task.andThen (\_ -> frame (Coord.xy 1280 800) open)
                             |> Task.andThen (\_ -> frame (Coord.xy 2560 1600) open)
                             |> Task.andThen (\_ -> screenshotViewer 1 open)

@@ -1,4 +1,4 @@
-From e5c343bc5235b1d700b42bb425def7ea69c4a08a Mon Sep 17 00:00:00 2001
+From f84b85e5de0272d07ba3a3f4ea4929dad28ef164 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 23 Nov 2026 20:39:09 +0000
 Subject: [PATCH] Build objects with EcoSplit's parallel backend and read
@@ -21,7 +21,7 @@ than capped at one partition per 2000 functions.
  2 files changed, 77 insertions(+), 5 deletions(-)
 
 diff --git a/runtime/src/codegen/EcoBackend.cpp b/runtime/src/codegen/EcoBackend.cpp
-index ae64c078..3a36dcd5 100644
+index 1ce5e74a..5b724ddf 100644
 --- a/runtime/src/codegen/EcoBackend.cpp
 +++ b/runtime/src/codegen/EcoBackend.cpp
 @@ -887,7 +887,10 @@ unsigned choosePartitionCountForCount(unsigned numDefinedFns, unsigned request,
