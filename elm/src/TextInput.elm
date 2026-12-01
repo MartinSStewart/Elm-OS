@@ -9,7 +9,6 @@ module TextInput exposing
     , forgetClicks
     , init
     , insertText
-    , isWordChar
     , keyMsg
     , mouseDown
     , mouseDownMove
@@ -23,6 +22,8 @@ module TextInput exposing
     , size
     , view
     , withText
+    , wordEnd
+    , wordStart
     )
 
 {-| town-collab's single-line text input (src/TextInput.elm in
@@ -173,20 +174,8 @@ keyMsg ctrlDown shiftDown key model =
         ( False, _, Keyboard.Spacebar ) ->
             ( pushState (insertText " ") model, NoOutMsg )
 
-        ( True, False, Keyboard.ArrowLeft ) ->
-            ( replaceState
-                (\state ->
-                    { state
-                        | cursorPosition =
-                            if state.cursorSize == 0 then
-                                0
-
-                            else
-                                selectionMin state
-                        , cursorSize = 0
-                    }
-                )
-                model
+        ( True, _, Keyboard.ArrowLeft ) ->
+            ( replaceState (\state -> moveCursor shiftDown (wordStart state.text state.cursorPosition) state) model
             , NoOutMsg
             )
 
@@ -225,20 +214,8 @@ keyMsg ctrlDown shiftDown key model =
             , NoOutMsg
             )
 
-        ( True, False, Keyboard.ArrowRight ) ->
-            ( replaceState
-                (\state ->
-                    { state
-                        | cursorPosition =
-                            if state.cursorSize == 0 then
-                                String.length state.text
-
-                            else
-                                selectionMax state
-                        , cursorSize = 0
-                    }
-                )
-                model
+        ( True, _, Keyboard.ArrowRight ) ->
+            ( replaceState (\state -> moveCursor shiftDown (wordEnd state.text state.cursorPosition) state) model
             , NoOutMsg
             )
 
@@ -311,11 +288,20 @@ keyMsg ctrlDown shiftDown key model =
             ( pushState
                 (\state ->
                     if state.cursorSize == 0 then
-                        { state
-                            | text = String.dropLeft state.cursorPosition state.text
-                            , cursorPosition = 0
-                            , cursorSize = 0
-                        }
+                        deleteSelection (moveCursor True (wordStart state.text state.cursorPosition) state)
+
+                    else
+                        deleteSelection state
+                )
+                model
+            , NoOutMsg
+            )
+
+        ( True, False, Keyboard.Delete ) ->
+            ( pushState
+                (\state ->
+                    if state.cursorSize == 0 then
+                        deleteSelection (moveCursor True (wordEnd state.text state.cursorPosition) state)
 
                     else
                         deleteSelection state
@@ -362,6 +348,18 @@ keyMsg ctrlDown shiftDown key model =
 
         _ ->
             ( model, NoOutMsg )
+
+
+{-| Put the cursor at `position`, keeping the other end of the selection where it is if
+`extend`.
+-}
+moveCursor : Bool -> Int -> State -> State
+moveCursor extend position state =
+    if extend then
+        { state | cursorPosition = position, cursorSize = state.cursorPosition + state.cursorSize - position }
+
+    else
+        { state | cursorPosition = position, cursorSize = 0 }
 
 
 setCursorSize : Int -> State -> State
@@ -548,6 +546,109 @@ selectClicks clicks index state =
 isWordChar : Char -> Bool
 isWordChar char =
     Char.isAlphaNum char || char == '_'
+
+
+{-| What Ctrl+Left and Ctrl+Right treat as one step: a run of letters, digits and
+underscores, or a run of other symbols. Spaces and tabs are skipped before either, and a
+line break is a step of its own.
+-}
+type CharKind
+    = Blank
+    | LineBreak
+    | WordChar
+    | Symbol
+
+
+charKind : Char -> CharKind
+charKind char =
+    if char == '\n' then
+        LineBreak
+
+    else if char == ' ' || char == '\t' || char == '\u{000D}' then
+        Blank
+
+    else if isWordChar char then
+        WordChar
+
+    else
+        Symbol
+
+
+{-| Where Ctrl+Left goes from caret `index`, like VS Code: past the spaces before it, then
+past the word or the run of symbols before those. It stops at the start of a line, and from
+there goes back over just the one line break.
+-}
+wordStart : String -> Int -> Int
+wordStart text index =
+    index - wordStep (String.left index text |> String.toList |> List.reverse)
+
+
+{-| Where Ctrl+Right goes from caret `index`, the same way forwards: it stops at the end of
+a line, and from there goes over just the one line break.
+-}
+wordEnd : String -> Int -> Int
+wordEnd text index =
+    index + wordStep (String.dropLeft index text |> String.toList)
+
+
+{-| How many of `chars` (nearest the caret first) one word step goes over.
+-}
+wordStep : List Char -> Int
+wordStep chars =
+    case chars of
+        first :: rest ->
+            case charKind first of
+                LineBreak ->
+                    1
+
+                Blank ->
+                    let
+                        blanks : Int
+                        blanks =
+                            countKind Blank chars 0
+                    in
+                    case List.drop blanks chars of
+                        next :: _ ->
+                            case charKind next of
+                                LineBreak ->
+                                    blanks
+
+                                Blank ->
+                                    blanks
+
+                                WordChar ->
+                                    countKind WordChar (List.drop blanks chars) blanks
+
+                                Symbol ->
+                                    countKind Symbol (List.drop blanks chars) blanks
+
+                        [] ->
+                            blanks
+
+                WordChar ->
+                    countKind WordChar rest 1
+
+                Symbol ->
+                    countKind Symbol rest 1
+
+        [] ->
+            0
+
+
+{-| `count` plus how many of `chars` from the start are of `kind`.
+-}
+countKind : CharKind -> List Char -> Int -> Int
+countKind kind chars count =
+    case chars of
+        first :: rest ->
+            if charKind first == kind then
+                countKind kind rest (count + 1)
+
+            else
+                count
+
+        [] ->
+            count
 
 
 {-| The start and end of the word at caret `index`: the one it touches, or if it is among

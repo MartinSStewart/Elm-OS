@@ -803,13 +803,8 @@ nearestCaret positions x =
 -- WORDS
 
 
-type Phase
-    = Symbols
-    | Word
-
-
-{-| The start of the word before `index`: skips anything that isn't a letter, digit or
-underscore (line breaks too), then those.
+{-| Where Ctrl+Left goes from caret `index` (see `TextInput.wordStart`): within its line,
+or from the start of a line back over the one line break.
 -}
 wordStart : Document -> Int -> Int
 wordStart document index =
@@ -817,82 +812,38 @@ wordStart document index =
         ( line, column ) =
             Document.position index document
     in
-    index - countBack document line (String.left column (Document.line line document).text |> String.toList |> List.reverse) Symbols 0
+    if column == 0 then
+        if line > 0 then
+            index - 1
+
+        else
+            index
+
+    else
+        index - column + TextInput.wordStart (Document.line line document).text column
 
 
-countBack : Document -> Int -> List Char -> Phase -> Int -> Int
-countBack document line chars phase count =
-    case chars of
-        char :: rest ->
-            case phase of
-                Symbols ->
-                    if TextInput.isWordChar char then
-                        countBack document line chars Word count
-
-                    else
-                        countBack document line rest Symbols (count + 1)
-
-                Word ->
-                    if TextInput.isWordChar char then
-                        countBack document line rest Word (count + 1)
-
-                    else
-                        count
-
-        [] ->
-            case phase of
-                Symbols ->
-                    if line > 0 then
-                        countBack document (line - 1) ((Document.line (line - 1) document).text |> String.toList |> List.reverse) Symbols (count + 1)
-
-                    else
-                        count
-
-                Word ->
-                    count
-
-
-{-| The end of the word after `index`, the same way.
+{-| Where Ctrl+Right goes from caret `index`, the same way forwards.
 -}
 wordEnd : Document -> Int -> Int
 wordEnd document index =
     let
         ( line, column ) =
             Document.position index document
+
+        lineText : String
+        lineText =
+            (Document.line line document).text
     in
-    index + countForward document line (String.dropLeft column (Document.line line document).text |> String.toList) Symbols 0
+    if column >= String.length lineText then
+        if line < Document.lineCount document - 1 then
+            index + 1
 
+        else
+            index
 
-countForward : Document -> Int -> List Char -> Phase -> Int -> Int
-countForward document line chars phase count =
-    case chars of
-        char :: rest ->
-            case phase of
-                Symbols ->
-                    if TextInput.isWordChar char then
-                        countForward document line chars Word count
-
-                    else
-                        countForward document line rest Symbols (count + 1)
-
-                Word ->
-                    if TextInput.isWordChar char then
-                        countForward document line rest Word (count + 1)
-
-                    else
-                        count
-
-        [] ->
-            case phase of
-                Symbols ->
-                    if line < Document.lineCount document - 1 then
-                        countForward document (line + 1) ((Document.line (line + 1) document).text |> String.toList) Symbols (count + 1)
-
-                    else
-                        count
-
-                Word ->
-                    count
+    else
+        index - column + TextInput.wordEnd lineText column
 
 
 {-| Takes up to four spaces (or one tab) off the start of each line the selection touches, as

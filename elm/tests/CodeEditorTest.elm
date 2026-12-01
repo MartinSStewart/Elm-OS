@@ -373,13 +373,19 @@ editing =
                     |> .cursorPosition
                     |> Expect.equal 15
             )
-        , Test.test "Ctrl+Left goes back a word over a line break"
+        , Test.test "Ctrl+Left stops at the start of a line, then goes over the line break"
             (\_ ->
                 CodeEditor.withText "one two\n  three"
                     |> CodeEditor.select style 10 10
-                    |> pressCtrl Keyboard.ArrowLeft
-                    |> .cursorPosition
-                    |> Expect.equal 4
+                    |> (\editor -> List.map (\n -> (repeat n (pressCtrl Keyboard.ArrowLeft) editor).cursorPosition) [ 1, 2, 3 ])
+                    |> Expect.equal [ 8, 7, 4 ]
+            )
+        , Test.test "Ctrl+Right stops at symbols and the end of a line"
+            (\_ ->
+                CodeEditor.withText "f(x.y)\nz"
+                    |> CodeEditor.select style 0 0
+                    |> (\editor -> List.map (\n -> (repeat n (pressCtrl Keyboard.ArrowRight) editor).cursorPosition) [ 1, 2, 3, 4, 5, 6, 7, 8 ])
+                    |> Expect.equal [ 1, 2, 3, 4, 5, 6, 7, 8 ]
             )
         , Test.test "Ctrl+Shift+J joins lines"
             (\_ ->
@@ -430,3 +436,12 @@ pressCtrl k editor =
 style : CodeEditor.Style
 style =
     { fontSize = Sprite.Small, width = Units.ui 400, lines = 10 }
+
+
+repeat : Int -> (a -> a) -> a -> a
+repeat n f value =
+    if n <= 0 then
+        value
+
+    else
+        repeat (n - 1) f (f value)
