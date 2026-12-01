@@ -665,7 +665,7 @@ field_Brightness_Backlight put value i =
 
 
 tree_Brightness_Model put value =
-    ModelTree.record [ "backlight", "level" ] (field_Brightness_Model put value)
+    ModelTree.record [ "backlight", "level", "lastAdjusted" ] (field_Brightness_Model put value)
 
 
 field_Brightness_Model put value i =
@@ -673,8 +673,11 @@ field_Brightness_Model put value i =
         0 ->
             ModelTree.maybe tree_Brightness_Backlight (ModelTree.Put (\x -> ModelTree.apply put { value | backlight = x })) value.backlight
 
-        _ ->
+        1 ->
             ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | level = x })) value.level
+
+        _ ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | lastAdjusted = x })) value.lastAdjusted
 
 
 tree_Button_Model put value =

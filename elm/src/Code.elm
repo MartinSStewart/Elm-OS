@@ -67,6 +67,7 @@ import Color
 import Coord exposing (Coord)
 import Dict
 import Effect exposing (Effect)
+import Extra.List
 import Formatter
 import Json.Encode as E
 import Keyboard
@@ -169,6 +170,46 @@ moduleNames saved =
     SeqDict.keys SourceCode.sourceCode
         ++ List.filter (\name -> not (SeqDict.member name SourceCode.sourceCode)) (SeqDict.keys saved)
         |> List.sort
+
+
+type ModuleTree
+    = ModuleTree (SeqDict String { isModule : Bool, children : ModuleTree })
+
+
+insertModuleTree : List String -> ModuleTree -> ModuleTree
+insertModuleTree parts (ModuleTree dict) =
+    case parts of
+        head :: rest ->
+            SeqDict.update
+                head
+                (\maybe ->
+                    case maybe of
+                        Just record ->
+                            { isModule = List.isEmpty rest
+                            , children = insertModuleTree rest record.children
+                            }
+                                |> Just
+
+                        Nothing ->
+                            { isModule = List.isEmpty rest
+                            , children = insertModuleTree rest (ModuleTree SeqDict.empty)
+                            }
+                                |> Just
+                )
+                dict
+                |> ModuleTree
+
+        [] ->
+            ModuleTree dict
+
+
+moduleNameTree : SeqDict String String -> ModuleTree
+moduleNameTree saved =
+    SeqDict.keys SourceCode.sourceCode
+        ++ List.filter (\name -> not (SeqDict.member name SourceCode.sourceCode)) (SeqDict.keys saved)
+        |> List.foldl
+            (\name dict -> insertModuleTree (String.split "." name) dict)
+            (ModuleTree SeqDict.empty)
 
 
 {-| `moduleNames`, but those a commit gone to hasn't (`removed`).
@@ -1919,7 +1960,12 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
                 [ Ui.leftAndRight (Units.ui (Coord.xRaw windowSize - 16))
                     (Ui.customText Sprite.Big [ segment Color.textColor title ])
                     (Ui.row 6 buttons)
-                , Ui.row gap [ Ui.lazy3 lazyCache modulesList boxHeight editing model.saved, pane ]
+                , Ui.row gap
+                    [ Ui.viewport
+                        { id = UiId.Code ModulesViewport, viewportHeight = boxHeight }
+                        (Ui.lazy2 lazyCache modulesList editing model.saved)
+                    , pane
+                    ]
                 , Ui.customText Sprite.Small (fileStatus ++ checkStatus ++ buildStatus)
                 ]
     in
@@ -2122,42 +2168,65 @@ usagesPanel width usages =
         ]
 
 
+moduleButton open saved name last2 =
+    Ui.button
+        { id = UiId.Code (ModuleButton name), pad = Ui.paddingXY 6 3 }
+        (Ui.customText
+            Sprite.Small
+            [ { text = last2
+              , color =
+                    if isEdited name saved then
+                        Color.successColor
+
+                    else
+                        Color.textColor
+              , font = Sprite.Sans Sprite.Regular
+              , decorations =
+                    if open == Just name then
+                        [ Sprite.Underline ]
+
+                    else
+                        []
+              , link = Nothing
+              }
+            ]
+        )
+
+
+modulesList : Maybe String -> SeqDict String String -> ModuleTree -> Element UiId.UiId
+modulesList open saved =
+    modulesListHelper [] open saved (moduleNameTree saved)
+
+
 {-| The modules beside the code, one under another, to pick the one to read or change
 (`open` is the one shown, if any). It is as tall as the text box.
 -}
-modulesList : Quantity Int UiPixels -> Maybe String -> SeqDict String String -> Element UiId.UiId
-modulesList height open saved =
-    Ui.viewport
-        { id = UiId.Code ModulesViewport, viewportHeight = height }
-        (Ui.column
-            4
-            (List.map
-                (\name ->
-                    Ui.button
-                        { id = UiId.Code (ModuleButton name), pad = Ui.paddingXY 6 3 }
-                        (Ui.customText
-                            Sprite.Small
-                            [ { text = name
-                              , color =
-                                    if isEdited name saved then
-                                        Color.successColor
+modulesListHelper : List String -> Maybe String -> SeqDict String String -> ModuleTree -> Element UiId.UiId
+modulesListHelper moduleName open saved (ModuleTree tree) =
+    Ui.column
+        -2
+        (List.map
+            (\( key, value ) ->
+                let
+                    name =
+                        String.join "." (moduleName ++ [ key ])
+                in
+                Ui.column
+                    -2
+                    [ if value.isModule then
+                        Ui.text name
 
-                                    else
-                                        Color.textColor
-                              , font = Sprite.Sans Sprite.Regular
-                              , decorations =
-                                    if open == Just name then
-                                        [ Sprite.Underline ]
-
-                                    else
-                                        []
-                              , link = Nothing
-                              }
-                            ]
-                        )
-                )
-                (List.filter shownModule (moduleNames saved))
+                      else
+                        moduleButton open saved name key
+                    , modulesList
+                        (moduleName ++ [ key ])
+                        open
+                        saved
+                        value.children
+                        |> Ui.el { pad = { left = 16, right = 0, top = 0, bottom = 0 }, style = Ui.NoBorderOrFill }
+                    ]
             )
+            (SeqDict.toList tree)
         )
 
 
@@ -2165,7 +2234,7 @@ modulesList height open saved =
 -}
 sidebarWidth : Int
 sidebarWidth =
-    Coord.xRaw (Ui.size (modulesList (Units.ui 100) Nothing init.saved))
+    Coord.xRaw (Ui.size (modulesList [] Nothing init.saved (moduleNameTree init.saved)))
 
 
 {-| Which match the selection is, and how many there are: "3 of 15 matches", or just the

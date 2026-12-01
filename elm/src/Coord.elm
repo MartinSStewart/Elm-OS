@@ -5,6 +5,7 @@ module Coord exposing
     , minus
     , origin
     , plus
+    , scaleBy
     , toDevice
     , toLocal
     , toTuple
@@ -31,6 +32,11 @@ type alias Coord units =
 xy : Int -> Int -> Coord units
 xy x_ y_ =
     ( Quantity x_, Quantity y_ )
+
+
+scaleBy : Int -> Coord units -> Coord units
+scaleBy scale coord =
+    xy (xRaw coord * scale) (yRaw coord * scale)
 
 
 origin : Coord units

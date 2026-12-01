@@ -3592,6 +3592,11 @@ displayUi model display =
             else
                 []
            )
+        ++ [ Brightness.view
+                (Display.uiSize display)
+                (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                model.brightness
+           ]
         |> Ui.inFront
 
 
@@ -3938,7 +3943,9 @@ draw msg beforeDraw =
 
                 scenes : List { display : Int, triangles : List (Triangle DevicePixels) }
                 scenes =
-                    List.map (\( display, ui ) -> { display = display.id, triangles = view model cursor display ui }) uis
+                    List.map
+                        (\( display, ui ) -> { display = display.id, triangles = view model cursor display ui })
+                        uis
 
                 -- The image chunks on screen, found in the image texture (or put there).
                 ( imageCache, placed, imageWrites ) =
@@ -4343,7 +4350,8 @@ toolbar model display =
 -}
 changeBrightness : Int -> Model -> ( Model, List Effect )
 changeBrightness direction model =
-    Brightness.step direction model.brightness |> Tuple.mapFirst (\brightness -> { model | brightness = brightness })
+    Brightness.step model.time direction model.brightness
+        |> Tuple.mapFirst (\brightness -> { model | brightness = brightness })
 
 
 {-| The toolbar's buttons and the gap above them, in UI pixels.
