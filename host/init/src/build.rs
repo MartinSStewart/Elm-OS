@@ -598,15 +598,17 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
 }
 
 /// How many pieces eco can compile at once in the memory that's free now, the quick
-/// build's included. Measured on Elm OS itself (2026-11-30, with a migration made here,
-/// which adds about 0.5 GB): about 3.6 GB, and 1.25 GB more for each piece (8.7 GB for
-/// four, in 215 s; 4.9 GB for one, in 540 s). It grows with the program (2026-11-29 it was
-/// 3.3 + 0.9), hence the margin, and a compile killed anyway is tried again with one piece. Running out
+/// build's included. Measured on Elm OS itself (2026-12-01, with a migration made here,
+/// which adds about 0.5 GB, and eco's split moving functions into the pieces instead of
+/// copying them, tools/eco-patched/0004): 6.8 GB for four pieces, in 210 s, and 4.9 GB for
+/// one, in 540 s; about 4.3 GB and 0.65 GB more for each piece. It grows with the program
+/// (2026-11-29 it was 3.3 + 0.9), hence the margin, and a compile killed anyway is tried
+/// again with one piece. Running out
 /// would first slow everything down (there's no swap), the quick build too, and then
 /// kill the compile anyway.
 fn codegen_pieces() -> Result<usize, Failure> {
-    const BASE_MB: u64 = 4000;
-    const PER_PIECE_MB: u64 = 1300;
+    const BASE_MB: u64 = 4400;
+    const PER_PIECE_MB: u64 = 800;
     const SPARE_MB: u64 = 500;
     let available_mb = std::fs::read_to_string("/proc/meminfo")
         .ok()

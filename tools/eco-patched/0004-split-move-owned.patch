@@ -1,0 +1,133 @@
+From 421c0910fe963600e8c3329fc4abcb22f4cc2703 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 23:10:00 +0000
+Subject: [PATCH] Move owned definitions into their MLIR split partitions
+ instead of cloning them
+
+buildPartitions cloned every function into the partition owning it while the
+source module still held the original, and lowerMlirSplit only freed the
+source once all partitions were built. So the whole lowered program was in
+memory twice at the start of the parallel backend, the time of the peak.
+
+Owned definitions are now moved (Operation::moveBefore, a relink without a
+copy) from the source module into their partitions, on the calling thread,
+after the parallel build has made the import copies and declarations from the
+untouched source and the fact check has passed. Each partition keeps module
+order, so the output is the same. On a fact-check failure nothing is moved,
+as before; the source module's remains are erased by the teardown thread as
+before.
+---
+ runtime/src/codegen/EcoSplit.cpp | 58 +++++++++++++++++++++++++-------
+ 1 file changed, 46 insertions(+), 12 deletions(-)
+
+diff --git a/runtime/src/codegen/EcoSplit.cpp b/runtime/src/codegen/EcoSplit.cpp
+index 4f01f668..9f32f030 100644
+--- a/runtime/src/codegen/EcoSplit.cpp
++++ b/runtime/src/codegen/EcoSplit.cpp
+@@ -168,6 +168,9 @@ double secs(Clock::time_point t) {
+  */
+ struct SplitPlan {
+     std::vector<OwningOpRef<ModuleOp>> mods;
++    // Each partition's owned definitions, by graph node, with how many
++    // operations its module held before them: where they are moved in.
++    std::vector<std::vector<std::pair<uint32_t, size_t>>> owned;
+     // Owned functions another partition declares or copies, other than those
+     // in `exportsLate`.
+     std::vector<std::vector<std::string>> exports;
+@@ -181,9 +184,11 @@ struct SplitPlan {
+ // `soloThreshold` is above 0, every definition of a solo callee in the
+ // partitions, owned or copied, gets `function-inline-threshold` set to it.
+ // `N` must be at least 1.
+-// `src` is not changed. Returns an error if a declaration or copy fails the
+-// fact check. With `ECO_MLIR_SPLIT_STATS` set to a value other than empty or
+-// `0`, prints a summary of the split to stderr.
++// The definitions a partition owns are moved out of `src` into it, and the
++// rest of `src` is left as it was; nothing is moved when this returns an
++// error, which it does if a declaration or copy fails the fact check. With
++// `ECO_MLIR_SPLIT_STATS` set to a value other than empty or `0`, prints a
++// summary of the split to stderr.
+ llvm::Expected<SplitPlan> buildPartitions(ModuleOp src, unsigned N, bool imports,
+                                           unsigned leafMaxOps,
+                                           unsigned soloThreshold) {
+@@ -401,6 +406,7 @@ llvm::Expected<SplitPlan> buildPartitions(ModuleOp src, unsigned N, bool imports
+ 
+     SplitPlan plan;
+     plan.mods.resize(N);
++    plan.owned.resize(N);
+     plan.exports.resize(N);
+     plan.exportsLate.resize(N);
+     std::vector<std::string> s6(N);
+@@ -411,16 +417,18 @@ llvm::Expected<SplitPlan> buildPartitions(ModuleOp src, unsigned N, bool imports
+             if (na.getName() != SymbolTable::getSymbolAttrName())
+                 m->setAttr(na.getName(), na.getValue());
+         b.setInsertionPointToEnd(m.getBody());
++        // How many operations the loop below has made in `m` so far.
++        size_t made = 0;
+         for (uint32_t i = 0; i < n; ++i) {
+             Operation *op = g.nodes[i].op;
++            if (role[p][i] == 2 || role[p][i] == 3)
++                ++made;
+             switch (role[p][i]) {
+-            case 1: {
+-                Operation *c = b.clone(*op);
+-                if (solo[i])
+-                    addPassthroughValue(c, "function-inline-threshold",
+-                                        std::to_string(soloThreshold));
++            case 1:
++                // Moved in from `src` below, once every partition is built:
++                // only the copies are made here, from `src` as it is.
++                plan.owned[p].push_back({i, made});
+                 break;
+-            }
+             case 2: {
+                 Operation *c = b.clone(*op);
+                 if (solo[i])
+@@ -500,6 +508,32 @@ llvm::Expected<SplitPlan> buildPartitions(ModuleOp src, unsigned N, bool imports
+                 "not carry its owner's eco-cap facts (01 S6)",
+                 p, s6[p].c_str());
+ 
++    // The owned definitions move from `src` into their partitions instead of
++    // being cloned, so the program is not held twice: the source module
++    // keeps only what the partitions copied or declared, which the caller
++    // frees. Moving relinks an operation without copying it, but `src`'s
++    // operation list is shared, so it is done on this thread, after the
++    // parallel build above has read `src`. Each partition's operations stay
++    // in module order.
++    for (unsigned p = 0; p < N; ++p) {
++        Block *body = plan.mods[p]->getBody();
++        std::vector<Operation *> made;
++        made.reserve(body->getOperations().size());
++        for (Operation &op : *body)
++            made.push_back(&op);
++        for (auto [i, at] : plan.owned[p]) {
++            Operation *op = g.nodes[i].op;
++            if (at < made.size())
++                op->moveBefore(made[at]);
++            else
++                op->moveBefore(body, body->end());
++            if (solo[i])
++                addPassthroughValue(op, "function-inline-threshold",
++                                    std::to_string(soloThreshold));
++        }
++        plan.owned[p].clear();
++    }
++
+     // Plan 08 S0/S1 census: with `ECO_MLIR_SPLIT_OWNERS` set to a path, writes
+     // one line per defined function: name, owner, op count, `leaf` when it
+     // carries `gc-leaf-function` (else `gc`), and the partitions holding an
+@@ -594,9 +628,9 @@ llvm::Error lowerMlirSplit(ModuleOp module, const EcoBackendJob &base,
+         plan = std::move(*planOr);
+     }
+ 
+-    // The source module is no longer needed: destroy its body off the
+-    // critical path. The partitions are independent clones; attributes and
+-    // types live in the shared context.
++    // The source module is no longer needed: destroy what is left of its
++    // body (the owned definitions moved into the partitions) off the critical
++    // path. Attributes and types live in the shared context.
+     std::thread teardown([module]() mutable {
+         for (Operation &op : llvm::make_early_inc_range(*module.getBody())) {
+             op.dropAllReferences();
+-- 
+2.43.0
+

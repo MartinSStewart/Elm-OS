@@ -5,7 +5,8 @@
 # Elm OS asks for, uses eco's parallel backend too, its pieces joined with `ld.lld -r`, which takes
 # a one-line rebuild from about 90 s to 35 s on 4 cores; and ECO_OPT_LEVEL, ECO_SPLIT_CODEGEN,
 # ECO_PARALLEL_OPT and ECO_DEV_OPT_O1 for `eco make`; 0003: eco/system's FlatArray, an immutable
-# array in one flat heap array, for the font tables). Each patch is a branch of
+# array in one flat heap array, for the font tables; 0004: the parallel backend's split moves each
+# function into its piece instead of cloning it, so the program isn't held twice at the peak). Each patch is a branch of
 # MartinSStewart/eco-compiler offered to eco (eco-string-search-master, eco-parallel-object-output,
 # eco-flat-array).
 #
