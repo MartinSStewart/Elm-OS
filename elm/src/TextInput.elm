@@ -653,7 +653,7 @@ countKind kind chars count =
 
 {-| The start and end of the word at caret `index`: the one it touches, or if it is among
 spaces or symbols the nearest on the same line (the one after on a tie), or `index`
-twice if the line has none.
+twice if the line has none. A number starting right after a lone `-` includes it.
 -}
 wordAt : String -> Int -> ( Int, Int )
 wordAt text index =
@@ -719,27 +719,41 @@ wordAt text index =
 
                     else
                         wordAfter (i + 1)
+
+        -- The word (or number) under or nearest index.
+        ( start, end ) =
+            if isWordAt index || isWordAt (index - 1) then
+                ( wordStartFrom index, wordEndFrom index )
+
+            else
+                case ( wordBefore index, wordAfter index ) of
+                    ( Just before, Just after ) ->
+                        if index - before < after - index then
+                            ( wordStartFrom before, before )
+
+                        else
+                            ( after, wordEndFrom after )
+
+                    ( Just before, Nothing ) ->
+                        ( wordStartFrom before, before )
+
+                    ( Nothing, Just after ) ->
+                        ( after, wordEndFrom after )
+
+                    ( Nothing, Nothing ) ->
+                        ( index, index )
+
+        isDigitAt : Int -> Bool
+        isDigitAt i =
+            charAt i |> Maybe.map Char.isDigit |> Maybe.withDefault False
     in
-    if isWordAt index || isWordAt (index - 1) then
-        ( wordStartFrom index, wordEndFrom index )
+    -- A number takes the minus sign right before it (-23), unless that is a subtraction
+    -- (a-23).
+    if isDigitAt start && charAt (start - 1) == Just '-' && not (isWordAt (start - 2)) then
+        ( start - 1, end )
 
     else
-        case ( wordBefore index, wordAfter index ) of
-            ( Just before, Just after ) ->
-                if index - before < after - index then
-                    ( wordStartFrom before, before )
-
-                else
-                    ( after, wordEndFrom after )
-
-            ( Just before, Nothing ) ->
-                ( wordStartFrom before, before )
-
-            ( Nothing, Just after ) ->
-                ( after, wordEndFrom after )
-
-            ( Nothing, Nothing ) ->
-                ( index, index )
+        ( start, end )
 
 
 {-| The caret nearest the mouse.
