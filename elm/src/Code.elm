@@ -185,7 +185,7 @@ insertModuleTree parts (ModuleTree dict) =
                 (\maybe ->
                     case maybe of
                         Just record ->
-                            { isModule = List.isEmpty rest
+                            { isModule = record.isModule || List.isEmpty rest
                             , children = insertModuleTree rest record.children
                             }
                                 |> Just
@@ -2168,9 +2168,14 @@ usagesPanel width usages =
         ]
 
 
+moduleButtonPadding =
+    Ui.paddingXY 6 3
+
+
+moduleButton : Maybe String -> SeqDict String String -> String -> String -> Element UiId.UiId
 moduleButton open saved name last2 =
     Ui.button
-        { id = UiId.Code (ModuleButton name), pad = Ui.paddingXY 6 3 }
+        { id = UiId.Code (ModuleButton name), pad = moduleButtonPadding }
         (Ui.customText
             Sprite.Small
             [ { text = last2
@@ -2193,7 +2198,7 @@ moduleButton open saved name last2 =
         )
 
 
-modulesList : Maybe String -> SeqDict String String -> ModuleTree -> Element UiId.UiId
+modulesList : Maybe String -> SeqDict String String -> Element UiId.UiId
 modulesList open saved =
     modulesListHelper [] open saved (moduleNameTree saved)
 
@@ -2214,16 +2219,16 @@ modulesListHelper moduleName open saved (ModuleTree tree) =
                 Ui.column
                     -2
                     [ if value.isModule then
-                        Ui.text name
+                        moduleButton open saved name key
 
                       else
-                        moduleButton open saved name key
-                    , modulesList
+                        Ui.el { pad = moduleButtonPadding, style = Ui.NoBorderOrFill } (Ui.text key)
+                    , modulesListHelper
                         (moduleName ++ [ key ])
                         open
                         saved
                         value.children
-                        |> Ui.el { pad = { left = 16, right = 0, top = 0, bottom = 0 }, style = Ui.NoBorderOrFill }
+                        |> Ui.el { pad = { left = 16, right = 0, top = 0, bottom = 2 }, style = Ui.NoBorderOrFill }
                     ]
             )
             (SeqDict.toList tree)
@@ -2234,7 +2239,7 @@ modulesListHelper moduleName open saved (ModuleTree tree) =
 -}
 sidebarWidth : Int
 sidebarWidth =
-    Coord.xRaw (Ui.size (modulesList [] Nothing init.saved (moduleNameTree init.saved)))
+    Coord.xRaw (Ui.size (modulesList Nothing init.saved))
 
 
 {-| Which match the selection is, and how many there are: "3 of 15 matches", or just the
