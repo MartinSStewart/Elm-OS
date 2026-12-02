@@ -2201,6 +2201,7 @@ moduleButton open saved name last2 =
 modulesList : Maybe String -> SeqDict String String -> Element UiId.UiId
 modulesList open saved =
     modulesListHelper [] open saved (moduleNameTree saved)
+        |> Ui.el { pad = { left = 8, right = 0, top = 8, bottom = 8 }, style = Ui.NoBorderOrFill }
 
 
 {-| The modules beside the code, one under another, to pick the one to read or change
@@ -2215,20 +2216,47 @@ modulesListHelper moduleName open saved (ModuleTree tree) =
                 let
                     name =
                         String.join "." (moduleName ++ [ key ])
+
+                    content =
+                        modulesListHelper
+                            (moduleName ++ [ key ])
+                            open
+                            saved
+                            value.children
+
+                    contentTopPadding =
+                        2
                 in
-                Ui.column
-                    -2
+                Ui.inFront
                     [ if value.isModule then
-                        moduleButton open saved name key
+                        ( Coord.origin, moduleButton open saved name key )
 
                       else
-                        Ui.el { pad = moduleButtonPadding, style = Ui.NoBorderOrFill } (Ui.text key)
-                    , modulesListHelper
-                        (moduleName ++ [ key ])
-                        open
-                        saved
-                        value.children
-                        |> Ui.el { pad = { left = 16, right = 0, top = 0, bottom = 2 }, style = Ui.NoBorderOrFill }
+                        ( Coord.origin, Ui.el { pad = moduleButtonPadding, style = Ui.NoBorderOrFill } (Ui.text key) )
+                    , if value.children |> (\(ModuleTree a) -> SeqDict.isEmpty a) then
+                        ( Coord.xy 0 27, content )
+
+                      else
+                        ( Coord.xy 0 27
+                        , Ui.row
+                            0
+                            [ Ui.el
+                                { pad =
+                                    { left = 2
+                                    , top = 0
+                                    , bottom = Coord.yRaw (Ui.size content) - 13 - contentTopPadding
+                                    , right = 0
+                                    }
+                                , style = Ui.FillOnly Color.outlineColor
+                                }
+                                Ui.empty
+                                |> Ui.el
+                                    { pad = { left = 12, top = contentTopPadding, bottom = 13, right = 12 }
+                                    , style = Ui.NoBorderOrFill
+                                    }
+                            , content
+                            ]
+                        )
                     ]
             )
             (SeqDict.toList tree)
