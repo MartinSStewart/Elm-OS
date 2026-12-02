@@ -67,7 +67,6 @@ import Color
 import Coord exposing (Coord)
 import Dict
 import Effect exposing (Effect)
-import Extra.List
 import Formatter
 import Json.Encode as E
 import Keyboard
@@ -2168,6 +2167,7 @@ usagesPanel width usages =
         ]
 
 
+moduleButtonPadding : Ui.Padding
 moduleButtonPadding =
     Ui.paddingXY 6 3
 
