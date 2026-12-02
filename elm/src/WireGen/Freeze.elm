@@ -1,4 +1,4 @@
-module Freeze exposing (Frozen, Source, freeze, freezeLocal, freezeLocalNew)
+module WireGen.Freeze exposing (Frozen, Source, freeze, freezeLocal, freezeLocalNew)
 
 {-| How `make migration` freezes the code: the program's modules are copied into
 `Evergreen.V<n>`, so that a migration can call any of it (an app's `init`, say) and
@@ -45,13 +45,8 @@ never too little.
 -}
 
 import Dict exposing (Dict)
-import Elm.Syntax.Declaration exposing (Declaration(..))
-import Elm.Syntax.Exposing exposing (Exposing(..), TopLevelExpose(..))
-import Elm.Syntax.File exposing (File)
-import Elm.Syntax.Module as Module
-import Elm.Syntax.Node as Node exposing (Node(..))
-import Elm.Syntax.Range exposing (Location, Range)
 import Set exposing (Set)
+import WireGen.Syntax as Syntax exposing (Declaration(..), Exposing(..), Expression(..), File, Import, LetDeclaration(..), Location, Node(..), Range, TopLevelExpose(..), TypeAnnotation(..))
 
 
 {-| A module, with its text and parsed form.
@@ -593,7 +588,7 @@ redirect prefix homes s =
                     (\(Node range i) ->
                         let
                             moduleName =
-                                String.join "." (Node.value i.moduleName)
+                                String.join "." (Syntax.value i.moduleName)
                         in
                         case ownModule moduleName of
                             Just ( m, home ) ->
@@ -603,10 +598,10 @@ redirect prefix homes s =
                                 else
                                     let
                                         alias =
-                                            Maybe.map (Node.value >> String.join ".") i.moduleAlias
+                                            Maybe.map (Syntax.value >> String.join ".") i.moduleAlias
 
                                         exposed =
-                                            exposedNames (\_ -> True) (Maybe.map Node.value i.exposingList)
+                                            exposedNames (\_ -> True) (Maybe.map Syntax.value i.exposingList)
 
                                         line target items =
                                             importLine target alias items
@@ -751,12 +746,12 @@ moduleInfo moduleName s =
             (\(Node range i) ->
                 let
                     original =
-                        String.join "." (Node.value i.moduleName)
+                        String.join "." (Syntax.value i.moduleName)
                 in
                 { moduleName = moduleName original
                 , original = original
-                , alias = Maybe.map (Node.value >> String.join ".") i.moduleAlias
-                , exposing_ = Maybe.map Node.value i.exposingList
+                , alias = Maybe.map (Syntax.value >> String.join ".") i.moduleAlias
+                , exposing_ = Maybe.map Syntax.value i.exposingList
                 , range = range
                 }
             )
@@ -769,7 +764,7 @@ declOf : Node Declaration -> Maybe Decl
 declOf (Node range decl) =
     let
         from docs =
-            { range | start = List.foldl earliest range.start (List.filterMap (Maybe.map (Node.range >> .start)) docs) }
+            { range | start = List.foldl earliest range.start (List.filterMap (Maybe.map (Syntax.range >> .start)) docs) }
 
         plain key names r =
             Just { key = key, names = names, range = r, isPort = False, isLazyKey = Nothing, isValue = False }
@@ -778,23 +773,23 @@ declOf (Node range decl) =
         FunctionDeclaration f ->
             let
                 name =
-                    Node.value (Node.value f.declaration).name
+                    Syntax.value (Syntax.value f.declaration).name
             in
-            plain name [ name ] (from [ Maybe.map (Node.map (\_ -> ())) f.documentation, Maybe.map (Node.map (\_ -> ())) f.signature ])
+            plain name [ name ] (from [ Maybe.map (Syntax.map (\_ -> ())) f.documentation, Maybe.map (Syntax.map (\_ -> ())) f.signature ])
                 |> Maybe.map (\d -> { d | isValue = True })
 
         AliasDeclaration a ->
-            plain (Node.value a.name) [ Node.value a.name ] (from [ Maybe.map (Node.map (\_ -> ())) a.documentation ])
+            plain (Syntax.value a.name) [ Syntax.value a.name ] (from [ Maybe.map (Syntax.map (\_ -> ())) a.documentation ])
 
         CustomTypeDeclaration t ->
             let
                 name =
-                    Node.value t.name
+                    Syntax.value t.name
             in
             Just
                 { key = name
-                , names = name :: List.map (\(Node _ c) -> Node.value c.name) t.constructors
-                , range = from [ Maybe.map (Node.map (\_ -> ())) t.documentation ]
+                , names = name :: List.map (\(Node _ c) -> Syntax.value c.name) t.constructors
+                , range = from [ Maybe.map (Syntax.map (\_ -> ())) t.documentation ]
                 , isPort = False
                 , isValue = False
                 , isLazyKey =
@@ -807,14 +802,7 @@ declOf (Node range decl) =
                 }
 
         PortDeclaration sig ->
-            Just { key = Node.value sig.name, names = [ Node.value sig.name ], range = range, isPort = True, isLazyKey = Nothing, isValue = False }
-
-        InfixDeclaration _ ->
-            -- Only elm/core can declare operators.
-            Nothing
-
-        Destructuring _ _ ->
-            Nothing
+            Just { key = Syntax.value sig.name, names = [ Syntax.value sig.name ], range = range, isPort = True, isLazyKey = Nothing, isValue = False }
 
 
 earliest : Location -> Location -> Location
@@ -1014,8 +1002,8 @@ copy c keep extraImport info =
                                     s.file.comments
                                         |> List.filter (\(Node r comment) -> String.startsWith "{-|" comment && List.all (\d -> ( r.end.row, r.end.column ) < ( d.range.start.row, d.range.start.column )) info.decls)
                                         |> List.head
-                                        |> Maybe.map (Node.range >> .end)
-                                        |> Maybe.withDefault (Node.range s.file.moduleDefinition).end
+                                        |> Maybe.map (Syntax.range >> .end)
+                                        |> Maybe.withDefault (Syntax.range s.file.moduleDefinition).end
                     in
                     [ ( { start = after, end = after }, "\n" ++ text ++ "\n" ) ]
 
@@ -1023,8 +1011,8 @@ copy c keep extraImport info =
                     []
 
         portModule =
-            case Node.value s.file.moduleDefinition of
-                Module.PortModule _ ->
+            case Syntax.value s.file.moduleDefinition of
+                Syntax.PortModule _ ->
                     not (List.any (\d -> d.isPort && keep d) info.decls)
 
                 _ ->
@@ -1239,14 +1227,14 @@ exposingEdit : String -> File -> ( Range, String )
 exposingEdit source file =
     let
         (Node range _) =
-            case Node.value file.moduleDefinition of
-                Module.NormalModule m ->
+            case Syntax.value file.moduleDefinition of
+                Syntax.NormalModule m ->
                     m.exposingList
 
-                Module.PortModule m ->
+                Syntax.PortModule m ->
                     m.exposingList
 
-                Module.EffectModule m ->
+                Syntax.EffectModule m ->
                     m.exposingList
     in
     -- Whether the range starts at the word `exposing` or at the bracket.

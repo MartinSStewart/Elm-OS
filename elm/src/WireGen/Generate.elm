@@ -1,4 +1,4 @@
-module Generate exposing (Options, SourceFile, freeze, freezeLocal, generate, isLocalCopyPath, isLocalPath, placeholder)
+module WireGen.Generate exposing (Options, Parsed, SourceFile, freeze, freezeLocal, generate, isLocalCopyPath, isLocalPath, placeholder)
 
 {-| Writes encoders and decoders for the types the Model is made of (the Msg isn't saved:
 the host logs its own messages, see elm/src/Persist.elm),
@@ -6,7 +6,7 @@ in the style of Lamdera's Wire: each module that defines such a type `T` gets
 `w3_encode_T` and `w3_decode_T` added to the end of it, and exposed, so the
 functions can see the type's variants even when the module keeps them to itself.
 
-The source files themselves are left alone: this works on a copy (see Main.elm),
+The source files themselves are left alone: this works on a copy (see tools/wire/cli/WireCli.elm),
 and only ever adds to a line or replaces a blank one, so the line numbers in the
 compiler's errors are those of the original files.
 
@@ -21,19 +21,11 @@ codecs cover: data saved with a different shape mustn't be decoded with these.
 -}
 
 import Dict exposing (Dict)
-import Elm.Parser
-import Elm.Processing
-import Elm.Syntax.Declaration exposing (Declaration(..))
-import Elm.Syntax.Exposing exposing (Exposing(..), TopLevelExpose(..))
-import Elm.Syntax.File exposing (File)
-import Elm.Syntax.Import exposing (Import)
-import Elm.Syntax.Module as Module
-import Elm.Syntax.Node as Node exposing (Node)
-import Elm.Syntax.TypeAnnotation exposing (TypeAnnotation(..))
-import Freeze
-import Lazy
 import Set exposing (Set)
-import Source
+import WireGen.Freeze as Freeze
+import WireGen.Lazy as Lazy
+import WireGen.Source as Source
+import WireGen.Syntax as Syntax exposing (Declaration(..), Exposing(..), Expression(..), File, Import, LetDeclaration(..), Location, Node(..), Range, TopLevelExpose(..), TypeAnnotation(..))
 
 
 type alias Options =
@@ -55,6 +47,15 @@ type alias Options =
 -}
 type alias SourceFile =
     { path : String, source : String }
+
+
+{-| Modules parsed before, by path: the text each was parsed from, and what it parsed
+to, so a module that hasn't changed needn't be parsed again (tools/wire keeps them in a
+file between runs). The copies of modules that call `Ui.lazy` that Lazy.elm rewrote
+are kept under `lazy:` and their path.
+-}
+type alias Parsed =
+    Dict String ( String, File )
 
 
 type alias Key =
@@ -169,9 +170,10 @@ defaultImports =
 
 {-| The files to write, and the warnings to show (a draft build's).
 -}
-generate : Options -> List SourceFile -> Result (List String) { files : List SourceFile, warnings : List String }
-generate options files =
+generate : Options -> Parsed -> List SourceFile -> ( Parsed, Result (List String) { files : List SourceFile, warnings : List String } )
+generate options parsed files =
     withModules options
+        parsed
         files
         (\options2 modules modelKey msgKey configKey ->
             -- Each element told where it was made (Source.elm). Lines stay where they
@@ -269,37 +271,71 @@ placeholder options files =
 {-| Parses the files, and gives `next` the modules and the Model's, Msg's and
 config's names.
 -}
-withModules : Options -> List SourceFile -> (Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) a) -> Result (List String) a
-withModules options files next =
-    case parseModules files of
+withModules : Options -> Parsed -> List SourceFile -> (Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) a) -> ( Parsed, Result (List String) a )
+withModules options before files next =
+    case parseModulesWith before "" files of
         Err problems ->
-            Err problems
+            ( before, Err problems )
 
         Ok parsed ->
+            let
+                known =
+                    parsedOf "" parsed.files
+            in
             -- `Ui.lazy`'s calls rewritten (Lazy.elm), and the files it changed parsed again.
             case Lazy.rewrite (lazyTypeText parsed.modules) parsed.files of
                 Err problems ->
-                    Err problems
+                    ( known, Err problems )
 
                 Ok [] ->
-                    withLazyKeys options parsed.modules next
+                    ( known, withLazyKeys options parsed.modules next )
 
                 Ok changed ->
-                    case parseModules changed of
+                    case parseModulesWith before "lazy:" changed of
                         Err problems ->
-                            Err problems
+                            ( known, Err problems )
 
                         Ok reparsed ->
-                            withLazyKeys options (Dict.union reparsed.modules parsed.modules) next
+                            ( Dict.union known (parsedOf "lazy:" reparsed.files)
+                            , withLazyKeys options (Dict.union reparsed.modules parsed.modules) next
+                            )
+
+
+parsedOf : String -> List ( SourceFile, File ) -> Parsed
+parsedOf prefix files =
+    files
+        |> List.map (\( sourceFile, file ) -> ( prefix ++ sourceFile.path, ( sourceFile.source, file ) ))
+        |> Dict.fromList
 
 
 {-| The files parsed, and their modules by name.
 -}
 parseModules : List SourceFile -> Result (List String) { files : List ( SourceFile, File ), modules : Dict String Module }
-parseModules files =
+parseModules =
+    parseModulesWith Dict.empty ""
+
+
+{-| `parseModules`, taking what's in `before` (under `prefix` and the path) for a file
+with the same text.
+-}
+parseModulesWith : Parsed -> String -> List SourceFile -> Result (List String) { files : List ( SourceFile, File ), modules : Dict String Module }
+parseModulesWith before prefix files =
     let
         parsedFiles =
-            List.map parseFile files
+            List.map
+                (\sourceFile ->
+                    case Dict.get (prefix ++ sourceFile.path) before of
+                        Just ( text, file ) ->
+                            if text == sourceFile.source then
+                                Ok ( sourceFile, file )
+
+                            else
+                                parseFile sourceFile
+
+                        Nothing ->
+                            parseFile sourceFile
+                )
+                files
 
         -- Which types each of our own modules exposes, so that an `exposing (..)`
         -- import only counts for the types its module really exposes.
@@ -350,7 +386,7 @@ lazyTypeText modules { caller, qualifier } annotation =
         Just m ->
             let
                 ty =
-                    canonical m (Node.value annotation)
+                    canonical m (Syntax.value annotation)
 
                 named t =
                     case t of
@@ -812,22 +848,12 @@ unsavedBody name =
 
 parseFile : SourceFile -> Result String ( SourceFile, File )
 parseFile sourceFile =
-    case Elm.Parser.parse sourceFile.source of
-        Err deadEnds ->
-            Err
-                (sourceFile.path
-                    ++ ": couldn't parse it"
-                    ++ (case deadEnds of
-                            first :: _ ->
-                                " (line " ++ String.fromInt first.row ++ ", column " ++ String.fromInt first.col ++ ")"
+    case Syntax.parse sourceFile.source of
+        Err at ->
+            Err (sourceFile.path ++ ": couldn't parse it (line " ++ String.fromInt at.row ++ ", column " ++ String.fromInt at.column ++ ")")
 
-                            [] ->
-                                ""
-                       )
-                )
-
-        Ok raw ->
-            Ok ( sourceFile, Elm.Processing.process Elm.Processing.init raw )
+        Ok file ->
+            Ok ( sourceFile, file )
 
 
 {-| A module's name, and the types it exposes.
@@ -836,25 +862,25 @@ moduleExposes : File -> ( String, Set String )
 moduleExposes file =
     let
         definition =
-            Node.value file.moduleDefinition
+            Syntax.value file.moduleDefinition
 
         declared =
             file.declarations
                 |> List.filterMap
                     (\decl ->
-                        case Node.value decl of
+                        case Syntax.value decl of
                             CustomTypeDeclaration t ->
-                                Just (Node.value t.name)
+                                Just (Syntax.value t.name)
 
                             AliasDeclaration a ->
-                                Just (Node.value a.name)
+                                Just (Syntax.value a.name)
 
                             _ ->
                                 Nothing
                     )
     in
-    ( String.join "." (Module.moduleName definition)
-    , case Module.exposingList definition of
+    ( String.join "." (Syntax.moduleName definition)
+    , case Syntax.exposingList definition of
         All _ ->
             Set.fromList declared
 
@@ -862,7 +888,7 @@ moduleExposes file =
             items
                 |> List.filterMap
                     (\item ->
-                        case Node.value item of
+                        case Syntax.value item of
                             TypeOrAliasExpose n ->
                                 Just n
 
@@ -885,12 +911,12 @@ toModule exposures ( { path, source }, file ) =
             file.declarations
                 |> List.filterMap
                     (\decl ->
-                        case Node.value decl of
+                        case Syntax.value decl of
                             CustomTypeDeclaration t ->
-                                Just ( Node.value t.name, ( [], Custom [] ) )
+                                Just ( Syntax.value t.name, ( [], Custom [] ) )
 
                             AliasDeclaration a ->
-                                Just ( Node.value a.name, ( [], Custom [] ) )
+                                Just ( Syntax.value a.name, ( [], Custom [] ) )
 
                             _ ->
                                 Nothing
@@ -898,7 +924,7 @@ toModule exposures ( { path, source }, file ) =
                 |> Dict.fromList
 
         withNames =
-            { name = String.join "." (Module.moduleName (Node.value file.moduleDefinition))
+            { name = String.join "." (Syntax.moduleName (Syntax.value file.moduleDefinition))
             , path = path
             , source = source
             , file = file
@@ -910,16 +936,16 @@ toModule exposures ( { path, source }, file ) =
             file.declarations
                 |> List.filterMap
                     (\decl ->
-                        case Node.value decl of
+                        case Syntax.value decl of
                             CustomTypeDeclaration t ->
                                 Just
-                                    ( Node.value t.name
-                                    , ( List.map Node.value t.generics
+                                    ( Syntax.value t.name
+                                    , ( List.map Syntax.value t.generics
                                       , Custom
                                             (List.map
                                                 (\c ->
-                                                    ( Node.value (Node.value c).name
-                                                    , List.map (Node.value >> canonical withNames) (Node.value c).arguments
+                                                    ( Syntax.value (Syntax.value c).name
+                                                    , List.map (Syntax.value >> canonical withNames) (Syntax.value c).arguments
                                                     )
                                                 )
                                                 t.constructors
@@ -929,9 +955,9 @@ toModule exposures ( { path, source }, file ) =
 
                             AliasDeclaration a ->
                                 Just
-                                    ( Node.value a.name
-                                    , ( List.map Node.value a.generics
-                                      , Alias (canonical withNames (Node.value a.typeAnnotation))
+                                    ( Syntax.value a.name
+                                    , ( List.map Syntax.value a.generics
+                                      , Alias (canonical withNames (Syntax.value a.typeAnnotation))
                                       )
                                     )
 
@@ -953,10 +979,10 @@ canonical m annotation =
             TUnit
 
         Tupled items ->
-            TTuple (List.map (Node.value >> canonical m) items)
+            TTuple (List.map (Syntax.value >> canonical m) items)
 
         Record fields ->
-            TRecord (List.map (\f -> ( Node.value (Tuple.first (Node.value f)), canonical m (Node.value (Tuple.second (Node.value f))) )) fields)
+            TRecord (List.map (\f -> ( Syntax.value (Tuple.first (Syntax.value f)), canonical m (Syntax.value (Tuple.second (Syntax.value f))) )) fields)
 
         GenericRecord _ _ ->
             TExtensibleRecord
@@ -967,7 +993,7 @@ canonical m annotation =
         Typed nameNode args ->
             let
                 ( qualifier, name ) =
-                    Node.value nameNode
+                    Syntax.value nameNode
 
                 written =
                     String.join "." (qualifier ++ [ name ])
@@ -979,7 +1005,7 @@ canonical m annotation =
                             ty
 
                         Nothing ->
-                            TNamed ( moduleName, name ) (List.map (Node.value >> canonical m) args)
+                            TNamed ( moduleName, name ) (List.map (Syntax.value >> canonical m) args)
 
                 Nothing ->
                     TUnknown written
@@ -991,7 +1017,7 @@ resolve : Module -> List String -> String -> Maybe String
 resolve m qualifier name =
     let
         imports =
-            List.map Node.value m.file.imports
+            List.map Syntax.value m.file.imports
     in
     if List.isEmpty qualifier then
         if Dict.member name m.types then
@@ -1001,9 +1027,9 @@ resolve m qualifier name =
             firstJust
                 [ \() ->
                     imports
-                        |> List.filter (\i -> exposesType m.exposures name (String.join "." (Node.value i.moduleName)) (Maybe.map Node.value i.exposingList))
+                        |> List.filter (\i -> exposesType m.exposures name (String.join "." (Syntax.value i.moduleName)) (Maybe.map Syntax.value i.exposingList))
                         |> List.head
-                        |> Maybe.map (\i -> String.join "." (Node.value i.moduleName))
+                        |> Maybe.map (\i -> String.join "." (Syntax.value i.moduleName))
                 , \() ->
                     defaultImports
                         |> List.filter (\i -> List.member name i.types)
@@ -1023,13 +1049,13 @@ resolve m qualifier name =
                         (\i ->
                             case i.moduleAlias of
                                 Just a ->
-                                    String.join "." (Node.value a) == written
+                                    String.join "." (Syntax.value a) == written
 
                                 Nothing ->
-                                    String.join "." (Node.value i.moduleName) == written
+                                    String.join "." (Syntax.value i.moduleName) == written
                         )
                     |> List.head
-                    |> Maybe.map (\i -> String.join "." (Node.value i.moduleName))
+                    |> Maybe.map (\i -> String.join "." (Syntax.value i.moduleName))
             , \() ->
                 defaultImports
                     |> List.filter (\i -> i.name == written || i.alias == Just written)
@@ -1059,7 +1085,7 @@ exposesType exposures name moduleName exposing_ =
         Just (Explicit items) ->
             List.any
                 (\item ->
-                    case Node.value item of
+                    case Syntax.value item of
                         TypeOrAliasExpose n ->
                             n == name
 
@@ -1398,17 +1424,17 @@ codecStubs modules =
             m.file.declarations
                 |> List.filterMap
                     (\decl ->
-                        case Node.value decl of
+                        case Syntax.value decl of
                             FunctionDeclaration f ->
                                 f.signature
                                     |> Maybe.map
                                         (\sig ->
                                             let
                                                 name =
-                                                    Node.value (Node.value sig).name
+                                                    Syntax.value (Syntax.value sig).name
 
                                                 annotation =
-                                                    Node.value (Node.value sig).typeAnnotation
+                                                    Syntax.value (Syntax.value sig).typeAnnotation
                                             in
                                             ( m, stubOf m name annotation )
                                         )
@@ -1431,10 +1457,10 @@ stubOf m name annotation =
     in
     case annotation of
         FunctionTypeAnnotation arg result ->
-            case Node.value result of
+            case Syntax.value result of
                 Typed node [] ->
                     if isWire "Value" node then
-                        { name = name, kind = Encode, ty = canonical m (Node.value arg) }
+                        { name = name, kind = Encode, ty = canonical m (Syntax.value arg) }
 
                     else
                         { name = name, kind = Unknown, ty = TUnit }
@@ -1444,7 +1470,7 @@ stubOf m name annotation =
 
         Typed node [ arg ] ->
             if isWire "Decoder" node then
-                { name = name, kind = Decode, ty = canonical m (Node.value arg) }
+                { name = name, kind = Decode, ty = canonical m (Syntax.value arg) }
 
             else
                 { name = name, kind = Unknown, ty = TUnit }
@@ -1470,9 +1496,9 @@ writeStubs ctx m stubs =
     let
         lastImportRow =
             m.file.imports
-                |> List.map (Node.range >> .end >> .row)
+                |> List.map (Syntax.range >> .end >> .row)
                 |> List.maximum
-                |> Maybe.withDefault (Node.range m.file.moduleDefinition).end.row
+                |> Maybe.withDefault (Syntax.range m.file.moduleDefinition).end.row
 
         header =
             m.source |> String.lines |> List.take lastImportRow
@@ -1507,9 +1533,9 @@ writeStubs ctx m stubs =
 
 declName : Node Declaration -> Maybe String
 declName decl =
-    case Node.value decl of
+    case Syntax.value decl of
         FunctionDeclaration f ->
-            Just (Node.value (Node.value f.declaration).name)
+            Just (Syntax.value (Syntax.value f.declaration).name)
 
         _ ->
             Nothing
@@ -1519,13 +1545,13 @@ declName decl =
 -}
 signatureText : Module -> Node Declaration -> String
 signatureText m decl =
-    case Node.value decl of
+    case Syntax.value decl of
         FunctionDeclaration f ->
             case f.signature of
                 Just sig ->
                     let
                         range =
-                            Node.range (Node.value sig).typeAnnotation
+                            Syntax.range (Syntax.value sig).typeAnnotation
 
                         lines =
                             String.lines m.source |> List.drop (range.start.row - 1) |> List.take (range.end.row - range.start.row + 1)
@@ -1638,7 +1664,7 @@ exposeNames : Module -> List String -> List String -> List String
 exposeNames m names lines =
     let
         exposingNode =
-            Module.exposingList (Node.value m.file.moduleDefinition)
+            Syntax.exposingList (Syntax.value m.file.moduleDefinition)
     in
     case exposingNode of
         All _ ->
@@ -1650,7 +1676,7 @@ exposeNames m names lines =
                     -- After the last name, on its own line, so nothing moves.
                     let
                         end =
-                            (Node.range last).end
+                            (Syntax.range last).end
                     in
                     List.indexedMap
                         (\i line ->
@@ -1673,7 +1699,7 @@ there is one, so the lines below don't move.
 -}
 addImport : Module -> List String -> List String
 addImport m lines =
-    if List.any (\i -> Node.value (Node.value i).moduleName == [ "Wire" ]) m.file.imports then
+    if List.any (\i -> Syntax.value (Syntax.value i).moduleName == [ "Wire" ]) m.file.imports then
         lines
 
     else
@@ -1684,28 +1710,28 @@ addImportAfter : Module -> List String -> List String
 addImportAfter m lines =
     let
         afterRow =
-            case List.map (Node.range >> .end >> .row) m.file.imports |> List.maximum of
+            case List.map (Syntax.range >> .end >> .row) m.file.imports |> List.maximum of
                 Just row ->
                     row
 
                 Nothing ->
                     let
                         moduleEnd =
-                            (Node.range m.file.moduleDefinition).end.row
+                            (Syntax.range m.file.moduleDefinition).end.row
 
                         firstDecl =
-                            m.file.declarations |> List.map (Node.range >> .start >> .row) |> List.minimum |> Maybe.withDefault 1000000000
+                            m.file.declarations |> List.map (Syntax.range >> .start >> .row) |> List.minimum |> Maybe.withDefault 1000000000
                     in
                     m.file.comments
                         |> List.filter
                             (\c ->
-                                String.startsWith "{-|" (Node.value c)
-                                    && (Node.range c).start.row
+                                String.startsWith "{-|" (Syntax.value c)
+                                    && (Syntax.range c).start.row
                                     > moduleEnd
-                                    && (Node.range c).start.row
+                                    && (Syntax.range c).start.row
                                     < firstDecl
                             )
-                        |> List.map (Node.range >> .end >> .row)
+                        |> List.map (Syntax.range >> .end >> .row)
                         |> List.head
                         |> Maybe.withDefault moduleEnd
 
@@ -1867,11 +1893,11 @@ qualify m moduleName value =
         let
             prefix =
                 m.file.imports
-                    |> List.map Node.value
-                    |> List.filter (\i -> String.join "." (Node.value i.moduleName) == moduleName)
+                    |> List.map Syntax.value
+                    |> List.filter (\i -> String.join "." (Syntax.value i.moduleName) == moduleName)
                     |> List.head
                     |> Maybe.andThen .moduleAlias
-                    |> Maybe.map (Node.value >> String.join ".")
+                    |> Maybe.map (Syntax.value >> String.join ".")
                     |> Maybe.withDefault moduleName
         in
         prefix ++ "." ++ value
@@ -2684,7 +2710,7 @@ freeze options version files =
             Err problems
 
         Ok original ->
-            withModules options files (freezeWith original.modules version)
+            withModules options Dict.empty files (freezeWith original.modules version) |> Tuple.second
 
 
 freezeWith : Dict String Module -> Maybe Int -> Options -> Dict String Module -> Key -> Key -> Key -> Result (List String) (List SourceFile)
@@ -2814,6 +2840,7 @@ freezeLocal options running program =
 
         ( Ok runningOriginal, Ok programOriginal ) ->
             withModules options
+                Dict.empty
                 running
                 (\_ modules modelKey _ _ ->
                     let
@@ -2829,6 +2856,7 @@ freezeLocal options running program =
                     else
                         Err (List.reverse reachErrors)
                 )
+                |> Tuple.second
                 |> Result.mapError inRunning
                 |> Result.andThen
                     (\local ->
@@ -2838,6 +2866,7 @@ freezeLocal options running program =
 
                             Ok localParsed ->
                                 withModules options
+                                    Dict.empty
                                     programFiles
                                     (\_ _ modelKey _ _ ->
                                         let
@@ -2854,10 +2883,12 @@ freezeLocal options running program =
                                                 { modules = rootModules, names = modelKey :: unsavedRootsOf programOriginal.modules, always = [ Tuple.first modelKey ] }
                                             )
                                     )
+                                    |> Tuple.second
                                     |> Result.andThen
                                         (\( modelKey, new ) ->
                                             if List.isEmpty existingMigration then
                                                 withModules options
+                                                    Dict.empty
                                                     (programFiles ++ local.files ++ new.files)
                                                     (\_ modules _ _ _ ->
                                                         let
@@ -2866,6 +2897,7 @@ freezeLocal options running program =
                                                         in
                                                         Ok (local.files ++ new.files ++ [ localMigrationFile defs (usedParams defs) modelKey new.homes ])
                                                     )
+                                                    |> Tuple.second
 
                                             else
                                                 Ok (local.files ++ new.files ++ new.roots)
@@ -3901,14 +3933,14 @@ treeKind env (( moduleName, name ) as key) =
 
 exposesVariants : Module -> String -> Bool
 exposesVariants m name =
-    case Module.exposingList (Node.value m.file.moduleDefinition) of
+    case Syntax.exposingList (Syntax.value m.file.moduleDefinition) of
         All _ ->
             True
 
         Explicit items ->
             List.any
                 (\item ->
-                    case Node.value item of
+                    case Syntax.value item of
                         TypeExpose t ->
                             t.name == name && t.open /= Nothing
 
@@ -3924,9 +3956,9 @@ exposesValue m name =
         declared =
             List.any
                 (\decl ->
-                    case Node.value decl of
+                    case Syntax.value decl of
                         FunctionDeclaration f ->
-                            Node.value (Node.value f.declaration).name == name
+                            Syntax.value (Syntax.value f.declaration).name == name
 
                         _ ->
                             False
@@ -3934,12 +3966,12 @@ exposesValue m name =
                 m.file.declarations
     in
     declared
-        && (case Module.exposingList (Node.value m.file.moduleDefinition) of
+        && (case Syntax.exposingList (Syntax.value m.file.moduleDefinition) of
                 All _ ->
                     True
 
                 Explicit items ->
-                    List.any (\item -> Node.value item == FunctionExpose name) items
+                    List.any (\item -> Syntax.value item == FunctionExpose name) items
            )
 
 

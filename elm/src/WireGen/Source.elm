@@ -1,4 +1,4 @@
-module Source exposing (rewrite, sourceCodeModule)
+module WireGen.Source exposing (rewrite, sourceCodeModule)
 
 {-| Tells each UI element where in the source it was made, for the outline mode's
 inspector (Ui.inspect, Main): each mention of a Ui function that makes an element
@@ -25,12 +25,8 @@ those. Ui.elm itself is left alone, so `Ui.button` is one element, not also the
 -}
 
 import Dict exposing (Dict)
-import Elm.Syntax.Declaration exposing (Declaration(..))
-import Elm.Syntax.Expression exposing (Expression(..), LetDeclaration(..))
-import Elm.Syntax.File exposing (File)
-import Elm.Syntax.Module as Module
-import Elm.Syntax.Node as Node exposing (Node(..))
-import Elm.Syntax.Range exposing (Range)
+import Set
+import WireGen.Syntax as Syntax exposing (Declaration(..), Exposing(..), Expression(..), File, Import, LetDeclaration(..), Location, Node(..), Range, TopLevelExpose(..), TypeAnnotation(..))
 
 
 {-| The Ui functions that make an element, and how many arguments each takes. Ones
@@ -71,14 +67,14 @@ rewrite : File -> String -> String
 rewrite file source =
     let
         moduleName =
-            String.join "." (Module.moduleName (Node.value file.moduleDefinition))
+            String.join "." (Syntax.moduleName (Syntax.value file.moduleDefinition))
 
         uiQualifier =
             file.imports
-                |> List.map Node.value
-                |> List.filter (\i -> Node.value i.moduleName == [ "Ui" ])
+                |> List.map Syntax.value
+                |> List.filter (\i -> Syntax.value i.moduleName == [ "Ui" ])
                 |> List.head
-                |> Maybe.map (\i -> Maybe.map Node.value i.moduleAlias |> Maybe.withDefault [ "Ui" ])
+                |> Maybe.map (\i -> Maybe.map Syntax.value i.moduleAlias |> Maybe.withDefault [ "Ui" ])
     in
     case uiQualifier of
         Just qualifier ->
@@ -93,7 +89,7 @@ rewrite file source =
                     -- The blank line before the first import, for `import UiSource`.
                     importRow =
                         file.imports
-                            |> List.map (Node.range >> .start >> .row)
+                            |> List.map (Syntax.range >> .start >> .row)
                             |> List.minimum
                             |> Maybe.map (\row -> row - 1)
                             |> Maybe.withDefault 0
@@ -157,12 +153,9 @@ rewrite file source =
 
 declarationExpressions : Node Declaration -> List (Node Expression)
 declarationExpressions decl =
-    case Node.value decl of
+    case Syntax.value decl of
         FunctionDeclaration f ->
-            [ (Node.value f.declaration).expression ]
-
-        Destructuring _ e ->
-            [ e ]
+            [ (Syntax.value f.declaration).expression ]
 
         AliasDeclaration _ ->
             []
@@ -171,9 +164,6 @@ declarationExpressions decl =
             []
 
         PortDeclaration _ ->
-            []
-
-        InfixDeclaration _ ->
             []
 
 
@@ -192,18 +182,6 @@ names (Node range expression) =
         Application items ->
             many items
 
-        OperatorApplication _ _ a b ->
-            many [ a, b ]
-
-        IfBlock a b c ->
-            many [ a, b, c ]
-
-        Negation a ->
-            names a
-
-        TupledExpression items ->
-            many items
-
         ParenthesizedExpression a ->
             names a
 
@@ -212,61 +190,16 @@ names (Node range expression) =
                 (\(Node _ d) ->
                     case d of
                         LetFunction f ->
-                            names (Node.value f.declaration).expression
+                            names (Syntax.value f.declaration).expression
 
-                        LetDestructuring _ e ->
+                        LetDestructuring e ->
                             names e
                 )
                 block.declarations
                 ++ names block.expression
 
-        CaseExpression block ->
-            names block.expression ++ many (List.map Tuple.second block.cases)
-
-        LambdaExpression lambda ->
-            names lambda.expression
-
-        RecordExpr setters ->
-            many (List.map (Node.value >> Tuple.second) setters)
-
-        ListExpr items ->
+        Other items ->
             many items
-
-        RecordAccess a _ ->
-            names a
-
-        RecordUpdateExpression _ setters ->
-            many (List.map (Node.value >> Tuple.second) setters)
-
-        UnitExpr ->
-            []
-
-        PrefixOperator _ ->
-            []
-
-        Operator _ ->
-            []
-
-        Integer _ ->
-            []
-
-        Hex _ ->
-            []
-
-        Floatable _ ->
-            []
-
-        Literal _ ->
-            []
-
-        CharLiteral _ ->
-            []
-
-        RecordAccessFunction _ ->
-            []
-
-        GLSLExpression _ ->
-            []
 
 
 
@@ -376,21 +309,39 @@ else as \\u{...}.
 -}
 stringLiteral : String -> String
 stringLiteral text =
-    if String.all plain text then
-        -- The usual case, and much faster than a character at a time: Elm OS's modules
-        -- are megabytes of text (this took most of wire's 27 s).
-        "\""
-            ++ (text
-                    |> String.replace "\\" "\\\\"
-                    |> String.replace "\"" "\\\""
-                    |> String.replace "\n" "\\n"
-                    |> String.replace "\u{000D}" "\\r"
-                    |> String.replace "\t" "\\t"
-               )
-            ++ "\""
+    -- With String.replace, once for each character that needs it, rather than a
+    -- character at a time: Elm OS's modules are megabytes of text (a character at a
+    -- time took most of wire's 27 s once, and still a quarter of its time for the few
+    -- modules with a character that isn't ASCII in them).
+    "\""
+        ++ List.foldl
+            (\code acc -> String.replace (String.fromChar (Char.fromCode code)) (escapeChar (Char.fromCode code)) acc)
+            (text
+                |> String.replace "\\" "\\\\"
+                |> String.replace "\"" "\\\""
+                |> String.replace "\n" "\\n"
+                |> String.replace "\u{000D}" "\\r"
+                |> String.replace "\t" "\\t"
+            )
+            (escapedIn text)
+        ++ "\""
 
-    else
-        "\"" ++ String.concat (List.map escapeChar (String.toList text)) ++ "\""
+
+{-| The characters of the text that `stringLiteral` writes as \\u{...}, by code.
+-}
+escapedIn : String -> List Int
+escapedIn text =
+    String.foldl
+        (\c acc ->
+            if plain c then
+                acc
+
+            else
+                Set.insert (Char.toCode c) acc
+        )
+        Set.empty
+        text
+        |> Set.toList
 
 
 {-| Characters that are written as they are, or with one of the short escapes.

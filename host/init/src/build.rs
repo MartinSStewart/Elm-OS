@@ -311,10 +311,12 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
         std::fs::write(wire.join("elm.json"), &elm_json).map_err(|e| fail("Writing the sources", format!("elm.json: {e}")))?;
     }
 
+    let cache = wire_cache(&kept);
     let wire_tool = |extra: &[&str]| {
         let mut command = Command::new(Path::new(TOOLS).join("wire-tool"));
         command
             .args(["--src", &path_str(&src), "--out", &path_str(&wire.join("src"))])
+            .args(["--cache", &path_str(&cache)])
             .args(["--runtime", &path_str(&src.join("Wire.elm"))])
             .args(["--entry", "ElmOs", "--config", "Main.persistConfig", "--model", "Main.Model", "--msg", "Main.Msg"])
             .args(extra);
@@ -445,6 +447,28 @@ fn mirror(from: &Path, to: &Path, rel: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Where tools/wire keeps what it parsed (its --cache), so it parses only the modules that
+/// changed since the last build. Named after the wire-tool it's for, as another one (after
+/// an update) may not make the same of a module; others are deleted.
+fn wire_cache(kept: &Path) -> PathBuf {
+    let stamp = std::fs::metadata(Path::new(TOOLS).join("wire-tool"))
+        .map(|m| {
+            let modified = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+            format!("{}-{modified}", m.len())
+        })
+        .unwrap_or_default();
+    let name = format!("wire-cache-{stamp}");
+    if let Ok(entries) = std::fs::read_dir(kept) {
+        for entry in entries.flatten() {
+            let other = entry.file_name().to_string_lossy().into_owned();
+            if other.starts_with("wire-cache-") && other != name {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    kept.join(name)
 }
 
 /// Where the sources and the wire folder go (KEPT, or WORK when the data disk is short

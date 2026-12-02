@@ -1583,7 +1583,7 @@ as a long list of wrapped text. (`lazy`, `lazy2`, `lazy4` and so on can join it 
 uses them: elm-review allows no unused exports.)
 
 This is what you write; as it stands it just calls `f`. At build time tools/wire
-(tools/wire/src/Lazy.elm) turns each call into a `lazyKeyed` whose key is a variant
+(elm/src/WireGen/Lazy.elm) turns each call into a `lazyKeyed` whose key is a variant
 it adds to `UiId.LazyKey`, holding the arguments (`UiId.Lazy` holds the key). So `f`
 must be a function defined at the top level of the module that calls `lazy3`, with a
 type annotation. The `LazyCache` arguments are left out of the key; the others can't

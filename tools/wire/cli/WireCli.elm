@@ -1,7 +1,7 @@
-module Main exposing (main)
+module WireCli exposing (main)
 
 {-| tools/wire: writes encoders and decoders for Elm OS's Model and Msg (see
-Generate.elm), so Persist.elm can save them without hand-written codecs.
+elm/src/WireGen/Generate.elm), so Persist.elm can save them without hand-written codecs.
 
     wire --src elm/src --out build/wire/src --runtime elm/src/Wire.elm \
         --entry ElmOs --config Main.persistConfig --model Main.Model --msg Main.Msg
@@ -14,6 +14,9 @@ file whose text hasn't changed isn't written
 again, so eco only recompiles what changed, and .elm files in --out that are no
 longer in --src are deleted.
 
+With `--cache <file>`, what it parsed is kept in the file, and a module whose text
+hasn't changed since isn't parsed again (most of the time it takes otherwise).
+
 -}
 
 import Bytes exposing (Bytes)
@@ -21,12 +24,13 @@ import Bytes.Decode
 import Bytes.Encode
 import Dict exposing (Dict)
 import FileSystem
-import Generate
 import Path
 import Set
 import Stream
 import System
 import Task exposing (Task)
+import WireGen.Generate as Generate
+import WireGen.Syntax as Syntax
 
 
 main : Platform.Program System.Environment () ()
@@ -50,6 +54,9 @@ type alias Flags =
     -- Evergreen.Local, with a migration from them to --src's types (Generate.freezeLocal),
     -- and write those files into --src. For a build made on the computer.
     , freezeLocal : Maybe String
+
+    -- `--cache <file>`: what was parsed before (Generate.Parsed).
+    , cache : Maybe String
     }
 
 
@@ -116,24 +123,120 @@ runOther f env runtime sources =
                     |> Task.map (\_ -> [])
 
     else
-        case Generate.generate f.options sources of
-            Err problems ->
-                -- Still write something the compiler can check (see
-                -- Generate.placeholder), as its errors are often better.
-                writeAll f.out ({ path = "Wire.elm", source = runtime } :: Generate.placeholder f.options sources)
-                    |> Task.map (\_ -> problems)
+        readCache f.cache
+            |> Task.andThen
+                (\before ->
+                    let
+                        ( parsed, result ) =
+                            Generate.generate f.options before sources
+                    in
+                    writeCache f.cache before parsed
+                        |> Task.andThen (\_ -> writeGenerated f env runtime sources result)
+                )
 
-            Ok { files, warnings } ->
-                writeAll f.out ({ path = "Wire.elm", source = runtime } :: files)
-                    |> Task.andThen
-                        (\_ ->
-                            if List.isEmpty warnings then
-                                Task.succeed ()
 
-                            else
-                                Stream.logLine (String.join "\n" (List.map (\w -> "wire: WARNING: " ++ w) warnings)) env.stderr
-                        )
-                    |> Task.map (\_ -> [])
+writeGenerated : Flags -> System.Environment -> String -> List Generate.SourceFile -> Result (List String) { files : List Generate.SourceFile, warnings : List String } -> Task FileSystem.Error (List String)
+writeGenerated f env runtime sources result =
+    case result of
+        Err problems ->
+            -- Still write something the compiler can check (see
+            -- Generate.placeholder), as its errors are often better.
+            writeAll f.out ({ path = "Wire.elm", source = runtime } :: Generate.placeholder f.options sources)
+                |> Task.map (\_ -> problems)
+
+        Ok { files, warnings } ->
+            writeAll f.out ({ path = "Wire.elm", source = runtime } :: files)
+                |> Task.andThen
+                    (\_ ->
+                        if List.isEmpty warnings then
+                            Task.succeed ()
+
+                        else
+                            Stream.logLine (String.join "\n" (List.map (\w -> "wire: WARNING: " ++ w) warnings)) env.stderr
+                    )
+                |> Task.map (\_ -> [])
+
+
+{-| Format of the cache file: changed when Generate.Parsed's encoding or what
+WireGen.Syntax makes of a module does (the Makefile also deletes the file whenever
+tools/wire is rebuilt).
+-}
+cacheVersion : Int
+cacheVersion =
+    1
+
+
+readCache : Maybe String -> Task FileSystem.Error Generate.Parsed
+readCache maybePath =
+    case maybePath of
+        Just path ->
+            FileSystem.readFile (Path.fromPosixString path)
+                |> Task.map (\bytes -> Bytes.Decode.decode cacheDecoder bytes |> Maybe.withDefault Dict.empty)
+                |> Task.onError (\_ -> Task.succeed Dict.empty)
+
+        Nothing ->
+            Task.succeed Dict.empty
+
+
+{-| Written only when it changed.
+-}
+writeCache : Maybe String -> Generate.Parsed -> Generate.Parsed -> Task FileSystem.Error ()
+writeCache maybePath before parsed =
+    case maybePath of
+        Just path ->
+            if Dict.keys before == Dict.keys parsed && List.all identity (List.map2 (\( a, _ ) ( b, _ ) -> a == b) (Dict.values before) (Dict.values parsed)) then
+                Task.succeed ()
+
+            else
+                FileSystem.writeFile (Bytes.Encode.encode (encodeCache parsed)) (Path.fromPosixString path)
+                    |> Task.map (\_ -> ())
+
+        Nothing ->
+            Task.succeed ()
+
+
+encodeCache : Generate.Parsed -> Bytes.Encode.Encoder
+encodeCache parsed =
+    let
+        string s =
+            Bytes.Encode.sequence [ Bytes.Encode.unsignedInt32 Bytes.BE (Bytes.Encode.getStringWidth s), Bytes.Encode.string s ]
+    in
+    Bytes.Encode.sequence
+        (Bytes.Encode.unsignedInt32 Bytes.BE cacheVersion
+            :: Bytes.Encode.unsignedInt32 Bytes.BE (Dict.size parsed)
+            :: List.map (\( key, ( text, file ) ) -> Bytes.Encode.sequence [ string key, string text, Syntax.encode file ]) (Dict.toList parsed)
+        )
+
+
+cacheDecoder : Bytes.Decode.Decoder Generate.Parsed
+cacheDecoder =
+    let
+        string =
+            Bytes.Decode.unsignedInt32 Bytes.BE |> Bytes.Decode.andThen Bytes.Decode.string
+
+        entry =
+            Bytes.Decode.map3 (\key text file -> ( key, ( text, file ) )) string string Syntax.decoder
+    in
+    Bytes.Decode.unsignedInt32 Bytes.BE
+        |> Bytes.Decode.andThen
+            (\version ->
+                if version /= cacheVersion then
+                    Bytes.Decode.fail
+
+                else
+                    Bytes.Decode.unsignedInt32 Bytes.BE
+                        |> Bytes.Decode.andThen
+                            (\count ->
+                                Bytes.Decode.loop ( count, [] )
+                                    (\( left, acc ) ->
+                                        if left <= 0 then
+                                            Bytes.Decode.succeed (Bytes.Decode.Done (Dict.fromList acc))
+
+                                        else
+                                            Bytes.Decode.map (\e -> Bytes.Decode.Loop ( left - 1, e :: acc )) entry
+                                    )
+                            )
+            )
 
 
 flags : List String -> Result String Flags
@@ -176,6 +279,7 @@ flags args =
                                     , freeze = Dict.get "freeze" d == Just "yes"
                                     , version = Dict.get "version" d |> Maybe.andThen String.toInt
                                     , freezeLocal = Dict.get "freeze-local" d
+                                    , cache = Dict.get "cache" d
                                     }
                                 )
                                 (need d "config")
