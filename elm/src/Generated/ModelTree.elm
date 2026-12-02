@@ -961,7 +961,7 @@ field_Code_Index_Usage put value i =
 
 
 tree_Code_Types_Actions put value =
-    ModelTree.record [ "module_", "declaration", "step" ] (field_Code_Types_Actions put value)
+    ModelTree.record [ "module_", "declaration", "unannotated", "step" ] (field_Code_Types_Actions put value)
 
 
 field_Code_Types_Actions put value i =
@@ -971,6 +971,9 @@ field_Code_Types_Actions put value i =
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | declaration = x })) value.declaration
+
+        2 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | unannotated = x })) value.unannotated
 
         _ ->
             tree_Code_Types_ActionsStep (ModelTree.Put (\x -> ModelTree.apply put { value | step = x })) value.step

@@ -55,11 +55,13 @@ type UiId
 
 
 {-| The menu Alt+Enter shows by the cursor, for the top level declaration it is on
-(`declaration`, in `module_`), and what it shows.
+(`declaration`, in `module_`, and whether it's a function or value without a type
+annotation), and what it shows.
 -}
 type alias Actions =
     { module_ : String
     , declaration : String
+    , unannotated : Bool
     , step : ActionsStep
     }
 

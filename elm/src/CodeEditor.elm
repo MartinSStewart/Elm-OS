@@ -9,6 +9,7 @@ module CodeEditor exposing
     , caretPosition
     , cursorLineAndColumn
     , init
+    , insertAtLines
     , isSaved
     , isSearching
     , keyMsg
@@ -518,6 +519,46 @@ replaceMatches style replacement model =
             Document.matchLength model.document
     in
     replaceRanges style replacement (List.map (\m -> ( m.index, m.index + size_ )) (Document.allMatches model.document)) model
+
+
+{-| Inserts each text at the start of its line (from 0; in order), as one change to undo.
+The cursor stays where it was in the text around it.
+-}
+insertAtLines : Style -> List ( Int, String ) -> Model -> Model
+insertAtLines style insertions model =
+    let
+        ranges : List ( Int, Int, String )
+        ranges =
+            List.map
+                (\( line, inserted ) ->
+                    let
+                        at : Int
+                        at =
+                            Document.lineStart (clamp 0 (Document.lineCount model.document - 1) line) model.document
+                    in
+                    ( at, at, inserted )
+                )
+                insertions
+
+        shift : Int -> Int
+        shift position =
+            List.foldl
+                (\( at, _, inserted ) acc ->
+                    if at <= position then
+                        acc + String.length inserted
+
+                    else
+                        acc
+                )
+                position
+                ranges
+
+        end : Int
+        end =
+            model.cursorPosition + model.cursorSize
+    in
+    change ranges { cursorPosition = shift model.cursorPosition, cursorSize = shift end - shift model.cursorPosition } model
+        |> scrollToCursor style
 
 
 {-| Replaces the whole text with `string`, as one change to undo, keeping the cursor on the

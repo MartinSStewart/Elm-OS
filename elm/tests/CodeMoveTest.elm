@@ -152,7 +152,7 @@ suite =
         [ Test.test "finds the declaration on a line"
             (\_ ->
                 [ 7, 10, 14, 16, 18 ]
-                    |> List.map (\line -> Code.Move.declarationAt line history)
+                    |> List.map (\line -> Code.Move.declarationAt line history |> Maybe.map .name)
                     |> Expect.equal [ Just "Model", Just "Model", Just "Commit", Just "Commit", Nothing ]
             )
         , Test.test "takes along what the declaration uses"

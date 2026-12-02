@@ -1,4 +1,4 @@
-module Code.Move exposing (declarationAt, move, movesWith, rename)
+module Code.Move exposing (Declaration, declarationAt, move, movesWith, rename)
 
 {-| Moving a top level declaration (a function, a custom type or a type alias) from one
 module to another, for the Code app's Alt+Enter menu: what has to go with it, and the new
@@ -63,7 +63,8 @@ type alias Ref =
 
 
 type Kind
-    = ValueItem
+    = -- Whether it has a type annotation.
+      ValueItem Bool
       -- Its constructors.
     | UnionItem (List String)
       -- Whether it's a record, which makes it a constructor too.
@@ -175,7 +176,7 @@ parse name text =
                     List.map
                         (\(A.At ((A.Region start _) as region) (Src.Value v)) ->
                             item (A.toValue (Tuple.second v.name))
-                                ValueItem
+                                (ValueItem (v.tipe /= Nothing))
                                 -- With an annotation, the declaration starts with its name.
                                 [ A.Region start start, A.toRegion (Tuple.second v.name) ]
                                 region
@@ -272,7 +273,7 @@ isRecord (A.At _ t) =
 addValueNames : Item -> Dict String String -> Dict String String
 addValueNames item dict =
     case item.kind of
-        ValueItem ->
+        ValueItem _ ->
             Dict.insert item.name item.name dict
 
         PortItem ->
@@ -297,7 +298,7 @@ addTypeNames item dict =
         AliasItem _ ->
             Dict.insert item.name item.name dict
 
-        ValueItem ->
+        ValueItem _ ->
             dict
 
         PortItem ->
@@ -613,10 +614,19 @@ tipe (A.At _ t) found =
 -- WHAT MOVES
 
 
-{-| The name of the top level declaration on `line` (from 0) of the module's text, if the
-text parses and the line is one of a function's, a type's or a type alias's.
+{-| A top level declaration's name, and whether it is a function or value written without
+a type annotation.
 -}
-declarationAt : Int -> String -> Maybe String
+type alias Declaration =
+    { name : String
+    , unannotated : Bool
+    }
+
+
+{-| The top level declaration on `line` (from 0) of the module's text, if the text parses
+and the line is one of a function's, a type's or a type alias's.
+-}
+declarationAt : Int -> String -> Maybe Declaration
 declarationAt line text =
     parse "" text
         |> Maybe.andThen
@@ -624,7 +634,7 @@ declarationAt line text =
                 parsed.items
                     |> List.filter (\item -> item.first <= line && line <= item.last && item.kind /= PortItem)
                     |> List.head
-                    |> Maybe.map .name
+                    |> Maybe.map (\item -> { name = item.name, unannotated = item.kind == ValueItem False })
             )
 
 
@@ -1128,7 +1138,7 @@ exposedFor withCtors item =
         AliasItem _ ->
             ExposedType item.name False
 
-        ValueItem ->
+        ValueItem _ ->
             ExposedValue item.name
 
         PortItem ->
@@ -2137,7 +2147,7 @@ isTypeItem item =
         AliasItem _ ->
             True
 
-        ValueItem ->
+        ValueItem _ ->
             False
 
         PortItem ->
@@ -2218,7 +2228,7 @@ namesItem item ref =
                 ( TypeName, AliasItem _ ) ->
                     True
 
-                ( TypeName, ValueItem ) ->
+                ( TypeName, ValueItem _ ) ->
                     False
 
                 ( TypeName, PortItem ) ->
@@ -2230,7 +2240,7 @@ namesItem item ref =
                 ( ValueName, AliasItem isRecordAlias ) ->
                     isRecordAlias
 
-                ( ValueName, ValueItem ) ->
+                ( ValueName, ValueItem _ ) ->
                     True
 
                 ( ValueName, PortItem ) ->

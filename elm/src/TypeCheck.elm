@@ -1,5 +1,6 @@
 module TypeCheck exposing
-    ( Problem
+    ( Check
+    , Problem
     , Progress(..)
     , Shown
     , TypeCheckCache
@@ -41,6 +42,7 @@ import BuildInfo
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
+import Code.Annotate
 import Code.Index
 import Compiler.Checker as Checker
 import Compiler.Core.Annotation as A
@@ -72,7 +74,7 @@ type alias Data =
     , waiting : Maybe { module_ : String, revision : Int, quiet : Float }
 
     -- The last check of each module shown, and how far the check under way is.
-    , results : Dict String { revision : Int, problems : List Problem }
+    , results : Dict String Check
     , working : Maybe { done : Int, total : Int }
 
     -- Whether there is more to save than was (`toSave`), and whether the saved Bytes
@@ -129,12 +131,23 @@ type alias Problem =
     }
 
 
+{-| A check of a module shown: the version of its text it checked (CodeEditor's
+`revision`), what it found wrong, and the annotations its top level values without one
+would get (Code.Annotate; none while it has type errors).
+-}
+type alias Check =
+    { revision : Int
+    , problems : List Problem
+    , inferred : Dict String Code.Annotate.Inferred
+    }
+
+
 {-| What a `step` did: checked one of the modules the shown module imports (and how many
 of those are checked, of how many), or checked the shown module itself.
 -}
 type Progress
     = Working { done : Int, total : Int }
-    | Checked (List Problem)
+    | Checked (List Problem) (Dict String Code.Annotate.Inferred)
 
 
 {-| How long the text must stay the same before it is checked, in milliseconds.
@@ -187,11 +200,11 @@ frame elapsed moduleText maybeShown ((TypeCheckCache data) as cache) =
                         ( TypeCheckCache stepped, Working sofar ) ->
                             TypeCheckCache { stepped | working = Just sofar }
 
-                        ( TypeCheckCache stepped, Checked problems ) ->
+                        ( TypeCheckCache stepped, Checked problems inferred ) ->
                             TypeCheckCache
                                 { stepped
                                     | working = Nothing
-                                    , results = Dict.insert shown.module_ { revision = shown.revision, problems = problems } stepped.results
+                                    , results = Dict.insert shown.module_ { revision = shown.revision, problems = problems, inferred = inferred } stepped.results
                                     , unsaved = True
                                 }
 
@@ -206,7 +219,7 @@ forgetResults (TypeCheckCache data) =
 
 {-| The last check of `module_`: the version of its text it checked, and what it found.
 -}
-latest : String -> TypeCheckCache -> Maybe { revision : Int, problems : List Problem }
+latest : String -> TypeCheckCache -> Maybe Check
 latest module_ (TypeCheckCache data) =
     Dict.get module_ data.results
 
@@ -315,16 +328,24 @@ step sourceText name text (TypeCheckCache cache) =
 
                 [] ->
                     ( TypeCheckCache cache
-                    , Checked
-                        (case List.filter (\imported -> moduleText imported /= Nothing && Maybe.andThen .interface (Dict.get imported upToDate) == Nothing) (importNames text) of
-                            [] ->
-                                Checker.check Parse.Application applicationPackage (interfaces packages upToDate) text
-                                    |> .problems
-                                    |> List.map toProblem
+                    , case List.filter (\imported -> moduleText imported /= Nothing && Maybe.andThen .interface (Dict.get imported upToDate) == Nothing) (importNames text) of
+                        [] ->
+                            let
+                                result : Checker.Result
+                                result =
+                                    Checker.check Parse.Application applicationPackage (interfaces packages upToDate) text
+                            in
+                            Checked (List.map toProblem result.problems)
+                                (case result.source of
+                                    Just source ->
+                                        Code.Annotate.inferred source result.annotations
 
-                            broken ->
-                                List.map (brokenImport text) broken
-                        )
+                                    Nothing ->
+                                        Dict.empty
+                                )
+
+                        broken ->
+                            Checked (List.map (brokenImport text) broken) Dict.empty
                     )
 
 
@@ -458,7 +479,7 @@ builds of uncommitted code (BuildInfo.commit is "" then).
 -}
 savedVersion : Int
 savedVersion =
-    1
+    2
 
 
 {-| What the checks found, to keep in the Model, when there is more than last time: the
@@ -511,13 +532,27 @@ encodeEntry ( name, entry ) =
         ]
 
 
-encodeResult : ( String, { revision : Int, problems : List Problem } ) -> Bytes.Encode.Encoder
+encodeResult : ( String, Check ) -> Bytes.Encode.Encoder
 encodeResult ( name, checked ) =
     Bytes.Encode.sequence
         [ encodeString name
         , encodeInt checked.revision
         , encodeInt (List.length checked.problems)
         , Bytes.Encode.sequence (List.map encodeProblem checked.problems)
+        , encodeInt (Dict.size checked.inferred)
+        , Bytes.Encode.sequence (List.map encodeInferred (Dict.toList checked.inferred))
+        ]
+
+
+encodeInferred : ( String, Code.Annotate.Inferred ) -> Bytes.Encode.Encoder
+encodeInferred ( name, found ) =
+    Bytes.Encode.sequence
+        [ encodeString name
+        , encodeInt found.line
+        , encodeString found.annotation
+        , encodeInt (List.length found.imports)
+        , Bytes.Encode.sequence (List.map encodeString found.imports)
+        , encodeInt found.importLine
         ]
 
 
@@ -577,9 +612,22 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
                     int
                     (Bytes.Decode.map2 Tuple.pair int string)
 
-            result : Bytes.Decode.Decoder ( String, { revision : Int, problems : List Problem } )
+            inferred : Bytes.Decode.Decoder ( String, Code.Annotate.Inferred )
+            inferred =
+                Bytes.Decode.map5 (\name line annotation imports importLine -> ( name, { line = line, annotation = annotation, imports = imports, importLine = importLine } ))
+                    string
+                    int
+                    string
+                    (list string)
+                    int
+
+            result : Bytes.Decode.Decoder ( String, Check )
             result =
-                Bytes.Decode.map3 (\name revision problems -> ( name, { revision = revision, problems = problems } )) string int (list problem)
+                Bytes.Decode.map4 (\name revision problems inferredList -> ( name, { revision = revision, problems = problems, inferred = Dict.fromList inferredList } ))
+                    string
+                    int
+                    (list problem)
+                    (list inferred)
 
             decoder =
                 Bytes.Decode.map2 Tuple.pair int string

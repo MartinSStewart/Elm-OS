@@ -57,6 +57,7 @@ Commit and push sends the saved modules to GitHub as a commit (Code/GitHub.elm).
 import App
 import BuildInfo
 import Bytes exposing (Bytes)
+import Code.Annotate
 import Code.GitHub
 import Code.Index
 import Code.Move
@@ -64,6 +65,7 @@ import Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Git, GitS
 import CodeEditor
 import Color
 import Coord exposing (Coord)
+import Dict
 import Effect exposing (Effect)
 import Formatter
 import Json.Encode as E
@@ -284,8 +286,8 @@ saveModule name text model =
 {-| A click on one of the app's elements. Opening a module puts its text in the text
 box, so this takes and gives the UI's state too, and the text box's current text.
 -}
-onClick : UiId -> CodeEditor.Style -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
-onClick id boxStyle uiState model =
+onClick : UiId -> CodeEditor.Style -> TypeCheckCache -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
+onClick id boxStyle typeCheck uiState model =
     let
         -- A click anywhere but in the Alt+Enter menu closes it.
         inMenu : Bool
@@ -308,6 +310,7 @@ onClick id boxStyle uiState model =
     in
     onClickHelp id
         boxStyle
+        typeCheck
         uiState
         (if inMenu then
             model
@@ -317,8 +320,8 @@ onClick id boxStyle uiState model =
         )
 
 
-onClickHelp : UiId -> CodeEditor.Style -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
-onClickHelp id boxStyle uiState model =
+onClickHelp : UiId -> CodeEditor.Style -> TypeCheckCache -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
+onClickHelp id boxStyle typeCheck uiState model =
     case id of
         OpenButton ->
             ( { model | isOpen = not model.isOpen }
@@ -481,7 +484,7 @@ onClickHelp id boxStyle uiState model =
         ActionButton index ->
             let
                 ( next, nextUi ) =
-                    doAction index uiState model
+                    doAction boxStyle typeCheck index uiState model
             in
             ( next, nextUi, [] )
 
@@ -1813,7 +1816,7 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
             Units.ui (Coord.yRaw (CodeEditor.size boxStyle))
 
         -- The last check of the module shown, if any.
-        checked : Maybe { revision : Int, problems : List TypeCheck.Problem }
+        checked : Maybe TypeCheck.Check
         checked =
             Maybe.andThen (\name -> TypeCheck.latest name typeCheck) editing
 
@@ -1977,7 +1980,7 @@ problemsPanelLines =
 0), or the first after it, or the first, in full, and how many there are. The message
 scrolls when it is longer than the panel.
 -}
-problemsPanel : Quantity Int UiPixels -> Int -> Maybe { revision : Int, problems : List TypeCheck.Problem } -> Element UiId.UiId
+problemsPanel : Quantity Int UiPixels -> Int -> Maybe TypeCheck.Check -> Element UiId.UiId
 problemsPanel width line checked =
     let
         mono color text =
@@ -2318,11 +2321,37 @@ commitView width model =
 -- THE ALT+ENTER MENU
 
 
-{-| What the menu offers to do with a declaration, in order (ActionButton's numbers).
+{-| What the menu can do with a declaration.
 -}
-actionLabels : String -> List String
-actionLabels declaration =
-    [ "Move " ++ declaration ++ " to another module…", "Rename " ++ declaration ++ "…" ]
+type Action
+    = Annotate
+    | Move
+    | Rename
+
+
+{-| What the menu offers to do with a declaration, in order (ActionButton's numbers): a type
+annotation first for a function without one, as that's what it's most likely opened for.
+-}
+actionsFor : Actions -> List Action
+actionsFor actions =
+    if actions.unannotated then
+        [ Annotate, Move, Rename ]
+
+    else
+        [ Move, Rename ]
+
+
+actionLabel : String -> Action -> String
+actionLabel declaration action =
+    case action of
+        Annotate ->
+            "Add type annotation"
+
+        Move ->
+            "Move " ++ declaration ++ " to another module…"
+
+        Rename ->
+            "Rename " ++ declaration ++ "…"
 
 
 {-| The menu, if it shows: only over the code of the module it was opened in.
@@ -2366,11 +2395,12 @@ openActions uiState model =
                     Just
                         (case Code.Move.declarationAt line (CodeEditor.text editor) of
                             Just declaration ->
-                                { module_ = name, declaration = declaration, step = ChoosingAction 0 }
+                                { module_ = name, declaration = declaration.name, unannotated = declaration.unannotated, step = ChoosingAction 0 }
 
                             Nothing ->
                                 { module_ = name
                                 , declaration = ""
+                                , unannotated = False
                                 , step = ActionMessage False "Alt+Enter works on a top level function, type or type alias, in a module that parses."
                                 }
                         )
@@ -2384,8 +2414,8 @@ openActions uiState model =
 action, Enter does it and Escape closes the menu. Nothing for other keys: they close the
 menu and go on to the code.
 -}
-actionsKey : Keyboard.Key -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
-actionsKey key uiState model =
+actionsKey : CodeEditor.Style -> TypeCheckCache -> Keyboard.Key -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+actionsKey boxStyle typeCheck key uiState model =
     case shownActions model of
         Just actions ->
             case actions.step of
@@ -2395,10 +2425,10 @@ actionsKey key uiState model =
                             Just ( { model | actions = Just { actions | step = ChoosingAction (max 0 (selected - 1)) } }, uiState )
 
                         Keyboard.ArrowDown ->
-                            Just ( { model | actions = Just { actions | step = ChoosingAction (min (List.length (actionLabels actions.declaration) - 1) (selected + 1)) } }, uiState )
+                            Just ( { model | actions = Just { actions | step = ChoosingAction (min (List.length (actionsFor actions) - 1) (selected + 1)) } }, uiState )
 
                         Keyboard.Enter ->
-                            Just (doAction selected uiState model)
+                            Just (doAction boxStyle typeCheck selected uiState model)
 
                         Keyboard.Escape ->
                             Just ( { model | actions = Nothing }, uiState )
@@ -2427,20 +2457,68 @@ actionsKey key uiState model =
             Nothing
 
 
-{-| The menu's action `index` (actionLabels): moving it to another module, or renaming it.
+{-| The menu's action `index` (actionsFor).
 -}
-doAction : Int -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
-doAction index uiState model =
+doAction : CodeEditor.Style -> TypeCheckCache -> Int -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+doAction boxStyle typeCheck index uiState model =
     case shownActions model of
         Just actions ->
-            if index == 1 then
-                startRename actions uiState model
+            case List.drop index (actionsFor actions) |> List.head of
+                Just Annotate ->
+                    annotate boxStyle typeCheck actions uiState model
 
-            else
-                startMove actions uiState model
+                Just Move ->
+                    startMove actions uiState model
+
+                Just Rename ->
+                    startRename actions uiState model
+
+                Nothing ->
+                    ( model, uiState )
 
         Nothing ->
             ( model, uiState )
+
+
+{-| "Add type annotation": writes the type the type check worked out above the declaration
+(Code.Annotate), with imports of any modules it names that aren't imported yet, as a change
+to the text in the box (one to undo), not saved. It needs the check of the text as it is,
+without type errors.
+-}
+annotate : CodeEditor.Style -> TypeCheckCache -> Actions -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+annotate boxStyle typeCheck actions uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Input) uiState
+
+        problem : String -> ( Model, Ui.Model UiId.UiId )
+        problem text =
+            ( { model | actions = Just { actions | step = ActionMessage False text } }, uiState )
+    in
+    case TypeCheck.latest actions.module_ typeCheck of
+        Just checked ->
+            if checked.revision /= editor.revision then
+                problem "The type check hasn't caught up with the latest changes yet. Try again in a moment."
+
+            else
+                case Dict.get actions.declaration checked.inferred of
+                    Just inferred ->
+                        ( { model | actions = Nothing }
+                        , Ui.insertElement (UiId.Code Input)
+                            (Ui.CodeEditorState (CodeEditor.insertAtLines boxStyle (Code.Annotate.insertions inferred) editor))
+                            (Ui.setFocus (Just (UiId.Code Input)) uiState)
+                        )
+
+                    Nothing ->
+                        if List.isEmpty checked.problems then
+                            problem ("The type check didn't work out the type of " ++ actions.declaration ++ ".")
+
+                        else
+                            problem ("The type of " ++ actions.declaration ++ " can't be worked out while the module has problems. Fix them first.")
+
+        Nothing ->
+            problem "The type check hasn't finished yet. Try again in a moment."
 
 
 {-| "Rename": a box with the name in it, all selected, so typing replaces it.
@@ -2860,7 +2938,7 @@ actionsMenu typed actions model =
             case actions.step of
                 ChoosingAction selected ->
                     wrapped Color.dimTextColor actions.declaration
-                        :: List.indexedMap (\n label -> option (ActionButton n) (n == selected) label) (actionLabels actions.declaration)
+                        :: List.indexedMap (\n action -> option (ActionButton n) (n == selected) (actionLabel actions.declaration action)) (actionsFor actions)
 
                 ChoosingModule selected others ->
                     [ wrapped Color.dimTextColor ("Move " ++ actions.declaration ++ " to the module")

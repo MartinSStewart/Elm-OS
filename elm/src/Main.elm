@@ -1141,7 +1141,7 @@ step event model =
                 ( multilineKey (Editor Editor.Types.Input) (Editor.style (appUiSize EditorApp model)) key model, [] )
 
             else if model.uiState.focus == Just (Code Code.Types.Input) && model.code.isOpen then
-                case Code.actionsKey key model.uiState model.code of
+                case Code.actionsKey (codeStyle model) model.typeCheck key model.uiState model.code of
                     Just ( codeApp, uiState ) ->
                         ( { model | code = codeApp, uiState = uiState }, [] )
 
@@ -1926,7 +1926,7 @@ clickElement model id =
         Code codeId ->
             let
                 ( code, uiState, effects ) =
-                    Code.onClick codeId (codeStyle model) model.uiState model.code
+                    Code.onClick codeId (codeStyle model) model.typeCheck model.uiState model.code
             in
             ( { model | code = code, uiState = uiState }, effects )
 
