@@ -70,7 +70,7 @@ init =
         { across = 1
         , chunks = Array.empty
         }
-    , color = Color 0
+    , color = Evergreen.V29.Color.Color 0
     , brush = 3
     , tool = Evergreen.V29.Paint.Types.Pen
     , undoable = []
