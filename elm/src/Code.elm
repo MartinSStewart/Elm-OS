@@ -1825,13 +1825,9 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
 
                 ( False, Nothing ) ->
                     if model.committing then
-                        (if gitWorking model.git then
-                            []
-
-                         else
-                            [ button PushButton "Push" ]
-                        )
-                            ++ [ button CommitCloseButton "Back to code", button CloseButton "Close" ]
+                        [ button CommitCloseButton "Back to code"
+                        , button CloseButton "Close"
+                        ]
 
                     else
                         buildButton ++ [ button CloseButton "Close" ]
@@ -2414,6 +2410,13 @@ commitView width model =
          , input TokenInput False
          , line Color.dimTextColor "Commit message"
          , input MessageInput False
+         , if gitWorking model.git then
+            Ui.empty
+
+           else
+            Ui.button
+                { id = UiId.Code PushButton, pad = Ui.paddingXY 6 3 }
+                (Ui.text "Push")
          ]
             ++ status
         )
