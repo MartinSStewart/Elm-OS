@@ -314,7 +314,7 @@ $(BUILD)/wire/.done: $(BUILD)/wire-tool elm/elm.json $(shell find elm/src -name 
 	@mkdir -p $(BUILD)/wire
 	@touch $@.started
 	cmp -s elm/elm.json $(BUILD)/wire/elm.json || cp elm/elm.json $(BUILD)/wire/elm.json
-	$(call WIRE,$(BUILD)/wire,--src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --draft yes)
+	$(call WIRE,$(BUILD)/wire,--src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --draft yes --cache $(BUILD)/wire-cache)
 	@# The Model viewer's tree (elm/src/Generated/ModelTree.elm) is checked in, so elm-review
 	@# sees what it uses: copied back when the Model's types change it, with .started's time
 	@# so it doesn't count as a change to elm/src.
@@ -353,7 +353,7 @@ endef
 # migrated rather than lost. The build stops when the types changed with no new version.
 #
 # `make migration` copies the program (as Evergreen.V<n>.<Module>, see
-# tools/wire/src/Freeze.elm) and writes the migration, saying `Unimplemented` wherever
+# elm/src/WireGen/Freeze.elm) and writes the migration, saying `Unimplemented` wherever
 # it needs someone to fill it in. The migration can call any of the copied code, such as
 # Evergreen.V<n>.HackerNews.init, and goes on compiling whatever happens to the code later.
 # Only what's needed is copied: the Model's types and what the migration uses. So run
@@ -400,12 +400,16 @@ migration-reset: $(BUILD)/wire-tool $(BUILD)/format.js
 check-migration: $(BUILD)/wire-tool $(BUILD)/format.js
 	$(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire-check/src $(WIRE_FLAGS)
 
-# tools/wire is an Elm program too (eco/system and elm-syntax). eco 0.2 crashes linking
-# it (`eco make --output=<exe>`), so it's compiled to an object and linked here, the
-# way /init is, plus the TLS libraries eco/system needs.
-$(BUILD)/wire-tool.o: tools/wire/elm.json $(wildcard tools/wire/src/*.elm) $(BUILD)/eco-setting | check-deps
+# tools/wire is an Elm program too: its command line (tools/wire/cli, eco/system) around
+# the code generators in elm/src/WireGen, which read modules with eco's parser in
+# elm/src/Compiler (the Code app's Build and run runs it on the device too). Only the
+# modules those import are dependencies, so editing an app doesn't rebuild it. eco 0.2
+# crashes linking it (`eco make --output=<exe>`), so it's compiled to an object and
+# linked here, the way /init is, plus the TLS libraries eco/system needs.
+WIRE_SRC := tools/wire/elm.json $(shell find tools/wire/cli elm/src/WireGen elm/src/Compiler elm/src/Data elm/src/Extra -name "*.elm")
+$(BUILD)/wire-tool.o: $(WIRE_SRC) $(BUILD)/eco-setting | check-deps
 	@mkdir -p $(BUILD)
-	cd tools/wire && $(ECO) make src/Main.elm --output=$(abspath $@)
+	cd tools/wire && $(ECO) make cli/WireCli.elm --output=$(abspath $@)
 
 WIRE_FREEZE_TEST = $(BUILD)/wire-tool --src $(BUILD)/wire-freeze-test/src --out $(BUILD)/wire-freeze-test/out \
   --runtime elm/src/Wire.elm --entry ElmOs --config Nest.config --model Nest.Model --msg Nest.Msg --freeze yes
@@ -451,6 +455,26 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	! $(BUILD)/wire-tool --src $(BUILD)/wire-stale/in --out $(BUILD)/wire-stale/out --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg 2> $(BUILD)/wire-stale/err
 	grep -q "Sub.Things.Colour not found.*did you mean Sub.Everything.Colour" $(BUILD)/wire-stale/err
+	# A build made on the computer whose Model's types aren't the running build's
+	# (host/init/src/build.rs): --freeze-local copies the running types as Evergreen.Local
+	# and the new ones as Evergreen.LocalNew, sharing what didn't change, and drafts the
+	# migration, whose hole (Int became Float) is filled in here; the program compiles,
+	# reading a snapshot of the running types through it (ElmOs.codecs.local).
+	rm -rf $(BUILD)/wire-local && mkdir -p $(BUILD)/wire-local
+	cp -r $(BUILD)/wire-test/in $(BUILD)/wire-local/running && cp -r $(BUILD)/wire-test/in $(BUILD)/wire-local/in
+	cp elm/elm.json $(BUILD)/wire-local/
+	sed -i 's/^    { int : Int$$/    { int : Float/' $(BUILD)/wire-local/in/WireApp.elm
+	$(BUILD)/wire-tool --src $(BUILD)/wire-local/in --out $(BUILD)/wire-local/src --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg --freeze-local $(BUILD)/wire-local/running
+	test -e $(BUILD)/wire-local/in/Evergreen/Local/WireApp.elm
+	test -e $(BUILD)/wire-local/in/Evergreen/LocalNew/WireApp.elm
+	grep -q "Unimplemented" $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
+	sed -i 's/Unimplemented {- was Int, is Float -}/toFloat old.int/' $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
+	$(BUILD)/wire-tool --src $(BUILD)/wire-local/in --out $(BUILD)/wire-local/src --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
+	grep -q "local = Just" $(BUILD)/wire-local/src/ElmOs.elm
+	test "$$(cat $(BUILD)/wire-local/src/types-changed)" = yes
+	cd $(BUILD)/wire-local && $(ECO) make src/ElmOs.elm --output=/dev/null
 	@echo "passed: test-wire" $(SAY)
 
 $(BUILD)/wire-tool: $(BUILD)/wire-tool.o
@@ -466,6 +490,8 @@ $(BUILD)/wire-tool: $(BUILD)/wire-tool.o
 	  $(RT)/libc.a $(RT)/libc++.a $(RT)/libc++abi.a $(RT)/libcurl.a $(RT)/libssl.a $(RT)/libcrypto.a \
 	  $(RT)/libzip.a $(RT)/libz.a $(RT)/libclang_rt.builtins-x86_64.a $(RT)/libunwind.a \
 	  $(RT)/crt/clang_rt.crtend-x86_64.o $(RT)/crt/crtn.o
+	@# What it parsed before (--cache) may not be what this one would make of it.
+	rm -f $(BUILD)/wire-cache
 
 # SOURCE_DATE_EPOCH and the kernels' timestamp, so what stamps them in (the cpio
 # archives, the kernels) is rebuilt when they change, not only when their other inputs
@@ -938,7 +964,7 @@ bench: $(BUILD)/wire/.done
 # written in Elm (eco's parser and its port of elm-format's printer; it writes what
 # elm-format 0.8.8 writes; see tools/format/README.md). `make migration` formats what it writes.
 
-ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/src tools/wire/test tools/format/cli tools/typecheck/cli
+ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli
 FORMAT = node tools/format/format.js $(BUILD)/format.js
 
 format: $(BUILD)/format.js

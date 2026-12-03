@@ -160,10 +160,11 @@ pub enum Effect {
     /// The answer to `ToElm::Switching`: the snapshot is written (the effects before
     /// this one), so the host can stop this program and start the new one.
     SwitchReady,
-    /// Answered with `ToElm::Snapshot`: the data disk's snapshot file, as it is.
+    /// Answered with `ToElm::Snapshot`: what the last `WriteSnapshot` wrote, once the
+    /// host has checked it.
     ReadSnapshot,
-    /// Replaces the snapshot with `data` (the host frames it: length and CRC-32,
-    /// elm/src/Persist.elm reads them), atomically, and then drops the messages up to
+    /// Replaces the snapshot with `data` (the host frames it with its length and CRC-32,
+    /// common::msglog::frame_snapshot, and checks them when it reads it back), atomically, and then drops the messages up to
     /// number `seq` from the log, which the snapshot has in it.
     WriteSnapshot {
         #[serde(with = "serde_bytes")]
@@ -213,9 +214,13 @@ pub enum Effect {
     },
     /// Compiles these sources into a new build of the Elm program and switches to it
     /// (host/init/src/build.rs): every module, each as its path under elm/src (such as
-    /// "Code/Types.elm") and its text. Refused unless the Model's types are the running
-    /// build's. Answered with `ToElm::Build`s as it goes.
-    Build { modules: Vec<(String, String)> },
+    /// "Code/Types.elm") and its text. `running` is the running build's sources, the
+    /// same way (its SourceCode.elm): when the Model's types aren't the running build's,
+    /// the host freezes those as Evergreen.Local and needs a migration from them,
+    /// "Evergreen/Migrate/Local.elm" in `modules` (tools/wire's --freeze-local, build.rs);
+    /// without one, or with holes still in it, the build stops at
+    /// `BuildStatus::MigrationNeeded`. Answered with `ToElm::Build`s as it goes.
+    Build { modules: Vec<(String, String)>, running: Vec<(String, String)> },
     /// Lists the computer's disks and what is on them (host/init/src/install.rs), for
     /// the Install app. Answered with `ToElm::Disks`.
     ListDisks,
@@ -366,6 +371,9 @@ pub struct CursorImage {
 pub enum PowerAction {
     Off,
     Restart,
+    /// Suspend to RAM until something wakes the computer (opening the lid, a key, the
+    /// power button). No answer: messages simply start coming again.
+    Sleep,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -470,11 +478,15 @@ pub enum ToElm {
     /// the wall clock (CLOCK_REALTIME), in whole milliseconds since 1970 UTC: from the
     /// hardware clock at boot, then from the network (host/init/src/ntp.rs).
     Tick { time: f64 },
-    /// The answer to `Effect::ReadSnapshot`: the snapshot file's bytes, as they are,
-    /// null if there is none.
+    /// The answer to `Effect::ReadSnapshot`: the `data` of the last `WriteSnapshot`, which
+    /// the host checked against the length and CRC-32 it framed it with (so Elm doesn't
+    /// go through a big snapshot byte by byte while nothing is drawn), null if there is
+    /// none. A snapshot file that is cut short or doesn't match its CRC-32 is `damaged`,
+    /// with no data: the host has kept it as snapshot-unreadable.
     Snapshot {
         #[serde(with = "serde_bytes")]
         data: Option<Vec<u8>>,
+        damaged: bool,
     },
     /// After `Effect::ReplayLog`'s messages: the number of the last message that went
     /// to an earlier program. Messages numbered after it are new.
@@ -525,6 +537,10 @@ pub enum ToElm {
     Disks { disks: Vec<DiskInfo> },
     /// How `Effect::Install` or `UpdateInstall` is going.
     Install { status: InstallStatus },
+    /// A laptop's lid closed or opened (ACPI's lid switch). Also after the computer
+    /// woke from `PowerAction::Sleep` with the lid still closed (a key pressed in a bag,
+    /// say), unless it woke straight away.
+    Lid { closed: bool },
 }
 
 /// A build made on the computer (`Effect::Build`): the step it is on, why it stopped
@@ -536,6 +552,11 @@ pub enum BuildStatus {
     Running { step: String },
     Failed { step: String, output: String },
     Built { build: String },
+    /// The Model's types aren't the running build's, and `Effect::Build` had no
+    /// migration from them, or one with `Unimplemented` holes: `text` is the migration
+    /// to fill in (the one sent, or tools/wire's draft), as module `path`, and `changes`
+    /// which types differ.
+    MigrationNeeded { path: String, text: String, changes: String },
 }
 
 /// Whether the host writes this message in the log (on the data disk) before sending
@@ -829,9 +850,10 @@ mod tests {
             ToElm::Build { .. } => "build",
             ToElm::Disks { .. } => "disks",
             ToElm::Install { .. } => "install",
+            ToElm::Lid { .. } => "lid",
         }
     }
-    const TO_ELM_TAGS: usize = 40;
+    const TO_ELM_TAGS: usize = 41;
 
     #[test]
     fn reads_the_render_example() {

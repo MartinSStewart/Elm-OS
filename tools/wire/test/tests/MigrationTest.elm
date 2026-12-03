@@ -71,18 +71,36 @@ v1Snapshot =
 v1SnapshotWith : String -> List BE.Encoder -> Maybe Bytes
 v1SnapshotWith modelHash more =
     Just
-        (Persist.frame
-            (Wire.toBytes
-                (BE.sequence
-                    ([ Wire.encodeString "elmos-persist-7"
-                     , Wire.encodeSnapshotInt 1
-                     , Wire.encodeString modelHash
-                     , Wire.encodeSnapshotInt 4
-                     , Wire.encodeBytes (Wire.toBytes (Evergreen.V1.WireApp.w3_encode_Model v1Sample))
-                     , Wire.encodeList Wire.encodeString []
-                     ]
-                        ++ more
-                    )
+        (Wire.toBytes
+            (BE.sequence
+                ([ Wire.encodeString "elmos-persist-7"
+                 , Wire.encodeSnapshotInt 1
+                 , Wire.encodeString modelHash
+                 , Wire.encodeSnapshotInt 4
+                 , Wire.encodeBytes (Wire.toBytes (Evergreen.V1.WireApp.w3_encode_Model v1Sample))
+                 , Wire.encodeList Wire.encodeString []
+                 ]
+                    ++ more
+                )
+            )
+        )
+
+
+{-| A snapshot that says it is of version `version`, with these Model bytes.
+-}
+snapshotWith : Int -> Bytes -> List BE.Encoder -> Maybe Bytes
+snapshotWith version model more =
+    Just
+        (Wire.toBytes
+            (BE.sequence
+                ([ Wire.encodeString "elmos-persist-7"
+                 , Wire.encodeSnapshotInt version
+                 , Wire.encodeString "00000000"
+                 , Wire.encodeSnapshotInt 4
+                 , Wire.encodeBytes model
+                 , Wire.encodeList Wire.encodeString []
+                 ]
+                    ++ more
                 )
             )
         )
@@ -151,11 +169,40 @@ suite =
                     |> Expect.equal Nothing
             )
         , test "version 1's shape has a structure" (\_ -> v1StructureHash |> String.isEmpty |> Expect.equal False)
+        , test "a snapshot of the types frozen on the computer is read through the migration made there"
+            (\_ ->
+                let
+                    codecs =
+                        { localCodecs | local = Just { shape = "structure;local\nroot=local", migrate = \_ -> Just (Wire.toBytes (WireApp.w3_encode_Model { sample | int = 42 })) } }
+
+                    localCodecs =
+                        ElmOs.codecs
+
+                    sample =
+                        WireApp.sample
+                in
+                Persist.restore WireApp.config codecs (v1SnapshotWith "00000000" [ Wire.encodeString (Persist.hash "structure;local") ])
+                    |> (\r -> ( r.model.int, r.notes, r.seq ))
+                    |> Expect.equal ( 42, [ "migrated the Model with the migration made on this computer" ], Just 4 )
+            )
+        , test "a snapshot of this build's very types is read as it is, whatever version it says"
+            (\_ ->
+                let
+                    structureHash =
+                        String.lines ElmOs.codecs.modelShape |> List.filter (String.startsWith "structure;") |> List.map Persist.hash |> String.concat
+
+                    sample =
+                        WireApp.sample
+                in
+                Persist.restore WireApp.config ElmOs.codecs (snapshotWith 7 (Wire.toBytes (WireApp.w3_encode_Model { sample | int = 43 })) [ Wire.encodeString structureHash ])
+                    |> (\r -> ( r.model.int, r.unreadable ))
+                    |> Expect.equal ( 43, Nothing )
+            )
         , test "a snapshot in an older format is kept, and the Model starts afresh"
             (\_ ->
                 let
                     old =
-                        Persist.frame (text "[\"0123abcd\",3,[]]")
+                        text "[\"0123abcd\",3,[]]"
 
                     restored =
                         Persist.restore WireApp.config ElmOs.codecs (Just old)
@@ -166,17 +213,15 @@ suite =
             (\_ ->
                 let
                     newer =
-                        Persist.frame
-                            (Wire.toBytes
-                                (BE.sequence
-                                    [ Wire.encodeString "elmos-persist-7"
-                                    , Wire.encodeSnapshotInt 3
-                                    , Wire.encodeString "00000000"
-                                    , Wire.encodeSnapshotInt 0
-                                    , Wire.encodeBytes (text "")
-                                    , Wire.encodeList Wire.encodeString []
-                                    ]
-                                )
+                        Wire.toBytes
+                            (BE.sequence
+                                [ Wire.encodeString "elmos-persist-7"
+                                , Wire.encodeSnapshotInt 3
+                                , Wire.encodeString "00000000"
+                                , Wire.encodeSnapshotInt 0
+                                , Wire.encodeBytes (text "")
+                                , Wire.encodeList Wire.encodeString []
+                                ]
                             )
                 in
                 (Persist.restore WireApp.config ElmOs.codecs (Just newer)).notes

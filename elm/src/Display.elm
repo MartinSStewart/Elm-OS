@@ -1,4 +1,4 @@
-module Display exposing (Display, at, contains, decoder, local, uiScale, uiSize)
+module Display exposing (Display, at, builtIn, contains, decoder, local, uiScale, uiSize)
 
 {-| A screen the host draws on (host/protocol's `Display`). Displays sit side by side in
 one space the mouse moves through: `position` is where a display's top left corner is
@@ -54,6 +54,14 @@ uiScale display =
 uiSize : Display -> Coord UiPixels
 uiSize display =
     Coord.toUi (uiScale display) display.size
+
+
+{-| Whether it is a laptop's own screen (or a tablet's): connected inside, by eDP, LVDS
+or DSI, rather than by a socket for a cable.
+-}
+builtIn : Display -> Bool
+builtIn display =
+    List.any (\kind -> String.startsWith kind display.name) [ "eDP", "LVDS", "DSI" ]
 
 
 contains : Coord DevicePixels -> Display -> Bool

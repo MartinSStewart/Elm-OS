@@ -37,6 +37,14 @@ suite =
             (\_ -> selected 2 3 "ab\n\ncd" |> Expect.equal ( 3, 3 ))
         , Test.test "a double click past the last word selects it"
             (\_ -> selected 2 7 "hello   " |> Expect.equal ( 0, 5 ))
+        , Test.test "a double click on a negative number includes its minus sign"
+            (\_ -> selected 2 6 "x = -23 + 1" |> Expect.equal ( 4, 7 ))
+        , Test.test "a double click on a number at the start includes its minus sign"
+            (\_ -> selected 2 2 "-23" |> Expect.equal ( 0, 3 ))
+        , Test.test "a double click on a subtracted number leaves out the minus"
+            (\_ -> selected 2 3 "a-23" |> Expect.equal ( 2, 4 ))
+        , Test.test "a double click on a word after a dash leaves out the dash"
+            (\_ -> selected 2 2 "-abc" |> Expect.equal ( 1, 4 ))
         , Test.test "a triple click selects everything"
             (\_ -> selected 3 2 "ab\ncd ef" |> Expect.equal ( 0, 8 ))
         , Test.test "clicks close in time and place count up, and a fourth starts again"

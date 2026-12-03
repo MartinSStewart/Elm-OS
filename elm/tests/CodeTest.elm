@@ -1,10 +1,12 @@
-module CodeTest exposing (forgetting, history, navigation, reopening, running, suite)
+module CodeTest exposing (annotating, forgetting, history, navigation, reopening, running, suite)
 
+import Bytes.Encode
 import Code
 import Code.Types exposing (BuildStatus(..), GitStatus(..), UiId(..))
 import CodeEditor
 import Coord
 import Expect
+import Keyboard
 import SeqDict
 import SourceCode
 import Test exposing (Test)
@@ -158,7 +160,7 @@ history =
         click name ( model, uiState ) =
             let
                 ( model2, uiState2, _ ) =
-                    Code.onClick (ModuleButton name) (boxStyle model) uiState model
+                    Code.onClick (ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
             in
             ( Code.afterEvent uiState2 model2, uiState2 )
 
@@ -260,7 +262,7 @@ navigation =
         open name ( model, uiState ) =
             let
                 ( model2, uiState2, _ ) =
-                    Code.onClick (ModuleButton name) (boxStyle model) uiState model
+                    Code.onClick (ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
             in
             ( Code.afterEvent uiState2 model2, uiState2 )
 
@@ -359,7 +361,7 @@ reopening =
             (\_ ->
                 let
                     ( model, _, _ ) =
-                        Code.onClick (ModuleButton "B") (Code.style window start) emptied start
+                        Code.onClick (ModuleButton "B") (Code.style window start) TypeCheck.emptyCache emptied start
                 in
                 SeqDict.get "A" model.saved |> Expect.equal (Just "module A exposing (a)\n")
             )
@@ -372,10 +374,63 @@ reopening =
                             Ui.init
 
                     ( model, _, _ ) =
-                        Code.onClick (ModuleButton "B") (Code.style window start) edited start
+                        Code.onClick (ModuleButton "B") (Code.style window start) TypeCheck.emptyCache edited start
                 in
                 SeqDict.get "A" model.saved |> Maybe.map (String.contains "exposing (a, b)") |> Expect.equal (Just True)
             )
         , Test.test "an emptied box shows the module again as a program starts"
             (\_ -> boxText (Code.reloadShown emptied start) |> Expect.equal "module A exposing (a)\n")
+        ]
+
+
+{-| Alt+Enter on a function without a type annotation offers one first, and Enter writes
+the type the type check worked out above it, as a change to the text in the box.
+-}
+annotating : Test
+annotating =
+    let
+        window =
+            Coord.xy 832 1035
+
+        textB =
+            "module B exposing (double, half)\n\nimport A\n\n\nhalf : Float -> Float\nhalf x =\n    x / 2\n\n\ndouble x =\n    A.scale 2 x\n"
+
+        start =
+            Code.init
+                |> (\init ->
+                        { init
+                            | saved = SeqDict.fromList [ ( "A", "module A exposing (scale)\n\n\nscale : number -> number -> number\nscale a b =\n    a * b\n" ), ( "B", textB ) ]
+                            , module_ = Just "B"
+                            , isOpen = True
+                        }
+                   )
+
+        -- The cursor on `double`'s body.
+        uiState =
+            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText textB |> CodeEditor.select (Code.style window start) 105 105)) Ui.init
+
+        checked =
+            List.foldl (\_ cache -> Code.typeCheckFrame 1000 (Bytes.Encode.encode (Bytes.Encode.sequence [])) uiState start cache) TypeCheck.emptyCache (List.range 1 10)
+
+        opened =
+            Code.openActions uiState start
+
+        boxText ui =
+            CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) ui)
+    in
+    Test.describe "Add type annotation"
+        [ Test.test "offered first for a function without one"
+            (\_ -> Maybe.map (\actions -> ( actions.declaration, actions.unannotated )) opened.actions |> Expect.equal (Just ( "double", True )))
+        , Test.test "Enter writes the annotation above the function"
+            (\_ ->
+                Code.actionsKey (Code.style window opened) checked Keyboard.Enter uiState opened
+                    |> Maybe.map (\( model, ui ) -> ( boxText ui, model.actions ))
+                    |> Expect.equal (Just ( String.replace "double x =" "double : number -> number\ndouble x =" textB, Nothing ))
+            )
+        , Test.test "not before the check is done"
+            (\_ ->
+                Code.actionsKey (Code.style window opened) TypeCheck.emptyCache Keyboard.Enter uiState opened
+                    |> Maybe.map (\( _, ui ) -> boxText ui)
+                    |> Expect.equal (Just textB)
+            )
         ]

@@ -63,7 +63,7 @@ type UiId
     | Lazy LazyKey
 
 
-{-| The keys of the `Ui.lazy` elements. The code generator (tools/wire/src/Lazy.elm)
+{-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)
 replaces this with a variant for each `Ui.lazy` call in any module, holding its
 arguments; nothing else matches on it, and it is never saved.
 -}

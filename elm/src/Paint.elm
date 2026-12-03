@@ -1,5 +1,6 @@
 module Paint exposing
-    ( Model
+    ( Canvas
+    , Model
     , Stroke
     , appSize
     , endPan
@@ -26,8 +27,11 @@ those within `fillRadiusFactor` times the brush's radius from the mouse by walki
 wherever the mouse is, but only the colour that was under the mouse when it went down, and the
 pixels the stroke has already filled count as that colour.
 
-The canvas is an Image of 32 x 32 pixel chunks, one of the `sizes` (a pixel per UI pixel at a
-zoom of 1). A stroke rebuilds the chunks it touches; Sprite.image draws it. The window
+The canvas is 32 x 32 pixel chunks (as in an Image), one of the `sizes` (a pixel per UI pixel
+at a zoom of 1). It, and each canvas that can be undone or redone, is a grid of the chunks'
+hashes, with their pixels kept once in `pixels`, so that a snapshot (and memory) holds each
+different chunk once: changing a few chunks of a 9 MB canvas costs the history only those.
+A stroke rebuilds the chunks it touches; Sprite.image draws the canvas (`canvasImage`). The window
 shows the canvas through a box of a fixed size, `boxWidth` x `boxHeight`, zoomed by `zoom`
 with its top left corner at `offset` in the box (UI pixels). The mouse positions that come
 in are in the box. Choosing another size keeps the canvas' top left part.
@@ -35,7 +39,8 @@ in are in the box. Choosing another size keeps the canvas' top left part.
 -}
 
 import App
-import Array
+import Array exposing (Array)
+import Bytes exposing (Bytes)
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
@@ -50,14 +55,20 @@ import Units exposing (UiPixels)
 
 type alias Model =
     { isOpen : Bool
-    , canvas : Image
+    , canvas : Canvas
     , color : Color
     , brush : Int -- the brush's radius, in canvas pixels
     , tool : Paint.Types.Tool
 
     -- The canvases before the latest changes (newest first), and the ones undone.
-    , undoable : List Image
-    , redoable : List Image
+    , undoable : List Canvas
+    , redoable : List Canvas
+
+    -- The pixels of each chunk the canvases above have, by its hash (Image.Chunk). A chunk
+    -- is here once however many canvases (and places in them) have it, so a snapshot holds
+    -- it once: most chunks of a canvas are the same as in the canvas before it, and a big
+    -- blank canvas is one chunk. Chunks no canvas has any more are dropped (`prune`).
+    , pixels : Dict ( Int, Int ) Bytes
 
     -- While the mouse is down on the canvas.
     , stroke : Maybe Stroke
@@ -70,6 +81,15 @@ type alias Model =
 
     -- The middle button is down, and moving the mouse moves the canvas.
     , panning : Bool
+    }
+
+
+{-| `across` chunks to a row, row by row, each as its hash: its pixels are in the Model's
+`pixels`.
+-}
+type alias Canvas =
+    { across : Int
+    , chunks : Array ( Int, Int )
     }
 
 
@@ -98,6 +118,7 @@ init =
     , tool = Paint.Types.Pen
     , undoable = []
     , redoable = []
+    , pixels = Dict.singleton blankChunk.hash blankChunk.pixels
     , stroke = Nothing
     , zoom = 1
     , offset = ( 0, 0 )
@@ -123,8 +144,8 @@ boxHeight =
 
 
 {-| The canvas sizes to pick from, in chunks across and down. The canvas takes 4 bytes a
-pixel, in memory and in each snapshot (and again for each change that can be undone, if it
-touches different chunks), so the biggest is about 9 MB.
+pixel, in memory and in each snapshot, for the chunks that aren't the same as another
+(`pixels`), so the biggest is about 9 MB when every chunk has been drawn on.
 -}
 sizes : List ( Int, Int )
 sizes =
@@ -141,14 +162,21 @@ initialChunksDown =
     12
 
 
-canvasWidth : Image -> Int
+canvasWidth : Canvas -> Int
 canvasWidth canvas =
     chunkSize * canvas.across
 
 
-canvasHeight : Image -> Int
+canvasHeight : Canvas -> Int
 canvasHeight canvas =
-    chunkSize * Image.chunksDown canvas
+    chunkSize * chunksDown canvas
+
+
+{-| How many chunks tall.
+-}
+chunksDown : Canvas -> Int
+chunksDown canvas =
+    Array.length canvas.chunks // canvas.across
 
 
 {-| The radii of the brushes to pick from.
@@ -158,9 +186,97 @@ brushes =
     [ 1, 3, 6, 12 ]
 
 
-blank : Int -> Int -> Image
+{-| A white canvas: every chunk is `blankChunk`, which `pixels` always has.
+-}
+blank : Int -> Int -> Canvas
 blank across down =
-    Image.filled across down (Color.toInt Color.white)
+    { across = across, chunks = Array.repeat (across * down) blankChunk.hash }
+
+
+blankChunk : Image.Chunk
+blankChunk =
+    Image.chunkFromPixels (Array.repeat (chunkSize * chunkSize) (Color.toInt Color.white))
+
+
+{-| The canvas made `across` x `down` chunks big: the chunks it has stay where they are
+(the ones that no longer fit are dropped) and the new ones are blank.
+-}
+resized : Int -> Int -> Canvas -> Canvas
+resized across down canvas =
+    { across = across
+    , chunks =
+        Array.initialize (across * down)
+            (\index ->
+                let
+                    x =
+                        modBy across index
+
+                    y =
+                        index // across
+                in
+                if x < canvas.across && y < chunksDown canvas then
+                    Array.get (y * canvas.across + x) canvas.chunks |> Maybe.withDefault blankChunk.hash
+
+                else
+                    blankChunk.hash
+            )
+    }
+
+
+{-| Chunk number `index` of the canvas, with its pixels.
+-}
+chunkAt : Model -> Int -> Maybe Image.Chunk
+chunkAt model index =
+    Array.get index model.canvas.chunks
+        |> Maybe.andThen (\hash -> Dict.get hash model.pixels |> Maybe.map (\pixels -> { hash = hash, pixels = pixels }))
+
+
+{-| Puts the chunk at number `index` of the canvas.
+-}
+setChunk : Int -> Image.Chunk -> Model -> Model
+setChunk index chunk model =
+    let
+        canvas =
+            model.canvas
+    in
+    { model
+        | canvas = { canvas | chunks = Array.set index chunk.hash canvas.chunks }
+        , pixels = Dict.insert chunk.hash chunk.pixels model.pixels
+    }
+
+
+{-| The canvas as an Image, to draw.
+-}
+canvasImage : Model -> Image
+canvasImage model =
+    { across = model.canvas.across
+    , chunks =
+        Array.map
+            (\hash ->
+                case Dict.get hash model.pixels of
+                    Just pixels ->
+                        { hash = hash, pixels = pixels }
+
+                    Nothing ->
+                        blankChunk
+            )
+            model.canvas.chunks
+    }
+
+
+{-| Drops the pixels of the chunks no canvas has any more: ones the undo history let go
+of, and ones a stroke painted over again.
+-}
+prune : Model -> Model
+prune model =
+    let
+        used : Set ( Int, Int )
+        used =
+            List.foldl (\canvas set -> Array.foldl Set.insert set canvas.chunks)
+                (Set.singleton blankChunk.hash)
+                (model.canvas :: model.undoable ++ model.redoable)
+    in
+    { model | pixels = Dict.filter (\hash _ -> Set.member hash used) model.pixels }
 
 
 
@@ -182,7 +298,7 @@ startStroke point model0 =
             ( floor (Tuple.first exact), floor (Tuple.second exact) )
 
         stroke =
-            { at = at, exact = exact, filled = Set.empty, target = pixelAt at model.canvas |> Maybe.withDefault 0 }
+            { at = at, exact = exact, filled = Set.empty, target = pixelAt at model |> Maybe.withDefault 0 }
     in
     case model.tool of
         Paint.Types.Pen ->
@@ -192,7 +308,7 @@ startStroke point model0 =
             fill [ at ] { model | stroke = Just stroke }
 
 
-{-| How many changes can be undone. A canvas is about 1 MB in a snapshot, so it's not many.
+{-| How many changes can be undone. Each takes only the chunks it changed (`pixels`).
 -}
 historySize : Int
 historySize =
@@ -203,7 +319,7 @@ historySize =
 -}
 remember : Model -> Model
 remember model =
-    { model | undoable = List.take historySize (model.canvas :: model.undoable), redoable = [] }
+    prune { model | undoable = List.take historySize (model.canvas :: model.undoable), redoable = [] }
 
 
 undo : Model -> Model
@@ -275,7 +391,7 @@ strokeBy ( dx, dy ) model =
 
 endStroke : Model -> Model
 endStroke model =
-    { model | stroke = Nothing }
+    prune { model | stroke = Nothing }
 
 
 
@@ -451,27 +567,18 @@ paint dabs model =
 
         color =
             Color.toInt model.color
-
-        canvas =
-            model.canvas
     in
-    { model
-        | canvas =
-            { canvas
-                | chunks =
-                    Set.foldl
-                        (\index chunks ->
-                            case Array.get index chunks of
-                                Just chunk ->
-                                    Array.set index (paintChunk across index r color onCanvas chunk) chunks
+    Set.foldl
+        (\index painted ->
+            case chunkAt painted index of
+                Just chunk ->
+                    setChunk index (paintChunk across index r color onCanvas chunk) painted
 
-                                Nothing ->
-                                    chunks
-                        )
-                        canvas.chunks
-                        touched
-            }
-    }
+                Nothing ->
+                    painted
+        )
+        model
+        touched
 
 
 {-| The chunk with the dabs that reach it painted on.
@@ -507,13 +614,13 @@ paintChunk across index r color dabs chunk =
 
 {-| The colour of a canvas pixel (0xRRGGBBAA).
 -}
-pixelAt : ( Int, Int ) -> Image -> Maybe Int
-pixelAt ( x, y ) canvas =
-    if x < 0 || y < 0 || x >= canvasWidth canvas || y >= canvasHeight canvas then
+pixelAt : ( Int, Int ) -> Model -> Maybe Int
+pixelAt ( x, y ) model =
+    if x < 0 || y < 0 || x >= canvasWidth model.canvas || y >= canvasHeight model.canvas then
         Nothing
 
     else
-        Array.get (chunkIndexOf canvas.across x y) canvas.chunks
+        chunkAt model (chunkIndexOf model.canvas.across x y)
             |> Maybe.andThen (\chunk -> Array.get (inChunk x y) (Image.chunkPixels chunk))
 
 
@@ -543,7 +650,7 @@ fillRadius model =
 so far, and how far each pixel the current dab has reached is from its centre.
 -}
 type alias Work =
-    { chunks : Dict Int (Array.Array Int)
+    { chunks : Dict Int (Array Int)
     , changed : Set Int
     , filled : Set Int
     , distances : Dict Int Int
@@ -562,9 +669,6 @@ fill points model =
                 color =
                     Color.toInt model.color
 
-                canvas =
-                    model.canvas
-
                 start : Work
                 start =
                     { chunks = Dict.empty, changed = Set.empty, filled = stroke.filled, distances = Dict.empty }
@@ -576,34 +680,30 @@ fill points model =
             else
                 let
                     work =
-                        List.foldl (fillAround canvas (fillRadius model) color stroke.target) start points
+                        List.foldl (fillAround model (fillRadius model) color stroke.target) start points
                 in
-                { model
-                    | stroke = Just { stroke | filled = work.filled }
-                    , canvas =
-                        { canvas
-                            | chunks =
-                                Set.foldl
-                                    (\index chunks ->
-                                        case Dict.get index work.chunks of
-                                            Just pixels ->
-                                                Array.set index (Image.chunkFromPixels pixels) chunks
+                Set.foldl
+                    (\index filled ->
+                        case Dict.get index work.chunks of
+                            Just pixels ->
+                                setChunk index (Image.chunkFromPixels pixels) filled
 
-                                            Nothing ->
-                                                chunks
-                                    )
-                                    canvas.chunks
-                                    work.changed
-                        }
-                }
+                            Nothing ->
+                                filled
+                    )
+                    { model | stroke = Just { stroke | filled = work.filled } }
+                    work.changed
 
         Nothing ->
             model
 
 
-fillAround : Image -> Int -> Int -> Int -> ( Int, Int ) -> Work -> Work
-fillAround canvas r color target ( cx, cy ) previous =
+fillAround : Model -> Int -> Int -> Int -> ( Int, Int ) -> Work -> Work
+fillAround model r color target ( cx, cy ) previous =
     let
+        canvas =
+            model.canvas
+
         across =
             canvas.across
 
@@ -620,7 +720,7 @@ fillAround canvas r color target ( cx, cy ) previous =
 
         start =
             List.foldl
-                (\index w -> { w | chunks = Dict.update index (loadChunk canvas index) w.chunks })
+                (\index w -> { w | chunks = Dict.update index (loadChunk model index) w.chunks })
                 { previous | distances = Dict.empty }
                 chunksReached
 
@@ -735,14 +835,14 @@ setDistance distance key work =
     { work | distances = Dict.insert key distance work.distances }
 
 
-loadChunk : Image -> Int -> Maybe (Array.Array Int) -> Maybe (Array.Array Int)
-loadChunk canvas index loaded =
+loadChunk : Model -> Int -> Maybe (Array Int) -> Maybe (Array Int)
+loadChunk model index loaded =
     case loaded of
         Just _ ->
             loaded
 
         Nothing ->
-            Array.get index canvas.chunks |> Maybe.map Image.chunkPixels
+            chunkAt model index |> Maybe.map Image.chunkPixels
 
 
 {-| Paints the pixel and notes it as filled, unless it was filled already.
@@ -791,7 +891,7 @@ onClick id model =
                 remembered =
                     remember model
             in
-            { remembered | canvas = blank model.canvas.across (Image.chunksDown model.canvas) }
+            prune { remembered | canvas = blank model.canvas.across (chunksDown model.canvas) }
 
         Paint.Types.SizeButton across down ->
             let
@@ -800,9 +900,10 @@ onClick id model =
             in
             panBy ( 0, 0 )
                 { remembered
-                    | canvas = Image.resized across down (Color.toInt Color.white) model.canvas
+                    | canvas = resized across down model.canvas
                     , stroke = Nothing
                 }
+                |> prune
 
         Paint.Types.Canvas ->
             model
@@ -861,7 +962,7 @@ view model =
                     { size = Coord.xy boxWidth boxHeight
                     , triangles =
                         Sprite.rectangle Color.fillColor3 { topLeft = Coord.origin, bottomRight = Coord.xy boxWidth boxHeight } Coord.origin (Coord.xy boxWidth boxHeight)
-                            ++ (Sprite.image model.canvas
+                            ++ (Sprite.image (canvasImage model)
                                     |> Sprite.scaleAndMove model.zoom model.offset
                                     |> Sprite.clipTo { left = 0, top = 0, right = toFloat boxWidth, bottom = toFloat boxHeight }
                                     |> Sprite.sampled
@@ -883,7 +984,7 @@ view model =
 sizeButton : Model -> ( Int, Int ) -> Element UiId
 sizeButton model ( across, down ) =
     Ui.selectableButton { id = Paint (Paint.Types.SizeButton across down), pad = Ui.paddingXY 6 3 }
-        (across == model.canvas.across && down == Image.chunksDown model.canvas)
+        (across == model.canvas.across && down == chunksDown model.canvas)
         (Ui.text (String.fromInt (across * chunkSize) ++ " × " ++ String.fromInt (down * chunkSize)))
 
 

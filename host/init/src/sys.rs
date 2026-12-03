@@ -79,6 +79,38 @@ pub fn reboot(power_off: bool) {
     }
 }
 
+/// Suspends the computer to RAM (`PowerAction::Sleep`), and returns once it wakes:
+/// how many seconds it slept, or why it couldn't. Only as PID 1.
+///
+/// "mem" is the platform's own suspend: S3 where the firmware has it, otherwise (most
+/// laptops since about 2020, "Modern Standby") suspend-to-idle, which the kernel also
+/// calls "freeze" and has on every computer. The kernel freezes every process (this
+/// one too: the write returns after waking) and writes the disks' caches out first.
+pub fn sleep() -> Result<f64, String> {
+    if !is_pid1() {
+        return Err("not PID 1".into());
+    }
+    let states = std::fs::read_to_string("/sys/power/state").map_err(|e| format!("/sys/power/state: {e}"))?;
+    let state = ["mem", "freeze"]
+        .into_iter()
+        .find(|s| states.split_whitespace().any(|t| t == *s))
+        .ok_or_else(|| format!("the kernel can't sleep here (it offers \"{}\")", states.trim()))?;
+    // Which kind "mem" is, for the log: "s2idle [deep]" (S3) or "[s2idle]".
+    let kind = std::fs::read_to_string("/sys/power/mem_sleep").unwrap_or_default();
+    log!("host", "sleeping: {state} ({})", kind.trim());
+    let (boot, mono) = (clock(libc::CLOCK_BOOTTIME), now());
+    std::fs::write("/sys/power/state", state).map_err(|e| format!("{state}: {e}"))?;
+    // The boot-time clock counts the time asleep; the monotonic one doesn't.
+    Ok(((clock(libc::CLOCK_BOOTTIME) - boot) - (now() - mono)).max(0.0))
+}
+
+fn clock(id: libc::clockid_t) -> f64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: writes into ts.
+    unsafe { libc::clock_gettime(id, &mut ts) };
+    ts.tv_sec as f64 + ts.tv_nsec as f64 / 1e9
+}
+
 /// Seconds on the monotonic clock, as a float, like the C host used.
 pub fn now() -> f64 {
     let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };

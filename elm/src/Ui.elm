@@ -679,15 +679,25 @@ fadeScrollbars timeElapsed mouse hovered model =
                 model.uiState
                 hoveredScrollbars
 
-        -- Nothing if the mouse isn't over the element (or has been still a while), else
-        -- whether it is over its scroll bar.
-        scrollbarHovered : id -> Maybe Bool
-        scrollbarHovered id =
-            if model.mouseStill.seconds |> Quantity.lessThan mouseStillDuration then
-                SeqDict.get id hoveredScrollbars |> Maybe.map Tuple.first
+        scrollbarHovered : Bool -> id -> Scrollbar.IsHovered
+        scrollbarHovered alwaysShow id =
+            if not alwaysShow && (model.mouseStill.seconds |> Quantity.greaterThan (Duration.seconds 1)) then
+                Scrollbar.IsNotHovered
 
             else
-                Nothing
+                case SeqDict.get id hoveredScrollbars |> Maybe.map Tuple.first of
+                    Just True ->
+                        Scrollbar.ScrollbarHovered
+
+                    Just False ->
+                        Scrollbar.ViewportHovered
+
+                    Nothing ->
+                        if alwaysShow then
+                            Scrollbar.ViewportHovered
+
+                        else
+                            Scrollbar.IsNotHovered
     in
     { model
         | uiState =
@@ -698,27 +708,19 @@ fadeScrollbars timeElapsed mouse hovered model =
                             value
 
                         TextInputMultilineState multiline ->
-                            Scrollbar.fade timeElapsed (scrollbarHovered id) multiline |> TextInputMultilineState
+                            Scrollbar.fade timeElapsed (scrollbarHovered False id) multiline |> TextInputMultilineState
 
                         CodeEditorState editor ->
-                            Scrollbar.fade timeElapsed (scrollbarHovered id) editor |> CodeEditorState
+                            Scrollbar.fade timeElapsed (scrollbarHovered True id) editor |> CodeEditorState
 
                         ButtonState _ ->
                             value
 
                         ViewportState viewportModel ->
-                            Scrollbar.fade timeElapsed (scrollbarHovered id) viewportModel |> ViewportState
+                            Scrollbar.fade timeElapsed (scrollbarHovered False id) viewportModel |> ViewportState
                 )
                 withHovered
     }
-
-
-{-| Scroll bars fade out once the mouse has been still this many seconds (unless one is
-being dragged).
--}
-mouseStillDuration : Duration
-mouseStillDuration =
-    Duration.seconds 2
 
 
 insertElement : id -> ElementState -> Model id -> Model id
@@ -1583,7 +1585,7 @@ as a long list of wrapped text. (`lazy`, `lazy2`, `lazy4` and so on can join it 
 uses them: elm-review allows no unused exports.)
 
 This is what you write; as it stands it just calls `f`. At build time tools/wire
-(tools/wire/src/Lazy.elm) turns each call into a `lazyKeyed` whose key is a variant
+(elm/src/WireGen/Lazy.elm) turns each call into a `lazyKeyed` whose key is a variant
 it adds to `UiId.LazyKey`, holding the arguments (`UiId.Lazy` holds the key). So `f`
 must be a function defined at the top level of the module that calls `lazy3`, with a
 type annotation. The `LazyCache` arguments are left out of the key; the others can't

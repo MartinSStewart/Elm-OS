@@ -202,9 +202,62 @@ suite =
 
                     three =
                         press two
+
+                    four =
+                        press three
                 in
-                List.map at [ start, one, two, three ]
-                    |> Expect.equal [ 0, 3, 7, 12 ]
+                List.map at [ start, one, two, three, four ]
+                    |> Expect.equal [ 0, 3, 4, 7, 12 ]
+            )
+        , Test.test "Ctrl+Left and Ctrl+Right stop at line breaks and symbols"
+            (\_ ->
+                let
+                    text =
+                        "a = f(x)\n\n    b.c"
+
+                    walk key from =
+                        let
+                            next =
+                                case key of
+                                    Keyboard.ArrowLeft ->
+                                        TextInput.wordStart text from
+
+                                    _ ->
+                                        TextInput.wordEnd text from
+                        in
+                        if next == from then
+                            [ from ]
+
+                        else
+                            from :: walk key next
+                in
+                ( walk Keyboard.ArrowRight 0, walk Keyboard.ArrowLeft (String.length text) )
+                    |> Expect.equal
+                        ( [ 0, 1, 3, 5, 6, 7, 8, 9, 10, 15, 16, 17 ]
+                        , [ 17, 16, 15, 14, 10, 9, 8, 7, 6, 5, 4, 2, 0 ]
+                        )
+            )
+        , Test.test "Ctrl+Left and Ctrl+Right in a one-line box go a word at a time"
+            (\_ ->
+                let
+                    press shift key model =
+                        TextInput.keyMsg True shift key model |> Tuple.first
+
+                    input =
+                        TextInput.withText "hello, world"
+                in
+                [ (input |> press False Keyboard.ArrowLeft).current
+                , (TextInput.keyMsg False False Keyboard.Home input |> Tuple.first |> press False Keyboard.ArrowRight).current
+                , (input |> press True Keyboard.ArrowLeft |> press True Keyboard.ArrowLeft).current
+                , (input |> press False Keyboard.Backspace).current
+                ]
+                    |> List.map (\state -> ( state.cursorPosition, state.cursorSize, state.text ))
+                    |> Expect.equal
+                        [ ( 7, 0, "hello, world" )
+                        , ( 5, 0, "hello, world" )
+                        , ( 5, 7, "hello, world" )
+                        , ( 7, 0, "hello, " )
+                        ]
             )
         , Test.test "a triple click in a multiline box selects the line"
             (\_ ->

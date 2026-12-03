@@ -136,6 +136,8 @@ type Input
     | TlsClosed String String
       -- How a build of Elm OS made here is going (the Code app's Build button).
     | BuildUpdate Code.Types.BuildStatus
+      -- A build of Elm OS made here needs a migration from the running Model's types.
+    | BuildMigrationNeeded { path : String, text : String, changes : String }
       -- The computer's disks, and how an install is going (the Install app).
     | DisksListed (List Install.Types.Disk)
     | InstallUpdate Install.Types.Status
@@ -144,6 +146,8 @@ type Input
       -- The kernel's command line (/proc/cmdline), read at start: ELMOS_TEST=1 turns on
       -- the test facts (`testFacts`).
     | CommandLine (Maybe String)
+      -- A laptop's lid closed (True) or opened.
+    | Lid Bool
 
 
 {-| What a message from the host (HostMessage.elm) means here.
@@ -316,11 +320,17 @@ toInput message =
         HostMessage.Build status ->
             Ok (BuildUpdate status)
 
+        HostMessage.MigrationNeeded need ->
+            Ok (BuildMigrationNeeded need)
+
         HostMessage.Disks disks ->
             Ok (DisksListed disks)
 
         HostMessage.Install status ->
             Ok (InstallUpdate status)
+
+        HostMessage.Lid closed ->
+            Ok (Lid closed)
 
 
 {-| The host sends -1 for a time it doesn't know.
@@ -652,6 +662,9 @@ step event model =
             -- The host sends where the mouse is next.
             ( { model | displays = displays }, [] )
 
+        Lid closed ->
+            ( model, lidEffects closed model.displays )
+
         Frame time posix ->
             let
                 -- The host's clock starts again at each boot, but lastFrame is saved with
@@ -813,6 +826,14 @@ step event model =
 
                         HistoryBaseRequest generation i ->
                             ( { model | history = History.gotBase generation i result model.history }, [] )
+
+                        HistoryTreeRequest generation ->
+                            History.gotCheckoutTree generation result model.history
+                                |> Tuple.mapFirst (\history -> takeCheckout { model | history = history })
+
+                        HistoryFileRequest generation i ->
+                            History.gotCheckoutFile generation i result model.history
+                                |> Tuple.mapFirst (\history -> takeCheckout { model | history = history })
 
                         HistoryRequest generation i ->
                             ( { model | history = History.gotResponse generation i result model.history }, [] )
@@ -1120,7 +1141,7 @@ step event model =
                 ( multilineKey (Editor Editor.Types.Input) (Editor.style (appUiSize EditorApp model)) key model, [] )
 
             else if model.uiState.focus == Just (Code Code.Types.Input) && model.code.isOpen then
-                case Code.actionsKey key model.uiState model.code of
+                case Code.actionsKey (codeStyle model) model.typeCheck key model.uiState model.code of
                     Just ( codeApp, uiState ) ->
                         ( { model | code = codeApp, uiState = uiState }, [] )
 
@@ -1275,6 +1296,9 @@ step event model =
 
         BuildUpdate status ->
             ( { model | code = Code.buildUpdate status model.code }, [] )
+
+        BuildMigrationNeeded need ->
+            ( { model | code = Code.migrationNeeded need model.code }, [] )
 
         DisksListed disks ->
             ( { model | install = Install.disksListed disks model.install }, [] )
@@ -1446,31 +1470,7 @@ appButton id =
                 Paint.Types.OpenButton ->
                     Just PaintApp
 
-                Paint.Types.CloseButton ->
-                    Nothing
-
-                Paint.Types.ClearButton ->
-                    Nothing
-
-                Paint.Types.UndoButton ->
-                    Nothing
-
-                Paint.Types.RedoButton ->
-                    Nothing
-
-                Paint.Types.Canvas ->
-                    Nothing
-
-                Paint.Types.ColorButton _ ->
-                    Nothing
-
-                Paint.Types.BrushButton _ ->
-                    Nothing
-
-                Paint.Types.ToolButton _ ->
-                    Nothing
-
-                Paint.Types.SizeButton _ _ ->
+                _ ->
                     Nothing
 
         Editor editorId ->
@@ -1478,13 +1478,7 @@ appButton id =
                 Editor.Types.OpenButton ->
                     Just EditorApp
 
-                Editor.Types.Input ->
-                    Nothing
-
-                Editor.Types.Window ->
-                    Nothing
-
-                Editor.Types.CloseButton ->
+                _ ->
                     Nothing
 
         Code codeId ->
@@ -1492,100 +1486,7 @@ appButton id =
                 Code.Types.OpenButton ->
                     Just CodeApp
 
-                Code.Types.Window ->
-                    Nothing
-
-                Code.Types.Input ->
-                    Nothing
-
-                Code.Types.CloseButton ->
-                    Nothing
-
-                Code.Types.ModulesViewport ->
-                    Nothing
-
-                Code.Types.ModuleButton _ ->
-                    Nothing
-
-                Code.Types.SaveButton ->
-                    Nothing
-
-                Code.Types.RevertButton ->
-                    Nothing
-
-                Code.Types.BuildButton ->
-                    Nothing
-
-                Code.Types.DeployedButton ->
-                    Nothing
-
-                Code.Types.ErrorsCloseButton ->
-                    Nothing
-
-                Code.Types.ErrorsViewport ->
-                    Nothing
-
-                Code.Types.CommitButton ->
-                    Nothing
-
-                Code.Types.CommitCloseButton ->
-                    Nothing
-
-                Code.Types.CommitViewport ->
-                    Nothing
-
-                Code.Types.TokenInput ->
-                    Nothing
-
-                Code.Types.MessageInput ->
-                    Nothing
-
-                Code.Types.PushButton ->
-                    Nothing
-
-                Code.Types.FindInput ->
-                    Nothing
-
-                Code.Types.ReplaceInput ->
-                    Nothing
-
-                Code.Types.FindPreviousButton ->
-                    Nothing
-
-                Code.Types.FindNextButton ->
-                    Nothing
-
-                Code.Types.ReplaceButton ->
-                    Nothing
-
-                Code.Types.ReplaceAllButton ->
-                    Nothing
-
-                Code.Types.FindCloseButton ->
-                    Nothing
-
-                Code.Types.UsagesViewport ->
-                    Nothing
-
-                Code.Types.UsageButton _ ->
-                    Nothing
-
-                Code.Types.UsagesCloseButton ->
-                    Nothing
-
-                Code.Types.ProblemsViewport ->
-                    Nothing
-
-                Code.Types.ActionButton _ ->
-                    Nothing
-
-                Code.Types.MoveTargetInput ->
-                    Nothing
-
-                Code.Types.MoveTargetButton _ ->
-                    Nothing
-
-                Code.Types.RenameInput ->
+                _ ->
                     Nothing
 
         ScreenshotViewer id2 ->
@@ -1593,28 +1494,7 @@ appButton id =
                 ScreenshotViewer.Types.OpenButton ->
                     Just ScreenshotViewerApp
 
-                ScreenshotViewer.Types.CloseButton ->
-                    Nothing
-
-                ScreenshotViewer.Types.PreviewList ->
-                    Nothing
-
-                ScreenshotViewer.Types.Preview _ ->
-                    Nothing
-
-                ScreenshotViewer.Types.ImageArea ->
-                    Nothing
-
-                ScreenshotViewer.Types.ZoomInButton ->
-                    Nothing
-
-                ScreenshotViewer.Types.ZoomOutButton ->
-                    Nothing
-
-                ScreenshotViewer.Types.ActualSizeButton ->
-                    Nothing
-
-                ScreenshotViewer.Types.FitButton ->
+                _ ->
                     Nothing
 
         Install id2 ->
@@ -1686,10 +1566,7 @@ appButton id =
                 AsciiCollab.Types.OpenButton ->
                     Just AsciiCollabApp
 
-                AsciiCollab.Types.CloseButton ->
-                    Nothing
-
-                AsciiCollab.Types.GridArea ->
+                _ ->
                     Nothing
 
         Lazy _ ->
@@ -1700,28 +1577,7 @@ appButton id =
                 Network.Types.OpenButton ->
                     Just NetworkApp
 
-                Network.Types.CloseButton ->
-                    Nothing
-
-                Network.Types.RefreshButton ->
-                    Nothing
-
-                Network.Types.NetworkButton _ ->
-                    Nothing
-
-                Network.Types.PasswordInput ->
-                    Nothing
-
-                Network.Types.ShowPasswordButton ->
-                    Nothing
-
-                Network.Types.ConnectButton ->
-                    Nothing
-
-                Network.Types.DisconnectButton ->
-                    Nothing
-
-                Network.Types.NetworkListViewport ->
+                _ ->
                     Nothing
 
         PowerOffButton ->
@@ -1865,7 +1721,17 @@ clickElement model id =
                                 _ ->
                                     LoadingNews Nothing
                       }
-                    , [ News.request "news" [ Date.fromCalendarDate 2026 Time.Nov 9, Date.fromCalendarDate 2026 Time.Nov 8 ] ]
+                    , case model.time of
+                        Just time ->
+                            [ News.request
+                                "news"
+                                [ Date.fromPosix Time.utc time
+                                , Date.fromPosix Time.utc time |> Date.add Date.Days -1
+                                ]
+                            ]
+
+                        Nothing ->
+                            []
                     )
 
                 ( False, _ ) ->
@@ -1902,7 +1768,7 @@ clickElement model id =
         Code codeId ->
             let
                 ( code, uiState, effects ) =
-                    Code.onClick codeId (codeStyle model) model.uiState model.code
+                    Code.onClick codeId (codeStyle model) model.typeCheck model.uiState model.code
             in
             ( { model | code = code, uiState = uiState }, effects )
 
@@ -2502,6 +2368,8 @@ type HttpRequestId
       -- in the commit the uncommitted changes are on top of.
     | HistoryDetailRequest String
     | HistoryBaseRequest Int Int
+    | HistoryTreeRequest Int
+    | HistoryFileRequest Int Int
       -- The History app's commits: which refresh, and which branch of it.
     | HistoryRequest Int Int
 
@@ -2535,6 +2403,12 @@ httpRequestIdToString request =
 
         HistoryBaseRequest generation i ->
             History.baseRequestId generation i
+
+        HistoryTreeRequest generation ->
+            History.checkoutTreeRequestId generation
+
+        HistoryFileRequest generation i ->
+            History.checkoutFileRequestId generation i
 
         HistoryRequest generation i ->
             History.requestId generation i
@@ -2570,11 +2444,33 @@ stringToHttpRequestId string =
         [ "historybase", generation, i ] ->
             Maybe.map2 HistoryBaseRequest (String.toInt generation) (String.toInt i)
 
+        [ "historytree", generation ] ->
+            Maybe.map HistoryTreeRequest (String.toInt generation)
+
+        [ "historyfile", generation, i ] ->
+            Maybe.map2 HistoryFileRequest (String.toInt generation) (String.toInt i)
+
         [ "history", generation, i ] ->
             Maybe.map2 HistoryRequest (String.toInt generation) (String.toInt i)
 
         _ ->
             Nothing
+
+
+{-| Once the History app has all of a commit's modules (its "Go to this commit"), the Code
+app takes them as its edits, to build with Build and run.
+-}
+takeCheckout : Model -> Model
+takeCheckout model =
+    case History.checkedOut model.history of
+        Just ( sha, files ) ->
+            { model
+                | history = History.clearCheckout model.history
+                , code = Code.checkoutCommit sha files model.code
+            }
+
+        Nothing ->
+            model
 
 
 {-| Keys go to the calculator after a click on it, until a click somewhere else.
@@ -3290,6 +3186,19 @@ inspectorList sources =
         )
 
 
+{-| Closing a laptop's lid puts it to sleep, unless a screen other than its own is
+connected: then the laptop is likely used closed, on a desk with that screen. Opening
+the lid wakes it (the firmware does that), so nothing needs doing then.
+-}
+lidEffects : Bool -> List Display -> List Effect
+lidEffects closed displays =
+    if closed && List.all Display.builtIn displays then
+        [ Effect.Power Effect.Sleep ]
+
+    else
+        []
+
+
 {-| The main display: the first, with the notices on it, and the apps that haven't been
 moved to another display. A stand-in until the host says which displays there are.
 -}
@@ -3525,6 +3434,11 @@ displayUi model display =
             else
                 []
            )
+        ++ [ Brightness.view
+                (Display.uiSize display)
+                (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                model.brightness
+           ]
         |> Ui.inFront
 
 
@@ -3871,7 +3785,9 @@ draw msg beforeDraw =
 
                 scenes : List { display : Int, triangles : List (Triangle DevicePixels) }
                 scenes =
-                    List.map (\( display, ui ) -> { display = display.id, triangles = view model cursor display ui }) uis
+                    List.map
+                        (\( display, ui ) -> { display = display.id, triangles = view model cursor display ui })
+                        uis
 
                 -- The image chunks on screen, found in the image texture (or put there).
                 ( imageCache, placed, imageWrites ) =
@@ -4267,7 +4183,52 @@ toolbar model display =
             Ui.rowFill
                 { width = width, gap = 8 }
                 [ Shrink (Ui.row 4 buttons)
-                , Fill (\room -> Ui.right { width = Units.ui room } (clock (Units.ui room) model))
+                , Fill
+                    (\room ->
+                        Ui.right
+                            { width = Units.ui room }
+                            (Ui.row
+                                8
+                                [ case model.bootInfo.battery of
+                                    Just battery ->
+                                        case battery.percent of
+                                            Just percent ->
+                                                Ui.el
+                                                    { pad = Ui.paddingXY 6 3
+                                                    , style =
+                                                        Ui.BorderAndFill
+                                                            { borderWidth = 2
+                                                            , borderColor = Color.outlineColor
+                                                            , fillColor = Color.fillColor
+                                                            }
+                                                    }
+                                                    (String.fromInt (round percent)
+                                                        ++ "%"
+                                                        ++ (case battery.status of
+                                                                BootInfo.Charging _ ->
+                                                                    "+"
+
+                                                                BootInfo.Discharging _ ->
+                                                                    "-"
+
+                                                                BootInfo.FullyCharged ->
+                                                                    ""
+
+                                                                BootInfo.BatteryStatusUnknown ->
+                                                                    "?"
+                                                           )
+                                                        |> Ui.text
+                                                    )
+
+                                            Nothing ->
+                                                Ui.empty
+
+                                    Nothing ->
+                                        Ui.empty
+                                , clock (Units.ui room) model
+                                ]
+                            )
+                    )
                 ]
         )
 
@@ -4276,7 +4237,8 @@ toolbar model display =
 -}
 changeBrightness : Int -> Model -> ( Model, List Effect )
 changeBrightness direction model =
-    Brightness.step direction model.brightness |> Tuple.mapFirst (\brightness -> { model | brightness = brightness })
+    Brightness.step model.time direction model.brightness
+        |> Tuple.mapFirst (\brightness -> { model | brightness = brightness })
 
 
 {-| The toolbar's buttons and the gap above them, in UI pixels.

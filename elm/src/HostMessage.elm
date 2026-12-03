@@ -82,8 +82,9 @@ type ToElm
       -- Once a second, with the wall clock (the host's CLOCK_REALTIME, set from the
       -- network: host/init/src/net/ntp.rs).
     | Tick Time.Posix
-      -- The snapshot file's bytes (Persist.elm).
-    | Snapshot (Maybe Bytes)
+      -- What the last snapshot written holds, which the host checked against its length
+      -- and CRC-32 (Persist.elm). `damaged`: the file is cut short or isn't its CRC-32.
+    | Snapshot { data : Maybe Bytes, damaged : Bool }
       -- After the logged messages Persist asked for again: the number of the last one
       -- an earlier program got.
     | ReplayDone Int
@@ -115,10 +116,17 @@ type ToElm
     | ScrollMomentum Float
       -- How a build asked for with Effect.Build is going.
     | Build Code.Types.BuildStatus
+      -- A build asked for with Effect.Build stopped: the Model's types aren't the
+      -- running build's, and it needs this migration (Evergreen/Migrate/Local.elm),
+      -- filled in, among its modules (host/init/src/build.rs).
+    | MigrationNeeded { path : String, text : String, changes : String }
       -- The computer's disks (Effect.ListDisks).
     | Disks (List Install.Types.Disk)
       -- How an install (Effect.Install or UpdateInstall) is going.
     | Install Install.Types.Status
+      -- A laptop's lid closed (True) or opened. Also after waking from Effect.Sleep with
+      -- the lid still closed, unless the computer woke straight away.
+    | Lid Bool
 
 
 type HttpFailure
@@ -259,7 +267,9 @@ decoder =
                         BD.map (\ms -> Tick (Time.millisToPosix (round ms))) P.decodeFloat64
 
                     25 ->
-                        BD.map Snapshot (P.decodeMaybe P.decodeBytes)
+                        BD.map2 (\data damaged -> Snapshot { data = data, damaged = damaged })
+                            (P.decodeMaybe P.decodeBytes)
+                            P.decodeBool
 
                     26 ->
                         BD.map ReplayDone P.decodeUnsigned
@@ -294,7 +304,7 @@ decoder =
                         BD.map2 TlsClosed P.decodeString P.decodeString
 
                     36 ->
-                        BD.map Build buildStatus
+                        buildMessage
 
                     37 ->
                         BD.map3 Gesture P.decodeFloat64 P.decodeFloat64 P.decodeFloat64
@@ -304,6 +314,9 @@ decoder =
 
                     39 ->
                         BD.map Install installStatus
+
+                    40 ->
+                        BD.map Lid P.decodeBool
 
                     _ ->
                         BD.fail
@@ -432,20 +445,23 @@ installStatus =
             )
 
 
-buildStatus : BD.Decoder Code.Types.BuildStatus
-buildStatus =
+buildMessage : BD.Decoder ToElm
+buildMessage =
     P.decodeUnsigned
         |> BD.andThen
             (\index ->
                 case index of
                     0 ->
-                        BD.map Code.Types.BuildRunning P.decodeString
+                        BD.map (\step -> Build (Code.Types.BuildRunning step)) P.decodeString
 
                     1 ->
-                        BD.map2 Code.Types.BuildFailed P.decodeString P.decodeString
+                        BD.map2 (\step output -> Build (Code.Types.BuildFailed step output)) P.decodeString P.decodeString
 
                     2 ->
-                        BD.map Code.Types.Built P.decodeString
+                        BD.map (\build -> Build (Code.Types.Built build)) P.decodeString
+
+                    3 ->
+                        BD.map3 (\path text changes -> MigrationNeeded { path = path, text = text, changes = changes }) P.decodeString P.decodeString P.decodeString
 
                     _ ->
                         BD.fail

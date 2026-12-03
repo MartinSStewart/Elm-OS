@@ -1,4 +1,4 @@
-module History.Types exposing (Commit, Context, Detail(..), FileChange, Head, Model, UiId(..), init)
+module History.Types exposing (Checkout, Commit, Context, Detail(..), FileChange, Head, Model, UiId(..), init)
 
 {-| The History app's ids and commits: here rather than in History.elm, as UiId.elm
 imports them and can't import a module that imports it.
@@ -42,6 +42,9 @@ type UiId
     | ListViewport
       -- A row of the graph, by its commit's hash (or "uncommitted"): click it to see what it changed.
     | RowButton String
+      -- Fetches the selected commit's Elm sources for the Code app to build: going back
+      -- (or on) to that commit, with a migration made here if its Model's types differ.
+    | CheckoutButton String
     | DetailViewport
 
 
@@ -80,6 +83,23 @@ type alias Model =
     -- The host was asked to check for a newer deployed build (the Pull button) since the
     -- last refresh: if it finds one, Elm OS says it is switching to it.
     , asked : Bool
+
+    -- A commit's Elm sources being fetched for the Code app (CheckoutButton).
+    , checkout : Maybe Checkout
+    }
+
+
+{-| Fetching commit `sha`'s modules (elm/src/**.elm) from GitHub: the list of its files
+first, then each file. `todo` are still to be asked for, `waiting` asked for (by their
+place in the list), and `files` have come, by path under elm/src.
+-}
+type alias Checkout =
+    { sha : String
+    , generation : Int
+    , todo : List ( Int, String )
+    , waiting : List ( Int, String )
+    , files : SeqDict String String
+    , error : Maybe String
     }
 
 
@@ -108,6 +128,7 @@ init =
     , baseGeneration = 0
     , baseWaiting = []
     , asked = False
+    , checkout = Nothing
     }
 
 

@@ -353,50 +353,7 @@ cursorX style state =
 
 
 
--- WORDS
-
-
-countWhile : (a -> Bool) -> List a -> Int
-countWhile isGood list =
-    case list of
-        first :: rest ->
-            if isGood first then
-                1 + countWhile isGood rest
-
-            else
-                0
-
-        [] ->
-            0
-
-
-{-| The start of the word before `index`: skips anything that isn't a letter, digit or
-underscore, then those.
--}
-wordStart : String -> Int -> Int
-wordStart text index =
-    let
-        before =
-            String.left index text |> String.toList |> List.reverse
-
-        symbols =
-            countWhile (\char -> not (TextInput.isWordChar char)) before
-    in
-    index - symbols - countWhile TextInput.isWordChar (List.drop symbols before)
-
-
-{-| The end of the word after `index`, the same way.
--}
-wordEnd : String -> Int -> Int
-wordEnd text index =
-    let
-        after =
-            String.dropLeft index text |> String.toList
-
-        symbols =
-            countWhile (\char -> not (TextInput.isWordChar char)) after
-    in
-    index + symbols + countWhile TextInput.isWordChar (List.drop symbols after)
+-- LINES
 
 
 {-| The start and end of the line holding caret `index`, without its newline.
@@ -582,16 +539,16 @@ keyMsg style ctrl shift key model =
             move (String.length state.text)
 
         ( True, Keyboard.ArrowLeft ) ->
-            move (wordStart state.text state.cursorPosition)
+            move (TextInput.wordStart state.text state.cursorPosition)
 
         ( True, Keyboard.ArrowRight ) ->
-            move (wordEnd state.text state.cursorPosition)
+            move (TextInput.wordEnd state.text state.cursorPosition)
 
         ( True, Keyboard.Backspace ) ->
-            byWord (wordStart state.text state.cursorPosition)
+            byWord (TextInput.wordStart state.text state.cursorPosition)
 
         ( True, Keyboard.Delete ) ->
-            byWord (wordEnd state.text state.cursorPosition)
+            byWord (TextInput.wordEnd state.text state.cursorPosition)
 
         _ ->
             let

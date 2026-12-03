@@ -32,7 +32,7 @@ suite =
                             ( next, TypeCheck.Working _ ) ->
                                 go (left - 1) next
 
-                            ( _, TypeCheck.Checked problems ) ->
+                            ( _, TypeCheck.Checked problems _ ) ->
                                 Ok problems
             in
             go 10 TypeCheck.emptyCache

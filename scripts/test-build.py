@@ -2,14 +2,18 @@
 switch to the new build without restarting (host/init/src/build.rs, elm/src/Code.elm),
 in QEMU, on an empty 256 MiB data disk with build/tools-qemu.img as the tools disk:
 
-  1. In the Code app, add a variant to Code.Types.BuildStatus, which the Model holds,
-     and press "Build and run": the host must refuse it at "Checking the Model's
-     types", before compiling anything.
-  2. Put the module back, add a comment to it instead, and build again: the host
-     compiles Elm OS (slow without KVM: eco under QEMU's emulated CPU), installs the
-     build as local-<hash>, and switches to it. The new build must have the Model the
-     old one had (the Code app still has Code.Types saved with its change), and
-     programs/current must name it.
+  1. In the Code app, add a variant to Sprite.Decoration, which the Model holds (and
+     which nothing matches on without a wildcard, so the program still compiles),
+     and press "Build and run": the host must stop at "Checking the Model's types",
+     before compiling anything, and hand the Code app a migration from the running
+     build's types (Evergreen.Migrate.Local, tools/wire's --freeze-local), which it
+     saves among its modules.
+  2. Build again: the migration has no hole (a new variant needs none), so the host
+     compiles Elm OS with it (slow without KVM: eco under QEMU's emulated CPU), first
+     the quick build, then the native one, installs each as local-..., and switches to
+     it. The quick build must have read the Model through the migration (Persist's
+     note), and each still have Sprite and the migration saved; programs/current
+     must name the native build.
 
 Like test-switch.py it reads the facts Elm writes with ELMOS_TEST=1
 (scripts/testfacts.py), not the screen.
@@ -109,6 +113,33 @@ def type_text(text):
             keys(ch)
 
 
+def focused_text():
+    for b in facts.get("buttons") or []:
+        if b["textBox"] and b["focused"]:
+            return b["label"]
+    return None
+
+
+def type_checked(text):
+    """type_text, but each key is sent again (up to 3 times) until the focused text box
+    shows it, and the text must end with what was typed: the cursor was at its end."""
+    start = focused_text()
+    for ch in text:
+        before = focused_text()
+        for _ in range(3):
+            type_text(ch)
+            end = time.time() + 20
+            while time.time() < end and focused_text() == before:
+                time.sleep(0.2)
+            if focused_text() != before:
+                break
+        else:
+            fail(f"typing {ch!r} never reached the text box")
+    # (Enter may indent the next line, so only the start is compared.)
+    if not focused_text().startswith(start + text):
+        fail(f"the text box doesn't end with {text!r}: {focused_text()[-80:]!r}")
+
+
 def settled():
     """Waits for the buttons an unsaved change brings (Save, Commit): they move the others."""
     facts.wait("buttons", lambda bs: any(b["label"] == "Commit" for b in bs), "the Commit button", timeout=1200)
@@ -119,13 +150,60 @@ def code_fact(check, what, timeout=60, since=0):
     return facts.wait("code", check, what, timeout=timeout, since=since)
 
 
-def open_code_types():
-    """Opens Code.Types from the Code app's list of modules, with the cursor at its end.
-    (The display is 1920 x 1080 so that the list reaches it without scrolling.)"""
-    press("Code.Types")
-    code_fact(lambda c: c["module"] == "Code.Types", "Code.Types to be open")
+def scroll_to(label):
+    """Scrolls the Code app's list of modules (under the pointer, over "Code.Types") down
+    until the module button `label` shows."""
+    x, y = facts.button("Code.Types")
+    move(x, y)
+    for _ in range(200):
+        if any(not b["textBox"] and b["label"] == label for b in facts.get("buttons") or []):
+            # Until the scrolling (with momentum) stops: the button stays put.
+            last = None
+            for _ in range(60):
+                time.sleep(1)
+                now = facts.button(label)
+                if now == last:
+                    return
+                last = now
+            fail(f"the list of modules never stopped scrolling")
+        cmd("input-send-event", events=[{"type": "btn", "data": {"button": "wheel-down", "down": True}}])
+        cmd("input-send-event", events=[{"type": "btn", "data": {"button": "wheel-down", "down": False}}])
+        time.sleep(0.5)
+    fail(f"scrolling the list of modules never showed {label}")
+
+
+def wait_idle():
+    """Opening a module starts a type check; under QEMU's emulated CPU, keys sent while
+    the guest is that busy can be lost (virtio-input drops what the guest hasn't taken),
+    so keys wait for it and each one is checked (type_checked)."""
+    facts.wait("typecheck", lambda t: t is not None and "problems" in t, "the type check to finish", timeout=600)
+    time.sleep(2)
+
+
+def add_decoration():
+    """Opens Sprite and, with the find bar, replaces "| Strikethrough" (Decoration's last
+    variant) with "| Strikethrough | Extra"."""
+    scroll_to("Sprite")
+    press("Sprite")
+    code_fact(lambda c: c["module"] == "Sprite", "Sprite to be open")
     facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the code to have the focus")
-    keys("ctrl", "end")
+    wait_idle()
+    keys("ctrl", "f")
+    facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] and b["label"] == "" for b in bs),
+               "the find box to have the focus")
+    type_checked("| Strikethrough")
+    x, y = facts.button("", text_box=True)
+    move(x, y)
+    cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": True}}])
+    time.sleep(0.3)
+    cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": False}}])
+    facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] and b["label"] == "" for b in bs),
+               "the replace box to have the focus")
+    type_checked("| Strikethrough | Extra")
+    keys("ret")
+    facts.wait("buttons", lambda bs: any(b["textBox"] and "    | Strikethrough | Extra\n" in b["label"] for b in bs),
+               "the variant to be added", timeout=120)
+    keys("esc")
 
 
 # 8G: the native compile (4 to 7 GB, see build.rs codegen_pieces) runs while the quick
@@ -156,35 +234,33 @@ if not m:
     fail("the host didn't say how big the display is")
 w, h = int(m.group(1)), int(m.group(2))
 
-# ---- 1. a change to the Model's types: refused
+# ---- 1. a change to the Model's types: a migration is needed
 
 press("Code")
-open_code_types()
-type_text("    | Extra\n")
+add_decoration()
 settled()
 press("Build and run")
-code_fact(lambda c: c["build"] == "failed Checking the Model's types", "the build to be refused for changing the Model",
+code_fact(lambda c: c["build"] == "failed Checking the Model's types", "the build to stop for a migration",
           timeout=1200)
-if "Code.Types" not in facts.get("code")["edited"]:
-    fail("Code.Types wasn't saved when Build was pressed")
-print("a change to the Model's types: refused before compiling")
+edited = facts.get("code")["edited"]
+if "Sprite" not in edited or "Evergreen.Migrate.Local" not in edited:
+    fail(f"Sprite and the migration aren't both saved after the build stopped: {edited}")
+print("a change to the Model's types: stopped before compiling, with a migration to fill in")
 
-# ---- 2. a comment: built and switched to, with the Model carried over
+# ---- 2. with the migration: built and switched to, the Model migrated
 
 press("Back to code")
-press("Back to built-in")
-code_fact(lambda c: c["edited"] == [], "Code.Types to be back as built")
-keys("ctrl", "end")
-type_text("-- built on Elm OS\n")
-settled()
 mark = len(serial())
 press("Build and run")
 # First the quick build (JavaScript in Node), then the native one replaces it.
 wait_for("[host] switched to build local-js-", timeout=10 * 60, since=mark)
 quick = re.search(r"\[host\] switched to build (local-js-[0-9a-f]+)", serial()[mark:]).group(1)
 after = serial().rindex("[host] switching from")
-code_fact(lambda c: c["edited"] == ["Code.Types"], "the quick build to still have Code.Types saved", since=after)
-print(f"made quick build {quick} on Elm OS and switched to it; the Model came along")
+MIGRATED = "persist: migrated the Model with the migration made on this computer"
+wait_for(MIGRATED, timeout=120, since=after)
+code_fact(lambda c: "Sprite" in c["edited"] and "Evergreen.Migrate.Local" in c["edited"],
+          "the quick build to still have Sprite and the migration saved", since=after)
+print(f"made quick build {quick} on Elm OS with the migration and switched to it; the Model was migrated")
 native = re.compile(r"\[host\] switched to build (local-[0-9a-f]+)\r?$", re.M)
 end = time.time() + COMPILE_MINUTES * 60
 while not native.search(serial()[after:]):
@@ -195,7 +271,8 @@ while not native.search(serial()[after:]):
     time.sleep(0.5)
 name = native.search(serial()[after:]).group(1)
 after = serial().rindex("[host] switching from")
-code_fact(lambda c: c["edited"] == ["Code.Types"], "the new build to still have Code.Types saved", since=after)
+# The quick build saved the Model in the new types already: read as it is.
+code_fact(lambda c: "Sprite" in c["edited"], "the new build to still have Sprite saved", since=after)
 print(f"built {name} on Elm OS and switched to it; the Model came along")
 for line in serial()[mark:].splitlines():
     if line.startswith("[build]") and " s since the build started" in line:

@@ -305,7 +305,7 @@ Evergreen does, so a Model saved by an older build is migrated rather than lost:
    `make check-migration` (or `make check`) before committing: a commit without its migration
    fails CI, so `deployed` doesn't move to it.
 
-The frozen copy (`tools/wire/src/Freeze.elm`) is each module renamed to `Evergreen.V<n>.<Module>`,
+The frozen copy (`elm/src/WireGen/Freeze.elm`) is each module renamed to `Evergreen.V<n>.<Module>`,
 exposing everything, with only what's needed: the Model's types, what the migration calls, and
 what those use in turn (for a version with no call into the code, about 1,400 lines; with
 `Main.init`, about 1,500). Once committed it never changes, so the migration keeps compiling
@@ -397,8 +397,11 @@ from the types before each build, the way Lamdera's Wire does, and in the same f
 speaks to ascii-collab.app). Functions in `elm/src/WireCodecs.elm` get codecs for other types,
 such as what a Lamdera app sends and receives: tools/wire writes each one's body from its type.
 Those are exactly Lamdera's (`w3l_encode_T`); the Model's (`w3_encode_T`) differ in one way:
-an Int past 32 bits is a 64-bit integer, as eco's Ints are, where Lamdera writes a float. It is an Elm program (elm-syntax
-to read the source, eco's `eco/system` for files), compiled natively with eco.
+an Int past 32 bits is a 64-bit integer, as eco's Ints are, where Lamdera writes a float. It is an Elm program, compiled natively with eco: its
+command line is `tools/wire/cli` (eco's `eco/system` for files) and its code generators are
+`elm/src/WireGen`, which read the source with eco's own parser (the copy in `elm/src/Compiler`).
+With `--cache` (as `make` and the Code app's Build and run use it) it keeps what it parsed, and
+parses again only the modules that changed.
 
 - `make` runs it on `elm/src` and compiles `build/wire` instead: a copy of `elm/` in which each
   module that defines a type the Model or Msg is made of gets `w3_encode_T` and `w3_decode_T` at

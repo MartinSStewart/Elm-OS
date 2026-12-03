@@ -18,6 +18,11 @@
 //! the click rests, the other finger drags. Touchpads without slots fall back to the
 //! kernel's single-touch emulation (ABS_X/ABS_Y follow one finger, BTN_TOOL_DOUBLETAP
 //! says two are down).
+//! Palms: a finger that lands near the left, right or top edge of the pad (where a
+//! palm rests while typing, or about to type) never taps, and neither does any touch
+//! that starts just after a key was typed (libinput's "disable while typing", for taps
+//! only: the pointer still moves). A palm on the edge next to a tapping finger doesn't
+//! make the tap a two-finger (right) click either.
 //! Tap and drag: tap, then touch again straight away (within TAP_DRAG_WINDOW) and
 //! move: the button stays down until that finger lifts, as with libinput. Tapping
 //! twice is a double click.
@@ -30,6 +35,10 @@
 //!   {"t":"scrollMomentum","velocity":F}  the fingers lifted: keep going at F UI px/s
 //!   {"t":"key","code":C,"down":true}     C: Linux KEY_* code
 //!   {"t":"key","code":C,"down":true,"repeat":true}   held down (autorepeat)
+//!   ToElm::Lid { closed }                a laptop's lid closed or opened (EV_SW SW_LID)
+//!
+//! The lid: Elm decides what closing it does (Main.elm: sleep, unless a screen other
+//! than the built-in one is on). Sleeping is `PowerAction::Sleep` (host.rs).
 //!
 //! Keyboard lights: Elm decides whether Caps Lock is on (it toggles it on KEY_CAPSLOCK)
 //! and says so with `Effect::KeyboardLights`. The light is only lit here, on every
@@ -50,7 +59,9 @@ const SYN_REPORT: u16 = 0;
 const EV_KEY: u16 = 1;
 const EV_REL: u16 = 2;
 const EV_ABS: u16 = 3;
+const EV_SW: u16 = 0x05;
 const EV_LED: u16 = 0x11;
+const SW_LID: u16 = 0x00;
 const LED_CAPSL: u16 = 1;
 const REL_X: u16 = 0;
 const REL_Y: u16 = 1;
@@ -63,6 +74,13 @@ const ABS_MT_POSITION_Y: u16 = 0x36;
 const ABS_MT_TRACKING_ID: u16 = 0x39;
 /// The most fingers followed at once.
 const MAX_SLOTS: usize = 16;
+/// How much of the touchpad's width, at its left and right edges, and of its height,
+/// at its top edge, is palm country: a finger landing there doesn't tap (libinput's
+/// edge palm zones are the same size).
+const PALM_EDGE_SIDES: f64 = 0.08;
+const PALM_EDGE_TOP: f64 = 0.05;
+/// How long after a key is typed a touch can't tap.
+const TAP_AFTER_TYPING: f64 = 0.5;
 /// How long a tap's click is held, and how soon after it a touch drags with it.
 const TAP_DRAG_WINDOW: f64 = 0.2;
 /// The fingers' speed as they lift is their scrolling over this many seconds before.
@@ -72,6 +90,11 @@ const MOMENTUM_STILL: f64 = 0.05;
 /// The fastest glide, in UI pixels a second: a flick shouldn't fly off to the end.
 const MOMENTUM_MAX: f64 = 8000.0;
 const KEY_POWER: u16 = 116;
+/// Ctrl, Shift, Alt and Super (left and right): held for Ctrl+click and the like, so
+/// pressing one isn't typing.
+const MODIFIERS: [u16; 8] = [29, 42, 54, 56, 97, 100, 125, 126];
+/// How long after waking the power button is ignored (`Inputs::woke`).
+const POWER_AFTER_WAKING: f64 = 3.0;
 const BTN_MISC: u16 = 0x100;
 const BTN_LEFT: u16 = 0x110;
 const BTN_RIGHT: u16 = 0x111;
@@ -124,11 +147,13 @@ struct Contact {
     seen: bool,
     prev_x: i32,
     prev_y: i32,
+    // landed near the pad's left, right or top edge: maybe a palm, so it doesn't tap
+    edge: bool,
 }
 
 impl Default for Contact {
     fn default() -> Contact {
-        Contact { id: -1, x: 0, y: 0, seen: false, prev_x: 0, prev_y: 0 }
+        Contact { id: -1, x: 0, y: 0, seen: false, prev_x: 0, prev_y: 0, edge: false }
     }
 }
 
@@ -136,6 +161,7 @@ struct Device {
     file: File,
     name: String,     // eventN
     caps_light: bool, // a keyboard with a Caps Lock light
+    lid: bool,        // a laptop's lid switch
     has_abs: bool,
     touchpad: bool,
     ax: AbsInfo,
@@ -149,6 +175,10 @@ struct Device {
     tap_moved: f64,
     tap_clicked: bool,
     fingers: i32, // most fingers down during this touch
+    // most fingers down at once during this touch that landed away from the edges
+    tap_fingers: i32,
+    landed: bool, // this touch's first report was seen (where it landed is known)
+    typing: bool, // this touch started just after a key was typed: it doesn't tap
     tools: u8,    // bit n: the BTN_TOOL_* for n + 1 fingers is down
     scroll: f64,  // two-finger scrolling since the last SYN_REPORT, in device pixels
     scroll_x: f64,
@@ -193,6 +223,9 @@ impl Device {
         ioctl_read(&file, ior(0x20 + EV_KEY as u64, keys.len() as u64), &mut keys);
         let mut leds = [0u8; 2];
         ioctl_read(&file, ior(0x20 + EV_LED as u64, leds.len() as u64), &mut leds);
+        let mut switches = [0u8; 2];
+        ioctl_read(&file, ior(0x20 + EV_SW as u64, switches.len() as u64), &mut switches);
+        let lid = test_bit(&switches, SW_LID as usize);
         let touchpad = has_abs && (test_bit(&props, INPUT_PROP_POINTER) || test_bit(&keys, BTN_TOOL_FINGER as usize));
         // Slots, with the fingers' positions in their own ranges (usually ABS_X's).
         let (mut mslot, mut mx, mut my) = (AbsInfo::default(), AbsInfo::default(), AbsInfo::default());
@@ -225,6 +258,8 @@ impl Device {
                 " (touchpad)".into()
             } else if has_abs {
                 " (absolute)".into()
+            } else if lid {
+                " (lid switch)".into()
             } else {
                 String::new()
             }
@@ -234,6 +269,7 @@ impl Device {
         dev.mt = mt;
         dev.slot = (mslot.value.max(0) as usize).min(slots - 1);
         dev.caps_light = test_bit(&leds, LED_CAPSL as usize);
+        dev.lid = lid;
         Some(dev)
     }
 
@@ -242,6 +278,7 @@ impl Device {
             file,
             name: name.to_owned(),
             caps_light: false,
+            lid: false,
             has_abs,
             touchpad,
             ax,
@@ -254,6 +291,9 @@ impl Device {
             tap_moved: 0.0,
             tap_clicked: false,
             fingers: 0,
+            tap_fingers: 0,
+            landed: false,
+            typing: false,
             tools: 0,
             scroll: 0.0,
             scroll_x: 0.0,
@@ -271,6 +311,16 @@ impl Device {
 }
 
 impl Device {
+    /// Whether the lid is closed now (EVIOCGSW), if this is a lid switch.
+    fn lid_closed(&self) -> Option<bool> {
+        if !self.lid {
+            return None;
+        }
+        let mut switches = [0u8; 2];
+        ioctl_read(&self.file, ior(0x1b, switches.len() as u64), &mut switches)
+            .then(|| test_bit(&switches, SW_LID as usize))
+    }
+
     /// Lights the Caps Lock light, or puts it out.
     fn light_caps(&self, on: bool) {
         if !self.caps_light {
@@ -360,6 +410,11 @@ pub struct Inputs {
     /// Whether Elm last said Caps Lock is on (`Effect::KeyboardLights`), for keyboards
     /// plugged in later.
     caps_lock: bool,
+    /// The power button does nothing until then (just after waking: see `woke`).
+    power_ignored_until: f64,
+    /// When a key (not a modifier) was last pressed, in evdev time: a touch just after
+    /// it is a palm, not a tap.
+    typed_at: f64,
 }
 
 /// How fast two fingers were scrolling as they lifted at `end`, in UI pixels a second,
@@ -385,6 +440,14 @@ fn momentum(reports: &[(f64, f64)], end: f64) -> f64 {
     }
     let distance: f64 = recent.iter().map(|(_, dy)| dy).sum();
     (distance / span).clamp(-MOMENTUM_MAX, MOMENTUM_MAX)
+}
+
+/// The palm edges, in touchpad units: a finger landing left of `left`, right of
+/// `right` or above `top` is maybe a palm.
+fn palm_edges(ax: &AbsInfo, ay: &AbsInfo) -> (i32, i32, i32) {
+    let side = ((ax.maximum - ax.minimum) as f64 * PALM_EDGE_SIDES) as i32;
+    let top = ((ay.maximum - ay.minimum) as f64 * PALM_EDGE_TOP) as i32;
+    (ax.minimum + side, ax.maximum - side, ay.minimum + top)
 }
 
 /// How much faster than the mouse's own counts the pointer moves, at a speed in counts
@@ -420,6 +483,8 @@ impl Inputs {
             frac_y: 0.0,
             gliding: false,
             caps_lock: false,
+            power_ignored_until: 0.0,
+            typed_at: f64::NEG_INFINITY,
         }
     }
 
@@ -428,6 +493,27 @@ impl Inputs {
         self.caps_lock = on;
         for d in &self.devices {
             d.light_caps(on);
+        }
+    }
+
+    /// Whether a lid switch says the lid is closed now; None without one.
+    pub fn lid_closed(&self) -> Option<bool> {
+        self.devices.iter().find_map(|d| d.lid_closed())
+    }
+
+    /// Just after waking from sleep. The press of the power button that woke the
+    /// computer can reach us as KEY_POWER, which would power it off: ignore the
+    /// button for a moment. And the fingers on a touchpad before sleeping have lifted.
+    pub fn woke(&mut self) {
+        self.power_ignored_until = sys::now() + POWER_AFTER_WAKING;
+        for d in &mut self.devices {
+            d.touching = false;
+            d.tools = 0;
+            d.buttons = 0;
+            d.scroll_reports.clear();
+            for c in &mut d.contacts {
+                *c = Contact::default();
+            }
         }
     }
 
@@ -551,17 +637,40 @@ impl Inputs {
         // Where each finger was and is, for the distance between two.
         let mut moves = Vec::new();
         let mut down = 0;
+        let mut away_from_edges = 0;
+        let (left, right, top) = palm_edges(&dev.ax, &dev.ay);
+        let landing = !dev.landed;
         for c in dev.contacts.iter_mut() {
             if c.id < 0 {
                 c.seen = false;
                 continue;
             }
             down += 1;
+            // Where a finger lands decides whether it is a palm. (Without slots, the
+            // emulated finger is new whenever the finger count changes: only where the
+            // touch began counts.)
+            if if dev.mt { !c.seen } else { landing } {
+                c.edge = c.x < left || c.x > right || c.y < top;
+            }
+            if !c.edge {
+                away_from_edges += 1;
+            }
             if c.seen {
                 motions.push(((c.x - c.prev_x) as f64, (c.y - c.prev_y) as f64));
                 moves.push((c.prev_x as f64, c.prev_y as f64, c.x as f64, c.y as f64));
             }
             (c.prev_x, c.prev_y, c.seen) = (c.x, c.y, true);
+        }
+        if dev.touching {
+            dev.landed = true;
+            let fingers = if dev.mt {
+                away_from_edges
+            } else if away_from_edges > 0 {
+                dev.fingers
+            } else {
+                0
+            };
+            dev.tap_fingers = dev.tap_fingers.max(fingers);
         }
         if !dev.touching || motions.is_empty() {
             return;
@@ -678,6 +787,11 @@ impl Inputs {
                     elm::send(&ToElm::Wheel { dy: ev.value });
                 }
             }
+            EV_SW if ev.code == SW_LID => {
+                let closed = ev.value != 0;
+                log!("host", "lid {}", if closed { "closed" } else { "opened" });
+                elm::send(&ToElm::Lid { closed });
+            }
             EV_ABS if touchpad => self.touchpad_abs(i, ev.code, ev.value),
             EV_ABS if has_abs => {
                 // A tablet (QEMU's) spans every display.
@@ -697,6 +811,9 @@ impl Inputs {
             EV_KEY if ev.value == 2 => {
                 // autorepeat: for typing
                 if ev.code < BTN_MISC && ev.code != KEY_POWER {
+                    if !MODIFIERS.contains(&ev.code) {
+                        self.typed_at = event_time;
+                    }
                     elm::send(&ToElm::Key { code: ev.code, down: true, repeat: true });
                 }
             }
@@ -714,6 +831,9 @@ impl Inputs {
                         dev.tap_moved = 0.0;
                         dev.tap_clicked = false;
                         dev.fingers = 1;
+                        dev.tap_fingers = 0;
+                        dev.landed = false;
+                        dev.typing = event_time - self.typed_at < TAP_AFTER_TYPING;
                         dev.scroll = 0.0;
                         dev.scroll_x = 0.0;
                         dev.pinch = 1.0;
@@ -734,8 +854,14 @@ impl Inputs {
                         // tap, so click. Hold the button for a moment (released by
                         // release_tap), because a press and release in the same instant is
                         // invisible to a program that reacts to the button being held.
-                        let tap = !dev.tap_clicked && dev.tap_moved < 20.0 && event_time - dev.touch_start < 0.25;
-                        let fingers = dev.fingers;
+                        // Palms (fingers that landed on the edges, or touches straight
+                        // after typing) don't tap, and don't count as tapping fingers.
+                        let fingers = dev.tap_fingers;
+                        let tap = !dev.tap_clicked
+                            && !dev.typing
+                            && fingers > 0
+                            && dev.tap_moved < 20.0
+                            && event_time - dev.touch_start < 0.25;
                         if self.tap_dragging {
                             // The finger that dragged with a tap's click lifted: let go.
                             // If it was a tap itself, that was a double tap: click again.
@@ -798,11 +924,16 @@ impl Inputs {
                     self.send_motion_first(*moved, area);
                     send_button(b, down);
                 } else if ev.code == KEY_POWER {
-                    if down && sys::is_pid1() {
+                    if down && sys::now() < self.power_ignored_until {
+                        log!("host", "power button: ignored, just after waking");
+                    } else if down && sys::is_pid1() {
                         log!("host", "power button: powering off");
                         sys::reboot(true);
                     }
                 } else if ev.code < BTN_MISC {
+                    if down && !MODIFIERS.contains(&ev.code) {
+                        self.typed_at = event_time;
+                    }
                     elm::send(&ToElm::Key { code: ev.code, down, repeat: false });
                 }
             }
@@ -993,14 +1124,107 @@ mod tests {
         assert!(buttons(&send(&mut t, &release(1))).is_empty());
     }
 
+    /// One finger taps at (x, y) at `time`: the buttons it clicked (the tap's click is
+    /// let go of straight away, so the next tap isn't a drag).
+    fn tap_at(t: &mut Inputs, time: f64, x: i32, y: i32) -> Vec<(i32, bool)> {
+        send_at(t, time, &report(&[vec![(EV_KEY, BTN_TOUCH, 1), (EV_KEY, BTN_TOOL_FINGER, 1)], land(0, x, y)]));
+        let mut msgs = send_at(t, time + 0.05, &report(&[vec![(EV_KEY, BTN_TOUCH, 0), (EV_KEY, BTN_TOOL_FINGER, 0)], lift(0)]));
+        t.release_tap(f64::INFINITY);
+        msgs.extend(elm::take_queued());
+        buttons(&msgs)
+    }
+
+    #[test]
+    fn palms_on_the_edges_dont_tap() {
+        let _q = queue_lock();
+        elm::take_queued();
+        let mut t = multitouch();
+        let click = vec![(0, true), (0, false)];
+        // The pad is 1000 x 600: the left and right 80 and the top 30 are palm edges.
+        assert_eq!(tap_at(&mut t, 0.0, 500, 300), click);
+        assert_eq!(tap_at(&mut t, 0.0, 40, 300), vec![]);
+        assert_eq!(tap_at(&mut t, 0.0, 960, 300), vec![]);
+        assert_eq!(tap_at(&mut t, 0.0, 500, 10), vec![]);
+        assert_eq!(tap_at(&mut t, 0.0, 90, 40), click);
+        // The bottom edge isn't one: thumbs tap there.
+        assert_eq!(tap_at(&mut t, 0.0, 500, 590), click);
+        // A palm resting on the edge while a finger taps: a left click, not a
+        // two-finger right click.
+        let palm = report(&[vec![(EV_KEY, BTN_TOUCH, 1), (EV_KEY, BTN_TOOL_FINGER, 1)], land(0, 20, 300)]);
+        send(&mut t, &palm);
+        send(&mut t, &report(&[vec![(EV_KEY, BTN_TOOL_FINGER, 0), (EV_KEY, BTN_TOOL_DOUBLETAP, 1)], land(1, 500, 300)]));
+        let msgs = send(
+            &mut t,
+            &report(&[vec![(EV_KEY, BTN_TOOL_DOUBLETAP, 0), (EV_KEY, BTN_TOUCH, 0)], lift(0), lift(1)]),
+        );
+        t.release_tap(f64::INFINITY);
+        assert_eq!([buttons(&msgs), buttons(&elm::take_queued())].concat(), click);
+        // Two fingers away from the edges still right click.
+        send(&mut t, &report(&[vec![(EV_KEY, BTN_TOUCH, 1), (EV_KEY, BTN_TOOL_DOUBLETAP, 1)], land(0, 400, 300), land(1, 500, 300)]));
+        let msgs = send(
+            &mut t,
+            &report(&[vec![(EV_KEY, BTN_TOOL_DOUBLETAP, 0), (EV_KEY, BTN_TOUCH, 0)], lift(0), lift(1)]),
+        );
+        t.release_tap(f64::INFINITY);
+        assert_eq!([buttons(&msgs), buttons(&elm::take_queued())].concat(), vec![(1, true), (1, false)]);
+        // A palm on the edge still moves the pointer (only its tap is ignored).
+        let (x0, y0) = (t.mouse_x, t.mouse_y);
+        send(&mut t, &palm);
+        send(&mut t, &report(&[to(0, 20, 340)]));
+        assert_eq!((t.mouse_x, t.mouse_y), (x0, y0 + 60));
+        assert!(buttons(&send(&mut t, &report(&[vec![(EV_KEY, BTN_TOUCH, 0), (EV_KEY, BTN_TOOL_FINGER, 0)], lift(0)]))).is_empty());
+    }
+
+    #[test]
+    fn palms_on_the_edges_dont_tap_without_slots() {
+        let _q = queue_lock();
+        elm::take_queued();
+        let mut t = touchpad();
+        let tap = |t: &mut Inputs, x| {
+            send(t, &[(EV_KEY, BTN_TOUCH, 1), (EV_KEY, BTN_TOOL_FINGER, 1), (EV_ABS, ABS_X, x), (EV_ABS, ABS_Y, 300), SYN]);
+            let msgs = send(t, &[(EV_KEY, BTN_TOUCH, 0), (EV_KEY, BTN_TOOL_FINGER, 0), SYN]);
+            t.release_tap(f64::INFINITY);
+            elm::take_queued();
+            buttons(&msgs)
+        };
+        assert!(tap(&mut t, 40).is_empty());
+        assert_eq!(tap(&mut t, 500), vec![(0, true)]);
+    }
+
+    #[test]
+    fn touches_just_after_typing_dont_tap() {
+        let _q = queue_lock();
+        elm::take_queued();
+        let mut t = multitouch();
+        // An "a" typed at 10 s: a touch 0.2 s later is a palm, one 0.6 s later taps.
+        send_at(&mut t, 10.0, &[(EV_KEY, 30, 1), SYN, (EV_KEY, 30, 0), SYN]);
+        elm::take_queued();
+        assert_eq!(tap_at(&mut t, 10.2, 500, 300), vec![]);
+        assert_eq!(tap_at(&mut t, 10.6, 500, 300), vec![(0, true), (0, false)]);
+        // Holding a key down (autorepeat) is typing too.
+        send_at(&mut t, 20.0, &[(EV_KEY, 30, 2), SYN]);
+        elm::take_queued();
+        assert_eq!(tap_at(&mut t, 20.1, 500, 300), vec![]);
+        // Shift (for shift+click) isn't typing.
+        send_at(&mut t, 30.0, &[(EV_KEY, 42, 1), SYN]);
+        elm::take_queued();
+        assert_eq!(tap_at(&mut t, 30.1, 500, 300), vec![(0, true), (0, false)]);
+    }
+
     fn send(inputs: &mut Inputs, events: &[(u16, u16, i32)]) -> Vec<ToElm> {
+        send_at(inputs, 0.0, events)
+    }
+
+    /// The events, all at `time` seconds (evdev time).
+    fn send_at(inputs: &mut Inputs, time: f64, events: &[(u16, u16, i32)]) -> Vec<ToElm> {
         let mut moved = false;
         for &(type_, code, value) in events {
             let ev = InputEvent {
+                sec: time.trunc() as _,
+                usec: ((time - time.trunc()) * 1e6).round() as _,
                 type_,
                 code,
                 value,
-                ..InputEvent::default()
             };
             inputs.handle(0, &ev, &Area::single(1000, 600), &mut moved);
         }
@@ -1177,5 +1401,20 @@ mod tests {
             .collect();
         // Only the keyboard: the touchpad (/dev/null) has no light.
         assert_eq!(events, vec![(EV_LED, LED_CAPSL, 1), SYN, (EV_LED, LED_CAPSL, 0), SYN]);
+    }
+
+    #[test]
+    fn the_lid_closing_and_opening_tells_elm() {
+        let _q = queue_lock();
+        elm::take_queued();
+        let mut inputs = Inputs::new(&Area::single(1000, 600));
+        let null = File::open("/dev/null").unwrap();
+        let mut lid = Device::new(null, "lid", false, false, AbsInfo::default(), AbsInfo::default(), 1);
+        lid.lid = true;
+        inputs.devices.push(lid);
+        assert_eq!(send(&mut inputs, &[(EV_SW, SW_LID, 1), SYN]), vec![ToElm::Lid { closed: true }]);
+        assert_eq!(send(&mut inputs, &[(EV_SW, SW_LID, 0), SYN]), vec![ToElm::Lid { closed: false }]);
+        // Other switches (a tablet mode switch, headphones) say nothing.
+        assert!(send(&mut inputs, &[(EV_SW, 1, 1), SYN]).is_empty());
     }
 }

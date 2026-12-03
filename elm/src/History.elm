@@ -2,8 +2,14 @@ module History exposing
     ( Request
     , appSize
     , baseRequestId
+    , checkedOut
+    , checkoutFileRequestId
+    , checkoutTreeRequestId
+    , clearCheckout
     , detailRequestId
     , gotBase
+    , gotCheckoutFile
+    , gotCheckoutTree
     , gotDetail
     , gotResponse
     , onClick
@@ -37,7 +43,7 @@ import Duration
 import Effect exposing (Effect)
 import History.Diff
 import History.Graph as Graph exposing (Row)
-import History.Types exposing (Commit, Context, Detail(..), FileChange, Head, Model, UiId(..))
+import History.Types exposing (Checkout, Commit, Context, Detail(..), FileChange, Head, Model, UiId(..))
 import Json.Decode as D
 import Json.Encode as E
 import Quantity
@@ -98,6 +104,9 @@ onClick id request model =
 
         DetailViewport ->
             ( model, [] )
+
+        CheckoutButton sha ->
+            startCheckout request.token sha model
 
         RowButton sha ->
             if model.selected == Just sha then
@@ -337,6 +346,176 @@ gotBase generation i result model =
 
             [] ->
                 model
+
+
+
+-- GOING TO A COMMIT
+
+
+{-| How many of a commit's files are asked for at once.
+-}
+checkoutBatch : Int
+checkoutBatch =
+    12
+
+
+checkoutTreeRequestId : Int -> String
+checkoutTreeRequestId generation =
+    "historytree_" ++ String.fromInt generation
+
+
+checkoutFileRequestId : Int -> Int -> String
+checkoutFileRequestId generation i =
+    "historyfile_" ++ String.fromInt generation ++ "_" ++ String.fromInt i
+
+
+{-| Asks GitHub for the list of commit `sha`'s files, to fetch its modules.
+-}
+startCheckout : String -> String -> Model -> ( Model, List Effect )
+startCheckout token sha model =
+    let
+        generation : Int
+        generation =
+            Maybe.map (\c -> c.generation + 1) model.checkout |> Maybe.withDefault 1
+    in
+    ( { model | checkout = Just { sha = sha, generation = generation, todo = [], waiting = [], files = SeqDict.empty, error = Nothing } }
+    , [ Effect.Http
+            { id = checkoutTreeRequestId generation
+            , method = "GET"
+            , url = "https://api.github.com/repos/" ++ repository ++ "/git/trees/" ++ sha ++ "?recursive=1"
+            , headers = githubHeaders token
+            , body = Effect.noBody
+            , timeoutMs = Just (Duration.seconds 30)
+            }
+      ]
+    )
+
+
+{-| GitHub's list of the commit's files: its modules are asked for, a few at a time.
+-}
+gotCheckoutTree : Int -> Result Effect.HttpError { status : Int, body : Bytes } -> Model -> ( Model, List Effect )
+gotCheckoutTree generation result model =
+    case model.checkout of
+        Just checkout ->
+            if checkout.generation /= generation then
+                ( model, [] )
+
+            else
+                case answerWith (D.field "tree" (D.list (D.map2 Tuple.pair (D.field "path" D.string) (D.field "type" D.string)))) result of
+                    Ok entries ->
+                        let
+                            paths : List String
+                            paths =
+                                List.filterMap
+                                    (\( path, kind ) ->
+                                        if kind == "blob" && String.startsWith "elm/src/" path && String.endsWith ".elm" path then
+                                            Just (String.dropLeft 8 path)
+
+                                        else
+                                            Nothing
+                                    )
+                                    entries
+                        in
+                        if List.isEmpty paths then
+                            ( { model | checkout = Just { checkout | error = Just "The commit has no Elm sources (elm/src)." } }, [] )
+
+                        else
+                            askFiles { checkout | todo = List.indexedMap Tuple.pair paths } model
+
+                    Err why ->
+                        ( { model | checkout = Just { checkout | error = Just ("Couldn't list the commit's files: " ++ why) } }, [] )
+
+        Nothing ->
+            ( model, [] )
+
+
+askFiles : Checkout -> Model -> ( Model, List Effect )
+askFiles checkout model =
+    let
+        room : Int
+        room =
+            checkoutBatch - List.length checkout.waiting
+
+        asked : List ( Int, String )
+        asked =
+            List.take room checkout.todo
+    in
+    ( { model | checkout = Just { checkout | todo = List.drop room checkout.todo, waiting = checkout.waiting ++ asked } }
+    , List.map
+        (\( i, path ) ->
+            Effect.Http
+                { id = checkoutFileRequestId checkout.generation i
+                , method = "GET"
+                , url = "https://raw.githubusercontent.com/" ++ repository ++ "/" ++ checkout.sha ++ "/elm/src/" ++ path
+                , headers = []
+                , body = Effect.noBody
+                , timeoutMs = Just (Duration.seconds 30)
+                }
+        )
+        asked
+    )
+
+
+{-| The file server's answer for file `i` of the commit being fetched.
+-}
+gotCheckoutFile : Int -> Int -> Result Effect.HttpError { status : Int, body : Bytes } -> Model -> ( Model, List Effect )
+gotCheckoutFile generation i result model =
+    case model.checkout of
+        Just checkout ->
+            case ( checkout.generation == generation && checkout.error == Nothing, List.filter (\( j, _ ) -> j == i) checkout.waiting ) of
+                ( True, ( _, path ) :: _ ) ->
+                    let
+                        rest : Checkout
+                        rest =
+                            { checkout | waiting = List.filter (\( j, _ ) -> j /= i) checkout.waiting }
+
+                        failed : String -> ( Model, List Effect )
+                        failed why =
+                            ( { model | checkout = Just { rest | error = Just ("Couldn't fetch " ++ path ++ ": " ++ why) } }, [] )
+                    in
+                    case result of
+                        Ok response ->
+                            if response.status >= 200 && response.status < 300 then
+                                case Effect.bodyToString response.body of
+                                    Just text ->
+                                        askFiles { rest | files = SeqDict.insert path text rest.files } model
+
+                                    Nothing ->
+                                        failed "it isn't text"
+
+                            else
+                                failed ("status " ++ String.fromInt response.status)
+
+                        Err _ ->
+                            failed "no answer"
+
+                _ ->
+                    ( model, [] )
+
+        Nothing ->
+            ( model, [] )
+
+
+{-| A commit's modules, once all have come: its hash, and each module's path under
+elm/src and its text.
+-}
+checkedOut : Model -> Maybe ( String, SeqDict String String )
+checkedOut model =
+    case model.checkout of
+        Just checkout ->
+            if checkout.error == Nothing && List.isEmpty checkout.todo && List.isEmpty checkout.waiting && not (SeqDict.isEmpty checkout.files) then
+                Just ( checkout.sha, checkout.files )
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+clearCheckout : Model -> Model
+clearCheckout model =
+    { model | checkout = Nothing }
 
 
 {-| GitHub's answer to request `i` of refresh `generation`. Answers to an older refresh
@@ -647,8 +826,22 @@ summary context model =
 
                     else
                         [ ( "Loading from GitHub…", Color.dimTextColor ) ]
+
+        checkoutStatus : List ( String, Color )
+        checkoutStatus =
+            case model.checkout of
+                Just checkout ->
+                    case checkout.error of
+                        Just error ->
+                            [ ( error, Color.errorColor ) ]
+
+                        Nothing ->
+                            [ ( "Fetching " ++ short checkout.sha ++ "'s modules for the Code app: " ++ String.fromInt (SeqDict.size checkout.files) ++ " of " ++ String.fromInt (SeqDict.size checkout.files + List.length checkout.todo + List.length checkout.waiting), Color.dimTextColor ) ]
+
+                Nothing ->
+                    []
     in
-    List.filter (\( text, _ ) -> text /= "") (running ++ status)
+    List.filter (\( text, _ ) -> text /= "") (running ++ status ++ checkoutStatus)
 
 
 timeText : Maybe Int -> Int -> String
@@ -691,16 +884,28 @@ body lazyCache context model =
     Ui.column2 8
         ([ ( Ui.Shrink2
            , Ui.row2 8
-                [ ( Ui.Fill2
-                  , Ui.column2 2
+                ([ ( Ui.Fill2
+                   , Ui.column2 2
                         (List.map
                             (\( text, color ) -> ( Ui.Shrink2, Ui.ellipsisText2 { color = color, font = App.sans } text ))
                             (summary context model)
                         )
-                  )
-                , ( Ui.Shrink2, Ui.button2 { id = UiId.History PullButton, pad = small } (Ui.text2 "Pull latest") )
-                , ( Ui.Shrink2, Ui.button2 { id = UiId.History RefreshButton, pad = small } (Ui.text2 "Refresh") )
-                ]
+                   )
+                 , ( Ui.Shrink2, Ui.button2 { id = UiId.History PullButton, pad = small } (Ui.text2 "Pull latest") )
+                 ]
+                    ++ (case model.selected of
+                            Just sha ->
+                                if sha == uncommittedSha then
+                                    []
+
+                                else
+                                    [ ( Ui.Shrink2, Ui.button2 { id = UiId.History (CheckoutButton sha), pad = small } (Ui.text2 "Go to this commit") ) ]
+
+                            Nothing ->
+                                []
+                       )
+                    ++ [ ( Ui.Shrink2, Ui.button2 { id = UiId.History RefreshButton, pad = small } (Ui.text2 "Refresh") ) ]
+                )
            )
          , ( Ui.Fill2
            , if SeqDict.isEmpty model.commits && List.isEmpty context.uncommitted then

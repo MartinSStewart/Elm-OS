@@ -7,6 +7,7 @@
     "wifiDisconnect",
     {"power": {"action": "off"}},
     {"power": {"action": "restart"}},
+    {"power": {"action": "sleep"}},
     {"http": {"id": "weather", "method": "GET", "url": "https://example.com/a?b=1", "headers": [["Accept", "application/json"]], "body": [], "timeoutMs": 30000}},
     {"http": {"id": "post", "method": "POST", "url": "https://example.com/", "headers": [], "body": [123, 125, 0, 255], "timeoutMs": null}},
     {"listDir": {"path": "/sys/block"}},
@@ -29,7 +30,7 @@
     {"tlsSend": {"id": "email", "data": [97, 49, 32, 76, 79, 71, 79, 85, 84, 13, 10]}},
     {"tlsClose": {"id": "email"}},
     {"writeImage": {"left": 3, "top": 300, "width": 2, "pixels": [255, 0, 0, 255, 0, 0, 255, 128]}},
-    {"build": {"modules": [["Main.elm", "module Main exposing (main)\n"], ["Code/Types.elm", ""]]}},
+    {"build": {"modules": [["Main.elm", "module Main exposing (main)\n"], ["Code/Types.elm", ""]], "running": [["Main.elm", "module Main exposing (main)\n"]]}},
     "listDisks",
     {"install": {"disk": "nvme0n1", "layout": "3f2a", "target": {"free": {"start": 1048576}}, "keepData": true}},
     {"install": {"disk": "sda", "layout": "", "target": {"partition": {"number": 4}}, "keepData": false}},
@@ -67,8 +68,9 @@
     {"switching": {"to": "3f2a9c1"}},
     {"reflashNeeded": {"build": "eca6a3aa4c51"}},
     {"tick": {"time": 1794701441123}},
-    {"snapshot": {"data": [51, 32, 49, 50, 51, 52, 53, 54, 55, 56, 32, 0, 1, 255, 10]}},
-    {"snapshot": {"data": null}},
+    {"snapshot": {"data": [0, 1, 255, 10], "damaged": false}},
+    {"snapshot": {"data": null, "damaged": false}},
+    {"snapshot": {"data": null, "damaged": true}},
     {"replayDone": {"upto": 300}},
     {"webSocketOpened": {"id": "ascii-collab", "headers": [["set-cookie", "sid=abc; Path=/"]]}},
     {"webSocketMessage": {"id": "ascii-collab", "data": [4, 0, 0, 0, 1, 1]}},
@@ -79,6 +81,7 @@
     {"build": {"status": {"running": {"step": "Compiling"}}}},
     {"build": {"status": {"failed": {"step": "Compiling", "output": "-- TYPE MISMATCH --"}}}},
     {"build": {"status": {"built": {"build": "local-1a2b3c"}}}},
+    {"build": {"status": {"migrationNeeded": {"path": "Evergreen/Migrate/Local.elm", "text": "module Evergreen.Migrate.Local exposing (model)\n", "changes": "changed: Calculator.Model"}}}},
     {"displaysChanged": {"displays": [{"id": 33, "name": "eDP-1", "x": 0, "y": 0, "w": 2560, "h": 1600, "widthMm": 300, "heightMm": 190}]}},
     {"httpResponse": {"id": "weather", "status": 200, "body": [123, 125, 0, 255]}},
     {"httpError": {"id": "weather", "error": "timeout", "message": "the server took too long"}},
@@ -92,6 +95,7 @@
     {"disks": {"disks": [{"name": "nvme0n1", "model": "Samsung SSD 970 EVO 1TB", "bytes": 1000204886016, "usb": false, "booted": false, "busy": false, "installed": true, "layout": "3f2a", "table": "gpt", "regions": [{"start": 1048576, "bytes": 536870912, "partition": {"number": 1, "name": "EFI system partition", "contents": "efiSystem"}}, {"start": 537919488, "bytes": 400000000000, "partition": {"number": 2, "name": "", "contents": "ext4"}}, {"start": 400537919488, "bytes": 2147483648, "partition": null}, {"start": 402685403136, "bytes": 1000000, "partition": {"number": 3, "name": "x", "contents": "ntfs"}}, {"start": 402686403136, "bytes": 1000000, "partition": {"number": 4, "name": "x", "contents": "bitLocker"}}, {"start": 402687403136, "bytes": 1000000, "partition": {"number": 5, "name": "x", "contents": "btrfs"}}, {"start": 402688403136, "bytes": 1000000, "partition": {"number": 6, "name": "x", "contents": "fat"}}, {"start": 402689403136, "bytes": 1000000, "partition": {"number": 7, "name": "x", "contents": "swap"}}, {"start": 402690403136, "bytes": 1000000, "partition": {"number": 8, "name": "x", "contents": "luks"}}, {"start": 402691403136, "bytes": 1000000, "partition": {"number": 9, "name": "x", "contents": "microsoftReserved"}}, {"start": 402692403136, "bytes": 1000000, "partition": {"number": 10, "name": "x", "contents": "windowsRecovery"}}, {"start": 402693403136, "bytes": 1000000, "partition": {"number": 11, "name": "Elm OS data", "contents": "elmOsData"}}, {"start": 402694403136, "bytes": 1000000, "partition": {"number": 12, "name": "Elm OS tools", "contents": "elmOsTools"}}, {"start": 402695403136, "bytes": 1000000, "partition": {"number": 13, "name": "x", "contents": "empty"}}, {"start": 402696403136, "bytes": 1000000, "partition": {"number": 14, "name": "x", "contents": "other"}}]}, {"name": "sda", "model": "", "bytes": 8000000000, "usb": true, "booted": true, "busy": true, "installed": false, "layout": "", "table": "mbr", "regions": []}, {"name": "vdb", "model": "", "bytes": 0, "usb": false, "booted": false, "busy": false, "installed": false, "layout": "", "table": "empty", "regions": []}]}},
     {"install": {"status": {"running": {"step": "Copying the tools", "done": 0.5}}}},
     {"install": {"status": {"failed": {"step": "Checking the disk", "message": "It changed", "wrote": false}}}},
-    {"install": {"status": {"installed": {"grub": "menuentry \"Elm OS\" {\n}\n"}}}}
+    {"install": {"status": {"installed": {"grub": "menuentry \"Elm OS\" {\n}\n"}}}},
+    {"lid": {"closed": true}}
   ]
 }

@@ -5,6 +5,7 @@ module Code exposing
     , appSize
     , awaitedCommit
     , buildUpdate
+    , checkoutCommit
     , closeActions
     , ctrlClick
     , cursorBack
@@ -17,6 +18,7 @@ module Code exposing
     , githubToken
     , httpResponse
     , init
+    , migrationNeeded
     , moveTargetKey
     , moveTargetText
     , moveTargetTyped
@@ -55,6 +57,7 @@ Commit and push sends the saved modules to GitHub as a commit (Code/GitHub.elm).
 import App
 import BuildInfo
 import Bytes exposing (Bytes)
+import Code.Annotate
 import Code.GitHub
 import Code.Index
 import Code.Move
@@ -62,6 +65,7 @@ import Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Git, GitS
 import CodeEditor
 import Color
 import Coord exposing (Coord)
+import Dict
 import Effect exposing (Effect)
 import Formatter
 import Json.Encode as E
@@ -115,6 +119,12 @@ type alias Model =
 
     -- The Alt+Enter menu, by the cursor.
     , actions : Maybe Actions
+
+    -- The commit whose modules `saved` holds, when the History app's "Go to this commit"
+    -- put them there: the next build says it was made from that commit (BuildInfo), and
+    -- `removed` are the running build's modules that commit hasn't, which it leaves out.
+    , checkedOut : Maybe String
+    , removed : List String
     }
 
 
@@ -134,6 +144,8 @@ init =
     , lastPlace = Nothing
     , usages = Nothing
     , actions = Nothing
+    , checkedOut = Nothing
+    , removed = []
     }
 
 
@@ -159,6 +171,53 @@ moduleNames saved =
         |> List.sort
 
 
+type ModuleTree
+    = ModuleTree (SeqDict String { isModule : Bool, children : ModuleTree })
+
+
+insertModuleTree : List String -> ModuleTree -> ModuleTree
+insertModuleTree parts (ModuleTree dict) =
+    case parts of
+        head :: rest ->
+            SeqDict.update
+                head
+                (\maybe ->
+                    case maybe of
+                        Just record ->
+                            { isModule = record.isModule || List.isEmpty rest
+                            , children = insertModuleTree rest record.children
+                            }
+                                |> Just
+
+                        Nothing ->
+                            { isModule = List.isEmpty rest
+                            , children = insertModuleTree rest (ModuleTree SeqDict.empty)
+                            }
+                                |> Just
+                )
+                dict
+                |> ModuleTree
+
+        [] ->
+            ModuleTree dict
+
+
+moduleNameTree : SeqDict String String -> ModuleTree
+moduleNameTree saved =
+    SeqDict.keys SourceCode.sourceCode
+        ++ List.filter (\name -> not (SeqDict.member name SourceCode.sourceCode)) (SeqDict.keys saved)
+        |> List.foldl
+            (\name dict -> insertModuleTree (String.split "." name) dict)
+            (ModuleTree SeqDict.empty)
+
+
+{-| `moduleNames`, but those a commit gone to hasn't (`removed`).
+-}
+buildModuleNames : Model -> List String
+buildModuleNames model =
+    List.filter (\name -> not (List.member name model.removed)) (moduleNames model.saved)
+
+
 {-| Whether the module was changed and saved here.
 -}
 isEdited : String -> SeqDict String String -> Bool
@@ -172,7 +231,8 @@ make the running program again.
 -}
 differsFromRunning : Model -> Bool
 differsFromRunning model =
-    SeqDict.foldl (\name text acc -> acc || SeqDict.get name SourceCode.sourceCode /= Just text) False model.saved
+    not (List.isEmpty model.removed)
+        || SeqDict.foldl (\name text acc -> acc || SeqDict.get name SourceCode.sourceCode /= Just text) False model.saved
 
 
 {-| The saved modules whose text isn't what the last push committed: changes no commit has.
@@ -203,11 +263,12 @@ uncommittedChanges model =
     in
     -- A generated module (`generatedModules`) goes with the changes it was made from, and
     -- is never one by itself: a build that wrote it as it was keeps it in `saved` too.
+    -- A build's own migration from other Model types is never committed.
     if List.all (\( name, _ ) -> List.member name generatedModules) changes then
         []
 
     else
-        changes
+        List.filter (\( name, _ ) -> not (isLocalMigrationModule name)) changes
 
 
 {-| Saves the text box's text, formatted (Formatter) when it parses, and shows the
@@ -265,8 +326,8 @@ saveModule name text model =
 {-| A click on one of the app's elements. Opening a module puts its text in the text
 box, so this takes and gives the UI's state too, and the text box's current text.
 -}
-onClick : UiId -> CodeEditor.Style -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
-onClick id boxStyle uiState model =
+onClick : UiId -> CodeEditor.Style -> TypeCheckCache -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
+onClick id boxStyle typeCheck uiState model =
     let
         -- A click anywhere but in the Alt+Enter menu closes it.
         inMenu : Bool
@@ -289,6 +350,7 @@ onClick id boxStyle uiState model =
     in
     onClickHelp id
         boxStyle
+        typeCheck
         uiState
         (if inMenu then
             model
@@ -298,8 +360,8 @@ onClick id boxStyle uiState model =
         )
 
 
-onClickHelp : UiId -> CodeEditor.Style -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
-onClickHelp id boxStyle uiState model =
+onClickHelp : UiId -> CodeEditor.Style -> TypeCheckCache -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
+onClickHelp id boxStyle typeCheck uiState model =
     case id of
         OpenButton ->
             ( { model | isOpen = not model.isOpen }
@@ -360,7 +422,7 @@ onClickHelp id boxStyle uiState model =
             if differsFromRunning saved then
                 ( keepGenerated { saved | build = Just (BuildRunning "Starting"), showErrors = False }
                 , savedUiState
-                , [ Effect.Build (buildModules saved) ]
+                , [ Effect.Build { modules = buildModules saved, running = runningModules } ]
                 )
 
             else
@@ -462,7 +524,7 @@ onClickHelp id boxStyle uiState model =
         ActionButton index ->
             let
                 ( next, nextUi ) =
-                    doAction index uiState model
+                    doAction boxStyle typeCheck index uiState model
             in
             ( next, nextUi, [] )
 
@@ -860,16 +922,73 @@ inputText id uiState =
     (Ui.getTextInput (UiId.Code id) uiState).current.text
 
 
+{-| The running build's modules, as `buildModules` gives them: when the new build's Model
+isn't of the same types, the host freezes these for the migration (Effect.Build).
+-}
+runningModules : List ( String, String )
+runningModules =
+    SourceCode.sourceCode
+        |> SeqDict.toList
+        |> List.map (\( name, text ) -> ( String.replace "." "/" name ++ ".elm", text ))
+
+
+{-| Whether a module is one a build made on this computer with other Model types has, and
+never committed: the migration (Evergreen.Migrate.Local) or the frozen copies of the types
+it migrates between (Evergreen.Local, Evergreen.LocalNew), which the host writes again
+for each build (host/init/src/build.rs).
+-}
+isLocalMigrationModule : String -> Bool
+isLocalMigrationModule name =
+    name == localMigration || String.startsWith "Evergreen.Local." name || String.startsWith "Evergreen.LocalNew." name
+
+
+localMigration : String
+localMigration =
+    "Evergreen.Migrate.Local"
+
+
+{-| The build stopped as its Model's types aren't the running build's, and it needs the
+migration `text` (`path` under elm/src), filled in: it goes among the saved modules,
+unless one is there already (being filled in), to open and build again.
+-}
+migrationNeeded : { path : String, text : String, changes : String } -> Model -> Model
+migrationNeeded need model =
+    let
+        name =
+            String.replace "/" "." (String.dropRight 4 need.path)
+    in
+    { model
+        | saved =
+            if SeqDict.member name model.saved then
+                model.saved
+
+            else
+                SeqDict.insert name need.text model.saved
+        , build =
+            Just
+                (BuildFailed "Checking the Model's types"
+                    ("The Model's types aren't the running build's ("
+                        ++ need.changes
+                        ++ "), so this build needs a migration from them: "
+                        ++ name
+                        ++ ", which is among the modules now. Fill in each Unimplemented in it, then Build and run again.\n\nIt is never committed: going back to a commit later makes a migration again, the same way."
+                    )
+                )
+        , showErrors = True
+        , isOpen = True
+    }
+
+
 {-| Every module, saved or as built, as its path under elm/src and its text. BuildInfo
 is this build's own, so the new build says the same commit and branch.
 -}
 buildModules : Model -> List ( String, String )
 buildModules model =
-    moduleNames model.saved
+    buildModuleNames model
         |> List.filterMap
             (\name ->
                 (if name == "BuildInfo" then
-                    Just buildInfoModule
+                    Just (buildInfoModule (Maybe.withDefault BuildInfo.commit model.checkedOut))
 
                  else
                     moduleText name model
@@ -878,8 +997,8 @@ buildModules model =
             )
 
 
-buildInfoModule : String
-buildInfoModule =
+buildInfoModule : String -> String
+buildInfoModule commit =
     String.join "\n"
         [ "module BuildInfo exposing (branch, commit)"
         , ""
@@ -888,7 +1007,7 @@ buildInfoModule =
         , ""
         , "commit : String"
         , "commit ="
-        , "    " ++ E.encode 0 (E.string BuildInfo.commit)
+        , "    " ++ E.encode 0 (E.string commit)
         , ""
         , ""
         , "branch : String"
@@ -961,15 +1080,71 @@ programStarted build model =
             String.startsWith "local-" build
     in
     programStartedHelp build
-        { model
-            | local = local
-            , saved =
-                if local then
-                    followGenerated model.saved
+        (arrivedAtCheckout
+            { model
+                | local = local
+                , saved =
+                    if local then
+                        followGenerated model.saved
 
-                else
+                    else
+                        model.saved
+            }
+        )
+
+
+{-| Once a build of the commit "Go to this commit" fetched runs: its modules are what
+the build was made from, not edits, and the ones it left out are gone.
+-}
+arrivedAtCheckout : Model -> Model
+arrivedAtCheckout model =
+    if model.checkedOut == Just BuildInfo.commit && model.checkedOut /= Just "" then
+        { model
+            | checkedOut = Nothing
+            , removed = []
+            , saved =
+                SeqDict.filter
+                    (\name text -> isLocalMigrationModule name || SeqDict.get name SourceCode.sourceCode /= Just text)
                     model.saved
         }
+
+    else
+        model
+
+
+{-| The History app's "Go to this commit" fetched commit `sha`'s modules (`files`, by path
+under elm/src): they become the edits, in place of any there were, to Build and run. With
+other Model types than the running build's, the build asks for a migration from them, as
+for any edit (Effect.Build).
+-}
+checkoutCommit : String -> SeqDict String String -> Model -> Model
+checkoutCommit sha files model =
+    let
+        byName : SeqDict String String
+        byName =
+            files
+                |> SeqDict.toList
+                |> List.map (\( path, text ) -> ( String.replace "/" "." (String.dropRight 4 path), text ))
+                |> List.filter (\( name, _ ) -> name /= "SourceCode" && name /= "BuildInfo" && not (isLocalMigrationModule name))
+                |> SeqDict.fromList
+    in
+    { model
+        | saved = SeqDict.filter (\name text -> SeqDict.get name SourceCode.sourceCode /= Just text) byName
+        , removed =
+            SeqDict.keys SourceCode.sourceCode
+                |> List.filter (\name -> not (SeqDict.member name byName) && name /= "BuildInfo" && not (isLocalMigrationModule name))
+        , checkedOut = Just sha
+        , isOpen = True
+        , showErrors = True
+        , build =
+            Just
+                (BuildFailed "Going to a commit"
+                    ("The Code app has commit "
+                        ++ String.left 7 sha
+                        ++ "'s modules now, in place of the edits there were. Build and run makes it. If its Model's types aren't the running build's, the build first asks for a migration from them."
+                    )
+                )
+    }
 
 
 {-| The modules tools/wire writes on every build, from the others (`make` copies them
@@ -1504,7 +1679,7 @@ style windowSize model =
                   )
     in
     { fontSize = Sprite.Small
-    , width = width
+    , width = Quantity.min width (Units.ui (Tuple.first Sprite.monoCharSize * 124))
     , lines = max 1 ((Coord.yRaw windowSize - chrome - barHeight) // lineHeight)
     }
 
@@ -1650,13 +1825,9 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
 
                 ( False, Nothing ) ->
                     if model.committing then
-                        (if gitWorking model.git then
-                            []
-
-                         else
-                            [ button PushButton "Push" ]
-                        )
-                            ++ [ button CommitCloseButton "Back to code", button CloseButton "Close" ]
+                        [ button CommitCloseButton "Back to code"
+                        , button CloseButton "Close"
+                        ]
 
                     else
                         buildButton ++ [ button CloseButton "Close" ]
@@ -1681,7 +1852,7 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
             Units.ui (Coord.yRaw (CodeEditor.size boxStyle))
 
         -- The last check of the module shown, if any.
-        checked : Maybe { revision : Int, problems : List TypeCheck.Problem }
+        checked : Maybe TypeCheck.Check
         checked =
             Maybe.andThen (\name -> TypeCheck.latest name typeCheck) editing
 
@@ -1784,7 +1955,12 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
                 [ Ui.leftAndRight (Units.ui (Coord.xRaw windowSize - 16))
                     (Ui.customText Sprite.Big [ segment Color.textColor title ])
                     (Ui.row 6 buttons)
-                , Ui.row gap [ Ui.lazy3 lazyCache modulesList boxHeight editing model.saved, pane ]
+                , Ui.row gap
+                    [ Ui.viewport
+                        { id = UiId.Code ModulesViewport, viewportHeight = boxHeight }
+                        (Ui.lazy2 lazyCache modulesList editing model.saved)
+                    , pane
+                    ]
                 , Ui.customText Sprite.Small (fileStatus ++ checkStatus ++ buildStatus)
                 ]
     in
@@ -1845,7 +2021,7 @@ problemsPanelLines =
 0), or the first after it, or the first, in full, and how many there are. The message
 scrolls when it is longer than the panel.
 -}
-problemsPanel : Quantity Int UiPixels -> Int -> Maybe { revision : Int, problems : List TypeCheck.Problem } -> Element UiId.UiId
+problemsPanel : Quantity Int UiPixels -> Int -> Maybe TypeCheck.Check -> Element UiId.UiId
 problemsPanel width line checked =
     let
         mono color text =
@@ -1987,42 +2163,99 @@ usagesPanel width usages =
         ]
 
 
+moduleButtonPadding : Ui.Padding
+moduleButtonPadding =
+    Ui.paddingXY 6 3
+
+
+moduleButton : Maybe String -> SeqDict String String -> String -> String -> Element UiId.UiId
+moduleButton open saved name last2 =
+    Ui.button
+        { id = UiId.Code (ModuleButton name), pad = moduleButtonPadding }
+        (Ui.customText
+            Sprite.Small
+            [ { text = last2
+              , color =
+                    if isEdited name saved then
+                        Color.successColor
+
+                    else
+                        Color.textColor
+              , font = Sprite.Sans Sprite.Regular
+              , decorations =
+                    if open == Just name then
+                        [ Sprite.Underline ]
+
+                    else
+                        []
+              , link = Nothing
+              }
+            ]
+        )
+
+
+modulesList : Maybe String -> SeqDict String String -> Element UiId.UiId
+modulesList open saved =
+    modulesListHelper [] open saved (moduleNameTree saved)
+        |> Ui.el { pad = { left = 8, right = 0, top = 8, bottom = 8 }, style = Ui.NoBorderOrFill }
+
+
 {-| The modules beside the code, one under another, to pick the one to read or change
 (`open` is the one shown, if any). It is as tall as the text box.
 -}
-modulesList : Quantity Int UiPixels -> Maybe String -> SeqDict String String -> Element UiId.UiId
-modulesList height open saved =
-    Ui.viewport
-        { id = UiId.Code ModulesViewport, viewportHeight = height }
-        (Ui.column
-            4
-            (List.map
-                (\name ->
-                    Ui.button
-                        { id = UiId.Code (ModuleButton name), pad = Ui.paddingXY 6 3 }
-                        (Ui.customText
-                            Sprite.Small
-                            [ { text = name
-                              , color =
-                                    if isEdited name saved then
-                                        Color.successColor
+modulesListHelper : List String -> Maybe String -> SeqDict String String -> ModuleTree -> Element UiId.UiId
+modulesListHelper moduleName open saved (ModuleTree tree) =
+    Ui.column
+        -2
+        (List.map
+            (\( key, value ) ->
+                let
+                    name =
+                        String.join "." (moduleName ++ [ key ])
 
-                                    else
-                                        Color.textColor
-                              , font = Sprite.Sans Sprite.Regular
-                              , decorations =
-                                    if open == Just name then
-                                        [ Sprite.Underline ]
+                    content =
+                        modulesListHelper
+                            (moduleName ++ [ key ])
+                            open
+                            saved
+                            value.children
 
-                                    else
-                                        []
-                              , link = Nothing
-                              }
+                    contentTopPadding =
+                        2
+                in
+                Ui.inFront
+                    [ if value.isModule then
+                        ( Coord.origin, moduleButton open saved name key )
+
+                      else
+                        ( Coord.origin, Ui.el { pad = moduleButtonPadding, style = Ui.NoBorderOrFill } (Ui.text key) )
+                    , if value.children |> (\(ModuleTree a) -> SeqDict.isEmpty a) then
+                        ( Coord.xy 0 27, content )
+
+                      else
+                        ( Coord.xy 0 27
+                        , Ui.row
+                            0
+                            [ Ui.el
+                                { pad =
+                                    { left = 2
+                                    , top = 0
+                                    , bottom = Coord.yRaw (Ui.size content) - 13 - contentTopPadding
+                                    , right = 0
+                                    }
+                                , style = Ui.FillOnly Color.outlineColor
+                                }
+                                Ui.empty
+                                |> Ui.el
+                                    { pad = { left = 12, top = contentTopPadding, bottom = 13, right = 12 }
+                                    , style = Ui.NoBorderOrFill
+                                    }
+                            , content
                             ]
                         )
-                )
-                (List.filter shownModule (moduleNames saved))
+                    ]
             )
+            (SeqDict.toList tree)
         )
 
 
@@ -2030,7 +2263,7 @@ modulesList height open saved =
 -}
 sidebarWidth : Int
 sidebarWidth =
-    Coord.xRaw (Ui.size (modulesList (Units.ui 100) Nothing init.saved))
+    Coord.xRaw (Ui.size (modulesList Nothing init.saved))
 
 
 {-| Which match the selection is, and how many there are: "3 of 15 matches", or just the
@@ -2102,11 +2335,12 @@ findBar width =
 
 
 {-| Whether the list of modules shows it: not the frozen copies of old versions (they
-are only there for migrations), nor BuildInfo (the build writes it).
+are only there for migrations), nor BuildInfo (the build writes it), but the migration
+made here (`migrationNeeded`), which is there to be filled in.
 -}
 shownModule : String -> Bool
 shownModule name =
-    not (String.startsWith "Evergreen." name) && name /= "BuildInfo"
+    name == localMigration || (not (String.startsWith "Evergreen." name) && name /= "BuildInfo")
 
 
 {-| The commit view: what a commit would hold and where it would go, the token and the
@@ -2176,6 +2410,13 @@ commitView width model =
          , input TokenInput False
          , line Color.dimTextColor "Commit message"
          , input MessageInput False
+         , if gitWorking model.git then
+            Ui.empty
+
+           else
+            Ui.button
+                { id = UiId.Code PushButton, pad = Ui.paddingXY 6 3 }
+                (Ui.text "Push")
          ]
             ++ status
         )
@@ -2185,11 +2426,37 @@ commitView width model =
 -- THE ALT+ENTER MENU
 
 
-{-| What the menu offers to do with a declaration, in order (ActionButton's numbers).
+{-| What the menu can do with a declaration.
 -}
-actionLabels : String -> List String
-actionLabels declaration =
-    [ "Move " ++ declaration ++ " to another module…", "Rename " ++ declaration ++ "…" ]
+type Action
+    = Annotate
+    | Move
+    | Rename
+
+
+{-| What the menu offers to do with a declaration, in order (ActionButton's numbers): a type
+annotation first for a function without one, as that's what it's most likely opened for.
+-}
+actionsFor : Actions -> List Action
+actionsFor actions =
+    if actions.unannotated then
+        [ Annotate, Move, Rename ]
+
+    else
+        [ Move, Rename ]
+
+
+actionLabel : String -> Action -> String
+actionLabel declaration action =
+    case action of
+        Annotate ->
+            "Add type annotation"
+
+        Move ->
+            "Move " ++ declaration ++ " to another module…"
+
+        Rename ->
+            "Rename " ++ declaration ++ "…"
 
 
 {-| The menu, if it shows: only over the code of the module it was opened in.
@@ -2233,11 +2500,12 @@ openActions uiState model =
                     Just
                         (case Code.Move.declarationAt line (CodeEditor.text editor) of
                             Just declaration ->
-                                { module_ = name, declaration = declaration, step = ChoosingAction 0 }
+                                { module_ = name, declaration = declaration.name, unannotated = declaration.unannotated, step = ChoosingAction 0 }
 
                             Nothing ->
                                 { module_ = name
                                 , declaration = ""
+                                , unannotated = False
                                 , step = ActionMessage False "Alt+Enter works on a top level function, type or type alias, in a module that parses."
                                 }
                         )
@@ -2251,8 +2519,8 @@ openActions uiState model =
 action, Enter does it and Escape closes the menu. Nothing for other keys: they close the
 menu and go on to the code.
 -}
-actionsKey : Keyboard.Key -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
-actionsKey key uiState model =
+actionsKey : CodeEditor.Style -> TypeCheckCache -> Keyboard.Key -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+actionsKey boxStyle typeCheck key uiState model =
     case shownActions model of
         Just actions ->
             case actions.step of
@@ -2262,10 +2530,10 @@ actionsKey key uiState model =
                             Just ( { model | actions = Just { actions | step = ChoosingAction (max 0 (selected - 1)) } }, uiState )
 
                         Keyboard.ArrowDown ->
-                            Just ( { model | actions = Just { actions | step = ChoosingAction (min (List.length (actionLabels actions.declaration) - 1) (selected + 1)) } }, uiState )
+                            Just ( { model | actions = Just { actions | step = ChoosingAction (min (List.length (actionsFor actions) - 1) (selected + 1)) } }, uiState )
 
                         Keyboard.Enter ->
-                            Just (doAction selected uiState model)
+                            Just (doAction boxStyle typeCheck selected uiState model)
 
                         Keyboard.Escape ->
                             Just ( { model | actions = Nothing }, uiState )
@@ -2294,20 +2562,68 @@ actionsKey key uiState model =
             Nothing
 
 
-{-| The menu's action `index` (actionLabels): moving it to another module, or renaming it.
+{-| The menu's action `index` (actionsFor).
 -}
-doAction : Int -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
-doAction index uiState model =
+doAction : CodeEditor.Style -> TypeCheckCache -> Int -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+doAction boxStyle typeCheck index uiState model =
     case shownActions model of
         Just actions ->
-            if index == 1 then
-                startRename actions uiState model
+            case List.drop index (actionsFor actions) |> List.head of
+                Just Annotate ->
+                    annotate boxStyle typeCheck actions uiState model
 
-            else
-                startMove actions uiState model
+                Just Move ->
+                    startMove actions uiState model
+
+                Just Rename ->
+                    startRename actions uiState model
+
+                Nothing ->
+                    ( model, uiState )
 
         Nothing ->
             ( model, uiState )
+
+
+{-| "Add type annotation": writes the type the type check worked out above the declaration
+(Code.Annotate), with imports of any modules it names that aren't imported yet, as a change
+to the text in the box (one to undo), not saved. It needs the check of the text as it is,
+without type errors.
+-}
+annotate : CodeEditor.Style -> TypeCheckCache -> Actions -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+annotate boxStyle typeCheck actions uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Input) uiState
+
+        problem : String -> ( Model, Ui.Model UiId.UiId )
+        problem text =
+            ( { model | actions = Just { actions | step = ActionMessage False text } }, uiState )
+    in
+    case TypeCheck.latest actions.module_ typeCheck of
+        Just checked ->
+            if checked.revision /= editor.revision then
+                problem "The type check hasn't caught up with the latest changes yet. Try again in a moment."
+
+            else
+                case Dict.get actions.declaration checked.inferred of
+                    Just inferred ->
+                        ( { model | actions = Nothing }
+                        , Ui.insertElement (UiId.Code Input)
+                            (Ui.CodeEditorState (CodeEditor.insertAtLines boxStyle (Code.Annotate.insertions inferred) editor))
+                            (Ui.setFocus (Just (UiId.Code Input)) uiState)
+                        )
+
+                    Nothing ->
+                        if List.isEmpty checked.problems then
+                            problem ("The type check didn't work out the type of " ++ actions.declaration ++ ".")
+
+                        else
+                            problem ("The type of " ++ actions.declaration ++ " can't be worked out while the module has problems. Fix them first.")
+
+        Nothing ->
+            problem "The type check hasn't finished yet. Try again in a moment."
 
 
 {-| "Rename": a box with the name in it, all selected, so typing replaces it.
@@ -2444,7 +2760,7 @@ moveTargets typed actions model =
 
         names : List String
         names =
-            List.filter (\name -> shownModule name && name /= actions.module_) (moduleNames model.saved)
+            List.filter (\name -> shownModule name && name /= localMigration && name /= actions.module_) (moduleNames model.saved)
 
         ( starting, containing ) =
             names
@@ -2727,7 +3043,7 @@ actionsMenu typed actions model =
             case actions.step of
                 ChoosingAction selected ->
                     wrapped Color.dimTextColor actions.declaration
-                        :: List.indexedMap (\n label -> option (ActionButton n) (n == selected) label) (actionLabels actions.declaration)
+                        :: List.indexedMap (\n action -> option (ActionButton n) (n == selected) (actionLabel actions.declaration action)) (actionsFor actions)
 
                 ChoosingModule selected others ->
                     [ wrapped Color.dimTextColor ("Move " ++ actions.declaration ++ " to the module")

@@ -5,14 +5,12 @@ module Persist exposing
     , Msg(..)
     , appModel
     , crc32
-    , frame
     , fromHost
     , hash
     , init
     , namedShape
     , program
     , restore
-    , unframe
     , update
     )
 
@@ -36,7 +34,7 @@ by the host, as the bytes it sends, which is quick and needs nothing from the Ms
     or a virtual disk in QEMU) and says where with `HostMessage.DataDisk` (without a
     path when there's none, and then nothing is saved), with the HTTP requests it is
     still answering.
-  - Then: `Effect.ReadSnapshot`, answered with the snapshot file's bytes
+  - Then: `Effect.ReadSnapshot`, answered with what the last snapshot written holds
     (`HostMessage.Snapshot`), then `Effect.ReplayLog { after = n }` with the number
     of the last message the snapshot has, answered with the logged messages after it
     (each carries its number) and then `HostMessage.ReplayDone upto`, the number of
@@ -45,14 +43,17 @@ by the host, as the bytes it sends, which is quick and needs nothing from the Ms
   - A snapshot is format, version, modelHash, n, model, pending and structureHash, in Wire3
     (Wire.elm: Lamdera's format, which the Model's codecs write too), written with
     `Effect.WriteSnapshot { data, seq = n }`; the host adds its length and CRC-32
-    (`frame`) and writes it atomically, then drops the logged messages up to `n`.
+    (host/common/src/msglog.rs) and writes it atomically, then drops the logged
+    messages up to `n`. The host checks them when it reads the snapshot back, in
+    Rust: in Elm that took 4 s for a 50 MB snapshot in the JavaScript build, while
+    nothing was drawn.
     `version` is the version of the Model's types (elm/src/Evergreen, see
     tools/wire), `modelHash` is of their shape, with the types' names, and
     `structureHash` of their structure, without them (see `sameTypes`; snapshots
     from before there was one end at `pending`, and a build from then reads only
     as far as that, so it still reads a newer one). A snapshot of an earlier version
-    is migrated to this build's. A snapshot that can't be read is kept as
-    `snapshot-unreadable`, and the Model starts afresh (without the log, which
+    is migrated to this build's. A snapshot that can't be read (or that the host
+    found damaged) is kept as `snapshot-unreadable`, and the Model starts afresh (without the log, which
     belongs to that snapshot). `pending` is the ids of the HTTP requests not yet
     answered.
   - The log is replayed whatever build wrote it: it holds the host's messages, whose
@@ -135,6 +136,11 @@ type alias Codecs model =
 
     -- A Model saved by version n, as version n + 1 would have saved it.
     , migrate : Int -> Bytes -> Maybe Bytes
+
+    -- For a build made on the computer whose types aren't the running build's: the
+    -- running build's types (their shape), frozen there, and the one-off migration from
+    -- a Model saved by them (tools/wire's --freeze-local, Evergreen.Migrate.Local).
+    , local : Maybe { shape : String, migrate : Bytes -> Maybe Bytes }
     }
 
 
@@ -182,7 +188,10 @@ type Msg msg
       -- this program made that the host is still answering: those weren't cut off.
       -- And the ids of the WebSockets open now.
       DataDisk (Maybe String) (List String) (List String)
-    | GotSnapshot (Maybe Bytes)
+    | -- What the last snapshot written holds, which the host checked against its length
+      -- and CRC-32; or Nothing, `damaged` when the file is there but cut short or isn't
+      -- its CRC-32 (the host keeps it as snapshot-unreadable).
+      GotSnapshot { data : Maybe Bytes, damaged : Bool }
     | ReplayDone Int
       -- A message for the program: its number in the log, its length in bytes, and the Msg.
     | AppMsg (Maybe Int) Int msg
@@ -239,8 +248,8 @@ fromHost config bytes =
                 HostMessage.DataDisk path httpInFlight webSocketsOpen ->
                     DataDisk path httpInFlight webSocketsOpen
 
-                HostMessage.Snapshot data ->
-                    GotSnapshot data
+                HostMessage.Snapshot snapshot ->
+                    GotSnapshot snapshot
 
                 HostMessage.ReplayDone upto ->
                     ReplayDone upto
@@ -298,12 +307,21 @@ update config codecs msg model =
                 Running _ _ _ ->
                     ( model, [] )
 
-        GotSnapshot data ->
+        GotSnapshot snapshot ->
             case model of
                 ReadingSnapshot disk early ->
                     let
                         restored =
-                            restore config codecs data
+                            if snapshot.damaged then
+                                { model = config.init
+                                , seq = Nothing
+                                , notes = [ "the snapshot is damaged (cut short, or not its CRC-32); starting afresh, and the host kept it as snapshot-unreadable" ]
+                                , unreadable = Nothing
+                                , pending = []
+                                }
+
+                            else
+                                restore config codecs snapshot.data
                     in
                     ( Replaying disk restored early
                     , [ Effect.ReplayLog { after = Maybe.withDefault 0 restored.seq } ]
@@ -759,40 +777,68 @@ decodeSaved withStructure =
 
 readSnapshot : Codecs model -> Bytes -> Result String (Restored model)
 readSnapshot codecs data =
-    case unframe data of
-        [ payload ] ->
-            case orElse (\_ -> BD.decode (decodeSaved False) payload) (BD.decode (decodeSaved True) payload) of
-                Nothing ->
-                    Err "the snapshot isn't in this build's format"
+    case orElse (\_ -> BD.decode (decodeSaved False) data) (BD.decode (decodeSaved True) data) of
+        Nothing ->
+            Err "the snapshot isn't in this build's format"
 
-                Just s ->
-                    if s.version > codecs.version then
-                        Err ("the snapshot is of version " ++ String.fromInt s.version ++ " of the Model, newer than this build's " ++ String.fromInt codecs.version)
+        Just s ->
+            let
+                restored model notes =
+                    Ok { model = model, seq = Just s.seq, pending = s.pending, unreadable = Nothing, notes = notes }
 
-                    else if Maybe.map (\shape -> sameTypes shape s) (codecs.versionShape s.version) /= Just True then
-                        Err ("the snapshot's Model isn't of the types that version " ++ String.fromInt s.version ++ " has here")
+                local =
+                    codecs.local
+                        |> Maybe.andThen
+                            (\l ->
+                                if sameTypes l.shape s then
+                                    Just l
 
-                    else
-                        case migrateFrom codecs s.version s.model |> Maybe.andThen (BD.decode codecs.modelDecoder) of
-                            Just model ->
-                                Ok
-                                    { model = model
-                                    , seq = Just s.seq
-                                    , pending = s.pending
-                                    , unreadable = Nothing
-                                    , notes =
-                                        if s.version == codecs.version then
-                                            []
+                                else
+                                    Nothing
+                            )
+            in
+            if structureShape codecs.modelShape /= Nothing && sameTypes codecs.modelShape s then
+                -- Of this build's very types, whatever version it says (a build made
+                -- on the computer keeps its version's number with types of its own).
+                case BD.decode codecs.modelDecoder s.model of
+                    Just model ->
+                        restored model []
 
-                                        else
-                                            [ "migrated the Model from version " ++ String.fromInt s.version ++ " to " ++ String.fromInt codecs.version ]
-                                    }
+                    Nothing ->
+                        Err "the snapshot's Model is of this build's types, but couldn't be read"
 
-                            Nothing ->
-                                Err ("the snapshot's Model (version " ++ String.fromInt s.version ++ ") couldn't be read or migrated")
+            else if local /= Nothing then
+                case local |> Maybe.andThen (\l -> l.migrate s.model) |> Maybe.andThen (BD.decode codecs.modelDecoder) of
+                    Just model ->
+                        restored model [ "migrated the Model with the migration made on this computer" ]
 
-        _ ->
-            Err "the snapshot is damaged"
+                    Nothing ->
+                        Err "the snapshot's Model is of the types frozen on this computer, but couldn't be read or migrated"
+
+            else if s.version > codecs.version then
+                Err ("the snapshot is of version " ++ String.fromInt s.version ++ " of the Model, newer than this build's " ++ String.fromInt codecs.version)
+
+            else if Maybe.map (\shape -> sameTypes shape s) (codecs.versionShape s.version) /= Just True then
+                Err ("the snapshot's Model isn't of the types that version " ++ String.fromInt s.version ++ " has here")
+
+            else
+                case migrateFrom codecs s.version s.model |> Maybe.andThen (BD.decode codecs.modelDecoder) of
+                    Just model ->
+                        Ok
+                            { model = model
+                            , seq = Just s.seq
+                            , pending = s.pending
+                            , unreadable = Nothing
+                            , notes =
+                                if s.version == codecs.version then
+                                    []
+
+                                else
+                                    [ "migrated the Model from version " ++ String.fromInt s.version ++ " to " ++ String.fromInt codecs.version ]
+                            }
+
+                    Nothing ->
+                        Err ("the snapshot's Model (version " ++ String.fromInt s.version ++ ") couldn't be read or migrated")
 
 
 {-| A Model saved by `version`, as this build's version would have saved it.
@@ -804,99 +850,6 @@ migrateFrom codecs version model =
 
     else
         codecs.migrate version model |> Maybe.andThen (migrateFrom codecs (version + 1))
-
-
-
--- ENTRIES
-
-
-{-| One entry: `LENGTH CRC32 PAYLOAD\n`, the payload's length in bytes and its
-CRC-32 (8 lower-case hex digits) in ASCII, then the payload's bytes. The host frames
-snapshots the same way (host/common/src/msglog.rs).
--}
-frame : Bytes -> Bytes
-frame payload =
-    BE.encode
-        (BE.sequence
-            [ BE.string (String.fromInt (Bytes.width payload) ++ " " ++ hex8 (crc32 payload) ++ " ")
-            , BE.bytes payload
-            , BE.unsignedInt8 10
-            ]
-        )
-
-
-{-| The payloads of the entries in a file, up to the first one that is cut short or
-damaged.
--}
-unframe : Bytes -> List Bytes
-unframe data =
-    BD.decode (BD.loop ( Bytes.width data, [] ) unframeStep) data
-        |> Maybe.withDefault []
-
-
-unframeStep : ( Int, List Bytes ) -> BD.Decoder (BD.Step ( Int, List Bytes ) (List Bytes))
-unframeStep ( left, payloads ) =
-    let
-        done =
-            BD.succeed (BD.Done (List.reverse payloads))
-    in
-    if left <= 0 then
-        done
-
-    else
-        -- The header is at most "4294967295 ffffffff ", read a byte at a time.
-        BD.loop ( 0, [] ) (headerStep left)
-            |> BD.andThen
-                (\header ->
-                    case header of
-                        Just ( headerLength, ( length, crc ) ) ->
-                            if headerLength + length + 1 > left then
-                                done
-
-                            else
-                                BD.map2
-                                    (\payload newline ->
-                                        if newline == 10 && hex8 (crc32 payload) == crc then
-                                            BD.Loop ( left - headerLength - length - 1, payload :: payloads )
-
-                                        else
-                                            BD.Done (List.reverse payloads)
-                                    )
-                                    (BD.bytes length)
-                                    BD.unsignedInt8
-
-                        Nothing ->
-                            done
-                )
-
-
-{-| `LENGTH CRC32`: how many bytes it took, the length and the CRC-32's hex digits.
-Nothing if it isn't one, or is cut short (there are only `left` bytes).
--}
-headerStep : Int -> ( Int, List Char ) -> BD.Decoder (BD.Step ( Int, List Char ) (Maybe ( Int, ( Int, String ) )))
-headerStep left ( count, chars ) =
-    if count > 30 || count >= left then
-        BD.succeed (BD.Done Nothing)
-
-    else
-        BD.map
-            (\byte ->
-                let
-                    read =
-                        String.fromList (List.reverse chars)
-                in
-                if byte == 32 && String.contains " " read then
-                    case String.split " " read of
-                        [ length, crc ] ->
-                            BD.Done (Maybe.map (\n -> ( count + 1, ( n, crc ) )) (String.toInt length))
-
-                        _ ->
-                            BD.Done Nothing
-
-                else
-                    BD.Loop ( count + 1, Char.fromCode byte :: chars )
-            )
-            BD.unsignedInt8
 
 
 hex8 : Int -> String

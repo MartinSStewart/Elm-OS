@@ -1,0 +1,115 @@
+module Evergreen.V35.Paint exposing (..)
+
+{-| A paint program: pick a colour, a brush and a tool, and draw on the canvas with the mouse.
+
+The fill tool fills the pixels of the colour under the mouse that are joined to it, but only
+those within `fillRadiusFactor` times the brush's radius from the mouse by walking distance. Dragging fills again from
+wherever the mouse is, but only the colour that was under the mouse when it went down, and the
+pixels the stroke has already filled count as that colour.
+
+The canvas is 32 x 32 pixel chunks (as in an Image), one of the `sizes` (a pixel per UI pixel
+at a zoom of 1). It, and each canvas that can be undone or redone, is a grid of the chunks'
+hashes, with their pixels kept once in `pixels`, so that a snapshot (and memory) holds each
+different chunk once: changing a few chunks of a 9 MB canvas costs the history only those.
+A stroke rebuilds the chunks it touches; Sprite.image draws the canvas (`canvasImage`). The window
+shows the canvas through a box of a fixed size, `boxWidth` x `boxHeight`, zoomed by `zoom`
+with its top left corner at `offset` in the box (UI pixels). The mouse positions that come
+in are in the box. Choosing another size keeps the canvas' top left part.
+
+-}
+
+import Array exposing (Array)
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Evergreen.V29.Color exposing (Color)
+import Evergreen.V29.Coord exposing (Coord)
+import Evergreen.V29.Image
+import Evergreen.V29.Paint.Types
+import Evergreen.V29.Sprite
+import Evergreen.V29.Units exposing (UiPixels)
+import Evergreen.V32.Ui exposing (Element)
+import Evergreen.V34.UiId exposing (UiId(..))
+import Set exposing (Set)
+
+
+type alias Model =
+    { isOpen : Bool
+    , canvas : Canvas
+    , color : Color
+    , brush : Int -- the brush's radius, in canvas pixels
+    , tool : Evergreen.V29.Paint.Types.Tool
+
+    -- The canvases before the latest changes (newest first), and the ones undone.
+    , undoable : List Canvas
+    , redoable : List Canvas
+
+    -- The pixels of each chunk the canvases above have, by its hash (Image.Chunk). A chunk
+    -- is here once however many canvases (and places in them) have it, so a snapshot holds
+    -- it once: most chunks of a canvas are the same as in the canvas before it, and a big
+    -- blank canvas is one chunk. Chunks no canvas has any more are dropped (`prune`).
+    , pixels : Dict ( Int, Int ) Bytes
+
+    -- While the mouse is down on the canvas.
+    , stroke : Maybe Stroke
+
+    -- Pixels of the box for each pixel of the canvas.
+    , zoom : Float
+
+    -- Where the canvas' top left corner is in the box, in UI pixels.
+    , offset : ( Float, Float )
+
+    -- The middle button is down, and moving the mouse moves the canvas.
+    , panning : Bool
+    }
+
+
+init : Model
+init =
+    { isOpen = False
+    , canvas =
+        { across = 1
+        , chunks = Array.empty
+        }
+    , color = Evergreen.V29.Color.Color 0
+    , brush = 3
+    , tool = Evergreen.V29.Paint.Types.Pen
+    , undoable = []
+    , redoable = []
+    , pixels = Dict.empty
+    , stroke = Nothing
+    , zoom = 1
+    , offset = ( 0, 0 )
+    , panning = False
+    }
+
+
+{-| `across` chunks to a row, row by row, each as its hash: its pixels are in the Model's
+`pixels`.
+-}
+type alias Canvas =
+    { across : Int
+    , chunks : Array ( Int, Int )
+    }
+
+
+type alias Stroke =
+    { -- The canvas pixel the mouse was last at.
+      at : ( Int, Int )
+
+    -- Exactly where, as a pixel is more than one mouse step when zoomed out.
+    , exact : ( Float, Float )
+
+    -- The colour under the mouse when it went down (0xRRGGBBAA), which the fill tool replaces.
+    , target : Int
+
+    -- The pixels the fill tool has filled so far in this stroke, as y * the canvas width + x. The
+    -- fill treats them as still being the target colour.
+    , filled : Set Int
+    }
+
+
+
+-- DRAWING
+-- ZOOM AND PAN
+-- CLICKS
+-- VIEW

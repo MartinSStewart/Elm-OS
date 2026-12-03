@@ -41,6 +41,9 @@ type alias Result =
     , problems : List Problem
     , interface : Maybe I.Interface
     , annotations : Dict Name.Name (Can.Annotation Name.Name)
+
+    -- The module as parsed, when it parses.
+    , source : Maybe Src.Module
     }
 
 
@@ -55,12 +58,12 @@ check projectType pkg ifaces text =
     in
     case Parse.fromByteString projectType text of
         Err err ->
-            { name = "", imports = [], problems = problems (NE.singleton (SyntaxError.toReport source err)), interface = Nothing, annotations = Dict.empty }
+            { name = "", imports = [], problems = problems (NE.singleton (SyntaxError.toReport source err)), interface = Nothing, annotations = Dict.empty, source = Nothing }
 
         Ok modul ->
             let
                 base =
-                    { name = Src.getName modul, imports = List.map Src.getImportName (srcImports modul), problems = [], interface = Nothing, annotations = Dict.empty }
+                    { name = Src.getName modul, imports = List.map Src.getImportName (srcImports modul), problems = [], interface = Nothing, annotations = Dict.empty, source = Just modul }
             in
             case missingImports ifaces modul of
                 first :: others ->

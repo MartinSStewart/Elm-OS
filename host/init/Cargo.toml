@@ -29,3 +29,5 @@ webpki-roots = "1"
 # FAT32 for the EFI system partition the installer makes (install.rs). No chrono: files
 # get a fixed time, which UEFI doesn't look at.
 fatfs = { version = "0.3", default-features = false, features = ["std", "alloc"] }
+# Unzips the gzipped Elm program the updater downloads (update.rs): miniz_oxide, all Rust.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }

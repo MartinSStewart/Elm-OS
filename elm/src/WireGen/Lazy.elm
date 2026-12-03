@@ -1,4 +1,4 @@
-module Lazy exposing (TypeText, rewrite)
+module WireGen.Lazy exposing (TypeText, rewrite)
 
 {-| The code generator for `Ui.lazy`, run on the source files before the codecs are
 written (Generate.elm).
@@ -37,16 +37,8 @@ but the imports it needs are added as lines of their own.
 -}
 
 import Dict exposing (Dict)
-import Elm.Syntax.Declaration exposing (Declaration(..))
-import Elm.Syntax.Exposing exposing (Exposing(..), TopLevelExpose(..))
-import Elm.Syntax.Expression exposing (Expression(..), Function, LetDeclaration(..))
-import Elm.Syntax.File exposing (File)
-import Elm.Syntax.Module as Module
-import Elm.Syntax.Node as Node exposing (Node(..))
-import Elm.Syntax.Range exposing (Range)
-import Elm.Syntax.Type
-import Elm.Syntax.TypeAnnotation exposing (TypeAnnotation(..))
 import Set exposing (Set)
+import WireGen.Syntax as Syntax exposing (Declaration(..), Exposing(..), Expression(..), File, Import, LetDeclaration(..), Location, Node(..), Range, TopLevelExpose(..), TypeAnnotation(..))
 
 
 type alias SourceFile =
@@ -129,16 +121,16 @@ type alias Caller =
 
 moduleName : File -> String
 moduleName file =
-    String.join "." (Module.moduleName (Node.value file.moduleDefinition))
+    String.join "." (Syntax.moduleName (Syntax.value file.moduleDefinition))
 
 
-lazyKeyType : File -> Maybe Elm.Syntax.Type.Type
+lazyKeyType : File -> Maybe Syntax.Type
 lazyKeyType file =
     List.filterMap
         (\decl ->
-            case Node.value decl of
+            case Syntax.value decl of
                 CustomTypeDeclaration t ->
-                    if Node.value t.name == "LazyKey" then
+                    if Syntax.value t.name == "LazyKey" then
                         Just t
 
                     else
@@ -157,13 +149,13 @@ lazyVariant : File -> Maybe String
 lazyVariant file =
     List.concatMap
         (\decl ->
-            case Node.value decl of
+            case Syntax.value decl of
                 CustomTypeDeclaration t ->
                     List.filterMap
                         (\(Node _ c) ->
-                            case List.map Node.value c.arguments of
+                            case List.map Syntax.value c.arguments of
                                 [ Typed (Node _ ( [], "LazyKey" )) [] ] ->
-                                    Just (Node.value c.name)
+                                    Just (Syntax.value c.name)
 
                                 _ ->
                                     Nothing
@@ -182,10 +174,10 @@ lazyVariant file =
 importedAs : File -> String -> Maybe String
 importedAs file name =
     file.imports
-        |> List.map Node.value
-        |> List.filter (\i -> String.join "." (Node.value i.moduleName) == name)
+        |> List.map Syntax.value
+        |> List.filter (\i -> String.join "." (Syntax.value i.moduleName) == name)
         |> List.head
-        |> Maybe.map (\i -> Maybe.map (Node.value >> String.join ".") i.moduleAlias |> Maybe.withDefault name)
+        |> Maybe.map (\i -> Maybe.map (Syntax.value >> String.join ".") i.moduleAlias |> Maybe.withDefault name)
 
 
 {-| How `from` imports `to`: the modules on the shortest way there, both included.
@@ -220,7 +212,7 @@ importPath graph from to =
     go [ [ from ] ] (Set.singleton from)
 
 
-{-| The text of `source` in `range` (elm-syntax counts rows and columns from 1).
+{-| The text of `source` in `range` (WireGen.Syntax counts rows and columns from 1).
 -}
 sourceAt : String -> Range -> String
 sourceAt source range =
@@ -297,7 +289,7 @@ rewriteAll typeText files ( keySource, keyFile ) callers =
 
         graph =
             files
-                |> List.map (\( _, file ) -> ( moduleName file, List.map (\i -> String.join "." (Node.value (Node.value i).moduleName)) file.imports ))
+                |> List.map (\( _, file ) -> ( moduleName file, List.map (\i -> String.join "." (Syntax.value (Syntax.value i).moduleName)) file.imports ))
                 |> Dict.fromList
 
         -- The key's own module's types, such as UiId when an argument is a `Ui.Model UiId`,
@@ -469,9 +461,9 @@ generate typeText keyModule keyQualifier caller use =
         functions =
             List.filterMap
                 (\decl ->
-                    case Node.value decl of
+                    case Syntax.value decl of
                         FunctionDeclaration f ->
-                            Just ( Node.value (Node.value f.declaration).name, f )
+                            Just ( Syntax.value (Syntax.value f.declaration).name, f )
 
                         _ ->
                             Nothing
@@ -640,13 +632,13 @@ generateFor typeText keyQualifier caller use fRange fName keyPrefix argTypes =
                     |> List.indexedMap
                         (\i t ->
                             { var = "w3_a" ++ String.fromInt (i + 1)
-                            , inKey = not (isLazyCache caller.ui (Node.value t))
+                            , inKey = not (isLazyCache caller.ui (Syntax.value t))
                             , ty = t
                             , range =
-                                List.drop i use.arguments |> List.head |> Maybe.map Node.range |> Maybe.withDefault use.range
+                                List.drop i use.arguments |> List.head |> Maybe.map Syntax.range |> Maybe.withDefault use.range
                             , description =
                                 "The " ++ ordinal (i + 1) ++ " argument of " ++ fName
-                            , typeText = sourceAt caller.sourceFile.source (Node.range t)
+                            , typeText = sourceAt caller.sourceFile.source (Syntax.range t)
                             }
                         )
 
@@ -729,7 +721,7 @@ generateFor typeText keyQualifier caller use fRange fName keyPrefix argTypes =
 {-| The module with `LazyKey`, with its variants written, and the modules they need
 imported.
 -}
-writeKey : SourceFile -> File -> Elm.Syntax.Type.Type -> List Generated -> List String -> Result String String
+writeKey : SourceFile -> File -> Syntax.Type -> List Generated -> List String -> Result String String
 writeKey keySource keyFile keyType gs needed =
     case ( List.head keyType.constructors, List.head (List.reverse keyType.constructors) ) of
         ( Just (Node first _), Just (Node last _) ) ->
@@ -738,7 +730,7 @@ writeKey keySource keyFile keyType gs needed =
                     { start = first.start, end = last.end }
 
                 nameRow =
-                    (Node.range keyType.name).start.row
+                    (Syntax.range keyType.name).start.row
 
                 keyEdit =
                     { range = range
@@ -749,7 +741,7 @@ writeKey keySource keyFile keyType gs needed =
 
                 -- `type LazyKey =` on one line, as Generate.isLazyKey looks for.
                 typeLineEdit =
-                    { range = { start = (Node.range keyType.name).start, end = range.start }
+                    { range = { start = (Syntax.range keyType.name).start, end = range.start }
                     , text = "LazyKey = "
                     }
 
@@ -758,7 +750,7 @@ writeKey keySource keyFile keyType gs needed =
 
                 -- The other modules' calls need its variants.
                 exposeEdit =
-                    case Module.exposingList (Node.value keyFile.moduleDefinition) of
+                    case Syntax.exposingList (Syntax.value keyFile.moduleDefinition) of
                         Explicit items ->
                             List.filterMap
                                 (\(Node itemRange item) ->
@@ -794,9 +786,9 @@ addImports file modules source =
         let
             afterRow =
                 file.imports
-                    |> List.map (Node.range >> .end >> .row)
+                    |> List.map (Syntax.range >> .end >> .row)
                     |> List.maximum
-                    |> Maybe.withDefault (Node.range file.moduleDefinition).end.row
+                    |> Maybe.withDefault (Syntax.range file.moduleDefinition).end.row
 
             lines =
                 String.lines source
@@ -826,8 +818,8 @@ uiNames file =
     let
         uiImport =
             file.imports
-                |> List.map Node.value
-                |> List.filter (\i -> Node.value i.moduleName == [ "Ui" ])
+                |> List.map Syntax.value
+                |> List.filter (\i -> Syntax.value i.moduleName == [ "Ui" ])
                 |> List.head
     in
     case uiImport of
@@ -835,17 +827,17 @@ uiNames file =
             { qualifier = [ "Ui" ], exposed = \_ -> False }
 
         Just i ->
-            { qualifier = Maybe.map Node.value i.moduleAlias |> Maybe.withDefault [ "Ui" ]
+            { qualifier = Maybe.map Syntax.value i.moduleAlias |> Maybe.withDefault [ "Ui" ]
             , exposed =
                 \name ->
-                    case Maybe.map Node.value i.exposingList of
+                    case Maybe.map Syntax.value i.exposingList of
                         Just (All _) ->
                             True
 
                         Just (Explicit items) ->
                             List.any
                                 (\item ->
-                                    case Node.value item of
+                                    case Syntax.value item of
                                         FunctionExpose n ->
                                             n == name
 
@@ -894,12 +886,9 @@ lazyArity name =
 
 declarationUses : UiNames -> Node Declaration -> List Use
 declarationUses ui decl =
-    case Node.value decl of
+    case Syntax.value decl of
         FunctionDeclaration f ->
-            expressionUses ui (Node.value f.declaration).expression
-
-        Destructuring _ e ->
-            expressionUses ui e
+            expressionUses ui (Syntax.value f.declaration).expression
 
         AliasDeclaration _ ->
             []
@@ -908,9 +897,6 @@ declarationUses ui decl =
             []
 
         PortDeclaration _ ->
-            []
-
-        InfixDeclaration _ ->
             []
 
 
@@ -952,18 +938,6 @@ expressionUses ui (Node range expression) =
                 _ ->
                     []
 
-        OperatorApplication _ _ a b ->
-            many [ a, b ]
-
-        IfBlock a b c ->
-            many [ a, b, c ]
-
-        Negation a ->
-            expressionUses ui a
-
-        TupledExpression items ->
-            many items
-
         ParenthesizedExpression a ->
             expressionUses ui a
 
@@ -972,61 +946,16 @@ expressionUses ui (Node range expression) =
                 (\(Node _ d) ->
                     case d of
                         LetFunction f ->
-                            expressionUses ui (Node.value f.declaration).expression
+                            expressionUses ui (Syntax.value f.declaration).expression
 
-                        LetDestructuring _ e ->
+                        LetDestructuring e ->
                             expressionUses ui e
                 )
                 block.declarations
                 ++ expressionUses ui block.expression
 
-        CaseExpression block ->
-            expressionUses ui block.expression ++ many (List.map Tuple.second block.cases)
-
-        LambdaExpression lambda ->
-            expressionUses ui lambda.expression
-
-        RecordExpr setters ->
-            many (List.map (Node.value >> Tuple.second) setters)
-
-        ListExpr items ->
+        Other items ->
             many items
-
-        RecordAccess a _ ->
-            expressionUses ui a
-
-        RecordUpdateExpression _ setters ->
-            many (List.map (Node.value >> Tuple.second) setters)
-
-        UnitExpr ->
-            []
-
-        PrefixOperator _ ->
-            []
-
-        Operator _ ->
-            []
-
-        Integer _ ->
-            []
-
-        Hex _ ->
-            []
-
-        Floatable _ ->
-            []
-
-        Literal _ ->
-            []
-
-        CharLiteral _ ->
-            []
-
-        RecordAccessFunction _ ->
-            []
-
-        GLSLExpression _ ->
-            []
 
 
 functionArgs : Node TypeAnnotation -> List (Node TypeAnnotation)

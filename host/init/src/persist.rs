@@ -13,7 +13,8 @@
 //! is first appended to /data/log (common::msglog has the format), numbered. Elm keeps
 //! its Model with
 //!
-//!   readSnapshot             the snapshot file's bytes, as ToElm::Snapshot
+//!   readSnapshot             the last snapshot written, as ToElm::Snapshot, once its
+//!                            length and CRC-32 check out (msglog::read_snapshot)
 //!   writeSnapshot(T, N)      replaces the snapshot with T (framed: length, CRC-32),
 //!                            then drops the log's messages up to number N
 //!   replayLog(N)             the logged messages after N that earlier programs got
@@ -248,11 +249,18 @@ pub fn write_snapshot(data: Vec<u8>, seq: u64) {
 /// Effect::ReadSnapshot, for program number `program`: after the writes before it.
 pub fn read_snapshot(program: u64) {
     let sent = send(Op::Run(Box::new(move |_| {
-        let data = std::fs::read(Disk::path("snapshot")).ok();
-        elm::answer(program, &ToElm::Snapshot { data });
+        let file = msglog::read_snapshot(&Disk::path("snapshot"), &Disk::path("snapshot-unreadable"));
+        if let msglog::SnapshotFile::Damaged { kept } = &file {
+            match kept {
+                Ok(()) => log!("host", "/data/snapshot is cut short or not its CRC-32; kept as snapshot-unreadable"),
+                Err(e) => log!("host", "/data/snapshot is cut short or not its CRC-32, and couldn't be kept: {e}"),
+            }
+        }
+        let (data, damaged) = file.answer();
+        elm::answer(program, &ToElm::Snapshot { data, damaged });
     })));
     if !sent {
-        elm::answer(program, &ToElm::Snapshot { data: None });
+        elm::answer(program, &ToElm::Snapshot { data: None, damaged: false });
     }
 }
 

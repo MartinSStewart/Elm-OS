@@ -1,17 +1,47 @@
 module PaintTest exposing (suite)
 
+import Bytes
 import Color
 import Coord
+import Dict
 import Expect
 import Paint
 import Paint.Types
 import Test exposing (Test)
+import Wire
 
 
 suite : Test
 suite =
     Test.describe "Paint fill"
-        [ Test.test "a bigger canvas keeps what was drawn, and a smaller one crops it"
+        [ Test.test "the biggest canvas (9 MB), drawn on ten times, is under 1 MB in a snapshot, and undoes"
+            (\_ ->
+                let
+                    biggest =
+                        Paint.onClick (Paint.Types.SizeButton 60 36) Paint.init
+
+                    stroke i model =
+                        model
+                            |> Paint.startStroke (Coord.xy (60 * i) (30 * i))
+                            |> Paint.strokeBy (Coord.xy 40 10)
+                            |> Paint.endStroke
+
+                    drawn =
+                        List.foldl stroke biggest (List.range 1 10)
+
+                    black model x y =
+                        Paint.pixelAt ( x, y ) model == Just (Color.toInt Color.black)
+                in
+                Expect.equal
+                    { small = True, chunks = True, drawn = ( True, True ), undone = ( True, False ), redone = ( True, True ) }
+                    { small = Bytes.width (Wire.toBytes (Paint.w3_encode_Model drawn)) < 1000000
+                    , chunks = Dict.size drawn.pixels < 60
+                    , drawn = ( black drawn 60 30, black drawn 600 300 )
+                    , undone = Paint.undo drawn |> (\m -> ( black m 60 30, black m 600 300 ))
+                    , redone = Paint.undo drawn |> Paint.redo |> (\m -> ( black m 60 30, black m 600 300 ))
+                    }
+            )
+        , Test.test "a bigger canvas keeps what was drawn, and a smaller one crops it"
             (\_ ->
                 let
                     drawn =
@@ -23,7 +53,7 @@ suite =
                         Paint.onClick (Paint.Types.SizeButton across down) drawn
 
                     black model x y =
-                        Paint.pixelAt ( x, y ) model.canvas == Just (Color.toInt Color.black)
+                        Paint.pixelAt ( x, y ) model == Just (Color.toInt Color.black)
                 in
                 Expect.equal [ True, True, False ]
                     [ black (size 40 24) 100 100
@@ -165,7 +195,7 @@ init =
 
 isRed : Int -> Int -> Paint.Model -> Maybe Bool
 isRed x y model =
-    Paint.pixelAt ( x, y ) model.canvas |> Maybe.map (\pixel -> pixel == Color.toInt red)
+    Paint.pixelAt ( x, y ) model |> Maybe.map (\pixel -> pixel == Color.toInt red)
 
 
 red : Color.Color

@@ -11,6 +11,7 @@ unless its module exposes a `modelTree<Type>` that says how to show it.
 import About.Types
 import AsciiCollab
 import AsciiCollab.Types
+import BootInfo
 import Calculator
 import Calculator.Types
 import Code.Types
@@ -551,7 +552,7 @@ args_AsciiCollab_Types_UserId put value i =
 
 
 tree_BootInfo_Battery put value =
-    ModelTree.record [ "batteries", "percent", "status", "minutes" ] (field_BootInfo_Battery put value)
+    ModelTree.record [ "batteries", "percent", "status" ] (field_BootInfo_Battery put value)
 
 
 field_BootInfo_Battery put value i =
@@ -562,11 +563,53 @@ field_BootInfo_Battery put value i =
         1 ->
             ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | percent = x })) value.percent
 
-        2 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | status = x })) value.status
+        _ ->
+            tree_BootInfo_BatteryStatus (ModelTree.Put (\x -> ModelTree.apply put { value | status = x })) value.status
+
+
+tree_BootInfo_BatteryStatus put value =
+    case value of
+        BootInfo.Charging _ ->
+            ModelTree.variant "Charging" 1 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
+
+        BootInfo.FullyCharged ->
+            ModelTree.variant "FullyCharged" 0 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
+
+        BootInfo.Discharging _ ->
+            ModelTree.variant "Discharging" 1 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
+
+        BootInfo.BatteryStatusUnknown ->
+            ModelTree.variant "BatteryStatusUnknown" 0 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
+
+
+args_BootInfo_BatteryStatus put value i =
+    case value of
+        BootInfo.Charging a0 ->
+            ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\new -> ModelTree.apply put (BootInfo.Charging new))) a0
+
+        BootInfo.FullyCharged ->
+            ModelTree.noChild i
+
+        BootInfo.Discharging a0 ->
+            ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\new -> ModelTree.apply put (BootInfo.Discharging new))) a0
+
+        BootInfo.BatteryStatusUnknown ->
+            ModelTree.noChild i
+
+
+names_BootInfo_BatteryStatus =
+    [ "FullyCharged"
+    , "BatteryStatusUnknown"
+    ]
+
+
+choose_BootInfo_BatteryStatus put i =
+    case i of
+        0 ->
+            ModelTree.apply put BootInfo.FullyCharged
 
         _ ->
-            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | minutes = x })) value.minutes
+            ModelTree.apply put BootInfo.BatteryStatusUnknown
 
 
 tree_BootInfo_BootTimes put value =
@@ -665,7 +708,7 @@ field_Brightness_Backlight put value i =
 
 
 tree_Brightness_Model put value =
-    ModelTree.record [ "backlight", "level" ] (field_Brightness_Model put value)
+    ModelTree.record [ "backlight", "level", "lastAdjusted" ] (field_Brightness_Model put value)
 
 
 field_Brightness_Model put value i =
@@ -673,8 +716,11 @@ field_Brightness_Model put value i =
         0 ->
             ModelTree.maybe tree_Brightness_Backlight (ModelTree.Put (\x -> ModelTree.apply put { value | backlight = x })) value.backlight
 
-        _ ->
+        1 ->
             ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | level = x })) value.level
+
+        _ ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | lastAdjusted = x })) value.lastAdjusted
 
 
 tree_Button_Model put value =
@@ -887,7 +933,7 @@ choose_Calculator_Types_UiId put i =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "isOpen", "local", "module_", "saved", "build", "showErrors", "committing", "git", "finding", "back", "forward", "lastPlace", "usages", "actions" ] (field_Code_Model put value)
+    ModelTree.record [ "isOpen", "local", "module_", "saved", "build", "showErrors", "committing", "git", "finding", "back", "forward", "lastPlace", "usages", "actions", "checkedOut", "removed" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
@@ -931,8 +977,14 @@ field_Code_Model put value i =
         12 ->
             ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
 
-        _ ->
+        13 ->
             ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
+
+        14 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | checkedOut = x })) value.checkedOut
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
 
 
 tree_Code_Index_Usage put value =
@@ -955,7 +1007,7 @@ field_Code_Index_Usage put value i =
 
 
 tree_Code_Types_Actions put value =
-    ModelTree.record [ "module_", "declaration", "step" ] (field_Code_Types_Actions put value)
+    ModelTree.record [ "module_", "declaration", "unannotated", "step" ] (field_Code_Types_Actions put value)
 
 
 field_Code_Types_Actions put value i =
@@ -965,6 +1017,9 @@ field_Code_Types_Actions put value i =
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | declaration = x })) value.declaration
+
+        2 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | unannotated = x })) value.unannotated
 
         _ ->
             tree_Code_Types_ActionsStep (ModelTree.Put (\x -> ModelTree.apply put { value | step = x })) value.step
@@ -2538,6 +2593,31 @@ choose_HackerNews_Types_UiId put i =
             ModelTree.apply put HackerNews.Types.CommentLink
 
 
+tree_History_Types_Checkout put value =
+    ModelTree.record [ "sha", "generation", "todo", "waiting", "files", "error" ] (field_History_Types_Checkout put value)
+
+
+field_History_Types_Checkout put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | generation = x })) value.generation
+
+        2 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | todo = x })) value.todo
+
+        3 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x })) value.waiting
+
+        4 ->
+            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+
 tree_History_Types_Commit put value =
     ModelTree.record [ "sha", "parents", "subject", "description", "author", "time" ] (field_History_Types_Commit put value)
 
@@ -2626,7 +2706,7 @@ field_History_Types_Head put value i =
 
 
 tree_History_Types_Model put value =
-    ModelTree.record [ "isOpen", "generation", "waiting", "heads", "commits", "error", "selected", "details", "baseCommit", "bases", "baseGeneration", "baseWaiting", "asked" ] (field_History_Types_Model put value)
+    ModelTree.record [ "isOpen", "generation", "waiting", "heads", "commits", "error", "selected", "details", "baseCommit", "bases", "baseGeneration", "baseWaiting", "asked", "checkout" ] (field_History_Types_Model put value)
 
 
 field_History_Types_Model put value i =
@@ -2667,8 +2747,11 @@ field_History_Types_Model put value i =
         11 ->
             ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | baseWaiting = x })) value.baseWaiting
 
-        _ ->
+        12 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | asked = x })) value.asked
+
+        _ ->
+            ModelTree.maybe tree_History_Types_Checkout (ModelTree.Put (\x -> ModelTree.apply put { value | checkout = x })) value.checkout
 
 
 tree_History_Types_UiId put value =
@@ -2690,6 +2773,9 @@ tree_History_Types_UiId put value =
 
         History.Types.RowButton _ ->
             ModelTree.variant "RowButton" 1 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
+
+        History.Types.CheckoutButton _ ->
+            ModelTree.variant "CheckoutButton" 1 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
         History.Types.DetailViewport ->
             ModelTree.variant "DetailViewport" 0 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
@@ -2714,6 +2800,9 @@ args_History_Types_UiId put value i =
 
         History.Types.RowButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (History.Types.RowButton new))) a0
+
+        History.Types.CheckoutButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (History.Types.CheckoutButton new))) a0
 
         History.Types.DetailViewport ->
             ModelTree.noChild i
@@ -2748,32 +2837,6 @@ choose_History_Types_UiId put i =
 
         _ ->
             ModelTree.apply put History.Types.DetailViewport
-
-
-tree_Image_Chunk put value =
-    ModelTree.record [ "hash", "pixels" ] (field_Image_Chunk put value)
-
-
-field_Image_Chunk put value i =
-    case i of
-        0 ->
-            ModelTree.tuple2 ModelTree.int ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | hash = x })) value.hash
-
-        _ ->
-            ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
-
-
-tree_Image_Image put value =
-    ModelTree.record [ "across", "chunks" ] (field_Image_Image put value)
-
-
-field_Image_Image put value i =
-    case i of
-        0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | across = x })) value.across
-
-        _ ->
-            ModelTree.array tree_Image_Chunk (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x })) value.chunks
 
 
 tree_Install_Choice put value =
@@ -4025,8 +4088,21 @@ choose_News_Types_UiId put _ =
     ModelTree.apply put News.Types.Viewport
 
 
+tree_Paint_Canvas put value =
+    ModelTree.record [ "across", "chunks" ] (field_Paint_Canvas put value)
+
+
+field_Paint_Canvas put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | across = x })) value.across
+
+        _ ->
+            ModelTree.array (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x })) value.chunks
+
+
 tree_Paint_Model put value =
-    ModelTree.record [ "isOpen", "canvas", "color", "brush", "tool", "undoable", "redoable", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
+    ModelTree.record [ "isOpen", "canvas", "color", "brush", "tool", "undoable", "redoable", "pixels", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
 
 
 field_Paint_Model put value i =
@@ -4035,7 +4111,7 @@ field_Paint_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
 
         1 ->
-            tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | canvas = x })) value.canvas
+            tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | canvas = x })) value.canvas
 
         2 ->
             ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x -> ModelTree.apply put { value | color = x })) value.color
@@ -4047,18 +4123,21 @@ field_Paint_Model put value i =
             tree_Paint_Types_Tool (ModelTree.Put (\x -> ModelTree.apply put { value | tool = x })) value.tool
 
         5 ->
-            ModelTree.list tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
+            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
 
         6 ->
-            ModelTree.list tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
+            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
 
         7 ->
-            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
+            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
 
         8 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
 
         9 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        10 ->
             ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         _ ->

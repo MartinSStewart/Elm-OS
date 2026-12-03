@@ -100,7 +100,7 @@ tools/wire writes snapshot codecs (`w3_encode_T`) for the Model's types, and Lam
 ones (`w3l_encode_T`) for WireCodecs'.
 
 Nothing says which type or field a value is, so data must only be read with the
-codecs of the types it was written with (see `shape` in tools/wire/src/Generate.elm).
+codecs of the types it was written with (see `shape` in elm/src/WireGen/Generate.elm).
 
 A JSON value (Json.Encode.Value), which Lamdera can't send, is written here as its
 JSON text, as a String.
