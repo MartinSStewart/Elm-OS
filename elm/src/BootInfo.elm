@@ -648,19 +648,6 @@ clockText model =
                 "?"
 
 
-hoursAndMinutes : Float -> String
-hoursAndMinutes minutes =
-    let
-        m =
-            round minutes
-    in
-    if m >= 60 then
-        String.fromInt (m // 60) ++ " h " ++ String.fromInt (modBy 60 m) ++ " min"
-
-    else
-        String.fromInt m ++ " min"
-
-
 {-| Label and text for each line about the boot.
 -}
 bootRows : (Float -> String) -> Model -> List ( String, String )
