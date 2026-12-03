@@ -2796,32 +2796,6 @@ choose_History_Types_UiId put i =
             ModelTree.apply put History.Types.DetailViewport
 
 
-tree_Image_Chunk put value =
-    ModelTree.record [ "hash", "pixels" ] (field_Image_Chunk put value)
-
-
-field_Image_Chunk put value i =
-    case i of
-        0 ->
-            ModelTree.tuple2 ModelTree.int ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | hash = x })) value.hash
-
-        _ ->
-            ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
-
-
-tree_Image_Image put value =
-    ModelTree.record [ "across", "chunks" ] (field_Image_Image put value)
-
-
-field_Image_Image put value i =
-    case i of
-        0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | across = x })) value.across
-
-        _ ->
-            ModelTree.array tree_Image_Chunk (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x })) value.chunks
-
-
 tree_Install_Choice put value =
     case value of
         Install.InstallOn _ _ ->
@@ -4071,8 +4045,21 @@ choose_News_Types_UiId put _ =
     ModelTree.apply put News.Types.Viewport
 
 
+tree_Paint_Canvas put value =
+    ModelTree.record [ "across", "chunks" ] (field_Paint_Canvas put value)
+
+
+field_Paint_Canvas put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | across = x })) value.across
+
+        _ ->
+            ModelTree.array (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x })) value.chunks
+
+
 tree_Paint_Model put value =
-    ModelTree.record [ "isOpen", "canvas", "color", "brush", "tool", "undoable", "redoable", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
+    ModelTree.record [ "isOpen", "canvas", "color", "brush", "tool", "undoable", "redoable", "pixels", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
 
 
 field_Paint_Model put value i =
@@ -4081,7 +4068,7 @@ field_Paint_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
 
         1 ->
-            tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | canvas = x })) value.canvas
+            tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | canvas = x })) value.canvas
 
         2 ->
             ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x -> ModelTree.apply put { value | color = x })) value.color
@@ -4093,18 +4080,21 @@ field_Paint_Model put value i =
             tree_Paint_Types_Tool (ModelTree.Put (\x -> ModelTree.apply put { value | tool = x })) value.tool
 
         5 ->
-            ModelTree.list tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
+            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
 
         6 ->
-            ModelTree.list tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
+            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
 
         7 ->
-            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
+            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
 
         8 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
 
         9 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        10 ->
             ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         _ ->
