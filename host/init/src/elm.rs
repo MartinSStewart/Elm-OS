@@ -1204,7 +1204,7 @@ mod tests {
         assert!(dropped(MAX_QUEUE, &ToElm::Mouse { x: 0, y: 0 }));
         assert!(!dropped(MAX_QUEUE - 1, &ToElm::Mouse { x: 0, y: 0 }));
         assert!(!dropped(MAX_QUEUE + 456, &ToElm::ReplayDone { upto: 189_920 }));
-        assert!(!dropped(MAX_QUEUE, &ToElm::Snapshot { data: None }));
+        assert!(!dropped(MAX_QUEUE, &ToElm::Snapshot { data: None, damaged: false }));
     }
 
     #[test]

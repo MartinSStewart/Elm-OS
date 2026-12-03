@@ -71,18 +71,16 @@ v1Snapshot =
 v1SnapshotWith : String -> List BE.Encoder -> Maybe Bytes
 v1SnapshotWith modelHash more =
     Just
-        (Persist.frame
-            (Wire.toBytes
-                (BE.sequence
-                    ([ Wire.encodeString "elmos-persist-7"
-                     , Wire.encodeSnapshotInt 1
-                     , Wire.encodeString modelHash
-                     , Wire.encodeSnapshotInt 4
-                     , Wire.encodeBytes (Wire.toBytes (Evergreen.V1.WireApp.w3_encode_Model v1Sample))
-                     , Wire.encodeList Wire.encodeString []
-                     ]
-                        ++ more
-                    )
+        (Wire.toBytes
+            (BE.sequence
+                ([ Wire.encodeString "elmos-persist-7"
+                 , Wire.encodeSnapshotInt 1
+                 , Wire.encodeString modelHash
+                 , Wire.encodeSnapshotInt 4
+                 , Wire.encodeBytes (Wire.toBytes (Evergreen.V1.WireApp.w3_encode_Model v1Sample))
+                 , Wire.encodeList Wire.encodeString []
+                 ]
+                    ++ more
                 )
             )
         )
@@ -93,18 +91,16 @@ v1SnapshotWith modelHash more =
 snapshotWith : Int -> Bytes -> List BE.Encoder -> Maybe Bytes
 snapshotWith version model more =
     Just
-        (Persist.frame
-            (Wire.toBytes
-                (BE.sequence
-                    ([ Wire.encodeString "elmos-persist-7"
-                     , Wire.encodeSnapshotInt version
-                     , Wire.encodeString "00000000"
-                     , Wire.encodeSnapshotInt 4
-                     , Wire.encodeBytes model
-                     , Wire.encodeList Wire.encodeString []
-                     ]
-                        ++ more
-                    )
+        (Wire.toBytes
+            (BE.sequence
+                ([ Wire.encodeString "elmos-persist-7"
+                 , Wire.encodeSnapshotInt version
+                 , Wire.encodeString "00000000"
+                 , Wire.encodeSnapshotInt 4
+                 , Wire.encodeBytes model
+                 , Wire.encodeList Wire.encodeString []
+                 ]
+                    ++ more
                 )
             )
         )
@@ -206,7 +202,7 @@ suite =
             (\_ ->
                 let
                     old =
-                        Persist.frame (text "[\"0123abcd\",3,[]]")
+                        text "[\"0123abcd\",3,[]]"
 
                     restored =
                         Persist.restore WireApp.config ElmOs.codecs (Just old)
@@ -217,17 +213,15 @@ suite =
             (\_ ->
                 let
                     newer =
-                        Persist.frame
-                            (Wire.toBytes
-                                (BE.sequence
-                                    [ Wire.encodeString "elmos-persist-7"
-                                    , Wire.encodeSnapshotInt 3
-                                    , Wire.encodeString "00000000"
-                                    , Wire.encodeSnapshotInt 0
-                                    , Wire.encodeBytes (text "")
-                                    , Wire.encodeList Wire.encodeString []
-                                    ]
-                                )
+                        Wire.toBytes
+                            (BE.sequence
+                                [ Wire.encodeString "elmos-persist-7"
+                                , Wire.encodeSnapshotInt 3
+                                , Wire.encodeString "00000000"
+                                , Wire.encodeSnapshotInt 0
+                                , Wire.encodeBytes (text "")
+                                , Wire.encodeList Wire.encodeString []
+                                ]
                             )
                 in
                 (Persist.restore WireApp.config ElmOs.codecs (Just newer)).notes

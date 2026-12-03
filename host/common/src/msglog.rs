@@ -195,7 +195,7 @@ pub fn write_atomically(path: &Path, data: &[u8]) -> io::Result<()> {
 
 /// The snapshot file for this snapshot: `LENGTH CRC32 DATA\n`, the length (of DATA, in
 /// bytes) and the CRC-32 in ASCII, as decimal and 8 lower-case hex digits
-/// (Persist.elm's `unframe` reads it).
+/// (`unframe_snapshot` reads it).
 pub fn frame_snapshot(data: &[u8]) -> Vec<u8> {
     let mut out = format!("{} {:08x} ", data.len(), crc32(data)).into_bytes();
     out.extend_from_slice(data);
@@ -203,21 +203,61 @@ pub fn frame_snapshot(data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// CRC-32 as zlib and PNG have it.
-pub fn crc32(data: &[u8]) -> u32 {
-    static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        let mut t = [0u32; 256];
-        for (n, slot) in t.iter_mut().enumerate() {
-            let mut c = n as u32;
-            for _ in 0..8 {
-                c = if c & 1 == 1 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-            }
-            *slot = c;
+/// What a snapshot file (`frame_snapshot`) holds, or None if it is cut short, its CRC-32
+/// doesn't match, or it isn't one. Anything after the first entry is left alone.
+pub fn unframe_snapshot(file: &[u8]) -> Option<&[u8]> {
+    let field = |from: usize| -> Option<(&str, usize)> {
+        let len = file.get(from..)?.iter().take(21).position(|&b| b == b' ')?;
+        Some((std::str::from_utf8(&file[from..from + len]).ok()?, from + len + 1))
+    };
+    let (length, at) = field(0)?;
+    let (crc, at) = field(at)?;
+    if length.is_empty() || !length.bytes().all(|b| b.is_ascii_digit()) || crc.len() != 8 {
+        return None;
+    }
+    let length: usize = length.parse().ok()?;
+    let crc = u32::from_str_radix(crc, 16).ok()?;
+    let data = file.get(at..at.checked_add(length)?)?;
+    (file.get(at + length) == Some(&b'\n') && crc32(data) == crc).then_some(data)
+}
+
+/// What Effect::ReadSnapshot finds in the snapshot file.
+pub enum SnapshotFile {
+    Missing,
+    /// What it holds: its length and CRC-32 check out.
+    Intact(Vec<u8>),
+    /// Cut short, or not its CRC-32: moved to snapshot-unreadable (`kept`), to look into.
+    Damaged { kept: io::Result<()> },
+}
+
+/// Reads the snapshot file at `path` (`frame_snapshot`); a damaged one is moved to
+/// `unreadable`, next to it.
+pub fn read_snapshot(path: &Path, unreadable: &Path) -> SnapshotFile {
+    let Ok(file) = std::fs::read(path) else { return SnapshotFile::Missing };
+    if file.is_empty() {
+        return SnapshotFile::Missing;
+    }
+    match unframe_snapshot(&file) {
+        Some(data) => SnapshotFile::Intact(data.to_vec()),
+        None => SnapshotFile::Damaged { kept: std::fs::rename(path, unreadable) },
+    }
+}
+
+impl SnapshotFile {
+    /// ToElm::Snapshot's `data` and `damaged`.
+    pub fn answer(self) -> (Option<Vec<u8>>, bool) {
+        match self {
+            SnapshotFile::Missing => (None, false),
+            SnapshotFile::Intact(data) => (Some(data), false),
+            SnapshotFile::Damaged { .. } => (None, true),
         }
-        t
-    });
-    !data.iter().fold(!0u32, |crc, &b| table[((crc ^ b as u32) & 0xff) as usize] ^ (crc >> 8))
+    }
+}
+
+/// CRC-32 as zlib and PNG have it (crc32fast: about 20 times as fast as a byte at a
+/// time, which took 0.2 s for a 50 MB snapshot).
+pub fn crc32(data: &[u8]) -> u32 {
+    crc32fast::hash(data)
 }
 
 #[cfg(test)]
@@ -236,6 +276,32 @@ mod tests {
         assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
         assert_eq!(frame_snapshot(b"[1]"), b"3 4c2f32b8 [1]\n");
     }
+
+    #[test]
+    fn snapshots_read_back() {
+        for data in [&b"[1,2]"[..], &[10, 0, 255], b"", &[b' '; 300]] {
+            assert_eq!(unframe_snapshot(&frame_snapshot(data)), Some(data));
+        }
+        // Only the first entry.
+        let two = [frame_snapshot(b"[1,2]"), frame_snapshot(b"[3,4]")].concat();
+        assert_eq!(unframe_snapshot(&two), Some(&b"[1,2]"[..]));
+    }
+
+    #[test]
+    fn damaged_snapshots_are_refused() {
+        let file = frame_snapshot(b"[1,2]");
+        for n in 0..file.len() {
+            assert_eq!(unframe_snapshot(&file[..n]), None, "cut short to {n} bytes");
+        }
+        for n in 0..file.len() {
+            let mut changed = file.clone();
+            changed[n] ^= 0x04;
+            assert_eq!(unframe_snapshot(&changed), None, "byte {n} changed");
+        }
+        assert_eq!(unframe_snapshot(b"[\"elmos-persist-5\",1]"), None);
+        assert_eq!(unframe_snapshot(b""), None);
+    }
+
 
     #[test]
     fn appends_read_back_and_trim_keeps_the_rest() {

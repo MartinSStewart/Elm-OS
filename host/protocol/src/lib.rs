@@ -160,10 +160,11 @@ pub enum Effect {
     /// The answer to `ToElm::Switching`: the snapshot is written (the effects before
     /// this one), so the host can stop this program and start the new one.
     SwitchReady,
-    /// Answered with `ToElm::Snapshot`: the data disk's snapshot file, as it is.
+    /// Answered with `ToElm::Snapshot`: what the last `WriteSnapshot` wrote, once the
+    /// host has checked it.
     ReadSnapshot,
-    /// Replaces the snapshot with `data` (the host frames it: length and CRC-32,
-    /// elm/src/Persist.elm reads them), atomically, and then drops the messages up to
+    /// Replaces the snapshot with `data` (the host frames it with its length and CRC-32,
+    /// common::msglog::frame_snapshot, and checks them when it reads it back), atomically, and then drops the messages up to
     /// number `seq` from the log, which the snapshot has in it.
     WriteSnapshot {
         #[serde(with = "serde_bytes")]
@@ -477,11 +478,15 @@ pub enum ToElm {
     /// the wall clock (CLOCK_REALTIME), in whole milliseconds since 1970 UTC: from the
     /// hardware clock at boot, then from the network (host/init/src/ntp.rs).
     Tick { time: f64 },
-    /// The answer to `Effect::ReadSnapshot`: the snapshot file's bytes, as they are,
-    /// null if there is none.
+    /// The answer to `Effect::ReadSnapshot`: the `data` of the last `WriteSnapshot`, which
+    /// the host checked against the length and CRC-32 it framed it with (so Elm doesn't
+    /// go through a big snapshot byte by byte while nothing is drawn), null if there is
+    /// none. A snapshot file that is cut short or doesn't match its CRC-32 is `damaged`,
+    /// with no data: the host has kept it as snapshot-unreadable.
     Snapshot {
         #[serde(with = "serde_bytes")]
         data: Option<Vec<u8>>,
+        damaged: bool,
     },
     /// After `Effect::ReplayLog`'s messages: the number of the last message that went
     /// to an earlier program. Messages numbered after it are new.

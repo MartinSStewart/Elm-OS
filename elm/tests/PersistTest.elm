@@ -65,6 +65,9 @@ with its number), the number of the last message logged, and other files by path
 -}
 type alias Host =
     { snapshot : Maybe Bytes
+
+    -- The snapshot file is cut short or isn't its CRC-32 (the host checks them).
+    , damaged : Bool
     , log : List ( Int, HostIn )
     , last : Int
     , files : Dict String Bytes
@@ -73,7 +76,7 @@ type alias Host =
 
 emptyHost : Host
 emptyHost =
-    { snapshot = Nothing, log = [], last = 0, files = Dict.empty }
+    { snapshot = Nothing, damaged = False, log = [], last = 0, files = Dict.empty }
 
 
 type alias State =
@@ -115,7 +118,17 @@ hostEffect : Int -> Effect -> ( List (Persist.Msg Main.Msg), Host ) -> ( List (P
 hostEffect upto effect ( answers, host ) =
     case effect of
         Effect.ReadSnapshot ->
-            ( answers ++ [ Persist.GotSnapshot host.snapshot ], host )
+            ( answers
+                ++ [ Persist.GotSnapshot
+                        (if host.damaged then
+                            { data = Nothing, damaged = True }
+
+                         else
+                            { data = host.snapshot, damaged = False }
+                        )
+                   ]
+            , host
+            )
 
         Effect.ReplayLog { after } ->
             ( answers
@@ -133,7 +146,7 @@ hostEffect upto effect ( answers, host ) =
             )
 
         Effect.WriteSnapshot { data, seq } ->
-            ( answers, { host | snapshot = Just (Persist.frame data), log = List.filter (\( n, _ ) -> n > seq) host.log } )
+            ( answers, { host | snapshot = Just data, log = List.filter (\( n, _ ) -> n > seq) host.log } )
 
         Effect.WriteFile { path, data } ->
             ( answers, { host | files = Dict.insert path data host.files } )
@@ -215,32 +228,6 @@ text string =
     BE.encode (BE.string string)
 
 
-bytes : List Int -> Bytes
-bytes ints =
-    BE.encode (BE.sequence (List.map BE.unsignedInt8 ints))
-
-
-list : Bytes -> List Int
-list data =
-    BD.decode
-        (BD.loop ( Bytes.width data, [] )
-            (\( left, done ) ->
-                if left <= 0 then
-                    BD.succeed (BD.Done (List.reverse done))
-
-                else
-                    BD.map (\b -> BD.Loop ( left - 1, b :: done )) BD.unsignedInt8
-            )
-        )
-        data
-        |> Maybe.withDefault []
-
-
-join : List Bytes -> Bytes
-join parts =
-    BE.encode (BE.sequence (List.map BE.bytes parts))
-
-
 pending : Host -> List String
 pending host =
     (Persist.restore Main.persistConfig ElmOs.codecs host.snapshot).pending
@@ -253,44 +240,6 @@ suite =
             (\_ -> Persist.crc32 (text "123456789") |> Expect.equal 0xCBF43926)
         , Test.test "CRC-32 of non-ASCII text is of its UTF-8 bytes"
             (\_ -> Persist.crc32 (text "é€😀") |> Expect.equal 0x84D8CDA6)
-        , Test.test "the host frames a snapshot the same way"
-            (\_ -> Persist.frame (text "[1]") |> Expect.equal (text "3 4c2f32b8 [1]\n"))
-        , Test.test "entries read back"
-            (\_ ->
-                Persist.unframe (join [ Persist.frame (text "[1,2]"), Persist.frame (bytes [ 10, 0, 255 ]), Persist.frame (text "") ])
-                    |> Expect.equal [ text "[1,2]", bytes [ 10, 0, 255 ], text "" ]
-            )
-        , Test.test "an entry cut short is dropped"
-            (\_ ->
-                let
-                    both =
-                        list (join [ Persist.frame (text "[1,2]"), Persist.frame (text "[3,4]") ])
-                in
-                List.range 0 (List.length both)
-                    |> List.map (\n -> List.length (Persist.unframe (bytes (List.take n both))))
-                    |> Expect.equal (List.repeat 17 0 ++ List.repeat 17 1 ++ [ 2 ])
-            )
-        , Test.test "a damaged entry and everything after it are dropped"
-            (\_ ->
-                Persist.unframe
-                    (join
-                        [ Persist.frame (text "[1,2]")
-                        , Persist.frame (text "[3,4]")
-                            |> list
-                            |> List.map
-                                (\b ->
-                                    if b == 51 then
-                                        53
-
-                                    else
-                                        b
-                                )
-                            |> bytes
-                        , Persist.frame (text "[5,6]")
-                        ]
-                    )
-                    |> Expect.equal [ text "[1,2]" ]
-            )
         , Test.test "the generated codec reads back the Model it wrote"
             (\_ ->
                 let
@@ -420,13 +369,23 @@ suite =
                         boot emptyHost session
 
                     other =
-                        Persist.frame (text "[\"00000000\",0,[]]")
+                        text "[\"00000000\",0,[]]"
 
                     ( model, after ) =
                         restart { host | snapshot = Just other }
                 in
                 ( model, Dict.get "/data/snapshot-unreadable" after.files )
                     |> Expect.equal ( Just Main.persistConfig.init, Just other )
+            )
+        , Test.test "a snapshot the host found damaged starts afresh, and its log isn't replayed"
+            (\_ ->
+                let
+                    ( _, host ) =
+                        boot emptyHost session
+                in
+                restart { host | damaged = True }
+                    |> Tuple.first
+                    |> Expect.equal (Just Main.persistConfig.init)
             )
         , Test.test "a snapshot in the JSON format before Wire3 starts afresh, and is kept"
             (\_ ->
@@ -435,7 +394,7 @@ suite =
                         restart (Tuple.second (boot emptyHost session))
 
                     old =
-                        Persist.frame (text "[\"elmos-persist-5\",11,\"00000000\",7,[],[]]")
+                        text "[\"elmos-persist-5\",11,\"00000000\",7,[],[]]"
 
                     ( model, after ) =
                         restart { host | snapshot = Just old }

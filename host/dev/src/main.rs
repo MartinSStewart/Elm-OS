@@ -486,8 +486,12 @@ impl Runner {
                 }
             }
             Effect::ReadSnapshot => {
-                let data = std::fs::read(self.data.join("snapshot")).ok();
-                elm::send(&ToElm::Snapshot { data });
+                let file = common::msglog::read_snapshot(&self.data.join("snapshot"), &self.data.join("snapshot-unreadable"));
+                if let common::msglog::SnapshotFile::Damaged { kept } = &file {
+                    log!("dev", "the snapshot is cut short or not its CRC-32; kept as snapshot-unreadable: {kept:?}");
+                }
+                let (data, damaged) = file.answer();
+                elm::send(&ToElm::Snapshot { data, damaged });
             }
             Effect::WriteSnapshot { data, seq } => {
                 let path = self.data.join("snapshot");

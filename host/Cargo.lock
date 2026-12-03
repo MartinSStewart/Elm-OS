@@ -208,6 +208,7 @@ dependencies = [
 name = "common"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "image-webp",
  "libc",
 ]

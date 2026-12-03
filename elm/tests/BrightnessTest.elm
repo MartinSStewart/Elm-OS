@@ -68,7 +68,7 @@ suite =
                     model =
                         Brightness.update (Brightness.Dir (Just [])) Brightness.init |> Tuple.first
                 in
-                ( Brightness.percentText model, Brightness.step 1 model |> Tuple.second )
+                ( Brightness.percentText model, Brightness.step Nothing 1 model |> Tuple.second )
                     |> Expect.equal ( Nothing, [] )
             )
         , Test.test "takes the level the firmware set, without writing it"
@@ -80,7 +80,7 @@ suite =
         , Test.test "prefers the firmware's backlight"
             (\_ ->
                 found twoBacklights Brightness.init
-                    |> Brightness.step 1
+                    |> Brightness.step Nothing 1
                     |> Tuple.second
                     |> writes
                     |> Expect.equal [ ( "/sys/class/backlight/acpi_video0/brightness", "6" ) ]
@@ -92,10 +92,10 @@ suite =
                         found intelOnly Brightness.init
 
                     ( up, upEffects ) =
-                        Brightness.step 1 model
+                        Brightness.step Nothing 1 model
 
                     ( down, downEffects ) =
-                        Brightness.step -1 model
+                        Brightness.step Nothing -1 model
                 in
                 ( ( Brightness.percentText up, writes upEffects ), ( Brightness.percentText down, writes downEffects ) )
                     |> Expect.equal
@@ -107,7 +107,7 @@ suite =
             (\_ ->
                 let
                     repeat n direction start =
-                        List.foldl (\_ m -> Brightness.step direction m |> Tuple.first) start (List.range 1 n)
+                        List.foldl (\_ m -> Brightness.step Nothing direction m |> Tuple.first) start (List.range 1 n)
 
                     model =
                         found intelOnly Brightness.init
@@ -118,8 +118,8 @@ suite =
         , Test.test "from 1%, one step up is 5%"
             (\_ ->
                 found intelOnly Brightness.init
-                    |> (\model -> List.foldl (\_ m -> Brightness.step -1 m |> Tuple.first) model (List.range 1 30))
-                    |> Brightness.step 1
+                    |> (\model -> List.foldl (\_ m -> Brightness.step Nothing -1 m |> Tuple.first) model (List.range 1 30))
+                    |> Brightness.step Nothing 1
                     |> Tuple.first
                     |> Brightness.percentText
                     |> Expect.equal (Just "5%")
@@ -128,7 +128,7 @@ suite =
             (\_ ->
                 let
                     saved =
-                        found intelOnly Brightness.init |> Brightness.step 1 |> Tuple.first
+                        found intelOnly Brightness.init |> Brightness.step Nothing 1 |> Tuple.first
                 in
                 Brightness.update (Brightness.Files intelOnly) saved
                     |> Tuple.second

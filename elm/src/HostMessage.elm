@@ -82,8 +82,9 @@ type ToElm
       -- Once a second, with the wall clock (the host's CLOCK_REALTIME, set from the
       -- network: host/init/src/net/ntp.rs).
     | Tick Time.Posix
-      -- The snapshot file's bytes (Persist.elm).
-    | Snapshot (Maybe Bytes)
+      -- What the last snapshot written holds, which the host checked against its length
+      -- and CRC-32 (Persist.elm). `damaged`: the file is cut short or isn't its CRC-32.
+    | Snapshot { data : Maybe Bytes, damaged : Bool }
       -- After the logged messages Persist asked for again: the number of the last one
       -- an earlier program got.
     | ReplayDone Int
@@ -266,7 +267,9 @@ decoder =
                         BD.map (\ms -> Tick (Time.millisToPosix (round ms))) P.decodeFloat64
 
                     25 ->
-                        BD.map Snapshot (P.decodeMaybe P.decodeBytes)
+                        BD.map2 (\data damaged -> Snapshot { data = data, damaged = damaged })
+                            (P.decodeMaybe P.decodeBytes)
+                            P.decodeBool
 
                     26 ->
                         BD.map ReplayDone P.decodeUnsigned
