@@ -1,6 +1,6 @@
 module Evergreen.Migrate.Local exposing (model)
 
-{-| How the running build's Model becomes this build's (changed: Brightness.Model).
+{-| How the running build's Model becomes this build's (changed: BootInfo.Battery; new: BootInfo.BatteryStatus).
 
 Made on this computer, for this build only, and never committed. Evergreen.Local is a copy
 of the running build's types and code, and Evergreen.LocalNew of this build's (sharing the
@@ -9,9 +9,9 @@ tell what to do, it wrote `Unimplemented`, which doesn't compile: replace each o
 call either build's code, such as `Evergreen.LocalNew.Calculator.init`.
 -}
 
-import Evergreen.Local.Brightness
+import Evergreen.Local.BootInfo
 import Evergreen.Local.Main
-import Evergreen.LocalNew.Brightness
+import Evergreen.LocalNew.BootInfo
 import Evergreen.LocalNew.Main
 import SeqDict
 
@@ -51,8 +51,8 @@ migrate_Main_Model old =
     , geoUrl = old.geoUrl
     , weatherUrl = old.weatherUrl
     , system = old.system
-    , bootInfo = old.bootInfo
-    , brightness = migrate_Brightness_Model old.brightness
+    , bootInfo = migrate_BootInfo_Model old.bootInfo
+    , brightness = old.brightness
     , aboutOpen = old.aboutOpen
     , newsOpen = old.newsOpen
     , news = old.news
@@ -86,11 +86,16 @@ migrate_Main_Model old =
     }
 
 
-migrate_Brightness_Model : Evergreen.Local.Brightness.Model -> Evergreen.LocalNew.Brightness.Model
-migrate_Brightness_Model old =
-    { backlight = Maybe.map migrate_Brightness_Backlight old.backlight
-    , level = old.level
-    , lastAdjusted = Nothing
+migrate_BootInfo_Model : Evergreen.Local.BootInfo.Model -> Evergreen.LocalNew.BootInfo.Model
+migrate_BootInfo_Model old =
+    { image = migrate_BootInfo_Image old.image
+    , seconds = old.seconds
+    , gptDisks = old.gptDisks
+    , battery = Maybe.map migrate_BootInfo_Battery old.battery
+    , cpufreqPolicies = old.cpufreqPolicies
+    , clock = Maybe.map migrate_BootInfo_Clock old.clock
+    , boot = Maybe.map migrate_BootInfo_BootTimes old.boot
+    , firmwareMs = old.firmwareMs
     }
 
 
@@ -170,8 +175,43 @@ migrate_Main_ScreenshotPreview old =
     }
 
 
-migrate_Brightness_Backlight : Evergreen.Local.Brightness.Backlight -> Evergreen.LocalNew.Brightness.Backlight
-migrate_Brightness_Backlight old =
-    { path = old.path
-    , max = old.max
+migrate_BootInfo_Battery : Evergreen.Local.BootInfo.Battery -> Evergreen.LocalNew.BootInfo.Battery
+migrate_BootInfo_Battery old =
+    { batteries = old.batteries
+    , percent = old.percent
+    , status = Evergreen.LocalNew.BootInfo.BatteryStatusUnknown
     }
+
+
+migrate_BootInfo_BootTimes : Evergreen.Local.BootInfo.BootTimes -> Evergreen.LocalNew.BootInfo.BootTimes
+migrate_BootInfo_BootTimes old =
+    { initMs = old.initMs
+    , elmMs = old.elmMs
+    , frameMs = old.frameMs
+    }
+
+
+migrate_BootInfo_Clock : Evergreen.Local.BootInfo.Clock -> Evergreen.LocalNew.BootInfo.Clock
+migrate_BootInfo_Clock old =
+    { minMhz = old.minMhz
+    , maxMhz = old.maxMhz
+    , limitMhz = old.limitMhz
+    , governor = old.governor
+    , hint = old.hint
+    }
+
+
+migrate_BootInfo_Image : Evergreen.Local.BootInfo.Image -> Evergreen.LocalNew.BootInfo.Image
+migrate_BootInfo_Image old =
+    case old of
+        Evergreen.Local.BootInfo.Hashing w3_x0 ->
+            Evergreen.LocalNew.BootInfo.Hashing w3_x0
+
+        Evergreen.Local.BootInfo.LookingForStick ->
+            Evergreen.LocalNew.BootInfo.LookingForStick
+
+        Evergreen.Local.BootInfo.Hashed w3_x0 w3_x1 ->
+            Evergreen.LocalNew.BootInfo.Hashed w3_x0 w3_x1
+
+        Evergreen.Local.BootInfo.NoImage ->
+            Evergreen.LocalNew.BootInfo.NoImage

@@ -188,7 +188,6 @@ view model size =
                     ++ restartLines model size2
                     ++ statsLines
                     ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
-                            :: line "Battery" (BootInfo.batteryText model.bootInfo) size2
                             :: brightnessLine model.brightness
                             :: List.map (\( label, text ) -> line label text size2) (BootInfo.bootRows seconds model.bootInfo)
                        )

@@ -11,6 +11,7 @@ unless its module exposes a `modelTree<Type>` that says how to show it.
 import About.Types
 import AsciiCollab
 import AsciiCollab.Types
+import BootInfo
 import Calculator
 import Calculator.Types
 import Code.Types
@@ -551,7 +552,7 @@ args_AsciiCollab_Types_UserId put value i =
 
 
 tree_BootInfo_Battery put value =
-    ModelTree.record [ "batteries", "percent", "status", "minutes" ] (field_BootInfo_Battery put value)
+    ModelTree.record [ "batteries", "percent", "status" ] (field_BootInfo_Battery put value)
 
 
 field_BootInfo_Battery put value i =
@@ -562,11 +563,53 @@ field_BootInfo_Battery put value i =
         1 ->
             ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | percent = x })) value.percent
 
-        2 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | status = x })) value.status
+        _ ->
+            tree_BootInfo_BatteryStatus (ModelTree.Put (\x -> ModelTree.apply put { value | status = x })) value.status
+
+
+tree_BootInfo_BatteryStatus put value =
+    case value of
+        BootInfo.Charging _ ->
+            ModelTree.variant "Charging" 1 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
+
+        BootInfo.FullyCharged ->
+            ModelTree.variant "FullyCharged" 0 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
+
+        BootInfo.Discharging _ ->
+            ModelTree.variant "Discharging" 1 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
+
+        BootInfo.BatteryStatusUnknown ->
+            ModelTree.variant "BatteryStatusUnknown" 0 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
+
+
+args_BootInfo_BatteryStatus put value i =
+    case value of
+        BootInfo.Charging a0 ->
+            ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\new -> ModelTree.apply put (BootInfo.Charging new))) a0
+
+        BootInfo.FullyCharged ->
+            ModelTree.noChild i
+
+        BootInfo.Discharging a0 ->
+            ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\new -> ModelTree.apply put (BootInfo.Discharging new))) a0
+
+        BootInfo.BatteryStatusUnknown ->
+            ModelTree.noChild i
+
+
+names_BootInfo_BatteryStatus =
+    [ "FullyCharged"
+    , "BatteryStatusUnknown"
+    ]
+
+
+choose_BootInfo_BatteryStatus put i =
+    case i of
+        0 ->
+            ModelTree.apply put BootInfo.FullyCharged
 
         _ ->
-            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | minutes = x })) value.minutes
+            ModelTree.apply put BootInfo.BatteryStatusUnknown
 
 
 tree_BootInfo_BootTimes put value =

@@ -1,11 +1,11 @@
 module BootInfo exposing
     ( Battery
+    , BatteryStatus(..)
     , BootTimes
     , Clock
     , Image
     , Input(..)
     , Model
-    , batteryText
     , bootRows
     , buildText
     , clockText
@@ -45,6 +45,7 @@ and says when the first frame was on screen; working out what they mean is here.
 
 import Array exposing (Array)
 import Dict exposing (Dict)
+import Duration exposing (Duration)
 import Effect exposing (Effect)
 
 
@@ -72,7 +73,14 @@ type alias Clock =
 
 
 type alias Battery =
-    { batteries : Int, percent : Maybe Float, status : String, minutes : Maybe Float }
+    { batteries : Int, percent : Maybe Float, status : BatteryStatus }
+
+
+type BatteryStatus
+    = Charging (Maybe Duration)
+    | FullyCharged
+    | Discharging (Maybe Duration)
+    | BatteryStatusUnknown
 
 
 {-| Milliseconds since the kernel started.
@@ -425,7 +433,9 @@ battery files =
             Dict.values supplies
                 |> List.filter
                     (\attrs ->
-                        Dict.get "type" attrs == Just "Battery" && Dict.get "scope" attrs /= Just "Device" && Dict.get "present" attrs /= Just "0"
+                        (Dict.get "type" attrs == Just "Battery")
+                            && (Dict.get "scope" attrs /= Just "Device")
+                            && (Dict.get "present" attrs /= Just "0")
                     )
 
         number attrs name =
@@ -494,21 +504,27 @@ battery files =
 
         else
             Nothing
-    , status = status
-    , minutes =
-        if haveAmounts && sum .rate > 0 then
-            case status of
-                "Discharging" ->
-                    Just (60 * sum .now / sum .rate)
+    , status =
+        case status of
+            "Charging" ->
+                if haveAmounts && sum .rate > 0 then
+                    max 0 (sum .full - sum .now) / sum .rate |> Duration.seconds |> Just |> Charging
 
-                "Charging" ->
-                    Just (60 * max 0 (sum .full - sum .now) / sum .rate)
+                else
+                    Charging Nothing
 
-                _ ->
-                    Nothing
+            "Full" ->
+                FullyCharged
 
-        else
-            Nothing
+            "Discharging" ->
+                if haveAmounts && sum .rate > 0 then
+                    sum .now / sum .rate |> Duration.seconds |> Just |> Discharging
+
+                else
+                    Discharging Nothing
+
+            _ ->
+                BatteryStatusUnknown
     }
 
 
@@ -544,11 +560,12 @@ setClockPolicy model =
         wanted =
             case model.battery of
                 Just info ->
-                    if info.batteries > 0 && info.status == "Discharging" then
-                        "powersave"
+                    case ( info.batteries > 0, info.status ) of
+                        ( True, Discharging _ ) ->
+                            "powersave"
 
-                    else
-                        "performance"
+                        _ ->
+                            "performance"
 
                 Nothing ->
                     -- not read yet
@@ -629,46 +646,6 @@ clockText model =
 
             else
                 "?"
-
-
-batteryText : Model -> String
-batteryText model =
-    case model.battery of
-        Just info ->
-            if info.batteries == 0 then
-                "none"
-
-            else
-                [ Maybe.map (\p -> String.fromInt (round p) ++ "%") info.percent
-                , if info.status == "" then
-                    Nothing
-
-                  else
-                    Just (String.toLower info.status)
-                , Maybe.map
-                    (\m ->
-                        hoursAndMinutes m
-                            ++ (if info.status == "Charging" then
-                                    " to full"
-
-                                else
-                                    " left"
-                               )
-                    )
-                    info.minutes
-                ]
-                    |> List.filterMap identity
-                    |> String.join ", "
-                    |> (\text ->
-                            if text == "" then
-                                "unknown"
-
-                            else
-                                text
-                       )
-
-        Nothing ->
-            "?"
 
 
 hoursAndMinutes : Float -> String

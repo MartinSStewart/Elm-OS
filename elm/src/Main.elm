@@ -4202,7 +4202,23 @@ toolbar model display =
                                                             , fillColor = Color.fillColor
                                                             }
                                                     }
-                                                    (String.fromInt (round percent) ++ "%" |> Ui.text)
+                                                    (String.fromInt (round percent)
+                                                        ++ "%"
+                                                        ++ (case battery.status of
+                                                                BootInfo.Charging _ ->
+                                                                    "+"
+
+                                                                BootInfo.Discharging _ ->
+                                                                    "-"
+
+                                                                BootInfo.FullyCharged ->
+                                                                    ""
+
+                                                                BootInfo.BatteryStatusUnknown ->
+                                                                    "?"
+                                                           )
+                                                        |> Ui.text
+                                                    )
 
                                             Nothing ->
                                                 Ui.empty
