@@ -679,15 +679,25 @@ fadeScrollbars timeElapsed mouse hovered model =
                 model.uiState
                 hoveredScrollbars
 
-        -- Nothing if the mouse isn't over the element (or has been still a while), else
-        -- whether it is over its scroll bar.
-        scrollbarHovered : id -> Maybe Bool
-        scrollbarHovered id =
-            if model.mouseStill.seconds |> Quantity.lessThan mouseStillDuration then
-                SeqDict.get id hoveredScrollbars |> Maybe.map Tuple.first
+        scrollbarHovered : Bool -> id -> Scrollbar.IsHovered
+        scrollbarHovered alwaysShow id =
+            if not alwaysShow && (model.mouseStill.seconds |> Quantity.greaterThan (Duration.seconds 1)) then
+                Scrollbar.IsNotHovered
 
             else
-                Nothing
+                case SeqDict.get id hoveredScrollbars |> Maybe.map Tuple.first of
+                    Just True ->
+                        Scrollbar.ScrollbarHovered
+
+                    Just False ->
+                        Scrollbar.ViewportHovered
+
+                    Nothing ->
+                        if alwaysShow then
+                            Scrollbar.ViewportHovered
+
+                        else
+                            Scrollbar.IsNotHovered
     in
     { model
         | uiState =
@@ -698,16 +708,16 @@ fadeScrollbars timeElapsed mouse hovered model =
                             value
 
                         TextInputMultilineState multiline ->
-                            Scrollbar.fade timeElapsed (scrollbarHovered id) multiline |> TextInputMultilineState
+                            Scrollbar.fade timeElapsed (scrollbarHovered False id) multiline |> TextInputMultilineState
 
                         CodeEditorState editor ->
-                            Scrollbar.fade timeElapsed (scrollbarHovered id) editor |> CodeEditorState
+                            Scrollbar.fade timeElapsed (scrollbarHovered True id) editor |> CodeEditorState
 
                         ButtonState _ ->
                             value
 
                         ViewportState viewportModel ->
-                            Scrollbar.fade timeElapsed (scrollbarHovered id) viewportModel |> ViewportState
+                            Scrollbar.fade timeElapsed (scrollbarHovered False id) viewportModel |> ViewportState
                 )
                 withHovered
     }

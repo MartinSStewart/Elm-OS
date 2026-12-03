@@ -1,5 +1,6 @@
 module Scrollbar exposing
     ( Geometry
+    , IsHovered(..)
     , State
     , drag
     , fade
@@ -161,11 +162,17 @@ drag geometry grab y =
             0
 
 
+type IsHovered
+    = IsNotHovered
+    | ViewportHovered
+    | ScrollbarHovered
+
+
 {-| A frame of the scroll bar fading in or out and widening or narrowing. `hovered` is
 Nothing if the mouse isn't over the element (or has been still a while), else whether
 it is over the scroll bar.
 -}
-fade : Duration -> Maybe Bool -> State a -> State a
+fade : Duration -> IsHovered -> State a -> State a
 fade timeElapsed hovered state =
     let
         seconds : Float
@@ -185,8 +192,8 @@ fade timeElapsed hovered state =
                 max 0 (value - seconds / outSeconds)
     in
     { state
-        | scrollbarShown = towards (dragging || hovered /= Nothing) 0.15 0.4 state.scrollbarShown
-        , scrollbarWidened = towards (dragging || hovered == Just True) 0.1 0.2 state.scrollbarWidened
+        | scrollbarShown = towards (dragging || hovered /= IsNotHovered) 0.15 0.4 state.scrollbarShown
+        , scrollbarWidened = towards (dragging || hovered == ScrollbarHovered) 0.1 0.2 state.scrollbarWidened
     }
 
 
