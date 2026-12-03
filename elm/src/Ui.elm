@@ -723,14 +723,6 @@ fadeScrollbars timeElapsed mouse hovered model =
     }
 
 
-{-| Scroll bars fade out once the mouse has been still this many seconds (unless one is
-being dragged).
--}
-mouseStillDuration : Duration
-mouseStillDuration =
-    Duration.seconds 2
-
-
 insertElement : id -> ElementState -> Model id -> Model id
 insertElement id state model =
     { model | uiState = SeqDict.insert id state model.uiState }
