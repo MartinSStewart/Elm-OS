@@ -1679,7 +1679,7 @@ style windowSize model =
                   )
     in
     { fontSize = Sprite.Small
-    , width = width
+    , width = Quantity.min width (Units.ui (Tuple.first Sprite.monoCharSize * 124))
     , lines = max 1 ((Coord.yRaw windowSize - chrome - barHeight) // lineHeight)
     }
 

@@ -25,6 +25,7 @@ module Sprite exposing
     , lineHeight
     , linkAt
     , monoChar
+    , monoCharSize
     , move
     , rectangle
     , sampled
@@ -653,8 +654,8 @@ sansSize fontSize =
             24
 
 
-charSize : ( Int, Int )
-charSize =
+monoCharSize : ( Int, Int )
+monoCharSize =
     ( 10, 18 )
 
 
@@ -739,7 +740,7 @@ charTexturePosition char =
             asciiIndex char |> Maybe.withDefault questionMark
     in
     -- Each glyph's edge pixels are repeated around it in the atlas, so they are 2 pixels apart.
-    ( modBy charsPerRow index * (Tuple.first charSize + 2) + 1, index // charsPerRow * (Tuple.second charSize + 2) + 1 )
+    ( modBy charsPerRow index * (Tuple.first monoCharSize + 2) + 1, index // charsPerRow * (Tuple.second monoCharSize + 2) + 1 )
 
 
 {-| The Noto Sans file for a style.
@@ -805,7 +806,7 @@ lineMetrics fontSize =
             monoScale fontSize
     in
     { ascent = max f.ascent (pixelBaseline * m)
-    , descent = max f.descent ((Tuple.second charSize - pixelBaseline) * m)
+    , descent = max f.descent ((Tuple.second monoCharSize - pixelBaseline) * m)
     }
 
 
@@ -835,7 +836,7 @@ layoutLine fontSize font string =
         Mono ->
             let
                 advance =
-                    Tuple.first charSize * monoScale fontSize * 64
+                    Tuple.first monoCharSize * monoScale fontSize * 64
             in
             ( String.toList string |> List.indexedMap (\i c -> ( i * advance, c ))
             , String.length string * advance
@@ -1061,7 +1062,7 @@ customText uiScale fontSize clip segments position =
                                         case segment.font of
                                             Mono ->
                                                 ( monoRun s fontSize deviceClip segment.color ( (left64 + 32) // 64, (top + ascent - pixelBaseline * monoScale fontSize) * s ) segment.text
-                                                , String.length segment.text * Tuple.first charSize * monoScale fontSize * 64
+                                                , String.length segment.text * Tuple.first monoCharSize * monoScale fontSize * 64
                                                 )
 
                                             Sans style ->
@@ -1210,7 +1211,7 @@ monoRun s fontSize deviceClip color ( left, top ) string =
             monoScale fontSize * s
 
         ( charW, charH ) =
-            charSize
+            monoCharSize
     in
     String.toList string
         |> List.indexedMap
@@ -1224,7 +1225,7 @@ monoRun s fontSize deviceClip color ( left, top ) string =
                         ( left + i * charW * m, top )
                         ( charW * m, charH * m )
                         (charTexturePosition char)
-                        charSize
+                        monoCharSize
             )
         |> List.concat
 
@@ -1435,7 +1436,7 @@ monoChar color position char =
         []
 
     else
-        sprite color (Coord.toTuple position) charSize (charTexturePosition char) charSize
+        sprite color (Coord.toTuple position) monoCharSize (charTexturePosition char) monoCharSize
 
 
 {-| The size of text: its widest line by its lines.
@@ -1743,7 +1744,7 @@ wrapMonoLine fontSize limit64 line =
     let
         charWidth : Int
         charWidth =
-            Tuple.first charSize * monoScale fontSize * 64
+            Tuple.first monoCharSize * monoScale fontSize * 64
 
         -- How many characters fit on a line: at least two, the marker and one more.
         perLine : Int
@@ -2046,7 +2047,7 @@ width64 : FontSize -> Font -> String -> Int
 width64 fontSize font string =
     case font of
         Mono ->
-            String.length string * Tuple.first charSize * monoScale fontSize * 64
+            String.length string * Tuple.first monoCharSize * monoScale fontSize * 64
 
         Sans style ->
             let

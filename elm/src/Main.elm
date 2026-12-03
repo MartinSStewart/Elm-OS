@@ -4183,7 +4183,36 @@ toolbar model display =
             Ui.rowFill
                 { width = width, gap = 8 }
                 [ Shrink (Ui.row 4 buttons)
-                , Fill (\room -> Ui.right { width = Units.ui room } (clock (Units.ui room) model))
+                , Fill
+                    (\room ->
+                        Ui.right
+                            { width = Units.ui room }
+                            (Ui.row
+                                8
+                                [ case model.bootInfo.battery of
+                                    Just battery ->
+                                        case battery.percent of
+                                            Just percent ->
+                                                Ui.el
+                                                    { pad = Ui.paddingXY 6 3
+                                                    , style =
+                                                        Ui.BorderAndFill
+                                                            { borderWidth = 2
+                                                            , borderColor = Color.outlineColor
+                                                            , fillColor = Color.fillColor
+                                                            }
+                                                    }
+                                                    (String.fromInt (round percent) ++ "%" |> Ui.text)
+
+                                            Nothing ->
+                                                Ui.empty
+
+                                    Nothing ->
+                                        Ui.empty
+                                , clock (Units.ui room) model
+                                ]
+                            )
+                    )
                 ]
         )
 
