@@ -65,14 +65,33 @@ view lazyCache width height news =
                                 |> Ui.viewport { id = News News.Types.Viewport, viewportHeight = viewportHeight }
 
                         Nothing ->
-                            Ui.customText Sprite.Small [ { text = "Loading...", color = Color.textColor, font = Sprite.Sans Sprite.Italic, decorations = [], link = Nothing } ]
+                            Ui.customText
+                                Sprite.Small
+                                [ { text = "Loading..."
+                                  , color = Color.textColor
+                                  , font = Sprite.Sans Sprite.Italic
+                                  , decorations = []
+                                  , link = Nothing
+                                  }
+                                ]
 
                 LoadedNews days ->
                     Ui.lazy2 lazyCache daysView width days
-                        |> Ui.viewport { id = News News.Types.Viewport, viewportHeight = viewportHeight }
+                        |> Ui.viewport
+                            { id = News News.Types.Viewport
+                            , viewportHeight = viewportHeight
+                            }
 
                 NewsFailed string ->
-                    Ui.customText Sprite.Small [ { text = Effect.httpErrorToString string, color = Color.textColor, font = Sprite.Sans Sprite.Italic, decorations = [], link = Nothing } ]
+                    Ui.customText
+                        Sprite.Small
+                        [ { text = Effect.httpErrorToString string
+                          , color = Color.textColor
+                          , font = Sprite.Sans Sprite.Italic
+                          , decorations = []
+                          , link = Nothing
+                          }
+                        ]
             ]
         )
 

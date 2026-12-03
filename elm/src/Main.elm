@@ -1470,31 +1470,7 @@ appButton id =
                 Paint.Types.OpenButton ->
                     Just PaintApp
 
-                Paint.Types.CloseButton ->
-                    Nothing
-
-                Paint.Types.ClearButton ->
-                    Nothing
-
-                Paint.Types.UndoButton ->
-                    Nothing
-
-                Paint.Types.RedoButton ->
-                    Nothing
-
-                Paint.Types.Canvas ->
-                    Nothing
-
-                Paint.Types.ColorButton _ ->
-                    Nothing
-
-                Paint.Types.BrushButton _ ->
-                    Nothing
-
-                Paint.Types.ToolButton _ ->
-                    Nothing
-
-                Paint.Types.SizeButton _ _ ->
+                _ ->
                     Nothing
 
         Editor editorId ->
@@ -1502,13 +1478,7 @@ appButton id =
                 Editor.Types.OpenButton ->
                     Just EditorApp
 
-                Editor.Types.Input ->
-                    Nothing
-
-                Editor.Types.Window ->
-                    Nothing
-
-                Editor.Types.CloseButton ->
+                _ ->
                     Nothing
 
         Code codeId ->
@@ -1516,100 +1486,7 @@ appButton id =
                 Code.Types.OpenButton ->
                     Just CodeApp
 
-                Code.Types.Window ->
-                    Nothing
-
-                Code.Types.Input ->
-                    Nothing
-
-                Code.Types.CloseButton ->
-                    Nothing
-
-                Code.Types.ModulesViewport ->
-                    Nothing
-
-                Code.Types.ModuleButton _ ->
-                    Nothing
-
-                Code.Types.SaveButton ->
-                    Nothing
-
-                Code.Types.RevertButton ->
-                    Nothing
-
-                Code.Types.BuildButton ->
-                    Nothing
-
-                Code.Types.DeployedButton ->
-                    Nothing
-
-                Code.Types.ErrorsCloseButton ->
-                    Nothing
-
-                Code.Types.ErrorsViewport ->
-                    Nothing
-
-                Code.Types.CommitButton ->
-                    Nothing
-
-                Code.Types.CommitCloseButton ->
-                    Nothing
-
-                Code.Types.CommitViewport ->
-                    Nothing
-
-                Code.Types.TokenInput ->
-                    Nothing
-
-                Code.Types.MessageInput ->
-                    Nothing
-
-                Code.Types.PushButton ->
-                    Nothing
-
-                Code.Types.FindInput ->
-                    Nothing
-
-                Code.Types.ReplaceInput ->
-                    Nothing
-
-                Code.Types.FindPreviousButton ->
-                    Nothing
-
-                Code.Types.FindNextButton ->
-                    Nothing
-
-                Code.Types.ReplaceButton ->
-                    Nothing
-
-                Code.Types.ReplaceAllButton ->
-                    Nothing
-
-                Code.Types.FindCloseButton ->
-                    Nothing
-
-                Code.Types.UsagesViewport ->
-                    Nothing
-
-                Code.Types.UsageButton _ ->
-                    Nothing
-
-                Code.Types.UsagesCloseButton ->
-                    Nothing
-
-                Code.Types.ProblemsViewport ->
-                    Nothing
-
-                Code.Types.ActionButton _ ->
-                    Nothing
-
-                Code.Types.MoveTargetInput ->
-                    Nothing
-
-                Code.Types.MoveTargetButton _ ->
-                    Nothing
-
-                Code.Types.RenameInput ->
+                _ ->
                     Nothing
 
         ScreenshotViewer id2 ->
@@ -1617,28 +1494,7 @@ appButton id =
                 ScreenshotViewer.Types.OpenButton ->
                     Just ScreenshotViewerApp
 
-                ScreenshotViewer.Types.CloseButton ->
-                    Nothing
-
-                ScreenshotViewer.Types.PreviewList ->
-                    Nothing
-
-                ScreenshotViewer.Types.Preview _ ->
-                    Nothing
-
-                ScreenshotViewer.Types.ImageArea ->
-                    Nothing
-
-                ScreenshotViewer.Types.ZoomInButton ->
-                    Nothing
-
-                ScreenshotViewer.Types.ZoomOutButton ->
-                    Nothing
-
-                ScreenshotViewer.Types.ActualSizeButton ->
-                    Nothing
-
-                ScreenshotViewer.Types.FitButton ->
+                _ ->
                     Nothing
 
         Install id2 ->
@@ -1710,10 +1566,7 @@ appButton id =
                 AsciiCollab.Types.OpenButton ->
                     Just AsciiCollabApp
 
-                AsciiCollab.Types.CloseButton ->
-                    Nothing
-
-                AsciiCollab.Types.GridArea ->
+                _ ->
                     Nothing
 
         Lazy _ ->
@@ -1724,28 +1577,7 @@ appButton id =
                 Network.Types.OpenButton ->
                     Just NetworkApp
 
-                Network.Types.CloseButton ->
-                    Nothing
-
-                Network.Types.RefreshButton ->
-                    Nothing
-
-                Network.Types.NetworkButton _ ->
-                    Nothing
-
-                Network.Types.PasswordInput ->
-                    Nothing
-
-                Network.Types.ShowPasswordButton ->
-                    Nothing
-
-                Network.Types.ConnectButton ->
-                    Nothing
-
-                Network.Types.DisconnectButton ->
-                    Nothing
-
-                Network.Types.NetworkListViewport ->
+                _ ->
                     Nothing
 
         PowerOffButton ->
@@ -1889,7 +1721,17 @@ clickElement model id =
                                 _ ->
                                     LoadingNews Nothing
                       }
-                    , [ News.request "news" [ Date.fromCalendarDate 2026 Time.Nov 9, Date.fromCalendarDate 2026 Time.Nov 8 ] ]
+                    , case model.time of
+                        Just time ->
+                            [ News.request
+                                "news"
+                                [ Date.fromPosix Time.utc time
+                                , Date.fromPosix Time.utc time |> Date.add Date.Days -1
+                                ]
+                            ]
+
+                        Nothing ->
+                            []
                     )
 
                 ( False, _ ) ->
