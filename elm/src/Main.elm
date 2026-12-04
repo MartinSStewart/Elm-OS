@@ -892,7 +892,11 @@ step event model =
                 cursor =
                     uiMouse model
             in
-            if model.showUiBorders then
+            if model.paint.pickingColor then
+                -- The paint program's colour picker: this click, wherever it is, only chooses.
+                ( { model | paint = Paint.chooseColor (colorUnderMouse model) model.paint }, [] )
+
+            else if model.showUiBorders then
                 -- The outline mode's inspector: a click shows where the element under the
                 -- mouse was made, and doesn't press it.
                 let
@@ -965,6 +969,14 @@ step event model =
                             ( Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
                                 ( { model
                                     | paint = Paint.startStroke (Coord.minus relativePositionToUi cursor) model.paint
+                                    , uiState = Ui.setFocus Nothing model.uiState
+                                  }
+                                , []
+                                )
+
+                            ( Paint (Paint.Types.ColorSlider channel), { relativePositionToUi } ) :: _ ->
+                                ( { model
+                                    | paint = Paint.startSlider channel (Coord.xRaw (Coord.minus relativePositionToUi cursor)) model.paint
                                     , uiState = Ui.setFocus Nothing model.uiState
                                   }
                                 , []
@@ -1060,7 +1072,7 @@ step event model =
                 Nothing ->
                     case paintCanvasUnderMouse model of
                         Just mouse ->
-                            ( { model | paint = Paint.wheel mouse model.ctrl model.shift clicks model.paint }, [] )
+                            ( { model | paint = Paint.wheel (appUiSize PaintApp model) mouse model.ctrl model.shift clicks model.paint }, [] )
 
                         Nothing ->
                             scrollUnderMouse (Scroll.WheelClicks clicks) model
@@ -1068,7 +1080,7 @@ step event model =
         Scroll across pixels pinch ->
             case paintCanvasUnderMouse model of
                 Just mouse ->
-                    ( { model | paint = Paint.scrolledBy mouse model.ctrl ( across, pixels ) pinch model.paint }, [] )
+                    ( { model | paint = Paint.scrolledBy (appUiSize PaintApp model) mouse model.ctrl ( across, pixels ) pinch model.paint }, [] )
 
                 Nothing ->
                     scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
@@ -1138,6 +1150,13 @@ step event model =
 
             else if key == Keyboard.BrightnessDown then
                 changeBrightness -1 model
+
+            else if model.paint.pickingColor && key == Keyboard.Escape then
+                let
+                    paint =
+                        model.paint
+                in
+                ( { model | paint = { paint | pickingColor = False } }, [] )
 
             else if model.takingScreenshot /= Nothing && key == Keyboard.Escape then
                 ( { model | takingScreenshot = Nothing }, [] )
@@ -1900,7 +1919,7 @@ clickElement model id =
             webViewerClick uiId2 model
 
         Paint uiId2 ->
-            ( { model | paint = Paint.onClick uiId2 model.paint }, [] )
+            ( { model | paint = Paint.onClick (appUiSize PaintApp model) uiId2 model.paint }, [] )
 
         Install uiId2 ->
             Install.onClick uiId2 model.install |> Tuple.mapFirst (\install -> { model | install = install })
@@ -3012,11 +3031,14 @@ whatever the UI under the mouse asks for (`Ui.cursorAt`). `uis` is each display'
 -}
 cursorShape : Model -> List ( Display, Ui.Element UiId ) -> Cursor
 cursorShape model uis =
-    case model.takingScreenshot of
-        Just _ ->
+    case ( model.takingScreenshot, model.paint.pickingColor ) of
+        ( Just _, _ ) ->
             Cursor.Crosshair
 
-        Nothing ->
+        ( Nothing, True ) ->
+            Cursor.Crosshair
+
+        ( Nothing, False ) ->
             let
                 display =
                     mouseDisplay model
@@ -3326,11 +3348,39 @@ paintStroke before after =
             { after | paint = Paint.strokeBy by after.paint }
 
         Nothing ->
-            if after.paint.panning then
-                { after | paint = Paint.panBy (Coord.toTuple by |> Tuple.mapBoth toFloat toFloat) after.paint }
+            if after.paint.slider /= Nothing then
+                { after | paint = Paint.slideBy (Coord.xRaw by) after.paint }
+
+            else if after.paint.panning then
+                { after | paint = Paint.panBy (appUiSize PaintApp after) (Coord.toTuple by |> Tuple.mapBoth toFloat toFloat) after.paint }
 
             else
                 after
+
+
+{-| The colour the screen shows under the mouse, which the paint program's colour picker
+takes (see Sprite.colorAt: not text). The colour it has now, if there's nothing to see.
+-}
+colorUnderMouse : Model -> Color
+colorUnderMouse model =
+    let
+        display : Display
+        display =
+            mouseDisplay model
+
+        ( x, y ) =
+            Coord.toTuple (Display.local display model.mouse) |> Tuple.mapBoth toFloat toFloat
+    in
+    Ui.view
+        model.uiState
+        (Maybe.withDefault (Time.millisToPosix 0) model.time)
+        (Display.uiScale display)
+        False
+        Nothing
+        display.size
+        (displayUi model display)
+        |> Sprite.colorAt (Units.scaleInt (Display.uiScale display)) ( x, y )
+        |> Maybe.withDefault model.paint.color
 
 
 {-| Where the mouse is on the paint canvas, if it is over it.
@@ -3623,8 +3673,8 @@ appConfig app model =
 
         PaintApp ->
             { name = "Paint"
-            , view = \_ -> Paint.view model.paint
-            , limits = Paint.appSize
+            , view = \size -> Paint.view size model.paint
+            , limits = Paint.limits
             }
 
         EditorApp ->

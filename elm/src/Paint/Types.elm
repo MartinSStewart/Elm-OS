@@ -1,4 +1,4 @@
-module Paint.Types exposing (Tool(..), UiId(..))
+module Paint.Types exposing (Space(..), Tool(..), UiId(..))
 
 {-| The ids of the paint program's elements. They are here and not in Paint.elm because
 UiId.elm holds them (see its note).
@@ -12,6 +12,16 @@ import Sprites
 type Tool
     = Pen
     | Fill
+
+
+{-| The colour space the colour sliders show.
+-}
+type Space
+    = Rgb
+    | Hsl
+    | Hsv
+      -- CIELAB.
+    | Lab
 
 
 type UiId
@@ -39,3 +49,8 @@ type UiId
     | DeleteButton String
       -- A sprite of the texture atlas at a UI scale (1 or 2): opens it.
     | SpriteButton Sprites.Name Int
+      -- A colour slider, by its channel (0 to 2).
+    | ColorSlider Int
+    | SpaceButton Space
+      -- The next click, anywhere, chooses the colour under the mouse.
+    | PickButton

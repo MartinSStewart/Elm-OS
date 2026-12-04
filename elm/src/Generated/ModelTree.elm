@@ -4144,7 +4144,7 @@ field_Paint_Canvas put value i =
 
 
 tree_Paint_Model put value =
-    ModelTree.record [ "isOpen", "canvas", "color", "brush", "tool", "undoable", "redoable", "saved", "picking", "pixels", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
+    ModelTree.record [ "isOpen", "canvas", "color", "space", "channels", "slider", "pickingColor", "brush", "tool", "undoable", "redoable", "saved", "picking", "pixels", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
 
 
 field_Paint_Model put value i =
@@ -4159,33 +4159,45 @@ field_Paint_Model put value i =
             ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x -> ModelTree.apply put { value | color = x })) value.color
 
         3 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | brush = x })) value.brush
+            tree_Paint_Types_Space (ModelTree.Put (\x -> ModelTree.apply put { value | space = x })) value.space
 
         4 ->
-            tree_Paint_Types_Tool (ModelTree.Put (\x -> ModelTree.apply put { value | tool = x })) value.tool
+            ModelTree.tuple3 ModelTree.float ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | channels = x })) value.channels
 
         5 ->
-            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | slider = x })) value.slider
 
         6 ->
-            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | pickingColor = x })) value.pickingColor
 
         7 ->
-            ModelTree.list tree_Paint_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | brush = x })) value.brush
 
         8 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | picking = x })) value.picking
+            tree_Paint_Types_Tool (ModelTree.Put (\x -> ModelTree.apply put { value | tool = x })) value.tool
 
         9 ->
-            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
+            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
 
         10 ->
-            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
+            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
 
         11 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+            ModelTree.list tree_Paint_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         12 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | picking = x })) value.picking
+
+        13 ->
+            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
+
+        14 ->
+            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
+
+        15 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        16 ->
             ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         _ ->
@@ -4222,6 +4234,44 @@ field_Paint_Stroke put value i =
 
         _ ->
             ModelTree.set ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | filled = x })) value.filled
+
+
+tree_Paint_Types_Space put value =
+    case value of
+        Paint.Types.Rgb ->
+            ModelTree.variant "Rgb" 0 ModelTree.noChild names_Paint_Types_Space (choose_Paint_Types_Space put)
+
+        Paint.Types.Hsl ->
+            ModelTree.variant "Hsl" 0 ModelTree.noChild names_Paint_Types_Space (choose_Paint_Types_Space put)
+
+        Paint.Types.Hsv ->
+            ModelTree.variant "Hsv" 0 ModelTree.noChild names_Paint_Types_Space (choose_Paint_Types_Space put)
+
+        Paint.Types.Lab ->
+            ModelTree.variant "Lab" 0 ModelTree.noChild names_Paint_Types_Space (choose_Paint_Types_Space put)
+
+
+names_Paint_Types_Space =
+    [ "Rgb"
+    , "Hsl"
+    , "Hsv"
+    , "Lab"
+    ]
+
+
+choose_Paint_Types_Space put i =
+    case i of
+        0 ->
+            ModelTree.apply put Paint.Types.Rgb
+
+        1 ->
+            ModelTree.apply put Paint.Types.Hsl
+
+        2 ->
+            ModelTree.apply put Paint.Types.Hsv
+
+        _ ->
+            ModelTree.apply put Paint.Types.Lab
 
 
 tree_Paint_Types_Tool put value =
@@ -4298,6 +4348,15 @@ tree_Paint_Types_UiId put value =
         Paint.Types.SpriteButton _ _ ->
             ModelTree.variant "SpriteButton" 2 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
+        Paint.Types.ColorSlider _ ->
+            ModelTree.variant "ColorSlider" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.SpaceButton _ ->
+            ModelTree.variant "SpaceButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.PickButton ->
+            ModelTree.variant "PickButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
 
 args_Paint_Types_UiId put value i =
     case value of
@@ -4359,6 +4418,15 @@ args_Paint_Types_UiId put value i =
                 _ ->
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.SpriteButton a0 new))) a1
 
+        Paint.Types.ColorSlider a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.ColorSlider new))) a0
+
+        Paint.Types.SpaceButton a0 ->
+            tree_Paint_Types_Space (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.SpaceButton new))) a0
+
+        Paint.Types.PickButton ->
+            ModelTree.noChild i
+
 
 names_Paint_Types_UiId =
     [ "OpenButton"
@@ -4370,6 +4438,7 @@ names_Paint_Types_UiId =
     , "SaveButton"
     , "LoadButton"
     , "PicturesViewport"
+    , "PickButton"
     ]
 
 
@@ -4399,8 +4468,11 @@ choose_Paint_Types_UiId put i =
         7 ->
             ModelTree.apply put Paint.Types.LoadButton
 
-        _ ->
+        8 ->
             ModelTree.apply put Paint.Types.PicturesViewport
+
+        _ ->
+            ModelTree.apply put Paint.Types.PickButton
 
 
 tree_ScreenshotViewer_Model put value =
