@@ -299,20 +299,20 @@ smallWindow2 : { title : String, close : UiId } -> (Ui.TargetSize -> Ui.Element 
 smallWindow2 { title, close } rows =
     Ui.el2
         { pad = { left = 6, right = 6, bottom = 6, top = 2 }, style = Ui.windowBorderAndFill }
-        (Ui.column2
+        (Ui.columnFromTop
             4
-            [ ( Ui.Shrink2
-              , Ui.row2
-                    0
-                    [ ( Ui.Fill2, Ui.fixed2 (heading title) )
-                    , ( Ui.Shrink2
-                      , Ui.el2
-                            { pad = { left = 0, right = 0, bottom = 0, top = 4 }, style = Ui.NoBorderOrFill }
-                            (Ui.button2 { id = close, pad = Ui.paddingXY 6 3 } (Ui.text2 "Close"))
-                      )
-                    ]
-              )
-            , ( Ui.Fill2, rows )
+            [ Ui.rowFromRight
+                0
+                [ Ui.fixed2 (heading title)
+                , Ui.el2
+                    { pad = { left = 0, right = 0, bottom = 0, top = 4 }, style = Ui.NoBorderOrFill }
+                    (Ui.button2 { id = close, pad = Ui.paddingXY 6 3 } (Ui.text2 "Close"))
+                ]
+
+            -- A lambda, not `rows` itself: eco 0.2.0-rc3 then calls every function in
+            -- this list as if it were the first one, and crashes (SSCCE
+            -- eco-singleton-fast-sscce.tar.gz).
+            , \target -> rows target
             ]
         )
 
@@ -321,26 +321,7 @@ smallWindow2 { title, close } rows =
 -}
 smallWindow : { title : String, close : UiId, size : Coord UiPixels } -> (Coord UiPixels -> Ui.Element UiId) -> Ui.Element UiId
 smallWindow { title, close, size } rows =
-    Ui.elWithSize
-        { pad = { left = 6, right = 6, bottom = 6, top = 2 }, style = Ui.windowBorderAndFill, size = size }
-        (\size2 ->
-            Ui.columnFromTop
-                { size = size2, gap = 4 }
-                [ \_ ->
-                    Ui.rowFromRight
-                        { width = Coord.xRaw size2, gap = 0 }
-                        [ \rest -> Ui.left (Units.ui rest) (heading title)
-                        , \_ ->
-                            Ui.el
-                                { pad = { left = 0, right = 0, bottom = 0, top = 4 }
-                                , style = Ui.NoBorderOrFill
-                                }
-                                (Ui.button { id = close, pad = Ui.paddingXY 6 3 } (Ui.text "Close"))
-                        ]
-
-                -- A lambda, not `rows` itself: eco 0.2.0-rc3 then calls every function in
-                -- this list as if it were the first one, and crashes (SSCCE
-                -- eco-singleton-fast-sscce.tar.gz).
-                , \size3 -> rows size3
-                ]
-        )
+    smallWindow2
+        { title = title, close = close }
+        (\target -> rows (Coord.xy (Maybe.withDefault 0 target.width) (Maybe.withDefault 0 target.height)))
+        { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }

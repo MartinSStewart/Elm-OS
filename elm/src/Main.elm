@@ -80,7 +80,7 @@ import TicTacToe
 import TicTacToe.Types
 import Time
 import TypeCheck exposing (TypeCheckCache)
-import Ui exposing (ElementState(..), Length(..))
+import Ui exposing (ElementState(..))
 import UiId exposing (UiId(..))
 import Units exposing (DevicePixels, UiPixels, UiScale)
 import Weather exposing (WeatherState(..))
@@ -4245,60 +4245,63 @@ toolbar model display =
                            , Ui.button { id = PowerOffButton, pad = small } (Ui.text "Power off")
                            ]
     in
-    Ui.elWithWidth
-        { width = Coord.xRaw (Display.uiSize display), pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }
-        (\width ->
-            Ui.rowFill
-                { width = width, gap = 8 }
-                [ Shrink (Ui.row 4 buttons)
-                , Fill
-                    (\room ->
-                        Ui.right
-                            { width = Units.ui room }
-                            (Ui.row
-                                8
-                                [ case model.bootInfo.battery of
-                                    Just battery ->
-                                        case battery.percent of
-                                            Just percent ->
-                                                Ui.el
-                                                    { pad = Ui.paddingXY 6 3
-                                                    , style =
-                                                        Ui.BorderAndFill
-                                                            { borderWidth = 2
-                                                            , borderColor = Color.outlineColor
-                                                            , fillColor = Color.fillColor
-                                                            }
+    Ui.el2
+        { pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }
+        (Ui.rowFromLeft
+            8
+            [ Ui.fixed2 (Ui.row 4 buttons)
+            , \target ->
+                let
+                    room : Int
+                    room =
+                        Maybe.withDefault 0 target.width
+                in
+                Ui.right
+                    { width = Units.ui room }
+                    (Ui.row
+                        8
+                        [ case model.bootInfo.battery of
+                            Just battery ->
+                                case battery.percent of
+                                    Just percent ->
+                                        Ui.el
+                                            { pad = Ui.paddingXY 6 3
+                                            , style =
+                                                Ui.BorderAndFill
+                                                    { borderWidth = 2
+                                                    , borderColor = Color.outlineColor
+                                                    , fillColor = Color.fillColor
                                                     }
-                                                    (String.fromInt (round percent)
-                                                        ++ "%"
-                                                        ++ (case battery.status of
-                                                                BootInfo.Charging _ ->
-                                                                    "+"
+                                            }
+                                            (String.fromInt (round percent)
+                                                ++ "%"
+                                                ++ (case battery.status of
+                                                        BootInfo.Charging _ ->
+                                                            "+"
 
-                                                                BootInfo.Discharging _ ->
-                                                                    "-"
+                                                        BootInfo.Discharging _ ->
+                                                            "-"
 
-                                                                BootInfo.FullyCharged ->
-                                                                    ""
+                                                        BootInfo.FullyCharged ->
+                                                            ""
 
-                                                                BootInfo.BatteryStatusUnknown ->
-                                                                    "?"
-                                                           )
-                                                        |> Ui.text
-                                                    )
-
-                                            Nothing ->
-                                                Ui.empty
+                                                        BootInfo.BatteryStatusUnknown ->
+                                                            "?"
+                                                   )
+                                                |> Ui.text
+                                            )
 
                                     Nothing ->
                                         Ui.empty
-                                , clock (Units.ui room) model
-                                ]
-                            )
+
+                            Nothing ->
+                                Ui.empty
+                        , clock (Units.ui room) model
+                        ]
                     )
-                ]
+            ]
         )
+        { width = Just (Coord.xRaw (Display.uiSize display)), height = Nothing }
 
 
 {-| A brightness key or the debug app's - and + buttons: one step brighter (1) or darker (-1).

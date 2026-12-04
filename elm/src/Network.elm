@@ -344,20 +344,18 @@ rows model =
         header =
             case model.wifiDevice of
                 Card _ ->
-                    Ui.row2
+                    Ui.rowFromRight
                         0
-                        [ ( Ui.Fill2, Ui.text2 title )
-                        , ( Ui.Shrink2
-                          , Ui.button2 { id = uiId Network.Types.RefreshButton, pad = small }
-                                (Ui.text2
-                                    (if model.scanning then
-                                        "Scanning"
+                        [ Ui.text2 title
+                        , Ui.button2 { id = uiId Network.Types.RefreshButton, pad = small }
+                            (Ui.text2
+                                (if model.scanning then
+                                    "Scanning"
 
-                                     else
-                                        "Refresh"
-                                    )
+                                 else
+                                    "Refresh"
                                 )
-                          )
+                            )
                         ]
 
                 Unknown ->
@@ -395,26 +393,22 @@ rows model =
                             Ui.ellipsisText2 { color = Color.textColor, font = sans } ("Getting an address on " ++ ssid)
 
                         Connected ->
-                            Ui.row2
+                            Ui.rowFromRight
                                 0
-                                [ ( Ui.Fill2
-                                  , Ui.ellipsisText2
-                                        { color = connectedColor, font = sans }
-                                        ("Connected to "
-                                            ++ ssid
-                                            ++ ", "
-                                            ++ (case status.ip of
-                                                    Just ip ->
-                                                        Ipv4.toString ip
+                                [ Ui.ellipsisText2
+                                    { color = connectedColor, font = sans }
+                                    ("Connected to "
+                                        ++ ssid
+                                        ++ ", "
+                                        ++ (case status.ip of
+                                                Just ip ->
+                                                    Ipv4.toString ip
 
-                                                    Nothing ->
-                                                        ""
-                                               )
-                                        )
-                                  )
-                                , ( Ui.Shrink2
-                                  , Ui.button2 { id = uiId Network.Types.DisconnectButton, pad = small } (Ui.text2 "Disconnect")
-                                  )
+                                                Nothing ->
+                                                    ""
+                                           )
+                                    )
+                                , Ui.button2 { id = uiId Network.Types.DisconnectButton, pad = small } (Ui.text2 "Disconnect")
                                 ]
 
                         Failed ->
@@ -436,7 +430,7 @@ rows model =
                     else
                         Ui.viewport2
                             (uiId Network.Types.NetworkListViewport)
-                            (Ui.column2 4 (List.map (\network -> ( Ui.Shrink2, networkRow model network )) model.networks))
+                            (Ui.column2 4 (List.map (\network -> networkRow model network) model.networks))
 
                 Unknown ->
                     Ui.fixed2 Ui.empty
@@ -448,12 +442,12 @@ rows model =
         Ui.column2 4 (wiredRows model)
 
     else
-        Ui.column2
+        Ui.columnFromTop
             4
-            [ ( Ui.Shrink2, Ui.column2 4 (wiredRows model) )
-            , ( Ui.Shrink2, header )
-            , ( Ui.Shrink2, statusLine )
-            , ( Ui.Fill2, networkList )
+            [ Ui.column2 4 (wiredRows model)
+            , header
+            , statusLine
+            , networkList
             ]
 
 
@@ -470,36 +464,32 @@ joinRows model =
             else
                 Ui.column2
                     4
-                    [ ( Ui.Shrink2
-                      , if needsPassword selected then
-                            Ui.row
-                                6
-                                [ -- lined up with the text in the box, which is inset by its pad
-                                  Ui.el { pad = Ui.paddingXY 0 4, style = Ui.NoBorderOrFill } (Ui.text "Password")
-                                , passwordInput model
-                                , Ui.button { id = uiId Network.Types.ShowPasswordButton, pad = small }
-                                    (Ui.text
-                                        (if model.showPassword then
-                                            "Hide"
+                    [ if needsPassword selected then
+                        Ui.row
+                            6
+                            [ -- lined up with the text in the box, which is inset by its pad
+                              Ui.el { pad = Ui.paddingXY 0 4, style = Ui.NoBorderOrFill } (Ui.text "Password")
+                            , passwordInput model
+                            , Ui.button { id = uiId Network.Types.ShowPasswordButton, pad = small }
+                                (Ui.text
+                                    (if model.showPassword then
+                                        "Hide"
 
-                                         else
-                                            "Show"
-                                        )
+                                     else
+                                        "Show"
                                     )
-                                ]
-                                |> Ui.fixed2
+                                )
+                            ]
+                            |> Ui.fixed2
 
-                        else
-                            Ui.fixed2 Ui.empty
-                      )
-                    , ( Ui.Shrink2
-                      , Ui.button2
-                            { id = uiId Network.Types.ConnectButton, pad = small }
-                            (Ui.ellipsisText2
-                                { color = Color.textColor, font = sans }
-                                ("Connect to " ++ Network.Types.ssidToString selected.ssid)
-                            )
-                      )
+                      else
+                        Ui.fixed2 Ui.empty
+                    , Ui.button2
+                        { id = uiId Network.Types.ConnectButton, pad = small }
+                        (Ui.ellipsisText2
+                            { color = Color.textColor, font = sans }
+                            ("Connect to " ++ Network.Types.ssidToString selected.ssid)
+                        )
                     ]
 
         Nothing ->
@@ -524,34 +514,32 @@ passwordInput model =
 
 {-| Two lines for each wired card: its name, and whether it has a cable and an address.
 -}
-wiredRows : Network -> List ( Ui.Length2, Ui.TargetSize -> Ui.Element UiId )
+wiredRows : Network -> List (Ui.TargetSize -> Ui.Element UiId)
 wiredRows model =
     let
-        link : WiredLink -> List ( Ui.Length2, Ui.TargetSize -> Ui.Element id )
+        link : WiredLink -> List (Ui.TargetSize -> Ui.Element id)
         link l =
-            [ ( Ui.Shrink2, Ui.text2 ("Wired (" ++ l.name ++ ")") )
-            , ( Ui.Shrink2
-              , case l.state of
-                    WiredNoCable ->
-                        Ui.text2 "No cable plugged in"
+            [ Ui.text2 ("Wired (" ++ l.name ++ ")")
+            , case l.state of
+                WiredNoCable ->
+                    Ui.text2 "No cable plugged in"
 
-                    WiredDhcp ->
-                        Ui.text2 "Getting an address…"
+                WiredDhcp ->
+                    Ui.text2 "Getting an address…"
 
-                    WiredConnected ->
-                        Ui.ellipsisText2
-                            { color = connectedColor, font = sans }
-                            (case l.ip of
-                                Just ip ->
-                                    "Connected, " ++ Ipv4.toString ip
+                WiredConnected ->
+                    Ui.ellipsisText2
+                        { color = connectedColor, font = sans }
+                        (case l.ip of
+                            Just ip ->
+                                "Connected, " ++ Ipv4.toString ip
 
-                                Nothing ->
-                                    "Connected"
-                            )
+                            Nothing ->
+                                "Connected"
+                        )
 
-                    WiredFailed ->
-                        Ui.colorText2 Color.errorColor "Cable plugged in, but no address from the network (DHCP)"
-              )
+                WiredFailed ->
+                    Ui.colorText2 Color.errorColor "Cable plugged in, but no address from the network (DHCP)"
             ]
 
         divider : Ui.TargetSize -> Ui.Element id
@@ -581,7 +569,7 @@ wiredRows model =
                         []
 
                     else
-                        [ ( Ui.Shrink2, divider ) ]
+                        [ divider ]
                    )
 
 
@@ -619,29 +607,27 @@ networkRow model network =
     in
     Ui.column2
         0
-        [ ( Ui.Shrink2
-          , Ui.selectableButton2 { id = uiId (Network.Types.NetworkButton network.ssid), pad = Ui.paddingXY 4 2 }
-                (Maybe.map .ssid model.selected == Just network.ssid)
-                (Ui.row2
-                    6
-                    [ ( Ui.Shrink2, Ui.fixed2 (signalBars network.signal) )
-                    , ( Ui.Fill2, Ui.ellipsisText2 { color = Color.textColor, font = sans } (Network.Types.ssidToString network.ssid) )
-                    , ( Ui.Shrink2, Ui.fixed2 (Ui.right { width = em 5 } (Ui.text label)) )
+        [ Ui.selectableButton2 { id = uiId (Network.Types.NetworkButton network.ssid), pad = Ui.paddingXY 4 2 }
+            (Maybe.map .ssid model.selected == Just network.ssid)
+            (Ui.rowFromLeft
+                6
+                [ Ui.fixed2 (signalBars network.signal)
+                , Ui.rowFromRight 6
+                    [ Ui.ellipsisText2 { color = Color.textColor, font = sans } (Network.Types.ssidToString network.ssid)
+                    , Ui.fixed2 (Ui.right { width = em 5 } (Ui.text label))
                     ]
-                )
-          )
-        , ( Ui.Shrink2
-          , case model.selected of
-                Just selected ->
-                    if selected.ssid == network.ssid then
-                        Ui.el2 { pad = Ui.paddingXY 8 4, style = Ui.NoBorderOrFill } (joinRows model)
+                ]
+            )
+        , case model.selected of
+            Just selected ->
+                if selected.ssid == network.ssid then
+                    Ui.el2 { pad = Ui.paddingXY 8 4, style = Ui.NoBorderOrFill } (joinRows model)
 
-                    else
-                        Ui.fixed2 Ui.empty
-
-                Nothing ->
+                else
                     Ui.fixed2 Ui.empty
-          )
+
+            Nothing ->
+                Ui.fixed2 Ui.empty
         ]
 
 
