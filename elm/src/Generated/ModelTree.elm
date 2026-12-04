@@ -1919,10 +1919,14 @@ tree_DebugInfo_Types_UiId put value =
         DebugInfo.Types.CloseButton ->
             ModelTree.variant "CloseButton" 0 ModelTree.noChild names_DebugInfo_Types_UiId (choose_DebugInfo_Types_UiId put)
 
+        DebugInfo.Types.RowsViewport ->
+            ModelTree.variant "RowsViewport" 0 ModelTree.noChild names_DebugInfo_Types_UiId (choose_DebugInfo_Types_UiId put)
+
 
 names_DebugInfo_Types_UiId =
     [ "OpenButton"
     , "CloseButton"
+    , "RowsViewport"
     ]
 
 
@@ -1931,8 +1935,11 @@ choose_DebugInfo_Types_UiId put i =
         0 ->
             ModelTree.apply put DebugInfo.Types.OpenButton
 
-        _ ->
+        1 ->
             ModelTree.apply put DebugInfo.Types.CloseButton
+
+        _ ->
+            ModelTree.apply put DebugInfo.Types.RowsViewport
 
 
 tree_Display_Display put value =

@@ -156,43 +156,46 @@ view model size =
                 seconds ms =
                     Weather.fixed 2 (ms / 1000) ++ " s"
             in
-            Ui.column
-                3
-                (line "Build" (BootInfo.buildText model.bootInfo) size2
-                    :: List.indexedMap
-                        (\i display ->
-                            line
-                                (if i == 0 then
-                                    "Screen"
+            -- Scrolls when the rows are taller than the window.
+            Ui.viewport { id = UiId.DebugInfo DebugInfo.Types.RowsViewport, viewportHeight = Coord.y size2 }
+                (Ui.column
+                    3
+                    (line "Build" (BootInfo.buildText model.bootInfo) size2
+                        :: List.indexedMap
+                            (\i display ->
+                                line
+                                    (if i == 0 then
+                                        "Screen"
 
-                                 else
-                                    ""
-                                )
-                                (display.name
-                                    ++ " "
-                                    ++ String.fromInt (Coord.xRaw display.size)
-                                    ++ " x "
-                                    ++ String.fromInt (Coord.yRaw display.size)
-                                    ++ ", UI scale "
-                                    ++ String.fromInt (Units.scaleInt (Display.uiScale display))
-                                    ++ "x"
-                                )
-                                size2
-                        )
-                        model.displays
-                    ++ [ line "Mouse" (String.fromInt (Coord.xRaw model.mouse) ++ ", " ++ String.fromInt (Coord.yRaw model.mouse)) size2
-                       , rendererLine
-                       , cursorLine
-                       , line "Frame" (frameText model.frameIntervals) size2
-                       , line "Snapshot" (snapshotText model) size2
-                       ]
-                    ++ restartLines model size2
-                    ++ sleepLines model size2
-                    ++ statsLines
-                    ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
-                            :: brightnessLine model.brightness
-                            :: List.map (\( label, text ) -> line label text size2) (BootInfo.bootRows seconds model.bootInfo)
-                       )
+                                     else
+                                        ""
+                                    )
+                                    (display.name
+                                        ++ " "
+                                        ++ String.fromInt (Coord.xRaw display.size)
+                                        ++ " x "
+                                        ++ String.fromInt (Coord.yRaw display.size)
+                                        ++ ", UI scale "
+                                        ++ String.fromInt (Units.scaleInt (Display.uiScale display))
+                                        ++ "x"
+                                    )
+                                    size2
+                            )
+                            model.displays
+                        ++ [ line "Mouse" (String.fromInt (Coord.xRaw model.mouse) ++ ", " ++ String.fromInt (Coord.yRaw model.mouse)) size2
+                           , rendererLine
+                           , cursorLine
+                           , line "Frame" (frameText model.frameIntervals) size2
+                           , line "Snapshot" (snapshotText model) size2
+                           ]
+                        ++ restartLines model size2
+                        ++ sleepLines model size2
+                        ++ statsLines
+                        ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
+                                :: brightnessLine model.brightness
+                                :: List.map (\( label, text ) -> line label text size2) (BootInfo.bootRows seconds model.bootInfo)
+                           )
+                    )
                 )
         )
 
@@ -329,7 +332,7 @@ sleepLines model size =
                 [ "none since boot" ]
 
             reports ->
-                List.map (sleepText model) (List.take 3 reports)
+                List.concatMap (sleepText model) (List.take 3 reports)
         )
         ++ labelled "No driver"
             (case model.sleeps.noDriver of
@@ -341,32 +344,38 @@ sleepLines model size =
             )
 
 
-sleepText : Info -> SleepReport -> String
+{-| A sleep in two lines, so the window's width doesn't cut off what woke it.
+-}
+sleepText : Info -> SleepReport -> List String
 sleepText model report =
-    Clock.timeOnly model.utcOffsetMinutes (Time.millisToPosix report.at)
-        ++ " "
-        ++ (if report.error /= "" then
-                "failed: " ++ report.error
+    let
+        at =
+            Clock.timeOnly model.utcOffsetMinutes (Time.millisToPosix report.at)
+    in
+    if report.error /= "" then
+        [ at ++ " failed:", "  " ++ report.error ]
 
-            else
-                duration report.asleepS
-                    ++ " "
-                    ++ report.kind
-                    ++ (case report.lowPowerS of
-                            Just low ->
-                                ", S0ix " ++ Weather.fixed 0 (100 * low / max 1 report.asleepS) ++ "%"
+    else
+        [ at
+            ++ " "
+            ++ duration report.asleepS
+            ++ " "
+            ++ report.kind
+            ++ (case report.lowPowerS of
+                    Just low ->
+                        ", S0ix " ++ Weather.fixed 0 (100 * low / max 1 report.asleepS) ++ "%"
 
-                            Nothing ->
-                                ""
-                       )
-                    ++ ", woke: "
-                    ++ (if report.wokeBy == "" then
-                            "?"
+                    Nothing ->
+                        ""
+               )
+        , "  woke: "
+            ++ (if report.wokeBy == "" then
+                    "?"
 
-                        else
-                            report.wokeBy
-                       )
-           )
+                else
+                    report.wokeBy
+               )
+        ]
 
 
 duration : Float -> String

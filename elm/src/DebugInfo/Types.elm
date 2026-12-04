@@ -52,3 +52,4 @@ noSleeps =
 type UiId
     = OpenButton
     | CloseButton
+    | RowsViewport

@@ -1556,6 +1556,9 @@ appButton id =
                 DebugInfo.Types.CloseButton ->
                     Nothing
 
+                DebugInfo.Types.RowsViewport ->
+                    Nothing
+
         Weather weatherId ->
             case weatherId of
                 Weather.Types.OpenButton ->
@@ -1809,6 +1812,9 @@ clickElement model id =
 
                 DebugInfo.Types.CloseButton ->
                     ( { model | debugOpen = False }, [] )
+
+                DebugInfo.Types.RowsViewport ->
+                    ( model, [] )
 
         CalculatorButton ->
             if model.calculatorOpen then

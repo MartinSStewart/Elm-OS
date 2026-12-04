@@ -2046,7 +2046,7 @@ columnFromTop data children =
         |> Tuple.second
         |> List.reverse
         |> column data.gap
-        |> padToWidth 2 (Coord.yRaw data.size)
+        |> padToWidth 0 (Coord.xRaw data.size)
 
 
 {-| An element padded out to `width` if it's narrower; `fx` 0 puts it at the left, 2 at the right.
