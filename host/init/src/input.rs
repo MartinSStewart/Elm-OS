@@ -85,6 +85,16 @@ const TAP_AFTER_TYPING: f64 = 0.5;
 const TAP_DRAG_WINDOW: f64 = 0.2;
 /// The fingers' speed as they lift is their scrolling over this many seconds before.
 const MOMENTUM_WINDOW: f64 = 0.1;
+/// A finger that lands alone holds its pointer motion back this long (seconds), in
+/// case it is the first of two fingers landing to scroll: the second one rarely lands
+/// in the same instant. If no second finger comes the held motion catches up, so a
+/// one-finger move only starts this much later; if one does, the motion is dropped
+/// and the pointer stays where it was. (libinput ignores a touch's first 3 reports.)
+const SETTLE_LANDING: f64 = 0.05;
+/// When fingers lift from a scroll one at a time, the one left behind doesn't move
+/// the pointer for this long (seconds): it is most likely lifting too.
+/// (libinput's gesture switch timeout.)
+const SETTLE_LIFTING: f64 = 0.1;
 /// If the fingers held still this long before lifting, nothing glides.
 const MOMENTUM_STILL: f64 = 0.05;
 /// The fastest glide, in UI pixels a second: a flick shouldn't fly off to the end.
@@ -186,6 +196,17 @@ struct Device {
     // this scroll's recent reports (when, UI pixels), for its speed as the fingers lift
     scroll_reports: Vec<(f64, f64)>,
     touch_start: f64,
+    // fingers down at the last report of this touch (0: none yet)
+    last_fingers: i32,
+    // until when (evdev time) the pointer motion is held back (see SETTLE_LANDING)
+    settle_until: f64,
+    // whether the held motion catches up once settled (else it's dropped)
+    settle_keep: bool,
+    // two fingers scrolled or pinched since the finger count last changed
+    gesturing: bool,
+    // the held motion, in device pixels
+    held_x: f64,
+    held_y: f64,
     frac_x: f64,
     frac_y: f64,
     // mouse state: motion since the last SYN_REPORT, and how fast the mouse was moving
@@ -300,6 +321,12 @@ impl Device {
             pinch: 1.0,
             scroll_reports: Vec::new(),
             touch_start: 0.0,
+            last_fingers: 0,
+            settle_until: 0.0,
+            settle_keep: false,
+            gesturing: false,
+            held_x: 0.0,
+            held_y: 0.0,
             frac_x: 0.0,
             frac_y: 0.0,
             rel_x: 0,
@@ -623,7 +650,7 @@ impl Inputs {
     /// A touchpad report is complete: move the pointer by how far a finger moved, or
     /// with two fingers down, scroll. A full swipe across the pad moves the pointer
     /// about one and a half screen widths (of the display it is on).
-    fn touchpad_frame(&mut self, i: usize, area: &Area, moved: &mut bool) {
+    fn touchpad_frame(&mut self, i: usize, area: &Area, moved: &mut bool, time: f64) {
         let w = area.width_at(self.mouse_x, self.mouse_y);
         let holding = self.tap_dragging;
         let dev = &mut self.devices[i];
@@ -672,6 +699,43 @@ impl Inputs {
             };
             dev.tap_fingers = dev.tap_fingers.max(fingers);
         }
+        let fingers = if dev.mt { down } else { 8 - dev.tools.leading_zeros() as i32 };
+        let fingers = if dev.touching { fingers } else { 0 };
+        let mut catch_up = (0.0, 0.0);
+        if fingers != dev.last_fingers {
+            // A lone finger lifted before it settled (a quick flick): its motion still
+            // counts. Otherwise whatever was held back belonged to the old finger count.
+            if dev.last_fingers == 1 && fingers == 0 && dev.settle_keep {
+                catch_up = (dev.held_x, dev.held_y);
+            }
+            (dev.held_x, dev.held_y) = (0.0, 0.0);
+            if dev.last_fingers == 0 && fingers == 1 {
+                // A finger landed alone: maybe a second is about to land.
+                dev.settle_until = time + SETTLE_LANDING;
+                dev.settle_keep = true;
+            } else if fingers == 1 && dev.gesturing {
+                // Down to one finger from a scroll: maybe it's lifting too.
+                dev.settle_until = time + SETTLE_LIFTING;
+                dev.settle_keep = false;
+            } else {
+                dev.settle_until = 0.0;
+                dev.settle_keep = false;
+            }
+            dev.last_fingers = fingers;
+            dev.gesturing = false;
+        }
+        if catch_up != (0.0, 0.0) {
+            let x = catch_up.0 + dev.frac_x;
+            let y = catch_up.1 + dev.frac_y;
+            let (whole_x, whole_y) = (x.trunc(), y.trunc());
+            (dev.frac_x, dev.frac_y) = (x - whole_x, y - whole_y);
+            if whole_x != 0.0 || whole_y != 0.0 {
+                self.mouse_x += whole_x as i32;
+                self.mouse_y += whole_y as i32;
+                *moved = true;
+            }
+            return;
+        }
         if !dev.touching || motions.is_empty() {
             return;
         }
@@ -682,12 +746,12 @@ impl Inputs {
         if dev.ax.resolution > 0 && dev.ay.resolution > 0 {
             sy *= dev.ax.resolution as f64 / dev.ay.resolution as f64;
         }
-        let fingers = if dev.mt { down } else { 8 - dev.tools.leading_zeros() as i32 };
         // Two fingers or more down: scrolling, unless a click is held (pressing the pad
         // with one finger and dragging with another).
         if fingers >= 2 && dev.buttons == 0 && !holding {
             dev.frac_x = 0.0;
             dev.frac_y = 0.0;
+            dev.gesturing = true;
             let n = motions.len() as f64;
             let dx = motions.iter().map(|m| m.0).sum::<f64>() / n * sx;
             let dy = motions.iter().map(|m| m.1).sum::<f64>() / n * sy;
@@ -714,8 +778,24 @@ impl Inputs {
         let (mx, my) = motions.iter().copied().fold((0.0, 0.0), |best: (f64, f64), m| {
             if m.0.hypot(m.1) > best.0.hypot(best.1) { m } else { best }
         });
-        let x = mx * sx + dev.frac_x;
-        let y = my * sy + dev.frac_y;
+        let (mut x, mut y) = (mx * sx, my * sy);
+        // Just after the finger count changed, hold the motion back (not while a click
+        // is held: the dragging finger is meant to move it).
+        if time < dev.settle_until && dev.buttons == 0 && !holding {
+            dev.held_x += x;
+            dev.held_y += y;
+            dev.tap_moved += x.abs() + y.abs();
+            return;
+        }
+        if dev.settle_keep {
+            // (already counted in tap_moved)
+            x += dev.held_x;
+            y += dev.held_y;
+            dev.tap_moved -= dev.held_x.abs() + dev.held_y.abs();
+        }
+        (dev.held_x, dev.held_y) = (0.0, 0.0);
+        let x = x + dev.frac_x;
+        let y = y + dev.frac_y;
         let (whole_x, whole_y) = (x.trunc(), y.trunc());
         dev.frac_x = x - whole_x;
         dev.frac_y = y - whole_y;
@@ -734,7 +814,7 @@ impl Inputs {
         match ev.type_ {
             EV_SYN if ev.code == SYN_REPORT => {
                 if touchpad {
-                    self.touchpad_frame(i, area, moved);
+                    self.touchpad_frame(i, area, moved, event_time);
                 }
                 let dev = &mut self.devices[i];
                 if dev.pinch != 1.0 {
@@ -1074,6 +1154,78 @@ mod tests {
     }
 
     #[test]
+    fn the_pointer_stays_put_while_fingers_land_and_lift_to_scroll() {
+        let _q = queue_lock();
+        let mut t = multitouch();
+        let (x0, y0) = (t.mouse_x, t.mouse_y);
+        // One finger lands and slides a little before the second lands 30 ms later.
+        send(&mut t, &report(&[vec![(EV_KEY, BTN_TOUCH, 1), (EV_KEY, BTN_TOOL_FINGER, 1)], land(0, 400, 300)]));
+        send(&mut t, &report(&[to(0, 403, 305)]));
+        send(&mut t, &report(&[to(0, 405, 310)]));
+        send(
+            &mut t,
+            &report(&[vec![(EV_KEY, BTN_TOOL_FINGER, 0), (EV_KEY, BTN_TOOL_DOUBLETAP, 1)], to(0, 406, 312), land(1, 500, 300)]),
+        );
+        // They scroll; the pointer never moved.
+        let mut msgs = Vec::new();
+        for n in 1..=5 {
+            msgs.extend(send(&mut t, &report(&[to(0, 406, 312 + 10 * n), to(1, 500, 300 + 10 * n)])));
+        }
+        assert_eq!(scrolled(&msgs), 75.0);
+        assert_eq!((t.mouse_x, t.mouse_y), (x0, y0));
+        // One finger lifts 20 ms before the other, which slides a bit as it goes.
+        send(
+            &mut t,
+            &report(&[vec![(EV_KEY, BTN_TOOL_DOUBLETAP, 0), (EV_KEY, BTN_TOOL_FINGER, 1)], lift(1)]),
+        );
+        send(&mut t, &report(&[to(0, 410, 370)]));
+        let msgs = send(&mut t, &report(&[to(0, 412, 375)]));
+        assert_eq!(scrolled(&msgs), 0.0);
+        send(&mut t, &report(&[vec![(EV_KEY, BTN_TOUCH, 0), (EV_KEY, BTN_TOOL_FINGER, 0)], lift(0)]));
+        assert_eq!((t.mouse_x, t.mouse_y), (x0, y0));
+        // A finger left behind after a scroll that keeps going does move the pointer,
+        // once it has settled.
+        send(&mut t, &report(&[vec![(EV_KEY, BTN_TOUCH, 1), (EV_KEY, BTN_TOOL_DOUBLETAP, 1)], land(0, 400, 300), land(1, 500, 300)]));
+        send(&mut t, &report(&[to(0, 400, 310), to(1, 500, 310)]));
+        send(
+            &mut t,
+            &report(&[vec![(EV_KEY, BTN_TOOL_DOUBLETAP, 0), (EV_KEY, BTN_TOOL_FINGER, 1)], lift(1)]),
+        );
+        send(&mut t, &report(&[to(0, 400, 320)]));
+        assert_eq!((t.mouse_x, t.mouse_y), (x0, y0));
+        wait(SETTLE_LIFTING);
+        send(&mut t, &report(&[to(0, 400, 330)]));
+        assert_eq!((t.mouse_x, t.mouse_y), (x0, y0 + 15));
+        send(&mut t, &report(&[vec![(EV_KEY, BTN_TOUCH, 0), (EV_KEY, BTN_TOOL_FINGER, 0)], lift(0)]));
+    }
+
+    #[test]
+    fn one_finger_moves_the_whole_way_once_settled() {
+        let _q = queue_lock();
+        let mut t = multitouch();
+        let (x0, y0) = (t.mouse_x, t.mouse_y);
+        let touch = report(&[vec![(EV_KEY, BTN_TOUCH, 1), (EV_KEY, BTN_TOOL_FINGER, 1)], land(0, 400, 300)]);
+        let release = report(&[vec![(EV_KEY, BTN_TOUCH, 0), (EV_KEY, BTN_TOOL_FINGER, 0)], lift(0)]);
+        // The motion held back while no second finger came catches up.
+        send(&mut t, &touch);
+        for n in 1..=8 {
+            send(&mut t, &report(&[to(0, 400 + 10 * n, 300)]));
+            if n < 5 {
+                assert_eq!((t.mouse_x, t.mouse_y), (x0, y0));
+            }
+        }
+        assert_eq!((t.mouse_x, t.mouse_y), (x0 + 120, y0));
+        send(&mut t, &release);
+        // A flick that lifts before settling moves it too, and isn't a tap.
+        send(&mut t, &touch);
+        send(&mut t, &report(&[to(0, 420, 300)]));
+        let msgs = send(&mut t, &release);
+        assert_eq!((t.mouse_x, t.mouse_y), (x0 + 150, y0));
+        t.release_tap(f64::INFINITY);
+        assert!(buttons(&[msgs, elm::take_queued()].concat()).is_empty());
+    }
+
+    #[test]
     fn tap_and_drag() {
         let _q = queue_lock();
         let mut t = multitouch();
@@ -1170,6 +1322,7 @@ mod tests {
         // A palm on the edge still moves the pointer (only its tap is ignored).
         let (x0, y0) = (t.mouse_x, t.mouse_y);
         send(&mut t, &palm);
+        wait(SETTLE_LANDING);
         send(&mut t, &report(&[to(0, 20, 340)]));
         assert_eq!((t.mouse_x, t.mouse_y), (x0, y0 + 60));
         assert!(buttons(&send(&mut t, &report(&[vec![(EV_KEY, BTN_TOUCH, 0), (EV_KEY, BTN_TOOL_FINGER, 0)], lift(0)]))).is_empty());
@@ -1211,12 +1364,24 @@ mod tests {
         assert_eq!(tap_at(&mut t, 30.1, 500, 300), vec![(0, true), (0, false)]);
     }
 
+    thread_local! {
+        /// The evdev time of the last events sent.
+        static CLOCK: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    }
+
+    /// The events, 10 ms after the last ones (a touchpad reporting at 100 Hz).
     fn send(inputs: &mut Inputs, events: &[(u16, u16, i32)]) -> Vec<ToElm> {
-        send_at(inputs, 0.0, events)
+        send_at(inputs, CLOCK.get() + 0.01, events)
+    }
+
+    /// Lets `seconds` pass without a report.
+    fn wait(seconds: f64) {
+        CLOCK.set(CLOCK.get() + seconds);
     }
 
     /// The events, all at `time` seconds (evdev time).
     fn send_at(inputs: &mut Inputs, time: f64, events: &[(u16, u16, i32)]) -> Vec<ToElm> {
+        CLOCK.set(time);
         let mut moved = false;
         for &(type_, code, value) in events {
             let ev = InputEvent {
@@ -1326,6 +1491,7 @@ mod tests {
                 syn,
             ],
         );
+        wait(SETTLE_LANDING);
         let msgs = send(&mut t, &[(EV_ABS, ABS_Y, 340), syn]);
         assert_eq!(scrolled(&msgs), 0.0);
         assert_eq!((t.mouse_x, t.mouse_y), (x0, y0 + 60));
@@ -1362,7 +1528,7 @@ mod tests {
             &mut t,
             &[(EV_KEY, BTN_TOOL_DOUBLETAP, 0), (EV_KEY, BTN_TOUCH, 0), syn],
         );
-        assert!(msgs.is_empty(), "{:?}", msgs.len());
+        assert!(buttons(&msgs).is_empty());
         // At a UI scale of 2, the same movement is half as many UI pixels.
         t.scale = 2.0;
         send(
