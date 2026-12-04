@@ -426,7 +426,9 @@ strokeBy ( dx, dy ) model =
                     { model | stroke = Just { stroke | at = to, exact = exact } }
             in
             if to == ( x, y ) then
-                model
+                -- Still in the same pixel, but `exact` moves on: when zoomed in, each mouse
+                -- step is less than a pixel, and dropping them left the stroke behind the mouse.
+                moved
 
             else
                 case model.tool of

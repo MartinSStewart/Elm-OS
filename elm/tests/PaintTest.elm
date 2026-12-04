@@ -98,6 +98,20 @@ suite =
                     , undone = Paint.pixelAt ( 0, 0 ) (Paint.undo sprite)
                     }
             )
+        , Test.test "zoomed in, mouse steps smaller than a canvas pixel still move the stroke"
+            (\_ ->
+                let
+                    zoomed =
+                        { init | zoom = 4, offset = ( 0, 0 ), brush = 1 }
+
+                    drawn =
+                        zoomed
+                            |> Paint.startStroke (Coord.xy 2 2)
+                            |> repeat 40 (Paint.strokeBy (Coord.xy 1 0))
+                            |> Paint.endStroke
+                in
+                Expect.equal (Just (Color.toInt Color.black)) (Paint.pixelAt ( 10, 0 ) drawn)
+            )
         , Test.test "a bigger canvas keeps what was drawn, and a smaller one crops it"
             (\_ ->
                 let
