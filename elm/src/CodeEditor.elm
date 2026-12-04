@@ -887,6 +887,76 @@ wordEnd document index =
         index - column + TextInput.wordEnd lineText column
 
 
+{-| Puts four spaces at the start of each line a selection spanning several lines touches
+(not the last one if the selection ends at its very start), as one change to undo, keeping
+the selection on the same text. `Nothing` if the selection is within one line.
+-}
+indentLines : Model -> Maybe Model
+indentLines model =
+    let
+        document : Document
+        document =
+            model.document
+
+        ( first, _ ) =
+            Document.position (selectionMin model) document
+
+        ( last, lastColumn ) =
+            Document.position (selectionMax model) document
+
+        lastIncluded : Int
+        lastIncluded =
+            if lastColumn == 0 && last > first then
+                last - 1
+
+            else
+                last
+
+        starts : List Int
+        starts =
+            List.range first lastIncluded
+                |> List.map (\n -> Document.lineStart n document)
+
+        shiftBy : (Int -> Int -> Bool) -> Int -> Int
+        shiftBy before position =
+            position + 4 * List.length (List.filter (\start -> before start position) starts)
+
+        newMin : Int
+        newMin =
+            shiftBy (<) (selectionMin model)
+
+        newMax : Int
+        newMax =
+            shiftBy (<=) (selectionMax model)
+
+        newCursor : Int
+        newCursor =
+            if model.cursorSize >= 0 then
+                newMin
+
+            else
+                newMax
+
+        newSize : Int
+        newSize =
+            if model.cursorSize >= 0 then
+                newMax - newMin
+
+            else
+                newMin - newMax
+    in
+    if last == first || model.cursorSize == 0 then
+        Nothing
+
+    else
+        Just
+            (change
+                (List.map (\start -> ( start, start, "    " )) starts)
+                { cursorPosition = newCursor, cursorSize = newSize }
+                model
+            )
+
+
 {-| Takes up to four spaces (or one tab) off the start of each line the selection touches, as
 one change to undo, keeping the selection on the same text. `Nothing` if none of the lines
 starts with whitespace.
@@ -1197,7 +1267,12 @@ keyMsg style ctrl shift key model0 =
                             edit (insert "    " model)
 
                 else
-                    edit (insert "    " model)
+                    case indentLines model of
+                        Just indented ->
+                            edit indented
+
+                        Nothing ->
+                            edit (insert "    " model)
 
             Keyboard.ArrowUp ->
                 moveVertically (toRow (row - 1))
