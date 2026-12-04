@@ -1013,7 +1013,7 @@ step event model =
                                     ( Code Code.Types.Input, True ) ->
                                         -- Ctrl+click on a name goes to its definition (or from
                                         -- its definition to where it is used).
-                                        case Code.ctrlClick (appUiSize CodeApp model3) model3.uiState model3.code of
+                                        case Code.ctrlClick (appUiSize CodeApp model3) model3.typeCheck model3.uiState model3.code of
                                             Just ( code, uiState ) ->
                                                 ( { model3 | code = code, uiState = uiState }, effects )
 

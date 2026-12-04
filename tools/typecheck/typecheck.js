@@ -6,6 +6,10 @@
 //       module Generated.PackageInterfaces that the Code app's checker starts from
 //   node typecheck.js ELMJS PACKAGES --check
 //       check the packages, then every module in elm/src; list the problems, exit 1 if any
+//   node typecheck.js ELMJS PACKAGES --fields [MODULE]
+//       as --check, and also find the record fields each module of elm/src names, with
+//       their records' types (Checker.fieldSites, the Code app's Ctrl+click on a field),
+//       timing it; with MODULE, print that module's
 //
 // ELMJS is the compiled tools/typecheck/cli/TypeCheckCli.elm. PACKAGES is eco's package
 // cache (ECO_DIR/home/.eco/0.2.0/packages).
@@ -65,13 +69,13 @@ for (const { name, dir } of packages) {
     .map(m => ({ name: m, author, project, package: name, source: fs.readFileSync(path.join(src, ...m.split('.')) + '.elm', 'utf8') }));
   order = order.concat(inOrder(modules));
 }
-if (mode === '--check') {
+if (mode === '--check' || mode === '--fields') {
   const src = path.join(elmDir, 'src');
   const modules = moduleNames(src, src, [])
     .map(m => ({ name: m, author: '', project: '', package: '', file: path.join('elm', 'src', ...m.split('.')) + '.elm', source: fs.readFileSync(path.join(src, ...m.split('.')) + '.elm', 'utf8') }));
   order = order.concat(inOrder(modules));
 } else if (mode !== '--package-interfaces') {
-  console.error('usage: node typecheck.js ELMJS PACKAGES (--package-interfaces OUT | --check)');
+  console.error('usage: node typecheck.js ELMJS PACKAGES (--package-interfaces OUT | --check | --fields [MODULE])');
   process.exit(2);
 }
 
@@ -92,7 +96,7 @@ function send() {
   if (next < order.length) {
     const m = order[next];
     started = process.hrtime.bigint();
-    setImmediate(() => app.ports.check.send({ author: m.author, project: m.project, source: m.source }));
+    setImmediate(() => app.ports.check.send({ author: m.author, project: m.project, source: m.source, fields: mode === '--fields' && !m.package }));
   } else {
     finish();
   }
@@ -118,6 +122,12 @@ function finish() {
     const local = results.filter(r => !r.module.package);
     const ms = local.reduce((a, r) => a + r.ms, 0);
     const slowest = local.slice().sort((a, b) => b.ms - a.ms).slice(0, 3).map(r => `${r.module.name} ${Math.round(r.ms)} ms`).join(', ');
+    if (mode === '--fields') {
+      const sites = local.reduce((a, r) => a + (r.result.fields || []).length, 0);
+      console.log(`fields: ${sites} in elm/src`);
+      const shown = local.find(r => r.module.name === out);
+      if (shown) for (const f of shown.result.fields) console.log(`${f.at[0]}:${f.at[1]} ${f.field} ${f.aliases.join(' ')} {${f.fields.join(',')}}${f.closed ? '' : ' open'}`);
+    }
     console.log(`checked ${results.length} modules (${local.length} in elm/src, ${(ms / 1000).toFixed(1)} s; slowest ${slowest}), ${failed.length} with problems`);
     const generated = path.join(elmDir, 'src', 'Generated', 'PackageInterfaces.elm');
     const stale = !failed.length && fs.readFileSync(generated, 'utf8') !== packageInterfaces();

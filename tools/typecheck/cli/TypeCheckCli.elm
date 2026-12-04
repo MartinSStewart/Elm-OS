@@ -36,8 +36,8 @@ main =
 
 update : D.Value -> Dict String I.Interface -> ( Dict String I.Interface, Cmd msg )
 update value ifaces =
-    case D.decodeValue (D.map3 (\a b c -> ( a, b, c )) (D.field "author" D.string) (D.field "project" D.string) (D.field "source" D.string)) value of
-        Ok ( author, project, source ) ->
+    case D.decodeValue (D.map4 (\a b c d -> ( ( a, b ), c, d )) (D.field "author" D.string) (D.field "project" D.string) (D.field "source" D.string) (D.oneOf [ D.field "fields" D.bool, D.succeed False ])) value of
+        Ok ( ( author, project ), source, withFields ) ->
             let
                 ( projectType, pkg ) =
                     if author == "" then
@@ -60,6 +60,13 @@ update value ifaces =
                 (E.object
                     [ ( "name", E.string result.name )
                     , ( "problems", E.list encodeProblem result.problems )
+                    , ( "fields"
+                      , if withFields then
+                            E.list encodeFieldSite (Checker.fieldSites projectType pkg ifaces source)
+
+                        else
+                            E.null
+                      )
                     , ( "interface"
                       , case result.interface of
                             Just iface ->
@@ -86,4 +93,19 @@ encodeProblem problem =
         [ ( "title", E.string problem.title )
         , ( "region", E.list E.int [ r1, c1, r2, c2 ] )
         , ( "message", E.string problem.message )
+        ]
+
+
+encodeFieldSite : Checker.FieldSite -> E.Value
+encodeFieldSite site =
+    let
+        (A.Region (A.Position row column) _) =
+            site.region
+    in
+    E.object
+        [ ( "field", E.string site.field )
+        , ( "at", E.list E.int [ row, column ] )
+        , ( "aliases", E.list (\( home, name ) -> E.string (home ++ "." ++ name)) site.record.aliases )
+        , ( "fields", E.list E.string site.record.fields )
+        , ( "closed", E.bool site.record.closed )
         ]

@@ -1,4 +1,4 @@
-module CodeTest exposing (annotating, forgetting, history, navigation, reopening, running, suite)
+module CodeTest exposing (annotating, forgetting, history, localNavigation, navigation, reopening, running, suite)
 
 import Bytes.Encode
 import Code
@@ -298,7 +298,7 @@ navigation =
                         )
                         uiState
             in
-            case Code.ctrlClick window uiState2 model of
+            case Code.ctrlClick window TypeCheck.emptyCache uiState2 model of
                 Just ( model3, uiState3 ) ->
                     ( Code.afterEvent uiState3 model3, uiState3 )
 
@@ -346,6 +346,99 @@ navigation =
                     |> clickOn "exposing"
                     |> (\( model, _ ) -> ( model.module_, model.usages ))
                     |> Expect.equal ( Just "TextInputMultiline", Nothing )
+            )
+        ]
+
+
+{-| Ctrl+click on local names (a `let`'s function, an argument) and on record fields, which
+the type check tells apart.
+-}
+localNavigation : Test
+localNavigation =
+    let
+        window =
+            Coord.xy 832 1035
+
+        counter =
+            "module Counter exposing (Model, bump, total)\n\n\ntype alias Model =\n    { count : Int, name : String }\n\n\nbump : Model -> Model\nbump model =\n    let\n        step n =\n            n + 1\n    in\n    { model | count = step model.count }\n\n\ntotal : List Model -> Int\ntotal models =\n    List.sum (List.map .count models)\n"
+
+        start =
+            Code.init |> (\init -> { init | saved = SeqDict.fromList [ ( "Counter", counter ) ], isOpen = True })
+
+        boxStyle model =
+            Code.style window model
+
+        opened =
+            Code.onClick (ModuleButton "Counter") (boxStyle start) TypeCheck.emptyCache Ui.init start
+                |> (\( model, uiState, _ ) -> ( Code.afterEvent uiState model, uiState ))
+
+        at needle =
+            String.indexes needle counter |> List.head |> Maybe.withDefault -1
+
+        clickOn needle ( model, uiState ) =
+            let
+                position =
+                    at needle + 1
+
+                uiState2 =
+                    Ui.insertElement
+                        (UiId.Code Input)
+                        (Ui.CodeEditorState
+                            (CodeEditor.select (boxStyle model) position position (Ui.getCodeEditor (UiId.Code Input) uiState))
+                        )
+                        uiState
+            in
+            case Code.ctrlClick window TypeCheck.emptyCache uiState2 model of
+                Just ( model3, uiState3 ) ->
+                    ( Code.afterEvent uiState3 model3, uiState3 )
+
+                Nothing ->
+                    ( model, uiState2 )
+
+        cursor ( _, uiState ) =
+            (Ui.getCodeEditor (UiId.Code Input) uiState).cursorPosition
+
+        usages ( model, _ ) =
+            Maybe.map (\list -> ( list.name, List.map .position list.found )) model.usages
+
+        -- The look for a field's uses, a module a frame, until it is done.
+        searched ( model, _ ) =
+            case model.usages of
+                Just list ->
+                    case String.split "." list.name of
+                        [ alias, field ] ->
+                            List.foldl
+                                (\_ cache ->
+                                    TypeCheck.searchFrame (\name -> SeqDict.get name model.saved) [ "Counter" ] (Just { module_ = list.module_, alias = alias, field = field }) cache
+                                )
+                                TypeCheck.emptyCache
+                                (List.range 1 5)
+                                |> TypeCheck.search
+                                |> Maybe.map (\found -> List.map (\usage -> ( usage.line, usage.position )) found.found)
+
+                        _ ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+    in
+    Test.describe "Code Ctrl+click on locals and fields"
+        [ Test.test "a let function's use goes to its definition"
+            (\_ -> opened |> clickOn "step model" |> cursor |> Expect.equal (at "step n"))
+        , Test.test "a let function's definition lists its uses"
+            (\_ -> opened |> clickOn "step n" |> usages |> Expect.equal (Just ( "step", [ at "step model" ] )))
+        , Test.test "an argument's use goes to the argument"
+            (\_ -> opened |> clickOn "n + 1" |> cursor |> Expect.equal (at "n =\n"))
+        , Test.test "a field read with an accessor goes to the type alias's field"
+            (\_ -> opened |> clickOn ".count" |> cursor |> Expect.equal (at "count : Int"))
+        , Test.test "a field in a record update goes to the type alias's field"
+            (\_ -> opened |> clickOn "count = step" |> cursor |> Expect.equal (at "count : Int"))
+        , Test.test "a type alias's field lists its uses"
+            (\_ ->
+                opened
+                    |> clickOn "count : Int"
+                    |> searched
+                    |> Expect.equal (Just [ ( 13, at "count = step" ), ( 13, at "count }" ), ( 18, at "count models" ) ])
             )
         ]
 

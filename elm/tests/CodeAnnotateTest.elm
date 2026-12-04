@@ -106,10 +106,10 @@ suite =
                             ( next, TypeCheck.Working _ ) ->
                                 go (left - 1) next
 
-                            ( _, TypeCheck.Checked [] found ) ->
+                            ( _, TypeCheck.Checked [] found _ ) ->
                                 Ok found
 
-                            ( _, TypeCheck.Checked problems _ ) ->
+                            ( _, TypeCheck.Checked problems _ _ ) ->
                                 Err (String.join "\n" (List.map .message problems))
             in
             go 10 TypeCheck.emptyCache

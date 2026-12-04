@@ -10,7 +10,9 @@ Each step runs a few times and the fastest run is printed, in milliseconds.
 import Bounds
 import Bytes exposing (Bytes)
 import Bytes.Encode as BE
+import Code.Locals
 import CodeEditor
+import Compiler.Parse.Module as Parse
 import Coord
 import Effect
 import Fixture
@@ -514,7 +516,7 @@ typeCheck name =
                                             in
                                             go (count + 1) next (total + ms)
 
-                                        TypeCheck.Checked problems ->
+                                        TypeCheck.Checked problems _ _ ->
                                             let
                                                 _ =
                                                     Debug.log ("type check: everything " ++ name ++ " imports, in " ++ String.fromInt count ++ " steps") (String.fromInt total ++ " ms")
@@ -528,12 +530,30 @@ typeCheck name =
                                             timed ("type check: " ++ name ++ " again")
                                                 (\() ->
                                                     case TypeCheck.step moduleText name text next of
-                                                        ( _, TypeCheck.Checked again ) ->
+                                                        ( _, TypeCheck.Checked again _ _ ) ->
                                                             List.length again
 
                                                         ( _, TypeCheck.Working _ ) ->
                                                             -1
                                                 )
+                                                |> Task.andThen
+                                                    (\_ ->
+                                                        -- What a Ctrl+click in the Code app does.
+                                                        timed ("ctrl+click: " ++ name ++ " parsed, its local names found")
+                                                            (\() ->
+                                                                case Parse.fromByteString Parse.Application text of
+                                                                    Ok parsed ->
+                                                                        List.length (Code.Locals.locals parsed)
+
+                                                                    Err _ ->
+                                                                        -1
+                                                            )
+                                                    )
+                                                |> Task.andThen
+                                                    (\_ ->
+                                                        timed ("ctrl+click: " ++ name ++ "'s record fields, when its last check isn't current")
+                                                            (\() -> List.length (TypeCheck.fieldSitesNow text next))
+                                                    )
                                                 |> Task.map (\_ -> ())
                                 )
                     )

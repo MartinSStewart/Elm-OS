@@ -2,14 +2,19 @@ module TypeCheck exposing
     ( Check
     , Problem
     , Progress(..)
+    , Search
     , Shown
     , TypeCheckCache
     , emptyCache
+    , fieldSitesNow
     , forgetResults
     , frame
+    , knownAliases
     , latest
     , progress
     , restore
+    , search
+    , searchFrame
     , step
     , toSave
     )
@@ -37,12 +42,14 @@ module, however long it is, so a long one holds up its frame.
 
 -}
 
+import Array exposing (Array)
 import Bitwise
 import BuildInfo
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Code.Annotate
+import Code.Fields
 import Code.Index
 import Compiler.Checker as Checker
 import Compiler.Core.Annotation as A
@@ -81,6 +88,24 @@ type alias Data =
     -- were read (`restore`).
     , unsaved : Bool
     , restored : Bool
+
+    -- The uses of a type alias's field being looked for (`searchFrame`).
+    , search : Maybe Search
+    }
+
+
+{-| A look for the uses of a type alias's field in every module: the modules left to look
+in, how many were looked in (and couldn't be, because they or a module they import doesn't
+check) of how many, and the uses found so far, those in extensible records marked "maybe".
+-}
+type alias Search =
+    { target : Code.Fields.Target
+    , fields : List String
+    , pending : List String
+    , done : Int
+    , skipped : Int
+    , total : Int
+    , found : List Code.Index.Usage
     }
 
 
@@ -115,6 +140,7 @@ emptyCache =
         , working = Nothing
         , unsaved = False
         , restored = False
+        , search = Nothing
         }
 
 
@@ -132,13 +158,16 @@ type alias Problem =
 
 
 {-| A check of a module shown: the version of its text it checked (CodeEditor's
-`revision`), what it found wrong, and the annotations its top level values without one
-would get (Code.Annotate; none while it has type errors).
+`revision`), what it found wrong, the annotations its top level values without one
+would get (Code.Annotate; none while it has type errors) and the record fields it names,
+with their records' types (Checker.fieldSites; `Nothing` when restored, as they aren't
+saved).
 -}
 type alias Check =
     { revision : Int
     , problems : List Problem
     , inferred : Dict String Code.Annotate.Inferred
+    , fields : Maybe (List Checker.FieldSite)
     }
 
 
@@ -147,7 +176,7 @@ of those are checked, of how many), or checked the shown module itself.
 -}
 type Progress
     = Working { done : Int, total : Int }
-    | Checked (List Problem) (Dict String Code.Annotate.Inferred)
+    | Checked (List Problem) (Dict String Code.Annotate.Inferred) (List Checker.FieldSite)
 
 
 {-| How long the text must stay the same before it is checked, in milliseconds.
@@ -200,11 +229,11 @@ frame elapsed moduleText maybeShown ((TypeCheckCache data) as cache) =
                         ( TypeCheckCache stepped, Working sofar ) ->
                             TypeCheckCache { stepped | working = Just sofar }
 
-                        ( TypeCheckCache stepped, Checked problems inferred ) ->
+                        ( TypeCheckCache stepped, Checked problems inferred fields ) ->
                             TypeCheckCache
                                 { stepped
                                     | working = Nothing
-                                    , results = Dict.insert shown.module_ { revision = shown.revision, problems = problems, inferred = inferred } stepped.results
+                                    , results = Dict.insert shown.module_ { revision = shown.revision, problems = problems, inferred = inferred, fields = Just fields } stepped.results
                                     , unsaved = True
                                 }
 
@@ -331,9 +360,8 @@ step sourceText name text (TypeCheckCache cache) =
                     , case List.filter (\imported -> moduleText imported /= Nothing && Maybe.andThen .interface (Dict.get imported upToDate) == Nothing) (importNames text) of
                         [] ->
                             let
-                                result : Checker.Result
-                                result =
-                                    Checker.check Parse.Application applicationPackage (interfaces packages upToDate) text
+                                ( result, fields ) =
+                                    Checker.checkWithFields Parse.Application applicationPackage (interfaces packages upToDate) text
                             in
                             Checked (List.map toProblem result.problems)
                                 (case result.source of
@@ -343,9 +371,10 @@ step sourceText name text (TypeCheckCache cache) =
                                     Nothing ->
                                         Dict.empty
                                 )
+                                fields
 
                         broken ->
-                            Checked (List.map (brokenImport text) broken) Dict.empty
+                            Checked (List.map (brokenImport text) broken) Dict.empty []
                     )
 
 
@@ -623,7 +652,7 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
 
             result : Bytes.Decode.Decoder ( String, Check )
             result =
-                Bytes.Decode.map4 (\name revision problems inferredList -> ( name, { revision = revision, problems = problems, inferred = Dict.fromList inferredList } ))
+                Bytes.Decode.map4 (\name revision problems inferredList -> ( name, { revision = revision, problems = problems, inferred = Dict.fromList inferredList, fields = Nothing } ))
                     string
                     int
                     (list problem)
@@ -709,3 +738,224 @@ unsigned32 n =
 
     else
         low
+
+
+
+-- RECORD FIELDS
+
+
+{-| The record fields a module (the one shown, with its text as it is in the text box)
+names, with their records' types, checked now against the interfaces worked out so far,
+for a Ctrl+click on a field when the last check isn't of this text. Takes as long as a
+check of the module.
+-}
+fieldSitesNow : String -> TypeCheckCache -> List Checker.FieldSite
+fieldSitesNow text (TypeCheckCache data) =
+    Checker.fieldSites Parse.Application
+        applicationPackage
+        (interfaces (Maybe.withDefault packageInterfaces data.packages) data.modules)
+        (Formatter.flat text)
+
+
+{-| The type aliases of records Elm OS's modules define, as far as the type check worked
+them out (the interfaces of the modules checked so far).
+-}
+knownAliases : TypeCheckCache -> List Code.Fields.KnownAlias
+knownAliases (TypeCheckCache data) =
+    Dict.toList data.modules
+        |> List.concatMap
+            (\( name, entry ) ->
+                case entry.interface of
+                    Just (I.Interface interface) ->
+                        Dict.toList interface.aliases
+                            |> List.filterMap (\( alias, aliasType ) -> Code.Fields.aliasOfInterface name alias aliasType)
+
+                    Nothing ->
+                        []
+            )
+
+
+{-| The look for a field's uses, as far as it has got.
+-}
+search : TypeCheckCache -> Maybe Search
+search (TypeCheckCache data) =
+    data.search
+
+
+{-| A frame's step in looking for the uses of a type alias's `target` field in `modules`
+(their text from `moduleText`): one module is checked (Checker.fieldSites), or one module
+it imports, when that has no interface yet. Starts a new look when the target isn't the
+one being looked for; `Nothing` stops it.
+-}
+searchFrame : (String -> Maybe String) -> List String -> Maybe Code.Fields.Target -> TypeCheckCache -> TypeCheckCache
+searchFrame moduleText modules maybeTarget ((TypeCheckCache data) as cache) =
+    case maybeTarget of
+        Nothing ->
+            if data.search == Nothing then
+                cache
+
+            else
+                TypeCheckCache { data | search = Nothing }
+
+        Just target ->
+            case data.search of
+                Just searching ->
+                    if searching.target == target then
+                        searchStep moduleText searching cache
+
+                    else
+                        startSearch moduleText modules target cache
+
+                Nothing ->
+                    startSearch moduleText modules target cache
+
+
+startSearch : (String -> Maybe String) -> List String -> Code.Fields.Target -> TypeCheckCache -> TypeCheckCache
+startSearch moduleText modules target (TypeCheckCache data) =
+    let
+        fields : List String
+        fields =
+            case Dict.get target.module_ data.modules |> Maybe.andThen .interface |> Maybe.andThen (aliasIn target.module_ target.alias) of
+                Just known ->
+                    known.fields
+
+                Nothing ->
+                    -- Not checked yet (the module shown, say): from its text.
+                    case moduleText target.module_ |> Maybe.map Formatter.flat |> Maybe.andThen (\text -> Parse.fromByteString Parse.Application text |> Result.toMaybe) of
+                        Just parsed ->
+                            Code.Fields.aliasesOf target.module_ parsed
+                                |> List.filter (\known -> known.alias == target.alias)
+                                |> List.head
+                                |> Maybe.map .fields
+                                |> Maybe.withDefault []
+
+                        Nothing ->
+                            []
+
+        pending : List String
+        pending =
+            List.filter (\name -> Maybe.map (String.contains target.field) (moduleText name) == Just True) modules
+    in
+    TypeCheckCache
+        { data
+            | search =
+                Just
+                    { target = target
+                    , fields = fields
+                    , pending = pending
+                    , done = 0
+                    , skipped = 0
+                    , total = List.length pending
+                    , found = []
+                    }
+        }
+
+
+aliasIn : String -> String -> I.Interface -> Maybe Code.Fields.KnownAlias
+aliasIn moduleName aliasName (I.Interface interface) =
+    Dict.get aliasName interface.aliases |> Maybe.andThen (Code.Fields.aliasOfInterface moduleName aliasName)
+
+
+searchStep : (String -> Maybe String) -> Search -> TypeCheckCache -> TypeCheckCache
+searchStep moduleText searching ((TypeCheckCache data) as cache) =
+    case searching.pending of
+        [] ->
+            cache
+
+        next :: rest ->
+            let
+                text : String
+                text =
+                    Maybe.withDefault "" (moduleText next)
+
+                withoutInterface : List String
+                withoutInterface =
+                    List.filter
+                        (\imported -> moduleText imported /= Nothing && Maybe.andThen .interface (Dict.get imported data.modules) == Nothing)
+                        (importNames text)
+
+                -- What it imports is checked first (`step`), unless that can't be.
+                importsFirst : () -> TypeCheckCache
+                importsFirst () =
+                    case step moduleText next text cache of
+                        ( TypeCheckCache stepped, Working _ ) ->
+                            TypeCheckCache stepped
+
+                        ( TypeCheckCache stepped, Checked _ _ _ ) ->
+                            TypeCheckCache
+                                { stepped
+                                    | search =
+                                        Just
+                                            { searching
+                                                | pending = rest
+                                                , done = searching.done + 1
+                                                , skipped = searching.skipped + 1
+                                            }
+                                }
+            in
+            case data.packages of
+                Just packages ->
+                    if List.isEmpty withoutInterface then
+                        let
+                            flat : String
+                            flat =
+                                Formatter.flat text
+
+                            sites : List Checker.FieldSite
+                            sites =
+                                Checker.fieldSites Parse.Application applicationPackage (interfaces packages data.modules) flat
+
+                            lines : Array String
+                            lines =
+                                Array.fromList (String.lines flat)
+
+                            starts : Array Int
+                            starts =
+                                Array.fromList (0 :: List.map ((+) 1) (String.indexes "\n" flat))
+
+                            uses : List Code.Index.Usage
+                            uses =
+                                List.filterMap
+                                    (\site ->
+                                        Code.Fields.matches searching.target searching.fields site
+                                            |> Maybe.map
+                                                (\sure ->
+                                                    let
+                                                        (A.Region (A.Position row column) _) =
+                                                            site.region
+
+                                                        lineText : String
+                                                        lineText =
+                                                            Array.get (row - 1) lines |> Maybe.withDefault "" |> String.trim |> String.left 200
+                                                    in
+                                                    { module_ = next
+                                                    , position = (Array.get (row - 1) starts |> Maybe.withDefault 0) + column - 1
+                                                    , line = row - 1
+                                                    , text =
+                                                        if sure then
+                                                            lineText
+
+                                                        else
+                                                            "(maybe) " ++ lineText
+                                                    }
+                                                )
+                                    )
+                                    sites
+                                    |> List.sortBy .position
+                        in
+                        TypeCheckCache
+                            { data
+                                | search =
+                                    Just
+                                        { searching
+                                            | pending = rest
+                                            , done = searching.done + 1
+                                            , found = searching.found ++ uses
+                                        }
+                            }
+
+                    else
+                        importsFirst ()
+
+                Nothing ->
+                    importsFirst ()

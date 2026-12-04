@@ -32,7 +32,7 @@ suite =
                             ( next, TypeCheck.Working _ ) ->
                                 go (left - 1) next
 
-                            ( _, TypeCheck.Checked problems _ ) ->
+                            ( _, TypeCheck.Checked problems _ _ ) ->
                                 Ok problems
             in
             go 10 TypeCheck.emptyCache
@@ -113,13 +113,13 @@ saving =
     Test.describe "saving"
         [ Test.test "there is something to save once B is checked"
             (\_ -> saved |> Maybe.map (\_ -> True) |> Expect.equal (Just True))
-        , Test.test "B's check comes back as it was"
+        , Test.test "B's check comes back as it was (but its record fields, which aren't saved)"
             (\_ ->
                 case saved of
                     Just bytes ->
                         TypeCheck.restore sameA bytes TypeCheck.emptyCache
                             |> TypeCheck.latest "B"
-                            |> Expect.equal (TypeCheck.latest "B" checked)
+                            |> Expect.equal (TypeCheck.latest "B" checked |> Maybe.map (\check -> { check | fields = Nothing }))
 
                     Nothing ->
                         Expect.fail "nothing saved"
