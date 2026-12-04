@@ -23,7 +23,11 @@
 //! An update (a newer stick, a disk with Elm OS on it) rewrites only BOOTX64.EFI and the
 //! tools partition, and makes the data partition run the stick's built-in Elm program
 //! next time (programs/current is removed: an older build may not speak this host's
-//! protocol). The Model, its log and the builds stay.
+//! protocol). The Model, its log and the builds stay. But the Model has to come through
+//! (`disk_build_choice`): a build the disk runs whose Model the stick's build can't read
+//! (types changed on that computer, or a newer version than the stick's) stays when it
+//! speaks this host's protocol, and otherwise the update is refused before anything is
+//! written, as the stick's build would start Elm OS afresh.
 //!
 //! Safety: the boot disk and disks with a mounted partition are never written (and the
 //! disk is opened O_EXCL, which the kernel refuses while any partition on it is in use);
@@ -893,6 +897,11 @@ fn do_update(p: &mut Progress, disk: &str, layout_was: &str) -> Result<String, S
             size_text(range(&tools).1)
         ));
     }
+    // Before writing anything: whether the Model comes through.
+    drop(f);
+    let keep = check_disk_build(&disks::partition_device(disk, data.number))?;
+    let (f, _) = open_target(disk, layout_was)?;
+
     p.step("Reading Elm OS", 0.02);
     let kernel = read_kernel(&src)?;
 
@@ -910,19 +919,103 @@ fn do_update(p: &mut Progress, disk: &str, layout_was: &str) -> Result<String, S
     f.sync_all().map_err(|e| e.to_string())?;
     drop(f);
 
-    // Its builds of the Elm program were made for the old host: run the built-in one.
+    // Its builds of the Elm program were made for the old host: run the built-in one,
+    // unless the disk's build has to stay for its Model (check_disk_build).
     p.step("Choosing the new Elm program", 0.95);
     mount_ext4(&disks::partition_device(disk, data.number))?;
-    for name in ["programs/current", "programs/next"] {
+    let names: &[&str] = if keep.is_some() { &["programs/next"] } else { &["programs/current", "programs/next"] };
+    for name in names {
         let _ = std::fs::remove_file(format!("{TARGET_MOUNT}/{name}"));
     }
     unmount()?;
+    if let Some(name) = keep {
+        log!("install", "kept build {name}: the stick's build couldn't read its Model");
+    }
 
     p.step("Adding Elm OS to the computer's boot menu", 0.97);
     if let Err(e) = add_boot_entry(esp.number, esp.first_lba, esp.last_lba + 1 - esp.first_lba, &esp.guid) {
         log!("install", "no boot entry: {e}");
     }
     Ok(grub_entry(volume_id))
+}
+
+// ---- whether the Model comes through an update ----
+
+/// What the stick's built-in Elm program saves, from its initramfs (programs.rs reads
+/// the same for the running build).
+struct StickProgram {
+    host_version: String,
+    model_version: Option<u64>,
+    structure: Option<String>,
+}
+
+/// What an update does with the build an installed disk runs (its programs/current).
+#[derive(Debug, PartialEq)]
+enum DiskBuild {
+    /// Forget it, so the stick's built-in build runs: it can read the Model.
+    Drop,
+    /// Keep running it: the stick's build couldn't read its Model, and it speaks the
+    /// stick's host protocol (the same host version).
+    Keep(String),
+}
+
+/// Reads the installed disk's programs/current and that build's manifest (mounting its
+/// data partition for a moment) and decides with `disk_build_choice`. Unmounted after,
+/// whatever the answer.
+fn check_disk_build(data_dev: &str) -> Result<Option<String>, String> {
+    mount_ext4(data_dev)?;
+    let current = std::fs::read_to_string(format!("{TARGET_MOUNT}/programs/current")).ok();
+    let manifest = current
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| crate::programs::valid_name(name))
+        .and_then(|name| std::fs::read_to_string(format!("{TARGET_MOUNT}/programs/{name}/manifest.json")).ok());
+    unmount()?;
+    let stick = StickProgram {
+        host_version: std::fs::read_to_string("/etc/elmos/host-version").unwrap_or_default().trim().to_owned(),
+        model_version: std::fs::read_to_string("/etc/elmos/model-version").ok().and_then(|v| v.trim().parse().ok()),
+        structure: std::fs::read_to_string("/etc/elmos/model-structure").ok(),
+    };
+    match disk_build_choice(current.as_deref(), manifest.as_deref(), &stick)? {
+        DiskBuild::Drop => Ok(None),
+        DiskBuild::Keep(name) => Ok(Some(name)),
+    }
+}
+
+/// Whether the stick's built-in build can carry over the Model the disk's build `current`
+/// saved (Persist.elm: of the same types by structure, or an older or the same version):
+/// then the disk's build goes. If it can't, the disk's build stays when this host can run
+/// it, and otherwise the update is refused (Err, why and what to do), as the stick's
+/// build would start Elm OS afresh.
+fn disk_build_choice(current: Option<&str>, manifest: Option<&str>, stick: &StickProgram) -> Result<DiskBuild, String> {
+    let Some(name) = current.map(str::trim).filter(|n| !n.is_empty()) else { return Ok(DiskBuild::Drop) };
+    let Some(manifest) = manifest.and_then(|m| serde_json::from_str::<serde_json::Value>(m).ok()) else {
+        return Ok(DiskBuild::Drop);
+    };
+    let structure = manifest.get("modelStructure").and_then(|v| v.as_str()).and_then(crate::build::structure_line);
+    if structure.is_some() && structure == stick.structure.as_deref().and_then(crate::build::structure_line) {
+        return Ok(DiskBuild::Drop);
+    }
+    let types_changed = manifest.get("typesChanged").and_then(|v| v.as_bool()) == Some(true);
+    let version = manifest.get("modelVersion").and_then(|v| v.as_u64());
+    let newer = matches!((version, stick.model_version), (Some(v), Some(s)) if v > s);
+    if !types_changed && !newer {
+        return Ok(DiskBuild::Drop);
+    }
+    if !stick.host_version.is_empty() && manifest.get("hostVersion").and_then(|v| v.as_str()) == Some(stick.host_version.as_str()) {
+        return Ok(DiskBuild::Keep(name.to_owned()));
+    }
+    if types_changed {
+        Err(format!(
+            "The Elm OS on that disk runs {name}, a build made on that computer whose Model's types were changed there. This stick's Elm program can't read that Model, and its host can't run that build, so updating would start Elm OS there afresh. To update it: start Elm OS from that disk, go back to a commit from dev or main (History app, \"Go to this commit\", then fill in the migration the Code app asks for and Build and run), and update again."
+        ))
+    } else {
+        Err(format!(
+            "The Elm OS on that disk runs {name}, whose Model (version {}) is newer than this stick's Elm program can read (version {}), and this stick's host can't run that build, so updating would start Elm OS there afresh. Flash the stick with a newer Elm OS first.",
+            version.unwrap_or(0),
+            stick.model_version.unwrap_or(0)
+        ))
+    }
 }
 
 // ---- the UEFI boot entry ----
@@ -1059,6 +1152,51 @@ mod tests {
     }
 
     const GIB: u64 = 1 << 30;
+
+    fn stick() -> StickProgram {
+        StickProgram { host_version: "host2".into(), model_version: Some(13), structure: Some("13\nstructure;stick\nroot=@0\n".into()) }
+    }
+
+    fn manifest(host: &str, version: u64, structure: &str, types_changed: bool) -> String {
+        serde_json::json!({
+            "hostVersion": host,
+            "modelVersion": version,
+            "modelStructure": format!("{version}\n{structure}\nroot=@0\n"),
+            "typesChanged": types_changed,
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn update_drops_a_build_the_stick_can_read() {
+        let s = stick();
+        assert_eq!(disk_build_choice(None, None, &s), Ok(DiskBuild::Drop));
+        assert_eq!(disk_build_choice(Some("aaaa\n"), None, &s), Ok(DiskBuild::Drop));
+        // An older version, of a deployed build or one made on the computer without type changes.
+        let m = manifest("host1", 12, "structure;old", false);
+        assert_eq!(disk_build_choice(Some("aaaa\n"), Some(&m), &s), Ok(DiskBuild::Drop));
+        // Types changed on the computer, but the stick has the same ones since (committed).
+        let m = manifest("host1", 12, "structure;stick", true);
+        assert_eq!(disk_build_choice(Some("local-aaaa\n"), Some(&m), &s), Ok(DiskBuild::Drop));
+    }
+
+    #[test]
+    fn update_keeps_a_build_with_its_own_types_on_the_same_host() {
+        let m = manifest("host2", 12, "structure;local", true);
+        assert_eq!(disk_build_choice(Some("local-aaaa\n"), Some(&m), &stick()), Ok(DiskBuild::Keep("local-aaaa".into())));
+        let m = manifest("host2", 14, "structure;newer", false);
+        assert_eq!(disk_build_choice(Some("bbbb"), Some(&m), &stick()), Ok(DiskBuild::Keep("bbbb".into())));
+    }
+
+    #[test]
+    fn update_refuses_to_lose_the_model() {
+        let m = manifest("host1", 12, "structure;local", true);
+        let why = disk_build_choice(Some("local-aaaa\n"), Some(&m), &stick()).unwrap_err();
+        assert!(why.contains("local-aaaa") && why.contains("Go to this commit"), "{why}");
+        let m = manifest("host1", 14, "structure;newer", false);
+        let why = disk_build_choice(Some("bbbb"), Some(&m), &stick()).unwrap_err();
+        assert!(why.contains("version 14") && why.contains("version 13"), "{why}");
+    }
 
     #[test]
     fn plans_in_free_space() {

@@ -133,6 +133,21 @@ running =
             )
         , Test.test "not on a deployed build"
             (\_ -> Code.awaitedCommit { model | git = pushedModel.git } |> Expect.equal Nothing)
+        , Test.test "a commit leaves out the migration from this computer's Model types"
+            (\_ ->
+                Code.modulesToCommit
+                    { model
+                        | saved =
+                            SeqDict.fromList
+                                [ ( "Color", "changed" )
+                                , ( "Evergreen.Migrate.Local", "module Evergreen.Migrate.Local" )
+                                , ( "Evergreen.Local.Main", "module Evergreen.Local.Main" )
+                                , ( "Evergreen.LocalNew.Main", "module Evergreen.LocalNew.Main" )
+                                ]
+                    }
+                    |> SeqDict.keys
+                    |> Expect.equal [ "Color" ]
+            )
         ]
 
 

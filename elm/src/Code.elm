@@ -19,6 +19,7 @@ module Code exposing
     , httpResponse
     , init
     , migrationNeeded
+    , modulesToCommit
     , moveTargetKey
     , moveTargetText
     , moveTargetTyped
@@ -772,13 +773,17 @@ replaceAll boxStyle uiState =
         uiState
 
 
-{-| Starts committing and pushing the saved modules, with the token and message typed.
+{-| Starts committing and pushing the saved modules (`modulesToCommit`), with the token
+and message typed.
 -}
 push : Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
 push uiState model =
     let
         git =
             model.git
+
+        modules =
+            modulesToCommit model
 
         token =
             String.trim (inputText TokenInput uiState)
@@ -792,7 +797,7 @@ push uiState model =
     if gitWorking model.git then
         ( model, uiState, [] )
 
-    else if SeqDict.isEmpty model.saved then
+    else if SeqDict.isEmpty modules then
         refuse "No module has saved changes."
 
     else if token == "" then
@@ -802,12 +807,20 @@ push uiState model =
         refuse "Type a commit message first."
 
     else
-        case Code.GitHub.start { token = token, message = message, modules = model.saved } model.git of
+        case Code.GitHub.start { token = token, message = message, modules = modules } model.git of
             Just ( git2, request ) ->
                 ( { model | git = git2 }, uiState, [ Effect.Http request ] )
 
             Nothing ->
                 refuse noCommitToStartFrom
+
+
+{-| The saved modules a commit has: all but a build's own migration from other Model types
+(`isLocalMigrationModule`), which is only for this computer's Model.
+-}
+modulesToCommit : Model -> SeqDict String String
+modulesToCommit model =
+    SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) model.saved
 
 
 noCommitToStartFrom : String

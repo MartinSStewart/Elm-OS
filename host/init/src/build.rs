@@ -712,7 +712,7 @@ fn same_types(shape: &Shape) -> Result<bool, Failure> {
 
 /// The structure in a model-structure file (or local-structure): its line that starts
 /// with "structure;", without the version line before it.
-fn structure_line(text: &str) -> Option<&str> {
+pub fn structure_line(text: &str) -> Option<&str> {
     text.lines().find(|l| l.starts_with("structure;"))
 }
 
