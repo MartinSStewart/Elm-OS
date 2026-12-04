@@ -299,10 +299,11 @@ WIRE_FLAGS := --runtime elm/src/Wire.elm --entry ElmOs \
 # Where each sprite (sprites/) is in the atlas, for Elm: checked in like NotoSans.elm, and
 # written again whenever a sprite or the packing changes (host/common/src/sprites.rs).
 SPRITES := $(wildcard sprites/*)
-elm/src/Sprites.elm: $(SPRITES) host/common/src/sprites.rs host/common/src/atlas.rs host/common/build.rs \
-                     host/common/examples/sprites-elm.rs
+# The same run writes elm/src/SpritePictures.elm, the sprites' pixels for the paint program.
+elm/src/Sprites.elm elm/src/SpritePictures.elm &: $(SPRITES) host/common/src/sprites.rs host/common/src/atlas.rs \
+                     host/common/build.rs host/common/examples/sprites-elm.rs
 	$(CARGO) run -q --manifest-path host/Cargo.toml -p common --example sprites-elm \
-	  --target-dir $(abspath $(BUILD)/cargo-tools) -- $(abspath $@)
+	  --target-dir $(abspath $(BUILD)/cargo-tools) -- $(abspath elm/src/Sprites.elm) $(abspath elm/src/SpritePictures.elm)
 
 # .done gets the time wire started, not finished, so a file saved while wire runs (say an
 # editor's elm-format pass, a moment after the save that started `make dev`'s rebuild) is

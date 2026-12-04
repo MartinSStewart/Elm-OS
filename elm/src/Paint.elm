@@ -1,6 +1,7 @@
 module Paint exposing
     ( Canvas
     , Model
+    , Saved
     , Stroke
     , appSize
     , endPan
@@ -44,10 +45,13 @@ import Bytes exposing (Bytes)
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
+import Hex
 import Image exposing (Image)
 import Paint.Types
 import Set exposing (Set)
 import Sprite
+import SpritePictures
+import Sprites
 import Ui exposing (Element)
 import UiId exposing (UiId(..))
 import Units exposing (UiPixels)
@@ -64,7 +68,13 @@ type alias Model =
     , undoable : List Canvas
     , redoable : List Canvas
 
-    -- The pixels of each chunk the canvases above have, by its hash (Image.Chunk). A chunk
+    -- The pictures kept with Save (newest first), which the Load view opens.
+    , saved : List Saved
+
+    -- Whether the window shows the pictures to open instead of the canvas.
+    , picking : Bool
+
+    -- The pixels of each chunk the canvases (the saved ones too) have, by its hash (Image.Chunk). A chunk
     -- is here once however many canvases (and places in them) have it, so a snapshot holds
     -- it once: most chunks of a canvas are the same as in the canvas before it, and a big
     -- blank canvas is one chunk. Chunks no canvas has any more are dropped (`prune`).
@@ -81,6 +91,14 @@ type alias Model =
 
     -- The middle button is down, and moving the mouse moves the canvas.
     , panning : Bool
+    }
+
+
+{-| A picture kept with Save: the canvas as it was, under a name.
+-}
+type alias Saved =
+    { name : String
+    , canvas : Canvas
     }
 
 
@@ -118,6 +136,8 @@ init =
     , tool = Paint.Types.Pen
     , undoable = []
     , redoable = []
+    , saved = []
+    , picking = False
     , pixels = Dict.singleton blankChunk.hash blankChunk.pixels
     , stroke = Nothing
     , zoom = 1
@@ -274,7 +294,7 @@ prune model =
         used =
             List.foldl (\canvas set -> Array.foldl Set.insert set canvas.chunks)
                 (Set.singleton blankChunk.hash)
-                (model.canvas :: model.undoable ++ model.redoable)
+                (model.canvas :: model.undoable ++ model.redoable ++ List.map .canvas model.saved)
     in
     { model | pixels = Dict.filter (\hash _ -> Set.member hash used) model.pixels }
 
@@ -868,6 +888,146 @@ setPixel across width color ( x, y ) work =
 
 
 
+-- SAVED PICTURES
+
+
+{-| The name for the next saved picture: "Picture 1", or the first number not taken.
+-}
+nextName : List Saved -> String
+nextName saved =
+    let
+        taken : Set String
+        taken =
+            Set.fromList (List.map .name saved)
+
+        find n =
+            if Set.member ("Picture " ++ String.fromInt n) taken then
+                find (n + 1)
+
+            else
+                "Picture " ++ String.fromInt n
+    in
+    find 1
+
+
+{-| Keeps the canvas as a picture. Only the chunks no other canvas has add to the Model's size.
+-}
+save : Model -> Model
+save model =
+    { model
+        | saved = { name = nextName model.saved, canvas = model.canvas } :: model.saved
+        , picking = True
+        , stroke = Nothing
+        , panning = False
+    }
+
+
+{-| Makes a saved picture the canvas, which can be undone.
+-}
+openSaved : String -> Model -> Model
+openSaved name model =
+    case List.filter (\saved -> saved.name == name) model.saved of
+        saved :: _ ->
+            let
+                remembered =
+                    remember model
+            in
+            panBy ( 0, 0 ) { remembered | canvas = saved.canvas, picking = False, stroke = Nothing, panning = False }
+                |> prune
+
+        [] ->
+            model
+
+
+{-| Opens a sprite of the texture atlas, at a UI scale (1 or 2), as the canvas.
+-}
+openSprite : Int -> Sprites.Name -> Model -> Model
+openSprite scale name model =
+    let
+        picture =
+            SpritePictures.get scale name
+    in
+    openPicture picture.width
+        picture.height
+        (Array.initialize (picture.width * picture.height)
+            (\i -> String.slice (i * 8) (i * 8 + 8) picture.rgba |> Hex.fromString |> Result.withDefault 0)
+        )
+        model
+
+
+{-| Opens a picture (`pixels` are 0xRRGGBBAA, row by row) as the canvas, which can be undone,
+at its top left corner. The canvas keeps its size if the picture fits, and else is the
+smallest of the `sizes` it fits (or the biggest, which cuts the picture). Around the picture
+it is white; the picture's own transparent pixels stay transparent.
+-}
+openPicture : Int -> Int -> Array Int -> Model -> Model
+openPicture width height pixels model =
+    let
+        needAcross =
+            (width + chunkSize - 1) // chunkSize
+
+        needDown =
+            (height + chunkSize - 1) // chunkSize
+
+        ( across, down ) =
+            if needAcross <= model.canvas.across && needDown <= chunksDown model.canvas then
+                ( model.canvas.across, chunksDown model.canvas )
+
+            else
+                List.filter (\( a, d ) -> needAcross <= a && needDown <= d) sizes
+                    |> List.head
+                    |> Maybe.withDefault ( model.canvas.across, chunksDown model.canvas )
+
+        chunkAtIndex : Int -> Image.Chunk
+        chunkAtIndex index =
+            let
+                left =
+                    modBy across index * chunkSize
+
+                top =
+                    index // across * chunkSize
+            in
+            if left >= width || top >= height then
+                blankChunk
+
+            else
+                Image.chunkFromPixels
+                    (Array.initialize (chunkSize * chunkSize)
+                        (\i ->
+                            let
+                                x =
+                                    left + modBy chunkSize i
+
+                                y =
+                                    top + i // chunkSize
+                            in
+                            if x < width && y < height then
+                                Array.get (y * width + x) pixels |> Maybe.withDefault (Color.toInt Color.white)
+
+                            else
+                                Color.toInt Color.white
+                        )
+                    )
+
+        chunks : Array Image.Chunk
+        chunks =
+            Array.initialize (across * down) chunkAtIndex
+
+        remembered =
+            remember model
+    in
+    panBy ( 0, 0 )
+        { remembered
+            | canvas = { across = across, chunks = Array.map .hash chunks }
+            , pixels = Array.foldl (\chunk dict -> Dict.insert chunk.hash chunk.pixels dict) remembered.pixels chunks
+            , picking = False
+            , stroke = Nothing
+            , panning = False
+        }
+        |> prune
+
+
+
 -- CLICKS
 
 
@@ -879,6 +1039,24 @@ onClick id model =
 
         Paint.Types.CloseButton ->
             { model | isOpen = False, stroke = Nothing, panning = False }
+
+        Paint.Types.SaveButton ->
+            save model
+
+        Paint.Types.LoadButton ->
+            { model | picking = not model.picking, stroke = Nothing, panning = False }
+
+        Paint.Types.PicturesViewport ->
+            model
+
+        Paint.Types.SavedButton name ->
+            openSaved name model
+
+        Paint.Types.DeleteButton name ->
+            prune { model | saved = List.filter (\saved -> saved.name /= name) model.saved }
+
+        Paint.Types.SpriteButton name scale ->
+            openSprite scale name model
 
         Paint.Types.UndoButton ->
             undo model
@@ -937,7 +1115,9 @@ view model =
             Ui.leftAndRight width
                 (Ui.text "Paint")
                 (Ui.row 4
-                    [ Ui.button { id = Paint Paint.Types.UndoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Undo")
+                    [ Ui.button { id = Paint Paint.Types.SaveButton, pad = Ui.paddingXY 8 0 } (Ui.text "Save")
+                    , Ui.selectableButton { id = Paint Paint.Types.LoadButton, pad = Ui.paddingXY 8 0 } model.picking (Ui.text "Load")
+                    , Ui.button { id = Paint Paint.Types.UndoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Undo")
                     , Ui.button { id = Paint Paint.Types.RedoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Redo")
                     , Ui.button { id = Paint Paint.Types.ClearButton, pad = Ui.paddingXY 8 0 } (Ui.text "Clear")
                     , Ui.button { id = Paint Paint.Types.CloseButton, pad = Ui.paddingXY 6 0 } (Ui.text "×")
@@ -978,7 +1158,58 @@ view model =
     in
     Ui.el
         { pad = Ui.paddingXY 8 8, style = Ui.windowBorderAndFill }
-        (Ui.column 6 [ title, tools, sizeRow, canvas ])
+        (Ui.column 6
+            [ title
+            , tools
+            , sizeRow
+            , if model.picking then
+                picker model
+
+              else
+                canvas
+            ]
+        )
+
+
+{-| What Load shows in the canvas' place, as big: the saved pictures and the sprites.
+-}
+picker : Model -> Element UiId
+picker model =
+    let
+        width =
+            Units.ui boxWidth
+
+        saved =
+            if List.isEmpty model.saved then
+                [ Ui.text "None yet: Save keeps the canvas here" ]
+
+            else
+                List.map
+                    (\picture ->
+                        Ui.leftAndRight width
+                            (Ui.button { id = Paint (Paint.Types.SavedButton picture.name), pad = Ui.paddingXY 8 3 } (Ui.text picture.name))
+                            (Ui.button { id = Paint (Paint.Types.DeleteButton picture.name), pad = Ui.paddingXY 8 3 } (Ui.text "Delete"))
+                    )
+                    model.saved
+
+        sprite ( name, title ) =
+            Ui.leftAndRight width
+                (Ui.text title)
+                (Ui.row 4
+                    [ Ui.button { id = Paint (Paint.Types.SpriteButton name 1), pad = Ui.paddingXY 8 3 } (Ui.text "1x")
+                    , Ui.button { id = Paint (Paint.Types.SpriteButton name 2), pad = Ui.paddingXY 8 3 } (Ui.text "2x")
+                    ]
+                )
+    in
+    Ui.viewport
+        { id = Paint Paint.Types.PicturesViewport, viewportHeight = Units.ui boxHeight }
+        (Ui.column 4
+            (Ui.text "Saved pictures"
+                :: saved
+                ++ Ui.text "Sprites of the texture atlas"
+                :: List.map sprite SpritePictures.all
+            )
+        )
 
 
 sizeButton : Model -> ( Int, Int ) -> Element UiId

@@ -33,6 +33,7 @@ import Network.Types
 import News.Types
 import Paint.Types
 import ScreenshotViewer.Types
+import Sprites
 import TicTacToe
 import TicTacToe.Types
 import Ui
@@ -4143,7 +4144,7 @@ field_Paint_Canvas put value i =
 
 
 tree_Paint_Model put value =
-    ModelTree.record [ "isOpen", "canvas", "color", "brush", "tool", "undoable", "redoable", "pixels", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
+    ModelTree.record [ "isOpen", "canvas", "color", "brush", "tool", "undoable", "redoable", "saved", "picking", "pixels", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
 
 
 field_Paint_Model put value i =
@@ -4170,19 +4171,38 @@ field_Paint_Model put value i =
             ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
 
         7 ->
-            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
+            ModelTree.list tree_Paint_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         8 ->
-            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | picking = x })) value.picking
 
         9 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
 
         10 ->
+            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
+
+        11 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        12 ->
             ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         _ ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | panning = x })) value.panning
+
+
+tree_Paint_Saved put value =
+    ModelTree.record [ "name", "canvas" ] (field_Paint_Saved put value)
+
+
+field_Paint_Saved put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        _ ->
+            tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | canvas = x })) value.canvas
 
 
 tree_Paint_Stroke put value =
@@ -4260,6 +4280,24 @@ tree_Paint_Types_UiId put value =
         Paint.Types.SizeButton _ _ ->
             ModelTree.variant "SizeButton" 2 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
+        Paint.Types.SaveButton ->
+            ModelTree.variant "SaveButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.LoadButton ->
+            ModelTree.variant "LoadButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.PicturesViewport ->
+            ModelTree.variant "PicturesViewport" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.SavedButton _ ->
+            ModelTree.variant "SavedButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.DeleteButton _ ->
+            ModelTree.variant "DeleteButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.SpriteButton _ _ ->
+            ModelTree.variant "SpriteButton" 2 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
 
 args_Paint_Types_UiId put value i =
     case value of
@@ -4298,6 +4336,29 @@ args_Paint_Types_UiId put value i =
                 _ ->
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.SizeButton a0 new))) a1
 
+        Paint.Types.SaveButton ->
+            ModelTree.noChild i
+
+        Paint.Types.LoadButton ->
+            ModelTree.noChild i
+
+        Paint.Types.PicturesViewport ->
+            ModelTree.noChild i
+
+        Paint.Types.SavedButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.SavedButton new))) a0
+
+        Paint.Types.DeleteButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.DeleteButton new))) a0
+
+        Paint.Types.SpriteButton a0 a1 ->
+            case i of
+                0 ->
+                    tree_Sprites_Name (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.SpriteButton new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.SpriteButton a0 new))) a1
+
 
 names_Paint_Types_UiId =
     [ "OpenButton"
@@ -4306,6 +4367,9 @@ names_Paint_Types_UiId =
     , "UndoButton"
     , "RedoButton"
     , "Canvas"
+    , "SaveButton"
+    , "LoadButton"
+    , "PicturesViewport"
     ]
 
 
@@ -4326,8 +4390,17 @@ choose_Paint_Types_UiId put i =
         4 ->
             ModelTree.apply put Paint.Types.RedoButton
 
-        _ ->
+        5 ->
             ModelTree.apply put Paint.Types.Canvas
+
+        6 ->
+            ModelTree.apply put Paint.Types.SaveButton
+
+        7 ->
+            ModelTree.apply put Paint.Types.LoadButton
+
+        _ ->
+            ModelTree.apply put Paint.Types.PicturesViewport
 
 
 tree_ScreenshotViewer_Model put value =
@@ -4449,6 +4522,107 @@ choose_ScreenshotViewer_Types_UiId put i =
 
         _ ->
             ModelTree.apply put ScreenshotViewer.Types.FitButton
+
+
+tree_Sprites_Name put value =
+    case value of
+        Sprites.CursorArrow ->
+            ModelTree.variant "CursorArrow" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.CursorCrosshair ->
+            ModelTree.variant "CursorCrosshair" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.CursorMove ->
+            ModelTree.variant "CursorMove" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.CursorNotAllowed ->
+            ModelTree.variant "CursorNotAllowed" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.CursorPointer ->
+            ModelTree.variant "CursorPointer" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.CursorResizeEastWest ->
+            ModelTree.variant "CursorResizeEastWest" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.CursorResizeNorthSouth ->
+            ModelTree.variant "CursorResizeNorthSouth" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.CursorResizeNortheastSouthwest ->
+            ModelTree.variant "CursorResizeNortheastSouthwest" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.CursorResizeNorthwestSoutheast ->
+            ModelTree.variant "CursorResizeNorthwestSoutheast" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.CursorText ->
+            ModelTree.variant "CursorText" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.CursorWait ->
+            ModelTree.variant "CursorWait" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.DotGrid ->
+            ModelTree.variant "DotGrid" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.Solid ->
+            ModelTree.variant "Solid" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+
+names_Sprites_Name =
+    [ "CursorArrow"
+    , "CursorCrosshair"
+    , "CursorMove"
+    , "CursorNotAllowed"
+    , "CursorPointer"
+    , "CursorResizeEastWest"
+    , "CursorResizeNorthSouth"
+    , "CursorResizeNortheastSouthwest"
+    , "CursorResizeNorthwestSoutheast"
+    , "CursorText"
+    , "CursorWait"
+    , "DotGrid"
+    , "Solid"
+    ]
+
+
+choose_Sprites_Name put i =
+    case i of
+        0 ->
+            ModelTree.apply put Sprites.CursorArrow
+
+        1 ->
+            ModelTree.apply put Sprites.CursorCrosshair
+
+        2 ->
+            ModelTree.apply put Sprites.CursorMove
+
+        3 ->
+            ModelTree.apply put Sprites.CursorNotAllowed
+
+        4 ->
+            ModelTree.apply put Sprites.CursorPointer
+
+        5 ->
+            ModelTree.apply put Sprites.CursorResizeEastWest
+
+        6 ->
+            ModelTree.apply put Sprites.CursorResizeNorthSouth
+
+        7 ->
+            ModelTree.apply put Sprites.CursorResizeNortheastSouthwest
+
+        8 ->
+            ModelTree.apply put Sprites.CursorResizeNorthwestSoutheast
+
+        9 ->
+            ModelTree.apply put Sprites.CursorText
+
+        10 ->
+            ModelTree.apply put Sprites.CursorWait
+
+        11 ->
+            ModelTree.apply put Sprites.DotGrid
+
+        _ ->
+            ModelTree.apply put Sprites.Solid
 
 
 tree_TextInput_Click put value =

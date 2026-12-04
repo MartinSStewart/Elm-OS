@@ -1,5 +1,6 @@
 module PaintTest exposing (suite)
 
+import Bitwise
 import Bytes
 import Color
 import Coord
@@ -7,6 +8,7 @@ import Dict
 import Expect
 import Paint
 import Paint.Types
+import Sprites
 import Test exposing (Test)
 import Wire
 
@@ -39,6 +41,60 @@ suite =
                     , drawn = ( black drawn 60 30, black drawn 600 300 )
                     , undone = Paint.undo drawn |> (\m -> ( black m 60 30, black m 600 300 ))
                     , redone = Paint.undo drawn |> Paint.redo |> (\m -> ( black m 60 30, black m 600 300 ))
+                    }
+            )
+        , Test.test "Save keeps the canvas, Load opens it again, and Delete forgets it"
+            (\_ ->
+                let
+                    black model x y =
+                        Paint.pixelAt ( x, y ) model == Just (Color.toInt Color.black)
+
+                    drawn =
+                        Paint.init
+                            |> Paint.startStroke (Coord.xy 100 100)
+                            |> Paint.endStroke
+
+                    saved =
+                        Paint.onClick Paint.Types.SaveButton drawn
+
+                    cleared =
+                        Paint.onClick Paint.Types.ClearButton saved
+
+                    opened =
+                        Paint.onClick (Paint.Types.SavedButton "Picture 1") cleared
+
+                    deleted =
+                        Paint.onClick (Paint.Types.DeleteButton "Picture 1") cleared
+                in
+                Expect.equal
+                    { names = [ "Picture 1" ], cleared = False, opened = True, undone = False, forgotten = [], chunksKept = True }
+                    { names = List.map .name saved.saved
+                    , cleared = black cleared 100 100
+                    , opened = black opened 100 100
+                    , undone = black (Paint.undo opened) 100 100
+                    , forgotten = List.map .name deleted.saved
+                    , chunksKept = Dict.size saved.pixels == Dict.size (Paint.onClick Paint.Types.ClearButton saved).pixels
+                    }
+            )
+        , Test.test "a sprite opens as the canvas, keeping its transparent pixels, and the canvas grows to fit it"
+            (\_ ->
+                let
+                    big =
+                        Paint.onClick (Paint.Types.SizeButton 60 36) Paint.init
+
+                    sprite =
+                        Paint.onClick (Paint.Types.SpriteButton Sprites.CursorArrow 2) big
+
+                    alpha x y model =
+                        Paint.pixelAt ( x, y ) model |> Maybe.map (\pixel -> Bitwise.and pixel 0xFF)
+                in
+                Expect.equal
+                    { corner = Just 255, transparent = Just 0, outside = Just (Color.toInt Color.white), size = 60, undone = Just (Color.toInt Color.white) }
+                    { corner = alpha 0 0 sprite
+                    , transparent = alpha 20 0 sprite
+                    , outside = Paint.pixelAt ( 100, 100 ) sprite
+                    , size = sprite.canvas.across
+                    , undone = Paint.pixelAt ( 0, 0 ) (Paint.undo sprite)
                     }
             )
         , Test.test "a bigger canvas keeps what was drawn, and a smaller one crops it"
