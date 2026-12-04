@@ -46,6 +46,7 @@ mod install;
 mod net;
 mod persist;
 mod programs;
+mod sleep;
 mod update;
 mod stats;
 mod sys;

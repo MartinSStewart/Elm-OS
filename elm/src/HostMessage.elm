@@ -13,6 +13,7 @@ program (Main.persistConfig.fromHost).
 import Bytes exposing (Bytes)
 import Bytes.Decode as BD
 import Code.Types
+import DebugInfo.Types
 import Display exposing (Display)
 import Install.Types
 import Network
@@ -127,6 +128,22 @@ type ToElm
       -- A laptop's lid closed (True) or opened. Also after waking from Effect.Sleep with
       -- the lid still closed, unless the computer woke straight away.
     | Lid Bool
+      -- The last few times the computer slept since boot, and the PCI devices without a
+      -- driver (the Debug app).
+    | Sleeps DebugInfo.Types.Sleeps
+
+
+sleepReport : BD.Decoder DebugInfo.Types.SleepReport
+sleepReport =
+    BD.map5
+        (\at asleepS kind lowPowerS ( wokeBy, error ) ->
+            { at = round at, asleepS = asleepS, kind = kind, lowPowerS = lowPowerS, wokeBy = wokeBy, error = error }
+        )
+        P.decodeFloat64
+        P.decodeFloat64
+        P.decodeString
+        (P.decodeMaybe P.decodeFloat64)
+        (P.decodeTuple P.decodeString P.decodeString)
 
 
 type HttpFailure
@@ -317,6 +334,11 @@ decoder =
 
                     40 ->
                         BD.map Lid P.decodeBool
+
+                    41 ->
+                        BD.map2 (\reports noDriver -> Sleeps { reports = reports, noDriver = noDriver })
+                            (P.decodeList sleepReport)
+                            (P.decodeList P.decodeString)
 
                     _ ->
                         BD.fail

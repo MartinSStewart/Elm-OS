@@ -9,7 +9,7 @@ import BootInfo
 import Clock
 import Color
 import Coord exposing (Coord)
-import DebugInfo.Types exposing (RendererInfo, SystemStats)
+import DebugInfo.Types exposing (RendererInfo, SleepReport, Sleeps, SystemStats)
 import Display exposing (Display)
 import Quantity
 import Sprite
@@ -34,6 +34,7 @@ type alias Info =
     , time : Maybe Time.Posix -- the wall clock now
     , utcOffsetMinutes : Maybe Int
     , restarts : List { at : Int, why : String } -- programs that hung or crashed since boot
+    , sleeps : Sleeps
     }
 
 
@@ -41,7 +42,7 @@ type alias Info =
 -}
 limits : App.Limits
 limits =
-    App.fixed (Coord.xy 600 600)
+    App.fixed (Coord.xy 600 760)
 
 
 line : String -> String -> Coord UiPixels -> Ui.Element id
@@ -186,6 +187,7 @@ view model size =
                        , line "Snapshot" (snapshotText model) size2
                        ]
                     ++ restartLines model size2
+                    ++ sleepLines model size2
                     ++ statsLines
                     ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
                             :: brightnessLine model.brightness
@@ -296,6 +298,87 @@ restartLines model size =
                         size
                 )
                 restarts
+
+
+{-| The last few sleeps, newest first (how long, how much of it in S0ix, what woke the
+computer), and the PCI devices without a driver, which stay powered on while asleep and
+can keep the chipset out of S0ix.
+-}
+sleepLines : Info -> Coord UiPixels -> List (Ui.Element UiId)
+sleepLines model size =
+    let
+        labelled : String -> List String -> List (Ui.Element UiId)
+        labelled label texts =
+            List.indexedMap
+                (\i text ->
+                    line
+                        (if i == 0 then
+                            label
+
+                         else
+                            ""
+                        )
+                        text
+                        size
+                )
+                texts
+    in
+    labelled "Sleeps"
+        (case List.reverse model.sleeps.reports of
+            [] ->
+                [ "none since boot" ]
+
+            reports ->
+                List.map (sleepText model) (List.take 3 reports)
+        )
+        ++ labelled "No driver"
+            (case model.sleeps.noDriver of
+                [] ->
+                    [ "none" ]
+
+                devices ->
+                    devices
+            )
+
+
+sleepText : Info -> SleepReport -> String
+sleepText model report =
+    Clock.timeOnly model.utcOffsetMinutes (Time.millisToPosix report.at)
+        ++ " "
+        ++ (if report.error /= "" then
+                "failed: " ++ report.error
+
+            else
+                duration report.asleepS
+                    ++ " "
+                    ++ report.kind
+                    ++ (case report.lowPowerS of
+                            Just low ->
+                                ", S0ix " ++ Weather.fixed 0 (100 * low / max 1 report.asleepS) ++ "%"
+
+                            Nothing ->
+                                ""
+                       )
+                    ++ ", woke: "
+                    ++ (if report.wokeBy == "" then
+                            "?"
+
+                        else
+                            report.wokeBy
+                       )
+           )
+
+
+duration : Float -> String
+duration seconds =
+    if seconds < 60 then
+        Weather.fixed 0 seconds ++ " s"
+
+    else if seconds < 3600 then
+        Weather.fixed 0 (seconds / 60) ++ " min"
+
+    else
+        Weather.fixed 1 (seconds / 3600) ++ " h"
 
 
 {-| The size of the Model's newest snapshot, and when it was written.

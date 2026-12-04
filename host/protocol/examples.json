@@ -96,6 +96,7 @@
     {"install": {"status": {"running": {"step": "Copying the tools", "done": 0.5}}}},
     {"install": {"status": {"failed": {"step": "Checking the disk", "message": "It changed", "wrote": false}}}},
     {"install": {"status": {"installed": {"grub": "menuentry \"Elm OS\" {\n}\n"}}}},
-    {"lid": {"closed": true}}
+    {"lid": {"closed": true}},
+    {"sleeps": {"sleeps": [{"at": 1796342400000, "asleepS": 3540.5, "kind": "s2idle", "lowPowerS": 3400.25, "wokeBy": "lid", "error": ""}, {"at": 1796342500000, "asleepS": 0, "kind": "deep", "lowPowerS": null, "wokeBy": "", "error": "mem: Device or resource busy"}], "noDriver": ["00:1f.3 8086:a0c8 audio"]}}
   ]
 }

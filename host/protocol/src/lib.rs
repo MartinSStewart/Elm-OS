@@ -97,6 +97,25 @@ pub struct Scene {
 /// corner is in that space, in pixels.
 /// A program that hung or crashed: when (the wall clock, in whole milliseconds since
 /// 1970) and how, as the host's log says it.
+/// One time the computer slept (`PowerAction::Sleep`), or tried to.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SleepReport {
+    /// When it woke (or failed to sleep): milliseconds since 1970.
+    pub at: f64,
+    pub asleep_s: f64,
+    /// The kind of sleep: "s2idle" (suspend-to-idle) or "deep" (S3).
+    pub kind: String,
+    /// How long of that the chipset spent in its lowest power state (S0ix), if the
+    /// firmware says (ACPI's LPIT). Suspend-to-idle saves little battery without it.
+    pub low_power_s: Option<f64>,
+    /// What woke it ("lid", "power button", or the kernel's name for the device), ""
+    /// if no wakeup source said.
+    pub woke_by: String,
+    /// Why it couldn't sleep, "" if it did.
+    pub error: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Restart {
@@ -541,6 +560,10 @@ pub enum ToElm {
     /// woke from `PowerAction::Sleep` with the lid still closed (a key pressed in a bag,
     /// say), unless it woke straight away.
     Lid { closed: bool },
+    /// The times the computer slept since boot (oldest first, the last few), and the
+    /// PCI devices no driver looks after ("00:1f.3 8086:a0c8 audio"): Linux leaves
+    /// those powered on while asleep, which can keep the chipset out of S0ix.
+    Sleeps { sleeps: Vec<SleepReport>, no_driver: Vec<String> },
 }
 
 /// A build made on the computer (`Effect::Build`): the step it is on, why it stopped
@@ -851,9 +874,10 @@ mod tests {
             ToElm::Disks { .. } => "disks",
             ToElm::Install { .. } => "install",
             ToElm::Lid { .. } => "lid",
+            ToElm::Sleeps { .. } => "sleeps",
         }
     }
-    const TO_ELM_TAGS: usize = 41;
+    const TO_ELM_TAGS: usize = 42;
 
     #[test]
     fn reads_the_render_example() {

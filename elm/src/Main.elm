@@ -148,6 +148,7 @@ type Input
     | CommandLine (Maybe String)
       -- A laptop's lid closed (True) or opened.
     | Lid Bool
+    | Sleeps DebugInfo.Types.Sleeps
 
 
 {-| What a message from the host (HostMessage.elm) means here.
@@ -332,6 +333,9 @@ toInput message =
         HostMessage.Lid closed ->
             Ok (Lid closed)
 
+        HostMessage.Sleeps sleeps ->
+            Ok (Sleeps sleeps)
+
 
 {-| The host sends -1 for a time it doesn't know.
 -}
@@ -384,6 +388,9 @@ type alias Model =
     , geoUrl : String
     , weatherUrl : String
     , system : Maybe About.Types.SystemInfo
+
+    -- How the computer slept since boot (the Debug app).
+    , sleeps : DebugInfo.Types.Sleeps
     , bootInfo : BootInfo.Model
     , brightness : Brightness.Model
     , aboutOpen : Bool
@@ -505,6 +512,7 @@ init =
     , geoUrl = Weather.defaultGeoUrl
     , weatherUrl = Weather.defaultWeatherUrl
     , system = Nothing
+    , sleeps = DebugInfo.Types.noSleeps
     , bootInfo = BootInfo.init
     , brightness = Brightness.init
     , aboutOpen = False
@@ -664,6 +672,9 @@ step event model =
 
         Lid closed ->
             ( model, lidEffects closed model.displays )
+
+        Sleeps sleeps ->
+            ( { model | sleeps = sleeps }, [] )
 
         Frame time posix ->
             let
@@ -3653,6 +3664,7 @@ appConfig app model =
                     , time = model.time
                     , utcOffsetMinutes = model.utcOffsetMinutes
                     , restarts = Maybe.map .restarts model.system |> Maybe.withDefault []
+                    , sleeps = model.sleeps
                     }
             , limits = DebugInfo.limits
             }
