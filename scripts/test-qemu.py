@@ -366,6 +366,18 @@ press("Calculator")
 windows([], "a second click on Calculator to close it")
 print("the calculator works out 6 * 7 = 42")
 
+# The Code app type checks the module it shows in worker processes (TypeCheck.elm): App,
+# which imports Ui and much of the UI framework, each of those checked by a worker first.
+press("Code")
+windows(["Code"], "the Code button to open the Code app")
+started = time.time()
+press("App")
+facts.wait("typecheck", lambda t: t is not None and t.get("problems") == [], "the type check of App to find no problems",
+           timeout=900)
+print(f"workers type checked App and what it imports in {time.time() - started:.0f} s")
+press("Code")
+windows([], "a second click on Code to close it")
+
 # The network app: refresh, pick the test network, type its password and press Enter.
 # Then the host joins it, gets an address by DHCP, and Elm fetches the weather.
 press("Network")

@@ -4,6 +4,7 @@ import Dict
 import Expect
 import Test exposing (Test)
 import TypeCheck
+import TypeCheckWorker
 
 
 {-| The Code app's type check, on two small modules of their own: `B` imports `A`.
@@ -18,24 +19,14 @@ suite =
         moduleText name =
             Dict.get name modules
 
-        -- Steps until the check of B is done.
+        -- Frames until the check of B is done.
         check : String -> Result String (List TypeCheck.Problem)
         check text =
-            let
-                go : Int -> TypeCheck.TypeCheckCache -> Result String (List TypeCheck.Problem)
-                go left cache =
-                    if left <= 0 then
-                        Err "too many steps"
-
-                    else
-                        case TypeCheck.step moduleText "B" text cache of
-                            ( next, TypeCheck.Working _ ) ->
-                                go (left - 1) next
-
-                            ( _, TypeCheck.Checked problems _ _ ) ->
-                                Ok problems
-            in
-            go 10 TypeCheck.emptyCache
+            TypeCheckWorker.checked moduleText { module_ = "B", revision = 1, text = \() -> text } TypeCheck.emptyCache
+                |> Tuple.first
+                |> TypeCheck.latest "B"
+                |> Maybe.map (\found -> Ok found.problems)
+                |> Maybe.withDefault (Err "not checked")
 
         summary problem =
             ( problem.title, problem.startLine, problem.startColumn )
@@ -73,29 +64,10 @@ saving =
         shownB =
             { module_ = "B", revision = 1, text = \() -> "module B exposing (b)\n\nimport A\n\n\nb : Int\nb =\n    A.a + 1\n" }
 
-        -- Frames until B is checked, and how many of them stepped (worked on A or B).
+        -- Frames until B is checked, and how many of them sent jobs (for A or B).
         frames : (String -> Maybe String) -> TypeCheck.TypeCheckCache -> ( TypeCheck.TypeCheckCache, Int )
         frames moduleText start =
-            let
-                go left steps cache =
-                    if left <= 0 || TypeCheck.latest "B" cache /= Nothing then
-                        ( cache, steps )
-
-                    else
-                        let
-                            next =
-                                TypeCheck.frame 1000 moduleText (Just shownB) cache
-                        in
-                        go (left - 1)
-                            (if TypeCheck.progress next /= Nothing then
-                                steps + 1
-
-                             else
-                                steps
-                            )
-                            next
-            in
-            go 20 0 start
+            TypeCheckWorker.checked moduleText shownB start
 
         sameA name =
             if name == "A" then
@@ -142,7 +114,7 @@ saving =
                         in
                         frames changedA restored
                             |> Tuple.second
-                            -- The packages, A, then B.
+                            -- A, then B.
                             |> Expect.equal 2
 
                     Nothing ->
@@ -156,7 +128,7 @@ saving =
                             |> TypeCheck.forgetResults
                             |> frames sameA
                             |> Tuple.second
-                            -- Reading the packages' interfaces, then B.
+                            -- B alone.
                             |> Expect.equal 1
 
                     Nothing ->

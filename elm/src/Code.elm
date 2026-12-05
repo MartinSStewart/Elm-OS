@@ -35,6 +35,7 @@ module Code exposing
     , syncChanges
     , syncSearch
     , testFact
+    , typeCheckAnswer
     , typeCheckFrame
     , uncommittedChanges
     , uncommittedModules
@@ -84,9 +85,11 @@ import SourceCode
 import Sprite
 import TextInput
 import TypeCheck exposing (TypeCheckCache)
+import TypeCheck.Run
 import Ui exposing (Element)
 import UiId
 import Units exposing (UiPixels)
+import Workers
 
 
 type alias Model =
@@ -2262,11 +2265,12 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
 
 
 {-| A frame (from Main's `draw`, `elapsed` milliseconds after the last): the type check
-of the module shown goes a step further, once its text has stayed the same for a moment
-(TypeCheck.frame), starting from what was `saved` (TypeCheck.restore). Only while the
-Code app is open on a module's code.
+of the module shown goes further, once its text has stayed the same for a moment
+(TypeCheck.frame), starting from what was `saved` (TypeCheck.restore), and so does a look
+for a field's uses. Only while the Code app is open on a module's code. Gives the jobs
+for workers to start (Async.run), each with its id.
 -}
-typeCheckFrame : Float -> Bytes -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> TypeCheckCache
+typeCheckFrame : Float -> Bytes -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> ( TypeCheckCache, List ( String, Workers.Job ) )
 typeCheckFrame elapsed saved uiState model typeCheck =
     case ( model.isOpen && problemsShown model, model.module_ ) of
         ( True, Just name ) ->
@@ -2275,8 +2279,7 @@ typeCheckFrame elapsed saved uiState model typeCheck =
                 editor =
                     Ui.getCodeEditor (UiId.Code Input) uiState
 
-                checked : TypeCheckCache
-                checked =
+                ( checked, checkJobs ) =
                     TypeCheck.frame elapsed
                         (\module_ -> moduleText module_ model)
                         (Just { module_ = name, revision = editor.revision, text = \() -> CodeEditor.text editor })
@@ -2286,25 +2289,38 @@ typeCheckFrame elapsed saved uiState model typeCheck =
                 target =
                     fieldSearch model
             in
-            -- After the module shown is checked: a frame has time for one of them.
+            -- After the module shown is checked.
             if target == Nothing || Maybe.map .revision (TypeCheck.latest name checked) == Just editor.revision then
-                TypeCheck.searchFrame
-                    (\module_ ->
-                        if module_ == name then
-                            Just (Formatter.flat (CodeEditor.text editor))
-
-                        else
-                            moduleText module_ model
-                    )
+                TypeCheck.searchFrame (searchText uiState model)
                     (moduleNames model.saved |> List.filter shownModule)
                     target
                     checked
+                    |> Tuple.mapSecond (\searchJobs -> checkJobs ++ searchJobs)
 
             else
-                checked
+                ( checked, checkJobs )
 
         _ ->
-            typeCheck
+            ( typeCheck, [] )
+
+
+{-| Each module's text for a look for a field's uses: the module shown's as it is in the
+text box.
+-}
+searchText : Ui.Model UiId.UiId -> Model -> String -> Maybe String
+searchText uiState model module_ =
+    if Just module_ == model.module_ then
+        Just (Formatter.flat (CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState)))
+
+    else
+        moduleText module_ model
+
+
+{-| A worker's answer to a type check job (`typeCheckFrame`'s), with that id.
+-}
+typeCheckAnswer : String -> Result String TypeCheck.Run.Checked -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> TypeCheckCache
+typeCheckAnswer id result uiState model typeCheck =
+    TypeCheck.answer (searchText uiState model) id result typeCheck
 
 
 {-| The field whose uses the usages panel shows, if it shows a field's: its `name` is the

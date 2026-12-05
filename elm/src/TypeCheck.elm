@@ -1,10 +1,10 @@
 module TypeCheck exposing
     ( Check
     , Problem
-    , Progress(..)
     , Search
     , Shown
     , TypeCheckCache
+    , answer
     , emptyCache
     , fieldSitesNow
     , forgetResults
@@ -15,7 +15,6 @@ module TypeCheck exposing
     , restore
     , search
     , searchFrame
-    , step
     , toSave
     )
 
@@ -23,27 +22,32 @@ module TypeCheck exposing
 checker (Compiler.Checker, see tools/typecheck/README.md).
 
 A module is checked against the interfaces of the modules it imports, so those are
-checked first, one module a `step`, and kept in a `TypeCheckCache`: the packages' from
-Generated/PackageInterfaces.elm, Elm OS's own from their text (as saved in the Code app,
-or as built). A module is checked again only when its text changed or a module it
-imports was checked again.
+checked first, and kept in a `TypeCheckCache`: Elm OS's own from their text (as saved in
+the Code app, or as built); the packages' come from Generated/PackageInterfaces.elm. A
+module is checked again only when its text changed or a module it imports was checked
+again.
 
-The cache itself isn't saved with the Model (tools/wire saves it as empty), so it is
-worked on in Main's `draw` (`frame`), which isn't run again when the Model is restored
-from the log, and not in `update`. What it found is saved instead, as Bytes in the Model
+The checks themselves run in worker processes (TypeCheck.Run, Workers.elm), several at
+once, so they don't hold up frames: `frame` and `searchFrame` give the jobs to start
+(Async.run), and `answer` takes in what each one found. A module is sent once every module
+it imports has its interface; a check whose imports were checked again meanwhile is
+thrown away, and sent again.
+
+The cache itself isn't saved with the Model (tools/wire saves it as empty), so the jobs
+are started from Main's `draw` (`frame`), which isn't run again when the Model is restored
+from the log, and not in `update`: a restart starts them again by itself. The answers come
+in `update`, and are taken only for jobs this cache is waiting for. What it found is saved instead, as Bytes in the Model
 (`toSave`, `restore`): each module's interface in the checker's own encoding (as in
 Generated/PackageInterfaces.elm) with a hash of the text it was checked from, so a
 restart or a switch to another build doesn't check everything again, and a change to
 the checker doesn't change the Model's types. Saved by another Elm OS commit (or another
 `savedVersion`), or unreadable, it is ignored.
 
-A check waits for the text to stay the same for `pause`, and does one step a frame: a
-module, however long it is, so a long one holds up its frame.
+A check waits for the text to stay the same for `pause`.
 
 -}
 
 import Array exposing (Array)
-import Bitwise
 import BuildInfo
 import Bytes exposing (Bytes)
 import Bytes.Decode
@@ -56,10 +60,10 @@ import Compiler.Core.Annotation as A
 import Compiler.IR.Canonical.Interface as I
 import Compiler.Parse.Module as Parse
 import Dict exposing (Dict)
-import Extra.Base64 as Base64
 import Formatter
-import Generated.PackageInterfaces
 import Set exposing (Set)
+import TypeCheck.Run as Run
+import Workers
 
 
 {-| The interfaces worked out so far: the packages' (once they are read), and those of
@@ -72,8 +76,7 @@ type TypeCheckCache
 
 
 type alias Data =
-    { packages : Maybe (Dict String I.Interface)
-    , modules : Dict String Entry
+    { modules : Dict String Entry
     , stamps : Int
 
     -- The version of the shown module's text being waited on, and for how long (in
@@ -91,7 +94,41 @@ type alias Data =
 
     -- The uses of a type alias's field being looked for (`searchFrame`).
     , search : Maybe Search
+
+    -- The jobs sent to workers whose answer hasn't come, by id, and the number for the
+    -- next one's id.
+    , inFlight : Dict String Pending
+    , nextJob : Int
     }
+
+
+{-| A job sent to a worker: the module it checks, the text it was sent (as `moduleText`
+gave it, or the text box's), the `stamp` of each Elm OS module it imports whose interface
+it was sent, and what it is for.
+-}
+type alias Pending =
+    { module_ : String
+    , text : String
+    , importStamps : List ( String, Int )
+    , purpose : Purpose
+    }
+
+
+type Purpose
+    = -- A module the one shown imports, for its interface.
+      Dependency
+      -- The module shown, its text at this `revision`.
+    | ShownModule Int
+      -- A module looked in for a field's uses.
+    | Searching Code.Fields.Target
+
+
+{-| The most jobs sent at once. The host runs a few at a time and queues the rest; more
+than this would only queue checks that may be out of date by the time they run.
+-}
+maxInFlight : Int
+maxInFlight =
+    6
 
 
 {-| A look for the uses of a type alias's field in every module: the modules left to look
@@ -132,8 +169,7 @@ type alias Entry =
 emptyCache : TypeCheckCache
 emptyCache =
     TypeCheckCache
-        { packages = Nothing
-        , modules = Dict.empty
+        { modules = Dict.empty
         , stamps = 0
         , waiting = Nothing
         , results = Dict.empty
@@ -141,6 +177,8 @@ emptyCache =
         , unsaved = False
         , restored = False
         , search = Nothing
+        , inFlight = Dict.empty
+        , nextJob = 0
         }
 
 
@@ -148,13 +186,7 @@ emptyCache =
 column just past the last character) and its message, as eco words it.
 -}
 type alias Problem =
-    { title : String
-    , startLine : Int
-    , startColumn : Int
-    , endLine : Int
-    , endColumn : Int
-    , message : String
-    }
+    Run.Problem
 
 
 {-| A check of a module shown: the version of its text it checked (CodeEditor's
@@ -171,14 +203,6 @@ type alias Check =
     }
 
 
-{-| What a `step` did: checked one of the modules the shown module imports (and how many
-of those are checked, of how many), or checked the shown module itself.
--}
-type Progress
-    = Working { done : Int, total : Int }
-    | Checked (List Problem) (Dict String Code.Annotate.Inferred) (List Checker.FieldSite)
-
-
 {-| How long the text must stay the same before it is checked, in milliseconds.
 -}
 pause : Float
@@ -187,17 +211,19 @@ pause =
 
 
 {-| A frame, `elapsed` milliseconds after the last: once the shown module's text has
-stayed the same for `pause` (and it hasn't been checked yet), a `step` towards checking it.
+stayed the same for `pause` (and it hasn't been checked yet), the jobs that take its check
+further, each with its id: checks of the modules it imports whose interfaces are out of
+date, as far as what they import is up to date, then the check of the module itself.
 -}
-frame : Float -> (String -> Maybe String) -> Maybe Shown -> TypeCheckCache -> TypeCheckCache
+frame : Float -> (String -> Maybe String) -> Maybe Shown -> TypeCheckCache -> ( TypeCheckCache, List ( String, Workers.Job ) )
 frame elapsed moduleText maybeShown ((TypeCheckCache data) as cache) =
     case maybeShown of
         Nothing ->
-            cache
+            ( cache, [] )
 
         Just shown ->
             if Maybe.map .revision (Dict.get shown.module_ data.results) == Just shown.revision then
-                cache
+                ( cache, [] )
 
             else
                 let
@@ -219,23 +245,297 @@ frame elapsed moduleText maybeShown ((TypeCheckCache data) as cache) =
                         { data | waiting = Just { module_ = shown.module_, revision = shown.revision, quiet = quiet } }
                 in
                 if quiet < pause then
-                    TypeCheckCache waited
+                    ( TypeCheckCache waited, [] )
 
                 else
-                    -- Flat: the text box's text is built from its lines, and eco's
-                    -- parser takes minutes over a String built from thousands of pieces
-                    -- (see Formatter.format), so the hang watchdog stopped Elm OS.
-                    case step moduleText shown.module_ (Formatter.flat (shown.text ())) (TypeCheckCache waited) of
-                        ( TypeCheckCache stepped, Working sofar ) ->
-                            TypeCheckCache { stepped | working = Just sofar }
+                    let
+                        sent : Bool
+                        sent =
+                            List.any (\pending -> pending.module_ == shown.module_ && pending.purpose == ShownModule shown.revision) (Dict.values waited.inFlight)
+                    in
+                    if sent then
+                        ( TypeCheckCache waited, [] )
 
-                        ( TypeCheckCache stepped, Checked problems inferred fields ) ->
+                    else
+                        let
+                            -- Flat: the text box's text is built from its lines, and eco's
+                            -- parser takes minutes over a String built from thousands of pieces
+                            -- (see Formatter.format), so the hang watchdog stopped Elm OS.
+                            text : String
+                            text =
+                                Formatter.flat (shown.text ())
+                        in
+                        case prepare moduleText shown.module_ text ( waited, [] ) of
+                            ( prepared, jobs, Ready ) ->
+                                send (ShownModule shown.revision) shown.module_ text ( { prepared | working = Nothing }, jobs )
+                                    |> Tuple.mapFirst TypeCheckCache
+
+                            ( prepared, jobs, Waiting sofar ) ->
+                                ( TypeCheckCache { prepared | working = Just sofar }, jobs )
+
+                            ( prepared, jobs, Broken broken ) ->
+                                ( TypeCheckCache
+                                    { prepared
+                                        | working = Nothing
+                                        , results = Dict.insert shown.module_ { revision = shown.revision, problems = List.map (brokenImport text) broken, inferred = Dict.empty, fields = Just [] } prepared.results
+                                        , unsaved = True
+                                    }
+                                , jobs
+                                )
+
+
+{-| Whether a module can be checked now: once every Elm OS module it imports, directly or
+not, has been checked (`Ready`, or `Broken` with the imports that have problems of their
+own); otherwise how many of those are, and the jobs to check more of them.
+-}
+type Readiness
+    = Ready
+    | Waiting { done : Int, total : Int }
+    | Broken (List String)
+
+
+prepare : (String -> Maybe String) -> String -> String -> ( Data, List ( String, Workers.Job ) ) -> ( Data, List ( String, Workers.Job ), Readiness )
+prepare sourceText name text ( data, jobs ) =
+    let
+        moduleText : String -> Maybe String
+        moduleText module_ =
+            case sourceText module_ of
+                Just found ->
+                    Just found
+
+                Nothing ->
+                    generated module_
+
+        order : List String
+        order =
+            dependencies moduleText name text
+
+        upToDate : Dict String Entry
+        upToDate =
+            List.foldl
+                (\dependency acc ->
+                    case ( Dict.get dependency data.modules, moduleText dependency ) of
+                        ( Just entry, Just current ) ->
+                            if
+                                entry.text
+                                    == current
+                                    && List.all
+                                        (\imported ->
+                                            case Dict.get imported acc of
+                                                Just importedEntry ->
+                                                    importedEntry.stamp < entry.stamp
+
+                                                Nothing ->
+                                                    -- A package's, or one out of date.
+                                                    moduleText imported == Nothing
+                                        )
+                                        entry.imports
+                            then
+                                Dict.insert dependency entry acc
+
+                            else
+                                acc
+
+                        _ ->
+                            acc
+                )
+                Dict.empty
+                order
+    in
+    case List.filter (\dependency -> not (Dict.member dependency upToDate)) order of
+        [] ->
+            ( data
+            , jobs
+            , case List.filter (\imported -> moduleText imported /= Nothing && Maybe.andThen .interface (Dict.get imported upToDate) == Nothing) (importNames text) of
+                [] ->
+                    Ready
+
+                broken ->
+                    Broken broken
+            )
+
+        outOfDate ->
+            let
+                -- Those whose own imports are all up to date, and that aren't on their way.
+                sendable : List ( String, String )
+                sendable =
+                    List.filterMap
+                        (\module_ ->
+                            moduleText module_
+                                |> Maybe.andThen
+                                    (\moduleSource ->
+                                        if
+                                            List.all (\imported -> moduleText imported == Nothing || Dict.member imported upToDate) (importNames moduleSource)
+                                                && not (List.any (\pending -> pending.module_ == module_ && pending.purpose == Dependency && pending.text == moduleSource) (Dict.values data.inFlight))
+                                        then
+                                            Just ( module_, moduleSource )
+
+                                        else
+                                            Nothing
+                                    )
+                        )
+                        outOfDate
+
+                ( sentData, sentJobs ) =
+                    List.foldl (\( module_, moduleSource ) acc -> send Dependency module_ moduleSource acc) ( data, jobs ) sendable
+            in
+            ( sentData, sentJobs, Waiting { done = Dict.size upToDate, total = List.length order } )
+
+
+{-| Adds the job that checks `module_` (its text `text`), with the interfaces of the Elm
+OS modules it imports, unless `maxInFlight` jobs are on their way already.
+-}
+send : Purpose -> String -> String -> ( Data, List ( String, Workers.Job ) ) -> ( Data, List ( String, Workers.Job ) )
+send purpose module_ text ( data, jobs ) =
+    if Dict.size data.inFlight >= maxInFlight then
+        ( data, jobs )
+
+    else
+        let
+            imported : List ( String, Entry )
+            imported =
+                List.filterMap (\name -> Dict.get name data.modules |> Maybe.map (Tuple.pair name)) (importNames text)
+
+            id : String
+            id =
+                "typecheck_" ++ String.fromInt data.nextJob
+
+            fields : Bool
+            fields =
+                case purpose of
+                    Dependency ->
+                        False
+
+                    ShownModule _ ->
+                        True
+
+                    Searching _ ->
+                        True
+        in
+        ( { data
+            | inFlight =
+                Dict.insert id
+                    { module_ = module_
+                    , text = text
+                    , importStamps = List.map (\( name, entry ) -> ( name, entry.stamp )) imported
+                    , purpose = purpose
+                    }
+                    data.inFlight
+            , nextJob = data.nextJob + 1
+          }
+        , jobs ++ [ ( id, Workers.TypeCheck { text = text, imports = List.map (\( name, entry ) -> ( name, entry.encoded )) imported, fields = fields } ) ]
+        )
+
+
+{-| What a worker found for job `id` (one `frame` or `searchFrame` gave), or why it
+didn't answer. Taken only if this cache is waiting for it and it is of the text sent;
+a module's interface only if what it imports hasn't been checked again since.
+-}
+answer : (String -> Maybe String) -> String -> Result String Run.Checked -> TypeCheckCache -> TypeCheckCache
+answer sourceText id result ((TypeCheckCache data) as cache) =
+    case Dict.get id data.inFlight of
+        Nothing ->
+            cache
+
+        Just pending ->
+            let
+                answered : Data
+                answered =
+                    { data | inFlight = Dict.remove id data.inFlight }
+
+                moduleText : String -> Maybe String
+                moduleText module_ =
+                    case sourceText module_ of
+                        Just found ->
+                            Just found
+
+                        Nothing ->
+                            generated module_
+
+                unchangedImports : Bool
+                unchangedImports =
+                    List.all (\( name, stamp ) -> Maybe.map .stamp (Dict.get name data.modules) == Just stamp) pending.importStamps
+            in
+            case result of
+                Ok checked ->
+                    if checked.hash /= Run.textHash pending.text then
+                        TypeCheckCache answered
+
+                    else
+                        case pending.purpose of
+                            Dependency ->
+                                if moduleText pending.module_ == Just pending.text && unchangedImports then
+                                    TypeCheckCache
+                                        { answered
+                                            | modules =
+                                                Dict.insert pending.module_
+                                                    { text = pending.text
+                                                    , imports = importNames pending.text
+                                                    , interface = Run.decodeInterface checked.interface
+                                                    , stamp = data.stamps + 1
+                                                    , hash = checked.hash
+                                                    , encoded = checked.interface
+                                                    }
+                                                    data.modules
+                                            , stamps = data.stamps + 1
+                                        }
+
+                                else
+                                    TypeCheckCache answered
+
+                            ShownModule revision ->
+                                if unchangedImports then
+                                    TypeCheckCache
+                                        { answered
+                                            | results = Dict.insert pending.module_ { revision = revision, problems = checked.problems, inferred = checked.inferred, fields = Just checked.fields } data.results
+                                            , unsaved = True
+                                        }
+
+                                else
+                                    TypeCheckCache answered
+
+                            Searching target ->
+                                TypeCheckCache (searched target pending (Just checked.fields) answered)
+
+                Err why ->
+                    let
+                        failed : Problem
+                        failed =
+                            { title = "TYPE CHECK FAILED"
+                            , startLine = 1
+                            , startColumn = 1
+                            , endLine = 1
+                            , endColumn = 1
+                            , message = "The worker process checking this module stopped: " ++ why
+                            }
+                    in
+                    case pending.purpose of
+                        Dependency ->
+                            -- Kept without an interface, so it isn't sent again and again:
+                            -- the modules that import it say it has problems.
                             TypeCheckCache
-                                { stepped
-                                    | working = Nothing
-                                    , results = Dict.insert shown.module_ { revision = shown.revision, problems = problems, inferred = inferred, fields = Just fields } stepped.results
-                                    , unsaved = True
+                                { answered
+                                    | modules =
+                                        Dict.insert pending.module_
+                                            { text = pending.text
+                                            , imports = importNames pending.text
+                                            , interface = Nothing
+                                            , stamp = data.stamps + 1
+                                            , hash = Run.textHash pending.text
+                                            , encoded = Bytes.Encode.encode (Bytes.Encode.sequence [])
+                                            }
+                                            data.modules
+                                    , stamps = data.stamps + 1
                                 }
+
+                        ShownModule revision ->
+                            TypeCheckCache
+                                { answered
+                                    | results = Dict.insert pending.module_ { revision = revision, problems = [ failed ], inferred = Dict.empty, fields = Just [] } data.results
+                                }
+
+                        Searching target ->
+                            TypeCheckCache (searched target pending Nothing answered)
 
 
 {-| Forgets what the checks of the modules shown found, so the one shown is checked again
@@ -259,123 +559,6 @@ many.
 progress : TypeCheckCache -> Maybe { done : Int, total : Int }
 progress (TypeCheckCache data) =
     data.working
-
-
-{-| Does the next piece of work towards checking module `name`, whose text is `text`:
-reads the packages' interfaces, or checks one module it imports (directly or not) whose
-interface is out of date, or, when they are all up to date, checks it. `moduleText`
-gives the text of each of Elm OS's modules (`Nothing` for one that isn't, so it comes
-from a package).
--}
-step : (String -> Maybe String) -> String -> String -> TypeCheckCache -> ( TypeCheckCache, Progress )
-step sourceText name text (TypeCheckCache cache) =
-    let
-        moduleText : String -> Maybe String
-        moduleText module_ =
-            case sourceText module_ of
-                Just found ->
-                    Just found
-
-                Nothing ->
-                    generated module_
-    in
-    case cache.packages of
-        Nothing ->
-            ( TypeCheckCache { cache | packages = Just packageInterfaces }, Working { done = 0, total = 0 } )
-
-        Just packages ->
-            let
-                order : List String
-                order =
-                    dependencies moduleText name text
-
-                upToDate : Dict String Entry
-                upToDate =
-                    List.foldl
-                        (\dependency acc ->
-                            case ( Dict.get dependency cache.modules, moduleText dependency ) of
-                                ( Just entry, Just current ) ->
-                                    if
-                                        entry.text
-                                            == current
-                                            && List.all
-                                                (\imported ->
-                                                    case Dict.get imported acc of
-                                                        Just importedEntry ->
-                                                            importedEntry.stamp < entry.stamp
-
-                                                        Nothing ->
-                                                            -- A package's, or one out of date.
-                                                            moduleText imported == Nothing
-                                                )
-                                                entry.imports
-                                    then
-                                        Dict.insert dependency entry acc
-
-                                    else
-                                        acc
-
-                                _ ->
-                                    acc
-                        )
-                        Dict.empty
-                        order
-            in
-            case List.filter (\dependency -> not (Dict.member dependency upToDate)) order of
-                next :: _ ->
-                    let
-                        nextText : String
-                        nextText =
-                            Maybe.withDefault "" (moduleText next)
-
-                        result : Checker.Result
-                        result =
-                            Checker.check Parse.Application applicationPackage (interfaces packages upToDate) (Formatter.flat nextText)
-                    in
-                    ( TypeCheckCache
-                        { cache
-                            | modules =
-                                Dict.insert next
-                                    { text = nextText
-                                    , imports = importNames nextText
-                                    , interface = result.interface
-                                    , stamp = cache.stamps + 1
-                                    , hash = textHash nextText
-                                    , encoded =
-                                        case result.interface of
-                                            Just interface ->
-                                                Bytes.Encode.encode (Checker.encodeInterface interface)
-
-                                            Nothing ->
-                                                Bytes.Encode.encode (Bytes.Encode.sequence [])
-                                    }
-                                    cache.modules
-                            , stamps = cache.stamps + 1
-                        }
-                    , Working { done = Dict.size upToDate + 1, total = List.length order }
-                    )
-
-                [] ->
-                    ( TypeCheckCache cache
-                    , case List.filter (\imported -> moduleText imported /= Nothing && Maybe.andThen .interface (Dict.get imported upToDate) == Nothing) (importNames text) of
-                        [] ->
-                            let
-                                ( result, fields ) =
-                                    Checker.checkWithFields Parse.Application applicationPackage (interfaces packages upToDate) text
-                            in
-                            Checked (List.map toProblem result.problems)
-                                (case result.source of
-                                    Just source ->
-                                        Code.Annotate.inferred source result.annotations
-
-                                    Nothing ->
-                                        Dict.empty
-                                )
-                                fields
-
-                        broken ->
-                            Checked (List.map (brokenImport text) broken) Dict.empty []
-                    )
 
 
 {-| A stand-in for each module made while building (by tools/wire), which has no text of
@@ -436,43 +619,6 @@ interfaces packages upToDate =
         )
         packages
         upToDate
-
-
-{-| The package an application's modules are in, as eco names it.
--}
-applicationPackage : ( String, String )
-applicationPackage =
-    Checker.packageName "author" "project"
-
-
-packageInterfaces : Dict String I.Interface
-packageInterfaces =
-    List.foldl
-        (\( module_, encoded ) acc ->
-            case Bytes.Decode.decode Checker.decodeInterface (Base64.toBytes encoded) of
-                Just interface ->
-                    Dict.insert module_ interface acc
-
-                Nothing ->
-                    acc
-        )
-        Dict.empty
-        Generated.PackageInterfaces.interfaces
-
-
-toProblem : Checker.Problem -> Problem
-toProblem problem =
-    let
-        (A.Region (A.Position startLine startColumn) (A.Position endLine endColumn)) =
-            problem.region
-    in
-    { title = problem.title
-    , startLine = startLine
-    , startColumn = startColumn
-    , endLine = endLine
-    , endColumn = endColumn
-    , message = problem.message
-    }
 
 
 {-| An import of a module with problems of its own, which leaves it with no interface
@@ -595,7 +741,7 @@ whose text (`moduleText`) is still the one it was checked from keeps its interfa
 -}
 restore : (String -> Maybe String) -> Bytes -> TypeCheckCache -> TypeCheckCache
 restore moduleText saved ((TypeCheckCache data) as cache) =
-    if data.restored || data.packages /= Nothing then
+    if data.restored then
         cache
 
     else
@@ -682,7 +828,7 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
                             (\( name, entry ) acc ->
                                 case moduleText name of
                                     Just text ->
-                                        if String.length text == entry.length && textHash text == entry.hash then
+                                        if String.length text == entry.length && Run.textHash text == entry.hash then
                                             Dict.insert name
                                                 { text = text
                                                 , imports = entry.imports
@@ -691,7 +837,7 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
                                                         Nothing
 
                                                     else
-                                                        Bytes.Decode.decode Checker.decodeInterface entry.encoded
+                                                        Run.decodeInterface entry.encoded
                                                 , stamp = entry.stamp
                                                 , encoded = entry.encoded
                                                 , hash = entry.hash
@@ -713,33 +859,6 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
                 TypeCheckCache fresh
 
 
-{-| A text's FNV-1a hash over its characters, the same on both of eco's backends (the
-JavaScript one's Bitwise works on signed 32-bit numbers, the native one's on 64-bit).
--}
-textHash : String -> Int
-textHash text =
-    String.foldl
-        (\char h ->
-            unsigned32 (Bitwise.xor (unsigned32 (Bitwise.shiftLeftBy 24 h + h * 403)) (Char.toCode char))
-        )
-        2166136261
-        text
-
-
-unsigned32 : Int -> Int
-unsigned32 n =
-    let
-        low : Int
-        low =
-            Bitwise.and n 0xFFFFFFFF
-    in
-    if low < 0 then
-        low + 4294967296
-
-    else
-        low
-
-
 
 -- RECORD FIELDS
 
@@ -752,8 +871,8 @@ check of the module.
 fieldSitesNow : String -> TypeCheckCache -> List Checker.FieldSite
 fieldSitesNow text (TypeCheckCache data) =
     Checker.fieldSites Parse.Application
-        applicationPackage
-        (interfaces (Maybe.withDefault packageInterfaces data.packages) data.modules)
+        Run.applicationPackage
+        (interfaces Run.packageInterfaces data.modules)
         (Formatter.flat text)
 
 
@@ -783,35 +902,35 @@ search (TypeCheckCache data) =
 
 
 {-| A frame's step in looking for the uses of a type alias's `target` field in `modules`
-(their text from `moduleText`): one module is checked (Checker.fieldSites), or one module
-it imports, when that has no interface yet. Starts a new look when the target isn't the
-one being looked for; `Nothing` stops it.
+(their text from `moduleText`): the jobs that check the modules left to look in
+(Checker.fieldSites), or the modules they import, when those have no interface yet.
+Starts a new look when the target isn't the one being looked for; `Nothing` stops it.
 -}
-searchFrame : (String -> Maybe String) -> List String -> Maybe Code.Fields.Target -> TypeCheckCache -> TypeCheckCache
+searchFrame : (String -> Maybe String) -> List String -> Maybe Code.Fields.Target -> TypeCheckCache -> ( TypeCheckCache, List ( String, Workers.Job ) )
 searchFrame moduleText modules maybeTarget ((TypeCheckCache data) as cache) =
     case maybeTarget of
         Nothing ->
             if data.search == Nothing then
-                cache
+                ( cache, [] )
 
             else
-                TypeCheckCache { data | search = Nothing }
+                ( TypeCheckCache { data | search = Nothing }, [] )
 
         Just target ->
             case data.search of
                 Just searching ->
                     if searching.target == target then
-                        searchStep moduleText searching cache
+                        searchStep moduleText searching data
 
                     else
-                        startSearch moduleText modules target cache
+                        searchStep moduleText (startSearch moduleText modules target data) data
 
                 Nothing ->
-                    startSearch moduleText modules target cache
+                    searchStep moduleText (startSearch moduleText modules target data) data
 
 
-startSearch : (String -> Maybe String) -> List String -> Code.Fields.Target -> TypeCheckCache -> TypeCheckCache
-startSearch moduleText modules target (TypeCheckCache data) =
+startSearch : (String -> Maybe String) -> List String -> Code.Fields.Target -> Data -> Search
+startSearch moduleText modules target data =
     let
         fields : List String
         fields =
@@ -836,19 +955,14 @@ startSearch moduleText modules target (TypeCheckCache data) =
         pending =
             List.filter (\name -> Maybe.map (String.contains target.field) (moduleText name) == Just True) modules
     in
-    TypeCheckCache
-        { data
-            | search =
-                Just
-                    { target = target
-                    , fields = fields
-                    , pending = pending
-                    , done = 0
-                    , skipped = 0
-                    , total = List.length pending
-                    , found = []
-                    }
-        }
+    { target = target
+    , fields = fields
+    , pending = pending
+    , done = 0
+    , skipped = 0
+    , total = List.length pending
+    , found = []
+    }
 
 
 aliasIn : String -> String -> I.Interface -> Maybe Code.Fields.KnownAlias
@@ -856,54 +970,63 @@ aliasIn moduleName aliasName (I.Interface interface) =
     Dict.get aliasName interface.aliases |> Maybe.andThen (Code.Fields.aliasOfInterface moduleName aliasName)
 
 
-searchStep : (String -> Maybe String) -> Search -> TypeCheckCache -> TypeCheckCache
-searchStep moduleText searching ((TypeCheckCache data) as cache) =
-    case searching.pending of
-        [] ->
-            cache
+searchStep : (String -> Maybe String) -> Search -> Data -> ( TypeCheckCache, List ( String, Workers.Job ) )
+searchStep moduleText searching data =
+    let
+        -- Each module left: sent once what it imports is checked; skipped when that has
+        -- problems; kept for later when that is still being checked.
+        step : String -> ( ( Data, List ( String, Workers.Job ) ), Search ) -> ( ( Data, List ( String, Workers.Job ) ), Search )
+        step next ( ( acc, jobs ), sofar ) =
+            if Dict.size acc.inFlight >= maxInFlight then
+                ( ( acc, jobs ), sofar )
 
-        next :: rest ->
-            let
-                text : String
-                text =
-                    Maybe.withDefault "" (moduleText next)
+            else
+                let
+                    text : String
+                    text =
+                        Maybe.withDefault "" (moduleText next)
 
-                withoutInterface : List String
-                withoutInterface =
-                    List.filter
-                        (\imported -> moduleText imported /= Nothing && Maybe.andThen .interface (Dict.get imported data.modules) == Nothing)
-                        (importNames text)
+                    left : List String
+                    left =
+                        List.filter (\name -> name /= next) sofar.pending
+                in
+                case prepare moduleText next text ( acc, jobs ) of
+                    ( prepared, preparedJobs, Ready ) ->
+                        ( send (Searching searching.target) next text ( prepared, preparedJobs ), { sofar | pending = left } )
 
-                -- What it imports is checked first (`step`), unless that can't be.
-                importsFirst : () -> TypeCheckCache
-                importsFirst () =
-                    case step moduleText next text cache of
-                        ( TypeCheckCache stepped, Working _ ) ->
-                            TypeCheckCache stepped
+                    ( prepared, preparedJobs, Waiting _ ) ->
+                        ( ( prepared, preparedJobs ), sofar )
 
-                        ( TypeCheckCache stepped, Checked _ _ _ ) ->
-                            TypeCheckCache
-                                { stepped
-                                    | search =
-                                        Just
-                                            { searching
-                                                | pending = rest
-                                                , done = searching.done + 1
-                                                , skipped = searching.skipped + 1
-                                            }
-                                }
-            in
-            case data.packages of
-                Just packages ->
-                    if List.isEmpty withoutInterface then
+                    ( prepared, preparedJobs, Broken _ ) ->
+                        ( ( prepared, preparedJobs ), { sofar | pending = left, done = sofar.done + 1, skipped = sofar.skipped + 1 } )
+
+        ( ( stepped, newJobs ), after ) =
+            -- A few a frame: each takes working out what it imports.
+            List.foldl step ( ( data, [] ), searching ) (List.take 4 searching.pending)
+    in
+    ( TypeCheckCache { stepped | search = Just after }, newJobs )
+
+
+{-| The look for `target`'s uses, after a worker checked module `pending.module_` for it
+(`Nothing`: it couldn't).
+-}
+searched : Code.Fields.Target -> Pending -> Maybe (List Checker.FieldSite) -> Data -> Data
+searched target pending maybeSites data =
+    case data.search of
+        Just searching ->
+            if searching.target /= target then
+                data
+
+            else
+                case maybeSites of
+                    Nothing ->
+                        { data | search = Just { searching | done = searching.done + 1, skipped = searching.skipped + 1 } }
+
+                    Just sites ->
                         let
                             flat : String
                             flat =
-                                Formatter.flat text
-
-                            sites : List Checker.FieldSite
-                            sites =
-                                Checker.fieldSites Parse.Application applicationPackage (interfaces packages data.modules) flat
+                                Formatter.flat pending.text
 
                             lines : Array String
                             lines =
@@ -928,7 +1051,7 @@ searchStep moduleText searching ((TypeCheckCache data) as cache) =
                                                         lineText =
                                                             Array.get (row - 1) lines |> Maybe.withDefault "" |> String.trim |> String.left 200
                                                     in
-                                                    { module_ = next
+                                                    { module_ = pending.module_
                                                     , position = (Array.get (row - 1) starts |> Maybe.withDefault 0) + column - 1
                                                     , line = row - 1
                                                     , text =
@@ -943,19 +1066,7 @@ searchStep moduleText searching ((TypeCheckCache data) as cache) =
                                     sites
                                     |> List.sortBy .position
                         in
-                        TypeCheckCache
-                            { data
-                                | search =
-                                    Just
-                                        { searching
-                                            | pending = rest
-                                            , done = searching.done + 1
-                                            , found = searching.found ++ uses
-                                        }
-                            }
+                        { data | search = Just { searching | done = searching.done + 1, found = searching.found ++ uses } }
 
-                    else
-                        importsFirst ()
-
-                Nothing ->
-                    importsFirst ()
+        Nothing ->
+            data

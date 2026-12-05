@@ -4879,6 +4879,22 @@ choose_TicTacToe_Types_UiId put i =
             ModelTree.apply put TicTacToe.Types.Panel
 
 
+tree_TypeCheck_Run_Job put value =
+    ModelTree.record [ "text", "imports", "fields" ] (field_TypeCheck_Run_Job put value)
+
+
+field_TypeCheck_Run_Job put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        1 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.bytes) (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fields = x })) value.fields
+
+
 tree_Ui_ElementState put value =
     case value of
         Ui.TextInputState _ ->
@@ -5518,8 +5534,14 @@ tree_Workers_Job put value =
         Workers.SelfTest _ ->
             ModelTree.variant "SelfTest" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.TypeCheck _ ->
+            ModelTree.variant "TypeCheck" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
 
 args_Workers_Job put value i =
     case value of
         Workers.SelfTest a0 ->
             ModelTree.list ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Workers.SelfTest new))) a0
+
+        Workers.TypeCheck a0 ->
+            tree_TypeCheck_Run_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheck new))) a0

@@ -11,6 +11,7 @@ import SeqDict
 import SourceCode
 import Test exposing (Test)
 import TypeCheck
+import TypeCheckWorker
 import Ui
 import UiId
 
@@ -409,7 +410,7 @@ localNavigation =
                         [ alias, field ] ->
                             List.foldl
                                 (\_ cache ->
-                                    TypeCheck.searchFrame (\name -> SeqDict.get name model.saved) [ "Counter" ] (Just { module_ = list.module_, alias = alias, field = field }) cache
+                                    TypeCheckWorker.searchFrame (\name -> SeqDict.get name model.saved) [ "Counter" ] { module_ = list.module_, alias = alias, field = field } cache
                                 )
                                 TypeCheck.emptyCache
                                 (List.range 1 5)
@@ -518,7 +519,13 @@ annotating =
             Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText textB |> CodeEditor.select (Code.style window start) 105 105)) Ui.init
 
         checked =
-            List.foldl (\_ cache -> Code.typeCheckFrame 1000 (Bytes.Encode.encode (Bytes.Encode.sequence [])) uiState start cache) TypeCheck.emptyCache (List.range 1 10)
+            List.foldl
+                (\_ cache ->
+                    Code.typeCheckFrame 1000 (Bytes.Encode.encode (Bytes.Encode.sequence [])) uiState start cache
+                        |> TypeCheckWorker.answerAll (\name -> SeqDict.get name start.saved)
+                )
+                TypeCheck.emptyCache
+                (List.range 1 10)
 
         opened =
             Code.openActions uiState start

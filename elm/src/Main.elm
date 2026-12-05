@@ -751,11 +751,35 @@ step event model =
                                         Ok (Workers.SelfTestDone answer) ->
                                             E.object [ ( "count", E.int answer.count ), ( "sum", E.int answer.sum ) ]
 
+                                        Ok (Workers.TypeChecked _) ->
+                                            E.object [ ( "error", E.string "a type check's answer" ) ]
+
                                         Err error ->
                                             E.object [ ( "error", E.string error ) ]
                                     )
                             )
                       ]
+                    )
+
+                Just (TypeCheckJob job) ->
+                    ( { model
+                        | typeCheck =
+                            Code.typeCheckAnswer job
+                                (case result of
+                                    Ok (Workers.TypeChecked checked) ->
+                                        Ok checked
+
+                                    Ok (Workers.SelfTestDone _) ->
+                                        Err "the answer wasn't a type check's"
+
+                                    Err error ->
+                                        Err error
+                                )
+                                model.uiState
+                                model.code
+                                model.typeCheck
+                      }
+                    , []
                     )
 
                 Nothing ->
@@ -2475,15 +2499,20 @@ historyBranches model =
 type AsyncRequestId
     = -- The QEMU tests' check that workers work (`CommandLine`).
       SelfTestJob
+      -- A Code app type check (TypeCheck.elm's id for it, "typecheck_<n>").
+    | TypeCheckJob String
 
 
 {-| Every one starts "async\_", so it can't be an HTTP request's id.
 -}
 asyncRequestIdToString : AsyncRequestId -> String
-asyncRequestIdToString id =
-    case id of
+asyncRequestIdToString request =
+    case request of
         SelfTestJob ->
             "async_selftest"
+
+        TypeCheckJob id ->
+            "async_" ++ id
 
 
 stringToAsyncRequestId : String -> Maybe AsyncRequestId
@@ -2491,6 +2520,9 @@ stringToAsyncRequestId string =
     case String.split "_" string of
         [ "async", "selftest" ] ->
             Just SelfTestJob
+
+        [ "async", "typecheck", n ] ->
+            Just (TypeCheckJob ("typecheck_" ++ n))
 
         _ ->
             Nothing
@@ -3907,13 +3939,12 @@ draw msg beforeDraw =
     case msg of
         GotInput (Ok (Frame _ _)) ->
             let
-                -- The Code app's type check goes a step further (TypeCheck.frame), here
-                -- rather than in `update` as it is a cache that isn't saved.
-                unfaded : Model
-                unfaded =
+                -- The Code app's type check goes further (TypeCheck.frame), here rather
+                -- than in `update` as it is a cache that isn't saved: the jobs it starts
+                -- in workers, whose answers come to `update`.
+                ( unfaded, typeCheckJobs ) =
                     let
-                        checked : TypeCheckCache
-                        checked =
+                        ( checked, jobs ) =
                             Code.typeCheckFrame
                                 (List.head beforeDraw.frameIntervals |> Maybe.withDefault 0 |> clamp 0 1000)
                                 beforeDraw.typeCheckSaved
@@ -3921,12 +3952,14 @@ draw msg beforeDraw =
                                 beforeDraw.code
                                 beforeDraw.typeCheck
                     in
-                    case TypeCheck.toSave checked of
+                    ( case TypeCheck.toSave checked of
                         Just ( saved, cache ) ->
                             { beforeDraw | typeCheck = cache, typeCheckSaved = saved }
 
                         Nothing ->
                             { beforeDraw | typeCheck = checked }
+                    , List.map (\( id, job ) -> Async.run (asyncRequestIdToString (TypeCheckJob id)) job) jobs
+                    )
 
                 uis : List ( Display, Ui.Element UiId )
                 uis =
@@ -3994,6 +4027,7 @@ draw msg beforeDraw =
                 :: imageWrites
                 ++ Effect.Render (\() -> List.map2 (\scene triangles -> { scene | triangles = triangles }) scenes placed)
                 :: factLogs
+                ++ typeCheckJobs
             )
 
         GotInput _ ->

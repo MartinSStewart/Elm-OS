@@ -13,14 +13,19 @@ writes for them (WireCodecs.elm), so their types can't hold functions.
 
 -}
 
+import TypeCheck.Run
+
 
 type Job
     = -- Adds up the numbers: what the QEMU tests run, to see that workers work.
       SelfTest (List Int)
+      -- The Code app's type check of one module (TypeCheck.elm).
+    | TypeCheck TypeCheck.Run.Job
 
 
 type Answer
     = SelfTestDone { count : Int, sum : Int }
+    | TypeChecked TypeCheck.Run.Checked
 
 
 run : Job -> Answer
@@ -28,3 +33,6 @@ run job =
     case job of
         SelfTest numbers ->
             SelfTestDone { count = List.length numbers, sum = List.sum numbers }
+
+        TypeCheck check ->
+            TypeChecked (TypeCheck.Run.check check)
