@@ -509,6 +509,9 @@ impl Host {
                 }
                 // Only workers send it (workers.rs reads theirs).
                 Effect::AsyncDone { .. } => log!("host", "the Elm program sent AsyncDone, which only workers send"),
+                Effect::Audio { graph, sources } => crate::audio::graph(&elm::build(), graph, sources),
+                // Only the audio process sends it (audio.rs reads its own).
+                Effect::AudioSamples { .. } => log!("host", "the Elm program sent AudioSamples, which only the audio process sends"),
             }
         }
         if cursor_dirty {

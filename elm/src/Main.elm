@@ -19,6 +19,7 @@ import App
 import AsciiCollab
 import AsciiCollab.Types
 import Async
+import Audio exposing (Audio)
 import BootInfo
 import Bounds exposing (Bounds)
 import Brightness
@@ -349,6 +350,15 @@ toInput message =
         HostMessage.AsyncFailed id why ->
             Ok (AsyncResponse id (Err why))
 
+        HostMessage.AudioGraph _ _ ->
+            Err "audio graphs are for the audio process (Persist.elm)"
+
+        HostMessage.AudioNeed _ ->
+            Err "sample requests are for the audio process (Persist.elm)"
+
+        HostMessage.AudioRestarted ->
+            Err "Persist.elm handles AudioRestarted"
+
 
 {-| The host sends -1 for a time it doesn't know.
 -}
@@ -442,6 +452,9 @@ type alias Model =
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
     , testFacts : Maybe (List ( String, String ))
+
+    -- When the test sound (the Debug app's button, and the QEMU tests) started playing.
+    , testSoundAt : Maybe Time.Posix
 
     -- The jobs for workers (Effect.Async) waiting for their answer, by id. Kept here, so
     -- they are saved with the Model and migrated with it, and started again after a
@@ -563,6 +576,7 @@ init =
     , takingScreenshot = Nothing
     , screenshots = []
     , testFacts = Nothing
+    , testSoundAt = Nothing
     , asyncJobs = SeqDict.empty
     }
 
@@ -649,7 +663,25 @@ updateHelp msg model =
                 ( email, emailEffects ) =
                     Email.tick (Time.posixToMillis time) model.email
             in
-            ( { model | bootInfo = bootInfo, time = Just time, asciiCollab = asciiCollab, email = email }
+            ( { model
+                | bootInfo = bootInfo
+                , time = Just time
+                , asciiCollab = asciiCollab
+                , email = email
+                , testSoundAt =
+                    case model.testSoundAt of
+                        Just _ ->
+                            model.testSoundAt
+
+                        Nothing ->
+                            case model.testFacts of
+                                Just _ ->
+                                    -- The QEMU tests record it (make test).
+                                    Just (Time.millisToPosix (Time.posixToMillis time + 2000))
+
+                                Nothing ->
+                                    Nothing
+              }
             , bootEffects
                 ++ asciiEffects
                 ++ emailEffects
@@ -1740,6 +1772,9 @@ appButton id =
         BrightnessUpButton ->
             Nothing
 
+        TestSoundButton ->
+            Nothing
+
         Calculator _ ->
             Nothing
 
@@ -1963,6 +1998,11 @@ clickElement model id =
 
         BrightnessUpButton ->
             changeBrightness 1 model
+
+        TestSoundButton ->
+            -- A little ahead, as the sound card plays what it is given some tens of ms
+            -- later: a sound that starts "now" would lose its start.
+            ( { model | testSoundAt = Maybe.map (\time -> Time.millisToPosix (Time.posixToMillis time + 100)) model.time }, [] )
 
         ConfirmPowerButton ->
             ( { model | confirmPower = Nothing }
@@ -2940,6 +2980,9 @@ dragSelect focus mouse position model =
             model
 
         BrightnessUpButton ->
+            model
+
+        TestSoundButton ->
             model
 
         Calculator _ ->
@@ -3924,6 +3967,7 @@ persistConfig =
     , httpInterrupted = \id -> GotInput (Ok (HttpResponse id (Err Effect.Interrupted)))
     , restartJobs = restartJobs
     , runJob = Async.runJob
+    , audio = audio
     , webSocketsOpen = \ids -> GotInput (Ok (WebSocketsOpen ids))
     , draw = draw
     , snapshotWritten = SnapshotWritten
@@ -4038,6 +4082,35 @@ draw msg beforeDraw =
 
         SnapshotWritten _ ->
             ( beforeDraw, [] )
+
+
+{-| What should be playing (Persist.elm sends it to the audio process).
+-}
+audio : Model -> Audio
+audio model =
+    case model.testSoundAt of
+        Just at ->
+            Audio.audio testSound at
+
+        Nothing ->
+            Audio.silence
+
+
+{-| A second of A (440 Hz), quietly, faded in and out so it doesn't click.
+-}
+testSound : Audio.Source
+testSound =
+    Audio.fromSamples 48000
+        (List.map
+            (\i ->
+                let
+                    t =
+                        toFloat i / 48000
+                in
+                0.25 * min 1 (min (t / 0.02) ((1 - t) / 0.02)) * sin (2 * pi * 440 * t)
+            )
+            (List.range 0 47999)
+        )
 
 
 {-| The id of the request for the kernel's command line (`CommandLine`).

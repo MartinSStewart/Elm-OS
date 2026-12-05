@@ -4,6 +4,7 @@ module WireApp exposing (Kind(..), Model, Msg, config, init, sample)
 -}
 
 import Array exposing (Array)
+import Audio
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Dict exposing (Dict)
@@ -122,6 +123,7 @@ config =
     , httpInterrupted = \_ -> NoOp
     , restartJobs = \_ _ -> []
     , runJob = identity
+    , audio = \_ -> Audio.silence
     , webSocketsOpen = \_ -> NoOp
     , draw = \_ model -> ( model, [] )
     , snapshotWritten = \_ -> NoOp

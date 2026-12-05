@@ -193,6 +193,11 @@ view model size =
                         ++ statsLines
                         ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
                                 :: brightnessLine model.brightness
+                                :: Ui.row
+                                    8
+                                    [ Ui.monoText (String.padRight 10 ' ' "Sound")
+                                    , Ui.button { id = UiId.TestSoundButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "Play a test sound")
+                                    ]
                                 :: List.map (\( label, text ) -> line label text size2) (BootInfo.bootRows seconds model.bootInfo)
                            )
                     )

@@ -10,6 +10,8 @@ program (Main.persistConfig.fromHost).
 
 -}
 
+import Audio exposing (SourceData)
+import AudioMix
 import Bytes exposing (Bytes)
 import Bytes.Decode as BD
 import Code.Types
@@ -137,6 +139,14 @@ type ToElm
     | AsyncAnswer String Bytes
       -- id, why no answer came: the worker crashed, or couldn't be started.
     | AsyncFailed String String
+      -- To the audio process only (Persist.elm, AudioMix.elm): what should be playing,
+      -- and sources it doesn't have yet (Effect.Audio's).
+    | AudioGraph Bytes (List SourceData)
+      -- To the audio process only: work out these samples.
+    | AudioNeed { startMs : Float, frames : Int, sampleRate : Int }
+      -- The audio process started again (it crashed, say), without what it was sent:
+      -- Persist.elm sends it all again. Not logged.
+    | AudioRestarted
 
 
 sleepReport : BD.Decoder DebugInfo.Types.SleepReport
@@ -354,6 +364,18 @@ decoder =
 
                     44 ->
                         BD.map2 AsyncFailed P.decodeString P.decodeString
+
+                    45 ->
+                        BD.map2 AudioGraph P.decodeBytes (P.decodeList AudioMix.decodeSource)
+
+                    46 ->
+                        BD.map3 (\startMs frames sampleRate -> AudioNeed { startMs = startMs, frames = frames, sampleRate = sampleRate })
+                            P.decodeFloat64
+                            P.decodeUnsigned
+                            P.decodeUnsigned
+
+                    47 ->
+                        BD.succeed AudioRestarted
 
                     _ ->
                         BD.fail

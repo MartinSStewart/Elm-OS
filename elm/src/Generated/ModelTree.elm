@@ -3326,7 +3326,7 @@ choose_Install_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "aboutOpen", "newsOpen", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "calculatorOpen", "ticTacToe", "ticTacToeOpen", "paint", "confirmPower", "editorOpen", "code", "debugOpen", "networkOpen", "weatherOpen", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "inspected", "screenshotViewer", "install", "history", "modelViewer", "takingScreenshot", "screenshots", "testFacts", "asyncJobs" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "aboutOpen", "newsOpen", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "calculatorOpen", "ticTacToe", "ticTacToeOpen", "paint", "confirmPower", "editorOpen", "code", "debugOpen", "networkOpen", "weatherOpen", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "inspected", "screenshotViewer", "install", "history", "modelViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -3513,6 +3513,9 @@ field_Main_Model put value i =
 
         60 ->
             ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
+
+        61 ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
 
         _ ->
             ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
@@ -5051,6 +5054,9 @@ tree_UiId_UiId put value =
         UiId.BrightnessUpButton ->
             ModelTree.variant "BrightnessUpButton" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.TestSoundButton ->
+            ModelTree.variant "TestSoundButton" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
         UiId.Network _ ->
             ModelTree.variant "Network" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -5138,6 +5144,9 @@ args_UiId_UiId put value i =
         UiId.BrightnessUpButton ->
             ModelTree.noChild i
 
+        UiId.TestSoundButton ->
+            ModelTree.noChild i
+
         UiId.Network a0 ->
             tree_Network_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Network new))) a0
 
@@ -5194,6 +5203,7 @@ names_UiId_UiId =
     , "CancelPowerButton"
     , "BrightnessDownButton"
     , "BrightnessUpButton"
+    , "TestSoundButton"
     ]
 
 
@@ -5223,8 +5233,11 @@ choose_UiId_UiId put i =
         7 ->
             ModelTree.apply put UiId.BrightnessDownButton
 
-        _ ->
+        8 ->
             ModelTree.apply put UiId.BrightnessUpButton
+
+        _ ->
+            ModelTree.apply put UiId.TestSoundButton
 
 
 tree_Units_UiScale put value =

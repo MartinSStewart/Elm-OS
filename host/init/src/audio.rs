@@ -1,0 +1,322 @@
+//! Sound: the audio process, and the sound card it feeds.
+//!
+//! The program says what should be playing (Elm's Audio.elm: sounds, each with the
+//! wall-clock time it started) and sends it when it changes, as `Effect::Audio`. The
+//! samples are worked out in Elm too, but by the audio process: the same build as the
+//! program, started again, which gets only the latest description
+//! (`ToElm::AudioGraph`) and requests for the next samples (`ToElm::AudioNeed`), and
+//! answers each with `Effect::AudioSamples`. So a slow frame or a garbage collection in
+//! the program never keeps the sound card waiting. The host's part is only to copy the
+//! samples to the card (alsa.rs).
+//!
+//! A thread of ours, `play`, keeps the card's buffer (four periods of 10 ms) topped up:
+//! for each period it asks the audio process for the samples that will be heard then
+//! (the wall-clock time of the period's first frame, counted on from the last one so
+//! the sound is seamless) and waits for them until just before the buffer would run
+//! out, and writes silence if they don't come in time. While nothing more will play
+//! (the answer says so), the stream stops and the thread waits for a new description,
+//! so an idle computer isn't woken a hundred times a second for nothing.
+//!
+//! The audio process is started at the first description, and again for a program of
+//! another build (`program_started`), whose descriptions are in its own encoding. If it
+//! ends (a crash), the program is told (`ToElm::AudioRestarted`) and sends everything
+//! again, which starts another; after `MAX_CRASHES` in a minute, sound stays off until
+//! the next build.
+
+use std::collections::VecDeque;
+use std::os::unix::net::UnixStream;
+use std::process::Child;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use protocol::{link, AudioSource, Effect, ToElm};
+
+use crate::alsa::Pcm;
+use crate::programs::Build;
+
+const MAX_CRASHES: usize = 5;
+
+/// The audio process.
+struct Process {
+    build: String,
+    child: Child,
+    /// Our end of its socket, for writing; a thread of ours reads the other side.
+    stream: UnixStream,
+    /// Counts processes, so a reader thread knows whether its process is still the one.
+    serial: u64,
+}
+
+#[derive(Default)]
+struct State {
+    process: Option<Process>,
+    serial: u64,
+    /// The thread writing to the sound card is running, or couldn't open it.
+    playing_thread: bool,
+    no_sound_card: bool,
+    /// A description came since the stream stopped: start it again.
+    woken: bool,
+    /// The process ended by itself: the program needs telling.
+    crashed: bool,
+    crashes: VecDeque<Instant>,
+    /// Too many crashes: no sound until a program of another build starts.
+    gave_up: bool,
+    /// The answers the audio process sends (start_ms, samples, more to come).
+    answers: Option<Sender<(f64, Vec<u8>, bool)>>,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+fn shared() -> &'static Shared {
+    static SHARED: OnceLock<Shared> = OnceLock::new();
+    SHARED.get_or_init(|| Shared { state: Mutex::new(State::default()), wake: Condvar::new() })
+}
+
+fn state() -> MutexGuard<'static, State> {
+    shared().state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Effect::Audio, from a program of `build`.
+pub fn graph(build: &Build, graph: Vec<u8>, sources: Vec<AudioSource>) {
+    let build_name = build.clone().unwrap_or_default();
+    let mut s = state();
+    if s.no_sound_card || s.gave_up {
+        return;
+    }
+    if !s.playing_thread {
+        let (tx, rx) = mpsc::channel();
+        s.answers = Some(tx);
+        s.playing_thread = true;
+        if let Err(e) = std::thread::Builder::new().name("audio".into()).spawn(move || play(rx)) {
+            log!("audio", "couldn't start the thread for the sound card: {e}");
+            s.playing_thread = false;
+            return;
+        }
+    }
+    if s.process.as_ref().is_some_and(|p| p.build != build_name) {
+        stop(&mut s);
+    }
+    if s.process.is_none() {
+        match crate::elm::spawn_audio(build) {
+            Ok((child, stream)) => {
+                s.serial += 1;
+                let serial = s.serial;
+                match stream.try_clone() {
+                    Ok(reading) => {
+                        let answers = s.answers.clone();
+                        let started = std::thread::Builder::new()
+                            .name("audio process".into())
+                            .spawn(move || read_answers(reading, serial, answers));
+                        if let Err(e) = started {
+                            log!("audio", "couldn't start a thread for the audio process: {e}");
+                        }
+                    }
+                    Err(e) => log!("audio", "couldn't read from the audio process: {e}"),
+                }
+                s.process = Some(Process { build: build_name, child, stream, serial });
+            }
+            Err(e) => {
+                log!("audio", "couldn't start the audio process: {e}");
+                return;
+            }
+        }
+    }
+    let message = ToElm::AudioGraph { graph, sources }.to_bytes();
+    if let Some(p) = s.process.as_mut() {
+        if let Err(e) = link::write_message(&mut p.stream, link::FROM_HOST, &protocol::from_host_payload(None, &message)) {
+            log!("audio", "couldn't send the audio process what to play: {e}");
+        }
+    }
+    s.woken = true;
+    drop(s);
+    shared().wake.notify_all();
+}
+
+/// A program of `build` has started (elm.rs): an audio process of another build is
+/// stopped, as the new program's descriptions are in its own encoding (it sends one
+/// if it has anything to play). Its build gets a fresh count of crashes.
+pub fn program_started(build: &Build) {
+    let build_name = build.clone().unwrap_or_default();
+    let mut s = state();
+    if s.process.as_ref().is_some_and(|p| p.build != build_name) {
+        stop(&mut s);
+        s.crashed = false;
+        s.crashes.clear();
+        s.gave_up = false;
+    }
+}
+
+fn stop(s: &mut State) {
+    if let Some(mut p) = s.process.take() {
+        let _ = p.stream.shutdown(std::net::Shutdown::Both);
+        let _ = p.child.kill();
+        let _ = p.child.wait();
+    }
+}
+
+/// Reads the audio process's effects until it ends.
+fn read_answers(mut stream: UnixStream, serial: u64, answers: Option<Sender<(f64, Vec<u8>, bool)>>) {
+    loop {
+        match link::read_message(&mut stream) {
+            Ok((link::TO_HOST, payload)) => match protocol::read_effects(&payload) {
+                Ok(effects) => {
+                    for effect in effects {
+                        match effect {
+                            Effect::AudioSamples { start_ms, samples, more } => {
+                                if let Some(tx) = &answers {
+                                    let _ = tx.send((start_ms, samples, more));
+                                }
+                            }
+                            Effect::Log { text } => log!("elm audio", "{text}"),
+                            other => log!("audio", "the audio process sent {}; ignored", protocol::effect_name(&other)),
+                        }
+                    }
+                }
+                Err(e) => log!("audio", "couldn't read the audio process's effects ({e})"),
+            },
+            Ok((kind, _)) => log!("audio", "a message of kind {kind} from the audio process"),
+            Err(_) => break,
+        }
+    }
+    let mut s = state();
+    if s.process.as_ref().is_some_and(|p| p.serial == serial) {
+        let mut p = s.process.take().expect("checked");
+        let status = p.child.wait().map(|st| st.to_string()).unwrap_or_else(|e| e.to_string());
+        log!("audio", "the audio process ended ({status})");
+        let now = Instant::now();
+        s.crashes.push_back(now);
+        while s.crashes.front().is_some_and(|t| now.duration_since(*t) > Duration::from_secs(60)) {
+            s.crashes.pop_front();
+        }
+        if s.crashes.len() >= MAX_CRASHES {
+            log!("audio", "the audio process ended {MAX_CRASHES} times in a minute: no sound until another build runs");
+            s.gave_up = true;
+        } else {
+            s.crashed = true;
+        }
+        drop(s);
+        shared().wake.notify_all();
+    }
+}
+
+fn wall_clock_ms() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+/// Keeps the sound card's buffer topped up with the audio process's samples.
+fn play(answers: Receiver<(f64, Vec<u8>, bool)>) {
+    // SAFETY: setpriority on this thread (a tid is a pid to it), with no pointers.
+    unsafe { libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, -15) };
+    let pcm = match Pcm::open() {
+        Ok(pcm) => pcm,
+        Err(e) => {
+            log!("audio", "no sound: {e}");
+            let mut s = state();
+            s.no_sound_card = true;
+            stop(&mut s);
+            return;
+        }
+    };
+    log!("audio", "playing on {} at {} Hz, {} frames a period, {} in the buffer", pcm.name, pcm.rate, pcm.period, pcm.buffer);
+    if let Err(e) = crate::alsa::unmute(pcm.card) {
+        log!("audio", "couldn't turn the sound card's volume up: {e}");
+    }
+    let period = pcm.period as usize;
+    let ms_per_frame = 1000.0 / pcm.rate as f64;
+    let silence = vec![0u8; period * 4];
+    loop {
+        // Wait for something to play.
+        {
+            let mut s = state();
+            while !s.woken && !s.crashed {
+                s = shared().wake.wait(s).unwrap_or_else(|e| e.into_inner());
+            }
+            s.woken = false;
+        }
+        while answers.try_recv().is_ok() {}
+        // Start with a buffer of silence but one period, so the first answer has time.
+        let _ = pcm.prepare();
+        let lead = (pcm.buffer as usize).saturating_sub(period) / period * period;
+        let _ = pcm.write(&vec![0u8; lead * 4]);
+        let mut next_ms = wall_clock_ms() + pcm.delay().unwrap_or(lead as i64) as f64 * ms_per_frame;
+        let mut periods: u64 = 0;
+        let mut late: u64 = 0;
+        loop {
+            let crashed = {
+                let mut s = state();
+                std::mem::take(&mut s.crashed)
+            };
+            if crashed {
+                // It sends everything again, which starts another audio process.
+                crate::elm::send(&ToElm::AudioRestarted);
+            }
+            let asked = {
+                let mut s = state();
+                // This request covers any description that came since the last.
+                s.woken = false;
+                let need = ToElm::AudioNeed { start_ms: next_ms, frames: pcm.period, sample_rate: pcm.rate }.to_bytes();
+                match s.process.as_mut() {
+                    Some(p) => link::write_message(&mut p.stream, link::FROM_HOST, &protocol::from_host_payload(None, &need)).is_ok(),
+                    None => false,
+                }
+            };
+            // Until the buffer is down to one period.
+            let queued = pcm.delay().unwrap_or(0).max(0) as f64;
+            let wait_ms = ((queued - period as f64) * ms_per_frame).max(1.0);
+            let deadline = Instant::now() + Duration::from_secs_f64(wait_ms / 1000.0);
+            let mut more = asked;
+            let mut got = None;
+            while asked {
+                match answers.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                    Ok((start_ms, samples, more_to_come)) if start_ms == next_ms => {
+                        more = more_to_come;
+                        if samples.len() == period * 4 {
+                            got = Some(samples);
+                        }
+                        break;
+                    }
+                    Ok(_) => continue, // a late answer, to an earlier request
+                    Err(RecvTimeoutError::Timeout) => {
+                        // Silence instead (counted, and said once the sound stops).
+                        late += 1;
+                        break;
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            match pcm.write(got.as_deref().unwrap_or(&silence)) {
+                Ok(slipped) => {
+                    next_ms += period as f64 * ms_per_frame;
+                    periods += 1;
+                    // Now and then, and after an underrun: is the card's clock where
+                    // ours says? If not by more than 20 ms (it drifts, the wall clock
+                    // was set, the computer slept), carry on from where it is.
+                    if slipped || periods % 100 == 0 {
+                        let heard_next = wall_clock_ms() + pcm.delay().unwrap_or(0) as f64 * ms_per_frame;
+                        if (heard_next - next_ms).abs() > 20.0 {
+                            if !slipped {
+                                log!("audio", "{:.1} ms out from the wall clock; catching up", heard_next - next_ms);
+                            }
+                            next_ms = heard_next;
+                        }
+                    }
+                }
+                Err(e) => {
+                    log!("audio", "couldn't write to the sound card: {e}");
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+            if !more {
+                // Nothing more to play: let what's buffered play out, then stop.
+                let left = pcm.delay().unwrap_or(0).max(0) as f64 * ms_per_frame;
+                std::thread::sleep(Duration::from_secs_f64(left / 1000.0));
+                let _ = pcm.drop_buffered();
+                log!("audio", "stopped after {periods} periods; the audio process was late with {late}");
+                break;
+            }
+        }
+    }
+}

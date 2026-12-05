@@ -30,6 +30,8 @@ macro_rules! log {
     };
 }
 
+mod alsa;
+mod audio;
 mod build;
 mod disks;
 mod display;

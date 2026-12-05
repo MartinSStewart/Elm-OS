@@ -85,6 +85,8 @@ effects =
     , Effect.KeyboardLights { capsLock = True }
     , Effect.Async { id = "async 3", job = Workers.SelfTest [ 5 ] }
     , Effect.AsyncDone { id = "async 3", answer = byteList [ 1, 2, 255 ] }
+    , Effect.Audio { graph = byteList [ 0 ], sources = [ { id = 300, sampleRate = 48000, channels = 1, samples = byteList [ 1, 0, 255, 255 ] } ] }
+    , Effect.AudioSamples { startMs = 1796342400010.5, samples = byteList [ 0, 0, 1, 0 ], more = True }
     , Effect.Render
         (\() ->
             [ { display = 33, triangles = Sprite.atlasRectangle Color.white (Coord.xy 0 0) (Coord.xy 10 10) ( 4, 3588 ) }

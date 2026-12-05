@@ -1,0 +1,387 @@
+module Audio exposing
+    ( Audio, audio, audioWithConfig, audioDefaultConfig, PlayAudioConfig, LoopConfig, group, silence
+    , scaleVolume, scaleVolumeAt, offsetBy
+    , Source, length, fromWav, fromSamples
+    , SourceData, sourceData, Voice, voices
+    )
+
+{-| Sound, the way elm-audio (MartinSStewart/elm-audio) describes it: the program says
+what should be playing, as a function of its Model (`Persist.Config`'s `audio`), and
+never fills a buffer itself. Each sound has the wall-clock time it started at, so what
+is heard at any moment follows from the description alone, however late the program
+is to update it.
+
+Unlike elm-audio there is no `playbackRate`: changing it while a sound plays would make
+where the sound is depend on when the change happened, which isn't in the description.
+
+The samples are worked out in Elm too, by a process of their own (AudioMix.elm), which
+the host asks for the next few milliseconds at a time, so a slow frame in the program
+doesn't make the sound stutter.
+
+
+# Play audio
+
+@docs Audio, audio, audioWithConfig, audioDefaultConfig, PlayAudioConfig, LoopConfig, group, silence
+
+
+# Effects
+
+@docs scaleVolume, scaleVolumeAt, offsetBy
+
+
+# Sources
+
+@docs Source, length, fromWav, fromSamples
+
+
+# For Persist.elm and AudioMix.elm
+
+@docs SourceData, sourceData, Voice, voices
+
+-}
+
+import Bitwise
+import Bytes exposing (Bytes, Endianness(..))
+import Bytes.Decode as BD
+import Bytes.Encode as BE
+import Dict exposing (Dict)
+import Duration exposing (Duration)
+import Time
+
+
+{-| What should be playing.
+-}
+type Audio
+    = Group (List Audio)
+    | Basic { source : Source, startTime : Time.Posix, config : PlayAudioConfig }
+    | ScaleVolume Float Audio
+    | ScaleVolumeAt (List ( Time.Posix, Float )) Audio
+    | Offset Duration Audio
+
+
+{-| Samples to play: 16-bit, at some sample rate, mono or stereo.
+-}
+type Source
+    = Source SourceData
+
+
+{-| A source's samples (16-bit little-endian, the channels interleaved), and an id
+worked out from them, by which the description refers to it (`Voice`).
+-}
+type alias SourceData =
+    { id : Int, sampleRate : Int, channels : Int, samples : Bytes }
+
+
+{-| Where to start in the source, and whether to loop.
+-}
+type alias PlayAudioConfig =
+    { loop : Maybe LoopConfig
+    , startAt : Duration
+    }
+
+
+{-| Once the sound gets to `loopEnd` (from the start of the source), it carries on from
+`loopStart`.
+-}
+type alias LoopConfig =
+    { loopStart : Duration, loopEnd : Duration }
+
+
+audioDefaultConfig : PlayAudioConfig
+audioDefaultConfig =
+    { loop = Nothing, startAt = Duration.seconds 0 }
+
+
+{-| Play a source from its start, starting at this time.
+-}
+audio : Source -> Time.Posix -> Audio
+audio source startTime =
+    audioWithConfig audioDefaultConfig source startTime
+
+
+audioWithConfig : PlayAudioConfig -> Source -> Time.Posix -> Audio
+audioWithConfig config source startTime =
+    Basic { source = source, startTime = startTime, config = config }
+
+
+group : List Audio -> Audio
+group =
+    Group
+
+
+silence : Audio
+silence =
+    Group []
+
+
+{-| 1 keeps the volume, 0.5 halves it, 0 mutes it (as does anything less).
+-}
+scaleVolume : Float -> Audio -> Audio
+scaleVolume scaleBy =
+    ScaleVolume (max 0 scaleBy)
+
+
+{-| Scales the volume by an amount that goes in straight lines between these points in
+time: before the first, the first's, and after the last, the last's.
+-}
+scaleVolumeAt : List ( Time.Posix, Float ) -> Audio -> Audio
+scaleVolumeAt points =
+    ScaleVolumeAt (points |> List.map (Tuple.mapSecond (max 0)) |> List.sortBy (\( time, _ ) -> Time.posixToMillis time))
+
+
+{-| Plays it later (or earlier) by this much, along with its `scaleVolumeAt` points.
+-}
+offsetBy : Duration -> Audio -> Audio
+offsetBy =
+    Offset
+
+
+{-| How long the source plays for.
+-}
+length : Source -> Duration
+length (Source source) =
+    Duration.seconds (toFloat (frameCount source) / toFloat (max 1 source.sampleRate))
+
+
+frameCount : SourceData -> Int
+frameCount source =
+    Bytes.width source.samples // (2 * max 1 source.channels)
+
+
+{-| A WAV file's sound: 16-bit PCM, mono or stereo, at any sample rate.
+-}
+fromWav : Bytes -> Result String Source
+fromWav bytes =
+    case BD.decode wav bytes of
+        Just (Ok ( format, data )) ->
+            if format.audioFormat /= 1 then
+                Err "it isn't PCM"
+
+            else if format.bitsPerSample /= 16 then
+                Err ("it has " ++ String.fromInt format.bitsPerSample ++ "-bit samples, not 16-bit")
+
+            else if format.channels /= 1 && format.channels /= 2 then
+                Err ("it has " ++ String.fromInt format.channels ++ " channels")
+
+            else if format.sampleRate <= 0 then
+                Err "its sample rate is 0"
+
+            else
+                Ok (makeSource format.sampleRate format.channels data)
+
+        Just (Err error) ->
+            Err error
+
+        Nothing ->
+            Err "it isn't a WAV file"
+
+
+type alias Format =
+    { audioFormat : Int, channels : Int, sampleRate : Int, bitsPerSample : Int }
+
+
+wav : BD.Decoder (Result String ( Format, Bytes ))
+wav =
+    BD.map2 Tuple.pair (BD.string 4) (BD.unsignedInt32 LE)
+        |> BD.andThen
+            (\( riff, _ ) ->
+                if riff /= "RIFF" then
+                    BD.fail
+
+                else
+                    BD.string 4
+                        |> BD.andThen
+                            (\wave ->
+                                if wave /= "WAVE" then
+                                    BD.fail
+
+                                else
+                                    BD.loop Nothing chunk
+                            )
+            )
+
+
+{-| The chunks after "WAVE", up to the data chunk, keeping the format chunk.
+-}
+chunk : Maybe Format -> BD.Decoder (BD.Step (Maybe Format) (Result String ( Format, Bytes )))
+chunk format =
+    BD.map2 Tuple.pair (BD.string 4) (BD.unsignedInt32 LE)
+        |> BD.andThen
+            (\( name, size ) ->
+                case name of
+                    "fmt " ->
+                        BD.map4 Format
+                            (BD.unsignedInt16 LE)
+                            (BD.unsignedInt16 LE)
+                            (BD.unsignedInt32 LE)
+                            (BD.unsignedInt32 LE |> BD.andThen (\_ -> BD.unsignedInt16 LE) |> BD.andThen (\_ -> BD.unsignedInt16 LE))
+                            |> BD.andThen (\read -> skip (size - 16 + modBy 2 size) |> BD.map (\_ -> BD.Loop (Just read)))
+
+                    "data" ->
+                        case format of
+                            Just read ->
+                                BD.bytes size |> BD.map (\data -> BD.Done (Ok ( read, data )))
+
+                            Nothing ->
+                                BD.succeed (BD.Done (Err "its data comes before its format"))
+
+                    _ ->
+                        skip (size + modBy 2 size) |> BD.map (\_ -> BD.Loop format)
+            )
+
+
+skip : Int -> BD.Decoder ()
+skip n =
+    if n <= 0 then
+        BD.succeed ()
+
+    else
+        BD.bytes n |> BD.map (\_ -> ())
+
+
+{-| A mono sound from its samples, from -1 to 1 (anything past those is clipped).
+-}
+fromSamples : Int -> List Float -> Source
+fromSamples sampleRate samples =
+    makeSource sampleRate
+        1
+        (BE.encode (BE.sequence (List.map (\s -> BE.signedInt16 LE (round (32767 * clamp -1 1 s))) samples)))
+
+
+makeSource : Int -> Int -> Bytes -> Source
+makeSource sampleRate channels samples =
+    Source { id = sourceId sampleRate channels samples, sampleRate = sampleRate, channels = channels, samples = samples }
+
+
+{-| An id for a source, from its sample rate, channels, length, and up to about 4,000
+of its samples, evenly spread (reading all of a song's would take a while). Two
+different sources that only differ in the samples in between would share an id, and
+the second would play the first's sound.
+-}
+sourceId : Int -> Int -> Bytes -> Int
+sourceId sampleRate channels samples =
+    let
+        width : Int
+        width =
+            Bytes.width samples
+
+        count : Int
+        count =
+            min 4096 (width // 2)
+
+        -- Bytes between the samples read: a whole number of samples.
+        gap : Int
+        gap =
+            if count <= 1 then
+                0
+
+            else
+                2 * ((width // 2 - count) // (count - 1))
+
+        step : Int -> Int -> Int
+        step h x =
+            -- 33 * h + x, kept to 32 bits; small enough for the JavaScript build's floats too.
+            modBy 4294967296 (33 * h + x)
+
+        read : ( Int, Int ) -> BD.Decoder (BD.Step ( Int, Int ) Int)
+        read ( left, h ) =
+            if left <= 0 then
+                BD.succeed (BD.Done h)
+
+            else
+                BD.unsignedInt16 LE
+                    |> BD.andThen
+                        (\x ->
+                            if left == 1 then
+                                BD.succeed (BD.Done (step h x))
+
+                            else
+                                skip gap |> BD.map (\_ -> BD.Loop ( left - 1, step h x ))
+                        )
+
+        start : Int
+        start =
+            List.foldl (\x h -> step h x) 5381 [ sampleRate, channels, Bitwise.and width 0xFFFF, width // 65536 ]
+    in
+    BD.decode (BD.loop ( count, start ) read) samples |> Maybe.withDefault start
+
+
+sourceData : Source -> SourceData
+sourceData (Source data) =
+    data
+
+
+{-| One sound playing, with everything above it applied: what AudioMix.elm plays. Times
+are wall-clock milliseconds (`Time.posixToMillis`), the others milliseconds into the
+source.
+-}
+type alias Voice =
+    { source : Int
+    , startTime : Float
+    , startAt : Float
+    , volume : Float
+    , volumeAt : List (List ( Float, Float ))
+    , loop : Maybe { loopStart : Float, loopEnd : Float }
+    }
+
+
+{-| The sounds playing, and their sources by id.
+-}
+voices : Audio -> ( List Voice, Dict Int Source )
+voices audio_ =
+    let
+        go : Audio -> ( List Voice, Dict Int Source ) -> ( List Voice, Dict Int Source )
+        go a ( acc, sources ) =
+            case a of
+                Group list ->
+                    List.foldl go ( acc, sources ) list
+
+                Basic basic ->
+                    let
+                        (Source data) =
+                            basic.source
+                    in
+                    ( { source = data.id
+                      , startTime = toFloat (Time.posixToMillis basic.startTime)
+                      , startAt = Duration.inMilliseconds basic.config.startAt
+                      , volume = 1
+                      , volumeAt = []
+                      , loop =
+                            basic.config.loop
+                                |> Maybe.map (\loop -> { loopStart = Duration.inMilliseconds loop.loopStart, loopEnd = Duration.inMilliseconds loop.loopEnd })
+                      }
+                        :: acc
+                    , Dict.insert data.id basic.source sources
+                    )
+
+                ScaleVolume by inner ->
+                    under (\v -> { v | volume = by * v.volume }) inner ( acc, sources )
+
+                ScaleVolumeAt points inner ->
+                    let
+                        timeline : List ( Float, Float )
+                        timeline =
+                            List.map (\( time, volume ) -> ( toFloat (Time.posixToMillis time), volume )) points
+                    in
+                    under (\v -> { v | volumeAt = timeline :: v.volumeAt }) inner ( acc, sources )
+
+                Offset by inner ->
+                    let
+                        ms : Float
+                        ms =
+                            Duration.inMilliseconds by
+                    in
+                    under
+                        (\v -> { v | startTime = v.startTime + ms, volumeAt = List.map (List.map (Tuple.mapFirst ((+) ms))) v.volumeAt })
+                        inner
+                        ( acc, sources )
+
+        under : (Voice -> Voice) -> Audio -> ( List Voice, Dict Int Source ) -> ( List Voice, Dict Int Source )
+        under f inner ( acc, sources ) =
+            let
+                ( innerVoices, innerSources ) =
+                    go inner ( [], sources )
+            in
+            ( List.map f innerVoices ++ acc, innerSources )
+    in
+    go audio_ ( [], Dict.empty ) |> Tuple.mapFirst List.reverse

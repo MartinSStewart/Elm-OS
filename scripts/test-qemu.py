@@ -21,13 +21,15 @@ only that Elm OS boots under UEFI, draws, and that the cursor follows the mouse.
 --gpu needs QEMU's OpenGL support and a host GPU (or Mesa's llvmpipe). It uses
 QEMU's egl-headless display, which needs a GPU render node (/dev/dri/renderD128).
 """
-import hashlib, http.server, json, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, zlib
+import hashlib, http.server, json, math, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, zlib
 
 from testfacts import Facts
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tmp = tempfile.mkdtemp()
 qmp_path, serial_path = os.path.join(tmp, "qmp.sock"), os.path.join(tmp, "serial.log")
+# What the guest plays, recorded by QEMU's Intel HD Audio card (main's test sound).
+wav_path = os.path.join(tmp, "sound.wav")
 # eco builds for x86-64-v3 (AVX2), so the emulated CPU must have it.
 accel = ["-enable-kvm", "-cpu", "host"] if os.access("/dev/kvm", os.W_OK) else ["-cpu", "max"]
 gpu = "--gpu" in sys.argv[1:]
@@ -88,7 +90,9 @@ else:
             # puts it on the cursor plane, which screendumps leave out.
             "-append", "console=ttyS0 loglevel=4 retain_initrd" + ("" if gpu else " ELMOS_CURSOR=software")
             + f" ELMOS_TEST=1 ELMOS_GEO_URL={web_url}/geo.json ELMOS_WEATHER_URL={web_url}/forecast", "-vga", "none", *devices, "-device", "virtio-keyboard-pci",
-            "-device", "virtio-tablet-pci", "-device", "virtio-mouse-pci"]
+            "-device", "virtio-tablet-pci", "-device", "virtio-mouse-pci",
+            "-audiodev", f"wav,id=snd0,path={wav_path},out.frequency=48000,out.channels=2,out.format=s16",
+            "-device", "intel-hda", "-device", "hda-output,audiodev=snd0"]
 qemu = subprocess.Popen(
     ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2", *boot, "-no-reboot",
      "-serial", f"file:{serial_path}", "-qmp", f"unix:{qmp_path},server=on,wait=off"])
@@ -338,6 +342,40 @@ def windows(want, what):
 # same program started again by the host (host/init/src/workers.rs), answering through it.
 facts.wait("worker", lambda answer: answer == {"count": 1000, "sum": 500500}, "a worker process to add up 1..1000")
 print("a worker process added up 1..1000 for Elm")
+
+
+
+def sound_440():
+    """The seconds of the recording that are loud and A (440 Hz, Main.testSound)."""
+    try:
+        data = open(wav_path, "rb").read()[44:]
+    except OSError:
+        return 0.0
+    left = struct.unpack(f"<{len(data) // 4 * 2}h", data[: len(data) // 4 * 4])[0::2]
+    window, found = 4800, 0  # 0.1 s at 48 kHz
+    for at in range(0, len(left) - window, window):
+        part = left[at:at + window]
+        rms = math.sqrt(sum(x * x for x in part) / window)
+        crossings = sum(1 for a, b in zip(part, part[1:]) if (a < 0) != (b < 0))
+        if rms > 2000 and abs(crossings / 2 / 0.1 - 440) < 20:
+            found += 1
+    return found * 0.1
+
+
+# Elm plays a second of A two seconds after its first Tick (Main.testSound): the audio
+# process (host/init/src/audio.rs, AudioMix.elm) works out the samples, which the host
+# writes to the sound card. Under TCG the audio process can be late, which leaves gaps
+# of silence, so this asks for most of it rather than all.
+end = time.time() + 120
+while sound_440() < 0.5:
+    if time.time() > end or not running():
+        audio_log = [line for line in open(serial_path, errors="replace").read().splitlines() if "audio" in line]
+        fail(f"no 440 Hz in the recording ({sound_440():.1f} s of it): " + "\n".join(audio_log[-30:]))
+    time.sleep(2)
+print(f"played the test sound: {sound_440():.1f} s of 440 Hz recorded")
+wait_for("[audio] stopped after", timeout=60)
+for line in [line for line in open(serial_path, errors="replace").read().splitlines() if "[audio]" in line][:12]:
+    print("   ", line.strip())
 
 # The debug, network and weather apps are open from the start; their toolbar buttons
 # close them.

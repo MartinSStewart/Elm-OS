@@ -246,7 +246,7 @@ placeholder options files =
                         ++ imports
                         ++ [ ""
                            , ""
-                           , "main : Program () (Persist.Model " ++ options.model ++ " " ++ options.msg ++ ") (Persist.Msg " ++ options.msg ++ ")"
+                           , "main : Program () (Persist.Process " ++ options.model ++ " " ++ options.msg ++ ") (Persist.Msg " ++ options.msg ++ ")"
                            , "main ="
                            , "    Persist.program " ++ options.config ++ " codecs"
                            , ""
@@ -2398,7 +2398,7 @@ entryModule options configKey modelKey msgKey shapes =
             ++ imports
             ++ [ ""
                , ""
-               , "main : Program () (Persist.Model " ++ modelType ++ " " ++ msgType ++ ") (Persist.Msg " ++ msgType ++ ")"
+               , "main : Program () (Persist.Process " ++ modelType ++ " " ++ msgType ++ ") (Persist.Msg " ++ msgType ++ ")"
                , "main ="
                , "    Persist.program " ++ keyName configKey ++ " codecs"
                , ""

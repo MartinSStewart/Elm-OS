@@ -32,6 +32,8 @@ decoder give the same bytes as the host's, so the two sides can't drift apart.
 
 -}
 
+import Audio exposing (SourceData)
+import AudioMix
 import Bytes exposing (Bytes)
 import Bytes.Decode as BD
 import Bytes.Encode as BE
@@ -152,6 +154,14 @@ type Effect
     | Async { id : String, job : Workers.Job }
       -- From a worker only (Persist.elm): the answer to its job, a Workers.Answer.
     | AsyncDone { id : String, answer : Bytes }
+      -- What should be playing (AudioMix.encodeGraph), with the sources the audio
+      -- process doesn't have yet. Persist.elm sends it when it changes; the host passes
+      -- it on to the audio process (host/init/src/audio.rs).
+    | Audio { graph : Bytes, sources : List SourceData }
+      -- From the audio process only: the samples the host asked for (HostMessage.AudioNeed),
+      -- 16-bit, left and right, and whether anything plays after them (else the host
+      -- stops the sound card until the next Audio).
+    | AudioSamples { startMs : Float, samples : Bytes, more : Bool }
 
 
 type PowerAction
@@ -443,3 +453,19 @@ encode effect =
 
         AsyncDone { id, answer } ->
             Postcard.variant 33 [ Postcard.string id, Postcard.bytes answer ]
+
+        Audio { graph, sources } ->
+            Postcard.variant 34 [ Postcard.bytes graph, Postcard.list AudioMix.encodeSource sources ]
+
+        AudioSamples { startMs, samples, more } ->
+            Postcard.variant 35
+                [ Postcard.float64 startMs
+                , Postcard.bytes samples
+                , BE.unsignedInt8
+                    (if more then
+                        1
+
+                     else
+                        0
+                    )
+                ]

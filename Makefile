@@ -139,7 +139,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration migration-reset check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: bench-audio format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration migration-reset check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -960,6 +960,15 @@ bench: $(BUILD)/wire/.done
 	cd $(BUILD)/bench && $(ECO) make $(abspath elm/bench/src/Bench.elm) --optimize --output=bench.o
 	$(call LINK_ECO_EXE,$(BUILD)/bench/bench,$(BUILD)/bench/bench.o)
 	$(BUILD)/bench/bench
+
+# The audio process's mixing (elm/src/AudioMix.elm), natively: how long 10 ms of sound takes.
+bench-audio: $(BUILD)/wire/.done
+	@mkdir -p $(BUILD)/bench-audio
+	python3 -I -c 'import json,sys; d=json.load(open("elm/elm.json")); d["source-directories"]=[sys.argv[1],sys.argv[2]]; json.dump(d,open(sys.argv[3],"w"),indent=4)' \
+	  $(abspath $(BUILD)/wire/src) $(abspath elm/bench/src) $(BUILD)/bench-audio/elm.json
+	cd $(BUILD)/bench-audio && $(ECO) make $(abspath elm/bench/src/AudioBench.elm) --optimize --output=bench.o
+	$(call LINK_ECO_EXE,$(BUILD)/bench-audio/bench,$(BUILD)/bench-audio/bench.o)
+	$(BUILD)/bench-audio/bench
 
 # ---- formatting: every Elm source is formatted by tools/format, Elm OS's own Elm formatter,
 # written in Elm (eco's parser and its port of elm-format's printer; it writes what

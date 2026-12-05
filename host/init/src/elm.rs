@@ -144,13 +144,17 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::Lid { .. }
         | ToElm::AsyncJob { .. }
         | ToElm::AsyncAnswer { .. }
-        | ToElm::AsyncFailed { .. } => return None,
+        | ToElm::AsyncFailed { .. }
+        | ToElm::AudioGraph { .. }
+        | ToElm::AudioNeed { .. }
+        | ToElm::AudioRestarted => return None,
     })
 }
 
 /// Only worth sending to the program running now.
 fn only_now(msg: &ToElm) -> bool {
-    matches!(msg, ToElm::Frame { .. } | ToElm::Stats { .. } | ToElm::Switching { .. } | ToElm::Tick { .. })
+    // AudioRestarted too: a program that starts later sends what it plays anyway.
+    matches!(msg, ToElm::Frame { .. } | ToElm::Stats { .. } | ToElm::Switching { .. } | ToElm::Tick { .. } | ToElm::AudioRestarted)
 }
 
 /// Pointer motion and touchpad scrolling come faster than the screen refreshes (a
@@ -970,15 +974,28 @@ const LINK_JS: &str = include_str!("../../protocol/link.js");
 /// priority than the program (nice 10), so its frames come first, and the first thing
 /// the kernel kills when memory runs out. Its stderr is ours.
 pub fn spawn_worker(build: &Build) -> std::io::Result<(std::process::Child, UnixStream)> {
-    spawn_with(build, true)
+    spawn_with(build, Kind::Worker)
+}
+
+/// Starts the audio process (audio.rs): the build again, at a high priority, as the
+/// sound card can't wait for it.
+pub fn spawn_audio(build: &Build) -> std::io::Result<(std::process::Child, UnixStream)> {
+    spawn_with(build, Kind::Audio)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Program,
+    Worker,
+    Audio,
 }
 
 /// Starts the program with its end of a new socket as fd 3 (ELMOS_HOST_FD).
 fn spawn(build: &Build) -> std::io::Result<(std::process::Child, UnixStream)> {
-    spawn_with(build, false)
+    spawn_with(build, Kind::Program)
 }
 
-fn spawn_with(build: &Build, worker: bool) -> std::io::Result<(std::process::Child, UnixStream)> {
+fn spawn_with(build: &Build, kind: Kind) -> std::io::Result<(std::process::Child, UnixStream)> {
     // Both ends are close-on-exec, so no other child of ours gets one.
     let (ours, theirs) = UnixStream::pair()?;
     let fd = theirs.as_raw_fd();
@@ -991,7 +1008,7 @@ fn spawn_with(build: &Build, worker: bool) -> std::io::Result<(std::process::Chi
         Command::new(programs::path(build))
     };
     command.env("ELMOS_HOST_FD", "3");
-    if !worker {
+    if kind == Kind::Program {
         command.stderr(Stdio::piped()); // forward_stderr
     }
     // SAFETY: only async-signal-safe calls between fork and exec.
@@ -1005,7 +1022,10 @@ fn spawn_with(build: &Build, worker: bool) -> std::io::Result<(std::process::Chi
             if ok < 0 {
                 return Err(std::io::Error::last_os_error());
             }
-            if worker {
+            if kind == Kind::Audio {
+                libc::setpriority(libc::PRIO_PROCESS, 0, -15);
+            }
+            if kind == Kind::Worker {
                 libc::setpriority(libc::PRIO_PROCESS, 0, 10);
                 let oom = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_WRONLY);
                 if oom >= 0 {
@@ -1038,6 +1058,7 @@ fn connect(stream: &UnixStream, pid: u32) -> u64 {
     s.queue.retain(|m| !only_now(&m.msg) && (m.fresh || m.seq.is_none()));
     // After a switch to another build, the old build's jobs for workers are dropped, with
     // their answers: the new program starts them again from its Model (workers.rs).
+    crate::audio::program_started(&s.build);
     let (switched, dropped) = crate::workers::program_started(s.build.as_deref().unwrap_or_default());
     if switched {
         let mut dropped = dropped;

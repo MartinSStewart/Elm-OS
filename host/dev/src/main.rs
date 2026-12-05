@@ -550,6 +550,11 @@ impl Runner {
                 workers::run(build, std::sync::Arc::new(spawn), id, job);
             }
             Effect::AsyncDone { .. } => log!("dev", "the Elm program sent AsyncDone, which only workers send"),
+            // The desktop runner has no sound: on a desktop, PipeWire or PulseAudio has
+            // the sound card, and Elm OS's audio process (host/init/src/audio.rs) writes
+            // to it directly.
+            Effect::Audio { .. } => {}
+            Effect::AudioSamples { .. } => log!("dev", "the Elm program sent AudioSamples, which only the audio process sends"),
             Effect::FollowDeployed => elm::send(&ToElm::Build {
                 status: protocol::BuildStatus::Failed {
                     step: "Going back to the deployed build".into(),

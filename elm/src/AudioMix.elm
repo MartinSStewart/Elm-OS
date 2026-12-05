@@ -1,0 +1,375 @@
+module AudioMix exposing
+    ( Mixer, init, setGraph, mix, playsAfter
+    , encodeGraph, decodeGraph, encodeSource, decodeSource
+    )
+
+{-| The audio process (host/init/src/audio.rs): this same build, started again, which
+keeps the latest description of what should be playing (Audio.elm's voices, and their
+sources) and works out the samples, a few milliseconds at a time, when the host asks
+for them. The host writes them to the sound card.
+
+It is a process of its own so that a slow frame (or a garbage collection) in the
+program doesn't keep the host waiting for samples, which would be heard as a gap. Its
+heap is small, so its own pauses are short.
+
+@docs Mixer, init, setGraph, mix, playsAfter
+@docs encodeGraph, decodeGraph, encodeSource, decodeSource
+
+-}
+
+import Audio exposing (SourceData, Voice)
+import Bytes exposing (Bytes, Endianness(..))
+import Bytes.Decode as BD
+import Bytes.Encode as BE
+import Dict exposing (Dict)
+import FlatArray exposing (FlatArray)
+import Postcard
+import Set exposing (Set)
+
+
+{-| The voices playing, and the sources they play, by id.
+-}
+type alias Mixer =
+    { sources : Dict Int SourceData, voices : List Voice }
+
+
+init : Mixer
+init =
+    { sources = Dict.empty, voices = [] }
+
+
+{-| A new description: the voices, and the sources they play that weren't in the last
+one (Persist.elm sends each source once while the voices play it). Sources no voice
+plays any more are dropped.
+-}
+setGraph : List Voice -> List SourceData -> Mixer -> Mixer
+setGraph voices newSources mixer =
+    let
+        used : Set Int
+        used =
+            Set.fromList (List.map .source voices)
+
+        sources : Dict Int SourceData
+        sources =
+            List.foldl (\source -> Dict.insert source.id source) mixer.sources newSources
+    in
+    { sources = Dict.filter (\id _ -> Set.member id used) sources, voices = voices }
+
+
+{-| The samples for `frames` frames at `sampleRate`, the first heard at `startMs` (wall
+clock, as `Time.posixToMillis`, but with a fraction): 16-bit little-endian, left and
+right.
+-}
+mix : { startMs : Float, frames : Int, sampleRate : Int } -> Mixer -> Bytes
+mix request mixer =
+    let
+        playing : List (List ( Float, Float ))
+        playing =
+            List.filterMap
+                (\voice -> Dict.get voice.source mixer.sources |> Maybe.andThen (voiceSamples request voice))
+                mixer.voices
+    in
+    case playing of
+        [] ->
+            BE.encode (BE.sequence (List.repeat (2 * request.frames) (BE.signedInt16 LE 0)))
+
+        first :: rest ->
+            BE.encode
+                (BE.sequence
+                    (List.map
+                        (\( l, r ) -> BE.sequence [ BE.signedInt16 LE (toSample l), BE.signedInt16 LE (toSample r) ])
+                        (List.foldl (List.map2 (\( leftA, rightA ) ( leftB, rightB ) -> ( leftA + leftB, rightA + rightB ))) first rest)
+                    )
+                )
+
+
+{-| Whether any voice plays at or after wall-clock time `t` (ms): one that loops, or
+hasn't got to its source's end. When none does, the host can stop the sound card.
+-}
+playsAfter : Float -> Mixer -> Bool
+playsAfter t mixer =
+    List.any
+        (\voice ->
+            case Dict.get voice.source mixer.sources of
+                Just source ->
+                    let
+                        lengthMs : Float
+                        lengthMs =
+                            toFloat (Bytes.width source.samples // (2 * max 1 source.channels)) * 1000 / toFloat (max 1 source.sampleRate)
+                    in
+                    case voice.loop of
+                        Just _ ->
+                            True
+
+                        Nothing ->
+                            voice.startTime + lengthMs - voice.startAt > t
+
+                Nothing ->
+                    False
+        )
+        mixer.voices
+
+
+toSample : Float -> Int
+toSample x =
+    round (32767 * clamp -1 1 x)
+
+
+{-| One voice's left and right samples, or Nothing when it is silent all through.
+-}
+voiceSamples : { startMs : Float, frames : Int, sampleRate : Int } -> Voice -> SourceData -> Maybe (List ( Float, Float ))
+voiceSamples request voice source =
+    let
+        msPerFrame : Float
+        msPerFrame =
+            1000 / toFloat request.sampleRate
+
+        channels : Int
+        channels =
+            max 1 source.channels
+
+        frameCount : Int
+        frameCount =
+            Bytes.width source.samples // (2 * channels)
+
+        lengthMs : Float
+        lengthMs =
+            toFloat frameCount * 1000 / toFloat (max 1 source.sampleRate)
+
+        endMs : Float
+        endMs =
+            request.startMs + toFloat request.frames * msPerFrame
+
+        loop : Maybe { loopStart : Float, loopEnd : Float }
+        loop =
+            voice.loop
+                |> Maybe.map (\l -> { loopStart = max 0 l.loopStart, loopEnd = min lengthMs l.loopEnd })
+                |> Maybe.andThen
+                    (\l ->
+                        if l.loopEnd > l.loopStart then
+                            Just l
+
+                        else
+                            Nothing
+                    )
+
+        -- Where in the source (ms) the sound is at wall-clock time t, if it is playing.
+        position : Float -> Maybe Float
+        position t =
+            let
+                p =
+                    voice.startAt + t - voice.startTime
+            in
+            if t < voice.startTime then
+                Nothing
+
+            else
+                case loop of
+                    Just l ->
+                        if p >= l.loopEnd then
+                            Just (l.loopStart + fmod (p - l.loopStart) (l.loopEnd - l.loopStart))
+
+                        else if p < 0 then
+                            Nothing
+
+                        else
+                            Just p
+
+                    Nothing ->
+                        if p < 0 || p >= lengthMs then
+                            Nothing
+
+                        else
+                            Just p
+
+        -- Frames into the source, with a fraction.
+        frames : List (Maybe Float)
+        frames =
+            List.map
+                (\i -> position (request.startMs + toFloat i * msPerFrame) |> Maybe.map (\p -> p * toFloat source.sampleRate / 1000))
+                (List.range 0 (request.frames - 1))
+
+        indexes : List Int
+        indexes =
+            List.filterMap (Maybe.map floor) frames
+    in
+    if endMs <= voice.startTime || frameCount == 0 then
+        Nothing
+
+    else
+        case ( List.minimum indexes, List.maximum indexes ) of
+            ( Just lo, Just hi ) ->
+                let
+                    from : Int
+                    from =
+                        clamp 0 (frameCount - 1) lo
+
+                    to : Int
+                    to =
+                        clamp 0 (frameCount - 1) (hi + 1)
+
+                    -- The source's samples from frame `from` to `to`, interleaved.
+                    window : FlatArray Float
+                    window =
+                        readFrames source.samples channels from (to - from + 1)
+
+                    sample : Int -> Int -> Float
+                    sample channel frame =
+                        FlatArray.get ((clamp from to frame - from) * channels + channel) window |> Maybe.withDefault 0
+
+                    gainAt : Float -> Float
+                    gainAt t =
+                        List.foldl (\timeline g -> g * volumeAt t timeline) voice.volume voice.volumeAt
+                in
+                Just
+                    (List.indexedMap
+                        (\i maybeFrame ->
+                            case maybeFrame of
+                                Just f ->
+                                    let
+                                        i0 =
+                                            floor f
+
+                                        frac =
+                                            f - toFloat i0
+
+                                        at channel =
+                                            sample channel i0 * (1 - frac) + sample channel (i0 + 1) * frac
+
+                                        gain =
+                                            gainAt (request.startMs + toFloat i * msPerFrame) / 32768
+                                    in
+                                    if channels == 1 then
+                                        let
+                                            s =
+                                                at 0 * gain
+                                        in
+                                        ( s, s )
+
+                                    else
+                                        ( at 0 * gain, at 1 * gain )
+
+                                Nothing ->
+                                    ( 0, 0 )
+                        )
+                        frames
+                    )
+
+            _ ->
+                Nothing
+
+
+fmod : Float -> Float -> Float
+fmod x m =
+    x - m * toFloat (floor (x / m))
+
+
+{-| The volume a `scaleVolumeAt` timeline (sorted by time) gives at time t.
+-}
+volumeAt : Float -> List ( Float, Float ) -> Float
+volumeAt time timeline =
+    case timeline of
+        [] ->
+            1
+
+        ( fromTime, fromVolume ) :: rest ->
+            if time <= fromTime then
+                fromVolume
+
+            else
+                case rest of
+                    [] ->
+                        fromVolume
+
+                    ( toTime, toVolume ) :: _ ->
+                        if time >= toTime then
+                            volumeAt time rest
+
+                        else if toTime > fromTime then
+                            fromVolume + (toVolume - fromVolume) * (time - fromTime) / (toTime - fromTime)
+
+                        else
+                            toVolume
+
+
+{-| `count` frames of 16-bit samples, from frame `from`.
+-}
+readFrames : Bytes -> Int -> Int -> Int -> FlatArray Float
+readFrames samples channels from count =
+    let
+        n : Int
+        n =
+            count * channels
+
+        read : ( Int, List Float ) -> BD.Decoder (BD.Step ( Int, List Float ) (List Float))
+        read ( left, acc ) =
+            if left <= 0 then
+                BD.succeed (BD.Done (List.reverse acc))
+
+            else
+                BD.signedInt16 LE |> BD.map (\s -> BD.Loop ( left - 1, toFloat s :: acc ))
+
+        decoder : BD.Decoder (List Float)
+        decoder =
+            if from > 0 then
+                BD.bytes (2 * channels * from) |> BD.andThen (\_ -> BD.loop ( n, [] ) read)
+
+            else
+                BD.loop ( n, [] ) read
+    in
+    BD.decode decoder samples |> Maybe.withDefault [] |> FlatArray.fromList
+
+
+
+-- ENCODING: between the program and the audio process (both this build), and as the host carries it
+
+
+{-| The voices, as Effect.Audio carries them.
+-}
+encodeGraph : List Voice -> Bytes
+encodeGraph voices =
+    BE.encode (Postcard.list encodeVoice voices)
+
+
+encodeVoice : Voice -> BE.Encoder
+encodeVoice voice =
+    BE.sequence
+        [ Postcard.unsigned voice.source
+        , Postcard.float64 voice.startTime
+        , Postcard.float64 voice.startAt
+        , Postcard.float64 voice.volume
+        , Postcard.list (Postcard.list (\( t, v ) -> BE.sequence [ Postcard.float64 t, Postcard.float64 v ])) voice.volumeAt
+        , Postcard.maybe (\l -> BE.sequence [ Postcard.float64 l.loopStart, Postcard.float64 l.loopEnd ]) voice.loop
+        ]
+
+
+decodeGraph : Bytes -> Maybe (List Voice)
+decodeGraph =
+    BD.decode (Postcard.decodeList decodeVoice)
+
+
+decodeVoice : BD.Decoder Voice
+decodeVoice =
+    BD.map5 (\( source, startTime ) startAt volume timelines loop -> Voice source startTime startAt volume timelines loop)
+        (Postcard.decodeTuple Postcard.decodeUnsigned Postcard.decodeFloat64)
+        Postcard.decodeFloat64
+        Postcard.decodeFloat64
+        (Postcard.decodeList (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeFloat64 Postcard.decodeFloat64)))
+        (Postcard.decodeMaybe (BD.map2 (\s e -> { loopStart = s, loopEnd = e }) Postcard.decodeFloat64 Postcard.decodeFloat64))
+
+
+{-| A source, as the protocol's AudioSource (host/protocol/src/lib.rs).
+-}
+encodeSource : SourceData -> BE.Encoder
+encodeSource source =
+    BE.sequence
+        [ Postcard.unsigned source.id
+        , Postcard.unsigned source.sampleRate
+        , Postcard.unsigned source.channels
+        , Postcard.bytes source.samples
+        ]
+
+
+decodeSource : BD.Decoder SourceData
+decodeSource =
+    BD.map4 SourceData Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeBytes

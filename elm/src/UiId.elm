@@ -45,6 +45,7 @@ type UiId
     | CancelPowerButton
     | BrightnessDownButton
     | BrightnessUpButton
+    | TestSoundButton
     | Network Network.Types.UiId
     | Calculator Calculator.Types.UiId
     | TicTacToe TicTacToe.Types.UiId

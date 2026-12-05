@@ -281,6 +281,38 @@ pub enum Effect {
         #[serde(with = "serde_bytes")]
         answer: Vec<u8>,
     },
+    /// What should be playing, now that it changed: `graph` is the program's own
+    /// encoding (Elm's AudioMix.encodeGraph), with the sources it plays that the audio
+    /// process doesn't have yet. The host passes it on to the audio process (audio.rs),
+    /// starting one if there is none; `ToElm::AudioRestarted` says when one started
+    /// again without what it had been sent.
+    Audio {
+        #[serde(with = "serde_bytes")]
+        graph: Vec<u8>,
+        sources: Vec<AudioSource>,
+    },
+    /// From the audio process only: the samples `ToElm::AudioNeed` asked for, 16-bit
+    /// little-endian, left then right, with the request's `start_ms`; and whether
+    /// anything plays after them (a sound that hasn't ended, or loops), or the host can
+    /// stop the sound card until the next `Audio`.
+    AudioSamples {
+        start_ms: f64,
+        #[serde(with = "serde_bytes")]
+        samples: Vec<u8>,
+        more: bool,
+    },
+}
+
+/// A sound for the audio process: 16-bit little-endian samples, `channels` (1 or 2) of
+/// them interleaved, by the id the program's graphs know it by.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AudioSource {
+    pub id: u32,
+    pub sample_rate: u32,
+    pub channels: u32,
+    #[serde(with = "serde_bytes")]
+    pub samples: Vec<u8>,
 }
 
 /// Where on a disk `Effect::Install` puts Elm OS.
@@ -598,6 +630,20 @@ pub enum ToElm {
     /// `Effect::Async` got no answer: the worker crashed or was killed (it ran out of
     /// memory, say), or couldn't be started. `message` says which.
     AsyncFailed { id: String, message: String },
+    /// To the audio process only: `Effect::Audio`'s graph and new sources.
+    AudioGraph {
+        #[serde(with = "serde_bytes")]
+        graph: Vec<u8>,
+        sources: Vec<AudioSource>,
+    },
+    /// To the audio process only: work out `frames` frames at `sample_rate`, the first
+    /// of which is heard at `start_ms` (wall clock, as `Tick`'s, with a fraction), and
+    /// answer `Effect::AudioSamples`.
+    AudioNeed { start_ms: f64, frames: u32, sample_rate: u32 },
+    /// The audio process started again (it crashed, say) without the graph and sources
+    /// it had: the program sends them all again (Persist.elm). Not logged: it doesn't
+    /// change the Model.
+    AudioRestarted,
 }
 
 /// A build made on the computer (`Effect::Build`): the step it is on, why it stopped
@@ -620,7 +666,7 @@ pub enum BuildStatus {
 /// it, so that replaying the log gives back what the program did: every message but
 /// the ones about the log itself.
 pub fn is_logged(msg: &ToElm) -> bool {
-    !matches!(msg, ToElm::DataDisk { .. } | ToElm::Snapshot { .. } | ToElm::ReplayDone { .. })
+    !matches!(msg, ToElm::DataDisk { .. } | ToElm::Snapshot { .. } | ToElm::ReplayDone { .. } | ToElm::AudioRestarted)
 }
 
 /// What goes on the socket to the Elm program for one message: its number in the log
@@ -788,6 +834,8 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::KeyboardLights { .. } => "KeyboardLights",
         Effect::Async { .. } => "Async",
         Effect::AsyncDone { .. } => "AsyncDone",
+        Effect::Audio { .. } => "Audio",
+        Effect::AudioSamples { .. } => "AudioSamples",
     }
 }
 
@@ -865,9 +913,11 @@ mod tests {
             Effect::KeyboardLights { .. } => "keyboardLights",
             Effect::Async { .. } => "async",
             Effect::AsyncDone { .. } => "asyncDone",
+            Effect::Audio { .. } => "audio",
+            Effect::AudioSamples { .. } => "audioSamples",
         }
     }
-    const EFFECT_TAGS: usize = 34;
+    const EFFECT_TAGS: usize = 36;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -916,9 +966,12 @@ mod tests {
             ToElm::AsyncJob { .. } => "asyncJob",
             ToElm::AsyncAnswer { .. } => "asyncAnswer",
             ToElm::AsyncFailed { .. } => "asyncFailed",
+            ToElm::AudioGraph { .. } => "audioGraph",
+            ToElm::AudioNeed { .. } => "audioNeed",
+            ToElm::AudioRestarted => "audioRestarted",
         }
     }
-    const TO_ELM_TAGS: usize = 45;
+    const TO_ELM_TAGS: usize = 48;
 
     #[test]
     fn reads_the_render_example() {
