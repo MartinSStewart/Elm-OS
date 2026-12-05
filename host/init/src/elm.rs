@@ -141,7 +141,10 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::Build { .. }
         | ToElm::Disks { .. }
         | ToElm::Install { .. }
-        | ToElm::Lid { .. } => return None,
+        | ToElm::Lid { .. }
+        | ToElm::AsyncJob { .. }
+        | ToElm::AsyncAnswer { .. }
+        | ToElm::AsyncFailed { .. } => return None,
     })
 }
 
@@ -185,7 +188,10 @@ fn coalesce(queue: &mut VecDeque<Queued>, msg: &ToElm) -> bool {
 
 fn http_answer(msg: &ToElm) -> Option<&str> {
     match msg {
-        ToElm::HttpResponse { id, .. } | ToElm::HttpError { id, .. } => Some(id),
+        ToElm::HttpResponse { id, .. }
+        | ToElm::HttpError { id, .. }
+        | ToElm::AsyncAnswer { id, .. }
+        | ToElm::AsyncFailed { id, .. } => Some(id),
         _ => None,
     }
 }
@@ -360,8 +366,13 @@ pub fn pid() -> Option<u32> {
     state().pid
 }
 
-/// An HTTP request has started: until its answer reaches a program, each new program
-/// is told it's on its way.
+/// The build running now, or to start next: workers.rs runs the same.
+pub fn build() -> Build {
+    state().build.clone()
+}
+
+/// An HTTP request (or a job for a worker, workers.rs) has started: until its answer
+/// reaches a program, each new program is told it's on its way.
 pub fn http_started(id: &str) {
     state().http_in_flight.push(id.to_owned());
 }
@@ -955,8 +966,19 @@ pub const NODE: &str = "/tools/node/bin/node";
 /// The JavaScript build's end of the link (what host/link is to the native build).
 const LINK_JS: &str = include_str!("../../protocol/link.js");
 
+/// Starts a worker (workers.rs): the build again, as `spawn` starts it, but at a lower
+/// priority than the program (nice 10), so its frames come first, and the first thing
+/// the kernel kills when memory runs out. Its stderr is ours.
+pub fn spawn_worker(build: &Build) -> std::io::Result<(std::process::Child, UnixStream)> {
+    spawn_with(build, true)
+}
+
 /// Starts the program with its end of a new socket as fd 3 (ELMOS_HOST_FD).
 fn spawn(build: &Build) -> std::io::Result<(std::process::Child, UnixStream)> {
+    spawn_with(build, false)
+}
+
+fn spawn_with(build: &Build, worker: bool) -> std::io::Result<(std::process::Child, UnixStream)> {
     // Both ends are close-on-exec, so no other child of ours gets one.
     let (ours, theirs) = UnixStream::pair()?;
     let fd = theirs.as_raw_fd();
@@ -969,7 +991,9 @@ fn spawn(build: &Build) -> std::io::Result<(std::process::Child, UnixStream)> {
         Command::new(programs::path(build))
     };
     command.env("ELMOS_HOST_FD", "3");
-    command.stderr(Stdio::piped()); // forward_stderr
+    if !worker {
+        command.stderr(Stdio::piped()); // forward_stderr
+    }
     // SAFETY: only async-signal-safe calls between fork and exec.
     unsafe {
         command.pre_exec(move || {
@@ -980,6 +1004,14 @@ fn spawn(build: &Build) -> std::io::Result<(std::process::Child, UnixStream)> {
             };
             if ok < 0 {
                 return Err(std::io::Error::last_os_error());
+            }
+            if worker {
+                libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                let oom = libc::open(c"/proc/self/oom_score_adj".as_ptr(), libc::O_WRONLY);
+                if oom >= 0 {
+                    libc::write(oom, b"800".as_ptr().cast(), 3);
+                    libc::close(oom);
+                }
             }
             Ok(())
         });
@@ -1004,6 +1036,20 @@ fn connect(stream: &UnixStream, pid: u32) -> u64 {
     s.sent_since.clear();
     // Messages an earlier program got (logged) come again in the replay instead.
     s.queue.retain(|m| !only_now(&m.msg) && (m.fresh || m.seq.is_none()));
+    // After a switch to another build, the old build's jobs for workers are dropped, with
+    // their answers: the new program starts them again from its Model (workers.rs).
+    let (switched, dropped) = crate::workers::program_started(s.build.as_deref().unwrap_or_default());
+    if switched {
+        let mut dropped = dropped;
+        s.queue.retain(|m| match &m.msg {
+            ToElm::AsyncAnswer { id, .. } | ToElm::AsyncFailed { id, .. } => {
+                dropped.push(id.clone());
+                false
+            }
+            _ => true,
+        });
+        s.http_in_flight.retain(|id| !dropped.contains(id));
+    }
     s.replay_upto = crate::persist::last_logged();
     let latest: Vec<ToElm> = s.latest.iter().flatten().cloned().collect();
     for msg in latest.into_iter().rev() {

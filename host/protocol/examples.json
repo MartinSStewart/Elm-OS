@@ -38,6 +38,8 @@
     {"updateInstall": {"disk": "nvme0n1", "layout": "3f2a"}},
     "followDeployed",
     {"keyboardLights": {"capsLock": true}},
+    {"async": {"id": "async 3", "job": [0, 2, 10]}},
+    {"asyncDone": {"id": "async 3", "answer": [1, 2, 255]}},
     {"render": [{"display": 33, "triangles": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 64, 0, 64, 96, 69, 0, 0, 32, 65, 0, 0, 0, 0, 0, 0, 96, 65, 0, 64, 96, 69, 0, 0, 32, 65, 0, 0, 32, 65, 0, 0, 96, 65, 0, 224, 96, 69, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 64, 0, 64, 96, 69, 0, 0, 32, 65, 0, 0, 32, 65, 0, 0, 96, 65, 0, 224, 96, 69, 0, 0, 0, 0, 0, 0, 32, 65, 0, 0, 128, 64, 0, 224, 96, 69, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0]}, {"display": 34, "triangles": []}]}
   ],
   "fromHost": [
@@ -97,6 +99,9 @@
     {"install": {"status": {"failed": {"step": "Checking the disk", "message": "It changed", "wrote": false}}}},
     {"install": {"status": {"installed": {"grub": "menuentry \"Elm OS\" {\n}\n"}}}},
     {"lid": {"closed": true}},
-    {"sleeps": {"sleeps": [{"at": 1796342400000, "asleepS": 3540.5, "kind": "s2idle", "lowPowerS": 3400.25, "wokeBy": "lid", "error": ""}, {"at": 1796342500000, "asleepS": 0, "kind": "deep", "lowPowerS": null, "wokeBy": "", "error": "mem: Device or resource busy"}], "noDriver": ["00:1f.3 8086:a0c8 audio"]}}
+    {"sleeps": {"sleeps": [{"at": 1796342400000, "asleepS": 3540.5, "kind": "s2idle", "lowPowerS": 3400.25, "wokeBy": "lid", "error": ""}, {"at": 1796342500000, "asleepS": 0, "kind": "deep", "lowPowerS": null, "wokeBy": "", "error": "mem: Device or resource busy"}], "noDriver": ["00:1f.3 8086:a0c8 audio"]}},
+    {"asyncJob": {"id": "async 3", "job": [0, 2, 10]}},
+    {"asyncAnswer": {"id": "async 3", "answer": [1, 2, 255]}},
+    {"asyncFailed": {"id": "async 3", "message": "the worker was killed (SIGKILL)"}}
   ]
 }

@@ -263,6 +263,24 @@ pub enum Effect {
     /// Lights the keyboards' Caps Lock lights, or puts them out (Elm keeps whether Caps
     /// Lock is on). Keyboards plugged in later get the same. No answer.
     KeyboardLights { caps_lock: bool },
+    /// Runs a job in a worker process (workers.rs): the same build as this program,
+    /// started again just for jobs, so a slow pure function doesn't hold up frames.
+    /// `job` is the program's own encoding of what to run (Elm's Workers.Job, in
+    /// Wire3); the host only carries it. Answered with `ToElm::AsyncAnswer` or
+    /// `ToElm::AsyncFailed`, with the same id, which counts as a request in flight
+    /// (`DataDisk`'s `http_in_flight`) until it is answered.
+    Async {
+        id: String,
+        #[serde(with = "serde_bytes")]
+        job: Vec<u8>,
+    },
+    /// From a worker process only: the answer to the job it was given
+    /// (`ToElm::AsyncJob`), in the program's own encoding (Workers.Answer, in Wire3).
+    AsyncDone {
+        id: String,
+        #[serde(with = "serde_bytes")]
+        answer: Vec<u8>,
+    },
 }
 
 /// Where on a disk `Effect::Install` puts Elm OS.
@@ -564,6 +582,22 @@ pub enum ToElm {
     /// PCI devices no driver looks after ("00:1f.3 8086:a0c8 audio"): Linux leaves
     /// those powered on while asleep, which can keep the chipset out of S0ix.
     Sleeps { sleeps: Vec<SleepReport>, no_driver: Vec<String> },
+    /// To a worker process only (workers.rs): run this job (`Effect::Async`'s) and
+    /// answer `Effect::AsyncDone` with the same id. A worker gets nothing else.
+    AsyncJob {
+        id: String,
+        #[serde(with = "serde_bytes")]
+        job: Vec<u8>,
+    },
+    /// The answer to `Effect::Async`, from a worker, as it sent it.
+    AsyncAnswer {
+        id: String,
+        #[serde(with = "serde_bytes")]
+        answer: Vec<u8>,
+    },
+    /// `Effect::Async` got no answer: the worker crashed or was killed (it ran out of
+    /// memory, say), or couldn't be started. `message` says which.
+    AsyncFailed { id: String, message: String },
 }
 
 /// A build made on the computer (`Effect::Build`): the step it is on, why it stopped
@@ -752,6 +786,8 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::UpdateInstall { .. } => "UpdateInstall",
         Effect::FollowDeployed => "FollowDeployed",
         Effect::KeyboardLights { .. } => "KeyboardLights",
+        Effect::Async { .. } => "Async",
+        Effect::AsyncDone { .. } => "AsyncDone",
     }
 }
 
@@ -827,9 +863,11 @@ mod tests {
             Effect::UpdateInstall { .. } => "updateInstall",
             Effect::FollowDeployed => "followDeployed",
             Effect::KeyboardLights { .. } => "keyboardLights",
+            Effect::Async { .. } => "async",
+            Effect::AsyncDone { .. } => "asyncDone",
         }
     }
-    const EFFECT_TAGS: usize = 32;
+    const EFFECT_TAGS: usize = 34;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -875,9 +913,12 @@ mod tests {
             ToElm::Install { .. } => "install",
             ToElm::Lid { .. } => "lid",
             ToElm::Sleeps { .. } => "sleeps",
+            ToElm::AsyncJob { .. } => "asyncJob",
+            ToElm::AsyncAnswer { .. } => "asyncAnswer",
+            ToElm::AsyncFailed { .. } => "asyncFailed",
         }
     }
-    const TO_ELM_TAGS: usize = 42;
+    const TO_ELM_TAGS: usize = 45;
 
     #[test]
     fn reads_the_render_example() {

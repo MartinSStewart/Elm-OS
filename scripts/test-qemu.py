@@ -334,6 +334,11 @@ def windows(want, what):
     facts.wait("windows", lambda open_: sum(open_, []) == want, what)
 
 
+# Elm runs a job in a worker process at start (Main's SelfTestJob, Workers.elm): the
+# same program started again by the host (host/init/src/workers.rs), answering through it.
+facts.wait("worker", lambda answer: answer == {"count": 1000, "sum": 500500}, "a worker process to add up 1..1000")
+print("a worker process added up 1..1000 for Elm")
+
 # The debug, network and weather apps are open from the start; their toolbar buttons
 # close them.
 facts.wait("windows", lambda open_: {"Debug", "Network", "Weather"} <= set(sum(open_, [])), "the apps open at start")

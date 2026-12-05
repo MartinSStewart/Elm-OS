@@ -497,6 +497,18 @@ impl Host {
                 Effect::UpdateInstall { disk, layout } => crate::install::update(disk, layout),
                 Effect::FollowDeployed => crate::update::follow_deployed(),
                 Effect::KeyboardLights { caps_lock } => self.inputs.set_caps_lock(caps_lock),
+                Effect::Async { id, job } => {
+                    let build = elm::build();
+                    let spawn_build = build.clone();
+                    crate::workers::run(
+                        build.unwrap_or_default(),
+                        std::sync::Arc::new(move || elm::spawn_worker(&spawn_build)),
+                        id,
+                        job,
+                    );
+                }
+                // Only workers send it (workers.rs reads theirs).
+                Effect::AsyncDone { .. } => log!("host", "the Elm program sent AsyncDone, which only workers send"),
             }
         }
         if cursor_dirty {

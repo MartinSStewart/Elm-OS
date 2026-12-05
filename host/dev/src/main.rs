@@ -37,6 +37,11 @@
 //! draft build). A program that crashes is started again, after a pause that grows
 //! while it keeps crashing; after five quick crashes it waits for the next change.
 
+/// Which build `program` is, for workers.rs: when it was built.
+fn build_key(program: &Path) -> String {
+    std::fs::metadata(program).and_then(|m| m.modified()).map_or(String::new(), |t| format!("{t:?}"))
+}
+
 /// One line on stderr, as host/init's `log!` (http.rs, files.rs and stats.rs use it).
 macro_rules! log {
     ($tag:literal, $($arg:tt)*) => {
@@ -57,6 +62,8 @@ mod tls_socket;
 mod websocket;
 #[path = "../../init/src/stats.rs"]
 mod stats;
+#[path = "../../init/src/workers.rs"]
+mod workers;
 
 mod elm;
 mod fake;
@@ -262,6 +269,11 @@ impl Runner {
             }
         };
         let reader = stream.try_clone().expect("clone the socket to the Elm program");
+        // A rebuild is another build: its jobs for workers start again (host/init/src/workers.rs).
+        let (switched, dropped) = workers::program_started(&build_key(&self.o.program));
+        if switched {
+            elm::drop_async(dropped);
+        }
         let (id, http_in_flight) = elm::connect(stream, child.id());
         let (tx, wake) = (self.tx.clone(), self.wake.clone());
         std::thread::Builder::new()
@@ -521,6 +533,23 @@ impl Runner {
             }),
             // The desktop's own keyboard handling lights its keys.
             Effect::KeyboardLights { .. } => {}
+            // Workers are the program started again (host/init/src/workers.rs). A
+            // rebuild is another build: its jobs go to new workers.
+            Effect::Async { id, job } => {
+                let (program, run_dir) = (self.o.program.clone(), self.run_dir.join("workers"));
+                let build = build_key(&program);
+                // A folder per start, so workers starting together don't share the copy;
+                // a few, reused, as a JavaScript program's copy stays.
+                let starts = std::sync::atomic::AtomicU64::new(0);
+                let spawn = move || {
+                    let n = starts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 8;
+                    let dir = run_dir.join(n.to_string());
+                    std::fs::create_dir_all(&dir)?;
+                    program::spawn(&program, &dir)
+                };
+                workers::run(build, std::sync::Arc::new(spawn), id, job);
+            }
+            Effect::AsyncDone { .. } => log!("dev", "the Elm program sent AsyncDone, which only workers send"),
             Effect::FollowDeployed => elm::send(&ToElm::Build {
                 status: protocol::BuildStatus::Failed {
                     step: "Going back to the deployed build".into(),

@@ -131,6 +131,12 @@ type ToElm
       -- The last few times the computer slept since boot, and the PCI devices without a
       -- driver (the Debug app).
     | Sleeps DebugInfo.Types.Sleeps
+      -- To a worker process only (Persist.elm): id, the job to run (Effect.Async's).
+    | AsyncJob String Bytes
+      -- id, a worker's answer to Effect.Async (Async.elm reads it).
+    | AsyncAnswer String Bytes
+      -- id, why no answer came: the worker crashed, or couldn't be started.
+    | AsyncFailed String String
 
 
 sleepReport : BD.Decoder DebugInfo.Types.SleepReport
@@ -339,6 +345,15 @@ decoder =
                         BD.map2 (\reports noDriver -> Sleeps { reports = reports, noDriver = noDriver })
                             (P.decodeList sleepReport)
                             (P.decodeList P.decodeString)
+
+                    42 ->
+                        BD.map2 AsyncJob P.decodeString P.decodeBytes
+
+                    43 ->
+                        BD.map2 AsyncAnswer P.decodeString P.decodeBytes
+
+                    44 ->
+                        BD.map2 AsyncFailed P.decodeString P.decodeString
 
                     _ ->
                         BD.fail

@@ -52,6 +52,7 @@ mod stats;
 mod sys;
 mod tls_socket;
 mod websocket;
+mod workers;
 
 /// When /init started, in seconds on the monotonic clock (f64 bits).
 static INIT_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

@@ -44,6 +44,9 @@ import Network.Wpa2Password exposing (Wpa2Password)
 import Postcard
 import Sprite exposing (Triangle)
 import Units exposing (DevicePixels, UiScale)
+import Wire
+import WireCodecs
+import Workers
 
 
 port toHost : Bytes -> Cmd msg
@@ -141,6 +144,14 @@ type Effect
       -- Lights the keyboards' Caps Lock lights, or puts them out (host/init/src/input.rs).
       -- Whether Caps Lock is on is kept here, in the Model. No answer.
     | KeyboardLights { capsLock : Bool }
+      -- Runs a job in a worker process (host/init/src/workers.rs): this same build,
+      -- started again, so a slow function doesn't hold up frames (Async.elm). Sent in
+      -- Wire3 (WireCodecs.encodeJob). Answered on `fromHost` with asyncAnswer or
+      -- asyncFailed carrying the same id. Main keeps the jobs waiting for an answer in
+      -- its Model, and Persist starts them again after a restart.
+    | Async { id : String, job : Workers.Job }
+      -- From a worker only (Persist.elm): the answer to its job, a Workers.Answer.
+    | AsyncDone { id : String, answer : Bytes }
 
 
 type PowerAction
@@ -426,3 +437,9 @@ encode effect =
                         0
                     )
                 ]
+
+        Async { id, job } ->
+            Postcard.variant 32 [ Postcard.string id, Postcard.bytes (Wire.toBytes (WireCodecs.encodeJob job)) ]
+
+        AsyncDone { id, answer } ->
+            Postcard.variant 33 [ Postcard.string id, Postcard.bytes answer ]

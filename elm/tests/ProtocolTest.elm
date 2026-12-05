@@ -27,6 +27,7 @@ import Test exposing (Test)
 import Time
 import Units
 import Unsafe
+import Workers
 
 
 byteList : List Int -> Bytes
@@ -82,6 +83,8 @@ effects =
     , Effect.UpdateInstall { disk = "nvme0n1", layout = "3f2a" }
     , Effect.FollowDeployed
     , Effect.KeyboardLights { capsLock = True }
+    , Effect.Async { id = "async 3", job = Workers.SelfTest [ 5 ] }
+    , Effect.AsyncDone { id = "async 3", answer = byteList [ 1, 2, 255 ] }
     , Effect.Render
         (\() ->
             [ { display = 33, triangles = Sprite.atlasRectangle Color.white (Coord.xy 0 0) (Coord.xy 10 10) ( 4, 3588 ) }

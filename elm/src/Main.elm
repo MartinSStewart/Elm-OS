@@ -18,6 +18,7 @@ import About.Types
 import App
 import AsciiCollab
 import AsciiCollab.Types
+import Async
 import BootInfo
 import Bounds exposing (Bounds)
 import Brightness
@@ -87,6 +88,7 @@ import Weather exposing (WeatherState(..))
 import Weather.Types
 import WebViewer
 import WebViewer.Types
+import Workers
 
 
 
@@ -149,6 +151,8 @@ type Input
       -- A laptop's lid closed (True) or opened.
     | Lid Bool
     | Sleeps DebugInfo.Types.Sleeps
+      -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`).
+    | AsyncResponse String (Result String Workers.Answer)
 
 
 {-| What a message from the host (HostMessage.elm) means here.
@@ -336,6 +340,15 @@ toInput message =
         HostMessage.Sleeps sleeps ->
             Ok (Sleeps sleeps)
 
+        HostMessage.AsyncJob _ _ ->
+            Err "jobs are for worker processes (Persist.elm)"
+
+        HostMessage.AsyncAnswer id answer ->
+            Ok (AsyncResponse id (Async.answer answer))
+
+        HostMessage.AsyncFailed id why ->
+            Ok (AsyncResponse id (Err why))
+
 
 {-| The host sends -1 for a time it doesn't know.
 -}
@@ -429,6 +442,11 @@ type alias Model =
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
     , testFacts : Maybe (List ( String, String ))
+
+    -- The jobs for workers (Effect.Async) waiting for their answer, by id. Kept here, so
+    -- they are saved with the Model and migrated with it, and started again after a
+    -- restart (Persist's restartJobs). `update` keeps it, from the effects and answers.
+    , asyncJobs : SeqDict String Workers.Job
     }
 
 
@@ -545,6 +563,7 @@ init =
     , takingScreenshot = Nothing
     , screenshots = []
     , testFacts = Nothing
+    , asyncJobs = SeqDict.empty
     }
 
 
@@ -564,11 +583,56 @@ update msg model =
     -- A module's check also depends on the modules it imports: when one of them is saved
     -- (or reverted), the shown module is checked again. (The same SeqDict when nothing
     -- was saved, which == sees at once.)
-    if updated.code.saved == model.code.saved then
-        ( updated, effects )
+    ( if updated.code.saved == model.code.saved then
+        { updated | asyncJobs = trackJobs msg effects updated.asyncJobs }
 
-    else
-        ( { updated | typeCheck = TypeCheck.forgetResults updated.typeCheck }, effects )
+      else
+        { updated | typeCheck = TypeCheck.forgetResults updated.typeCheck, asyncJobs = trackJobs msg effects updated.asyncJobs }
+    , effects
+    )
+
+
+{-| The jobs for workers waiting for an answer, after `msg` and the effects it gave:
+less the one it answers, plus the ones started.
+-}
+trackJobs : Msg -> List Effect -> SeqDict String Workers.Job -> SeqDict String Workers.Job
+trackJobs msg effects jobs =
+    List.foldl
+        (\effect acc ->
+            case effect of
+                Effect.Async { id, job } ->
+                    SeqDict.insert id job acc
+
+                _ ->
+                    acc
+        )
+        (case msg of
+            GotInput (Ok (AsyncResponse id _)) ->
+                SeqDict.remove id jobs
+
+            GotInput (Ok _) ->
+                jobs
+
+            GotInput (Err _) ->
+                jobs
+
+            Tick _ ->
+                jobs
+
+            SnapshotWritten _ ->
+                jobs
+        )
+        effects
+
+
+{-| Persist's restartJobs: the jobs waiting for an answer that the host isn't running
+(it is running those in `inFlight`).
+-}
+restartJobs : List String -> Model -> List Effect
+restartJobs inFlight model =
+    SeqDict.toList model.asyncJobs
+        |> List.filter (\( id, _ ) -> not (List.member id inFlight))
+        |> List.map (\( id, job ) -> Effect.Async { id = id, job = job })
 
 
 updateHelp : Msg -> Model -> ( Model, List Effect )
@@ -655,16 +719,14 @@ step event model =
             )
 
         CommandLine text ->
-            ( { model
-                | testFacts =
-                    if List.member "ELMOS_TEST=1" (String.words (Maybe.withDefault "" text)) then
-                        Just []
+            if List.member "ELMOS_TEST=1" (String.words (Maybe.withDefault "" text)) then
+                ( { model | testFacts = Just [] }
+                , -- To see that worker processes work (the "worker" fact).
+                  [ Async.run (asyncRequestIdToString SelfTestJob) (Workers.SelfTest (List.range 1 1000)) ]
+                )
 
-                    else
-                        Nothing
-              }
-            , []
-            )
+            else
+                ( { model | testFacts = Nothing }, [] )
 
         DisplaysChanged displays ->
             -- The host sends where the mouse is next.
@@ -675,6 +737,29 @@ step event model =
 
         Sleeps sleeps ->
             ( { model | sleeps = sleeps }, [] )
+
+        AsyncResponse id result ->
+            case stringToAsyncRequestId id of
+                Just SelfTestJob ->
+                    -- A test fact, written here rather than kept in the Model: only the
+                    -- QEMU tests ask for it.
+                    ( model
+                    , [ Effect.Log
+                            ("test worker "
+                                ++ E.encode 0
+                                    (case result of
+                                        Ok (Workers.SelfTestDone answer) ->
+                                            E.object [ ( "count", E.int answer.count ), ( "sum", E.int answer.sum ) ]
+
+                                        Err error ->
+                                            E.object [ ( "error", E.string error ) ]
+                                    )
+                            )
+                      ]
+                    )
+
+                Nothing ->
+                    ( model, [] )
 
         Frame time posix ->
             let
@@ -2385,6 +2470,32 @@ historyBranches model =
     [ Tuple.second (Code.GitHub.startingPoint model.code.git) ]
 
 
+{-| What a job for a worker (Async.run) is for: the id its answer comes back with.
+-}
+type AsyncRequestId
+    = -- The QEMU tests' check that workers work (`CommandLine`).
+      SelfTestJob
+
+
+{-| Every one starts "async\_", so it can't be an HTTP request's id.
+-}
+asyncRequestIdToString : AsyncRequestId -> String
+asyncRequestIdToString id =
+    case id of
+        SelfTestJob ->
+            "async_selftest"
+
+
+stringToAsyncRequestId : String -> Maybe AsyncRequestId
+stringToAsyncRequestId string =
+    case String.split "_" string of
+        [ "async", "selftest" ] ->
+            Just SelfTestJob
+
+        _ ->
+            Nothing
+
+
 httpGet : HttpRequestId -> String -> Effect
 httpGet id url =
     Effect.Http { id = httpRequestIdToString id, method = "GET", url = url, headers = [], body = Effect.noBody, timeoutMs = Just (Duration.seconds 30) }
@@ -3779,6 +3890,8 @@ persistConfig =
     , fromHost = fromHost
     , httpAnswered = httpAnswered
     , httpInterrupted = \id -> GotInput (Ok (HttpResponse id (Err Effect.Interrupted)))
+    , restartJobs = restartJobs
+    , runJob = Async.runJob
     , webSocketsOpen = \ids -> GotInput (Ok (WebSocketsOpen ids))
     , draw = draw
     , snapshotWritten = SnapshotWritten

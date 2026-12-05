@@ -101,6 +101,17 @@ type alias Config model msg =
     -- The answer to a request that was cut off by a restart or a power cut.
     , httpInterrupted : String -> msg
 
+    -- The jobs for workers (Effect.Async) the Model is waiting for, to start again once
+    -- it is restored: the host isn't running them any more (after a restart or a power
+    -- cut, or a switch to another build). Given the ids the host is still running, which
+    -- answer as usual. A job is pure, so running it again gives the same answer.
+    , restartJobs : List String -> model -> List Effect
+
+    -- In a worker process (host/init/src/workers.rs): runs a job (Effect.Async's
+    -- bytes) and gives the answer's. A worker gets jobs and nothing else, so it never
+    -- reads the snapshot or runs the program.
+    , runJob : Bytes -> Bytes
+
     -- The WebSockets open now (by id), once the Model is restored: any other the
     -- Model thinks is open was closed by a restart or a power cut.
     , webSocketsOpen : List String -> msg
@@ -195,6 +206,8 @@ type Msg msg
     | ReplayDone Int
       -- A message for the program: its number in the log, its length in bytes, and the Msg.
     | AppMsg (Maybe Int) Int msg
+      -- In a worker: a job to run, and its id.
+    | RunJob String Bytes
     | KeepAlive
 
 
@@ -253,6 +266,9 @@ fromHost config bytes =
 
                 HostMessage.ReplayDone upto ->
                     ReplayDone upto
+
+                HostMessage.AsyncJob id job ->
+                    RunJob id job
 
                 _ ->
                     AppMsg seq (Bytes.width bytes) (config.fromHost (Ok message))
@@ -350,13 +366,17 @@ update config codecs msg model =
                 Running _ _ _ ->
                     ( model, [] )
 
+        RunJob id job ->
+            ( model, [ Effect.AsyncDone { id = id, answer = config.runJob job } ] )
+
         KeepAlive ->
             ( model, [] )
 
 
 {-| Once the host has sent the logged messages again (numbered up to `upto`): applies
 the ones after the snapshot, quietly, then answers the HTTP requests that were cut
-off, then applies the new messages, and writes a snapshot.
+off, then applies the new messages, starts again the jobs for workers that were cut
+off, and writes a snapshot.
 -}
 resume : Config model msg -> Codecs model -> Disk -> Restored model -> Int -> List (Arrival msg) -> ( Model model msg, List Effect )
 resume config codecs disk restored upto arrivals =
@@ -451,7 +471,7 @@ resume config codecs disk restored upto arrivals =
                             writeSnapshot config codecs app pending s.seq
                     in
                     ( Running noted (Saving { s | logBytes = 0 }) pending
-                    , notes ++ kept ++ liveEffects ++ snapshotEffects
+                    , notes ++ kept ++ liveEffects ++ config.restartJobs disk.httpInFlight replayed.model ++ snapshotEffects
                     )
 
                 NotSaving ->
