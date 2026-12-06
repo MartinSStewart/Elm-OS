@@ -68,6 +68,18 @@ suite =
             (\_ -> parse [ [ 0x90, 60, 100, 0xF0, 0x43, 0x10, 0xF7, 62, 100 ] ] |> Expect.equal [ NoteOn 0 60 100, SysEx [ 0x43, 0x10 ] ])
         , Test.test "data bytes before any status are skipped"
             (\_ -> parse [ [ 60, 100, 0x90, 61, 90 ] ] |> Expect.equal [ NoteOn 0 61 90 ])
+        , Test.test "a release whose velocity byte has its top bit set (a cheap USB MIDI cable's), as Martin's MC70 sent it"
+            (\_ ->
+                parse [ [ 0x90, 0x40, 0x3F ], [ 0x90, 0x40, 0x00 ], [ 0x90, 0x40, 0x37 ], [ 0x90, 0x40, 0x80 ] ]
+                    |> Expect.equal [ NoteOn 0 64 63, NoteOff 0 64 0, NoteOn 0 64 55, NoteOff 0 64 0 ]
+            )
+        , Test.test "the same, with more in the same read"
+            (\_ ->
+                parse [ [ 0x90, 0x40, 0x37, 0x90, 0x40, 0x80, 0x90, 0x41, 0x20 ] ]
+                    |> Expect.equal [ NoteOn 0 64 55, NoteOff 0 64 0, NoteOn 0 65 32 ]
+            )
+        , Test.test "a status byte cutting a message off still starts a message"
+            (\_ -> parse [ [ 0x90, 0x40, 0x80, 0x41, 0x10 ] ] |> Expect.equal [ NoteOff 0 65 16 ])
         , Test.test "note names"
             (\_ -> List.map Midi.noteName [ 21, 60, 61, 108 ] |> Expect.equal [ "A0", "C4", "C#4", "C8" ])
         , Test.test "a key held, then let go, is a played note"

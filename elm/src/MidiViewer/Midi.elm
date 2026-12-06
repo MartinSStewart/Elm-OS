@@ -52,19 +52,21 @@ type MidiEvent
 
 
 {-| `status` is the running status (a channel message's status byte), `data` the data
-bytes of the message being read so far (newest first), and `sysEx` the bytes of a SysEx
-being read (newest first).
+bytes of the message being read so far (newest first), `sysEx` the bytes of a SysEx
+being read (newest first), and `maybeData` a byte that is either a status byte or a
+broken last data byte (see `step`).
 -}
 type alias Parser =
     { status : Maybe Int
     , data : List Int
     , sysEx : Maybe (List Int)
+    , maybeData : Maybe Int
     }
 
 
 initParser : Parser
 initParser =
-    { status = Nothing, data = [], sysEx = Nothing }
+    { status = Nothing, data = [], sysEx = Nothing, maybeData = Nothing }
 
 
 {-| Read some more bytes: the events they finish, oldest first.
@@ -74,18 +76,71 @@ feed bytes parser =
     let
         ( parsed, events ) =
             List.foldl step ( parser, [] ) bytes
+                -- What came was a whole message (a USB MIDI cable sends whole ones): a
+                -- byte still in doubt ended it.
+                |> resolveAsData
     in
     ( parsed, List.reverse events )
 
 
+{-| Some cheap USB MIDI cables ("USB2.0-MIDI", QinHeng's CH345) now and then send a key's
+release as 90 40 80 rather than 90 40 00: the last data byte with its top bit set, which
+reads as a note-off's status byte, so the key would stay held. A status byte can't
+really come where a message's last data byte is due (it would cut the message off), so
+such a byte waits in `maybeData`: if data bytes follow, it was a status byte; if a status
+byte follows, or nothing more came in this read, it was the data byte, top bit cleared.
+-}
 step : Int -> ( Parser, List MidiEvent ) -> ( Parser, List MidiEvent )
 step byte ( parser, events ) =
+    case parser.maybeData of
+        Just doubtful ->
+            if byte >= 0xF8 then
+                ( parser, events )
+
+            else if byte < 0x80 then
+                stepByte byte (stepByte doubtful ( { parser | maybeData = Nothing }, events ))
+
+            else
+                stepByte byte (resolveAsData ( parser, events ))
+
+        Nothing ->
+            if byte >= 0x80 && byte < 0xF0 && parser.sysEx == Nothing && lastDataDue parser then
+                ( { parser | maybeData = Just byte }, events )
+
+            else
+                stepByte byte ( parser, events )
+
+
+{-| A two data byte message has its first data byte and waits for its last.
+-}
+lastDataDue : Parser -> Bool
+lastDataDue parser =
+    case parser.status of
+        Just status ->
+            dataLength status == 2 && List.length parser.data == 1
+
+        Nothing ->
+            False
+
+
+resolveAsData : ( Parser, List MidiEvent ) -> ( Parser, List MidiEvent )
+resolveAsData ( parser, events ) =
+    case parser.maybeData of
+        Just doubtful ->
+            stepByte (Bitwise.and 0x7F doubtful) ( { parser | maybeData = Nothing }, events )
+
+        Nothing ->
+            ( parser, events )
+
+
+stepByte : Int -> ( Parser, List MidiEvent ) -> ( Parser, List MidiEvent )
+stepByte byte ( parser, events ) =
     if byte >= 0xF8 then
         -- Real time (a clock, active sensing): can come anywhere, changes nothing.
         ( parser, events )
 
     else if byte == 0xF0 then
-        ( { status = Nothing, data = [], sysEx = Just [] }, events )
+        ( { parser | status = Nothing, data = [], sysEx = Just [] }, events )
 
     else if byte == 0xF7 then
         case parser.sysEx of
@@ -98,10 +153,10 @@ step byte ( parser, events ) =
     else if byte >= 0xF0 then
         -- System common (song position, tune request...): not kept as running status.
         -- Its data bytes have no status to go with, so they are skipped.
-        ( { status = Nothing, data = [], sysEx = Nothing }, events )
+        ( { parser | status = Nothing, data = [], sysEx = Nothing }, events )
 
     else if byte >= 0x80 then
-        ( { status = Just byte, data = [], sysEx = Nothing }, events )
+        ( { parser | status = Just byte, data = [], sysEx = Nothing }, events )
 
     else
         case parser.sysEx of

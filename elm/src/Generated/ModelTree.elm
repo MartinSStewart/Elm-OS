@@ -3724,7 +3724,7 @@ tree_MidiViewer_Midi_Note put value =
 
 
 tree_MidiViewer_Midi_Parser put value =
-    ModelTree.record [ "status", "data", "sysEx" ] (field_MidiViewer_Midi_Parser put value)
+    ModelTree.record [ "status", "data", "sysEx", "maybeData" ] (field_MidiViewer_Midi_Parser put value)
 
 
 field_MidiViewer_Midi_Parser put value i =
@@ -3735,8 +3735,11 @@ field_MidiViewer_Midi_Parser put value i =
         1 ->
             ModelTree.list ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | data = x })) value.data
 
-        _ ->
+        2 ->
             ModelTree.maybe (ModelTree.list ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | sysEx = x })) value.sysEx
+
+        _ ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | maybeData = x })) value.maybeData
 
 
 tree_MidiViewer_Midi_Velocity put value =
