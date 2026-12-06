@@ -114,7 +114,9 @@ onClick id model =
             { model | isOpen = False }
 
         ClearButton ->
-            { model | played = [], lastEvent = Nothing, lastBytes = [] }
+            -- Lets go of held keys too: a key whose release got lost (a cable that
+            -- garbles bytes) would otherwise stay held.
+            { model | held = [], played = [], lastEvent = Nothing, lastBytes = [] }
 
 
 {-| The MIDI inputs now. Keys held on one that has gone (or was opened again, which a

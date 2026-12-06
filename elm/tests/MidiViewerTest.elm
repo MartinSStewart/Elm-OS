@@ -5,6 +5,7 @@ import Bytes.Encode as BE
 import Expect
 import MidiViewer
 import MidiViewer.Midi as Midi exposing (MidiEvent(..))
+import MidiViewer.Types
 import Test exposing (Test)
 import Time
 
@@ -113,6 +114,13 @@ suite =
                 play [ ( 0, List.range 1 20 ), ( 10, List.range 21 30 ) ]
                     |> .lastBytes
                     |> Expect.equal (List.range 7 30)
+            )
+        , Test.test "Clear lets go of held keys"
+            (\_ ->
+                play [ ( 0, [ 0x90, 60, 100 ] ) ]
+                    |> MidiViewer.onClick MidiViewer.Types.ClearButton
+                    |> .held
+                    |> Expect.equal []
             )
         , Test.test "old notes are dropped"
             (\_ ->
