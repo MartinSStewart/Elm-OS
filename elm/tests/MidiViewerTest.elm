@@ -96,6 +96,12 @@ suite =
                     |> .held
                     |> Expect.equal []
             )
+        , Test.test "the last bytes are kept as they came"
+            (\_ ->
+                play [ ( 0, List.range 1 20 ), ( 10, List.range 21 30 ) ]
+                    |> .lastBytes
+                    |> Expect.equal (List.range 7 30)
+            )
         , Test.test "old notes are dropped"
             (\_ ->
                 play [ ( 0, [ 0x90, 60, 100, 60, 0 ] ), ( 10 * 60 * 1000, [ 0x90, 62, 100, 62, 0 ] ) ]

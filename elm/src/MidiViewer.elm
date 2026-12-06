@@ -51,6 +51,9 @@ type alias Model =
       played : List PlayedNote
     , -- The last message, for the line under the keyboard.
       lastEvent : Maybe MidiEvent
+    , -- The last `keepBytes` bytes that came, oldest first, shown as they are under the
+      -- keyboard: what a keyboard (or a USB MIDI cable) really sends.
+      lastBytes : List Int
     }
 
 
@@ -80,7 +83,13 @@ init =
     , held = []
     , played = []
     , lastEvent = Nothing
+    , lastBytes = []
     }
+
+
+keepBytes : Int
+keepBytes =
+    24
 
 
 {-| Notes that ended longer ago than this are dropped, and only the newest `keepNotes`.
@@ -105,7 +114,7 @@ onClick id model =
             { model | isOpen = False }
 
         ClearButton ->
-            { model | played = [], lastEvent = Nothing }
+            { model | played = [], lastEvent = Nothing, lastBytes = [] }
 
 
 {-| The MIDI inputs now. Keys held on one that has gone (or was opened again, which a
@@ -135,8 +144,11 @@ received deviceId time data model =
                 |> Maybe.map Tuple.second
                 |> Maybe.withDefault Midi.initParser
 
+        bytes =
+            bytesToList data
+
         ( parsed, events ) =
-            Midi.feed (bytesToList data) parser
+            Midi.feed bytes parser
 
         withEvents =
             List.foldl (event deviceId time) model events
@@ -153,6 +165,12 @@ received deviceId time data model =
 
                 [] ->
                     model.lastEvent
+        , lastBytes =
+            let
+                all =
+                    model.lastBytes ++ bytes
+            in
+            List.drop (List.length all - keepBytes) all
     }
 
 
@@ -290,6 +308,14 @@ rows maybeNow model size =
                         Nothing ->
                             " "
                     )
+                , Ui.monoColorText Color.dimTextColor
+                    (case model.lastBytes of
+                        [] ->
+                            " "
+
+                        _ ->
+                            "Bytes: " ++ String.join " " (List.map hex model.lastBytes)
+                    )
                 ]
 
         rollSize =
@@ -312,6 +338,11 @@ rows maybeNow model size =
         , Ui.quads { size = rollSize, triangles = pianoRoll now rollSize model }
         , footer
         ]
+
+
+hex : Int -> String
+hex byte =
+    String.slice (byte // 16) (byte // 16 + 1) "0123456789ABCDEF" ++ String.slice (modBy 16 byte) (modBy 16 byte + 1) "0123456789ABCDEF"
 
 
 devicesText : List Device -> String

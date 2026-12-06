@@ -3565,7 +3565,7 @@ field_MidiViewer_HeldNote put value i =
 
 
 tree_MidiViewer_Model put value =
-    ModelTree.record [ "isOpen", "devices", "parsers", "held", "played", "lastEvent" ] (field_MidiViewer_Model put value)
+    ModelTree.record [ "isOpen", "devices", "parsers", "held", "played", "lastEvent", "lastBytes" ] (field_MidiViewer_Model put value)
 
 
 field_MidiViewer_Model put value i =
@@ -3585,8 +3585,11 @@ field_MidiViewer_Model put value i =
         4 ->
             ModelTree.list tree_MidiViewer_PlayedNote (ModelTree.Put (\x -> ModelTree.apply put { value | played = x })) value.played
 
-        _ ->
+        5 ->
             ModelTree.maybe tree_MidiViewer_Midi_MidiEvent (ModelTree.Put (\x -> ModelTree.apply put { value | lastEvent = x })) value.lastEvent
+
+        _ ->
+            ModelTree.list ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastBytes = x })) value.lastBytes
 
 
 tree_MidiViewer_PlayedNote put value =
