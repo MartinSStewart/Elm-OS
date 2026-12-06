@@ -1,0 +1,106 @@
+module MidiViewerTest exposing (suite)
+
+import Bytes exposing (Bytes)
+import Bytes.Encode as BE
+import Expect
+import MidiViewer
+import MidiViewer.Midi as Midi exposing (MidiEvent(..))
+import Test exposing (Test)
+import Time
+
+
+{-| Feeds each list of bytes in turn, as separate reads, and gives every event.
+-}
+parse : List (List Int) -> List MidiEvent
+parse reads =
+    List.foldl
+        (\chunk ( parser, events ) ->
+            let
+                ( next, new ) =
+                    Midi.feed chunk parser
+            in
+            ( next, events ++ new )
+        )
+        ( Midi.initParser, [] )
+        reads
+        |> Tuple.second
+
+
+bytes : List Int -> Bytes
+bytes list =
+    BE.encode (BE.sequence (List.map BE.unsignedInt8 list))
+
+
+at : Int -> Time.Posix
+at ms =
+    Time.millisToPosix (1796342400000 + ms)
+
+
+{-| Messages from device 7, each at its time.
+-}
+play : List ( Int, List Int ) -> MidiViewer.Model
+play messages =
+    List.foldl
+        (\( ms, data ) model -> MidiViewer.received 7 (at ms) (bytes data) model)
+        (MidiViewer.devicesChanged [ { id = 7, name = "MC70" } ] MidiViewer.init)
+        messages
+
+
+suite : Test
+suite =
+    Test.describe "MidiViewer"
+        [ Test.test "a note on and off"
+            (\_ -> parse [ [ 0x90, 60, 100, 0x80, 60, 64 ] ] |> Expect.equal [ NoteOn 0 60 100, NoteOff 0 60 64 ])
+        , Test.test "running status: a chord with one status byte"
+            (\_ -> parse [ [ 0x91, 60, 100, 64, 90, 67, 80 ] ] |> Expect.equal [ NoteOn 1 60 100, NoteOn 1 64 90, NoteOn 1 67 80 ])
+        , Test.test "velocity 0 is a note off"
+            (\_ -> parse [ [ 0x90, 60, 100, 60, 0 ] ] |> Expect.equal [ NoteOn 0 60 100, NoteOff 0 60 0 ])
+        , Test.test "a message split between reads"
+            (\_ -> parse [ [ 0x90 ], [ 60 ], [ 100, 62 ], [ 50 ] ] |> Expect.equal [ NoteOn 0 60 100, NoteOn 0 62 50 ])
+        , Test.test "real-time bytes in the middle of a message"
+            (\_ -> parse [ [ 0x90, 0xF8, 60, 0xFE, 100 ] ] |> Expect.equal [ NoteOn 0 60 100 ])
+        , Test.test "one data byte messages, and pitch bend"
+            (\_ ->
+                parse [ [ 0xC0, 5, 0xD2, 70, 0xE0, 0, 64, 0xB0, 64, 127 ] ]
+                    |> Expect.equal [ ProgramChange 0 5, ChannelAfterTouch 2 70, PitchBend 0 0, ControlChange 0 64 127 ]
+            )
+        , Test.test "SysEx, after which running status is gone"
+            (\_ -> parse [ [ 0x90, 60, 100, 0xF0, 0x43, 0x10, 0xF7, 62, 100 ] ] |> Expect.equal [ NoteOn 0 60 100, SysEx [ 0x43, 0x10 ] ])
+        , Test.test "data bytes before any status are skipped"
+            (\_ -> parse [ [ 60, 100, 0x90, 61, 90 ] ] |> Expect.equal [ NoteOn 0 61 90 ])
+        , Test.test "note names"
+            (\_ -> List.map Midi.noteName [ 21, 60, 61, 108 ] |> Expect.equal [ "A0", "C4", "C#4", "C8" ])
+        , Test.test "a key held, then let go, is a played note"
+            (\_ ->
+                let
+                    held =
+                        play [ ( 0, [ 0x90, 60, 100 ] ) ]
+
+                    released =
+                        play [ ( 0, [ 0x90, 60, 100 ] ), ( 500, [ 0x80, 60, 0 ] ) ]
+                in
+                ( List.map .note held.held, List.map (\n -> ( n.note, Time.posixToMillis n.end - Time.posixToMillis n.start )) released.played )
+                    |> Expect.equal ( [ 60 ], [ ( 60, 500 ) ] )
+            )
+        , Test.test "a key unplugged while held is let go of"
+            (\_ ->
+                play [ ( 0, [ 0x90, 60, 100 ] ) ]
+                    |> MidiViewer.devicesChanged []
+                    |> .held
+                    |> Expect.equal []
+            )
+        , Test.test "the same keyboard opened again (a restart) lets go of its keys too"
+            (\_ ->
+                play [ ( 0, [ 0x90, 60, 100 ] ) ]
+                    |> MidiViewer.devicesChanged [ { id = 8, name = "MC70" } ]
+                    |> .held
+                    |> Expect.equal []
+            )
+        , Test.test "old notes are dropped"
+            (\_ ->
+                play [ ( 0, [ 0x90, 60, 100, 60, 0 ] ), ( 10 * 60 * 1000, [ 0x90, 62, 100, 62, 0 ] ) ]
+                    |> .played
+                    |> List.map .note
+                    |> Expect.equal [ 62 ]
+            )
+        ]

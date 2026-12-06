@@ -26,6 +26,8 @@
 //!   - The data disk is a directory (--data): Persist.elm's snapshot and log go there,
 //!     so the Model comes back the next time, as on Elm OS.
 //!   - Wifi is made up (fake.rs); the wired network is always connected.
+//!   - MIDI is real (host/init's midi.rs): a USB piano keyboard plugged into your
+//!     computer shows in the MIDI app, unless another program has it open.
 //!   - The debug overlay's stats are host/init's stats.rs, measuring this process
 //!     and the Elm program's.
 //!
@@ -64,6 +66,8 @@ mod websocket;
 mod stats;
 #[path = "../../init/src/workers.rs"]
 mod workers;
+#[path = "../../init/src/midi.rs"]
+mod midi;
 
 mod elm;
 mod fake;
@@ -299,6 +303,7 @@ impl Runner {
                 web_sockets_open: websocket::open_ids(),
             },
             ToElm::Mouse { x: self.mouse.0, y: self.mouse.1 },
+            midi::devices_message(),
         ]);
         for m in &first {
             elm::send(m);
@@ -932,6 +937,7 @@ fn main() {
         if watch.is_some() { "; rebuilding when the Elm code changes" } else { "" }
     );
     elm::open_log(&data.join("log"));
+    midi::start();
     let mut runner = Runner {
         o,
         screens: Vec::new(),

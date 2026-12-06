@@ -26,6 +26,8 @@ import HackerNews.Types
 import History.Types
 import Install
 import Install.Types
+import MidiViewer.Midi
+import MidiViewer.Types
 import ModelTree
 import ModelViewer.Types
 import Network
@@ -3326,7 +3328,7 @@ choose_Install_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "aboutOpen", "newsOpen", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "calculatorOpen", "ticTacToe", "ticTacToeOpen", "paint", "confirmPower", "editorOpen", "code", "debugOpen", "networkOpen", "weatherOpen", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "inspected", "screenshotViewer", "install", "history", "modelViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "aboutOpen", "newsOpen", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "calculatorOpen", "ticTacToe", "ticTacToeOpen", "paint", "confirmPower", "editorOpen", "code", "debugOpen", "networkOpen", "weatherOpen", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "inspected", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -3506,15 +3508,18 @@ field_Main_Model put value i =
             tree_ModelViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | modelViewer = x })) value.modelViewer
 
         58 ->
-            ModelTree.maybe tree_Main_ScreenshotPreview (ModelTree.Put (\x -> ModelTree.apply put { value | takingScreenshot = x })) value.takingScreenshot
+            tree_MidiViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | midiViewer = x })) value.midiViewer
 
         59 ->
-            ModelTree.list tree_Ui_Screenshot (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
+            ModelTree.maybe tree_Main_ScreenshotPreview (ModelTree.Put (\x -> ModelTree.apply put { value | takingScreenshot = x })) value.takingScreenshot
 
         60 ->
-            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
+            ModelTree.list tree_Ui_Screenshot (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
 
         61 ->
+            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
+
+        62 ->
             ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
 
         _ ->
@@ -3535,6 +3540,248 @@ field_Main_ScreenshotPreview put value i =
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | depth = x })) value.depth
+
+
+tree_MidiViewer_HeldNote put value =
+    ModelTree.record [ "device", "channel", "note", "velocity", "start" ] (field_MidiViewer_HeldNote put value)
+
+
+field_MidiViewer_HeldNote put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | device = x })) value.device
+
+        1 ->
+            tree_MidiViewer_Midi_Channel (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x })) value.channel
+
+        2 ->
+            tree_MidiViewer_Midi_Note (ModelTree.Put (\x -> ModelTree.apply put { value | note = x })) value.note
+
+        3 ->
+            tree_MidiViewer_Midi_Velocity (ModelTree.Put (\x -> ModelTree.apply put { value | velocity = x })) value.velocity
+
+        _ ->
+            ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | start = x })) value.start
+
+
+tree_MidiViewer_Model put value =
+    ModelTree.record [ "isOpen", "devices", "parsers", "held", "played", "lastEvent" ] (field_MidiViewer_Model put value)
+
+
+field_MidiViewer_Model put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
+
+        1 ->
+            ModelTree.list tree_MidiViewer_Types_Device (ModelTree.Put (\x -> ModelTree.apply put { value | devices = x })) value.devices
+
+        2 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int tree_MidiViewer_Midi_Parser) (ModelTree.Put (\x -> ModelTree.apply put { value | parsers = x })) value.parsers
+
+        3 ->
+            ModelTree.list tree_MidiViewer_HeldNote (ModelTree.Put (\x -> ModelTree.apply put { value | held = x })) value.held
+
+        4 ->
+            ModelTree.list tree_MidiViewer_PlayedNote (ModelTree.Put (\x -> ModelTree.apply put { value | played = x })) value.played
+
+        _ ->
+            ModelTree.maybe tree_MidiViewer_Midi_MidiEvent (ModelTree.Put (\x -> ModelTree.apply put { value | lastEvent = x })) value.lastEvent
+
+
+tree_MidiViewer_PlayedNote put value =
+    ModelTree.record [ "channel", "note", "velocity", "start", "end" ] (field_MidiViewer_PlayedNote put value)
+
+
+field_MidiViewer_PlayedNote put value i =
+    case i of
+        0 ->
+            tree_MidiViewer_Midi_Channel (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x })) value.channel
+
+        1 ->
+            tree_MidiViewer_Midi_Note (ModelTree.Put (\x -> ModelTree.apply put { value | note = x })) value.note
+
+        2 ->
+            tree_MidiViewer_Midi_Velocity (ModelTree.Put (\x -> ModelTree.apply put { value | velocity = x })) value.velocity
+
+        3 ->
+            ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | start = x })) value.start
+
+        _ ->
+            ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | end = x })) value.end
+
+
+tree_MidiViewer_Midi_Channel put value =
+    ModelTree.int put value
+
+
+tree_MidiViewer_Midi_MidiEvent put value =
+    case value of
+        MidiViewer.Midi.NoteOn _ _ _ ->
+            ModelTree.variant "NoteOn" 3 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
+
+        MidiViewer.Midi.NoteOff _ _ _ ->
+            ModelTree.variant "NoteOff" 3 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
+
+        MidiViewer.Midi.NoteAfterTouch _ _ _ ->
+            ModelTree.variant "NoteAfterTouch" 3 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
+
+        MidiViewer.Midi.ControlChange _ _ _ ->
+            ModelTree.variant "ControlChange" 3 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
+
+        MidiViewer.Midi.ProgramChange _ _ ->
+            ModelTree.variant "ProgramChange" 2 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
+
+        MidiViewer.Midi.ChannelAfterTouch _ _ ->
+            ModelTree.variant "ChannelAfterTouch" 2 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
+
+        MidiViewer.Midi.PitchBend _ _ ->
+            ModelTree.variant "PitchBend" 2 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
+
+        MidiViewer.Midi.SysEx _ ->
+            ModelTree.variant "SysEx" 1 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
+
+
+args_MidiViewer_Midi_MidiEvent put value i =
+    case value of
+        MidiViewer.Midi.NoteOn a0 a1 a2 ->
+            case i of
+                0 ->
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOn new a1 a2))) a0
+
+                1 ->
+                    tree_MidiViewer_Midi_Note (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOn a0 new a2))) a1
+
+                _ ->
+                    tree_MidiViewer_Midi_Velocity (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOn a0 a1 new))) a2
+
+        MidiViewer.Midi.NoteOff a0 a1 a2 ->
+            case i of
+                0 ->
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOff new a1 a2))) a0
+
+                1 ->
+                    tree_MidiViewer_Midi_Note (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOff a0 new a2))) a1
+
+                _ ->
+                    tree_MidiViewer_Midi_Velocity (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOff a0 a1 new))) a2
+
+        MidiViewer.Midi.NoteAfterTouch a0 a1 a2 ->
+            case i of
+                0 ->
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteAfterTouch new a1 a2))) a0
+
+                1 ->
+                    tree_MidiViewer_Midi_Note (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteAfterTouch a0 new a2))) a1
+
+                _ ->
+                    tree_MidiViewer_Midi_Velocity (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteAfterTouch a0 a1 new))) a2
+
+        MidiViewer.Midi.ControlChange a0 a1 a2 ->
+            case i of
+                0 ->
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ControlChange new a1 a2))) a0
+
+                1 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ControlChange a0 new a2))) a1
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ControlChange a0 a1 new))) a2
+
+        MidiViewer.Midi.ProgramChange a0 a1 ->
+            case i of
+                0 ->
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ProgramChange new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ProgramChange a0 new))) a1
+
+        MidiViewer.Midi.ChannelAfterTouch a0 a1 ->
+            case i of
+                0 ->
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ChannelAfterTouch new a1))) a0
+
+                _ ->
+                    tree_MidiViewer_Midi_Velocity (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ChannelAfterTouch a0 new))) a1
+
+        MidiViewer.Midi.PitchBend a0 a1 ->
+            case i of
+                0 ->
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.PitchBend new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.PitchBend a0 new))) a1
+
+        MidiViewer.Midi.SysEx a0 ->
+            ModelTree.list ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.SysEx new))) a0
+
+
+tree_MidiViewer_Midi_Note put value =
+    ModelTree.int put value
+
+
+tree_MidiViewer_Midi_Parser put value =
+    ModelTree.record [ "status", "data", "sysEx" ] (field_MidiViewer_Midi_Parser put value)
+
+
+field_MidiViewer_Midi_Parser put value i =
+    case i of
+        0 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | status = x })) value.status
+
+        1 ->
+            ModelTree.list ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | data = x })) value.data
+
+        _ ->
+            ModelTree.maybe (ModelTree.list ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | sysEx = x })) value.sysEx
+
+
+tree_MidiViewer_Midi_Velocity put value =
+    ModelTree.int put value
+
+
+tree_MidiViewer_Types_Device put value =
+    ModelTree.record [ "id", "name" ] (field_MidiViewer_Types_Device put value)
+
+
+field_MidiViewer_Types_Device put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+
+tree_MidiViewer_Types_UiId put value =
+    case value of
+        MidiViewer.Types.OpenButton ->
+            ModelTree.variant "OpenButton" 0 ModelTree.noChild names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.CloseButton ->
+            ModelTree.variant "CloseButton" 0 ModelTree.noChild names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.ClearButton ->
+            ModelTree.variant "ClearButton" 0 ModelTree.noChild names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+
+names_MidiViewer_Types_UiId =
+    [ "OpenButton"
+    , "CloseButton"
+    , "ClearButton"
+    ]
+
+
+choose_MidiViewer_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put MidiViewer.Types.OpenButton
+
+        1 ->
+            ModelTree.apply put MidiViewer.Types.CloseButton
+
+        _ ->
+            ModelTree.apply put MidiViewer.Types.ClearButton
 
 
 tree_ModelViewer_Model put value =
@@ -5099,6 +5346,9 @@ tree_UiId_UiId put value =
         UiId.ModelViewer _ ->
             ModelTree.variant "ModelViewer" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.MidiViewer _ ->
+            ModelTree.variant "MidiViewer" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
         UiId.Lazy _ ->
             ModelTree.variant "Lazy" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -5188,6 +5438,9 @@ args_UiId_UiId put value i =
 
         UiId.ModelViewer a0 ->
             tree_ModelViewer_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.ModelViewer new))) a0
+
+        UiId.MidiViewer a0 ->
+            tree_MidiViewer_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.MidiViewer new))) a0
 
         UiId.Lazy a0 ->
             ModelTree.opaqueTree "UiId.LazyKey (not saved)" (ModelTree.Put (\new -> ModelTree.apply put (UiId.Lazy new))) a0

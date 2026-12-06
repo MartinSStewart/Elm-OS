@@ -18,6 +18,7 @@ import Code.Types
 import DebugInfo.Types
 import Display exposing (Display)
 import Install.Types
+import MidiViewer.Types
 import Network
 import Network.Ipv4 as Ipv4 exposing (Ipv4)
 import Network.Types
@@ -147,6 +148,10 @@ type ToElm
       -- The audio process started again (it crashed, say), without what it was sent:
       -- Persist.elm sends it all again. Not logged.
     | AudioRestarted
+      -- The MIDI inputs (USB piano keyboards), at start and when one comes or goes.
+    | MidiDevices (List MidiViewer.Types.Device)
+      -- Bytes from a MIDI input (its id), as they came, and the wall clock then.
+    | Midi Int Time.Posix Bytes
 
 
 sleepReport : BD.Decoder DebugInfo.Types.SleepReport
@@ -376,6 +381,16 @@ decoder =
 
                     47 ->
                         BD.succeed AudioRestarted
+
+                    48 ->
+                        BD.map MidiDevices
+                            (P.decodeList (BD.map2 (\id name -> { id = id, name = name }) P.decodeUnsigned P.decodeString))
+
+                    49 ->
+                        BD.map3 (\device time data -> Midi device (Time.millisToPosix (round time)) data)
+                            P.decodeUnsigned
+                            P.decodeFloat64
+                            P.decodeBytes
 
                     _ ->
                         BD.fail

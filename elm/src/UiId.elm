@@ -21,6 +21,7 @@ import Email.Types
 import HackerNews.Types
 import History.Types
 import Install.Types
+import MidiViewer.Types
 import ModelViewer.Types
 import Network.Types
 import News.Types
@@ -60,6 +61,7 @@ type UiId
     | Install Install.Types.UiId
     | History History.Types.UiId
     | ModelViewer ModelViewer.Types.UiId
+    | MidiViewer MidiViewer.Types.UiId
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
     | Lazy LazyKey
 

@@ -58,6 +58,8 @@ import Install.Types
 import Json.Decode as D
 import Json.Encode as E
 import Keyboard exposing (Key(..))
+import MidiViewer
+import MidiViewer.Types
 import ModelTree
 import ModelViewer
 import ModelViewer.Types
@@ -152,6 +154,9 @@ type Input
       -- A laptop's lid closed (True) or opened.
     | Lid Bool
     | Sleeps DebugInfo.Types.Sleeps
+      -- The MIDI inputs (USB piano keyboards) now, and bytes one sent: its id, when.
+    | MidiDevices (List MidiViewer.Types.Device)
+    | MidiInput Int Time.Posix Bytes
       -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`).
     | AsyncResponse String (Result String Workers.Answer)
 
@@ -359,6 +364,12 @@ toInput message =
         HostMessage.AudioRestarted ->
             Err "Persist.elm handles AudioRestarted"
 
+        HostMessage.MidiDevices devices ->
+            Ok (MidiDevices devices)
+
+        HostMessage.Midi device time data ->
+            Ok (MidiInput device time data)
+
 
 {-| The host sends -1 for a time it doesn't know.
 -}
@@ -446,6 +457,7 @@ type alias Model =
     , install : Install.Model
     , history : History.Types.Model
     , modelViewer : ModelViewer.Model
+    , midiViewer : MidiViewer.Model
     , takingScreenshot : Maybe ScreenshotPreview
     , screenshots : List Ui.Screenshot
 
@@ -491,6 +503,7 @@ type App
     | InstallApp
     | HistoryApp
     | ModelViewerApp
+    | MidiViewerApp
     | DebugApp
     | NetworkApp
     | WeatherApp
@@ -500,7 +513,7 @@ type App
 -}
 allApps : List App
 allApps =
-    [ DebugApp, NetworkApp, WeatherApp, AboutApp, NewsApp, HackerNewsApp, EmailApp, WebViewerApp, AsciiCollabApp, CalculatorApp, TicTacToeApp, PaintApp, EditorApp, CodeApp, ScreenshotViewerApp, InstallApp, HistoryApp, ModelViewerApp ]
+    [ DebugApp, NetworkApp, WeatherApp, AboutApp, NewsApp, HackerNewsApp, EmailApp, WebViewerApp, AsciiCollabApp, CalculatorApp, TicTacToeApp, PaintApp, EditorApp, CodeApp, ScreenshotViewerApp, InstallApp, HistoryApp, ModelViewerApp, MidiViewerApp ]
 
 
 {-| Msg and Model hold only plain data (no Json values or functions), so they can be
@@ -573,6 +586,7 @@ init =
     , install = Install.init
     , history = History.Types.init
     , modelViewer = ModelViewer.init
+    , midiViewer = MidiViewer.init
     , takingScreenshot = Nothing
     , screenshots = []
     , testFacts = Nothing
@@ -769,6 +783,12 @@ step event model =
 
         Sleeps sleeps ->
             ( { model | sleeps = sleeps }, [] )
+
+        MidiDevices devices ->
+            ( { model | midiViewer = MidiViewer.devicesChanged devices model.midiViewer }, [] )
+
+        MidiInput device time data ->
+            ( { model | midiViewer = MidiViewer.received device time data model.midiViewer }, [] )
 
         AsyncResponse id result ->
             case stringToAsyncRequestId id of
@@ -1689,6 +1709,13 @@ appButton id =
             else
                 Nothing
 
+        MidiViewer id2 ->
+            if id2 == MidiViewer.Types.OpenButton then
+                Just MidiViewerApp
+
+            else
+                Nothing
+
         DebugInfo debugId ->
             case debugId of
                 DebugInfo.Types.OpenButton ->
@@ -1832,6 +1859,9 @@ appIsOpen app model =
 
         ModelViewerApp ->
             model.modelViewer.isOpen
+
+        MidiViewerApp ->
+            model.midiViewer.isOpen
 
         DebugApp ->
             model.debugOpen
@@ -2091,6 +2121,9 @@ clickElement model id =
 
         ModelViewer uiId2 ->
             ( modelViewerClick uiId2 model, [] )
+
+        MidiViewer uiId2 ->
+            ( { model | midiViewer = MidiViewer.onClick uiId2 model.midiViewer }, [] )
 
         ScreenshotViewer uiId2 ->
             ( { model
@@ -3042,6 +3075,9 @@ dragSelect focus mouse position model =
         ModelViewer _ ->
             model
 
+        MidiViewer _ ->
+            model
+
         Lazy _ ->
             model
 
@@ -3935,6 +3971,12 @@ appConfig app model =
             , limits = ModelViewer.appSize
             }
 
+        MidiViewerApp ->
+            { name = "MidiViewer"
+            , view = \size -> MidiViewer.view size model.time model.midiViewer
+            , limits = MidiViewer.limits
+            }
+
         HistoryApp ->
             { name = "History"
             , view = History.view model.lazyCache (historyContext model) model.history
@@ -4195,6 +4237,7 @@ testFacts model uis =
         )
     , json "install" (Install.testFact model.install)
     , json "history" (History.testFact model.history)
+    , json "midi" (MidiViewer.testFact model.midiViewer)
     , json "wifi"
         (E.object
             [ ( "state"
@@ -4452,6 +4495,10 @@ toolbar model display =
                                 { id = ModelViewer ModelViewer.Types.OpenButton, pad = small }
                                 (openHere ModelViewerApp)
                                 (Ui.text "Model")
+                           , Ui.selectableButton
+                                { id = MidiViewer MidiViewer.Types.OpenButton, pad = small }
+                                (openHere MidiViewerApp)
+                                (Ui.text "MIDI")
                            , Ui.selectableButton
                                 { id = Network Network.Types.OpenButton, pad = small }
                                 (openHere NetworkApp)

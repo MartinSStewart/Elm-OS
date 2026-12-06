@@ -97,7 +97,7 @@ fn hang_after() -> Duration {
 
 /// The messages that describe how things are, of which only the newest matters, in
 /// the order a new program gets them: the displays first, as Elm expects.
-const LATEST_KINDS: usize = 12;
+const LATEST_KINDS: usize = 13;
 
 fn latest_slot(msg: &ToElm) -> Option<usize> {
     Some(match msg {
@@ -113,6 +113,7 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         ToElm::DataDisk { .. } => 9,
         ToElm::Mouse { .. } => 10,
         ToElm::Sleeps { .. } => 11,
+        ToElm::MidiDevices { .. } => 12,
         ToElm::Frame { .. }
         | ToElm::Button { .. }
         | ToElm::Wheel { .. }
@@ -147,7 +148,8 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::AsyncFailed { .. }
         | ToElm::AudioGraph { .. }
         | ToElm::AudioNeed { .. }
-        | ToElm::AudioRestarted => return None,
+        | ToElm::AudioRestarted
+        | ToElm::Midi { .. } => return None,
     })
 }
 

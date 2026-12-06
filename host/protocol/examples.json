@@ -107,6 +107,8 @@
     {"asyncFailed": {"id": "async 3", "message": "the worker was killed (SIGKILL)"}},
     {"audioGraph": {"graph": [0], "sources": [{"id": 300, "sampleRate": 48000, "channels": 1, "samples": [1, 0, 255, 255]}]}},
     {"audioNeed": {"startMs": 1796342400010.5, "frames": 480, "sampleRate": 48000}},
-    "audioRestarted"
+    "audioRestarted",
+    {"midiDevices": {"devices": [{"id": 1796342400000123, "name": "MC70"}, {"id": 7, "name": "Keyboard"}]}},
+    {"midi": {"device": 1796342400000123, "time": 1796342400250, "data": [144, 60, 100, 64, 0]}}
   ]
 }

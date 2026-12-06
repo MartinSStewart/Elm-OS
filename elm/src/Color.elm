@@ -23,6 +23,9 @@ module Color exposing
     , historySelectedRowColor
     , lineNumberColor
     , linkColor
+    , midiChannelColor
+    , midiKeyColor
+    , midiRollColor
     , outlineColor
     , paintPalette
     , pressColor
@@ -342,3 +345,96 @@ historyRunningRowColor =
 historySelectedRowColor : Color
 historySelectedRowColor =
     rgb255 66 84 110
+
+
+{-| The MIDI app's notes and pressed keys: a colour per MIDI channel (0 to 15), the
+palette of github.com/MartinSStewart/midi-viewer. Notes on black keys are a little
+darker, and soft notes more see-through (`velocity` 0 to 127), as there.
+-}
+midiChannelColor : { channel : Int, blackKey : Bool, velocity : Int } -> Color
+midiChannelColor { channel, blackKey, velocity } =
+    let
+        ( r, g, b ) =
+            case modBy 16 channel of
+                0 ->
+                    ( 0x42, 0x69, 0xD0 )
+
+                1 ->
+                    ( 0xEF, 0xB1, 0x18 )
+
+                2 ->
+                    ( 0xFF, 0x72, 0x5C )
+
+                3 ->
+                    ( 0x6C, 0xC5, 0xB0 )
+
+                4 ->
+                    ( 0x3C, 0xA9, 0x51 )
+
+                5 ->
+                    ( 0xFF, 0x8A, 0xB7 )
+
+                6 ->
+                    ( 0xA4, 0x63, 0xF2 )
+
+                7 ->
+                    ( 0x97, 0xBB, 0xF5 )
+
+                8 ->
+                    ( 0x9C, 0x6B, 0x4E )
+
+                9 ->
+                    ( 0x94, 0x98, 0xA0 )
+
+                10 ->
+                    ( 0xE0, 0x4F, 0x60 )
+
+                11 ->
+                    ( 0x83, 0xB5, 0x52 )
+
+                12 ->
+                    ( 0xC2, 0x6F, 0xBD )
+
+                13 ->
+                    ( 0xF2, 0x8E, 0x2C )
+
+                14 ->
+                    ( 0x5C, 0x7A, 0x8A )
+
+                _ ->
+                    ( 0xBC, 0xBD, 0x22 )
+
+        darken c =
+            if blackKey then
+                round (toFloat c * 0.8)
+
+            else
+                c
+    in
+    rgba255 (darken r) (darken g) (darken b) (round (255 * (0.45 + 0.55 * toFloat (clamp 0 127 velocity) / 127)))
+
+
+{-| The MIDI app's piano keys, white (True) or black, when not pressed.
+-}
+midiKeyColor : Bool -> Color
+midiKeyColor white_ =
+    if white_ then
+        rgb255 226 222 216
+
+    else
+        rgb255 24 22 21
+
+
+{-| The MIDI app's piano roll behind the notes: the lanes of the white keys, of the black
+keys (a little darker), and the lines between octaves and each second.
+-}
+midiRollColor : { blackLane : Bool, line : Bool } -> Color
+midiRollColor { blackLane, line } =
+    if line then
+        rgb255 62 58 55
+
+    else if blackLane then
+        rgb255 26 24 23
+
+    else
+        rgb255 34 32 30

@@ -89,13 +89,20 @@ else:
             # make test has Elm draw the cursor, so the screenshots show it; make test-gpu
             # puts it on the cursor plane, which screendumps leave out.
             "-append", "console=ttyS0 loglevel=4 retain_initrd" + ("" if gpu else " ELMOS_CURSOR=software")
-            + f" ELMOS_TEST=1 ELMOS_GEO_URL={web_url}/geo.json ELMOS_WEATHER_URL={web_url}/forecast", "-vga", "none", *devices, "-device", "virtio-keyboard-pci",
+            + f" ELMOS_TEST=1 ELMOS_GEO_URL={web_url}/geo.json ELMOS_WEATHER_URL={web_url}/forecast"
+            # A MIDI keyboard: bytes this script writes to midi_path come out of the
+            # second serial port, which the host reads as a MIDI input (midi.rs).
+            + " ELMOS_MIDI_FILE=/dev/ttyS1", "-vga", "none", *devices, "-device", "virtio-keyboard-pci",
             "-device", "virtio-tablet-pci", "-device", "virtio-mouse-pci",
             "-audiodev", f"wav,id=snd0,path={wav_path},out.frequency=48000,out.channels=2,out.format=s16",
             "-device", "intel-hda", "-device", "hda-output,audiodev=snd0"]
+midi_path = os.path.join(tmp, "midi.sock")
+serial_ports = ["-serial", f"file:{serial_path}"]
+if not usb:
+    serial_ports += ["-chardev", f"socket,id=midi,path={midi_path},server=on,wait=off", "-serial", "chardev:midi"]
 qemu = subprocess.Popen(
     ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2", *boot, "-no-reboot",
-     "-serial", f"file:{serial_path}", "-qmp", f"unix:{qmp_path},server=on,wait=off"])
+     *serial_ports, "-qmp", f"unix:{qmp_path},server=on,wait=off"])
 
 
 def fail(msg):
@@ -403,6 +410,29 @@ save_png(screen(), f"{ROOT}/build/calculator.png")
 press("Calculator")
 windows([], "a second click on Calculator to close it")
 print("the calculator works out 6 * 7 = 42")
+
+# The MIDI app shows the keys a MIDI keyboard plays: here, MIDI bytes sent into the second
+# serial port, which the host reads as a MIDI input (ELMOS_MIDI_FILE, host/init/src/midi.rs).
+if not usb:
+    press("MIDI")
+    windows(["MidiViewer"], "the MIDI button to open the MIDI app")
+    facts.wait("midi", lambda midi: midi["devices"] == ["test"], "the host to find the test MIDI input")
+    midi = socket.socket(socket.AF_UNIX)
+    midi.connect(midi_path)
+    # A C major chord, in one message with running status, cut in two, with active
+    # sensing (0xFE, which the host drops) in the middle.
+    midi.sendall(bytes([0x90, 60, 100, 0xFE, 64]))
+    time.sleep(0.3)
+    midi.sendall(bytes([90, 67, 80]))
+    facts.wait("midi", lambda midi: sorted(midi["held"]) == ["C4", "E4", "G4"], "Elm to see C4, E4 and G4 held")
+    save_png(screen(), f"{ROOT}/build/midi.png")
+    # Let go, with note-ons of velocity 0, as many keyboards do.
+    midi.sendall(bytes([60, 0, 64, 0, 67, 0]))
+    facts.wait("midi", lambda midi: midi["held"] == [] and midi["played"] == 3, "the three notes to be let go")
+    midi.close()
+    press("MIDI")
+    windows([], "a second click on MIDI to close it")
+    print("the MIDI app shows the keys a MIDI keyboard plays (build/midi.png)")
 
 # The Code app type checks the module it shows in worker processes (TypeCheck.elm): App,
 # which imports Ui and much of the UI framework, each of those checked by a worker first.

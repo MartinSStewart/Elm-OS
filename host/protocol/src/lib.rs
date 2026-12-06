@@ -644,6 +644,31 @@ pub enum ToElm {
     /// it had: the program sends them all again (Persist.elm). Not logged: it doesn't
     /// change the Model.
     AudioRestarted,
+    /// The MIDI inputs (a USB piano keyboard, say: ALSA's raw MIDI devices, midi.rs),
+    /// at start and whenever one is plugged in or out. Each time a device is opened it
+    /// gets a new `id`, so notes held on one that went away (or on one from before a
+    /// restart) can be let go.
+    MidiDevices { devices: Vec<MidiDevice> },
+    /// Bytes from a MIDI input as they came (a message can be cut anywhere, and running
+    /// status left out; MidiViewer/Midi.elm puts them together), minus the real-time
+    /// bytes (0xF8 to 0xFF: clock, active sensing...), which keyboards send several
+    /// times a second whether or not anyone plays. `time` is the wall clock when they
+    /// were read, as `Tick`'s.
+    Midi {
+        device: u64,
+        time: f64,
+        #[serde(with = "serde_bytes")]
+        data: Vec<u8>,
+    },
+}
+
+/// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
+/// card's name ("MC70", say).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MidiDevice {
+    pub id: u64,
+    pub name: String,
 }
 
 /// A build made on the computer (`Effect::Build`): the step it is on, why it stopped
@@ -969,9 +994,11 @@ mod tests {
             ToElm::AudioGraph { .. } => "audioGraph",
             ToElm::AudioNeed { .. } => "audioNeed",
             ToElm::AudioRestarted => "audioRestarted",
+            ToElm::MidiDevices { .. } => "midiDevices",
+            ToElm::Midi { .. } => "midi",
         }
     }
-    const TO_ELM_TAGS: usize = 48;
+    const TO_ELM_TAGS: usize = 50;
 
     #[test]
     fn reads_the_render_example() {
