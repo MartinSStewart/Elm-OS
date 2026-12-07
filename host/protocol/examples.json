@@ -88,6 +88,7 @@
     {"build": {"status": {"failed": {"step": "Compiling", "output": "-- TYPE MISMATCH --"}}}},
     {"build": {"status": {"built": {"build": "local-1a2b3c"}}}},
     {"build": {"status": {"migrationNeeded": {"path": "Evergreen/Migrate/Local.elm", "text": "module Evergreen.Migrate.Local exposing (model)\n", "changes": "changed: Calculator.Model"}}}},
+    {"build": {"status": {"localTypes": {"modules": [["Evergreen/Local/Main.elm", "module Evergreen.Local.Main exposing (..)\n"], ["Evergreen/LocalNew/Main.elm", ""]]}}}},
     {"displaysChanged": {"displays": [{"id": 33, "name": "eDP-1", "x": 0, "y": 0, "w": 2560, "h": 1600, "widthMm": 300, "heightMm": 190}]}},
     {"httpResponse": {"id": "weather", "status": 200, "body": [123, 125, 0, 255]}},
     {"httpError": {"id": "weather", "error": "timeout", "message": "the server took too long"}},

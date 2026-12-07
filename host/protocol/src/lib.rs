@@ -697,6 +697,12 @@ pub enum BuildStatus {
     /// to fill in (the one sent, or tools/wire's draft), as module `path`, and `changes`
     /// which types differ.
     MigrationNeeded { path: String, text: String, changes: String },
+    /// The copies of the running build's types (Evergreen.Local) and of the new build's
+    /// (Evergreen.LocalNew) that a migration made on the computer is between, by path
+    /// under elm/src, as the host wrote them for this build: the Code app type checks the
+    /// migration against them. Sent before `MigrationNeeded`, or before the build goes on
+    /// with the migration it was sent.
+    LocalTypes { modules: Vec<(String, String)> },
 }
 
 /// Whether the host writes this message in the log (on the data disk) before sending

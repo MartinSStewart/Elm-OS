@@ -286,7 +286,12 @@ fn has_holes(migration: &str) -> bool {
 fn quick_build(request: Request) -> Result<Quick, Failure> {
     // The copies a migration made here needs are written below, not taken from Elm (a
     // build made with one has them among its sources), and its migration only if needed.
-    let migration = request.modules.iter().find(|(p, _)| p == LOCAL_MIGRATION).map(|(_, t)| t.clone());
+    // Not the running build's own, though, which an older Code app sends among the modules
+    // after a build made with one: that one is from the types before the running build's,
+    // and the migration needed now is from the running build's.
+    let own = request.running.iter().find(|(p, _)| p == LOCAL_MIGRATION).map(|(_, t)| t);
+    let migration =
+        request.modules.iter().find(|(p, _)| p == LOCAL_MIGRATION).map(|(_, t)| t).filter(|t| Some(*t) != own).cloned();
     let modules: Vec<(String, String)> =
         request.modules.into_iter().filter(|(p, _)| p != LOCAL_MIGRATION && !is_local_copy(p)).collect();
     let commit = built_from(&modules);
@@ -345,6 +350,9 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
         }
         run(step, &mut wire_tool(&["--freeze-local", &path_str(&running_src)]))?;
         let _ = std::fs::remove_dir_all(&running_src);
+        // The Code app type checks the migration against these, so they must be this
+        // build's: the running build's own copies (in its SourceCode) are of other types.
+        status(BuildStatus::LocalTypes { modules: local_copies(&src) });
         let text = std::fs::read_to_string(src.join(LOCAL_MIGRATION)).map_err(|e| fail(step, e.to_string()))?;
         if migration.is_none() || has_holes(&text) {
             let running_shape = programs::model_shape(&elm::running_build()).unwrap_or_default();
@@ -938,6 +946,31 @@ fn write_sources(src: &Path, modules: &[(String, String)]) -> Result<(), String>
     }
     remove_others(src, &wanted);
     Ok(())
+}
+
+/// The copies tools/wire's --freeze-local wrote into `src` (`is_local_copy`), by path
+/// under it, in order.
+fn local_copies(src: &Path) -> Vec<(String, String)> {
+    fn walk(dir: &Path, rel: &str, into: &mut Vec<(String, String)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = format!("{rel}/{name}");
+            if entry.path().is_dir() {
+                walk(&entry.path(), &path, into);
+            } else if name.ends_with(".elm") {
+                if let Ok(text) = std::fs::read_to_string(entry.path()) {
+                    into.push((path, text));
+                }
+            }
+        }
+    }
+    let mut copies = Vec::new();
+    for folder in ["Evergreen/Local", "Evergreen/LocalNew"] {
+        walk(&src.join(folder), folder, &mut copies);
+    }
+    copies.sort();
+    copies
 }
 
 fn remove_others(dir: &Path, wanted: &[PathBuf]) {

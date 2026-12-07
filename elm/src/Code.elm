@@ -18,6 +18,7 @@ module Code exposing
     , githubToken
     , httpResponse
     , init
+    , localTypes
     , migrationNeeded
     , modulesToCommit
     , moveTargetKey
@@ -169,7 +170,18 @@ moduleText name model =
             Just text
 
         Nothing ->
-            SeqDict.get name SourceCode.sourceCode
+            SeqDict.get name builtFrom
+
+
+{-| The modules the running build was made from (SourceCode.elm), but the migration from
+other Model types it was made with, if any, and the copies of the types it is between
+(`isLocalMigrationModule`): those were for that build, and the next migration is from its
+types, with copies the host writes for it (`localTypes`). Keeping them would check and
+build the next migration against the wrong types.
+-}
+builtFrom : SeqDict String String
+builtFrom =
+    SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) SourceCode.sourceCode
 
 
 {-| Every module: those Elm OS was built from and those made here (by moving code to a new
@@ -177,8 +189,8 @@ module), in order.
 -}
 moduleNames : SeqDict String String -> List String
 moduleNames saved =
-    SeqDict.keys SourceCode.sourceCode
-        ++ List.filter (\name -> not (SeqDict.member name SourceCode.sourceCode)) (SeqDict.keys saved)
+    SeqDict.keys builtFrom
+        ++ List.filter (\name -> not (SeqDict.member name builtFrom)) (SeqDict.keys saved)
         |> List.sort
 
 
@@ -215,8 +227,8 @@ insertModuleTree parts (ModuleTree dict) =
 
 moduleNameTree : SeqDict String String -> ModuleTree
 moduleNameTree saved =
-    SeqDict.keys SourceCode.sourceCode
-        ++ List.filter (\name -> not (SeqDict.member name SourceCode.sourceCode)) (SeqDict.keys saved)
+    SeqDict.keys builtFrom
+        ++ List.filter (\name -> not (SeqDict.member name builtFrom)) (SeqDict.keys saved)
         |> List.foldl
             (\name dict -> insertModuleTree (String.split "." name) dict)
             (ModuleTree SeqDict.empty)
@@ -243,7 +255,7 @@ make the running program again.
 differsFromRunning : Model -> Bool
 differsFromRunning model =
     not (List.isEmpty model.removed)
-        || SeqDict.foldl (\name text acc -> acc || SeqDict.get name SourceCode.sourceCode /= Just text) False model.saved
+        || SeqDict.foldl (\name text acc -> acc || SeqDict.get name builtFrom /= Just text) False model.saved
 
 
 {-| The saved modules whose text isn't what the last push committed: changes no commit has.
@@ -327,7 +339,7 @@ saveText text model =
 
 saveModule : String -> String -> Model -> Model
 saveModule name text model =
-    if SeqDict.get name SourceCode.sourceCode == Just text && not model.local then
+    if SeqDict.get name builtFrom == Just text && not model.local then
         { model | saved = SeqDict.remove name model.saved }
 
     else
@@ -687,7 +699,7 @@ syncChanges model uiState =
                             pushed
 
                         Nothing ->
-                            Maybe.withDefault "" (SeqDict.get name SourceCode.sourceCode)
+                            Maybe.withDefault "" (SeqDict.get name builtFrom)
 
                 editor : CodeEditor.Model
                 editor =
@@ -860,7 +872,7 @@ forgetPushed commit model =
         saved =
             SeqDict.filter
                 (\name text ->
-                    SeqDict.get name SourceCode.sourceCode
+                    SeqDict.get name builtFrom
                         /= Just text
                         && SeqDict.get name git.pushed
                         /= Just text
@@ -962,12 +974,32 @@ for each build (host/init/src/build.rs).
 -}
 isLocalMigrationModule : String -> Bool
 isLocalMigrationModule name =
-    name == localMigration || String.startsWith "Evergreen.Local." name || String.startsWith "Evergreen.LocalNew." name
+    name == localMigration || isLocalCopy name
 
 
 localMigration : String
 localMigration =
     "Evergreen.Migrate.Local"
+
+
+{-| The copies of the types the migration is between (Evergreen.Local and LocalNew, by path
+under elm/src), as the host wrote them for the build asked for: they take the place of any
+there were, so the migration is type checked against them.
+-}
+localTypes : List ( String, String ) -> Model -> Model
+localTypes modules model =
+    { model
+        | saved =
+            List.foldl
+                (\( path, text ) -> SeqDict.insert (String.replace "/" "." (String.dropRight 4 path)) text)
+                (SeqDict.filter (\name _ -> not (isLocalCopy name)) model.saved)
+                modules
+    }
+
+
+isLocalCopy : String -> Bool
+isLocalCopy name =
+    String.startsWith "Evergreen.Local." name || String.startsWith "Evergreen.LocalNew." name
 
 
 {-| The build stopped as its Model's types aren't the running build's, and it needs the
@@ -1107,11 +1139,20 @@ programStarted build model =
             { model
                 | local = local
                 , saved =
-                    if local then
-                        followGenerated model.saved
+                    (if model.build == Just (Built build) then
+                        -- The build asked for here runs: the migration it was made
+                        -- with, if any, has carried the Model over and is done with.
+                        SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) model.saved
 
-                    else
+                     else
                         model.saved
+                    )
+                        |> (if local then
+                                followGenerated
+
+                            else
+                                identity
+                           )
             }
         )
 
@@ -1127,7 +1168,7 @@ arrivedAtCheckout model =
             , removed = []
             , saved =
                 SeqDict.filter
-                    (\name text -> isLocalMigrationModule name || SeqDict.get name SourceCode.sourceCode /= Just text)
+                    (\name text -> isLocalMigrationModule name || SeqDict.get name builtFrom /= Just text)
                     model.saved
         }
 
@@ -1152,9 +1193,9 @@ checkoutCommit sha files model =
                 |> SeqDict.fromList
     in
     { model
-        | saved = SeqDict.filter (\name text -> SeqDict.get name SourceCode.sourceCode /= Just text) byName
+        | saved = SeqDict.filter (\name text -> SeqDict.get name builtFrom /= Just text) byName
         , removed =
-            SeqDict.keys SourceCode.sourceCode
+            SeqDict.keys builtFrom
                 |> List.filter (\name -> not (SeqDict.member name byName) && name /= "BuildInfo" && not (isLocalMigrationModule name))
         , checkedOut = Just sha
         , isOpen = True
@@ -1188,7 +1229,7 @@ keepGenerated model =
         | saved =
             List.foldl
                 (\name saved ->
-                    case ( SeqDict.member name saved, SeqDict.get name SourceCode.sourceCode ) of
+                    case ( SeqDict.member name saved, SeqDict.get name builtFrom ) of
                         ( False, Just text ) ->
                             SeqDict.insert name text saved
 
@@ -1211,7 +1252,7 @@ dropUnchangedGenerated model =
 
     else
         SeqDict.filter
-            (\name text -> not (List.member name generatedModules && SeqDict.get name SourceCode.sourceCode == Just text))
+            (\name text -> not (List.member name generatedModules && SeqDict.get name builtFrom == Just text))
             model.saved
 
 
@@ -1223,7 +1264,7 @@ followGenerated : SeqDict String String -> SeqDict String String
 followGenerated saved =
     List.foldl
         (\name acc ->
-            case ( SeqDict.member name acc, SeqDict.get name SourceCode.sourceCode ) of
+            case ( SeqDict.member name acc, SeqDict.get name builtFrom ) of
                 ( True, Just built ) ->
                     SeqDict.insert name built acc
 

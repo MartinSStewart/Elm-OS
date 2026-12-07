@@ -143,6 +143,8 @@ type Input
     | BuildUpdate Code.Types.BuildStatus
       -- A build of Elm OS made here needs a migration from the running Model's types.
     | BuildMigrationNeeded { path : String, text : String, changes : String }
+      -- The types a migration made here is between, as the host wrote them for the build.
+    | BuildLocalTypes (List ( String, String ))
       -- The computer's disks, and how an install is going (the Install app).
     | DisksListed (List Install.Types.Disk)
     | InstallUpdate Install.Types.Status
@@ -339,6 +341,9 @@ toInput message =
 
         HostMessage.MigrationNeeded need ->
             Ok (BuildMigrationNeeded need)
+
+        HostMessage.LocalTypes modules ->
+            Ok (BuildLocalTypes modules)
 
         HostMessage.Disks disks ->
             Ok (DisksListed disks)
@@ -1508,6 +1513,9 @@ step event model =
 
         BuildMigrationNeeded need ->
             ( { model | code = Code.migrationNeeded need model.code }, [] )
+
+        BuildLocalTypes modules ->
+            ( { model | code = Code.localTypes modules model.code }, [] )
 
         DisksListed disks ->
             ( { model | install = Install.disksListed disks model.install }, [] )

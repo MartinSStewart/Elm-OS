@@ -149,6 +149,53 @@ running =
                     |> SeqDict.keys
                     |> Expect.equal [ "Color" ]
             )
+        , Test.test "the host's copies of the types a migration is between replace the ones there were"
+            (\_ ->
+                Code.localTypes
+                    [ ( "Evergreen/Local/Main.elm", "new Local" ), ( "Evergreen/LocalNew/MidiViewer.elm", "new LocalNew" ) ]
+                    { model
+                        | saved =
+                            SeqDict.fromList
+                                [ ( "Color", "changed" )
+                                , ( "Evergreen.Migrate.Local", "being filled in" )
+                                , ( "Evergreen.Local.Main", "old Local" )
+                                , ( "Evergreen.LocalNew.Main", "old LocalNew" )
+                                ]
+                    }
+                    |> .saved
+                    |> SeqDict.toList
+                    |> List.sortBy Tuple.first
+                    |> Expect.equal
+                        [ ( "Color", "changed" )
+                        , ( "Evergreen.Local.Main", "new Local" )
+                        , ( "Evergreen.LocalNew.MidiViewer", "new LocalNew" )
+                        , ( "Evergreen.Migrate.Local", "being filled in" )
+                        ]
+            )
+        , Test.test "once the build asked for here runs, the migration it was made with is done with"
+            (\_ ->
+                { model | build = Just (Built "local-js-0123456789ab"), saved = withMigration }
+                    |> Code.programStarted "local-js-0123456789ab"
+                    |> .saved
+                    |> SeqDict.keys
+                    |> Expect.equal [ "Color" ]
+            )
+        , Test.test "but not when another build starts (a restart while filling it in)"
+            (\_ ->
+                { model | build = Just (BuildFailed "Checking the Model's types" ""), saved = withMigration }
+                    |> Code.programStarted "local-js-0123456789ab"
+                    |> .saved
+                    |> Expect.equal withMigration
+            )
+        ]
+
+
+withMigration : SeqDict.SeqDict String String
+withMigration =
+    SeqDict.fromList
+        [ ( "Color", "changed" )
+        , ( "Evergreen.Migrate.Local", "module Evergreen.Migrate.Local" )
+        , ( "Evergreen.Local.Main", "module Evergreen.Local.Main" )
         ]
 
 

@@ -124,6 +124,11 @@ type ToElm
       -- running build's, and it needs this migration (Evergreen/Migrate/Local.elm),
       -- filled in, among its modules (host/init/src/build.rs).
     | MigrationNeeded { path : String, text : String, changes : String }
+      -- The copies of the types a migration made on the computer is between
+      -- (Evergreen.Local and Evergreen.LocalNew, by path under elm/src), as the host
+      -- wrote them for the build asked for: the Code app type checks the migration
+      -- against them.
+    | LocalTypes (List ( String, String ))
       -- The computer's disks (Effect.ListDisks).
     | Disks (List Install.Types.Disk)
       -- How an install (Effect.Install or UpdateInstall) is going.
@@ -541,6 +546,9 @@ buildMessage =
 
                     3 ->
                         BD.map3 (\path text changes -> MigrationNeeded { path = path, text = text, changes = changes }) P.decodeString P.decodeString P.decodeString
+
+                    4 ->
+                        BD.map LocalTypes (P.decodeList (P.decodeTuple P.decodeString P.decodeString))
 
                     _ ->
                         BD.fail
