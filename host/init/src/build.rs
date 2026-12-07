@@ -21,7 +21,9 @@
 //!   2. tools/wire into wire/src. It also writes wire/src/model-structure: the Model's
 //!      version and the structure of its types (without their names, so a type can
 //!      move to another module). Unless that is the running build's
-//!      (/etc/elmos/model-structure, or its manifest's), the Model needs a migration to
+//!      (/etc/elmos/model-structure, or its manifest's), or the sources' frozen versions
+//!      (Evergreen, made elsewhere with `make migration`) go from the running build's
+//!      version and types to theirs (migrates_by_versions), the Model needs a migration to
 //!      be carried over: tools/wire's --freeze-local copies the running build's sources
 //!      (which Elm sends, its SourceCode.elm) as Evergreen.Local and the new ones as
 //!      Evergreen.LocalNew, and the migration between them is the sources'
@@ -332,6 +334,7 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
             named: std::fs::read_to_string(wire.join("src/model-shape"))
                 .map_err(|e| fail("Writing the Model's codecs", format!("tools/wire wrote no model-shape: {e}")))?,
             structure: std::fs::read_to_string(wire.join("src/model-structure")).ok(),
+            versions: std::fs::read_to_string(wire.join("src/version-structures")).ok(),
         })
     };
     running("Writing the Model's codecs");
@@ -692,6 +695,9 @@ fn path_str(p: &Path) -> String {
 struct Shape {
     named: String,
     structure: Option<String>,
+    /// version-structures: each frozen version's number and structure, a line each,
+    /// which tools/wire from before 2026-12-07 doesn't write.
+    versions: Option<String>,
 }
 
 /// Whether a build's Model is of the running build's types, so it carries the Model over
@@ -709,12 +715,37 @@ fn same_types(shape: &Shape) -> Result<bool, Failure> {
         ));
     };
     match (programs::model_structure(&running_build), &shape.structure) {
-        (Some(running), Some(ours)) => Ok(running.trim() == ours.trim() || (structure_line(&running).is_some() && structure_line(&running) == structure_line(ours))),
+        (Some(running), Some(ours)) => Ok(running.trim() == ours.trim()
+            || (structure_line(&running).is_some() && structure_line(&running) == structure_line(ours))
+            || migrates_by_versions(&running, ours, shape.versions.as_deref().unwrap_or(""))),
         _ if running_shape.trim() == shape.named.trim() => Ok(true),
         _ => Err(fail(
             step,
             "The running build was made before builds kept the types' structure, so it can't tell whether the Model's types changed, and can't make a migration from them. Update to a newer build first.",
         )),
+    }
+}
+
+/// Whether the frozen versions' own migrations (Evergreen.Migrate.V<n>, made with
+/// `make migration` elsewhere and committed) carry the running build's Model over: the
+/// running build's types are those of its version as these sources froze it, and this
+/// build's types are those of its newer version. Persist.elm then reads the snapshot by
+/// that chain, so no migration made on the computer is needed. Not when the running
+/// build's types are its own (a build made on the computer with a local migration), nor
+/// when these sources changed the types again after their newest version.
+fn migrates_by_versions(running: &str, ours: &str, versions: &str) -> bool {
+    let version = |text: &str| text.lines().next().and_then(|l| l.trim().parse::<u64>().ok());
+    let frozen = |v: u64| {
+        versions.lines().find_map(|l| {
+            let (k, structure) = l.split_once(' ')?;
+            (k.parse::<u64>().ok()? == v).then_some(structure.trim())
+        })
+    };
+    match (version(running), version(ours), structure_line(running), structure_line(ours)) {
+        (Some(from), Some(to), Some(running_structure), Some(our_structure)) => {
+            from < to && frozen(from) == Some(running_structure) && frozen(to) == Some(our_structure)
+        }
+        _ => false,
     }
 }
 
@@ -1022,6 +1053,19 @@ mod tests {
         let filled = "{-| ... it wrote `Unimplemented`, which doesn't compile: replace each one.\n-}\nmodel old = old\n";
         assert!(!has_holes(filled));
         assert!(has_holes("int = Unimplemented {- was Int, is Float -}\n"));
+    }
+
+    #[test]
+    fn committed_migrations_carry_the_model_over() {
+        let versions = "40 structure;0=a\n41 structure;0=b\n42 structure;0=c\n";
+        assert!(migrates_by_versions("41\nstructure;0=b\n", "42\nstructure;0=c\n", versions));
+        assert!(migrates_by_versions("40\nstructure;0=a\n", "42\nstructure;0=c\n", versions));
+        // The running build's types are its own (a local migration), not version 41's.
+        assert!(!migrates_by_versions("41\nstructure;0=x\n", "42\nstructure;0=c\n", versions));
+        // Types changed again after version 42 (a draft version 43).
+        assert!(!migrates_by_versions("41\nstructure;0=b\n", "43\nstructure;0=d\n", versions));
+        assert!(!migrates_by_versions("42\nstructure;0=c\n", "42\nstructure;0=c\n", ""));
+        assert!(!migrates_by_versions("41\nstructure;0=b\n", "42\nstructure;0=c\n", ""));
     }
 
     #[test]

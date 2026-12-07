@@ -719,6 +719,7 @@ generateWith options modules modelKey msgKey configKey =
                                  }
                                , { path = "model-shape", source = modelShapeFile shapes shapes.named }
                                , { path = "model-structure", source = modelShapeFile shapes shapes.structure }
+                               , { path = "version-structures", source = versionStructuresFile (List.map (\k -> ( k, rootStructure defs used (frozenKey k modelKey) )) versions) }
                                ]
                             ++ (case local of
                                     Just k ->
@@ -757,6 +758,17 @@ modelShapeFile shapes shape =
         ++ "\n"
         ++ shape
         ++ "\n"
+
+
+{-| The text of `version-structures`: each frozen version's number and the structure of
+its Model's types (`rootStructure`), a line each. host/init/src/build.rs reads it to tell
+that a build made on the computer can carry the running build's Model over by the
+frozen versions' migrations (the running build's types are those of a version here),
+so it needs no migration made on the computer.
+-}
+versionStructuresFile : List ( Int, String ) -> String
+versionStructuresFile versions =
+    String.concat (List.map (\( k, structure ) -> String.fromInt k ++ " " ++ structure ++ "\n") versions)
 
 
 allDefs : Dict String Module -> Dict Key Def
