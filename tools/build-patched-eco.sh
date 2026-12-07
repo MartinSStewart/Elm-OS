@@ -1,14 +1,12 @@
 #!/bin/bash
 # Build eco, the Elm compiler, for Elm OS: eco's source at versions.mk's ECO_COMMIT, with the
-# patches in tools/eco-patched applied (0001: String search without copies, String.indexes without
-# overlapping matches, and fold kernels calling their step closure directly; 0002: `.o` output, as
-# Elm OS asks for, uses eco's parallel backend too, its pieces joined with `ld.lld -r`, which takes
-# a one-line rebuild from about 90 s to 35 s on 4 cores; and ECO_OPT_LEVEL, ECO_SPLIT_CODEGEN,
-# ECO_PARALLEL_OPT and ECO_DEV_OPT_O1 for `eco make`; 0003: eco/system's FlatArray, an immutable
-# array in one flat heap array, for the font tables; 0004: the parallel backend's split moves each
-# function into its piece instead of cloning it, so the program isn't held twice at the peak). Each patch is a branch of
-# MartinSStewart/eco-compiler offered to eco (eco-string-search-master, eco-parallel-object-output,
-# eco-flat-array).
+# patches in tools/eco-patched applied (0003: eco/system's FlatArray, an immutable array in one
+# flat heap array, for the font tables; 0004: the parallel backend's split moves each function into
+# its piece instead of cloning it, so the program isn't held twice at the peak; 0005: a fused
+# Bytes encoder still defines the lambdas it inlined, which Audio.fromSamples needs; 0006: a fused
+# decoder skips the bytes of `bytes n |> andThen (\_ -> ...)` instead of copying them, for the
+# audio mixer; 0001 and 0002 are in eco's master now). Each patch is a branch of
+# MartinSStewart/eco-compiler offered to eco (eco-flat-array).
 #
 #   usage: tools/build-patched-eco.sh DIR [--unpatched]
 #
@@ -139,8 +137,10 @@ if [ "$(cat "$dir/.elm-home-built" 2>/dev/null)" != "$key $elm_pkg" ]; then
     log "Copying eco/system into $elm_pkg"
     tmp=$(mktemp -d "$dir/.tmp.XXXXXX")
     cp -r "$sys_src/elm.json" "$sys_src/src" "$tmp/"
-    for f in LICENSE README.md; do [ ! -f "$sys_src/$f" ] || cp "$sys_src/$f" "$tmp/"; done
-    (cd "$tmp" && "$dir/elmos-bin/eco" make --docs=docs.json >/dev/null 2>&1) || {
+    for f in LICENSE README.md docs.json; do [ ! -f "$sys_src/$f" ] || cp "$sys_src/$f" "$tmp/"; done
+    # eco's bundle comes with the docs (eco/system's own modules import kernels, which only eco's
+    # build of its docs, system-kernel-cpp/scripts/make-docs-package.js, gets round).
+    [ -f "$tmp/docs.json" ] || (cd "$tmp" && "$dir/elmos-bin/eco" make --docs=docs.json >/dev/null 2>&1) || {
         log "build-patched-eco: eco couldn't make eco/system's docs.json"; exit 1; }
     rm -rf "$tmp/eco-stuff" "$tmp/elm-stuff"
     mkdir -p "$(dirname "$elm_pkg")"

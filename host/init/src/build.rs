@@ -578,7 +578,7 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
                 // eco's dev optimization tier at O1, as the Makefile builds: faster to build,
                 // and as fast to run.
                 .env("ECO_PARALLEL_OPT", "dev")
-                .env("ECO_DEV_OPT_O1", "1")
+                .env("ECO_OPT_LEVEL", "1")
                 // eco writes the pieces to temporary files first, and Elm OS has no /tmp.
                 .env("TMPDIR", &tmp)
                 .args(["make", "src/ElmOs.elm", &format!("--output={}", path_str(&object))]),

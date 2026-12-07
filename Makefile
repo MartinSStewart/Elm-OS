@@ -75,15 +75,15 @@ include versions.mk
 ECO_PATCHED ?= 1
 ECO_DIR    ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/elm-os/eco-$(ECO_VER)$(if $(filter 1,$(ECO_PATCHED)),-patched)
 ifeq ($(origin ECO),undefined)
-# The patched eco compiles an object in this many pieces at once (tools/eco-patched/0002). Its
+# eco compiles an object in this many pieces at once. Its
 # default is one per core, but the bytes depend on the count, so it's fixed: builds on computers
 # with other numbers of cores stay the same. host/init/src/build.rs uses the same number.
 export ECO_SPLIT_CODEGEN := 4
-# eco's "dev" optimization tier with each piece optimized at O1 (tools/eco-patched/0002): a
+# eco's "dev" optimization tier with each piece optimized at O1: a
 # one-line rebuild took 145 s instead of 172 s at the default (cgu tier, O2), on 4 cores, and
 # `make bench` ran as fast (2026-11-28). host/init/src/build.rs uses the same.
 export ECO_PARALLEL_OPT := dev
-export ECO_DEV_OPT_O1 := 1
+export ECO_OPT_LEVEL := 1
 # elmos-bin/eco runs bin/eco with a package cache of its own (ECO_DIR/home/.eco), not
 # ~/.eco, which every other 0.2.0 eco shares and fills with files this one can't read.
 ECO        := $(ECO_DIR)/elmos-bin/eco
@@ -682,7 +682,7 @@ $(BUILD)/eco-setting: FORCE
 
 # eco's backend settings (above, by ECO): elm.o is made again when they change.
 $(BUILD)/eco-backend: FORCE
-	@mkdir -p $(BUILD); s="$(ECO_SPLIT_CODEGEN) $(ECO_PARALLEL_OPT) $(ECO_DEV_OPT_O1) $(ECO_OPT_LEVEL)"; \
+	@mkdir -p $(BUILD); s="$(ECO_SPLIT_CODEGEN) $(ECO_PARALLEL_OPT) $(ECO_OPT_LEVEL)"; \
 	  echo "$$s" | cmp -s - $@ || echo "$$s" > $@
 
 # /usr/share/licenses/elmos: Elm OS's LICENSE, THIRD_PARTY.md, and the license texts of

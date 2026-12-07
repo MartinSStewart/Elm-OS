@@ -13,9 +13,9 @@ HOSTAPD_SHA256 := f43502561c28ba47ab77e18e1a973d07361c68cc8b14178e619bd5796b70ea
 # bundle, in Docker, against the prebuilt LLVM/MLIR image eco's master pins (eco's
 # scripts/deps.sh artifact alpine). No eco release has eco/system's SeqDict yet. ECO_VER is the
 # version the bundle says it is. `make refresh` doesn't move these: change them by hand, together.
-ECO_COMMIT := 86397a0dcb85c317bcf78e61d82fa3b8291d265e
+ECO_COMMIT := 7d2b5e88bc0d827007d028dce0880c85675e4de1
 ECO_LLVM_IMAGE := ghcr.io/eco-lang/eco-llvm-alpine:8d4fc8f1d17e64e1826346a0230a87b50ec371e4-e73f3c2e9447
-ECO_VER := 0.2.0-elmos.86397a0
+ECO_VER := 0.2.0-elmos.7d2b5e8
 
 # Node.js, which runs the quick JavaScript build of the Elm program that the Code app's
 # "Build and run" switches to while the native build is being made (host/init/src/build.rs).
