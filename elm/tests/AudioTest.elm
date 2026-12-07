@@ -126,6 +126,31 @@ suite =
             (\() -> play (Audio.audioWithConfig Audio.audioDefaultConfig half (at 0)) 99 2 |> Expect.equal [ halfSample, 0 ])
         , Test.test "a source's length"
             (\() -> Audio.length half |> Duration.inMilliseconds |> Expect.within (Expect.Absolute 0.001) 100)
+        , Test.test "at playback rate 2, 10 ms in is 20 ms into the source"
+            (\() -> play (rate [ ( 0, 2, 0 ) ] (Audio.audio ramp (at 0))) 10 2 |> Expect.equal [ rampSample 20, rampSample 22 ])
+        , Test.test "a rate going from 1 to 3 over 20 ms has played 15 ms of the source 10 ms in"
+            (\() -> play (rate [ ( 0, 3, 20 ) ] (Audio.audio ramp (at 0))) 10 1 |> Expect.equal [ rampSample 15 ])
+        , Test.test "a rate change in the future doesn't move where the sound is now"
+            (\() ->
+                ( play (rate [ ( 0, 2, 0 ) ] (Audio.audio ramp (at 0))) 10 1
+                , play (rate [ ( 0, 2, 0 ), ( 30, 0.5, 10 ) ] (Audio.audio ramp (at 0))) 10 1
+                )
+                    |> Expect.equal ( [ rampSample 20 ], [ rampSample 20 ] )
+            )
+        , Test.test "after a rate change, the sound carries on from where it was"
+            (\() ->
+                -- 2 for 10 ms (20 ms of the source), then 0.5: 10 ms later, 25 ms in.
+                play (rate [ ( 0, 2, 0 ), ( 10, 0.5, 0 ) ] (Audio.audio ramp (at 0))) 20 1 |> Expect.equal [ rampSample 25 ]
+            )
+        , Test.test "nested rates multiply, and offsetBy moves them along"
+            (\() ->
+                ( play (rate [ ( 0, 0.5, 0 ) ] (rate [ ( 0, 2, 0 ) ] (Audio.audio ramp (at 0)))) 10 1
+                , play (Audio.offsetBy (Duration.milliseconds 100) (rate [ ( 0, 2, 0 ) ] (Audio.audio ramp (at 0)))) 110 1
+                )
+                    |> Expect.equal ( [ rampSample 10 ], [ rampSample 20 ] )
+            )
+        , Test.test "a sound sped up ends sooner"
+            (\() -> play (rate [ ( 0, 2, 0 ) ] (Audio.audio half (at 0))) 49 2 |> Expect.equal [ halfSample, 0 ])
         , Test.test "silence is silent"
             (\() -> play Audio.silence 0 3 |> Expect.equal [ 0, 0, 0 ])
         , Test.test "the graph goes through its encoding"
@@ -136,6 +161,7 @@ suite =
                             (Audio.group
                                 [ Audio.scaleVolumeAt [ ( at 10, 0 ), ( at 20, 1 ) ] (Audio.audio half (at 1000))
                                 , Audio.audioWithConfig { loop = Just { loopStart = Duration.milliseconds 1, loopEnd = Duration.milliseconds 2 }, startAt = Duration.milliseconds 3 } ramp (at 5)
+                                , rate [ ( 3, 1.5, 4 ) ] (Audio.audio half (at 2))
                                 ]
                             )
                 in
@@ -169,6 +195,13 @@ suite =
                     |> Expect.equal ( True, False )
             )
         ]
+
+
+{-| Playback rate points: (ms, target rate, ms to get there).
+-}
+rate : List ( Int, Float, Float ) -> Audio -> Audio
+rate points =
+    Audio.playbackRateAt (List.map (\( start, target, ms ) -> { startAt = at start, targetPlaybackRate = target, duration = Duration.milliseconds ms }) points)
 
 
 scaled : Float -> Int

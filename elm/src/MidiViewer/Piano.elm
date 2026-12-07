@@ -4,11 +4,12 @@ module MidiViewer.Piano exposing (note)
 harmonics, the higher ones quieter and dying away sooner, after a quick attack.
 
 Three notes are worked out (C2, C4 and C6); every other key plays the nearest one
-faster or slower (`Audio.atSpeed`), at most an octave away.
+faster or slower (`Audio.playbackRateAt`), an octave or two away at most.
 
 -}
 
 import Audio exposing (Audio)
+import Duration
 import MidiViewer.Midi exposing (Note, Velocity)
 import Time
 
@@ -102,7 +103,8 @@ note key velocity start end =
         endMs =
             Time.posixToMillis end
     in
-    Audio.audio (Audio.atSpeed (2 ^ (toFloat (key - base) / 12)) source) start
+    Audio.audio source start
+        |> Audio.playbackRateAt [ { startAt = start, targetPlaybackRate = 2 ^ (toFloat (key - base) / 12), duration = Duration.seconds 0 } ]
         |> Audio.scaleVolumeAt [ ( Time.millisToPosix endMs, 1 ), ( Time.millisToPosix (endMs + 200), 0 ) ]
         -- Quiet enough that a few at once don't go past full scale.
         |> Audio.scaleVolume (0.12 + 0.2 * toFloat velocity / 127)

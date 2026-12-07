@@ -64,6 +64,26 @@ mixes =
                     (List.range 1 4)
             )
       )
+    , ( "20 beeps"
+      , Audio.group
+            (List.map
+                (\i -> Audio.audioWithConfig { loop = Just { loopStart = Duration.seconds 0, loopEnd = Duration.seconds 0.2 }, startAt = Duration.seconds 0 } beep (Time.millisToPosix (i * 37)))
+                (List.range 1 20)
+            )
+      )
+    , ( "20 beeps, each at its own playback rate (a chord's notes)"
+      , Audio.group
+            (List.map
+                (\i ->
+                    Audio.playbackRateAt
+                        [ { startAt = Time.millisToPosix 0, targetPlaybackRate = 2 ^ (toFloat i / 12), duration = Duration.seconds 0 }
+                        , { startAt = Time.millisToPosix 10000, targetPlaybackRate = 1, duration = Duration.seconds 10 }
+                        ]
+                        (Audio.audioWithConfig { loop = Just { loopStart = Duration.seconds 0, loopEnd = Duration.seconds 0.2 }, startAt = Duration.seconds 0 } beep (Time.millisToPosix (i * 37)))
+                )
+                (List.range 1 20)
+            )
+      )
     ]
 
 

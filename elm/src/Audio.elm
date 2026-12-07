@@ -1,7 +1,7 @@
 module Audio exposing
     ( Audio, audio, audioWithConfig, audioDefaultConfig, PlayAudioConfig, LoopConfig, group, silence
-    , scaleVolume, scaleVolumeAt, offsetBy
-    , Source, length, fromWav, fromSamples, atSpeed
+    , scaleVolume, scaleVolumeAt, offsetBy, playbackRateAt, PlaybackRatePoint
+    , Source, length, fromWav, fromSamples
     , SourceData, sourceData, Voice, voices
     )
 
@@ -11,8 +11,10 @@ never fills a buffer itself. Each sound has the wall-clock time it started at, s
 is heard at any moment follows from the description alone, however late the program
 is to update it.
 
-Unlike elm-audio there is no `playbackRate`: changing it while a sound plays would make
-where the sound is depend on when the change happened, which isn't in the description.
+Unlike elm-audio, the playback rate isn't a setting that can be changed while a sound
+plays (where the sound is would then depend on when the change happened, which isn't in
+the description). It is a timeline instead (`playbackRateAt`), which has every change in
+it, so where a sound is follows from the description alone here too.
 
 The samples are worked out in Elm too, by a process of their own (AudioMix.elm), which
 the host asks for the next few milliseconds at a time, so a slow frame in the program
@@ -26,12 +28,12 @@ doesn't make the sound stutter.
 
 # Effects
 
-@docs scaleVolume, scaleVolumeAt, offsetBy
+@docs scaleVolume, scaleVolumeAt, offsetBy, playbackRateAt, PlaybackRatePoint
 
 
 # Sources
 
-@docs Source, length, fromWav, fromSamples, atSpeed
+@docs Source, length, fromWav, fromSamples
 
 
 # For Persist.elm and AudioMix.elm
@@ -56,6 +58,7 @@ type Audio
     | Basic { source : Source, startTime : Time.Posix, config : PlayAudioConfig }
     | ScaleVolume Float Audio
     | ScaleVolumeAt (List ( Time.Posix, Float )) Audio
+    | PlaybackRateAt (List PlaybackRatePoint) Audio
     | Offset Duration Audio
 
 
@@ -127,6 +130,87 @@ time: before the first, the first's, and after the last, the last's.
 scaleVolumeAt : List ( Time.Posix, Float ) -> Audio -> Audio
 scaleVolumeAt points =
     ScaleVolumeAt (points |> List.map (Tuple.mapSecond (max 0)) |> List.sortBy (\( time, _ ) -> Time.posixToMillis time))
+
+
+{-| From `startAt`, the playback rate goes in a straight line from what it was then to
+`targetPlaybackRate`, over `duration` (0: at once), and stays there until the next point.
+-}
+type alias PlaybackRatePoint =
+    { startAt : Time.Posix
+    , targetPlaybackRate : Float
+    , duration : Duration
+    }
+
+
+{-| Plays it faster (higher) or slower (lower), as the points say: 2 is twice as fast, an
+octave up; 0 stops it where it is. Before the first point the rate is 1. Nested ones
+multiply.
+
+Where a sound is, at any moment, is how much of it the rates so far have played: so keep
+the points that have passed, for as long as the sound plays. Dropping (or changing) one
+makes the sound jump, as changing `startAt` would. Points in the future can be added and
+changed freely.
+
+-}
+playbackRateAt : List PlaybackRatePoint -> Audio -> Audio
+playbackRateAt =
+    PlaybackRateAt
+
+
+{-| The rate over time, as a line through (time, rate) points, the way `scaleVolumeAt`'s
+volume is: holding the first point's before it and the last's after.
+-}
+rateLine : List PlaybackRatePoint -> List ( Float, Float )
+rateLine points =
+    List.sortBy (\point -> Time.posixToMillis point.startAt) points
+        |> List.foldl
+            (\point line ->
+                let
+                    start : Float
+                    start =
+                        toFloat (Time.posixToMillis point.startAt)
+
+                    -- The rate when this point starts, from the ones before it.
+                    from : Float
+                    from =
+                        lineAt start (List.reverse line)
+
+                    before : List ( Float, Float )
+                    before =
+                        List.filter (\( time, _ ) -> time < start) line
+                in
+                ( start + max 0 (Duration.inMilliseconds point.duration), max 0 point.targetPlaybackRate ) :: ( start, from ) :: before
+            )
+            []
+        |> List.reverse
+
+
+{-| The value a line (sorted by time) has at time t: 1 without points.
+-}
+lineAt : Float -> List ( Float, Float ) -> Float
+lineAt time line =
+    case line of
+        [] ->
+            1
+
+        ( fromTime, fromValue ) :: rest ->
+            if time <= fromTime then
+                fromValue
+
+            else
+                case rest of
+                    [] ->
+                        fromValue
+
+                    ( toTime, toValue ) :: _ ->
+                        if time >= toTime then
+                            lineAt time rest
+
+                        else if toTime > fromTime then
+                            fromValue + (toValue - fromValue) * (time - fromTime) / (toTime - fromTime)
+
+                        else
+                            toValue
 
 
 {-| Plays it later (or earlier) by this much, along with its `scaleVolumeAt` points.
@@ -248,21 +332,6 @@ fromSamples sampleRate samples =
         (BE.encode (BE.sequence (List.map (\s -> BE.signedInt16 LE (round (32767 * clamp -1 1 s))) samples)))
 
 
-{-| The same samples played `ratio` times as fast: higher by that ratio (an octave up
-at 2), and shorter. It is a source of its own, with another sample rate, so a sound's
-speed is fixed from its start, unlike elm-audio's `playbackRate`. Samples are kept once
-however many speeds they are played at, but sent to the audio process for each.
--}
-atSpeed : Float -> Source -> Source
-atSpeed ratio (Source data) =
-    let
-        sampleRate : Int
-        sampleRate =
-            max 1 (round (toFloat data.sampleRate * ratio))
-    in
-    Source { data | sampleRate = sampleRate, id = modBy 4294967296 (33 * data.id + sampleRate) }
-
-
 makeSource : Int -> Int -> Bytes -> Source
 makeSource sampleRate channels samples =
     Source { id = sourceId sampleRate channels samples, sampleRate = sampleRate, channels = channels, samples = samples }
@@ -336,6 +405,8 @@ type alias Voice =
     , startAt : Float
     , volume : Float
     , volumeAt : List (List ( Float, Float ))
+    , -- Playback rate lines (wall-clock ms, rate), multiplied.
+      rateAt : List (List ( Float, Float ))
     , loop : Maybe { loopStart : Float, loopEnd : Float }
     }
 
@@ -361,6 +432,7 @@ voices audio_ =
                       , startAt = Duration.inMilliseconds basic.config.startAt
                       , volume = 1
                       , volumeAt = []
+                      , rateAt = []
                       , loop =
                             basic.config.loop
                                 |> Maybe.map (\loop -> { loopStart = Duration.inMilliseconds loop.loopStart, loopEnd = Duration.inMilliseconds loop.loopEnd })
@@ -380,6 +452,14 @@ voices audio_ =
                     in
                     under (\v -> { v | volumeAt = timeline :: v.volumeAt }) inner ( acc, sources )
 
+                PlaybackRateAt points inner ->
+                    let
+                        line : List ( Float, Float )
+                        line =
+                            rateLine points
+                    in
+                    under (\v -> { v | rateAt = line :: v.rateAt }) inner ( acc, sources )
+
                 Offset by inner ->
                     let
                         ms : Float
@@ -387,7 +467,13 @@ voices audio_ =
                             Duration.inMilliseconds by
                     in
                     under
-                        (\v -> { v | startTime = v.startTime + ms, volumeAt = List.map (List.map (Tuple.mapFirst ((+) ms))) v.volumeAt })
+                        (\v ->
+                            { v
+                                | startTime = v.startTime + ms
+                                , volumeAt = List.map (List.map (Tuple.mapFirst ((+) ms))) v.volumeAt
+                                , rateAt = List.map (List.map (Tuple.mapFirst ((+) ms))) v.rateAt
+                            }
+                        )
                         inner
                         ( acc, sources )
 

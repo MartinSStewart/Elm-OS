@@ -112,7 +112,13 @@ playsAfter t mixer =
                             True
 
                         Nothing ->
-                            voice.startTime + lengthMs - voice.startAt > t
+                            -- Not at its end yet, and not stopped for good (a rate of 0
+                            -- from its last point on).
+                            sourceMs voice t
+                                < lengthMs
+                                && (List.any (List.any (\( time, _ ) -> time > t)) voice.rateAt
+                                        || List.all (\line -> volumeAt t line > 0) voice.rateAt
+                                   )
 
                 Nothing ->
                     False
@@ -139,7 +145,56 @@ playsDuring request voice source =
                 endMs =
                     request.startMs + toFloat request.frames * 1000 / toFloat (max 1 request.sampleRate)
             in
-            voice.startTime + max 0 (negate voice.startAt) < endMs && voice.startTime + lengthMs - voice.startAt > request.startMs
+            endMs > voice.startTime && sourceMs voice endMs > 0 && sourceMs voice (max voice.startTime request.startMs) < lengthMs
+
+
+{-| Where in the source (ms, before looping) a voice is at wall-clock time t: its
+`startAt` and all its playback rates have played since it started.
+-}
+sourceMs : Voice -> Float -> Float
+sourceMs voice t =
+    voice.startAt + played voice voice.startTime t
+
+
+{-| How much of the source the rates play from wall-clock time a to b (b - a at rate 1).
+Exact (to a billionth) for up to three nested rate lines: each piece between their
+points is a polynomial of degree at most 3, which Simpson's rule gets exactly.
+-}
+played : Voice -> Float -> Float -> Float
+played voice a b =
+    if b <= a then
+        0
+
+    else
+        case voice.rateAt of
+            [] ->
+                b - a
+
+            _ ->
+                let
+                    cuts : List Float
+                    cuts =
+                        a
+                            :: (List.concatMap (List.map Tuple.first) voice.rateAt |> List.filter (\time -> time > a && time < b) |> List.sort)
+                            ++ [ b ]
+                in
+                List.map2
+                    (\from to ->
+                        let
+                            -- Just inside the piece: a rate can jump at a point.
+                            inside =
+                                (to - from) * 1.0e-9
+                        in
+                        (to - from) / 6 * (rateAt voice (from + inside) + 4 * rateAt voice ((from + to) / 2) + rateAt voice (to - inside))
+                    )
+                    cuts
+                    (List.drop 1 cuts)
+                    |> List.sum
+
+
+rateAt : Voice -> Float -> Float
+rateAt voice t =
+    List.foldl (\line rate -> rate * volumeAt t line) 1 voice.rateAt
 
 
 toSample : Float -> Int
@@ -185,13 +240,63 @@ voiceSamples request voice source =
                             Nothing
                     )
 
+        -- Wall-clock time of frame i.
+        frameTime : Int -> Float
+        frameTime i =
+            request.startMs + toFloat i * msPerFrame
+
+        -- Where in the source (ms, before looping) each frame is: worked out exactly for
+        -- the first, then a frame at a time.
+        unlooped : List Float
+        unlooped =
+            case voice.rateAt of
+                [] ->
+                    List.map (\i -> voice.startAt + frameTime i - voice.startTime) (List.range 0 (request.frames - 1))
+
+                _ ->
+                    let
+                        -- Where a rate line has a point (a corner, or a jump) in this request.
+                        corners : List Float
+                        corners =
+                            List.concatMap (List.map Tuple.first) voice.rateAt
+                                |> List.filter (\time -> time >= request.startMs && time <= frameTime request.frames)
+
+                        first : Float
+                        first =
+                            sourceMs voice request.startMs
+                    in
+                    List.range 1 (request.frames - 1)
+                        |> List.foldl
+                            (\i ( ( last, lastRate ), acc ) ->
+                                let
+                                    from =
+                                        max voice.startTime (frameTime (i - 1))
+
+                                    to =
+                                        max voice.startTime (frameTime i)
+
+                                    rate =
+                                        rateAt voice to
+
+                                    p =
+                                        if List.any (\corner -> corner >= from && corner <= to) corners then
+                                            -- Exactly, across the corner.
+                                            last + played voice from to
+
+                                        else
+                                            -- The rate is a straight line (or close to one, for
+                                            -- nested lines) between frames.
+                                            last + (to - from) * (lastRate + rate) / 2
+                                in
+                                ( ( p, rate ), p :: acc )
+                            )
+                            ( ( first, rateAt voice (max voice.startTime request.startMs) ), [ first ] )
+                        |> Tuple.second
+                        |> List.reverse
+
         -- Where in the source (ms) the sound is at wall-clock time t, if it is playing.
-        position : Float -> Maybe Float
-        position t =
-            let
-                p =
-                    voice.startAt + t - voice.startTime
-            in
+        position : Float -> Float -> Maybe Float
+        position t p =
             if t < voice.startTime then
                 Nothing
 
@@ -217,9 +322,10 @@ voiceSamples request voice source =
         -- Frames into the source, with a fraction.
         frames : List (Maybe Float)
         frames =
-            List.map
-                (\i -> position (request.startMs + toFloat i * msPerFrame) |> Maybe.map (\p -> p * toFloat source.sampleRate / 1000))
+            List.map2
+                (\i p -> position (frameTime i) p |> Maybe.map (\at -> at * toFloat source.sampleRate / 1000))
                 (List.range 0 (request.frames - 1))
+                unlooped
 
         indexes : List Int
         indexes =
@@ -371,6 +477,7 @@ encodeVoice voice =
         , Postcard.float64 voice.startAt
         , Postcard.float64 voice.volume
         , Postcard.list (Postcard.list (\( t, v ) -> BE.sequence [ Postcard.float64 t, Postcard.float64 v ])) voice.volumeAt
+        , Postcard.list (Postcard.list (\( t, v ) -> BE.sequence [ Postcard.float64 t, Postcard.float64 v ])) voice.rateAt
         , Postcard.maybe (\l -> BE.sequence [ Postcard.float64 l.loopStart, Postcard.float64 l.loopEnd ]) voice.loop
         ]
 
@@ -382,12 +489,17 @@ decodeGraph =
 
 decodeVoice : BD.Decoder Voice
 decodeVoice =
-    BD.map5 (\( source, startTime ) startAt volume timelines loop -> Voice source startTime startAt volume timelines loop)
+    BD.map5 (\( source, startTime ) startAt volume ( timelines, rates ) loop -> Voice source startTime startAt volume timelines rates loop)
         (Postcard.decodeTuple Postcard.decodeUnsigned Postcard.decodeFloat64)
         Postcard.decodeFloat64
         Postcard.decodeFloat64
-        (Postcard.decodeList (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeFloat64 Postcard.decodeFloat64)))
+        (Postcard.decodeTuple decodeLines decodeLines)
         (Postcard.decodeMaybe (BD.map2 (\s e -> { loopStart = s, loopEnd = e }) Postcard.decodeFloat64 Postcard.decodeFloat64))
+
+
+decodeLines : BD.Decoder (List (List ( Float, Float )))
+decodeLines =
+    Postcard.decodeList (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeFloat64 Postcard.decodeFloat64))
 
 
 {-| A source, as the protocol's AudioSource (host/protocol/src/lib.rs).
