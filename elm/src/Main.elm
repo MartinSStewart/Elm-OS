@@ -157,6 +157,9 @@ type Input
       -- The MIDI inputs (USB piano keyboards) now, and bytes one sent: its id, when.
     | MidiDevices (List MidiViewer.Types.Device)
     | MidiInput Int Time.Posix Bytes
+      -- A folder on a USB stick (under /media) listed, and a file read, for the MIDI app.
+    | MidiDir String (Maybe (List String))
+    | MidiFile String (Maybe Bytes)
       -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`).
     | AsyncResponse String (Result String Workers.Answer)
 
@@ -272,6 +275,9 @@ toInput message =
             if path == Brightness.backlightDir then
                 Ok (Brightness (Brightness.Dir entries))
 
+            else if MidiViewer.isMediaPath path then
+                Ok (MidiDir path entries)
+
             else
                 Ok (BootInfo (BootInfo.Dir path entries))
 
@@ -369,6 +375,9 @@ toInput message =
 
         HostMessage.Midi device time data ->
             Ok (MidiInput device time data)
+
+        HostMessage.File path data ->
+            Ok (MidiFile path data)
 
 
 {-| The host sends -1 for a time it doesn't know.
@@ -789,6 +798,12 @@ step event model =
 
         MidiInput device time data ->
             ( { model | midiViewer = MidiViewer.received device time data model.midiViewer }, [] )
+
+        MidiDir path entries ->
+            ( { model | midiViewer = MidiViewer.listed path entries model.midiViewer }, [] )
+
+        MidiFile path data ->
+            ( { model | midiViewer = MidiViewer.fileRead path data model.midiViewer }, [] )
 
         AsyncResponse id result ->
             case stringToAsyncRequestId id of
@@ -1393,6 +1408,9 @@ step event model =
             else if model.uiState.focus == Just (AsciiCollab AsciiCollab.Types.GridArea) && model.asciiCollab.isOpen then
                 AsciiCollab.key (appUiSize AsciiCollabApp model) model.ctrl key model.asciiCollab
                     |> Tuple.mapFirst (\a -> { model | asciiCollab = a })
+
+            else if key == Keyboard.Spacebar && midiSpacebar model then
+                ( { model | midiViewer = MidiViewer.spacebar model.time model.midiViewer }, [] )
 
             else if calculatorFocused model then
                 case ( model.ctrl, Calculator.fromKeyboard key ) of
@@ -2123,7 +2141,8 @@ clickElement model id =
             ( modelViewerClick uiId2 model, [] )
 
         MidiViewer uiId2 ->
-            ( { model | midiViewer = MidiViewer.onClick uiId2 model.midiViewer }, [] )
+            MidiViewer.onClick model.time uiId2 model.midiViewer
+                |> Tuple.mapFirst (\midiViewer -> { model | midiViewer = midiViewer })
 
         ScreenshotViewer uiId2 ->
             ( { model
@@ -2723,6 +2742,25 @@ takeCheckout model =
 
         Nothing ->
             model
+
+
+{-| Whether Space goes back to the MIDI app's start point: the app has a song open, and
+it or nothing has the focus.
+-}
+midiSpacebar : Model -> Bool
+midiSpacebar model =
+    model.midiViewer.isOpen
+        && (model.midiViewer.song /= Nothing)
+        && (case model.uiState.focus of
+                Just (MidiViewer _) ->
+                    True
+
+                Just _ ->
+                    False
+
+                Nothing ->
+                    True
+           )
 
 
 {-| Keys go to the calculator after a click on it, until a click somewhere else.
@@ -4130,12 +4168,15 @@ draw msg beforeDraw =
 -}
 audio : Model -> Audio
 audio model =
-    case model.testSoundAt of
-        Just at ->
-            Audio.audio testSound at
+    Audio.group
+        [ case model.testSoundAt of
+            Just at ->
+                Audio.audio testSound at
 
-        Nothing ->
-            Audio.silence
+            Nothing ->
+                Audio.silence
+        , MidiViewer.audio model.time model.midiViewer
+        ]
 
 
 {-| A second of A (440 Hz), quietly, faded in and out so it doesn't click.

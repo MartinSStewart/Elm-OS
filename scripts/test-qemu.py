@@ -96,6 +96,17 @@ else:
             "-device", "virtio-tablet-pci", "-device", "virtio-mouse-pci",
             "-audiodev", f"wav,id=snd0,path={wav_path},out.frequency=48000,out.channels=2,out.format=s16",
             "-device", "intel-hda", "-device", "hda-output,audiodev=snd0"]
+    # A USB stick (FAT, no partition table) with a song on it, for the MIDI app:
+    # a C major scale up and down, a note a second, each half a second long.
+    stick_path = os.path.join(tmp, "stick.img")
+    song_path = os.path.join(tmp, "Scale.mid")
+    track = bytes([0]) + b"".join(bytes([0x90, n, 100, 96, 0x80, n, 0, 96]) for n in [60, 62, 64, 65, 67, 69, 71, 72, 72, 71, 69, 67, 65, 64, 62, 60])[:-1] + bytes([0, 0xFF, 0x2F, 0])
+    with open(song_path, "wb") as f:
+        f.write(b"MThd" + struct.pack(">IHHH", 6, 0, 1, 96) + b"MTrk" + struct.pack(">I", len(track)) + track)
+    subprocess.run(["mkfs.vfat", "-C", "-n", "SONGS", stick_path, "2048"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["mcopy", "-i", stick_path, song_path, "::Scale.mid"], check=True)
+    boot += ["-device", "qemu-xhci", "-drive", f"if=none,id=songs,format=raw,file={stick_path}",
+             "-device", "usb-storage,drive=songs"]
 midi_path = os.path.join(tmp, "midi.sock")
 serial_ports = ["-serial", f"file:{serial_path}"]
 if not usb:
@@ -430,9 +441,27 @@ if not usb:
     midi.sendall(bytes([60, 0, 64, 0, 67, 0]))
     facts.wait("midi", lambda midi: midi["held"] == [] and midi["played"] == 3, "the three notes to be let go")
     midi.close()
+    print("the MIDI app shows the keys a MIDI keyboard plays (build/midi.png)")
+
+    # A song from a USB stick: the host mounts it read-only under /media
+    # (host/init/src/removable.rs), the app looks through it and opens the .mid file.
+    press("Open .mid file")
+    press("sda/")
+    press("Scale.mid")
+    facts.wait("midi", lambda midi: (midi["song"] or {}).get("notes") == 16, "the MIDI app to open Scale.mid from the USB stick")
+    press("Play")
+    facts.wait("midi", lambda midi: midi["song"]["playing"], "the song to play")
+    time.sleep(1.5)
+    save_png(screen(), f"{ROOT}/build/midi-song.png")
+    press("Start here")
+    facts.wait("midi", lambda midi: midi["song"]["startPoint"] > 0, "Start here to set the start point")
+    press("Pause")
+    facts.wait("midi", lambda midi: not midi["song"]["playing"], "Pause to stop the song")
+    cmd("send-key", keys=[{"type": "qcode", "data": "spc"}])
+    facts.wait("midi", lambda midi: midi["song"]["playing"], "Space to play from the start point")
     press("MIDI")
     windows([], "a second click on MIDI to close it")
-    print("the MIDI app shows the keys a MIDI keyboard plays (build/midi.png)")
+    print("the MIDI app opens a song from a USB stick and plays it (build/midi-song.png)")
 
 # The Code app type checks the module it shows in worker processes (TypeCheck.elm): App,
 # which imports Ui and much of the UI framework, each of those checked by a worker first.

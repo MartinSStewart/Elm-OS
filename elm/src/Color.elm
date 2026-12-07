@@ -26,6 +26,7 @@ module Color exposing
     , midiChannelColor
     , midiKeyColor
     , midiRollColor
+    , midiStartPointColor
     , outlineColor
     , paintPalette
     , pressColor
@@ -438,3 +439,10 @@ midiRollColor { blackLane, line } =
 
     else
         rgb255 34 32 30
+
+
+{-| The MIDI app's start point (where Space goes back to), a line across the roll.
+-}
+midiStartPointColor : Color
+midiStartPointColor =
+    rgb255 240 190 60

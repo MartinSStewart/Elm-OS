@@ -19,3 +19,15 @@ type UiId
     = OpenButton
     | CloseButton
     | ClearButton
+    | PlayButton
+    | ToStartButton
+    | SetStartButton
+    | BackButton
+    | ForwardButton
+    | MuteButton
+    | OpenFileButton
+    | UpButton
+    | CancelButton
+    | FileEntry String
+    | BuiltInSong String
+    | FilesViewport

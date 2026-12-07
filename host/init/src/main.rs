@@ -50,6 +50,7 @@ mod midi;
 mod net;
 mod persist;
 mod programs;
+mod removable;
 mod sleep;
 mod update;
 mod stats;

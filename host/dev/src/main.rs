@@ -492,6 +492,10 @@ impl Runner {
                 files::request(elm::program(), files::Request::ReadBytes { path, offset, length })
             }
             Effect::Sha256 { path, length } => files::request(elm::program(), files::Request::Sha256 { path, length }),
+            Effect::ReadFile { path } => files::request(elm::program(), files::Request::ReadFile { path }),
+            // The desktop mounts USB sticks under /media itself (in /media/<user> on most
+            // Linux desktops): list what is there.
+            Effect::MountRemovable => files::request(elm::program(), files::Request::ListDir { path: "/media".into() }),
             // Elm OS only (e.g. the CPU governor); the Elm program asks often, so stay quiet.
             Effect::WriteSys { .. } => {}
             Effect::AppendFile { path, text } => self.write_data(&path, text.as_bytes(), true),

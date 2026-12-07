@@ -149,7 +149,8 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::AudioGraph { .. }
         | ToElm::AudioNeed { .. }
         | ToElm::AudioRestarted
-        | ToElm::Midi { .. } => return None,
+        | ToElm::Midi { .. }
+        | ToElm::File { .. } => return None,
     })
 }
 

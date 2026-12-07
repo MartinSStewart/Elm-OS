@@ -152,6 +152,8 @@ type ToElm
     | MidiDevices (List MidiViewer.Types.Device)
       -- Bytes from a MIDI input (its id), as they came, and the wall clock then.
     | Midi Int Time.Posix Bytes
+      -- A file Effect.ReadFile asked for, or Nothing if it couldn't be read.
+    | File String (Maybe Bytes)
 
 
 sleepReport : BD.Decoder DebugInfo.Types.SleepReport
@@ -391,6 +393,9 @@ decoder =
                             P.decodeUnsigned
                             P.decodeFloat64
                             P.decodeBytes
+
+                    50 ->
+                        BD.map2 File P.decodeString (P.decodeMaybe P.decodeBytes)
 
                     _ ->
                         BD.fail

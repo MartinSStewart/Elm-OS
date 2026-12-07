@@ -66,7 +66,17 @@ mix request mixer =
         playing : List (List ( Float, Float ))
         playing =
             List.filterMap
-                (\voice -> Dict.get voice.source mixer.sources |> Maybe.andThen (voiceSamples request voice))
+                (\voice ->
+                    Dict.get voice.source mixer.sources
+                        |> Maybe.andThen
+                            (\source ->
+                                if playsDuring request voice source then
+                                    voiceSamples request voice source
+
+                                else
+                                    Nothing
+                            )
+                )
                 mixer.voices
     in
     case playing of
@@ -108,6 +118,28 @@ playsAfter t mixer =
                     False
         )
         mixer.voices
+
+
+{-| Whether a voice that doesn't loop could be heard during the request, cheaply, so
+that a song's notes that have finished or not started yet cost next to nothing.
+-}
+playsDuring : { startMs : Float, frames : Int, sampleRate : Int } -> Voice -> SourceData -> Bool
+playsDuring request voice source =
+    case voice.loop of
+        Just _ ->
+            True
+
+        Nothing ->
+            let
+                lengthMs : Float
+                lengthMs =
+                    toFloat (Bytes.width source.samples // (2 * max 1 source.channels)) * 1000 / toFloat (max 1 source.sampleRate)
+
+                endMs : Float
+                endMs =
+                    request.startMs + toFloat request.frames * 1000 / toFloat (max 1 request.sampleRate)
+            in
+            voice.startTime + max 0 (negate voice.startAt) < endMs && voice.startTime + lengthMs - voice.startAt > request.startMs
 
 
 toSample : Float -> Int

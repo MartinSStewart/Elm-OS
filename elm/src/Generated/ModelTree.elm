@@ -3542,6 +3542,22 @@ field_Main_ScreenshotPreview put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | depth = x })) value.depth
 
 
+tree_MidiViewer_Browser put value =
+    ModelTree.record [ "path", "entries", "problem" ] (field_MidiViewer_Browser put value)
+
+
+field_MidiViewer_Browser put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | path = x })) value.path
+
+        1 ->
+            ModelTree.maybe (ModelTree.list ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | entries = x })) value.entries
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | problem = x })) value.problem
+
+
 tree_MidiViewer_HeldNote put value =
     ModelTree.record [ "device", "channel", "note", "velocity", "start" ] (field_MidiViewer_HeldNote put value)
 
@@ -3565,7 +3581,7 @@ field_MidiViewer_HeldNote put value i =
 
 
 tree_MidiViewer_Model put value =
-    ModelTree.record [ "isOpen", "devices", "parsers", "held", "played", "lastEvent", "lastBytes" ] (field_MidiViewer_Model put value)
+    ModelTree.record [ "isOpen", "devices", "parsers", "held", "played", "lastEvent", "lastBytes", "song", "muted", "browser" ] (field_MidiViewer_Model put value)
 
 
 field_MidiViewer_Model put value i =
@@ -3588,8 +3604,17 @@ field_MidiViewer_Model put value i =
         5 ->
             ModelTree.maybe tree_MidiViewer_Midi_MidiEvent (ModelTree.Put (\x -> ModelTree.apply put { value | lastEvent = x })) value.lastEvent
 
-        _ ->
+        6 ->
             ModelTree.list ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastBytes = x })) value.lastBytes
+
+        7 ->
+            ModelTree.maybe tree_MidiViewer_Song (ModelTree.Put (\x -> ModelTree.apply put { value | song = x })) value.song
+
+        8 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | muted = x })) value.muted
+
+        _ ->
+            ModelTree.maybe tree_MidiViewer_Browser (ModelTree.Put (\x -> ModelTree.apply put { value | browser = x })) value.browser
 
 
 tree_MidiViewer_PlayedNote put value =
@@ -3612,6 +3637,28 @@ field_MidiViewer_PlayedNote put value i =
 
         _ ->
             ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | end = x })) value.end
+
+
+tree_MidiViewer_Song put value =
+    ModelTree.record [ "name", "song", "position", "playingSince", "startPoint" ] (field_MidiViewer_Song put value)
+
+
+field_MidiViewer_Song put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        1 ->
+            tree_MidiViewer_MidiFile_Song (ModelTree.Put (\x -> ModelTree.apply put { value | song = x })) value.song
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+        3 ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startPoint = x })) value.startPoint
 
 
 tree_MidiViewer_Midi_Channel put value =
@@ -3746,6 +3793,41 @@ tree_MidiViewer_Midi_Velocity put value =
     ModelTree.int put value
 
 
+tree_MidiViewer_MidiFile_Song put value =
+    ModelTree.record [ "notes", "durationMs" ] (field_MidiViewer_MidiFile_Song put value)
+
+
+field_MidiViewer_MidiFile_Song put value i =
+    case i of
+        0 ->
+            ModelTree.list tree_MidiViewer_MidiFile_SongNote (ModelTree.Put (\x -> ModelTree.apply put { value | notes = x })) value.notes
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | durationMs = x })) value.durationMs
+
+
+tree_MidiViewer_MidiFile_SongNote put value =
+    ModelTree.record [ "channel", "note", "velocity", "startMs", "endMs" ] (field_MidiViewer_MidiFile_SongNote put value)
+
+
+field_MidiViewer_MidiFile_SongNote put value i =
+    case i of
+        0 ->
+            tree_MidiViewer_Midi_Channel (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x })) value.channel
+
+        1 ->
+            tree_MidiViewer_Midi_Note (ModelTree.Put (\x -> ModelTree.apply put { value | note = x })) value.note
+
+        2 ->
+            tree_MidiViewer_Midi_Velocity (ModelTree.Put (\x -> ModelTree.apply put { value | velocity = x })) value.velocity
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startMs = x })) value.startMs
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | endMs = x })) value.endMs
+
+
 tree_MidiViewer_Types_Device put value =
     ModelTree.record [ "id", "name" ] (field_MidiViewer_Types_Device put value)
 
@@ -3762,19 +3844,113 @@ field_MidiViewer_Types_Device put value i =
 tree_MidiViewer_Types_UiId put value =
     case value of
         MidiViewer.Types.OpenButton ->
-            ModelTree.variant "OpenButton" 0 ModelTree.noChild names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "OpenButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.CloseButton ->
-            ModelTree.variant "CloseButton" 0 ModelTree.noChild names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "CloseButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.ClearButton ->
-            ModelTree.variant "ClearButton" 0 ModelTree.noChild names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "ClearButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.PlayButton ->
+            ModelTree.variant "PlayButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.ToStartButton ->
+            ModelTree.variant "ToStartButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.SetStartButton ->
+            ModelTree.variant "SetStartButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.BackButton ->
+            ModelTree.variant "BackButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.ForwardButton ->
+            ModelTree.variant "ForwardButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.MuteButton ->
+            ModelTree.variant "MuteButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.OpenFileButton ->
+            ModelTree.variant "OpenFileButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.UpButton ->
+            ModelTree.variant "UpButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.CancelButton ->
+            ModelTree.variant "CancelButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.FileEntry _ ->
+            ModelTree.variant "FileEntry" 1 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.BuiltInSong _ ->
+            ModelTree.variant "BuiltInSong" 1 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.FilesViewport ->
+            ModelTree.variant "FilesViewport" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+
+args_MidiViewer_Types_UiId put value i =
+    case value of
+        MidiViewer.Types.OpenButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.CloseButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.ClearButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.PlayButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.ToStartButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.SetStartButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.BackButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.ForwardButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.MuteButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.OpenFileButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.UpButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.CancelButton ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.FileEntry a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Types.FileEntry new))) a0
+
+        MidiViewer.Types.BuiltInSong a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Types.BuiltInSong new))) a0
+
+        MidiViewer.Types.FilesViewport ->
+            ModelTree.noChild i
 
 
 names_MidiViewer_Types_UiId =
     [ "OpenButton"
     , "CloseButton"
     , "ClearButton"
+    , "PlayButton"
+    , "ToStartButton"
+    , "SetStartButton"
+    , "BackButton"
+    , "ForwardButton"
+    , "MuteButton"
+    , "OpenFileButton"
+    , "UpButton"
+    , "CancelButton"
+    , "FilesViewport"
     ]
 
 
@@ -3786,8 +3962,38 @@ choose_MidiViewer_Types_UiId put i =
         1 ->
             ModelTree.apply put MidiViewer.Types.CloseButton
 
-        _ ->
+        2 ->
             ModelTree.apply put MidiViewer.Types.ClearButton
+
+        3 ->
+            ModelTree.apply put MidiViewer.Types.PlayButton
+
+        4 ->
+            ModelTree.apply put MidiViewer.Types.ToStartButton
+
+        5 ->
+            ModelTree.apply put MidiViewer.Types.SetStartButton
+
+        6 ->
+            ModelTree.apply put MidiViewer.Types.BackButton
+
+        7 ->
+            ModelTree.apply put MidiViewer.Types.ForwardButton
+
+        8 ->
+            ModelTree.apply put MidiViewer.Types.MuteButton
+
+        9 ->
+            ModelTree.apply put MidiViewer.Types.OpenFileButton
+
+        10 ->
+            ModelTree.apply put MidiViewer.Types.UpButton
+
+        11 ->
+            ModelTree.apply put MidiViewer.Types.CancelButton
+
+        _ ->
+            ModelTree.apply put MidiViewer.Types.FilesViewport
 
 
 tree_ModelViewer_Model put value =

@@ -118,7 +118,8 @@ suite =
         , Test.test "Clear lets go of held keys"
             (\_ ->
                 play [ ( 0, [ 0x90, 60, 100 ] ) ]
-                    |> MidiViewer.onClick MidiViewer.Types.ClearButton
+                    |> MidiViewer.onClick Nothing MidiViewer.Types.ClearButton
+                    |> Tuple.first
                     |> .held
                     |> Expect.equal []
             )

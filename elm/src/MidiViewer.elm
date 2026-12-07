@@ -1,12 +1,20 @@
 module MidiViewer exposing
-    ( HeldNote
+    ( Browser
+    , HeldNote
     , Model
     , PlayedNote
+    , Song
+    , audio
     , devicesChanged
+    , fileRead
     , init
+    , isMediaPath
     , limits
+    , listed
+    , loadSong
     , onClick
     , received
+    , spacebar
     , testFact
     , view
     )
@@ -23,15 +31,27 @@ The host (host/init/src/midi.rs) sends the keyboard's bytes as they come
 (`received`), with the time it read them; `Midi.feed` puts them together into
 messages. Only the last `keepFor` of notes is kept.
 
+A .mid file can be played too, to practise along with: its notes fall towards the
+keys, sounding as they reach them (MidiViewer/Piano.elm) unless muted. Space goes back
+to a start point and plays from there, so a hard bit can be tried again and again.
+Files are opened from a USB stick: the host mounts sticks read-only under /media
+(host/init/src/removable.rs), and the app looks through their folders.
+
 -}
 
 import App
+import Audio exposing (Audio)
 import Bytes exposing (Bytes)
 import Bytes.Decode as BD
 import Color
 import Coord exposing (Coord)
+import Effect exposing (Effect)
+import Extra.Base64
 import Json.Encode as E
 import MidiViewer.Midi as Midi exposing (Channel, MidiEvent(..), Note, Velocity)
+import MidiViewer.MidiFile as MidiFile
+import MidiViewer.Piano as Piano
+import MidiViewer.Songs as Songs
 import MidiViewer.Types exposing (Device, UiId(..))
 import Sprite exposing (Triangle)
 import Time
@@ -54,6 +74,34 @@ type alias Model =
     , -- The last `keepBytes` bytes that came, oldest first, shown as they are under the
       -- keyboard: what a keyboard (or a USB MIDI cable) really sends.
       lastBytes : List Int
+    , -- The .mid file being practised, if any.
+      song : Maybe Song
+    , muted : Bool
+    , -- Looking for a .mid file to open.
+      browser : Maybe Browser
+    }
+
+
+{-| A folder on a USB stick, and what is in it once listed (Nothing until then); or why
+the last thing clicked couldn't be opened.
+-}
+type alias Browser =
+    { path : String
+    , entries : Maybe (List String)
+    , problem : Maybe String
+    }
+
+
+{-| A song, and where it is: `position` (ms into it) as of `playingSince`, or where it
+is paused.
+-}
+type alias Song =
+    { name : String
+    , song : MidiFile.Song
+    , position : Int
+    , playingSince : Maybe Time.Posix
+    , -- Where Space goes back to.
+      startPoint : Int
     }
 
 
@@ -84,7 +132,39 @@ init =
     , played = []
     , lastEvent = Nothing
     , lastBytes = []
+    , song = Nothing
+    , muted = False
+    , browser = Nothing
     }
+
+
+{-| Where the host mounts USB sticks.
+-}
+mediaDir : String
+mediaDir =
+    "/media"
+
+
+isMediaPath : String -> Bool
+isMediaPath path =
+    path == mediaDir || String.startsWith (mediaDir ++ "/") path
+
+
+isMidiFile : String -> Bool
+isMidiFile name =
+    String.endsWith ".mid" (String.toLower name) || String.endsWith ".midi" (String.toLower name)
+
+
+{-| The folder a path is in.
+-}
+parent : String -> String
+parent path =
+    String.split "/" path |> List.reverse |> List.drop 1 |> List.reverse |> String.join "/"
+
+
+fileName : String -> String
+fileName path =
+    String.split "/" path |> List.reverse |> List.head |> Maybe.withDefault path
 
 
 keepBytes : Int
@@ -104,19 +184,373 @@ keepNotes =
     2000
 
 
-onClick : UiId -> Model -> Model
-onClick id model =
+{-| A click on one of the app's buttons, at wall-clock time `now`.
+-}
+onClick : Maybe Time.Posix -> UiId -> Model -> ( Model, List Effect )
+onClick now id model =
+    case id of
+        OpenFileButton ->
+            ( { model | browser = Just { path = mediaDir, entries = Nothing, problem = Nothing }, song = Maybe.map (pause now) model.song }
+            , [ Effect.MountRemovable ]
+            )
+
+        UpButton ->
+            case model.browser of
+                Just browser ->
+                    if browser.path == mediaDir then
+                        ( model, [] )
+
+                    else
+                        ( { model | browser = Just { path = parent browser.path, entries = Nothing, problem = Nothing } }
+                        , [ Effect.ListDir (parent browser.path) ]
+                        )
+
+                Nothing ->
+                    ( model, [] )
+
+        CancelButton ->
+            ( { model | browser = Nothing }, [] )
+
+        FileEntry name ->
+            case model.browser of
+                Just browser ->
+                    let
+                        path =
+                            browser.path ++ "/" ++ name
+                    in
+                    if isMidiFile name then
+                        ( { model | browser = Just { browser | problem = Just ("Opening " ++ name ++ "...") } }, [ Effect.ReadFile path ] )
+
+                    else
+                        -- A folder, most likely: if it isn't, listing it says so.
+                        ( { model | browser = Just { path = path, entries = Nothing, problem = Nothing } }, [ Effect.ListDir path ] )
+
+                Nothing ->
+                    ( model, [] )
+
+        FilesViewport ->
+            ( model, [] )
+
+        BuiltInSong name ->
+            case List.filter (\song -> song.name == name) Songs.builtIn of
+                song :: _ ->
+                    case loadSong song.name (Extra.Base64.toBytes song.base64) model of
+                        Ok loaded ->
+                            ( { loaded | browser = Nothing }, [] )
+
+                        Err problem ->
+                            ( { model | browser = Maybe.map (\browser -> { browser | problem = Just (name ++ ": " ++ problem) }) model.browser }, [] )
+
+                [] ->
+                    ( model, [] )
+
+        OpenButton ->
+            ( onClickModel now id model, [] )
+
+        CloseButton ->
+            ( onClickModel now id model, [] )
+
+        ClearButton ->
+            ( onClickModel now id model, [] )
+
+        PlayButton ->
+            ( onClickModel now id model, [] )
+
+        ToStartButton ->
+            ( onClickModel now id model, [] )
+
+        SetStartButton ->
+            ( onClickModel now id model, [] )
+
+        BackButton ->
+            ( onClickModel now id model, [] )
+
+        ForwardButton ->
+            ( onClickModel now id model, [] )
+
+        MuteButton ->
+            ( onClickModel now id model, [] )
+
+
+{-| What is in a folder on a USB stick (Nothing: it couldn't be listed).
+-}
+listed : String -> Maybe (List String) -> Model -> Model
+listed path entries model =
+    case model.browser of
+        Just browser ->
+            if path /= browser.path then
+                model
+
+            else
+                case entries of
+                    Just names ->
+                        { model
+                            | browser =
+                                Just
+                                    { browser
+                                        | entries =
+                                            Just (List.filter isListed names)
+                                    }
+                        }
+
+                    Nothing ->
+                        if path == mediaDir then
+                            { model | browser = Just { browser | entries = Just [] } }
+
+                        else
+                            -- Not a folder: back up, saying so.
+                            { model
+                                | browser =
+                                    Just
+                                        { path = parent path
+                                        , entries = Nothing
+                                        , problem = Just (fileName path ++ " isn't a .mid file or a folder.")
+                                        }
+                            }
+
+        Nothing ->
+            model
+
+
+{-| What the browser lists: .mid files, and what look like folders (no extension), but
+not hidden files, nor what Windows keeps on sticks.
+-}
+isListed : String -> Bool
+isListed name =
+    let
+        extension =
+            case List.reverse (String.split "." name) of
+                last :: _ :: _ ->
+                    Just last
+
+                _ ->
+                    Nothing
+    in
+    not (String.startsWith "." name)
+        && (name /= "System Volume Information")
+        && (case extension of
+                Just ext ->
+                    isMidiFile name || String.length ext > 4 || String.contains " " ext
+
+                Nothing ->
+                    True
+           )
+
+
+{-| A file the browser asked for, read (Nothing: it couldn't be).
+-}
+fileRead : String -> Maybe Bytes -> Model -> Model
+fileRead path data model =
+    case model.browser of
+        Just browser ->
+            if parent path /= browser.path then
+                model
+
+            else
+                case data of
+                    Just bytes ->
+                        case loadSong (fileName path) bytes model of
+                            Ok loaded ->
+                                { loaded | browser = Nothing }
+
+                            Err problem ->
+                                { model | browser = Just { browser | problem = Just (fileName path ++ ": " ++ problem) } }
+
+                    Nothing ->
+                        { model | browser = Just { browser | problem = Just ("Couldn't read " ++ fileName path ++ ". Was the stick taken out?") } }
+
+        Nothing ->
+            model
+
+
+onClickModel : Maybe Time.Posix -> UiId -> Model -> Model
+onClickModel now id model =
     case id of
         OpenButton ->
             { model | isOpen = not model.isOpen }
 
         CloseButton ->
-            { model | isOpen = False }
+            { model | isOpen = False, song = Maybe.map (pause now) model.song }
+
+        PlayButton ->
+            { model
+                | song =
+                    Maybe.map
+                        (\song ->
+                            if isPlaying now song then
+                                pause now song
+
+                            else if positionAt now song >= song.song.durationMs then
+                                -- At the end: from the start point again.
+                                play now { song | position = song.startPoint, playingSince = Nothing }
+
+                            else
+                                play now song
+                        )
+                        model.song
+            }
+
+        ToStartButton ->
+            spacebar now model
+
+        SetStartButton ->
+            { model | song = Maybe.map (\song -> { song | startPoint = positionAt now song }) model.song }
+
+        BackButton ->
+            { model | song = Maybe.map (moveBy now -5000) model.song }
+
+        ForwardButton ->
+            { model | song = Maybe.map (moveBy now 5000) model.song }
+
+        MuteButton ->
+            { model | muted = not model.muted }
+
+        OpenFileButton ->
+            model
+
+        UpButton ->
+            model
+
+        CancelButton ->
+            model
+
+        FileEntry _ ->
+            model
+
+        BuiltInSong _ ->
+            model
+
+        FilesViewport ->
+            model
 
         ClearButton ->
             -- Lets go of held keys too: a key whose release got lost (a cable that
             -- garbles bytes) would otherwise stay held.
             { model | held = [], played = [], lastEvent = Nothing, lastBytes = [] }
+
+
+{-| A .mid file, read: it is paused at its start, where its start point is too, or it
+couldn't be read (why).
+-}
+loadSong : String -> Bytes -> Model -> Result String Model
+loadSong name data model =
+    MidiFile.fromBytes data
+        |> Result.map
+            (\song ->
+                { model | song = Just { name = name, song = song, position = 0, playingSince = Nothing, startPoint = 0 } }
+            )
+
+
+{-| Space: back to the start point, and play from there.
+-}
+spacebar : Maybe Time.Posix -> Model -> Model
+spacebar now model =
+    { model | song = Maybe.map (\song -> play now { song | position = song.startPoint, playingSince = Nothing }) model.song }
+
+
+{-| Where the song is at time `now`, in ms (before the first frame, where it was last).
+-}
+positionAt : Maybe Time.Posix -> Song -> Int
+positionAt maybeNow song =
+    case song.playingSince of
+        Just since ->
+            case maybeNow of
+                Just now ->
+                    song.position + max 0 (Time.posixToMillis now - Time.posixToMillis since)
+
+                Nothing ->
+                    song.position
+
+        Nothing ->
+            song.position
+
+
+{-| Playing, and not past its end yet.
+-}
+isPlaying : Maybe Time.Posix -> Song -> Bool
+isPlaying now song =
+    song.playingSince /= Nothing && positionAt now song < song.song.durationMs
+
+
+play : Maybe Time.Posix -> Song -> Song
+play now song =
+    -- Without a clock yet (no frame since starting), it waits paused.
+    { song | position = positionAt now song, playingSince = now }
+
+
+pause : Maybe Time.Posix -> Song -> Song
+pause now song =
+    { song | position = min song.song.durationMs (positionAt now song), playingSince = Nothing }
+
+
+moveBy : Maybe Time.Posix -> Int -> Song -> Song
+moveBy now ms song =
+    let
+        position =
+            clamp 0 song.song.durationMs (positionAt now song + ms)
+    in
+    { song
+        | position = position
+        , playingSince =
+            case song.playingSince of
+                Just _ ->
+                    now
+
+                Nothing ->
+                    Nothing
+    }
+
+
+
+-- SOUND
+
+
+{-| The song's notes, while it plays and isn't muted (`Persist.Config`'s `audio`).
+
+Only the notes around now are given, so that a long song isn't thousands of sounds at
+once; which ones changes every few seconds rather than every frame, as the audio
+process is sent the whole description each time it changes.
+
+-}
+audio : Maybe Time.Posix -> Model -> Audio
+audio now model =
+    case model.song of
+        Just song ->
+            case song.playingSince of
+                Just since ->
+                    if model.muted then
+                        Audio.silence
+
+                    else
+                        let
+                            at =
+                                positionAt now song
+
+                            -- The notes starting in this window of the song: back far
+                            -- enough for the lowest notes (the longest sounds) to ring out,
+                            -- and on past where the next window starts.
+                            window =
+                                (at // 2000) * 2000
+
+                            from =
+                                max song.position (window - 6000)
+
+                            to =
+                                window + 4000
+
+                            wallClock ms =
+                                Time.millisToPosix (Time.posixToMillis since + ms - song.position)
+                        in
+                        song.song.notes
+                            |> List.filter (\note -> note.startMs >= from && note.startMs < to && note.endMs + 200 > window)
+                            |> List.map (\note -> Piano.note note.note note.velocity (wallClock note.startMs) (wallClock note.endMs))
+                            |> Audio.group
+
+                Nothing ->
+                    Audio.silence
+
+        Nothing ->
+            Audio.silence
 
 
 {-| The MIDI inputs now. Keys held on one that has gone (or was opened again, which a
@@ -240,6 +674,20 @@ testFact model =
         [ ( "devices", E.list (\device -> E.string device.name) model.devices )
         , ( "held", E.list (\held -> E.string (Midi.noteName held.note)) model.held )
         , ( "played", E.int (List.length model.played) )
+        , ( "song"
+          , case model.song of
+                Just song ->
+                    E.object
+                        [ ( "name", E.string song.name )
+                        , ( "notes", E.int (List.length song.song.notes) )
+                        , ( "playing", E.bool (song.playingSince /= Nothing) )
+                        , ( "startPoint", E.int song.startPoint )
+                        ]
+
+                Nothing ->
+                    E.null
+          )
+        , ( "muted", E.bool model.muted )
         ]
 
 
@@ -297,7 +745,11 @@ rows maybeNow model size =
                     )
                     (devicesText model.devices)
                 )
-                (Ui.button { id = UiId.MidiViewer ClearButton, pad = Ui.paddingXY 6 3 } (Ui.text "Clear"))
+                (Ui.row 6
+                    [ Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.paddingXY 6 3 } (Ui.text "Open .mid file")
+                    , Ui.button { id = UiId.MidiViewer ClearButton, pad = Ui.paddingXY 6 3 } (Ui.text "Clear")
+                    ]
+                )
 
         footer =
             Ui.column 2
@@ -320,8 +772,11 @@ rows maybeNow model size =
                     )
                 ]
 
+        controls =
+            songControls maybeNow model
+
         rollSize =
-            Coord.xy width (Coord.yRaw size - Coord.yRaw (Ui.size header) - Coord.yRaw (Ui.size footer) - 2 * gap |> max 40)
+            Coord.xy width (Coord.yRaw size - Coord.yRaw (Ui.size header) - Coord.yRaw (Ui.size controls) - Coord.yRaw (Ui.size footer) - 3 * gap |> max 40)
 
         -- Before the first frame, the newest note's time.
         now =
@@ -335,11 +790,157 @@ rows maybeNow model size =
                         |> List.maximum
                         |> Maybe.withDefault 0
     in
-    Ui.column gap
-        [ header
-        , Ui.quads { size = rollSize, triangles = pianoRoll now rollSize model }
-        , footer
+    case model.browser of
+        Just browser ->
+            Ui.column gap
+                [ header
+                , files browser (Coord.xy width (Coord.yRaw size - Coord.yRaw (Ui.size header) - gap))
+                ]
+
+        Nothing ->
+            Ui.column gap
+                [ header
+                , controls
+                , Ui.quads
+                    { size = rollSize
+                    , triangles =
+                        case model.song of
+                            Just song ->
+                                songRoll (positionAt maybeNow song) rollSize model song
+
+                            Nothing ->
+                                pianoRoll now rollSize model
+                    }
+                , footer
+                ]
+
+
+{-| Looking through a USB stick's folders for a .mid file, in `size`.
+-}
+files : Browser -> Coord UiPixels -> Ui.Element UiId.UiId
+files browser size =
+    let
+        button id label =
+            Ui.button { id = UiId.MidiViewer id, pad = Ui.paddingXY 6 3 } (Ui.text label)
+
+        builtIn =
+            Ui.column 2
+                (Ui.text "Built in"
+                    :: List.map (\song -> button (BuiltInSong song.name) song.name) Songs.builtIn
+                )
+
+        top =
+            Ui.column 4
+                [ Ui.row 6
+                    ((if browser.path == mediaDir then
+                        []
+
+                      else
+                        [ button UpButton "Up" ]
+                     )
+                        ++ [ button CancelButton "Cancel"
+                           , Ui.colorText Color.dimTextColor (String.dropLeft (String.length mediaDir) browser.path |> (\shown -> "USB stick" ++ shown))
+                           ]
+                    )
+                , case browser.problem of
+                    Just problem ->
+                        Ui.colorText Color.errorColor problem
+
+                    Nothing ->
+                        Ui.empty
+                ]
+
+        list =
+            case browser.entries of
+                Nothing ->
+                    Ui.colorText Color.dimTextColor "Looking..."
+
+                Just [] ->
+                    Ui.colorText Color.dimTextColor
+                        (if browser.path == mediaDir then
+                            "No USB stick found. Plug one in with .mid files on it, then click Open .mid file again."
+
+                         else
+                            "This folder is empty."
+                        )
+
+                Just entries ->
+                    Ui.column 2
+                        (List.map
+                            (\name ->
+                                if isMidiFile name then
+                                    button (FileEntry name) name
+
+                                else
+                                    Ui.button { id = UiId.MidiViewer (FileEntry name), pad = Ui.paddingXY 6 3 } (Ui.colorText Color.dimTextColor (name ++ "/"))
+                            )
+                            entries
+                        )
+    in
+    Ui.column 4
+        [ builtIn
+        , top
+        , Ui.viewport
+            { id = UiId.MidiViewer FilesViewport, viewportHeight = Units.ui (max 20 (Coord.yRaw size - Coord.yRaw (Ui.size builtIn) - Coord.yRaw (Ui.size top) - 8)) }
+            list
         ]
+
+
+{-| Playing the song: where it is, and buttons to move about in it.
+-}
+songControls : Maybe Time.Posix -> Model -> Ui.Element UiId.UiId
+songControls now model =
+    case model.song of
+        Just song ->
+            let
+                button id label =
+                    Ui.button { id = UiId.MidiViewer id, pad = Ui.paddingXY 6 3 } (Ui.text label)
+            in
+            Ui.column 4
+                [ Ui.row 6
+                    [ button PlayButton
+                        (if isPlaying now song then
+                            "Pause"
+
+                         else
+                            "Play"
+                        )
+                    , button ToStartButton "To start (Space)"
+                    , button SetStartButton "Start here"
+                    , button BackButton "-5 s"
+                    , button ForwardButton "+5 s"
+                    , button MuteButton
+                        (if model.muted then
+                            "Unmute"
+
+                         else
+                            "Mute"
+                        )
+                    ]
+                , Ui.colorText Color.dimTextColor
+                    (song.name
+                        ++ "   "
+                        ++ clock (positionAt now song)
+                        ++ " / "
+                        ++ clock song.song.durationMs
+                        ++ "   start "
+                        ++ clock song.startPoint
+                    )
+                ]
+
+        Nothing ->
+            Ui.colorText Color.dimTextColor "No song open."
+
+
+{-| Minutes, seconds and tenths: 1:05.3
+-}
+clock : Int -> String
+clock ms =
+    String.fromInt (ms // 60000)
+        ++ ":"
+        ++ String.padLeft 2 '0' (String.fromInt (modBy 60 (ms // 1000)))
+        ++ "."
+        ++ String.fromInt (modBy 10 (ms // 100))
 
 
 hex : Int -> String
@@ -597,29 +1198,140 @@ pianoRoll now size model =
 
                 Nothing ->
                     Color.midiKeyColor (not (Midi.isBlackKey note))
+    in
+    background ++ seconds ++ playedNotes ++ heldNotes ++ keys l keyColor whites blacks
 
-        keys =
-            rect (Color.midiKeyColor False) l.left l.rollHeight width l.keysHeight
+
+{-| A song's notes falling to the keys: the one at the keys sounds now (`at`, ms into the
+song). The start point is a line across.
+-}
+songRoll : Int -> Coord UiPixels -> Model -> Song -> List (Triangle UiPixels)
+songRoll at size model song =
+    let
+        l =
+            layout size
+
+        width =
+            l.whiteWidth * toFloat whiteKeys
+
+        ( whites, blacks ) =
+            List.partition (\note -> not (Midi.isBlackKey note)) (List.range lowest highest)
+
+        y : Int -> Float
+        y ms =
+            l.rollHeight - toFloat (ms - at) * pixelsPerSecond / 1000
+
+        -- How far ahead the roll shows.
+        ahead =
+            ceiling (l.rollHeight * 1000 / pixelsPerSecond)
+
+        shown =
+            List.filter (\note -> note.endMs >= at && note.startMs <= at + ahead) song.song.notes
+
+        sounding =
+            List.filter (\note -> note.startMs <= at) shown
+
+        background =
+            rect (Color.midiRollColor { blackLane = False, line = False }) l.left 0 width l.rollHeight
                 ++ List.concatMap
                     (\note ->
                         let
                             ( x, w ) =
                                 lane l note
                         in
-                        rect (keyColor note) x (l.rollHeight + 1) (w - 1) (l.keysHeight - 1)
-                    )
-                    whites
-                ++ List.concatMap
-                    (\note ->
-                        let
-                            ( x, w ) =
-                                lane l note
-                        in
-                        rect (keyColor note) x l.rollHeight w (l.keysHeight * 0.62)
+                        rect (Color.midiRollColor { blackLane = True, line = False }) x 0 w l.rollHeight
                     )
                     blacks
+                ++ List.concatMap
+                    (\note ->
+                        if modBy 12 note == 0 || modBy 12 note == 5 then
+                            rect (Color.midiRollColor { blackLane = False, line = True }) (Tuple.first (lane l note)) 0 1 l.rollHeight
+
+                        else
+                            []
+                    )
+                    whites
+
+        seconds =
+            List.range (at // 1000 + 1) ((at + ahead) // 1000)
+                |> List.concatMap (\second -> rect (Color.midiRollColor { blackLane = False, line = True }) l.left (y (second * 1000)) width 1)
+
+        startLine =
+            if song.startPoint >= at && song.startPoint <= at + ahead then
+                rect Color.midiStartPointColor l.left (y song.startPoint - 1) width 2
+
+            else
+                []
+
+        noteRect : MidiFile.SongNote -> List (Triangle UiPixels)
+        noteRect note =
+            let
+                ( x, w ) =
+                    lane l note.note
+
+                top =
+                    max 0 (y note.endMs)
+
+                bottom =
+                    min l.rollHeight (y note.startMs)
+            in
+            if note.note < lowest || note.note > highest || bottom <= 0 then
+                []
+
+            else
+                rect
+                    (Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity })
+                    (x + 1)
+                    top
+                    (w - 2)
+                    (max 2 (bottom - top))
+
+        ( blackNotes, whiteNotes ) =
+            List.partition (\note -> Midi.isBlackKey note.note) shown
+
+        -- A key the song plays now, or one held on the keyboard.
+        keyColor key =
+            case List.filter (\note -> note.note == key) sounding |> List.head of
+                Just note ->
+                    Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey key, velocity = 127 }
+
+                Nothing ->
+                    case List.filter (\held -> held.note == key) model.held |> List.head of
+                        Just held ->
+                            Color.midiChannelColor { channel = held.channel, blackKey = Midi.isBlackKey key, velocity = 127 }
+
+                        Nothing ->
+                            Color.midiKeyColor (not (Midi.isBlackKey key))
     in
-    background ++ seconds ++ playedNotes ++ heldNotes ++ keys
+    background
+        ++ seconds
+        ++ List.concatMap noteRect whiteNotes
+        ++ List.concatMap noteRect blackNotes
+        ++ startLine
+        ++ keys l keyColor whites blacks
+
+
+keys : Layout -> (Note -> Color.Color) -> List Note -> List Note -> List (Triangle UiPixels)
+keys l keyColor whites blacks =
+    rect (Color.midiKeyColor False) l.left l.rollHeight (l.whiteWidth * toFloat whiteKeys) l.keysHeight
+        ++ List.concatMap
+            (\note ->
+                let
+                    ( x, w ) =
+                        lane l note
+                in
+                rect (keyColor note) x (l.rollHeight + 1) (w - 1) (l.keysHeight - 1)
+            )
+            whites
+        ++ List.concatMap
+            (\note ->
+                let
+                    ( x, w ) =
+                        lane l note
+                in
+                rect (keyColor note) x l.rollHeight w (l.keysHeight * 0.62)
+            )
+            blacks
 
 
 rect : Color.Color -> Float -> Float -> Float -> Float -> List (Triangle UiPixels)

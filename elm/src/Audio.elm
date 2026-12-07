@@ -1,7 +1,7 @@
 module Audio exposing
     ( Audio, audio, audioWithConfig, audioDefaultConfig, PlayAudioConfig, LoopConfig, group, silence
     , scaleVolume, scaleVolumeAt, offsetBy
-    , Source, length, fromWav, fromSamples
+    , Source, length, fromWav, fromSamples, atSpeed
     , SourceData, sourceData, Voice, voices
     )
 
@@ -31,7 +31,7 @@ doesn't make the sound stutter.
 
 # Sources
 
-@docs Source, length, fromWav, fromSamples
+@docs Source, length, fromWav, fromSamples, atSpeed
 
 
 # For Persist.elm and AudioMix.elm
@@ -246,6 +246,21 @@ fromSamples sampleRate samples =
     makeSource sampleRate
         1
         (BE.encode (BE.sequence (List.map (\s -> BE.signedInt16 LE (round (32767 * clamp -1 1 s))) samples)))
+
+
+{-| The same samples played `ratio` times as fast: higher by that ratio (an octave up
+at 2), and shorter. It is a source of its own, with another sample rate, so a sound's
+speed is fixed from its start, unlike elm-audio's `playbackRate`. Samples are kept once
+however many speeds they are played at, but sent to the audio process for each.
+-}
+atSpeed : Float -> Source -> Source
+atSpeed ratio (Source data) =
+    let
+        sampleRate : Int
+        sampleRate =
+            max 1 (round (toFloat data.sampleRate * ratio))
+    in
+    Source { data | sampleRate = sampleRate, id = modBy 4294967296 (33 * data.id + sampleRate) }
 
 
 makeSource : Int -> Int -> Bytes -> Source

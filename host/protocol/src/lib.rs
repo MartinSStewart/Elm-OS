@@ -301,6 +301,11 @@ pub enum Effect {
         samples: Vec<u8>,
         more: bool,
     },
+    /// Mounts the USB sticks plugged in, read-only, under /media (removable.rs), and
+    /// unmounts those taken out. Answered with `ToElm::Dir` for /media.
+    MountRemovable,
+    /// Reads a whole file (at most 16 MiB). Answered with `ToElm::File`.
+    ReadFile { path: String },
 }
 
 /// A sound for the audio process: 16-bit little-endian samples, `channels` (1 or 2) of
@@ -660,6 +665,13 @@ pub enum ToElm {
         #[serde(with = "serde_bytes")]
         data: Vec<u8>,
     },
+    /// A file `Effect::ReadFile` asked for: null if it couldn't be read, or is over
+    /// 16 MiB.
+    File {
+        path: String,
+        #[serde(with = "serde_bytes")]
+        data: Option<Vec<u8>>,
+    },
 }
 
 /// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
@@ -861,6 +873,8 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::AsyncDone { .. } => "AsyncDone",
         Effect::Audio { .. } => "Audio",
         Effect::AudioSamples { .. } => "AudioSamples",
+        Effect::MountRemovable => "MountRemovable",
+        Effect::ReadFile { .. } => "ReadFile",
     }
 }
 
@@ -940,9 +954,11 @@ mod tests {
             Effect::AsyncDone { .. } => "asyncDone",
             Effect::Audio { .. } => "audio",
             Effect::AudioSamples { .. } => "audioSamples",
+            Effect::MountRemovable => "mountRemovable",
+            Effect::ReadFile { .. } => "readFile",
         }
     }
-    const EFFECT_TAGS: usize = 36;
+    const EFFECT_TAGS: usize = 38;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -996,9 +1012,10 @@ mod tests {
             ToElm::AudioRestarted => "audioRestarted",
             ToElm::MidiDevices { .. } => "midiDevices",
             ToElm::Midi { .. } => "midi",
+            ToElm::File { .. } => "file",
         }
     }
-    const TO_ELM_TAGS: usize = 50;
+    const TO_ELM_TAGS: usize = 51;
 
     #[test]
     fn reads_the_render_example() {

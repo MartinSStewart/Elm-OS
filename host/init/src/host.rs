@@ -464,6 +464,12 @@ impl Host {
                     files::request(self.program, Request::ReadBytes { path, offset, length })
                 }
                 Effect::Sha256 { path, length } => files::request(self.program, Request::Sha256 { path, length }),
+                Effect::ReadFile { path } => files::request(self.program, Request::ReadFile { path }),
+                Effect::MountRemovable => files::request_after(
+                    self.program,
+                    crate::removable::mount_all,
+                    Request::ListDir { path: crate::removable::MEDIA.to_string() },
+                ),
                 Effect::WriteSys { path, text } => files::write_sys(path, text),
                 Effect::AppendFile { path, text } => persist::append_file(path, text),
                 Effect::WriteFile { path, data } => persist::write_file(path, data),

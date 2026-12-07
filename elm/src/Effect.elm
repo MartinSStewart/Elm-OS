@@ -162,6 +162,11 @@ type Effect
       -- 16-bit, left and right, and whether anything plays after them (else the host
       -- stops the sound card until the next Audio).
     | AudioSamples { startMs : Float, samples : Bytes, more : Bool }
+      -- Mount the USB sticks plugged in, read-only, under /media; answered with the
+      -- Dir of /media.
+    | MountRemovable
+      -- A whole file (at most 16 MiB), answered with HostMessage.File.
+    | ReadFile String
 
 
 type PowerAction
@@ -469,3 +474,9 @@ encode effect =
                         0
                     )
                 ]
+
+        MountRemovable ->
+            Postcard.variant 36 []
+
+        ReadFile path ->
+            Postcard.variant 37 [ Postcard.string path ]
