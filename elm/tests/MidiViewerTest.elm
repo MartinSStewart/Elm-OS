@@ -140,7 +140,7 @@ suite =
                         Just (Time.millisToPosix 4000)
 
                     playing =
-                        { name = "song", song = { notes = [], durationMs = 60000 }, position = 5000, playingSince = startedAt, startPoint = 2000 }
+                        { name = "song", song = { notes = [], durationMs = 60000 }, position = 5000, playingSince = startedAt, tempoPercent = 100, startPoint = 2000 }
 
                     start =
                         withSong playing
@@ -160,5 +160,26 @@ suite =
                 , MidiViewer.spacebar laterAt start |> MidiViewer.scrolled laterAt -100 |> MidiViewer.spacebar laterAt |> positionAndPlaying
                 ]
                     |> Expect.equal [ Just ( 2000, False ), Just ( 2000, True ), Just ( 2000, False ) ]
+            )
+        , Test.test "tempo speeds the song up and Space waits for the delay"
+            (\_ ->
+                let
+                    base =
+                        MidiViewer.init
+
+                    song =
+                        { name = "song", song = { notes = [], durationMs = 60000 }, position = 0, playingSince = Nothing, tempoPercent = 100, startPoint = 0 }
+
+                    typed =
+                        MidiViewer.settingsTyped (Just (at 0)) { tempo = "200", delay = "2.5" } { base | song = Just song }
+
+                    started =
+                        MidiViewer.spacebar (Just (at 1000)) typed
+
+                    positionAtMs ms model =
+                        Maybe.map (\s -> MidiViewer.positionAt (Just (at ms)) s) model.song
+                in
+                [ positionAtMs 3000 started, positionAtMs 4500 started ]
+                    |> Expect.equal [ Just 0, Just 2000 ]
             )
         ]

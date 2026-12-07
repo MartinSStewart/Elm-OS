@@ -32,3 +32,5 @@ type UiId
     | BuiltInSong String
     | FilesViewport
     | RollArea
+    | TempoInput
+    | DelayInput

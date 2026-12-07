@@ -596,7 +596,10 @@ init =
     , weatherOpen = True
     , upgradingTo = Nothing
     , reflashNeeded = Nothing
-    , uiState = Ui.init
+    , uiState =
+        Ui.init
+            |> Ui.insertElement (MidiViewer MidiViewer.Types.TempoInput) (TextInputState (TextInput.paste "100" TextInput.init))
+            |> Ui.insertElement (MidiViewer MidiViewer.Types.DelayInput) (TextInputState (TextInput.paste "0" TextInput.init))
     , showUiBorders = False
     , inspected = Nothing
     , screenshotViewer = ScreenshotViewer.init
@@ -1455,6 +1458,9 @@ step event model =
                 AsciiCollab.key (appUiSize AsciiCollabApp model) model.ctrl key model.asciiCollab
                     |> Tuple.mapFirst (\a -> { model | asciiCollab = a })
 
+            else if midiInputFocused model then
+                ( midiInputKey key model, [] )
+
             else if key == Keyboard.Spacebar && midiSpacebar model then
                 ( { model | midiViewer = MidiViewer.spacebar model.time model.midiViewer }, [] )
 
@@ -2218,7 +2224,22 @@ clickElement model id =
 
         MidiViewer uiId2 ->
             MidiViewer.onClick model.time uiId2 model.midiViewer
-                |> Tuple.mapFirst (\midiViewer -> { model | midiViewer = midiViewer })
+                |> Tuple.mapFirst
+                    (\midiViewer ->
+                        { model
+                            | midiViewer = midiViewer
+                            , uiState =
+                                case uiId2 of
+                                    MidiViewer.Types.TempoInput ->
+                                        Ui.setFocus (Just (MidiViewer uiId2)) model.uiState
+
+                                    MidiViewer.Types.DelayInput ->
+                                        Ui.setFocus (Just (MidiViewer uiId2)) model.uiState
+
+                                    _ ->
+                                        model.uiState
+                        }
+                    )
 
         ScreenshotViewer uiId2 ->
             ( { model
@@ -2613,6 +2634,31 @@ emailKey field key model =
             )
 
 
+dragSelectMidi : UiId -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+dragSelectMidi focus mouse position model =
+    { model
+        | uiState =
+            Ui.updateElement
+                focus
+                (\maybe ->
+                    TextInput.mouseDownMove
+                        MidiViewer.inputStyle
+                        mouse
+                        position
+                        (case maybe of
+                            Just (TextInputState state) ->
+                                state
+
+                            _ ->
+                                TextInput.init
+                        )
+                        |> TextInputState
+                        |> Just
+                )
+                model.uiState
+    }
+
+
 dragSelectEmail : UiId -> Coord UiPixels -> Coord UiPixels -> Model -> Model
 dragSelectEmail focus mouse position model =
     case focus of
@@ -2819,6 +2865,53 @@ takeCheckout model =
                 | history = History.clearCheckout model.history
                 , code = code
                 , uiState = uiState
+            }
+
+        Nothing ->
+            model
+
+
+{-| The Tempo or Delay box of the MIDI app has the focus.
+-}
+midiInputFocused : Model -> Bool
+midiInputFocused model =
+    model.midiViewer.isOpen
+        && (case model.uiState.focus of
+                Just (MidiViewer MidiViewer.Types.TempoInput) ->
+                    True
+
+                Just (MidiViewer MidiViewer.Types.DelayInput) ->
+                    True
+
+                _ ->
+                    False
+           )
+
+
+{-| A key typed in the MIDI app's Tempo or Delay box: Enter leaves it, and what it says
+sets the speed and the delay.
+-}
+midiInputKey : Key -> Model -> Model
+midiInputKey key model =
+    case model.uiState.focus of
+        Just focus ->
+            let
+                typed : Model
+                typed =
+                    if key == Keyboard.Enter then
+                        { model | uiState = Ui.setFocus Nothing model.uiState }
+
+                    else
+                        singleLineKey focus False key model
+
+                text id =
+                    Ui.getTextInput (MidiViewer id) typed.uiState |> .current |> .text
+            in
+            { typed
+                | midiViewer =
+                    MidiViewer.settingsTyped model.time
+                        { tempo = text MidiViewer.Types.TempoInput, delay = text MidiViewer.Types.DelayInput }
+                        typed.midiViewer
             }
 
         Nothing ->
@@ -3219,6 +3312,12 @@ dragSelect focus mouse position model =
 
         ModelViewer _ ->
             model
+
+        MidiViewer MidiViewer.Types.TempoInput ->
+            dragSelectMidi focus mouse position model
+
+        MidiViewer MidiViewer.Types.DelayInput ->
+            dragSelectMidi focus mouse position model
 
         MidiViewer _ ->
             model

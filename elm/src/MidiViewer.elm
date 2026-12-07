@@ -10,13 +10,16 @@ module MidiViewer exposing
     , fileRead
     , hotkey
     , init
+    , inputStyle
     , isMediaPath
     , limits
     , listed
     , loadSong
     , onClick
+    , positionAt
     , received
     , scrolled
+    , settingsTyped
     , spacebar
     , testFact
     , view
@@ -57,7 +60,8 @@ import MidiViewer.MidiFile as MidiFile
 import MidiViewer.Piano as Piano
 import MidiViewer.Songs as Songs
 import MidiViewer.Types exposing (Device, UiId(..))
-import Sprite exposing (Triangle)
+import Sprite exposing (Font(..), FontSize(..), Style(..), Triangle)
+import TextInput
 import Time
 import Ui
 import UiId
@@ -81,6 +85,10 @@ type alias Model =
     , -- The .mid file being practised, if any.
       song : Maybe Song
     , muted : Bool
+    , -- How fast the song plays, in percent (what the Tempo box says).
+      tempoPercent : Int
+    , -- How long Space waits before it plays, in ms (the Delay box).
+      delayMs : Int
     , -- Looking for a .mid file to open.
       browser : Maybe Browser
     }
@@ -104,6 +112,8 @@ type alias Song =
     , song : MidiFile.Song
     , position : Int
     , playingSince : Maybe Time.Posix
+    , -- How fast it plays, in percent, as the Tempo box says.
+      tempoPercent : Int
     , -- Where Space goes back to.
       startPoint : Int
     }
@@ -138,6 +148,8 @@ init =
     , lastBytes = []
     , song = Nothing
     , muted = False
+    , tempoPercent = 100
+    , delayMs = 0
     , browser = Nothing
     }
 
@@ -276,6 +288,12 @@ onClick now id model =
             ( onClickModel now id model, [] )
 
         RollArea ->
+            ( model, [] )
+
+        TempoInput ->
+            ( model, [] )
+
+        DelayInput ->
             ( model, [] )
 
 
@@ -433,6 +451,12 @@ onClickModel now id model =
         RollArea ->
             model
 
+        TempoInput ->
+            model
+
+        DelayInput ->
+            model
+
         ClearButton ->
             -- Lets go of held keys too: a key whose release got lost (a cable that
             -- garbles bytes) would otherwise stay held.
@@ -447,7 +471,7 @@ loadSong name data model =
     MidiFile.fromBytes data
         |> Result.map
             (\song ->
-                { model | song = Just { name = name, song = song, position = 0, playingSince = Nothing, startPoint = 0 } }
+                { model | song = Just { name = name, song = song, position = 0, playingSince = Nothing, tempoPercent = model.tempoPercent, startPoint = 0 } }
             )
 
 
@@ -512,7 +536,8 @@ spacebar now model =
     let
         pressed song =
             if song.playingSince == Nothing && song.position == song.startPoint then
-                play now song
+                -- After the delay: the song waits at its start until then.
+                play (Maybe.map (\time -> Time.millisToPosix (Time.posixToMillis time + model.delayMs)) now) song
 
             else
                 { song | position = song.startPoint, playingSince = Nothing }
@@ -528,6 +553,55 @@ scrolled now pixels model =
     { model | song = Maybe.map (moveBy now (round (-pixels * 1000 / pixelsPerSecond))) model.song }
 
 
+{-| Text typed in the Tempo and Delay boxes: a speed in percent (10 to 400) and a number of
+seconds (0 to 60), each kept as it was while the text isn't a number.
+-}
+settingsTyped : Maybe Time.Posix -> { tempo : String, delay : String } -> Model -> Model
+settingsTyped now typed model =
+    let
+        tempo =
+            case String.toInt (String.trim (String.replace "%" "" typed.tempo)) of
+                Just percent ->
+                    clamp 10 400 percent
+
+                Nothing ->
+                    model.tempoPercent
+
+        delay =
+            case String.toFloat (String.trim (String.replace "," "." typed.delay)) of
+                Just seconds ->
+                    round (clamp 0 60 seconds * 1000)
+
+                Nothing ->
+                    model.delayMs
+
+        -- A song that plays carries on from where it is, at the new speed.
+        retimed song =
+            if song.tempoPercent == tempo then
+                song
+
+            else
+                case song.playingSince of
+                    Just since ->
+                        if Maybe.map Time.posixToMillis now |> Maybe.withDefault 0 |> (\millis -> millis < Time.posixToMillis since) then
+                            { song | tempoPercent = tempo }
+
+                        else
+                            { song | position = positionAt now song, playingSince = now, tempoPercent = tempo }
+
+                    Nothing ->
+                        { song | tempoPercent = tempo }
+    in
+    { model | tempoPercent = tempo, delayMs = delay, song = Maybe.map retimed model.song }
+
+
+{-| The Tempo and Delay boxes' style.
+-}
+inputStyle : TextInput.Style
+inputStyle =
+    { font = Sans Regular, fontSize = Small, width = Units.ui 56, masked = False }
+
+
 {-| Where the song is at time `now`, in ms (before the first frame, where it was last).
 -}
 positionAt : Maybe Time.Posix -> Song -> Int
@@ -536,7 +610,7 @@ positionAt maybeNow song =
         Just since ->
             case maybeNow of
                 Just now ->
-                    song.position + max 0 (Time.posixToMillis now - Time.posixToMillis since)
+                    song.position + max 0 (Time.posixToMillis now - Time.posixToMillis since) * song.tempoPercent // 100
 
                 Nothing ->
                     song.position
@@ -619,7 +693,7 @@ audio now model =
                                 window + 4000
 
                             wallClock ms =
-                                Time.millisToPosix (Time.posixToMillis since + ms - song.position)
+                                Time.millisToPosix (Time.posixToMillis since + (ms - song.position) * 100 // song.tempoPercent)
                         in
                         song.song.notes
                             |> List.filter (\note -> note.startMs >= from && note.startMs < to && note.endMs + 200 > window)
@@ -1024,6 +1098,12 @@ songControls now model =
                          else
                             "Mute (M)"
                         )
+                    ]
+                , Ui.row 6
+                    [ Ui.colorText Color.dimTextColor "Tempo %"
+                    , Ui.textInput { id = UiId.MidiViewer TempoInput, style = inputStyle, isValid = True }
+                    , Ui.colorText Color.dimTextColor "Delay s"
+                    , Ui.textInput { id = UiId.MidiViewer DelayInput, style = inputStyle, isValid = True }
                     ]
                 , Ui.colorText Color.dimTextColor
                     (song.name
