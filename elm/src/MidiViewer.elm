@@ -15,6 +15,7 @@ module MidiViewer exposing
     , loadSong
     , onClick
     , received
+    , scrolled
     , spacebar
     , testFact
     , view
@@ -272,6 +273,9 @@ onClick now id model =
         MuteButton ->
             ( onClickModel now id model, [] )
 
+        RollArea ->
+            ( model, [] )
+
 
 {-| What is in a folder on a USB stick (Nothing: it couldn't be listed).
 -}
@@ -424,6 +428,9 @@ onClickModel now id model =
         FilesViewport ->
             model
 
+        RollArea ->
+            model
+
         ClearButton ->
             -- Lets go of held keys too: a key whose release got lost (a cable that
             -- garbles bytes) would otherwise stay held.
@@ -442,11 +449,28 @@ loadSong name data model =
             )
 
 
-{-| Space: back to the start point, and play from there.
+{-| Space: a song that plays (or is paused somewhere else) goes back to the start point
+and waits there; space again, at the start point, plays it.
 -}
 spacebar : Maybe Time.Posix -> Model -> Model
 spacebar now model =
-    { model | song = Maybe.map (\song -> play now { song | position = song.startPoint, playingSince = Nothing }) model.song }
+    let
+        pressed song =
+            if song.playingSince == Nothing && song.position == song.startPoint then
+                play now song
+
+            else
+                { song | position = song.startPoint, playingSince = Nothing }
+    in
+    { model | song = Maybe.map pressed model.song }
+
+
+{-| The wheel or touchpad moved the roll: `pixels` of it (positive is down, which goes
+back in time as the notes fall down the roll).
+-}
+scrolled : Maybe Time.Posix -> Float -> Model -> Model
+scrolled now pixels model =
+    { model | song = Maybe.map (moveBy now (round (-pixels * 1000 / pixelsPerSecond))) model.song }
 
 
 {-| Where the song is at time `now`, in ms (before the first frame, where it was last).
@@ -826,16 +850,20 @@ rows maybeNow model size =
             Ui.column gap
                 [ header
                 , controls
-                , Ui.quads
-                    { size = rollSize
-                    , triangles =
-                        case model.song of
-                            Just song ->
-                                songRoll (positionAt maybeNow song) rollSize model song
+                , Ui.elWithId
+                    (UiId.MidiViewer RollArea)
+                    { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+                    (Ui.quads
+                        { size = rollSize
+                        , triangles =
+                            case model.song of
+                                Just song ->
+                                    songRoll (positionAt maybeNow song) rollSize model song
 
-                            Nothing ->
-                                pianoRoll now rollSize model
-                    }
+                                Nothing ->
+                                    pianoRoll now rollSize model
+                        }
+                    )
                 , footer
                 ]
 

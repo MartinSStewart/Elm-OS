@@ -130,4 +130,35 @@ suite =
                     |> List.map .note
                     |> Expect.equal [ 62 ]
             )
+        , Test.test "space pauses and resets, space again plays"
+            (\_ ->
+                let
+                    startedAt =
+                        Just (Time.millisToPosix 1000)
+
+                    laterAt =
+                        Just (Time.millisToPosix 4000)
+
+                    playing =
+                        { name = "song", song = { notes = [], durationMs = 60000 }, position = 5000, playingSince = startedAt, startPoint = 2000 }
+
+                    start =
+                        withSong playing
+
+                    withSong song =
+                        let
+                            model =
+                                MidiViewer.init
+                        in
+                        { model | song = Just song }
+
+                    positionAndPlaying model =
+                        Maybe.map (\song -> ( song.position, song.playingSince /= Nothing )) model.song
+                in
+                [ MidiViewer.spacebar laterAt start |> positionAndPlaying
+                , MidiViewer.spacebar laterAt start |> MidiViewer.spacebar laterAt |> positionAndPlaying
+                , MidiViewer.spacebar laterAt start |> MidiViewer.scrolled laterAt -100 |> MidiViewer.spacebar laterAt |> positionAndPlaying
+                ]
+                    |> Expect.equal [ Just ( 2000, False ), Just ( 2000, True ), Just ( 2000, False ) ]
+            )
         ]

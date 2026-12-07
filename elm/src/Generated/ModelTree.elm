@@ -3907,6 +3907,9 @@ tree_MidiViewer_Types_UiId put value =
         MidiViewer.Types.FilesViewport ->
             ModelTree.variant "FilesViewport" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
+        MidiViewer.Types.RollArea ->
+            ModelTree.variant "RollArea" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
 
 args_MidiViewer_Types_UiId put value i =
     case value of
@@ -3955,6 +3958,9 @@ args_MidiViewer_Types_UiId put value i =
         MidiViewer.Types.FilesViewport ->
             ModelTree.noChild i
 
+        MidiViewer.Types.RollArea ->
+            ModelTree.noChild i
+
 
 names_MidiViewer_Types_UiId =
     [ "OpenButton"
@@ -3970,6 +3976,7 @@ names_MidiViewer_Types_UiId =
     , "UpButton"
     , "CancelButton"
     , "FilesViewport"
+    , "RollArea"
     ]
 
 
@@ -4011,8 +4018,11 @@ choose_MidiViewer_Types_UiId put i =
         11 ->
             ModelTree.apply put MidiViewer.Types.CancelButton
 
-        _ ->
+        12 ->
             ModelTree.apply put MidiViewer.Types.FilesViewport
+
+        _ ->
+            ModelTree.apply put MidiViewer.Types.RollArea
 
 
 tree_ModelViewer_Model put value =

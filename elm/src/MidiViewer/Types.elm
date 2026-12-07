@@ -31,3 +31,4 @@ type UiId
     | FileEntry String
     | BuiltInSong String
     | FilesViewport
+    | RollArea

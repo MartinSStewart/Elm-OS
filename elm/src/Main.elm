@@ -3761,7 +3761,28 @@ scrollUnderMouse scrollBy model =
             )
 
         [] ->
-            scrollUnderMouseOutsideViewer scrollBy model
+            case List.filter (\( id, _ ) -> id == MidiViewer MidiViewer.Types.RollArea) (hover model) of
+                _ :: _ ->
+                    -- The wheel and the touchpad move through the song.
+                    case scrollBy of
+                        Scroll.WheelClicks clicks ->
+                            ( { model | midiViewer = MidiViewer.scrolled model.time (toFloat (clicks * -wheelClickPixels)) model.midiViewer }, [] )
+
+                        Scroll.ScrollPixels pixels ->
+                            ( { model | midiViewer = MidiViewer.scrolled model.time (Quantity.unwrap pixels) model.midiViewer }, [] )
+
+                        Scroll.Momentum _ ->
+                            ( model, [] )
+
+                [] ->
+                    scrollUnderMouseOutsideViewer scrollBy model
+
+
+{-| How far a click of the wheel moves the MIDI roll, in UI pixels.
+-}
+wheelClickPixels : Int
+wheelClickPixels =
+    60
 
 
 scrollUnderMouseOutsideViewer : Scroll.By -> Model -> ( Model, List Effect )

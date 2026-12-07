@@ -134,13 +134,14 @@ suite =
                     |> position 5000
                     |> Expect.equal (Just 1500)
             )
-        , Test.test "Space goes back to the start point and plays"
+        , Test.test "Space goes back to the start point and waits, space again plays"
             (\_ ->
                 loaded
                     |> click (at 0) ForwardButton
                     |> click (at 0) BackButton
                     |> click (at 0) PlayButton
                     |> click (at 2200) SetStartButton
+                    |> MidiViewer.spacebar (at 3000)
                     |> MidiViewer.spacebar (at 3000)
                     |> position 3500
                     |> Expect.equal (Just 2700)
@@ -161,6 +162,7 @@ suite =
                     |> click (at 0) BackButton
                     |> click (at 0) PlayButton
                     |> click (at 1200) SetStartButton
+                    |> MidiViewer.spacebar (at 5000)
                     |> MidiViewer.spacebar (at 5000)
                     |> sounds 5000
                     |> Expect.equal 2
