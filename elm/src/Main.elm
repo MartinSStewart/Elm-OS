@@ -1458,6 +1458,15 @@ step event model =
             else if key == Keyboard.Spacebar && midiSpacebar model then
                 ( { model | midiViewer = MidiViewer.spacebar model.time model.midiViewer }, [] )
 
+            else if midiKeysGo model && not model.ctrl && not model.alt && not repeat && MidiViewer.hotkey key model.midiViewer /= Nothing then
+                case MidiViewer.hotkey key model.midiViewer of
+                    Just id ->
+                        MidiViewer.onClick model.time id model.midiViewer
+                            |> Tuple.mapFirst (\midiViewer -> { model | midiViewer = midiViewer })
+
+                    Nothing ->
+                        ( model, [] )
+
             else if calculatorFocused model then
                 case ( model.ctrl, Calculator.fromKeyboard key ) of
                     ( False, Just key2 ) ->
@@ -2809,6 +2818,23 @@ takeCheckout model =
 
         Nothing ->
             model
+
+
+{-| Whether the MIDI app's hotkeys work: it is open, and it or nothing has the focus.
+-}
+midiKeysGo : Model -> Bool
+midiKeysGo model =
+    model.midiViewer.isOpen
+        && (case model.uiState.focus of
+                Just (MidiViewer _) ->
+                    True
+
+                Just _ ->
+                    False
+
+                Nothing ->
+                    True
+           )
 
 
 {-| Whether Space goes back to the MIDI app's start point: the app has a song open, and

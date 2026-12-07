@@ -8,6 +8,7 @@ module MidiViewer exposing
     , devicesChanged
     , expire
     , fileRead
+    , hotkey
     , init
     , isMediaPath
     , limits
@@ -50,6 +51,7 @@ import Coord exposing (Coord)
 import Effect exposing (Effect)
 import Extra.Base64
 import Json.Encode as E
+import Keyboard exposing (Key(..))
 import MidiViewer.Midi as Midi exposing (Channel, MidiEvent(..), Note, Velocity)
 import MidiViewer.MidiFile as MidiFile
 import MidiViewer.Piano as Piano
@@ -449,6 +451,59 @@ loadSong name data model =
             )
 
 
+{-| The button a key presses (P play or pause, S start here, Left and Right 5 s back and
+forward, M mute, O open a file, C clear, and in the file list Escape cancels and Backspace
+goes up a folder). Space, which resets the song, is `spacebar`.
+-}
+hotkey : Key -> Model -> Maybe UiId
+hotkey key model =
+    let
+        whenSong id =
+            if model.song /= Nothing then
+                Just id
+
+            else
+                Nothing
+    in
+    case model.browser of
+        Just _ ->
+            case key of
+                Escape ->
+                    Just CancelButton
+
+                Backspace ->
+                    Just UpButton
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            case key of
+                Character "o" ->
+                    Just OpenFileButton
+
+                Character "c" ->
+                    Just ClearButton
+
+                Character "p" ->
+                    whenSong PlayButton
+
+                Character "s" ->
+                    whenSong SetStartButton
+
+                Character "m" ->
+                    whenSong MuteButton
+
+                ArrowLeft ->
+                    whenSong BackButton
+
+                ArrowRight ->
+                    whenSong ForwardButton
+
+                _ ->
+                    Nothing
+
+
 {-| Space: a song that plays (or is paused somewhere else) goes back to the start point
 and waits there; space again, at the start point, plays it.
 -}
@@ -795,8 +850,8 @@ rows maybeNow model size =
                     (devicesText model.devices)
                 )
                 (Ui.row 6
-                    [ Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.paddingXY 6 3 } (Ui.text "Open .mid file")
-                    , Ui.button { id = UiId.MidiViewer ClearButton, pad = Ui.paddingXY 6 3 } (Ui.text "Clear")
+                    [ Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.paddingXY 6 3 } (Ui.text "Open .mid file (O)")
+                    , Ui.button { id = UiId.MidiViewer ClearButton, pad = Ui.paddingXY 6 3 } (Ui.text "Clear (C)")
                     ]
                 )
 
@@ -889,9 +944,9 @@ files browser size =
                         []
 
                       else
-                        [ button UpButton "Up" ]
+                        [ button UpButton "Up (Backspace)" ]
                      )
-                        ++ [ button CancelButton "Cancel"
+                        ++ [ button CancelButton "Cancel (Esc)"
                            , Ui.colorText Color.dimTextColor (String.dropLeft (String.length mediaDir) browser.path |> (\shown -> "USB stick" ++ shown))
                            ]
                     )
@@ -953,21 +1008,21 @@ songControls now model =
                 [ Ui.row 6
                     [ button PlayButton
                         (if isPlaying now song then
-                            "Pause"
+                            "Pause (P)"
 
                          else
-                            "Play"
+                            "Play (P)"
                         )
-                    , button ToStartButton "To start (Space)"
-                    , button SetStartButton "Start here"
-                    , button BackButton "-5 s"
-                    , button ForwardButton "+5 s"
+                    , button ToStartButton "Reset (Space)"
+                    , button SetStartButton "Start here (S)"
+                    , button BackButton "-5 s (Left)"
+                    , button ForwardButton "+5 s (Right)"
                     , button MuteButton
                         (if model.muted then
-                            "Unmute"
+                            "Unmute (M)"
 
                          else
-                            "Mute"
+                            "Mute (M)"
                         )
                     ]
                 , Ui.colorText Color.dimTextColor
@@ -1138,7 +1193,7 @@ lane l note =
             toFloat (whiteIndex note - whiteIndex lowest)
     in
     if Midi.isBlackKey note then
-        ( l.left + (white + 1) * l.whiteWidth - l.blackWidth / 2, l.blackWidth )
+        ( l.left + white * l.whiteWidth - l.blackWidth / 2, l.blackWidth )
 
     else
         ( l.left + white * l.whiteWidth, l.whiteWidth )
