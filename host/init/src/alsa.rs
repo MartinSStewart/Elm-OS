@@ -296,8 +296,9 @@ impl Pcm {
     }
 }
 
-/// Turns every playback switch on and every playback volume up to its top (0 dB, on
-/// HD Audio codecs), on `card`: what alsactl would do at boot.
+/// Turns the playback switches of `card`'s outputs on and their playback volumes up to
+/// the top (0 dB, on HD Audio codecs), as alsactl would at boot. The switches and
+/// volumes of its inputs (`is_output`) are left as they are, off.
 pub fn unmute(card: u32) -> io::Result<()> {
     let file = OpenOptions::new().read(true).write(true).open(format!("/dev/snd/controlC{card}"))?;
     let empty = ElemId { numid: 0, iface: 0, device: 0, subdevice: 0, name: [0; 44], index: 0 };
@@ -313,7 +314,7 @@ pub fn unmute(card: u32) -> io::Result<()> {
         let name = String::from_utf8_lossy(&id.name[..name_len]).into_owned();
         let switch = name.ends_with("Playback Switch");
         let volume = name.ends_with("Playback Volume");
-        if !switch && !volume {
+        if !switch && !volume || !is_output(&name) {
             continue;
         }
         let mut info = ElemInfo { id, kind: 0, access: 0, count: 0, owner: 0, value: [0; 16], reserved: [0; 64] };
@@ -335,4 +336,33 @@ pub fn unmute(card: u32) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether a "... Playback Switch" or "... Playback Volume" control is one of an
+/// output's (Master, PCM, Speaker, Headphone, ...), not of an input's. HD Audio codecs
+/// can play their inputs (the internal microphone, line in, the PC beeper) straight
+/// out of the speakers: turned up, a microphone next to them rings with whatever
+/// plays, and howls. alsactl keeps those off and quiet too.
+fn is_output(name: &str) -> bool {
+    let words: Vec<&str> = name.split(' ').collect();
+    !words.iter().enumerate().any(|(i, word)| {
+        ["Mic", "CD", "Aux", "Beep", "Phone", "Video", "Loopback"].iter().any(|input| word.starts_with(input))
+            // "Line" is line in; "Line Out" is an output.
+            || word.starts_with("Line") && words.get(i + 1) != Some(&"Out")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_output;
+
+    #[test]
+    fn outputs_only() {
+        for name in ["Master", "PCM", "Speaker", "Headphone", "Front", "Bass Speaker", "Line Out", "Surround"] {
+            assert!(is_output(&format!("{name} Playback Volume")), "{name}");
+        }
+        for name in ["Mic", "Internal Mic", "Headset Mic", "Front Mic", "Line", "Line2", "Dock Line", "Beep", "CD", "Aux"] {
+            assert!(!is_output(&format!("{name} Playback Switch")), "{name}");
+        }
+    }
 }
