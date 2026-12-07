@@ -26,8 +26,8 @@ module Color exposing
     , midiChannelColor
     , midiKeyColor
     , midiRollColor
-    , midiUserKeyColor
     , midiStartPointColor
+    , midiUserKeyColor
     , outlineColor
     , paintPalette
     , pressColor
