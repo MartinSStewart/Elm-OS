@@ -157,7 +157,7 @@ sourceMs voice t =
 
 
 {-| How much of the source the rates play from wall-clock time a to b (b - a at rate 1).
-Exact (to a billionth) for up to three nested rate lines: each piece between their
+Exact for up to three nested rate lines: each piece between their
 points is a polynomial of degree at most 3, which Simpson's rule gets exactly.
 -}
 played : Voice -> Float -> Float -> Float
@@ -180,21 +180,56 @@ played voice a b =
                 in
                 List.map2
                     (\from to ->
-                        let
-                            -- Just inside the piece: a rate can jump at a point.
-                            inside =
-                                (to - from) * 1.0e-9
-                        in
-                        (to - from) / 6 * (rateAt voice (from + inside) + 4 * rateAt voice ((from + to) / 2) + rateAt voice (to - inside))
+                        -- A rate can jump at a point, so the piece's ends take the rate on
+                        -- its side of the point. (Stepping just inside instead doesn't work:
+                        -- wall-clock times are about 1.8e12 ms, where a double's steps are
+                        -- 0.0002 ms, so a small step lands back on the point.)
+                        (to - from) / 6 * (rateAfter voice from + 4 * rateAt voice ((from + to) / 2) + rateAt voice to)
                     )
                     cuts
                     (List.drop 1 cuts)
                     |> List.sum
 
 
+{-| The playback rate at wall-clock time t: where a rate jumps at t, the rate up to t.
+-}
 rateAt : Voice -> Float -> Float
 rateAt voice t =
     List.foldl (\line rate -> rate * volumeAt t line) 1 voice.rateAt
+
+
+{-| The playback rate just after wall-clock time t: where a rate jumps at t, the rate it
+jumps to.
+-}
+rateAfter : Voice -> Float -> Float
+rateAfter voice t =
+    List.foldl (\line rate -> rate * valueAfter t line) 1 voice.rateAt
+
+
+{-| The value a timeline (sorted by time) has just after time t, as `volumeAt` gives
+it just before.
+-}
+valueAfter : Float -> List ( Float, Float ) -> Float
+valueAfter time timeline =
+    case timeline of
+        [] ->
+            1
+
+        ( fromTime, fromValue ) :: rest ->
+            if time < fromTime then
+                fromValue
+
+            else
+                case rest of
+                    [] ->
+                        fromValue
+
+                    ( toTime, toValue ) :: _ ->
+                        if time >= toTime then
+                            valueAfter time rest
+
+                        else
+                            fromValue + (toValue - fromValue) * (time - fromTime) / (toTime - fromTime)
 
 
 toSample : Float -> Int
@@ -290,7 +325,7 @@ voiceSamples request voice source =
                                 in
                                 ( ( p, rate ), p :: acc )
                             )
-                            ( ( first, rateAt voice (max voice.startTime request.startMs) ), [ first ] )
+                            ( ( first, rateAfter voice (max voice.startTime request.startMs) ), [ first ] )
                         |> Tuple.second
                         |> List.reverse
 

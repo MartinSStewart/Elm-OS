@@ -128,6 +128,13 @@ suite =
             (\() -> Audio.length half |> Duration.inMilliseconds |> Expect.within (Expect.Absolute 0.001) 100)
         , Test.test "at playback rate 2, 10 ms in is 20 ms into the source"
             (\() -> play (rate [ ( 0, 2, 0 ) ] (Audio.audio ramp (at 0))) 10 2 |> Expect.equal [ rampSample 20, rampSample 22 ])
+        , Test.test "a rate jumping at today's wall-clock time (about 1.8e12 ms) jumps exactly there"
+            (\() ->
+                -- Doubles step by 0.0002 ms there, so the rate just after the jump can't be
+                -- found by stepping a tiny bit past it.
+                play (rate [ ( 1765123456789, 2, 0 ) ] (Audio.audio ramp (at 1765123456789))) (1765123456789 + 10) 2
+                    |> Expect.equal [ rampSample 20, rampSample 22 ]
+            )
         , Test.test "a rate going from 1 to 3 over 20 ms has played 15 ms of the source 10 ms in"
             (\() -> play (rate [ ( 0, 3, 20 ) ] (Audio.audio ramp (at 0))) 10 1 |> Expect.equal [ rampSample 15 ])
         , Test.test "a rate change in the future doesn't move where the sound is now"
