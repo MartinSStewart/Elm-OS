@@ -1,7 +1,7 @@
 module DebugInfo exposing (Info, limits, view)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
-and the screen's brightness.
+and the screen's brightness and the sound's volume.
 -}
 
 import App
@@ -30,6 +30,7 @@ type alias Info =
     , frameIntervals : List Float -- milliseconds, newest first
     , bootInfo : BootInfo.Model
     , brightness : Maybe String -- the screen's, "60%", if it has a backlight
+    , volume : String -- the sound's, "60%" or "Muted"
     , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix }
     , time : Maybe Time.Posix -- the wall clock now
     , utcOffsetMinutes : Maybe Int
@@ -193,6 +194,7 @@ view model size =
                         ++ statsLines
                         ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
                                 :: brightnessLine model.brightness
+                                :: volumeLine model.volume
                                 :: Ui.row
                                     8
                                     [ Ui.monoText (String.padRight 10 ' ' "Sound")
@@ -221,6 +223,19 @@ brightnessLine brightness =
 
         Nothing ->
             Ui.monoText (String.padRight 10 ' ' "Backlight" ++ "none (brightness is set on the monitor)")
+
+
+{-| The sound's volume, with buttons to change it (the volume keys do too, SoundVolume.elm).
+-}
+volumeLine : String -> Ui.Element UiId
+volumeLine volume =
+    Ui.row
+        8
+        [ Ui.monoText (String.padRight 10 ' ' "Volume" ++ String.padRight 6 ' ' volume)
+        , Ui.button { id = UiId.VolumeDownButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "-")
+        , Ui.button { id = UiId.VolumeUpButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "+")
+        , Ui.button { id = UiId.MuteButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "Mute")
+        ]
 
 
 {-| Green for the GPU, orange for the CPU, as the host's old corner badge was.

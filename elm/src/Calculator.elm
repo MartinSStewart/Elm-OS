@@ -591,6 +591,15 @@ fromKeyboard key =
         Keyboard.BrightnessUp ->
             Nothing
 
+        Keyboard.VolumeMute ->
+            Nothing
+
+        Keyboard.VolumeDown ->
+            Nothing
+
+        Keyboard.VolumeUp ->
+            Nothing
+
 
 
 -- VIEW

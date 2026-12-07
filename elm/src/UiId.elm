@@ -46,6 +46,9 @@ type UiId
     | CancelPowerButton
     | BrightnessDownButton
     | BrightnessUpButton
+    | VolumeDownButton
+    | VolumeUpButton
+    | MuteButton
     | TestSoundButton
     | Network Network.Types.UiId
     | Calculator Calculator.Types.UiId

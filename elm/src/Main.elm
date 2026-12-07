@@ -77,6 +77,7 @@ import ScreenshotViewer
 import ScreenshotViewer.Types
 import Scroll
 import SeqDict exposing (SeqDict)
+import SoundVolume
 import Sprite exposing (Triangle)
 import TextInput
 import TextInputMultiline
@@ -441,6 +442,7 @@ type alias Model =
     , sleeps : DebugInfo.Types.Sleeps
     , bootInfo : BootInfo.Model
     , brightness : Brightness.Model
+    , volume : SoundVolume.Model
     , aboutOpen : Bool
     , newsOpen : Bool
     , news : NewsState
@@ -573,6 +575,7 @@ init =
     , sleeps = DebugInfo.Types.noSleeps
     , bootInfo = BootInfo.init
     , brightness = Brightness.init
+    , volume = SoundVolume.init
     , aboutOpen = False
     , newsOpen = False
     , news = NewsNotRequested
@@ -1332,6 +1335,19 @@ step event model =
             else if key == Keyboard.BrightnessDown then
                 changeBrightness -1 model
 
+            else if key == Keyboard.VolumeUp then
+                ( { model | volume = SoundVolume.step model.time 1 model.volume }, [] )
+
+            else if key == Keyboard.VolumeDown then
+                ( { model | volume = SoundVolume.step model.time -1 model.volume }, [] )
+
+            else if key == Keyboard.VolumeMute then
+                if repeat then
+                    ( model, [] )
+
+                else
+                    ( { model | volume = SoundVolume.toggleMute model.time model.volume }, [] )
+
             else if model.paint.pickingColor && key == Keyboard.Escape then
                 let
                     paint =
@@ -1825,6 +1841,15 @@ appButton id =
         BrightnessUpButton ->
             Nothing
 
+        VolumeDownButton ->
+            Nothing
+
+        VolumeUpButton ->
+            Nothing
+
+        MuteButton ->
+            Nothing
+
         TestSoundButton ->
             Nothing
 
@@ -2054,6 +2079,15 @@ clickElement model id =
 
         BrightnessUpButton ->
             changeBrightness 1 model
+
+        VolumeDownButton ->
+            ( { model | volume = SoundVolume.step model.time -1 model.volume }, [] )
+
+        VolumeUpButton ->
+            ( { model | volume = SoundVolume.step model.time 1 model.volume }, [] )
+
+        MuteButton ->
+            ( { model | volume = SoundVolume.toggleMute model.time model.volume }, [] )
 
         TestSoundButton ->
             -- A little ahead, as the sound card plays what it is given some tens of ms
@@ -3061,6 +3095,15 @@ dragSelect focus mouse position model =
         BrightnessUpButton ->
             model
 
+        VolumeDownButton ->
+            model
+
+        VolumeUpButton ->
+            model
+
+        MuteButton ->
+            model
+
         TestSoundButton ->
             model
 
@@ -3769,12 +3812,25 @@ displayUi model display =
             else
                 []
            )
-        ++ [ Brightness.view
-                (Display.uiSize display)
-                (Maybe.withDefault (Time.millisToPosix 0) model.time)
-                model.brightness
+        ++ [ -- The brightness or the volume slider, whichever changed last: they go in the same place.
+             if adjustedAt model.volume.lastAdjusted > adjustedAt model.brightness.lastAdjusted then
+                SoundVolume.view
+                    (Display.uiSize display)
+                    (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                    model.volume
+
+             else
+                Brightness.view
+                    (Display.uiSize display)
+                    (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                    model.brightness
            ]
         |> Ui.inFront
+
+
+adjustedAt : Maybe Time.Posix -> Int
+adjustedAt lastAdjusted =
+    Maybe.withDefault -1 (Maybe.map Time.posixToMillis lastAdjusted)
 
 
 {-| An app's view, with a warning over its top left corner if it isn't the size of the
@@ -3984,6 +4040,7 @@ appConfig app model =
                     , frameIntervals = model.frameIntervals
                     , bootInfo = model.bootInfo
                     , brightness = Brightness.percentText model.brightness
+                    , volume = SoundVolume.percentText model.volume
                     , lastSnapshot = model.lastSnapshot
                     , time = model.time
                     , utcOffsetMinutes = model.utcOffsetMinutes
@@ -4185,6 +4242,7 @@ audio model =
                 Audio.silence
         , MidiViewer.audio model.time model.midiViewer
         ]
+        |> SoundVolume.apply model.volume
 
 
 {-| A second of A (440 Hz), quietly, faded in and out so it doesn't click.

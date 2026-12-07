@@ -30,11 +30,9 @@ decided here.
 
 -}
 
-import Color
 import Coord exposing (Coord)
-import Duration
 import Effect exposing (Effect)
-import Sprite
+import LevelPopup
 import Time
 import Ui
 import UiId
@@ -67,97 +65,11 @@ init =
     { backlight = Nothing, level = Nothing, lastAdjusted = Nothing }
 
 
-brightnessSliderSize : Coord UiPixels
-brightnessSliderSize =
-    Coord.xy 300 48
-
-
-outlineSize : Int
-outlineSize =
-    2
-
-
 view : Coord UiPixels -> Time.Posix -> Model -> ( Coord UiPixels, Ui.Element UiId.UiId )
 view windowSize time model =
     case ( model.lastAdjusted, model.level ) of
         ( Just lastAdjusted, Just level ) ->
-            let
-                t =
-                    Duration.inSeconds (Duration.from lastAdjusted time) / 5
-
-                x =
-                    (Coord.xRaw windowSize - Coord.xRaw brightnessSliderSize) // 2
-
-                y =
-                    Coord.yRaw windowSize - Coord.yRaw brightnessSliderSize - 64
-
-                handleSize =
-                    Coord.yRaw brightnessSliderSize
-
-                segment : Sprite.Segment
-                segment =
-                    { color = Color.white
-                    , text = round (100 * level) |> String.fromInt
-                    , font = Sprite.Sans Sprite.Regular
-                    , decorations = []
-                    , link = Nothing
-                    }
-            in
-            if t > 1 then
-                ( Coord.origin, Ui.empty )
-
-            else
-                ( Coord.xy x y
-                , [ ( Coord.xy
-                        (round (level * toFloat (Coord.xRaw brightnessSliderSize - handleSize)))
-                        0
-                    , Ui.elWithSize
-                        { size = Coord.xy handleSize handleSize
-                        , pad = Ui.noPadding
-                        , style = Ui.FillOnly Color.outlineColor
-                        }
-                        (\_ -> Ui.empty)
-                    )
-                  , ( Coord.xy 0 8
-                    , Ui.elWithSize
-                        { size = Coord.minus (Coord.xy 0 16) brightnessSliderSize
-                        , pad = Ui.noPadding
-                        , style = Ui.FillOnly Color.outlineColor
-                        }
-                        (\_ -> Ui.empty)
-                    )
-                  , -- Fill
-                    ( Coord.xy outlineSize (8 + outlineSize)
-                    , Ui.elWithSize
-                        { size = Coord.minus (Coord.xy (outlineSize * 2) (16 + 2 * outlineSize)) brightnessSliderSize
-                        , pad = Ui.noPadding
-                        , style = Ui.FillOnly Color.fillColor
-                        }
-                        (\_ -> Ui.empty)
-                    )
-                  , ( Coord.xy
-                        (round (level * toFloat (Coord.xRaw brightnessSliderSize - handleSize)) + outlineSize)
-                        outlineSize
-                    , Ui.elWithSize
-                        { size =
-                            Coord.xy handleSize handleSize
-                                |> Coord.minus (Coord.xy outlineSize outlineSize |> Coord.scaleBy 2)
-                        , pad = Ui.noPadding
-                        , style = Ui.FillOnly Color.fillColor
-                        }
-                        (\size ->
-                            Ui.center
-                                { size = size }
-                                (Ui.customText
-                                    Sprite.Big
-                                    [ segment
-                                    ]
-                                )
-                        )
-                    )
-                  ]
-                    |> Ui.inFront
-                )
+            LevelPopup.view windowSize time { lastAdjusted = lastAdjusted, level = level, text = String.fromInt (round (100 * level)) }
 
         _ ->
             ( Coord.origin, Ui.empty )
