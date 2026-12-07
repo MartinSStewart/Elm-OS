@@ -1395,6 +1395,17 @@ shiftPressed time uiState model =
                             , lastClick = Nothing
                             }
                         )
+                    |> Ui.insertElement
+                        (UiId.Code ModulesViewport)
+                        (Ui.ViewportState
+                            (let
+                                viewport : Ui.ViewportModel
+                                viewport =
+                                    Ui.getViewport (UiId.Code ModulesViewport) uiState
+                             in
+                             { viewport | offset = Quantity.zero, target = Quantity.zero, momentum = 0 }
+                            )
+                        )
                     |> Ui.setFocus (Just (UiId.Code ModuleSearchInput))
                 )
 
@@ -1421,7 +1432,7 @@ moduleSearchKey key uiState model =
             let
                 results : List String
                 results =
-                    moduleSearchResults (inputText ModuleSearchInput uiState) model
+                    moduleSearchResults (inputText ModuleSearchInput uiState) model.saved
             in
             case key of
                 Keyboard.ArrowUp ->
@@ -1467,8 +1478,8 @@ moduleSearchTyped model =
 {-| The modules the search lists for what is typed, the best match first (the list of
 all of them, in order, while nothing is typed), up to `searchResultsShown`.
 -}
-moduleSearchResults : String -> Model -> List String
-moduleSearchResults typed model =
+moduleSearchResults : String -> SeqDict String String -> List String
+moduleSearchResults typed saved =
     let
         query : List Char
         query =
@@ -1476,7 +1487,7 @@ moduleSearchResults typed model =
 
         names : List String
         names =
-            List.filter shownModule (moduleNames model.saved)
+            List.filter shownModule (moduleNames saved)
     in
     (if List.isEmpty query then
         names
@@ -2578,7 +2589,7 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
                                 gap
                                 [ Ui.viewport
                                     { id = UiId.Code ModulesViewport, viewportHeight = Quantity.max (Units.ui 0) (boxHeight |> Quantity.minus (Units.ui (moduleSearchInputHeight + gap))) }
-                                    (moduleSearchList editing model.saved selected (moduleSearchResults searchTyped model))
+                                    (Ui.lazy3 lazyCache moduleSearchList editing model.saved ( selected, searchTyped ))
                                 , moduleSearchInput
                                 ]
 
@@ -2940,8 +2951,13 @@ moduleSearchInputHeight =
 {-| The search's results in place of the tree of modules, the one Enter opens (`selected`)
 marked.
 -}
-moduleSearchList : Maybe String -> SeqDict String String -> Int -> List String -> Element UiId.UiId
-moduleSearchList open saved selected results =
+moduleSearchList : Maybe String -> SeqDict String String -> ( Int, String ) -> Element UiId.UiId
+moduleSearchList open saved ( selected, typed ) =
+    let
+        results : List String
+        results =
+            moduleSearchResults typed saved
+    in
     Ui.column
         -2
         (List.indexedMap

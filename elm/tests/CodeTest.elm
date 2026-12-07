@@ -606,7 +606,7 @@ moduleSearch =
             Code.init
 
         results typed =
-            Code.moduleSearchResults typed { model | saved = SeqDict.insert "Evergreen.Migrate.Local" "" model.saved }
+            Code.moduleSearchResults typed (SeqDict.insert "Evergreen.Migrate.Local" "" model.saved)
     in
     Test.describe "Module search"
         [ Test.test "emi finds Evergreen.Migrate.Local"

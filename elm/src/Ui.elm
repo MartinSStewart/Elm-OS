@@ -47,6 +47,7 @@ module Ui exposing
     , getCodeEditor
     , getTextInput
     , getTextInputMultiline
+    , getViewport
     , hover
     , hoverIdOnly
     , inFront
