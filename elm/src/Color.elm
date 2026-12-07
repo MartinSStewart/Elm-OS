@@ -26,6 +26,7 @@ module Color exposing
     , midiChannelColor
     , midiKeyColor
     , midiRollColor
+    , midiUserKeyColor
     , midiStartPointColor
     , outlineColor
     , paintPalette
@@ -413,6 +414,13 @@ midiChannelColor { channel, blackKey, velocity } =
                 c
     in
     rgba255 (darken r) (darken g) (darken b) (round (255 * (0.45 + 0.55 * toFloat (clamp 0 127 velocity) / 127)))
+
+
+{-| The bottom of a piano key the user is holding, which shows apart from a song's note.
+-}
+midiUserKeyColor : Color
+midiUserKeyColor =
+    rgb255 0xFF 0xFF 0xFF
 
 
 {-| The MIDI app's piano keys, white (True) or black, when not pressed.

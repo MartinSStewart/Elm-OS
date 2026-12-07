@@ -697,6 +697,7 @@ updateHelp msg model =
             ( { model
                 | bootInfo = bootInfo
                 , time = Just time
+                , midiViewer = MidiViewer.expire time model.midiViewer
                 , asciiCollab = asciiCollab
                 , email = email
                 , testSoundAt =

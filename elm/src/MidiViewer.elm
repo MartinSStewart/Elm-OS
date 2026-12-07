@@ -6,6 +6,7 @@ module MidiViewer exposing
     , Song
     , audio
     , devicesChanged
+    , expire
     , fileRead
     , init
     , isMediaPath
@@ -644,6 +645,30 @@ event deviceId time midiEvent model =
             model
 
 
+{-| A key held for more than `maxHold` is let go: some MIDI inputs garble bytes, and a
+lost release would leave it down for ever.
+-}
+expire : Time.Posix -> Model -> Model
+expire time model =
+    let
+        isOld held =
+            Time.posixToMillis time - Time.posixToMillis held.start > maxHold
+    in
+    if List.any isOld model.held then
+        List.foldl
+            (\held -> release held.device time held.channel held.note)
+            model
+            (List.filter isOld model.held)
+
+    else
+        model
+
+
+maxHold : Int
+maxHold =
+    2000
+
+
 {-| The key goes up, if it was down: it becomes a played note.
 -}
 release : Int -> Time.Posix -> Channel -> Note -> Model -> Model
@@ -1199,7 +1224,7 @@ pianoRoll now size model =
                 Nothing ->
                     Color.midiKeyColor (not (Midi.isBlackKey note))
     in
-    background ++ seconds ++ playedNotes ++ heldNotes ++ keys l keyColor whites blacks
+    background ++ seconds ++ playedNotes ++ heldNotes ++ keys l keyColor (\_ -> False) whites blacks
 
 
 {-| A song's notes falling to the keys: the one at the keys sounds now (`at`, ms into the
@@ -1289,30 +1314,38 @@ songRoll at size model song =
         ( blackNotes, whiteNotes ) =
             List.partition (\note -> Midi.isBlackKey note.note) shown
 
-        -- A key the song plays now, or one held on the keyboard.
+        -- A key the song plays now: its channel's colour. A key the user holds is marked
+        -- separately (a light bar on the key), so the two can be told apart.
         keyColor key =
             case List.filter (\note -> note.note == key) sounding |> List.head of
                 Just note ->
                     Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey key, velocity = 127 }
 
                 Nothing ->
-                    case List.filter (\held -> held.note == key) model.held |> List.head of
-                        Just held ->
-                            Color.midiChannelColor { channel = held.channel, blackKey = Midi.isBlackKey key, velocity = 127 }
+                    Color.midiKeyColor (not (Midi.isBlackKey key))
 
-                        Nothing ->
-                            Color.midiKeyColor (not (Midi.isBlackKey key))
+        userKey key =
+            List.any (\held -> held.note == key) model.held
     in
     background
         ++ seconds
         ++ List.concatMap noteRect whiteNotes
         ++ List.concatMap noteRect blackNotes
         ++ startLine
-        ++ keys l keyColor whites blacks
+        ++ keys l keyColor userKey whites blacks
 
 
-keys : Layout -> (Note -> Color.Color) -> List Note -> List Note -> List (Triangle UiPixels)
-keys l keyColor whites blacks =
+keys : Layout -> (Note -> Color.Color) -> (Note -> Bool) -> List Note -> List Note -> List (Triangle UiPixels)
+keys l keyColor userKey whites blacks =
+    let
+        -- The bottom of a key the user holds is marked, apart from the colour of a song's note.
+        userMarker note x w top height =
+            if userKey note then
+                rect Color.midiUserKeyColor x top w height
+
+            else
+                []
+    in
     rect (Color.midiKeyColor False) l.left l.rollHeight (l.whiteWidth * toFloat whiteKeys) l.keysHeight
         ++ List.concatMap
             (\note ->
@@ -1321,6 +1354,7 @@ keys l keyColor whites blacks =
                         lane l note
                 in
                 rect (keyColor note) x (l.rollHeight + 1) (w - 1) (l.keysHeight - 1)
+                    ++ userMarker note x (w - 1) (l.rollHeight + 1 + (l.keysHeight - 1) * 0.6) ((l.keysHeight - 1) * 0.4)
             )
             whites
         ++ List.concatMap
@@ -1330,6 +1364,7 @@ keys l keyColor whites blacks =
                         lane l note
                 in
                 rect (keyColor note) x l.rollHeight w (l.keysHeight * 0.62)
+                    ++ userMarker note x w (l.rollHeight + l.keysHeight * 0.62 * 0.5) (l.keysHeight * 0.62 * 0.5)
             )
             blacks
 
