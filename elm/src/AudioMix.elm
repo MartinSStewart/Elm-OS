@@ -347,13 +347,13 @@ voiceSamples request voice source =
                         clamp 0 (frameCount - 1) (hi + 1)
 
                     -- The source's samples from frame `from` to `to`, interleaved.
-                    window : FlatArray Float
+                    window : FlatArray Int
                     window =
                         readFrames source.samples channels from (to - from + 1)
 
                     sample : Int -> Int -> Float
                     sample channel frame =
-                        FlatArray.get ((clamp from to frame - from) * channels + channel) window |> Maybe.withDefault 0
+                        FlatArray.get ((clamp from to frame - from) * channels + channel) window |> Maybe.withDefault 0 |> toFloat
 
                     gainAt : Float -> Float
                     gainAt t =
@@ -430,30 +430,27 @@ volumeAt time timeline =
                             toVolume
 
 
-{-| `count` frames of 16-bit samples, from frame `from`.
+{-| `count` frames of 16-bit samples, from frame `from`. The loop is in the shape eco
+compiles to a plain read loop (a count loop that conses each item as it is read).
 -}
-readFrames : Bytes -> Int -> Int -> Int -> FlatArray Float
+readFrames : Bytes -> Int -> Int -> Int -> FlatArray Int
 readFrames samples channels from count =
     let
         n : Int
         n =
             count * channels
 
-        read : ( Int, List Float ) -> BD.Decoder (BD.Step ( Int, List Float ) (List Float))
+        read : ( Int, List Int ) -> BD.Decoder (BD.Step ( Int, List Int ) (List Int))
         read ( left, acc ) =
             if left <= 0 then
                 BD.succeed (BD.Done (List.reverse acc))
 
             else
-                BD.signedInt16 LE |> BD.map (\s -> BD.Loop ( left - 1, toFloat s :: acc ))
+                BD.signedInt16 LE |> BD.map (\s -> BD.Loop ( left - 1, s :: acc ))
 
-        decoder : BD.Decoder (List Float)
+        decoder : BD.Decoder (List Int)
         decoder =
-            if from > 0 then
-                BD.bytes (2 * channels * from) |> BD.andThen (\_ -> BD.loop ( n, [] ) read)
-
-            else
-                BD.loop ( n, [] ) read
+            BD.bytes (2 * channels * from) |> BD.andThen (\_ -> BD.loop ( n, [] ) read)
     in
     BD.decode decoder samples |> Maybe.withDefault [] |> FlatArray.fromList
 
