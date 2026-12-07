@@ -1,4 +1,4 @@
-module CodeTest exposing (annotating, forgetting, history, localNavigation, navigation, reopening, running, suite)
+module CodeTest exposing (annotating, forgetting, history, localNavigation, moduleSearch, navigation, reopening, running, suite)
 
 import Bytes.Encode
 import Code
@@ -29,7 +29,7 @@ suite =
             Code.init
 
         sizeOf m =
-            Ui.size (Code.view Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" Nothing TypeCheck.emptyCache m)
+            Ui.size (Code.view Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing TypeCheck.emptyCache m)
 
         failed =
             Just (BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))
@@ -37,6 +37,7 @@ suite =
     Test.describe "Code app size"
         [ Test.test "editing" (\_ -> sizeOf { model | module_ = Just "Code" } |> Expect.equal window)
         , Test.test "editing with a failed build" (\_ -> sizeOf { model | module_ = Just "Code", build = failed } |> Expect.equal window)
+        , Test.test "editing with the module search" (\_ -> sizeOf { model | module_ = Just "Code", moduleSearch = Just 0 } |> Expect.equal window)
         , Test.test "editing with the find bar" (\_ -> sizeOf { model | module_ = Just "Code", finding = True } |> Expect.equal window)
         , Test.test "list of modules" (\_ -> sizeOf model |> Expect.equal window)
         , Test.test "errors" (\_ -> sizeOf { model | showErrors = True, build = failed } |> Expect.equal window)
@@ -595,4 +596,23 @@ annotating =
                     |> Maybe.map (\( _, ui ) -> boxText ui)
                     |> Expect.equal (Just textB)
             )
+        ]
+
+
+moduleSearch : Test
+moduleSearch =
+    let
+        model =
+            Code.init
+
+        results typed =
+            Code.moduleSearchResults typed { model | saved = SeqDict.insert "Evergreen.Migrate.Local" "" model.saved }
+    in
+    Test.describe "Module search"
+        [ Test.test "emi finds Evergreen.Migrate.Local"
+            (\_ -> List.member "Evergreen.Migrate.Local" (results "emi") |> Expect.equal True)
+        , Test.test "the best match comes first"
+            (\_ -> List.head (results "ui") |> Expect.equal (Just "Ui"))
+        , Test.test "nothing matches letters that aren't in order"
+            (\_ -> results "zzzzqq" |> Expect.equal [])
         ]

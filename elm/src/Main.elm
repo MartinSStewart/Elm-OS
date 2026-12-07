@@ -1309,7 +1309,18 @@ step event model =
                 ( { model | showUiBorders = not model.showUiBorders, inspected = Nothing }, [] )
 
             else if Keyboard.isShift code then
-                ( { model | shift = down }, [] )
+                if down && not repeat && model.code.isOpen && model.uiState.focus == Just (Code Code.Types.Input) then
+                    let
+                        ( codeApp, uiState ) =
+                            Code.shiftPressed
+                                (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) model.time))
+                                model.uiState
+                                model.code
+                    in
+                    ( { model | shift = down, code = codeApp, uiState = uiState }, [] )
+
+                else
+                    ( { model | shift = down }, [] )
 
             else if Keyboard.isCapsLock code then
                 if down && not repeat then
@@ -1387,6 +1398,19 @@ step event model =
                                 singleLineKey (Code Code.Types.MoveTargetInput) False key model
                         in
                         ( { typed | code = Code.moveTargetTyped typed.code }, [] )
+
+            else if model.uiState.focus == Just (Code Code.Types.ModuleSearchInput) && model.code.isOpen then
+                case Code.moduleSearchKey key model.uiState model.code of
+                    Just ( codeApp, uiState ) ->
+                        ( { model | code = codeApp, uiState = uiState }, [] )
+
+                    Nothing ->
+                        let
+                            typed : Model
+                            typed =
+                                singleLineKey (Code Code.Types.ModuleSearchInput) False key model
+                        in
+                        ( { typed | code = Code.moduleSearchTyped typed.code }, [] )
 
             else if model.uiState.focus == Just (Code Code.Types.RenameInput) && model.code.isOpen then
                 case Code.renameKey (codeStyle model) key model.uiState model.code of
@@ -4022,6 +4046,7 @@ appConfig app model =
                         size
                         (Ui.getCodeEditor (Code Code.Types.Input) model.uiState)
                         (Code.moveTargetText model.uiState)
+                        (Code.moduleSearchText model.uiState)
                         (Maybe.map .build model.system |> Maybe.withDefault "")
                         model.upgradingTo
                         model.typeCheck

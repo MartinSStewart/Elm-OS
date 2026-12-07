@@ -13,6 +13,8 @@ type UiId
     | Input
     | CloseButton
     | ModulesViewport
+      -- The box under the list of modules that searches them (double Shift).
+    | ModuleSearchInput
       -- A module in the list beside the code, by its name.
     | ModuleButton String
     | SaveButton

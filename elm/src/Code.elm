@@ -20,6 +20,10 @@ module Code exposing
     , init
     , localTypes
     , migrationNeeded
+    , moduleSearchKey
+    , moduleSearchResults
+    , moduleSearchText
+    , moduleSearchTyped
     , modulesToCommit
     , moveTargetKey
     , moveTargetText
@@ -32,6 +36,7 @@ module Code exposing
     , renameKey
     , save
     , saveShown
+    , shiftPressed
     , style
     , syncChanges
     , syncSearch
@@ -126,6 +131,13 @@ type alias Model =
     , forward : List Place
     , lastPlace : Maybe Place
 
+    -- The search over the modules (double Shift): the place of the one Enter opens in the
+    -- results, while it shows (what is typed is in the UI's state, under ModuleSearchInput).
+    , moduleSearch : Maybe Int
+
+    -- When Shift was last pressed (milliseconds), to tell a double press.
+    , lastShift : Maybe Int
+
     -- Where a definition is used, shown under the code after Ctrl+click on it.
     , usages : Maybe UsageList
 
@@ -154,6 +166,8 @@ init =
     , back = []
     , forward = []
     , lastPlace = Nothing
+    , moduleSearch = Nothing
+    , lastShift = Nothing
     , usages = Nothing
     , actions = Nothing
     , checkedOut = Nothing
@@ -413,8 +427,11 @@ onClickHelp id boxStyle typeCheck uiState model =
         ModulesViewport ->
             ( model, uiState, [] )
 
+        ModuleSearchInput ->
+            ( model, Ui.setFocus (Just (UiId.Code ModuleSearchInput)) uiState, [] )
+
         ModuleButton name ->
-            openModule name (Ui.getCodeEditor (UiId.Code Input) uiState) uiState model
+            openModule name (Ui.getCodeEditor (UiId.Code Input) uiState) uiState { model | moduleSearch = Nothing }
 
         SaveButton ->
             let
@@ -1359,6 +1376,274 @@ openModule name editor uiState model =
         load name uiState { saved | module_ = Just name, committing = False }
 
 
+{-| Shift was pressed (`time` in milliseconds): twice within a moment shows the search over
+the modules, with the focus in its box.
+-}
+shiftPressed : Int -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+shiftPressed time uiState model =
+    case model.lastShift of
+        Just before ->
+            if time - before <= doubleShiftMilliseconds && time >= before then
+                ( { model | lastShift = Nothing, moduleSearch = Just 0 }
+                , uiState
+                    |> Ui.insertElement
+                        (UiId.Code ModuleSearchInput)
+                        (Ui.TextInputState
+                            { current = { text = "", cursorPosition = 0, cursorSize = 0 }
+                            , undoHistory = []
+                            , redoHistory = []
+                            , lastClick = Nothing
+                            }
+                        )
+                    |> Ui.setFocus (Just (UiId.Code ModuleSearchInput))
+                )
+
+            else
+                ( { model | lastShift = Just time }, uiState )
+
+        Nothing ->
+            ( { model | lastShift = Just time }, uiState )
+
+
+doubleShiftMilliseconds : Int
+doubleShiftMilliseconds =
+    400
+
+
+{-| A key in the module search's box, before the box gets it: Up and Down pick a module
+from the results, Enter opens it and Escape closes the search. Nothing for the others, which
+type in the box.
+-}
+moduleSearchKey : Keyboard.Key -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+moduleSearchKey key uiState model =
+    case model.moduleSearch of
+        Just selected ->
+            let
+                results : List String
+                results =
+                    moduleSearchResults (inputText ModuleSearchInput uiState) model
+            in
+            case key of
+                Keyboard.ArrowUp ->
+                    Just ( { model | moduleSearch = Just (max 0 (selected - 1)) }, uiState )
+
+                Keyboard.ArrowDown ->
+                    Just ( { model | moduleSearch = Just (min (List.length results - 1) (selected + 1) |> max 0) }, uiState )
+
+                Keyboard.Enter ->
+                    case List.drop selected results |> List.head of
+                        Just name ->
+                            let
+                                ( opened, openedUiState, _ ) =
+                                    openModule name (Ui.getCodeEditor (UiId.Code Input) uiState) uiState { model | moduleSearch = Nothing }
+                            in
+                            Just ( opened, openedUiState )
+
+                        Nothing ->
+                            Just ( model, uiState )
+
+                Keyboard.Escape ->
+                    Just ( { model | moduleSearch = Nothing }, Ui.setFocus (Just (UiId.Code Input)) uiState )
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            Just ( model, Ui.setFocus (Just (UiId.Code Input)) uiState )
+
+
+{-| After a key typed in the search's box: the first result is the one Enter opens.
+-}
+moduleSearchTyped : Model -> Model
+moduleSearchTyped model =
+    case model.moduleSearch of
+        Just _ ->
+            { model | moduleSearch = Just 0 }
+
+        Nothing ->
+            model
+
+
+{-| The modules the search lists for what is typed, the best match first (the list of
+all of them, in order, while nothing is typed), up to `searchResultsShown`.
+-}
+moduleSearchResults : String -> Model -> List String
+moduleSearchResults typed model =
+    let
+        query : List Char
+        query =
+            String.toList (String.toLower (String.filter (\c -> c /= ' ') typed))
+
+        names : List String
+        names =
+            List.filter shownModule (moduleNames model.saved)
+    in
+    (if List.isEmpty query then
+        names
+
+     else
+        names
+            |> List.filterMap (\name -> Maybe.map (\score -> ( score, name )) (fuzzyScore query name))
+            |> List.sortBy (\( score, name ) -> ( negate score, String.length name, name ))
+            |> List.map Tuple.second
+    )
+        |> List.take searchResultsShown
+
+
+searchResultsShown : Int
+searchResultsShown =
+    40
+
+
+{-| How well the (lowercase) characters of `query` match `name`, like IntelliJ's search:
+they must all be in it, in order, but they score more at the start of a name's word (after
+a dot or at a capital letter, so "emi" finds Evergreen.Migrate), next to the one before
+and in the last word. Nothing when they aren't all in it.
+-}
+fuzzyScore : List Char -> String -> Maybe Int
+fuzzyScore query name =
+    let
+        chars : List Char
+        chars =
+            String.toList name
+
+        lastWordStart : Int
+        lastWordStart =
+            case List.reverse (String.indexes "." name) of
+                dot :: _ ->
+                    dot + 1
+
+                [] ->
+                    0
+
+        -- Whether each position starts a word.
+        starts : List Bool
+        starts =
+            List.map2
+                (\before c -> before == Nothing || before == Just '.' || (Char.isUpper c && not (Maybe.map Char.isUpper before |> Maybe.withDefault False)))
+                (Nothing :: List.map Just chars)
+                chars
+
+        positions : List ( Int, Char, Bool )
+        positions =
+            List.map3 (\i c isStart -> ( i, Char.toLower c, isStart )) (List.range 0 (List.length chars - 1)) chars starts
+
+        -- For one query character: the best score of a match of the query so far ending at
+        -- each position, given the previous character's.
+        step : Char -> List (Maybe Int) -> List (Maybe Int)
+        step wanted previous =
+            let
+                go : List ( Int, Char, Bool ) -> List (Maybe Int) -> Maybe Int -> Maybe Int -> List (Maybe Int)
+                go remaining prev bestBefore justBefore =
+                    -- bestBefore: the best score ending at a position before the one before this;
+                    -- justBefore: the one ending just before this position.
+                    case ( remaining, prev ) of
+                        ( ( i, c, isStart ) :: restPositions, here :: restPrev ) ->
+                            let
+                                best : Maybe Int
+                                best =
+                                    case ( bestBefore, justBefore ) of
+                                        ( Nothing, Nothing ) ->
+                                            Nothing
+
+                                        ( Just a, Nothing ) ->
+                                            Just a
+
+                                        ( Nothing, Just b ) ->
+                                            Just (b + 6)
+
+                                        ( Just a, Just b ) ->
+                                            Just (max a (b + 6))
+
+                                score : Maybe Int
+                                score =
+                                    if c == wanted then
+                                        Maybe.map
+                                            (\base ->
+                                                base
+                                                    + (if isStart then
+                                                        10
+
+                                                       else
+                                                        0
+                                                      )
+                                                    + (if i >= lastWordStart then
+                                                        3
+
+                                                       else
+                                                        0
+                                                      )
+                                            )
+                                            best
+
+                                    else
+                                        Nothing
+
+                                newBest : Maybe Int
+                                newBest =
+                                    case ( bestBefore, justBefore ) of
+                                        ( Just a, Just b ) ->
+                                            Just (max a b)
+
+                                        ( Just a, Nothing ) ->
+                                            Just a
+
+                                        ( Nothing, other ) ->
+                                            other
+                            in
+                            score :: go restPositions restPrev newBest here
+
+                        _ ->
+                            []
+            in
+            go positions previous Nothing Nothing
+
+        -- The first query character can start anywhere: its "previous" is a score of 0 at a
+        -- virtual position before the name, which `go` sees as the best score before.
+        first : Char -> List (Maybe Int)
+        first wanted =
+            List.map
+                (\( i, c, isStart ) ->
+                    if c == wanted then
+                        Just
+                            ((if isStart then
+                                10
+
+                              else
+                                0
+                             )
+                                + (if i >= lastWordStart then
+                                    3
+
+                                   else
+                                    0
+                                  )
+                                - min i 5
+                            )
+
+                    else
+                        Nothing
+                )
+                positions
+    in
+    case query of
+        [] ->
+            Just 0
+
+        head :: rest ->
+            List.foldl step (first head) rest
+                |> List.filterMap identity
+                |> List.maximum
+                |> Maybe.map
+                    (\score ->
+                        if String.toLower name == String.fromList query then
+                            score + 100
+
+                        else
+                            score
+                    )
+
+
 {-| As a program starts: shows the open module's text again if the text box has no
 changes of its own but doesn't hold it, as after a migration that couldn't carry the box
 over (it comes back empty).
@@ -2020,8 +2305,8 @@ last build's errors), where the cursor is, whether the text is saved, and how th
 build went. `input` is the text box's model, and `moveTarget` what is typed in the Alt+Enter
 menu's box for the module to move to.
 -}
-view : Ui.LazyCache UiId.UiId -> Coord UiPixels -> CodeEditor.Model -> String -> String -> Maybe String -> TypeCheckCache -> Model -> Element UiId.UiId
-view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
+view : Ui.LazyCache UiId.UiId -> Coord UiPixels -> CodeEditor.Model -> String -> String -> String -> Maybe String -> TypeCheckCache -> Model -> Element UiId.UiId
+view lazyCache windowSize input moveTarget searchTyped running switchingTo typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -2287,13 +2572,35 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
                     (Ui.customText Sprite.Big [ segment Color.textColor title ])
                     (Ui.row 6 buttons)
                 , Ui.row gap
-                    [ Ui.viewport
-                        { id = UiId.Code ModulesViewport, viewportHeight = boxHeight }
-                        (Ui.lazy2 lazyCache modulesList editing model.saved)
+                    [ case model.moduleSearch of
+                        Just selected ->
+                            Ui.column
+                                gap
+                                [ Ui.viewport
+                                    { id = UiId.Code ModulesViewport, viewportHeight = Quantity.max (Units.ui 0) (boxHeight |> Quantity.minus (Units.ui (moduleSearchInputHeight + gap))) }
+                                    (moduleSearchList editing model.saved selected (moduleSearchResults searchTyped model))
+                                , moduleSearchInput
+                                ]
+
+                        Nothing ->
+                            Ui.viewport
+                                { id = UiId.Code ModulesViewport, viewportHeight = boxHeight }
+                                (Ui.lazy2 lazyCache modulesList editing model.saved)
                     , pane
                     ]
                 , Ui.customText Sprite.Small (fileStatus ++ checkStatus ++ buildStatus)
                 ]
+
+        moduleSearchInput : Element UiId.UiId
+        moduleSearchInput =
+            Ui.el
+                { pad = { left = 8, right = 0, top = 0, bottom = 0 }, style = Ui.NoBorderOrFill }
+                (Ui.textInput
+                    { id = UiId.Code ModuleSearchInput
+                    , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui (sidebarWidth - 8 - 4), masked = False }
+                    , isValid = True
+                    }
+                )
     in
     Ui.elWithId
         (UiId.Code Window)
@@ -2613,6 +2920,78 @@ moduleButton open saved name last2 =
               }
             ]
         )
+
+
+{-| The height of the search's box under the list of modules.
+-}
+moduleSearchInputHeight : Int
+moduleSearchInputHeight =
+    Coord.yRaw
+        (Ui.size
+            (Ui.textInput
+                { id = UiId.Code ModuleSearchInput
+                , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 100, masked = False }
+                , isValid = True
+                }
+            )
+        )
+
+
+{-| The search's results in place of the tree of modules, the one Enter opens (`selected`)
+marked.
+-}
+moduleSearchList : Maybe String -> SeqDict String String -> Int -> List String -> Element UiId.UiId
+moduleSearchList open saved selected results =
+    Ui.column
+        -2
+        (List.indexedMap
+            (\n name ->
+                if n == selected then
+                    Ui.el
+                        { pad = Ui.paddingXY 0 0
+                        , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.focusedUiColor, fillColor = Color.highlightColor }
+                        }
+                        (moduleButton open saved name (fitInSidebar name))
+
+                else
+                    Ui.el { pad = Ui.paddingXY 1 1, style = Ui.NoBorderOrFill } (moduleButton open saved name (fitInSidebar name))
+            )
+            results
+        )
+        |> Ui.el { pad = { left = 8, right = 0, top = 8, bottom = 8 }, style = Ui.NoBorderOrFill }
+
+
+{-| A module's name as long as fits in the list's width: the first words go (as "...Migrate.Local")
+when it is too long.
+-}
+fitInSidebar : String -> String
+fitInSidebar name =
+    let
+        fits : String -> Bool
+        fits label =
+            Coord.xRaw (Ui.size (moduleButton Nothing SeqDict.empty "" label)) <= sidebarWidth - 8 - 6
+
+        shorten : List String -> String
+        shorten words =
+            case words of
+                _ :: rest ->
+                    if List.isEmpty rest then
+                        String.join "." words
+
+                    else if fits ("..." ++ String.join "." rest) then
+                        "..." ++ String.join "." rest
+
+                    else
+                        shorten rest
+
+                [] ->
+                    name
+    in
+    if fits name then
+        name
+
+    else
+        shorten (String.split "." name)
 
 
 modulesList : Maybe String -> SeqDict String String -> Element UiId.UiId
@@ -3155,6 +3534,13 @@ startMove actions uiState model =
 
         Err problem ->
             ( { model | actions = Just { actions | step = ActionMessage False problem } }, uiState )
+
+
+{-| What is typed in the module search's box.
+-}
+moduleSearchText : Ui.Model UiId.UiId -> String
+moduleSearchText uiState =
+    inputText ModuleSearchInput uiState
 
 
 {-| What is typed in the box for the module to move to.
