@@ -1,10 +1,11 @@
-module CodeTest exposing (annotating, forgetting, history, localNavigation, moduleSearch, navigation, reopening, running, suite)
+module CodeTest exposing (annotating, checkingOut, forgetting, history, localNavigation, moduleSearch, navigation, reopening, running, suite)
 
 import Bytes.Encode
 import Code
 import Code.Types exposing (BuildStatus(..), GitStatus(..), UiId(..))
 import CodeEditor
 import Coord
+import Effect
 import Expect
 import Keyboard
 import SeqDict
@@ -615,4 +616,72 @@ moduleSearch =
             (\_ -> List.head (results "ui") |> Expect.equal (Just "Ui"))
         , Test.test "nothing matches letters that aren't in order"
             (\_ -> results "zzzzqq" |> Expect.equal [])
+        ]
+
+
+{-| "Go to this commit" while a module it changed is open: the box shows the commit's
+text, and Build and run builds that, not the text the box held before (2026-12-07: a
+build of 3c0c660 had the old MidiViewer.Songs).
+-}
+checkingOut : Test
+checkingOut =
+    let
+        window =
+            Coord.xy 832 1035
+
+        builtColor =
+            SeqDict.get "Color" SourceCode.sourceCode |> Maybe.withDefault ""
+
+        changed =
+            builtColor ++ "\n\nadded : Int\nadded =\n    1\n"
+
+        start =
+            Code.init |> (\init -> { init | module_ = Just "Color", isOpen = True })
+
+        boxBefore =
+            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText builtColor)) Ui.init
+
+        ( checkedOut, uiState ) =
+            Code.checkoutCommit
+                (String.repeat 40 "a")
+                (SourceCode.sourceCode
+                    |> SeqDict.toList
+                    |> List.map (\( name, text ) -> ( String.replace "." "/" name ++ ".elm", text ))
+                    |> SeqDict.fromList
+                    |> SeqDict.insert "Color.elm" changed
+                )
+                boxBefore
+                start
+
+        builtColorText effects =
+            List.filterMap
+                (\effect ->
+                    case effect of
+                        Effect.Build { modules } ->
+                            modules |> List.filter (\( path, _ ) -> path == "Color.elm") |> List.head |> Maybe.map Tuple.second
+
+                        _ ->
+                            Nothing
+                )
+                effects
+    in
+    Test.describe "Going to a commit"
+        [ Test.test "the box shows the commit's text"
+            (\_ -> CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState) |> Expect.equal changed)
+        , Test.test "Build and run builds the commit's text"
+            (\_ ->
+                let
+                    ( _, _, effects ) =
+                        Code.onClick BuildButton (Code.style window checkedOut) TypeCheck.emptyCache uiState checkedOut
+                in
+                builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
+            )
+        , Test.test "even if the box wasn't reloaded, an unedited box isn't saved over the commit's text"
+            (\_ ->
+                let
+                    ( _, _, effects ) =
+                        Code.onClick BuildButton (Code.style window checkedOut) TypeCheck.emptyCache boxBefore checkedOut
+                in
+                builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
+            )
         ]

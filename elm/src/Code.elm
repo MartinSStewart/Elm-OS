@@ -449,11 +449,12 @@ onClickHelp id boxStyle typeCheck uiState model =
                     ( model, uiState, [] )
 
         BuildButton ->
-            -- What's in the text box is built, saved first. While a build is going the
-            -- host refuses another.
+            -- What's in the text box is built, saved first if it was edited (a box with
+            -- no edits of its own may hold older text than the module, and saving it would
+            -- put that back). While a build is going the host refuses another.
             let
                 ( saved, savedUiState ) =
-                    if model.module_ == Nothing then
+                    if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Input) uiState) then
                         ( model, uiState )
 
                     else
@@ -482,7 +483,7 @@ onClickHelp id boxStyle typeCheck uiState model =
         CommitButton ->
             let
                 ( saved, savedUiState ) =
-                    if model.module_ == Nothing then
+                    if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Input) uiState) then
                         ( model, uiState )
 
                     else
@@ -1198,8 +1199,27 @@ under elm/src): they become the edits, in place of any there were, to Build and 
 other Model types than the running build's, the build asks for a migration from them, as
 for any edit (Effect.Build).
 -}
-checkoutCommit : String -> SeqDict String String -> Model -> Model
-checkoutCommit sha files model =
+checkoutCommit : String -> SeqDict String String -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+checkoutCommit sha files uiState model =
+    let
+        checkedOutModel : Model
+        checkedOutModel =
+            checkoutCommitHelp sha files model
+    in
+    -- The text box shows the commit's text of the open module (its edits are replaced
+    -- like the others'): left as it was, Build and run would save the old text over it.
+    ( checkedOutModel
+    , case Maybe.andThen (\name -> moduleText name checkedOutModel) checkedOutModel.module_ of
+        Just text ->
+            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText text)) uiState
+
+        Nothing ->
+            uiState
+    )
+
+
+checkoutCommitHelp : String -> SeqDict String String -> Model -> Model
+checkoutCommitHelp sha files model =
     let
         byName : SeqDict String String
         byName =

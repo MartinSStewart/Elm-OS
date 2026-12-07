@@ -2811,9 +2811,14 @@ takeCheckout : Model -> Model
 takeCheckout model =
     case History.checkedOut model.history of
         Just ( sha, files ) ->
+            let
+                ( code, uiState ) =
+                    Code.checkoutCommit sha files model.uiState model.code
+            in
             { model
                 | history = History.clearCheckout model.history
-                , code = Code.checkoutCommit sha files model.code
+                , code = code
+                , uiState = uiState
             }
 
         Nothing ->
