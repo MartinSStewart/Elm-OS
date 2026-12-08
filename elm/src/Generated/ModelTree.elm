@@ -3600,7 +3600,7 @@ field_MidiViewer_HeldNote put value i =
 
 
 tree_MidiViewer_Model put value =
-    ModelTree.record [ "isOpen", "devices", "parsers", "held", "played", "lastEvent", "lastBytes", "song", "muted", "browser" ] (field_MidiViewer_Model put value)
+    ModelTree.record [ "isOpen", "devices", "parsers", "held", "played", "lastEvent", "lastBytes", "song", "muted", "tempoPercent", "delayMs", "browser" ] (field_MidiViewer_Model put value)
 
 
 field_MidiViewer_Model put value i =
@@ -3632,6 +3632,12 @@ field_MidiViewer_Model put value i =
         8 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | muted = x })) value.muted
 
+        9 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | tempoPercent = x })) value.tempoPercent
+
+        10 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | delayMs = x })) value.delayMs
+
         _ ->
             ModelTree.maybe tree_MidiViewer_Browser (ModelTree.Put (\x -> ModelTree.apply put { value | browser = x })) value.browser
 
@@ -3659,7 +3665,7 @@ field_MidiViewer_PlayedNote put value i =
 
 
 tree_MidiViewer_Song put value =
-    ModelTree.record [ "name", "song", "position", "playingSince", "startPoint" ] (field_MidiViewer_Song put value)
+    ModelTree.record [ "name", "song", "position", "playingSince", "tempoPercent", "startPoint" ] (field_MidiViewer_Song put value)
 
 
 field_MidiViewer_Song put value i =
@@ -3675,6 +3681,9 @@ field_MidiViewer_Song put value i =
 
         3 ->
             ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | tempoPercent = x })) value.tempoPercent
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startPoint = x })) value.startPoint
@@ -3910,6 +3919,12 @@ tree_MidiViewer_Types_UiId put value =
         MidiViewer.Types.RollArea ->
             ModelTree.variant "RollArea" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
+        MidiViewer.Types.TempoInput ->
+            ModelTree.variant "TempoInput" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
+        MidiViewer.Types.DelayInput ->
+            ModelTree.variant "DelayInput" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
 
 args_MidiViewer_Types_UiId put value i =
     case value of
@@ -3961,6 +3976,12 @@ args_MidiViewer_Types_UiId put value i =
         MidiViewer.Types.RollArea ->
             ModelTree.noChild i
 
+        MidiViewer.Types.TempoInput ->
+            ModelTree.noChild i
+
+        MidiViewer.Types.DelayInput ->
+            ModelTree.noChild i
+
 
 names_MidiViewer_Types_UiId =
     [ "OpenButton"
@@ -3977,6 +3998,8 @@ names_MidiViewer_Types_UiId =
     , "CancelButton"
     , "FilesViewport"
     , "RollArea"
+    , "TempoInput"
+    , "DelayInput"
     ]
 
 
@@ -4021,8 +4044,14 @@ choose_MidiViewer_Types_UiId put i =
         12 ->
             ModelTree.apply put MidiViewer.Types.FilesViewport
 
-        _ ->
+        13 ->
             ModelTree.apply put MidiViewer.Types.RollArea
+
+        14 ->
+            ModelTree.apply put MidiViewer.Types.TempoInput
+
+        _ ->
+            ModelTree.apply put MidiViewer.Types.DelayInput
 
 
 tree_ModelViewer_Model put value =
