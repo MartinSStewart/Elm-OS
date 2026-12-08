@@ -506,9 +506,6 @@ hotkey key model =
                 Character "o" ->
                     Just OpenFileButton
 
-                Character "c" ->
-                    Just ClearButton
-
                 Character "p" ->
                     whenSong PlayButton
 
@@ -912,8 +909,18 @@ rows maybeNow model size =
         gap =
             4
 
-        header =
-            Ui.leftAndRight (Units.ui width)
+        footer =
+            Ui.leftAndRight
+                (Coord.x size)
+                (Ui.colorText Color.dimTextColor
+                    (case model.lastEvent of
+                        Just last ->
+                            Midi.eventToString last
+
+                        Nothing ->
+                            " "
+                    )
+                )
                 (Ui.colorText
                     (if List.isEmpty model.devices then
                         Color.dimTextColor
@@ -923,38 +930,12 @@ rows maybeNow model size =
                     )
                     (devicesText model.devices)
                 )
-                (Ui.row 6
-                    [ Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.paddingXY 6 3 } (Ui.text "Open .mid file (O)")
-                    , Ui.button { id = UiId.MidiViewer ClearButton, pad = Ui.paddingXY 6 3 } (Ui.text "Clear (C)")
-                    ]
-                )
-
-        footer =
-            Ui.column 2
-                [ Ui.text (heldText model.held)
-                , Ui.colorText Color.dimTextColor
-                    (case model.lastEvent of
-                        Just last ->
-                            Midi.eventToString last
-
-                        Nothing ->
-                            " "
-                    )
-                , Ui.monoColorText Color.dimTextColor
-                    (case model.lastBytes of
-                        [] ->
-                            " "
-
-                        _ ->
-                            "Bytes: " ++ String.join " " (List.map hex model.lastBytes)
-                    )
-                ]
 
         controls =
             songControls maybeNow model
 
         rollSize =
-            Coord.xy width (Coord.yRaw size - Coord.yRaw (Ui.size header) - Coord.yRaw (Ui.size controls) - Coord.yRaw (Ui.size footer) - 3 * gap |> max 40)
+            Coord.xy width (Coord.yRaw size - Coord.yRaw (Ui.size controls) - Coord.yRaw (Ui.size footer) - 3 * gap |> max 40)
 
         -- Before the first frame, the newest note's time.
         now =
@@ -971,14 +952,12 @@ rows maybeNow model size =
     case model.browser of
         Just browser ->
             Ui.column gap
-                [ header
-                , files browser (Coord.xy width (Coord.yRaw size - Coord.yRaw (Ui.size header) - gap))
+                [ files browser (Coord.xy width (Coord.yRaw size - gap))
                 ]
 
         Nothing ->
             Ui.column gap
-                [ header
-                , controls
+                [ controls
                 , Ui.elWithId
                     (UiId.MidiViewer RollArea)
                     { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
@@ -1068,6 +1047,10 @@ files browser size =
         ]
 
 
+openSong =
+    Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.paddingXY 6 3 } (Ui.text "Open .mid file (O)")
+
+
 {-| Playing the song: where it is, and buttons to move about in it.
 -}
 songControls : Maybe Time.Posix -> Model -> Ui.Element UiId.UiId
@@ -1089,8 +1072,6 @@ songControls now model =
                         )
                     , button ToStartButton "Reset (Space)"
                     , button SetStartButton "Start here (S)"
-                    , button BackButton "-5 s (Left)"
-                    , button ForwardButton "+5 s (Right)"
                     , button MuteButton
                         (if model.muted then
                             "Unmute (M)"
@@ -1098,6 +1079,11 @@ songControls now model =
                          else
                             "Mute (M)"
                         )
+                    , Ui.colorText Color.dimTextColor "Tempo %"
+                    , Ui.textInput { id = UiId.MidiViewer TempoInput, style = inputStyle, isValid = True }
+                    , Ui.colorText Color.dimTextColor "Delay s"
+                    , Ui.textInput { id = UiId.MidiViewer DelayInput, style = inputStyle, isValid = True }
+                    , openSong
                     ]
                 , Ui.row 6
                     [ Ui.colorText Color.dimTextColor "Tempo %"
@@ -1117,7 +1103,9 @@ songControls now model =
                 ]
 
         Nothing ->
-            Ui.colorText Color.dimTextColor "No song open."
+            Ui.row
+                16
+                [ Ui.colorText Color.dimTextColor "No song open.", openSong ]
 
 
 {-| Minutes, seconds and tenths: 1:05.3
@@ -1144,21 +1132,6 @@ devicesText devices =
 
         _ ->
             String.join ", " (List.map .name devices) ++ " connected"
-
-
-heldText : List HeldNote -> String
-heldText held =
-    case held of
-        [] ->
-            "Play something!"
-
-        _ ->
-            "Playing "
-                ++ (List.map .note held
-                        |> List.sort
-                        |> List.map Midi.noteName
-                        |> String.join " "
-                   )
 
 
 
