@@ -888,7 +888,7 @@ bytesToList bytes =
 
 limits : App.Limits
 limits =
-    { min = Coord.xy 420 260, preferred = Coord.xy 100000 600, max = Coord.xy 100000 100000 }
+    { min = Coord.xy 420 260, preferred = Coord.xy 1920 1080, max = Coord.xy 1920 1080 }
 
 
 {-| The window, `size` big, at wall-clock time `now` (the last frame's).
@@ -1083,12 +1083,6 @@ songControls now model =
                     , Ui.colorText Color.dimTextColor "Delay s"
                     , Ui.textInput { id = UiId.MidiViewer DelayInput, style = inputStyle, isValid = True }
                     , openSong
-                    ]
-                , Ui.row 6
-                    [ Ui.colorText Color.dimTextColor "Tempo %"
-                    , Ui.textInput { id = UiId.MidiViewer TempoInput, style = inputStyle, isValid = True }
-                    , Ui.colorText Color.dimTextColor "Delay s"
-                    , Ui.textInput { id = UiId.MidiViewer DelayInput, style = inputStyle, isValid = True }
                     ]
                 , Ui.colorText Color.dimTextColor
                     (song.name
@@ -1443,7 +1437,7 @@ songRoll at size model song =
 
         -- Every note in the lane of a key that is pressed (by the song or the user) lights up.
         isLit note =
-            List.any (\other -> other.note == note.note) sounding || List.any (\held -> held.note == note.note) model.held
+            List.any (\held -> held.note == note.note) model.held
 
         noteFill note =
             if isLit note then
