@@ -24,7 +24,10 @@ module Color exposing
     , lineNumberColor
     , linkColor
     , midiChannelColor
+    , midiColumnColor
     , midiKeyColor
+    , midiNoteBorderColor
+    , midiPressedKeyColor
     , midiRollColor
     , midiStartPointColor
     , midiUserKeyColor
@@ -414,6 +417,59 @@ midiChannelColor { channel, blackKey, velocity } =
                 c
     in
     rgba255 (darken r) (darken g) (darken b) (round (255 * (0.45 + 0.55 * toFloat (clamp 0 127 velocity) / 127)))
+
+
+{-| The same hue as `midiChannelColor`, scaled by `factor`, not see-through.
+-}
+midiChannelShade : Float -> Int -> Color
+midiChannelShade factor channel =
+    let
+        ( r, g, b ) =
+            midiChannelRgb channel
+    in
+    rgb255 (round (toFloat r * factor)) (round (toFloat g * factor)) (round (toFloat b * factor))
+
+
+midiChannelRgb : Int -> ( Int, Int, Int )
+midiChannelRgb channel =
+    let
+        packed =
+            toInt (midiChannelColor { channel = channel, blackKey = False, velocity = 127 })
+    in
+    ( packed // 16777216, modBy 256 (packed // 65536), modBy 256 (packed // 256) )
+
+
+{-| A pressed piano key: its channel's colour, and a black key's a good deal darker so it
+doesn't stand out more than a white one.
+-}
+midiPressedKeyColor : { channel : Int, blackKey : Bool } -> Color
+midiPressedKeyColor { channel, blackKey } =
+    midiChannelShade
+        (if blackKey then
+            0.55
+
+         else
+            1
+        )
+        channel
+
+
+{-| The outline of a note in the roll: its colour, darker.
+-}
+midiNoteBorderColor : Int -> Color
+midiNoteBorderColor channel =
+    midiChannelShade 0.45 channel
+
+
+{-| The faint wash down the roll's lane of a pressed key.
+-}
+midiColumnColor : Int -> Color
+midiColumnColor channel =
+    let
+        ( r, g, b ) =
+            midiChannelRgb channel
+    in
+    rgba255 r g b 50
 
 
 {-| The bottom of a piano key the user is holding, which shows apart from a song's note.

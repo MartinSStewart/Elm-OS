@@ -888,7 +888,7 @@ bytesToList bytes =
 
 limits : App.Limits
 limits =
-    { min = Coord.xy 420 260, preferred = Coord.xy 900 520, max = Coord.xy 1600 1000 }
+    { min = Coord.xy 420 260, preferred = Coord.xy 100000 600, max = Coord.xy 100000 100000 }
 
 
 {-| The window, `size` big, at wall-clock time `now` (the last frame's).
@@ -951,9 +951,7 @@ rows maybeNow model size =
     in
     case model.browser of
         Just browser ->
-            Ui.column gap
-                [ files browser (Coord.xy width (Coord.yRaw size - gap))
-                ]
+            files browser (Coord.xy width (Coord.yRaw size - gap))
 
         Nothing ->
             Ui.column gap
@@ -1047,6 +1045,7 @@ files browser size =
         ]
 
 
+openSong : Ui.Element UiId.UiId
 openSong =
     Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.paddingXY 6 3 } (Ui.text "Open .mid file (O)")
 
@@ -1117,11 +1116,6 @@ clock ms =
         ++ String.padLeft 2 '0' (String.fromInt (modBy 60 (ms // 1000)))
         ++ "."
         ++ String.fromInt (modBy 10 (ms // 100))
-
-
-hex : Int -> String
-hex byte =
-    String.slice (byte // 16) (byte // 16 + 1) "0123456789ABCDEF" ++ String.slice (modBy 16 byte) (modBy 16 byte + 1) "0123456789ABCDEF"
 
 
 devicesText : List Device -> String
@@ -1331,12 +1325,13 @@ pianoRoll now size model =
                 []
 
             else
-                rect
+                borderedRect
                     (Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity })
-                    (x + 1)
+                    (Color.midiNoteBorderColor note.channel)
+                    x
                     top
-                    (w - 2)
-                    (max 2 (bottom - top))
+                    w
+                    (max 3 (bottom - top))
 
         -- White notes first, so the black keys' notes are on top where lanes overlap.
         byKey list =
@@ -1355,12 +1350,17 @@ pianoRoll now size model =
         keyColor note =
             case heldOn note of
                 Just held ->
-                    Color.midiChannelColor { channel = held.channel, blackKey = Midi.isBlackKey note, velocity = 127 }
+                    Color.midiPressedKeyColor { channel = held.channel, blackKey = Midi.isBlackKey note }
 
                 Nothing ->
                     Color.midiKeyColor (not (Midi.isBlackKey note))
     in
-    background ++ seconds ++ playedNotes ++ heldNotes ++ keys l keyColor (\_ -> False) whites blacks
+    background
+        ++ columns l (List.map (\held -> ( held.note, held.channel )) model.held)
+        ++ seconds
+        ++ playedNotes
+        ++ heldNotes
+        ++ keys l keyColor (\_ -> False) whites blacks
 
 
 {-| A song's notes falling to the keys: the one at the keys sounds now (`at`, ms into the
@@ -1440,12 +1440,13 @@ songRoll at size model song =
                 []
 
             else
-                rect
+                borderedRect
                     (Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity })
-                    (x + 1)
+                    (Color.midiNoteBorderColor note.channel)
+                    x
                     top
-                    (w - 2)
-                    (max 2 (bottom - top))
+                    w
+                    (max 3 (bottom - top))
 
         ( blackNotes, whiteNotes ) =
             List.partition (\note -> Midi.isBlackKey note.note) shown
@@ -1455,7 +1456,7 @@ songRoll at size model song =
         keyColor key =
             case List.filter (\note -> note.note == key) sounding |> List.head of
                 Just note ->
-                    Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey key, velocity = 127 }
+                    Color.midiPressedKeyColor { channel = note.channel, blackKey = Midi.isBlackKey key }
 
                 Nothing ->
                     Color.midiKeyColor (not (Midi.isBlackKey key))
@@ -1464,6 +1465,7 @@ songRoll at size model song =
             List.any (\held -> held.note == key) model.held
     in
     background
+        ++ columns l (List.map (\note -> ( note.note, note.channel )) sounding ++ List.map (\held -> ( held.note, held.channel )) model.held)
         ++ seconds
         ++ List.concatMap noteRect whiteNotes
         ++ List.concatMap noteRect blackNotes
@@ -1503,6 +1505,33 @@ keys l keyColor userKey whites blacks =
                     ++ userMarker note x w (l.rollHeight + l.keysHeight * 0.62 * 0.5) (l.keysHeight * 0.62 * 0.5)
             )
             blacks
+
+
+{-| The whole lane of each key pressed, as a faint wash of its channel's colour, down the roll.
+-}
+columns : Layout -> List ( Note, Channel ) -> List (Triangle UiPixels)
+columns l pressed =
+    List.concatMap
+        (\( note, channel ) ->
+            let
+                ( x, w ) =
+                    lane l note
+            in
+            rect (Color.midiColumnColor channel) x 0 w l.rollHeight
+        )
+        pressed
+
+
+{-| A note: `fill` inside a border of `edge`, one pixel thick however long the note is, so
+two notes end to end in a lane can be told apart.
+-}
+borderedRect : Color.Color -> Color.Color -> Float -> Float -> Float -> Float -> List (Triangle UiPixels)
+borderedRect fill edge x y w h =
+    rect fill (x + 1) (y + 1) (w - 2) (h - 2)
+        ++ rect edge x y w 1
+        ++ rect edge x (y + h - 1) w 1
+        ++ rect edge x (y + 1) 1 (h - 2)
+        ++ rect edge (x + w - 1) (y + 1) 1 (h - 2)
 
 
 rect : Color.Color -> Float -> Float -> Float -> Float -> List (Triangle UiPixels)
