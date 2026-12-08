@@ -1309,6 +1309,24 @@ pianoRoll now size model =
                             []
                     )
 
+        -- Every note in the lane of a key that is pressed lights up.
+        isLit note =
+            List.any (\held -> held.note == note.note) model.held
+
+        noteFill note =
+            if isLit note then
+                Color.midiLitNoteColor note.channel
+
+            else
+                Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity }
+
+        noteEdge note =
+            if isLit note then
+                Color.midiLitNoteBorderColor note.channel
+
+            else
+                Color.midiNoteBorderColor note.channel
+
         noteRect : { a | channel : Channel, note : Note, velocity : Velocity } -> Int -> Int -> List (Triangle UiPixels)
         noteRect note start end =
             let
@@ -1326,8 +1344,8 @@ pianoRoll now size model =
 
             else
                 borderedRect
-                    (Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity })
-                    (Color.midiNoteBorderColor note.channel)
+                    (noteFill note)
+                    (noteEdge note)
                     x
                     top
                     w
@@ -1356,7 +1374,6 @@ pianoRoll now size model =
                     Color.midiKeyColor (not (Midi.isBlackKey note))
     in
     background
-        ++ columns l (List.map (\held -> ( held.note, held.channel )) model.held)
         ++ seconds
         ++ playedNotes
         ++ heldNotes
@@ -1424,6 +1441,24 @@ songRoll at size model song =
             else
                 []
 
+        -- Every note in the lane of a key that is pressed (by the song or the user) lights up.
+        isLit note =
+            List.any (\other -> other.note == note.note) sounding || List.any (\held -> held.note == note.note) model.held
+
+        noteFill note =
+            if isLit note then
+                Color.midiLitNoteColor note.channel
+
+            else
+                Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity }
+
+        noteEdge note =
+            if isLit note then
+                Color.midiLitNoteBorderColor note.channel
+
+            else
+                Color.midiNoteBorderColor note.channel
+
         noteRect : MidiFile.SongNote -> List (Triangle UiPixels)
         noteRect note =
             let
@@ -1441,8 +1476,8 @@ songRoll at size model song =
 
             else
                 borderedRect
-                    (Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity })
-                    (Color.midiNoteBorderColor note.channel)
+                    (noteFill note)
+                    (noteEdge note)
                     x
                     top
                     w
@@ -1465,7 +1500,6 @@ songRoll at size model song =
             List.any (\held -> held.note == key) model.held
     in
     background
-        ++ columns l (List.map (\note -> ( note.note, note.channel )) sounding ++ List.map (\held -> ( held.note, held.channel )) model.held)
         ++ seconds
         ++ List.concatMap noteRect whiteNotes
         ++ List.concatMap noteRect blackNotes
@@ -1505,21 +1539,6 @@ keys l keyColor userKey whites blacks =
                     ++ userMarker note x w (l.rollHeight + l.keysHeight * 0.62 * 0.5) (l.keysHeight * 0.62 * 0.5)
             )
             blacks
-
-
-{-| The whole lane of each key pressed, as a faint wash of its channel's colour, down the roll.
--}
-columns : Layout -> List ( Note, Channel ) -> List (Triangle UiPixels)
-columns l pressed =
-    List.concatMap
-        (\( note, channel ) ->
-            let
-                ( x, w ) =
-                    lane l note
-            in
-            rect (Color.midiColumnColor channel) x 0 w l.rollHeight
-        )
-        pressed
 
 
 {-| A note: `fill` inside a border of `edge`, one pixel thick however long the note is, so

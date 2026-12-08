@@ -24,8 +24,9 @@ module Color exposing
     , lineNumberColor
     , linkColor
     , midiChannelColor
-    , midiColumnColor
     , midiKeyColor
+    , midiLitNoteBorderColor
+    , midiLitNoteColor
     , midiNoteBorderColor
     , midiPressedKeyColor
     , midiRollColor
@@ -461,15 +462,18 @@ midiNoteBorderColor channel =
     midiChannelShade 0.45 channel
 
 
-{-| The faint wash down the roll's lane of a pressed key.
+{-| A note in the lane of a pressed key: its channel's colour at full strength, brighter.
 -}
-midiColumnColor : Int -> Color
-midiColumnColor channel =
-    let
-        ( r, g, b ) =
-            midiChannelRgb channel
-    in
-    rgba255 r g b 50
+midiLitNoteColor : Int -> Color
+midiLitNoteColor channel =
+    midiChannelShade 1.2 channel
+
+
+{-| The outline of a note that is lit up: lighter still.
+-}
+midiLitNoteBorderColor : Int -> Color
+midiLitNoteBorderColor channel =
+    midiChannelShade 1.7 channel
 
 
 {-| The bottom of a piano key the user is holding, which shows apart from a song's note.
