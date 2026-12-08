@@ -5,8 +5,6 @@ module Ui exposing
     , ElementState(..)
     , InputType(..)
     , LazyCache
-    , Length(..)
-    , Length2(..)
     , Model
     , Padding
     , Screenshot
@@ -25,6 +23,7 @@ module Ui exposing
     , colorText2
     , column
     , column2
+    , columnFromBottom
     , columnFromTop
     , cursorAt
     , customButton
@@ -39,7 +38,6 @@ module Ui exposing
     , el2
     , elWithId
     , elWithSize
-    , elWithWidth
     , elementToScreenshot
     , ellipsisText2
     , empty
@@ -49,6 +47,7 @@ module Ui exposing
     , getCodeEditor
     , getTextInput
     , getTextInputMultiline
+    , getViewport
     , hover
     , hoverIdOnly
     , inFront
@@ -77,7 +76,7 @@ module Ui exposing
     , right
     , row
     , row2
-    , rowFill
+    , rowFromLeft
     , rowFromRight
     , screenshotSize
     , screenshotView
@@ -1831,24 +1830,6 @@ childPositions isRow gap position children =
 -- WIDTH HELPERS
 
 
-{-| An `el` exactly `width` wide. `child` is given the width inside the pad, and is
-padded out to it if it comes out narrower.
--}
-elWithWidth : { width : Int, pad : Padding, style : Style } -> (Int -> Element id) -> Element id
-elWithWidth data child =
-    let
-        pad =
-            data.pad
-
-        child2 =
-            child (data.width - pad.left - pad.right)
-
-        missingPadding =
-            data.width - Coord.xRaw (size child2)
-    in
-    el { pad = { pad | right = missingPadding + pad.right }, style = data.style } child2
-
-
 elWithSize : { size : Coord UiPixels, pad : Padding, style : Style } -> (Coord UiPixels -> Element id) -> Element id
 elWithSize data child =
     let
@@ -1878,193 +1859,6 @@ elWithSize data child =
         child2
 
 
-{-| A child of `rowFill`. A `Shrink` element keeps its own size. The `Fill` ones share
-the room the `Shrink` ones leave, evenly: each is given its share of the width.
--}
-type Length id
-    = Shrink (Element id)
-    | Fill (Int -> Element id)
-
-
-{-| A row exactly `width` wide. The `Fill` children share the width the `Shrink` children
-and the gap leave evenly (the first ones a pixel more when it doesn't divide), and
-each is padded out to its share, so whatever is right of it lines up. A `Fill` child can
-be anywhere in the row:
-
-    Ui.rowFill { width = 600, gap = 8 }
-        [ Ui.Shrink number
-        , Ui.Fill (\titleWidth -> title titleWidth)
-        , Ui.Shrink commentCount
-        ]
-
--}
-rowFill : { width : Int, gap : Int } -> List (Length id) -> Element id
-rowFill data children =
-    fillChildren Coord.xRaw (\width -> Coord.xy width 0) data.width data.gap children
-        |> row data.gap
-        |> padToWidth 0 data.width
-
-
-{-| The children of a `rowFill`, made, with each `Fill` one given and
-padded out to its share of `total`. `along` reads a size along the row or column.
--}
-fillChildren : (Coord UiPixels -> Int) -> (Int -> Coord UiPixels) -> Int -> Int -> List (Length id) -> List (Element id)
-fillChildren along toCoord total gap children =
-    let
-        shrinkSizes : Int
-        shrinkSizes =
-            List.foldl
-                (\child sum ->
-                    case child of
-                        Shrink element ->
-                            sum + along (size element)
-
-                        Fill _ ->
-                            sum
-                )
-                0
-                children
-
-        fillCount : Int
-        fillCount =
-            List.length (List.filter isFill children)
-    in
-    List.foldl
-        (\child ( shares, made ) ->
-            case child of
-                Shrink element ->
-                    ( shares, element :: made )
-
-                Fill fill ->
-                    case shares of
-                        share2 :: rest ->
-                            ( rest, padTo (toCoord share2) (fill share2) :: made )
-
-                        [] ->
-                            ( [], made )
-        )
-        ( share (total - gap * (List.length children - 1) - shrinkSizes) fillCount, [] )
-        children
-        |> Tuple.second
-        |> List.reverse
-
-
-isFill : Length id -> Bool
-isFill child =
-    case child of
-        Shrink _ ->
-            False
-
-        Fill _ ->
-            True
-
-
-{-| `total` split into `count` whole shares as even as can be (the first ones a pixel
-bigger), none below zero.
--}
-share : Int -> Int -> List Int
-share total count =
-    let
-        total2 : Int
-        total2 =
-            max 0 total
-    in
-    List.range 0 (count - 1)
-        |> List.map
-            (\index ->
-                total2
-                    // count
-                    + (if index < modBy (max 1 count) total2 then
-                        1
-
-                       else
-                        0
-                      )
-            )
-
-
-{-| An element padded at the right and bottom out to `minimum`, along each side it's smaller.
--}
-padTo : Coord UiPixels -> Element id -> Element id
-padTo minimum (Element child) =
-    let
-        childSize : Coord UiPixels
-        childSize =
-            sizeHelper child
-
-        padded : Coord UiPixels
-        padded =
-            Coord.componentMax minimum childSize
-    in
-    if padded == childSize then
-        Element child
-
-    else
-        align 0 0 padded child |> Element
-
-
-{-| A row exactly `width` wide, made from the right: the last child is given all of
-`width`, and each one before it what the ones right of it leave (less the gap). A child
-that doesn't care ignores its Int. If it comes out narrower than `width`,
-the row is padded on the left, so the right end stays put.
--}
-rowFromRight : { width : Int, gap : Int } -> List (Int -> Element id) -> Element id
-rowFromRight data children =
-    List.foldr
-        (\child ( rest, made ) ->
-            let
-                element : Element id
-                element =
-                    child rest
-            in
-            ( rest - Coord.xRaw (size element) - data.gap, element :: made )
-        )
-        ( data.width, [] )
-        children
-        |> Tuple.second
-        |> row data.gap
-        |> padToWidth 2 data.width
-
-
-columnFromTop : { size : Coord UiPixels, gap : Int } -> List (Coord UiPixels -> Element id) -> Element id
-columnFromTop data children =
-    let
-        width =
-            Coord.xRaw data.size
-    in
-    List.foldl
-        (\child ( rest, made ) ->
-            let
-                element : Element id
-                element =
-                    child (Coord.xy width rest)
-            in
-            ( rest - Coord.yRaw (size element) - data.gap, element :: made )
-        )
-        ( Coord.yRaw data.size, [] )
-        children
-        |> Tuple.second
-        |> List.reverse
-        |> column data.gap
-        |> padToWidth 2 (Coord.yRaw data.size)
-
-
-{-| An element padded out to `width` if it's narrower; `fx` 0 puts it at the left, 2 at the right.
--}
-padToWidth : Int -> Int -> Element id -> Element id
-padToWidth fx width (Element child) =
-    let
-        childSize : Coord UiPixels
-        childSize =
-            sizeHelper child
-    in
-    if Coord.xRaw childSize >= width then
-        Element child
-
-    else
-        align fx 0 (Coord.xy width (Coord.yRaw childSize)) child |> Element
-
-
 
 -- TARGET SIZES (TRYING OUT: the functions ending in 2)
 
@@ -2074,14 +1868,6 @@ or clipped to it. A `Nothing` side is as big as the content.
 -}
 type alias TargetSize =
     { width : Maybe Int, height : Maybe Int }
-
-
-{-| How a child of `row2` or `column2` is sized along the row or column. A `Shrink2` child
-is as big as its content there. The `Fill2` children share what's left evenly.
--}
-type Length2
-    = Shrink2
-    | Fill2
 
 
 {-| An element made exactly `target` big: padded out to it, or clipped to it, along each
@@ -2219,96 +2005,119 @@ customButton2 data child target =
     customButton data (child (insidePadding data.pad target)) |> fitTo target
 
 
-{-| A row. Every child is given the row's target height. A `Shrink2` child is given no
-width and is as wide as it is; the `Fill2` children share the width the others and the
-gaps leave evenly (the first ones a pixel more when it doesn't divide). With no target
-width, `Fill2` children are as wide as they are too.
+{-| A row. Every child is given the row's target height and no width, so each is as
+wide as it is.
 -}
-row2 : Int -> List ( Length2, TargetSize -> Element id ) -> TargetSize -> Element id
+row2 : Int -> List (TargetSize -> Element id) -> TargetSize -> Element id
 row2 gap children target =
-    lineUp2
-        (\made -> row gap made)
-        Coord.xRaw
-        (\along -> { width = along, height = target.height })
-        target.width
-        gap
-        children
+    List.map (\child -> child { width = Nothing, height = target.height }) children
+        |> row gap
         |> fitTo target
 
 
-{-| `row2` turned on its side: every child is given the column's target width, and the
-`Fill2` children share the height the `Shrink2` ones leave.
+{-| A column. Every child is given the column's target width and no height, so each is as
+tall as it is.
 -}
-column2 : Int -> List ( Length2, TargetSize -> Element id ) -> TargetSize -> Element id
+column2 : Int -> List (TargetSize -> Element id) -> TargetSize -> Element id
 column2 gap children target =
-    lineUp2
-        (\made -> column gap made)
-        Coord.yRaw
-        (\along -> { width = target.width, height = along })
-        target.height
-        gap
-        children
+    List.map (\child -> child { width = target.width, height = Nothing }) children
+        |> column gap
         |> fitTo target
 
 
-{-| The children of a `row2` or `column2`, made and put in it. `along` reads a size along
-it; `targetFor` makes a child's target from its size along it.
+{-| A row made from the left. Every child is given the row's target height. Each child but
+the last is given no width and is as wide as it is; the last one is given exactly the width
+the others and the gaps leave. For a child in the middle that fills, make the last child a
+`rowFromRight`:
+
+    Ui.rowFromLeft 8
+        [ number
+        , Ui.rowFromRight 8 [ title, commentCount ]
+        ]
+
 -}
-lineUp2 :
-    (List (Element id) -> Element id)
-    -> (Coord UiPixels -> Int)
-    -> (Maybe Int -> TargetSize)
-    -> Maybe Int
-    -> Int
-    -> List ( Length2, TargetSize -> Element id )
-    -> Element id
-lineUp2 container along targetFor total gap children =
-    let
-        shrunk : List ( Length2, TargetSize -> Element id, Maybe (Element id) )
-        shrunk =
-            List.map
-                (\( length, child ) ->
-                    case ( length, total ) of
-                        ( Fill2, Just _ ) ->
-                            ( length, child, Nothing )
+rowFromLeft : Int -> List (TargetSize -> Element id) -> TargetSize -> Element id
+rowFromLeft gap children target =
+    fromStart Coord.xRaw (\along -> { width = along, height = target.height }) target.width gap children
+        |> row gap
+        |> fitTo target
 
-                        _ ->
-                            ( length, child, Just (child (targetFor Nothing)) )
-                )
-                children
 
-        shares : List Int
-        shares =
-            case total of
-                Just total2 ->
-                    share
-                        (total2
-                            - gap
-                            * (List.length children - 1)
-                            - List.sum (List.filterMap (\( _, _, made ) -> Maybe.map (\element -> along (size element)) made) shrunk)
-                        )
-                        (List.length (List.filter (\( _, _, made ) -> made == Nothing) shrunk))
+{-| `rowFromLeft` the other way round: each child but the first is as wide as it is, and the
+first one is given exactly the width the others and the gaps leave.
+-}
+rowFromRight : Int -> List (TargetSize -> Element id) -> TargetSize -> Element id
+rowFromRight gap children target =
+    fromEnd Coord.xRaw (\along -> { width = along, height = target.height }) target.width gap children
+        |> row gap
+        |> fitTo target
 
-                Nothing ->
-                    []
-    in
-    List.foldl
-        (\( _, child, made ) ( shares2, acc ) ->
-            case ( made, shares2 ) of
-                ( Just element, _ ) ->
-                    ( shares2, element :: acc )
 
-                ( Nothing, share2 :: rest ) ->
-                    ( rest, child (targetFor (Just share2)) :: acc )
+{-| A column made from the top. Every child is given the column's target width. Each child
+but the last is given no height and is as tall as it is; the last one is given exactly the
+height the others and the gaps leave.
+-}
+columnFromTop : Int -> List (TargetSize -> Element id) -> TargetSize -> Element id
+columnFromTop gap children target =
+    fromStart Coord.yRaw (\along -> { width = target.width, height = along }) target.height gap children
+        |> column gap
+        |> fitTo target
 
-                ( Nothing, [] ) ->
-                    ( [], acc )
-        )
-        ( shares, [] )
-        shrunk
-        |> Tuple.second
-        |> List.reverse
-        |> container
+
+{-| `columnFromTop` the other way round: each child but the first is as tall as it is, and
+the first one is given exactly the height the others and the gaps leave.
+-}
+columnFromBottom : Int -> List (TargetSize -> Element id) -> TargetSize -> Element id
+columnFromBottom gap children target =
+    fromEnd Coord.yRaw (\along -> { width = target.width, height = along }) target.height gap children
+        |> column gap
+        |> fitTo target
+
+
+{-| The children of a `rowFromLeft` or `columnFromTop`, made: all but the last with no size
+along the line, then the last with what they leave of `total`. `along` reads a size along
+the line; `targetFor` makes a child's target from its size along it.
+-}
+fromStart : (Coord UiPixels -> Int) -> (Maybe Int -> TargetSize) -> Maybe Int -> Int -> List (TargetSize -> Element id) -> List (Element id)
+fromStart along targetFor total gap children =
+    case List.reverse children of
+        last :: before ->
+            let
+                made : List (Element id)
+                made =
+                    List.map (\child -> child (targetFor Nothing)) (List.reverse before)
+            in
+            made ++ [ last (targetFor (leftOver along total gap made)) ]
+
+        [] ->
+            []
+
+
+{-| The children of a `rowFromRight` or `columnFromBottom`, made: all but the first with no
+size along the line, then the first with what they leave of `total`.
+-}
+fromEnd : (Coord UiPixels -> Int) -> (Maybe Int -> TargetSize) -> Maybe Int -> Int -> List (TargetSize -> Element id) -> List (Element id)
+fromEnd along targetFor total gap children =
+    case children of
+        first :: after ->
+            let
+                made : List (Element id)
+                made =
+                    List.map (\child -> child (targetFor Nothing)) after
+            in
+            first (targetFor (leftOver along total gap made)) :: made
+
+        [] ->
+            []
+
+
+{-| What `made` and a gap after each of them leave of `total`, none below zero.
+-}
+leftOver : (Coord UiPixels -> Int) -> Maybe Int -> Int -> List (Element id) -> Maybe Int
+leftOver along total gap made =
+    Maybe.map
+        (\total2 -> max 0 (List.foldl (\element rest -> rest - along (size element) - gap) total2 made))
+        total
 
 
 {-| A viewport as tall as the target. Its content is given the target width and no height,

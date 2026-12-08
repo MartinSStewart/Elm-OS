@@ -327,6 +327,22 @@ editing =
                     |> CodeEditor.text
                     |> Expect.equal "  a\nb\nc"
             )
+        , Test.test "Tab indents every selected line and keeps the selection"
+            (\_ ->
+                CodeEditor.withText "a\n\nb\nc"
+                    |> CodeEditor.select style 1 5
+                    |> press Keyboard.Tab
+                    |> (\editor -> ( CodeEditor.text editor, editor.cursorPosition, editor.cursorSize ))
+                    |> Expect.equal ( "    a\n    \n    b\nc", 17, -12 )
+            )
+        , Test.test "Tab leaves the last line alone if the selection ends at its start"
+            (\_ ->
+                CodeEditor.withText "a\nb\nc"
+                    |> CodeEditor.select style 0 4
+                    |> press Keyboard.Tab
+                    |> CodeEditor.text
+                    |> Expect.equal "    a\n    b\nc"
+            )
         , Test.test "Shift+Tab with no indentation to remove indents"
             (\_ ->
                 CodeEditor.withText "a"

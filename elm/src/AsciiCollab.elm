@@ -763,6 +763,15 @@ key screen ctrl pressed model =
             BrightnessUp ->
                 ( model, [] )
 
+            VolumeMute ->
+                ( model, [] )
+
+            VolumeDown ->
+                ( model, [] )
+
+            VolumeUp ->
+                ( model, [] )
+
             Other ->
                 ( model, [] )
 

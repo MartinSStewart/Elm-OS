@@ -306,41 +306,35 @@ body model =
     case model.status of
         Just (Running { step, done }) ->
             Ui.column2 8
-                [ ( Ui.Shrink2, wrapped ("Installing: " ++ step ++ " (" ++ String.fromInt (round (done * 100)) ++ "%)") )
-                , ( Ui.Shrink2, wrappedColor Color.dimTextColor "Don't turn the computer off until it's done." )
+                [ wrapped ("Installing: " ++ step ++ " (" ++ String.fromInt (round (done * 100)) ++ "%)")
+                , wrappedColor Color.dimTextColor "Don't turn the computer off until it's done."
 
                 -- In case the computer restarted part way, so no more news of it comes.
-                , ( Ui.Shrink2, button Install.Types.DoneButton "Hide" )
+                , button Install.Types.DoneButton "Hide"
                 ]
 
         Just (Failed { step, message, wrote }) ->
             Ui.column2 8
-                [ ( Ui.Shrink2, wrappedColor Color.errorColor ("It stopped at \"" ++ step ++ "\": " ++ message) )
-                , ( Ui.Shrink2
-                  , wrapped
-                        (if wrote then
-                            "The disk was partly written, so what was picked is now unusable. Nothing else on the disk was changed. You can install again."
+                [ wrappedColor Color.errorColor ("It stopped at \"" ++ step ++ "\": " ++ message)
+                , wrapped
+                    (if wrote then
+                        "The disk was partly written, so what was picked is now unusable. Nothing else on the disk was changed. You can install again."
 
-                         else
-                            "Nothing was written to the disk."
-                        )
-                  )
-                , ( Ui.Shrink2, button Install.Types.DoneButton "Back" )
+                     else
+                        "Nothing was written to the disk."
+                    )
+                , button Install.Types.DoneButton "Back"
                 ]
 
         Just (Installed { grub }) ->
             Ui.column2 8
-                [ ( Ui.Shrink2, Ui.colorText2 Color.successColor "Elm OS is installed." )
-                , ( Ui.Shrink2
-                  , wrapped
-                        "Turn the computer off, take the USB stick out and turn it on again: it starts Elm OS from the disk. If another system starts instead, pick \"Elm OS\" in the computer's boot menu (a key such as F12, F11, F8 or Esc as it starts)."
-                  )
-                , ( Ui.Shrink2
-                  , wrapped
-                        "To start Elm OS from Linux Mint's GRUB menu instead, add these lines to the end of /etc/grub.d/40_custom in Mint, then run sudo update-grub:"
-                  )
-                , ( Ui.Shrink2, Ui.fixed2 (Ui.column 0 (List.map (\line -> Ui.monoText (String.replace "\t" "    " line)) (String.lines grub))) )
-                , ( Ui.Shrink2, button Install.Types.DoneButton "Done" )
+                [ Ui.colorText2 Color.successColor "Elm OS is installed."
+                , wrapped
+                    "Turn the computer off, take the USB stick out and turn it on again: it starts Elm OS from the disk. If another system starts instead, pick \"Elm OS\" in the computer's boot menu (a key such as F12, F11, F8 or Esc as it starts)."
+                , wrapped
+                    "To start Elm OS from Linux Mint's GRUB menu instead, add these lines to the end of /etc/grub.d/40_custom in Mint, then run sudo update-grub:"
+                , Ui.fixed2 (Ui.column 0 (List.map (\line -> Ui.monoText (String.replace "\t" "    " line)) (String.lines grub)))
+                , button Install.Types.DoneButton "Done"
                 ]
 
         Nothing ->
@@ -353,15 +347,13 @@ body model =
 
 pickView : Model -> Ui.TargetSize -> Ui.Element UiId
 pickView model =
-    Ui.column2 8
-        [ ( Ui.Shrink2
-          , Ui.row2 8
-                [ ( Ui.Fill2, wrapped "Pick where Elm OS goes. Only what you pick is erased; it makes its own partitions there." )
-                , ( Ui.Shrink2, button Install.Types.RefreshButton "Refresh" )
-                ]
-          )
-        , ( Ui.Fill2
-          , case model.disks of
+    Ui.columnFromTop 8
+        [ Ui.rowFromRight 8
+            [ wrapped "Pick where Elm OS goes. Only what you pick is erased; it makes its own partitions there."
+            , button Install.Types.RefreshButton "Refresh"
+            ]
+        , Ui.columnFromBottom 8
+            [ case model.disks of
                 Nothing ->
                     Ui.text2 "Looking at the disks…"
 
@@ -370,9 +362,9 @@ pickView model =
 
                 Just disks ->
                     Ui.viewport2 (uiId Install.Types.ListViewport)
-                        (Ui.column2 12 (List.map (\disk -> ( Ui.Shrink2, diskView model disk )) disks))
-          )
-        , ( Ui.Shrink2, choiceView model )
+                        (Ui.column2 12 (List.map (\disk -> diskView model disk) disks))
+            , choiceView model
+            ]
         ]
 
 
@@ -398,7 +390,7 @@ diskView model disk =
                         ""
                    )
 
-        note : List ( Ui.Length2, Ui.TargetSize -> Ui.Element UiId )
+        note : List (Ui.TargetSize -> Ui.Element UiId)
         note =
             case disk.table of
                 Mbr ->
@@ -406,7 +398,7 @@ diskView model disk =
                         []
 
                     else
-                        [ ( Ui.Shrink2, wrappedColor Color.dimTextColor "Its partition table is the old (MBR) kind: Elm OS can only go on the whole disk." ) ]
+                        [ wrappedColor Color.dimTextColor "Its partition table is the old (MBR) kind: Elm OS can only go on the whole disk." ]
 
                 Gpt ->
                     []
@@ -414,40 +406,34 @@ diskView model disk =
                 NoTable ->
                     []
 
-        actions : List ( Ui.Length2, Ui.TargetSize -> Ui.Element UiId )
+        actions : List (Ui.TargetSize -> Ui.Element UiId)
         actions =
             if disk.busy then
                 []
 
             else
-                [ ( Ui.Shrink2
-                  , Ui.row2 8
-                        (( Ui.Shrink2
-                         , Ui.selectableButton2
-                            { id = uiId (Install.Types.WholeDiskButton disk.name), pad = small }
-                            (model.chosen == Just (InstallOn disk.name WholeDisk))
-                            (Ui.text2 "The whole disk")
-                         )
-                            :: (if disk.installed then
-                                    [ ( Ui.Shrink2
-                                      , Ui.selectableButton2
-                                            { id = uiId (Install.Types.UpdateButton disk.name), pad = small }
-                                            (model.chosen == Just (UpdateOn disk.name))
-                                            (Ui.text2 "Update the Elm OS on it")
-                                      )
-                                    ]
+                [ Ui.row2 8
+                    (Ui.selectableButton2
+                        { id = uiId (Install.Types.WholeDiskButton disk.name), pad = small }
+                        (model.chosen == Just (InstallOn disk.name WholeDisk))
+                        (Ui.text2 "The whole disk")
+                        :: (if disk.installed then
+                                [ Ui.selectableButton2
+                                    { id = uiId (Install.Types.UpdateButton disk.name), pad = small }
+                                    (model.chosen == Just (UpdateOn disk.name))
+                                    (Ui.text2 "Update the Elm OS on it")
+                                ]
 
-                                else
-                                    []
-                               )
-                        )
-                  )
+                            else
+                                []
+                           )
+                    )
                 ]
     in
     Ui.column2 4
-        (( Ui.Shrink2, Ui.fixed2 (App.heading title) )
+        (Ui.fixed2 (App.heading title)
             :: note
-            ++ List.map (\region -> ( Ui.Shrink2, regionView model disk region )) disk.regions
+            ++ List.map (\region -> regionView model disk region) disk.regions
             ++ actions
         )
 
@@ -600,35 +586,29 @@ choiceView model =
 
         Just choice ->
             Ui.column2 6
-                [ ( Ui.Shrink2, wrapped (erases model choice) )
-                , ( Ui.Shrink2
-                  , Ui.row2 8
-                        ((case choice of
-                            InstallOn _ _ ->
-                                [ ( Ui.Shrink2
-                                  , Ui.selectableButton2
-                                        { id = uiId Install.Types.KeepDataButton, pad = small }
-                                        model.keepData
-                                        (Ui.text2 "Take my data along")
-                                  )
-                                ]
+                [ wrapped (erases model choice)
+                , Ui.row2 8
+                    ((case choice of
+                        InstallOn _ _ ->
+                            [ Ui.selectableButton2
+                                { id = uiId Install.Types.KeepDataButton, pad = small }
+                                model.keepData
+                                (Ui.text2 "Take my data along")
+                            ]
 
-                            UpdateOn _ ->
-                                []
-                         )
-                            ++ [ ( Ui.Shrink2
-                                 , button Install.Types.InstallButton
-                                    (case choice of
-                                        InstallOn _ _ ->
-                                            "Install…"
+                        UpdateOn _ ->
+                            []
+                     )
+                        ++ [ button Install.Types.InstallButton
+                                (case choice of
+                                    InstallOn _ _ ->
+                                        "Install…"
 
-                                        UpdateOn _ ->
-                                            "Update…"
-                                    )
-                                 )
-                               ]
-                        )
-                  )
+                                    UpdateOn _ ->
+                                        "Update…"
+                                )
+                           ]
+                    )
                 ]
 
 
@@ -637,40 +617,34 @@ confirmView model =
     case model.chosen of
         Just choice ->
             Ui.column2 8
-                [ ( Ui.Shrink2, Ui.fixed2 (App.heading "Are you sure?") )
-                , ( Ui.Shrink2, wrapped (erases model choice) )
-                , ( Ui.Shrink2
-                  , case choice of
-                        InstallOn _ _ ->
-                            wrapped
-                                (if model.keepData then
-                                    "Your data (apps' state, builds) is copied along. What you do after this stays on the USB stick."
+                [ Ui.fixed2 (App.heading "Are you sure?")
+                , wrapped (erases model choice)
+                , case choice of
+                    InstallOn _ _ ->
+                        wrapped
+                            (if model.keepData then
+                                "Your data (apps' state, builds) is copied along. What you do after this stays on the USB stick."
 
-                                 else
-                                    "Elm OS starts fresh there, without your data."
-                                )
+                             else
+                                "Elm OS starts fresh there, without your data."
+                            )
 
-                        UpdateOn _ ->
-                            Ui.fixed2 Ui.empty
-                  )
-                , ( Ui.Shrink2
-                  , Ui.row2 8
-                        [ ( Ui.Shrink2
-                          , button Install.Types.ConfirmButton
-                                (case choice of
-                                    InstallOn _ (FreeSpace _) ->
-                                        "Yes, install"
+                    UpdateOn _ ->
+                        Ui.fixed2 Ui.empty
+                , Ui.row2 8
+                    [ button Install.Types.ConfirmButton
+                        (case choice of
+                            InstallOn _ (FreeSpace _) ->
+                                "Yes, install"
 
-                                    InstallOn _ _ ->
-                                        "Yes, erase and install"
+                            InstallOn _ _ ->
+                                "Yes, erase and install"
 
-                                    UpdateOn _ ->
-                                        "Yes, update"
-                                )
-                          )
-                        , ( Ui.Shrink2, button Install.Types.CancelButton "Cancel" )
-                        ]
-                  )
+                            UpdateOn _ ->
+                                "Yes, update"
+                        )
+                    , button Install.Types.CancelButton "Cancel"
+                    ]
                 ]
 
         Nothing ->

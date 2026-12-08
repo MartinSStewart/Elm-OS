@@ -158,11 +158,11 @@ view root model size =
     App.smallWindow2
         { title = "Model", close = UiId.ModelViewer CloseButton }
         (\target ->
-            Ui.column2 8
-                [ ( Ui.Fill2, Ui.viewport2 (UiId.ModelViewer ListViewport) (Ui.fixed2 (Ui.column 0 (children model 0 [] root))) )
+            Ui.columnFromBottom 8
+                [ Ui.viewport2 (UiId.ModelViewer ListViewport) (Ui.fixed2 (Ui.column 0 (children model 0 [] root)))
 
                 -- Below the rows, so starting to edit doesn't move the one clicked.
-                , ( Ui.Shrink2, Ui.fixed2 (editBar root model size) )
+                , Ui.fixed2 (editBar root model size)
                 ]
                 target
         )

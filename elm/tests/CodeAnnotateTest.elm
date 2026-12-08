@@ -5,6 +5,7 @@ import Dict exposing (Dict)
 import Expect
 import Test exposing (Test)
 import TypeCheck
+import TypeCheckWorker
 
 
 {-| Type annotations for declarations without one, from the type check of a module `B`
@@ -95,24 +96,20 @@ suite =
 
         inferred : Result String (Dict String Code.Annotate.Inferred)
         inferred =
-            let
-                go : Int -> TypeCheck.TypeCheckCache -> Result String (Dict String Code.Annotate.Inferred)
-                go left cache =
-                    if left <= 0 then
-                        Err "too many steps"
+            case
+                TypeCheckWorker.checked (\name -> Dict.get name modules) { module_ = "B", revision = 1, text = \() -> textB } TypeCheck.emptyCache
+                    |> Tuple.first
+                    |> TypeCheck.latest "B"
+            of
+                Just found ->
+                    if List.isEmpty found.problems then
+                        Ok found.inferred
 
                     else
-                        case TypeCheck.step (\name -> Dict.get name modules) "B" textB cache of
-                            ( next, TypeCheck.Working _ ) ->
-                                go (left - 1) next
+                        Err (String.join "\n" (List.map .message found.problems))
 
-                            ( _, TypeCheck.Checked [] found ) ->
-                                Ok found
-
-                            ( _, TypeCheck.Checked problems _ ) ->
-                                Err (String.join "\n" (List.map .message problems))
-            in
-            go 10 TypeCheck.emptyCache
+                Nothing ->
+                    Err "not checked"
     in
     Test.describe "Code.Annotate"
         [ Test.test "the annotations, named as the module names them"

@@ -1,16 +1,18 @@
-module CodeTest exposing (annotating, forgetting, history, navigation, reopening, running, suite)
+module CodeTest exposing (annotating, checkingOut, forgetting, history, localNavigation, moduleSearch, navigation, reopening, running, suite)
 
 import Bytes.Encode
 import Code
 import Code.Types exposing (BuildStatus(..), GitStatus(..), UiId(..))
 import CodeEditor
 import Coord
+import Effect
 import Expect
 import Keyboard
 import SeqDict
 import SourceCode
 import Test exposing (Test)
 import TypeCheck
+import TypeCheckWorker
 import Ui
 import UiId
 
@@ -28,7 +30,7 @@ suite =
             Code.init
 
         sizeOf m =
-            Ui.size (Code.view Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" Nothing TypeCheck.emptyCache m)
+            Ui.size (Code.view Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing TypeCheck.emptyCache m)
 
         failed =
             Just (BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))
@@ -36,6 +38,7 @@ suite =
     Test.describe "Code app size"
         [ Test.test "editing" (\_ -> sizeOf { model | module_ = Just "Code" } |> Expect.equal window)
         , Test.test "editing with a failed build" (\_ -> sizeOf { model | module_ = Just "Code", build = failed } |> Expect.equal window)
+        , Test.test "editing with the module search" (\_ -> sizeOf { model | module_ = Just "Code", moduleSearch = Just 0 } |> Expect.equal window)
         , Test.test "editing with the find bar" (\_ -> sizeOf { model | module_ = Just "Code", finding = True } |> Expect.equal window)
         , Test.test "list of modules" (\_ -> sizeOf model |> Expect.equal window)
         , Test.test "errors" (\_ -> sizeOf { model | showErrors = True, build = failed } |> Expect.equal window)
@@ -133,6 +136,68 @@ running =
             )
         , Test.test "not on a deployed build"
             (\_ -> Code.awaitedCommit { model | git = pushedModel.git } |> Expect.equal Nothing)
+        , Test.test "a commit leaves out the migration from this computer's Model types"
+            (\_ ->
+                Code.modulesToCommit
+                    { model
+                        | saved =
+                            SeqDict.fromList
+                                [ ( "Color", "changed" )
+                                , ( "Evergreen.Migrate.Local", "module Evergreen.Migrate.Local" )
+                                , ( "Evergreen.Local.Main", "module Evergreen.Local.Main" )
+                                , ( "Evergreen.LocalNew.Main", "module Evergreen.LocalNew.Main" )
+                                ]
+                    }
+                    |> SeqDict.keys
+                    |> Expect.equal [ "Color" ]
+            )
+        , Test.test "the host's copies of the types a migration is between replace the ones there were"
+            (\_ ->
+                Code.localTypes
+                    [ ( "Evergreen/Local/Main.elm", "new Local" ), ( "Evergreen/LocalNew/MidiViewer.elm", "new LocalNew" ) ]
+                    { model
+                        | saved =
+                            SeqDict.fromList
+                                [ ( "Color", "changed" )
+                                , ( "Evergreen.Migrate.Local", "being filled in" )
+                                , ( "Evergreen.Local.Main", "old Local" )
+                                , ( "Evergreen.LocalNew.Main", "old LocalNew" )
+                                ]
+                    }
+                    |> .saved
+                    |> SeqDict.toList
+                    |> List.sortBy Tuple.first
+                    |> Expect.equal
+                        [ ( "Color", "changed" )
+                        , ( "Evergreen.Local.Main", "new Local" )
+                        , ( "Evergreen.LocalNew.MidiViewer", "new LocalNew" )
+                        , ( "Evergreen.Migrate.Local", "being filled in" )
+                        ]
+            )
+        , Test.test "once the build asked for here runs, the migration it was made with is done with"
+            (\_ ->
+                { model | build = Just (Built "local-js-0123456789ab"), saved = withMigration }
+                    |> Code.programStarted "local-js-0123456789ab"
+                    |> .saved
+                    |> SeqDict.keys
+                    |> Expect.equal [ "Color" ]
+            )
+        , Test.test "but not when another build starts (a restart while filling it in)"
+            (\_ ->
+                { model | build = Just (BuildFailed "Checking the Model's types" ""), saved = withMigration }
+                    |> Code.programStarted "local-js-0123456789ab"
+                    |> .saved
+                    |> Expect.equal withMigration
+            )
+        ]
+
+
+withMigration : SeqDict.SeqDict String String
+withMigration =
+    SeqDict.fromList
+        [ ( "Color", "changed" )
+        , ( "Evergreen.Migrate.Local", "module Evergreen.Migrate.Local" )
+        , ( "Evergreen.Local.Main", "module Evergreen.Local.Main" )
         ]
 
 
@@ -283,7 +348,7 @@ navigation =
                         )
                         uiState
             in
-            case Code.ctrlClick window uiState2 model of
+            case Code.ctrlClick window TypeCheck.emptyCache uiState2 model of
                 Just ( model3, uiState3 ) ->
                     ( Code.afterEvent uiState3 model3, uiState3 )
 
@@ -331,6 +396,99 @@ navigation =
                     |> clickOn "exposing"
                     |> (\( model, _ ) -> ( model.module_, model.usages ))
                     |> Expect.equal ( Just "TextInputMultiline", Nothing )
+            )
+        ]
+
+
+{-| Ctrl+click on local names (a `let`'s function, an argument) and on record fields, which
+the type check tells apart.
+-}
+localNavigation : Test
+localNavigation =
+    let
+        window =
+            Coord.xy 832 1035
+
+        counter =
+            "module Counter exposing (Model, bump, total)\n\n\ntype alias Model =\n    { count : Int, name : String }\n\n\nbump : Model -> Model\nbump model =\n    let\n        step n =\n            n + 1\n    in\n    { model | count = step model.count }\n\n\ntotal : List Model -> Int\ntotal models =\n    List.sum (List.map .count models)\n"
+
+        start =
+            Code.init |> (\init -> { init | saved = SeqDict.fromList [ ( "Counter", counter ) ], isOpen = True })
+
+        boxStyle model =
+            Code.style window model
+
+        opened =
+            Code.onClick (ModuleButton "Counter") (boxStyle start) TypeCheck.emptyCache Ui.init start
+                |> (\( model, uiState, _ ) -> ( Code.afterEvent uiState model, uiState ))
+
+        at needle =
+            String.indexes needle counter |> List.head |> Maybe.withDefault -1
+
+        clickOn needle ( model, uiState ) =
+            let
+                position =
+                    at needle + 1
+
+                uiState2 =
+                    Ui.insertElement
+                        (UiId.Code Input)
+                        (Ui.CodeEditorState
+                            (CodeEditor.select (boxStyle model) position position (Ui.getCodeEditor (UiId.Code Input) uiState))
+                        )
+                        uiState
+            in
+            case Code.ctrlClick window TypeCheck.emptyCache uiState2 model of
+                Just ( model3, uiState3 ) ->
+                    ( Code.afterEvent uiState3 model3, uiState3 )
+
+                Nothing ->
+                    ( model, uiState2 )
+
+        cursor ( _, uiState ) =
+            (Ui.getCodeEditor (UiId.Code Input) uiState).cursorPosition
+
+        usages ( model, _ ) =
+            Maybe.map (\list -> ( list.name, List.map .position list.found )) model.usages
+
+        -- The look for a field's uses, a module a frame, until it is done.
+        searched ( model, _ ) =
+            case model.usages of
+                Just list ->
+                    case String.split "." list.name of
+                        [ alias, field ] ->
+                            List.foldl
+                                (\_ cache ->
+                                    TypeCheckWorker.searchFrame (\name -> SeqDict.get name model.saved) [ "Counter" ] { module_ = list.module_, alias = alias, field = field } cache
+                                )
+                                TypeCheck.emptyCache
+                                (List.range 1 5)
+                                |> TypeCheck.search
+                                |> Maybe.map (\found -> List.map (\usage -> ( usage.line, usage.position )) found.found)
+
+                        _ ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+    in
+    Test.describe "Code Ctrl+click on locals and fields"
+        [ Test.test "a let function's use goes to its definition"
+            (\_ -> opened |> clickOn "step model" |> cursor |> Expect.equal (at "step n"))
+        , Test.test "a let function's definition lists its uses"
+            (\_ -> opened |> clickOn "step n" |> usages |> Expect.equal (Just ( "step", [ at "step model" ] )))
+        , Test.test "an argument's use goes to the argument"
+            (\_ -> opened |> clickOn "n + 1" |> cursor |> Expect.equal (at "n =\n"))
+        , Test.test "a field read with an accessor goes to the type alias's field"
+            (\_ -> opened |> clickOn ".count" |> cursor |> Expect.equal (at "count : Int"))
+        , Test.test "a field in a record update goes to the type alias's field"
+            (\_ -> opened |> clickOn "count = step" |> cursor |> Expect.equal (at "count : Int"))
+        , Test.test "a type alias's field lists its uses"
+            (\_ ->
+                opened
+                    |> clickOn "count : Int"
+                    |> searched
+                    |> Expect.equal (Just [ ( 13, at "count = step" ), ( 13, at "count }" ), ( 18, at "count models" ) ])
             )
         ]
 
@@ -410,7 +568,13 @@ annotating =
             Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText textB |> CodeEditor.select (Code.style window start) 105 105)) Ui.init
 
         checked =
-            List.foldl (\_ cache -> Code.typeCheckFrame 1000 (Bytes.Encode.encode (Bytes.Encode.sequence [])) uiState start cache) TypeCheck.emptyCache (List.range 1 10)
+            List.foldl
+                (\_ cache ->
+                    Code.typeCheckFrame 1000 (Bytes.Encode.encode (Bytes.Encode.sequence [])) uiState start cache
+                        |> TypeCheckWorker.answerAll (\name -> SeqDict.get name start.saved)
+                )
+                TypeCheck.emptyCache
+                (List.range 1 10)
 
         opened =
             Code.openActions uiState start
@@ -432,5 +596,92 @@ annotating =
                 Code.actionsKey (Code.style window opened) TypeCheck.emptyCache Keyboard.Enter uiState opened
                     |> Maybe.map (\( _, ui ) -> boxText ui)
                     |> Expect.equal (Just textB)
+            )
+        ]
+
+
+moduleSearch : Test
+moduleSearch =
+    let
+        model =
+            Code.init
+
+        results typed =
+            Code.moduleSearchResults typed (SeqDict.insert "Evergreen.Migrate.Local" "" model.saved)
+    in
+    Test.describe "Module search"
+        [ Test.test "emi finds Evergreen.Migrate.Local"
+            (\_ -> List.member "Evergreen.Migrate.Local" (results "emi") |> Expect.equal True)
+        , Test.test "the best match comes first"
+            (\_ -> List.head (results "ui") |> Expect.equal (Just "Ui"))
+        , Test.test "nothing matches letters that aren't in order"
+            (\_ -> results "zzzzqq" |> Expect.equal [])
+        ]
+
+
+{-| "Go to this commit" while a module it changed is open: the box shows the commit's
+text, and Build and run builds that, not the text the box held before (2026-12-07: a
+build of 3c0c660 had the old MidiViewer.Songs).
+-}
+checkingOut : Test
+checkingOut =
+    let
+        window =
+            Coord.xy 832 1035
+
+        builtColor =
+            SeqDict.get "Color" SourceCode.sourceCode |> Maybe.withDefault ""
+
+        changed =
+            builtColor ++ "\n\nadded : Int\nadded =\n    1\n"
+
+        start =
+            Code.init |> (\init -> { init | module_ = Just "Color", isOpen = True })
+
+        boxBefore =
+            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText builtColor)) Ui.init
+
+        ( checkedOut, uiState ) =
+            Code.checkoutCommit
+                (String.repeat 40 "a")
+                (SourceCode.sourceCode
+                    |> SeqDict.toList
+                    |> List.map (\( name, text ) -> ( String.replace "." "/" name ++ ".elm", text ))
+                    |> SeqDict.fromList
+                    |> SeqDict.insert "Color.elm" changed
+                )
+                boxBefore
+                start
+
+        builtColorText effects =
+            List.filterMap
+                (\effect ->
+                    case effect of
+                        Effect.Build { modules } ->
+                            modules |> List.filter (\( path, _ ) -> path == "Color.elm") |> List.head |> Maybe.map Tuple.second
+
+                        _ ->
+                            Nothing
+                )
+                effects
+    in
+    Test.describe "Going to a commit"
+        [ Test.test "the box shows the commit's text"
+            (\_ -> CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState) |> Expect.equal changed)
+        , Test.test "Build and run builds the commit's text"
+            (\_ ->
+                let
+                    ( _, _, effects ) =
+                        Code.onClick BuildButton (Code.style window checkedOut) TypeCheck.emptyCache uiState checkedOut
+                in
+                builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
+            )
+        , Test.test "even if the box wasn't reloaded, an unedited box isn't saved over the commit's text"
+            (\_ ->
+                let
+                    ( _, _, effects ) =
+                        Code.onClick BuildButton (Code.style window checkedOut) TypeCheck.emptyCache boxBefore checkedOut
+                in
+                builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )
         ]

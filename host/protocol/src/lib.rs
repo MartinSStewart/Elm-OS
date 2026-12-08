@@ -97,6 +97,25 @@ pub struct Scene {
 /// corner is in that space, in pixels.
 /// A program that hung or crashed: when (the wall clock, in whole milliseconds since
 /// 1970) and how, as the host's log says it.
+/// One time the computer slept (`PowerAction::Sleep`), or tried to.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SleepReport {
+    /// When it woke (or failed to sleep): milliseconds since 1970.
+    pub at: f64,
+    pub asleep_s: f64,
+    /// The kind of sleep: "s2idle" (suspend-to-idle) or "deep" (S3).
+    pub kind: String,
+    /// How long of that the chipset spent in its lowest power state (S0ix), if the
+    /// firmware says (ACPI's LPIT). Suspend-to-idle saves little battery without it.
+    pub low_power_s: Option<f64>,
+    /// What woke it ("lid", "power button", or the kernel's name for the device), ""
+    /// if no wakeup source said.
+    pub woke_by: String,
+    /// Why it couldn't sleep, "" if it did.
+    pub error: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Restart {
@@ -244,6 +263,61 @@ pub enum Effect {
     /// Lights the keyboards' Caps Lock lights, or puts them out (Elm keeps whether Caps
     /// Lock is on). Keyboards plugged in later get the same. No answer.
     KeyboardLights { caps_lock: bool },
+    /// Runs a job in a worker process (workers.rs): the same build as this program,
+    /// started again just for jobs, so a slow pure function doesn't hold up frames.
+    /// `job` is the program's own encoding of what to run (Elm's Workers.Job, in
+    /// Wire3); the host only carries it. Answered with `ToElm::AsyncAnswer` or
+    /// `ToElm::AsyncFailed`, with the same id, which counts as a request in flight
+    /// (`DataDisk`'s `http_in_flight`) until it is answered.
+    Async {
+        id: String,
+        #[serde(with = "serde_bytes")]
+        job: Vec<u8>,
+    },
+    /// From a worker process only: the answer to the job it was given
+    /// (`ToElm::AsyncJob`), in the program's own encoding (Workers.Answer, in Wire3).
+    AsyncDone {
+        id: String,
+        #[serde(with = "serde_bytes")]
+        answer: Vec<u8>,
+    },
+    /// What should be playing, now that it changed: `graph` is the program's own
+    /// encoding (Elm's AudioMix.encodeGraph), with the sources it plays that the audio
+    /// process doesn't have yet. The host passes it on to the audio process (audio.rs),
+    /// starting one if there is none; `ToElm::AudioRestarted` says when one started
+    /// again without what it had been sent.
+    Audio {
+        #[serde(with = "serde_bytes")]
+        graph: Vec<u8>,
+        sources: Vec<AudioSource>,
+    },
+    /// From the audio process only: the samples `ToElm::AudioNeed` asked for, 16-bit
+    /// little-endian, left then right, with the request's `start_ms`; and whether
+    /// anything plays after them (a sound that hasn't ended, or loops), or the host can
+    /// stop the sound card until the next `Audio`.
+    AudioSamples {
+        start_ms: f64,
+        #[serde(with = "serde_bytes")]
+        samples: Vec<u8>,
+        more: bool,
+    },
+    /// Mounts the USB sticks plugged in, read-only, under /media (removable.rs), and
+    /// unmounts those taken out. Answered with `ToElm::Dir` for /media.
+    MountRemovable,
+    /// Reads a whole file (at most 16 MiB). Answered with `ToElm::File`.
+    ReadFile { path: String },
+}
+
+/// A sound for the audio process: 16-bit little-endian samples, `channels` (1 or 2) of
+/// them interleaved, by the id the program's graphs know it by.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AudioSource {
+    pub id: u32,
+    pub sample_rate: u32,
+    pub channels: u32,
+    #[serde(with = "serde_bytes")]
+    pub samples: Vec<u8>,
 }
 
 /// Where on a disk `Effect::Install` puts Elm OS.
@@ -541,6 +615,72 @@ pub enum ToElm {
     /// woke from `PowerAction::Sleep` with the lid still closed (a key pressed in a bag,
     /// say), unless it woke straight away.
     Lid { closed: bool },
+    /// The times the computer slept since boot (oldest first, the last few), and the
+    /// PCI devices no driver looks after ("00:1f.3 8086:a0c8 audio"): Linux leaves
+    /// those powered on while asleep, which can keep the chipset out of S0ix.
+    Sleeps { sleeps: Vec<SleepReport>, no_driver: Vec<String> },
+    /// To a worker process only (workers.rs): run this job (`Effect::Async`'s) and
+    /// answer `Effect::AsyncDone` with the same id. A worker gets nothing else.
+    AsyncJob {
+        id: String,
+        #[serde(with = "serde_bytes")]
+        job: Vec<u8>,
+    },
+    /// The answer to `Effect::Async`, from a worker, as it sent it.
+    AsyncAnswer {
+        id: String,
+        #[serde(with = "serde_bytes")]
+        answer: Vec<u8>,
+    },
+    /// `Effect::Async` got no answer: the worker crashed or was killed (it ran out of
+    /// memory, say), or couldn't be started. `message` says which.
+    AsyncFailed { id: String, message: String },
+    /// To the audio process only: `Effect::Audio`'s graph and new sources.
+    AudioGraph {
+        #[serde(with = "serde_bytes")]
+        graph: Vec<u8>,
+        sources: Vec<AudioSource>,
+    },
+    /// To the audio process only: work out `frames` frames at `sample_rate`, the first
+    /// of which is heard at `start_ms` (wall clock, as `Tick`'s, with a fraction), and
+    /// answer `Effect::AudioSamples`.
+    AudioNeed { start_ms: f64, frames: u32, sample_rate: u32 },
+    /// The audio process started again (it crashed, say) without the graph and sources
+    /// it had: the program sends them all again (Persist.elm). Not logged: it doesn't
+    /// change the Model.
+    AudioRestarted,
+    /// The MIDI inputs (a USB piano keyboard, say: ALSA's raw MIDI devices, midi.rs),
+    /// at start and whenever one is plugged in or out. Each time a device is opened it
+    /// gets a new `id`, so notes held on one that went away (or on one from before a
+    /// restart) can be let go.
+    MidiDevices { devices: Vec<MidiDevice> },
+    /// Bytes from a MIDI input as they came (a message can be cut anywhere, and running
+    /// status left out; MidiViewer/Midi.elm puts them together), minus the real-time
+    /// bytes (0xF8 to 0xFF: clock, active sensing...), which keyboards send several
+    /// times a second whether or not anyone plays. `time` is the wall clock when they
+    /// were read, as `Tick`'s.
+    Midi {
+        device: u64,
+        time: f64,
+        #[serde(with = "serde_bytes")]
+        data: Vec<u8>,
+    },
+    /// A file `Effect::ReadFile` asked for: null if it couldn't be read, or is over
+    /// 16 MiB.
+    File {
+        path: String,
+        #[serde(with = "serde_bytes")]
+        data: Option<Vec<u8>>,
+    },
+}
+
+/// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
+/// card's name ("MC70", say).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MidiDevice {
+    pub id: u64,
+    pub name: String,
 }
 
 /// A build made on the computer (`Effect::Build`): the step it is on, why it stopped
@@ -557,13 +697,19 @@ pub enum BuildStatus {
     /// to fill in (the one sent, or tools/wire's draft), as module `path`, and `changes`
     /// which types differ.
     MigrationNeeded { path: String, text: String, changes: String },
+    /// The copies of the running build's types (Evergreen.Local) and of the new build's
+    /// (Evergreen.LocalNew) that a migration made on the computer is between, by path
+    /// under elm/src, as the host wrote them for this build: the Code app type checks the
+    /// migration against them. Sent before `MigrationNeeded`, or before the build goes on
+    /// with the migration it was sent.
+    LocalTypes { modules: Vec<(String, String)> },
 }
 
 /// Whether the host writes this message in the log (on the data disk) before sending
 /// it, so that replaying the log gives back what the program did: every message but
 /// the ones about the log itself.
 pub fn is_logged(msg: &ToElm) -> bool {
-    !matches!(msg, ToElm::DataDisk { .. } | ToElm::Snapshot { .. } | ToElm::ReplayDone { .. })
+    !matches!(msg, ToElm::DataDisk { .. } | ToElm::Snapshot { .. } | ToElm::ReplayDone { .. } | ToElm::AudioRestarted)
 }
 
 /// What goes on the socket to the Elm program for one message: its number in the log
@@ -729,6 +875,12 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::UpdateInstall { .. } => "UpdateInstall",
         Effect::FollowDeployed => "FollowDeployed",
         Effect::KeyboardLights { .. } => "KeyboardLights",
+        Effect::Async { .. } => "Async",
+        Effect::AsyncDone { .. } => "AsyncDone",
+        Effect::Audio { .. } => "Audio",
+        Effect::AudioSamples { .. } => "AudioSamples",
+        Effect::MountRemovable => "MountRemovable",
+        Effect::ReadFile { .. } => "ReadFile",
     }
 }
 
@@ -804,9 +956,15 @@ mod tests {
             Effect::UpdateInstall { .. } => "updateInstall",
             Effect::FollowDeployed => "followDeployed",
             Effect::KeyboardLights { .. } => "keyboardLights",
+            Effect::Async { .. } => "async",
+            Effect::AsyncDone { .. } => "asyncDone",
+            Effect::Audio { .. } => "audio",
+            Effect::AudioSamples { .. } => "audioSamples",
+            Effect::MountRemovable => "mountRemovable",
+            Effect::ReadFile { .. } => "readFile",
         }
     }
-    const EFFECT_TAGS: usize = 32;
+    const EFFECT_TAGS: usize = 38;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -851,9 +1009,19 @@ mod tests {
             ToElm::Disks { .. } => "disks",
             ToElm::Install { .. } => "install",
             ToElm::Lid { .. } => "lid",
+            ToElm::Sleeps { .. } => "sleeps",
+            ToElm::AsyncJob { .. } => "asyncJob",
+            ToElm::AsyncAnswer { .. } => "asyncAnswer",
+            ToElm::AsyncFailed { .. } => "asyncFailed",
+            ToElm::AudioGraph { .. } => "audioGraph",
+            ToElm::AudioNeed { .. } => "audioNeed",
+            ToElm::AudioRestarted => "audioRestarted",
+            ToElm::MidiDevices { .. } => "midiDevices",
+            ToElm::Midi { .. } => "midi",
+            ToElm::File { .. } => "file",
         }
     }
-    const TO_ELM_TAGS: usize = 41;
+    const TO_ELM_TAGS: usize = 51;
 
     #[test]
     fn reads_the_render_example() {

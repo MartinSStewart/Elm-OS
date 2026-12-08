@@ -14,6 +14,7 @@ module Sprite exposing
     , chunkOf
     , circle
     , clipTo
+    , colorAt
     , customText
     , customTextSize
     , dotGrid
@@ -69,6 +70,7 @@ line's baseline is on a whole pixel, which the light hinting fits the glyphs to.
 import Array exposing (Array)
 import Bounds exposing (Bounds)
 import Bytes exposing (Endianness(..))
+import Bytes.Decode as BD
 import Bytes.Encode as BE
 import Color exposing (Color)
 import Coord exposing (Coord)
@@ -476,6 +478,126 @@ image picture =
                     |> List.map (\(Triangle t) -> Triangle { t | uvSpace = InChunk chunk, tile = Just { left = 0, top = 0, width = size, height = size } })
             )
         |> List.concat
+
+
+{-| The colour that triangles drawn in this order (the last one on top) leave at a point, as
+the screen shows it: flat colours and images (`image`), blended over what's under them. `scale` is the UI scale
+the triangles were made for (`toDevice`).
+Glyphs and the shapes of the sprites (the dot grid, the cursors) aren't known to Elm, so
+they are left out, and the point shows what is under the text. Nothing if no flat colour or
+image covers the point.
+-}
+colorAt : Int -> ( Float, Float ) -> List (Triangle units) -> Maybe Color
+colorAt scale ( px, py ) triangles =
+    let
+        point =
+            ( px + 0.5, py + 0.5 )
+
+        blend ( r, g, b ) a under =
+            case under of
+                Nothing ->
+                    Just ( r, g, b )
+
+                Just ( ur, ug, ub ) ->
+                    Just ( r * a + ur * (1 - a), g * a + ug * (1 - a), b * a + ub * (1 - a) )
+
+        step shape under =
+            case triangleColorAt scale point shape of
+                Just ( rgb, a ) ->
+                    blend rgb a under
+
+                Nothing ->
+                    under
+    in
+    List.foldl step Nothing triangles
+        |> Maybe.map (\( r, g, b ) -> Color.rgba255 (round r) (round g) (round b) 255)
+
+
+{-| The colour (red, green, blue 0 to 255) and how opaque (0 to 1) a triangle is at a point,
+if it covers it and is flat or an image.
+-}
+triangleColorAt : Int -> ( Float, Float ) -> Triangle a -> Maybe ( ( Float, Float, Float ), Float )
+triangleColorAt scale ( x, y ) (Triangle t) =
+    let
+        d =
+            (t.b.y - t.c.y) * (t.a.x - t.c.x) + (t.c.x - t.b.x) * (t.a.y - t.c.y)
+
+        wa =
+            ((t.b.y - t.c.y) * (x - t.c.x) + (t.c.x - t.b.x) * (y - t.c.y)) / d
+
+        wb =
+            ((t.c.y - t.a.y) * (x - t.c.x) + (t.a.x - t.c.x) * (y - t.c.y)) / d
+
+        wc =
+            1 - wa - wb
+
+        tint =
+            Color.toInt t.color
+
+        channel shift =
+            toFloat (modBy 256 (tint // shift))
+
+        tintAlpha =
+            channel 1 / 255
+
+        covered =
+            d /= 0 && wa >= 0 && wb >= 0 && wc >= 0
+    in
+    if not covered then
+        Nothing
+
+    else
+        case t.uvSpace of
+            InSprite Sprites.Solid ->
+                Just ( ( channel 16777216, channel 65536, channel 256 ), tintAlpha )
+
+            AtlasPixels ->
+                let
+                    ( left, top ) =
+                        (Sprites.get scale Sprites.Solid).fill
+
+                    solid =
+                        Sprites.get scale Sprites.Solid
+
+                    inside v =
+                        v.u >= toFloat left && v.u <= toFloat (left + solid.width) && v.v >= toFloat top && v.v <= toFloat (top + solid.height)
+                in
+                if inside t.a && inside t.b && inside t.c then
+                    Just ( ( channel 16777216, channel 65536, channel 256 ), tintAlpha )
+
+                else
+                    Nothing
+
+            InChunk chunk ->
+                let
+                    size =
+                        Image.chunkSize
+
+                    u =
+                        clamp 0 (size - 1) (floor (wa * t.a.u + wb * t.b.u + wc * t.c.u))
+
+                    v =
+                        clamp 0 (size - 1) (floor (wa * t.a.v + wb * t.b.v + wc * t.c.v))
+
+                    pixel =
+                        BD.decode
+                            (BD.bytes ((v * size + u) * 4) |> BD.andThen (\_ -> BD.unsignedInt32 BE))
+                            chunk.pixels
+                            |> Maybe.withDefault 0
+
+                    part shift =
+                        toFloat (modBy 256 (pixel // shift))
+                in
+                Just
+                    ( ( part 16777216 * channel 16777216 / 255, part 65536 * channel 65536 / 255, part 256 * channel 256 / 255 )
+                    , part 1 / 255 * tintAlpha
+                    )
+
+            InSprite _ ->
+                Nothing
+
+            InImage ->
+                Nothing
 
 
 {-| The image chunk the triangle shows, if it shows one that has no place in the image

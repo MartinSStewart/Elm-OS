@@ -881,63 +881,66 @@ small =
 
 body : Ui.LazyCache UiId.UiId -> Context -> Model -> Ui.TargetSize -> Ui.Element UiId.UiId
 body lazyCache context model =
-    Ui.column2 8
-        ([ ( Ui.Shrink2
-           , Ui.row2 8
-                ([ ( Ui.Fill2
-                   , Ui.column2 2
-                        (List.map
-                            (\( text, color ) -> ( Ui.Shrink2, Ui.ellipsisText2 { color = color, font = App.sans } text ))
-                            (summary context model)
-                        )
-                   )
-                 , ( Ui.Shrink2, Ui.button2 { id = UiId.History PullButton, pad = small } (Ui.text2 "Pull latest") )
-                 ]
-                    ++ (case model.selected of
-                            Just sha ->
-                                if sha == uncommittedSha then
-                                    []
-
-                                else
-                                    [ ( Ui.Shrink2, Ui.button2 { id = UiId.History (CheckoutButton sha), pad = small } (Ui.text2 "Go to this commit") ) ]
-
-                            Nothing ->
-                                []
-                       )
-                    ++ [ ( Ui.Shrink2, Ui.button2 { id = UiId.History RefreshButton, pad = small } (Ui.text2 "Refresh") ) ]
-                )
-           )
-         , ( Ui.Fill2
-           , if SeqDict.isEmpty model.commits && List.isEmpty context.uncommitted then
+    let
+        list : Ui.TargetSize -> Ui.Element UiId.UiId
+        list =
+            if SeqDict.isEmpty model.commits && List.isEmpty context.uncommitted then
                 Ui.text2 "No commits yet."
 
-             else
+            else
                 Ui.viewport2 (UiId.History ListViewport) (graph context model)
-           )
-         ]
-            ++ (case model.selected of
-                    Just sha ->
-                        [ ( Ui.Fill2
-                          , Ui.viewport2
-                                (UiId.History DetailViewport)
-                                (\targetSize ->
-                                    Ui.lazy6
-                                        lazyCache
-                                        detailView
-                                        context
-                                        model.bases
-                                        model.commits
-                                        model.details
-                                        sha
-                                        targetSize
-                                )
-                          )
-                        ]
+    in
+    Ui.columnFromTop
+        8
+        [ Ui.rowFromRight
+            8
+            ([ Ui.column2
+                2
+                (List.map
+                    (\( text, color ) -> Ui.ellipsisText2 { color = color, font = App.sans } text)
+                    (summary context model)
+                )
+             , Ui.button2 { id = UiId.History PullButton, pad = small } (Ui.text2 "Pull latest")
+             ]
+                ++ (case model.selected of
+                        Just sha ->
+                            if sha == uncommittedSha then
+                                []
 
-                    Nothing ->
-                        []
-               )
-        )
+                            else
+                                [ Ui.button2 { id = UiId.History (CheckoutButton sha), pad = small } (Ui.text2 "Go to this commit") ]
+
+                        Nothing ->
+                            []
+                   )
+                ++ [ Ui.button2 { id = UiId.History RefreshButton, pad = small } (Ui.text2 "Refresh") ]
+            )
+        , case model.selected of
+            Just sha ->
+                -- The list and the selected commit share the height evenly.
+                \target ->
+                    Ui.columnFromTop
+                        8
+                        [ \listTarget -> list { listTarget | height = Maybe.map (\height -> (height - 8) // 2) target.height }
+                        , Ui.viewport2
+                            (UiId.History DetailViewport)
+                            (\targetSize ->
+                                Ui.lazy6
+                                    lazyCache
+                                    detailView
+                                    context
+                                    model.bases
+                                    model.commits
+                                    model.details
+                                    sha
+                                    targetSize
+                            )
+                        ]
+                        target
+
+            Nothing ->
+                list
+        ]
 
 
 {-| The commits at the top of the list: uncommitted changes, as a commit nothing is on
@@ -987,7 +990,7 @@ graph context model target =
             Maybe.map (\now -> Time.posixToMillis now // 1000) context.now
     in
     Ui.column2 0
-        (List.map (\row -> ( Ui.Shrink2, rowView context model nowSeconds lanes row )) rows)
+        (List.map (\row -> rowView context model nowSeconds lanes row) rows)
         target
 
 
@@ -1043,14 +1046,12 @@ rowView context model nowSeconds lanes row =
                 else
                     Ui.NoBorderOrFill
             }
-            (Ui.row2 8
-                [ ( Ui.Shrink2
-                  , \_ -> Ui.left (Units.ui refsWidth) (padded (tags context model row))
-                  )
-                , ( Ui.Shrink2, \_ -> graphCell lanes row )
-                , ( Ui.Fill2, \target -> Ui.fixed2 (padded (messageCell commit target)) target )
-                , ( Ui.Shrink2
-                  , \_ ->
+            (Ui.rowFromLeft 8
+                [ \_ -> Ui.left (Units.ui refsWidth) (padded (tags context model row))
+                , \_ -> graphCell lanes row
+                , Ui.rowFromRight 8
+                    [ \target -> Ui.fixed2 (padded (messageCell commit target)) target
+                    , \_ ->
                         Ui.right { width = Units.ui timeWidth }
                             (padded
                                 (Ui.colorText Color.dimTextColor
@@ -1062,7 +1063,7 @@ rowView context model nowSeconds lanes row =
                                     )
                                 )
                             )
-                  )
+                    ]
                 ]
                 rowTarget
             )
@@ -1244,11 +1245,11 @@ detailView context bases commits details sha target =
         heading text =
             Ui.ellipsisText2 { color = Color.textColor, font = App.sans } text
 
-        row : ( Color, String ) -> ( Ui.Length2, Ui.TargetSize -> Ui.Element UiId.UiId )
+        row : ( Color, String ) -> (Ui.TargetSize -> Ui.Element UiId.UiId)
         row ( color, text ) =
-            ( Ui.Shrink2, Ui.ellipsisText2 { color = color, font = Sprite.Mono } (String.replace "\t" "    " text) )
+            Ui.ellipsisText2 { color = color, font = Sprite.Mono } (String.replace "\t" "    " text)
 
-        diffRows : String -> List ( Ui.Length2, Ui.TargetSize -> Ui.Element UiId.UiId )
+        diffRows : String -> List (Ui.TargetSize -> Ui.Element UiId.UiId)
         diffRows patch =
             let
                 lines : List String
@@ -1263,13 +1264,13 @@ detailView context bases commits details sha target =
                         []
                    )
 
-        file : String -> String -> List ( Ui.Length2, Ui.TargetSize -> Ui.Element UiId.UiId )
+        file : String -> String -> List (Ui.TargetSize -> Ui.Element UiId.UiId)
         file name note =
-            [ ( Ui.Shrink2, heading (name ++ note) ) ]
+            [ heading (name ++ note) ]
     in
     Ui.column2 2
         (if sha == uncommittedSha then
-            ( Ui.Shrink2, heading "Uncommitted changes" )
+            heading "Uncommitted changes"
                 :: (if List.isEmpty context.uncommitted then
                         [ row ( Color.dimTextColor, "Nothing is changed." ) ]
 
@@ -1295,7 +1296,7 @@ detailView context bases commits details sha target =
          else
             case ( SeqDict.get sha commits, SeqDict.get sha details ) of
                 ( Just commit, Just (DetailFiles files) ) ->
-                    ( Ui.Shrink2, heading (short sha ++ " " ++ commit.subject) )
+                    heading (short sha ++ " " ++ commit.subject)
                         :: (if List.isEmpty files then
                                 [ row ( Color.dimTextColor, "No file changed." ) ]
 

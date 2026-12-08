@@ -1,4 +1,4 @@
-module Compiler.Type.Constrain.Typed.Module exposing (constrainErased)
+module Compiler.Type.Constrain.Typed.Module exposing (constrainErased, constrainRecording)
 
 {-| The type checker needs one constraint for a whole module, and this module
 builds it, optionally recording which solver variable stands for each
@@ -25,7 +25,7 @@ and `subscription` are bound outside the declarations.
 
 # Constraint Generation with ID Tracking
 
-@docs constrainWithIds, constrainWithIdsDetailed, constrainErased
+@docs constrainWithIds, constrainWithIdsDetailed, constrainErased, constrainRecording
 
 -}
 
@@ -55,6 +55,15 @@ constrainErased : Can.Module -> IO Constraint
 constrainErased canonical =
     constrainWithIdsDetailedFrom NodeIds.erasedNodeIdState canonical
         |> IO.map Tuple.first
+
+
+{-| Returns the constraint for a module with recording on, and the record: which
+solver variable stands for each expression and pattern, to read their types back
+after solving (the Code app's Ctrl+click on a record field, Compiler.Checker.fieldSites).
+-}
+constrainRecording : Can.Module -> IO ( Constraint, NodeIds.NodeIdState )
+constrainRecording canonical =
+    constrainWithIdsDetailedFrom NodeIds.emptyNodeIdState canonical
 
 
 {-| Runs the generator on `canonical` starting from the node-id record

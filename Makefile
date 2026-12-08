@@ -75,15 +75,15 @@ include versions.mk
 ECO_PATCHED ?= 1
 ECO_DIR    ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/elm-os/eco-$(ECO_VER)$(if $(filter 1,$(ECO_PATCHED)),-patched)
 ifeq ($(origin ECO),undefined)
-# The patched eco compiles an object in this many pieces at once (tools/eco-patched/0002). Its
+# eco compiles an object in this many pieces at once. Its
 # default is one per core, but the bytes depend on the count, so it's fixed: builds on computers
 # with other numbers of cores stay the same. host/init/src/build.rs uses the same number.
 export ECO_SPLIT_CODEGEN := 4
-# eco's "dev" optimization tier with each piece optimized at O1 (tools/eco-patched/0002): a
+# eco's "dev" optimization tier with each piece optimized at O1: a
 # one-line rebuild took 145 s instead of 172 s at the default (cgu tier, O2), on 4 cores, and
 # `make bench` ran as fast (2026-11-28). host/init/src/build.rs uses the same.
 export ECO_PARALLEL_OPT := dev
-export ECO_DEV_OPT_O1 := 1
+export ECO_OPT_LEVEL := 1
 # elmos-bin/eco runs bin/eco with a package cache of its own (ECO_DIR/home/.eco), not
 # ~/.eco, which every other 0.2.0 eco shares and fills with files this one can't read.
 ECO        := $(ECO_DIR)/elmos-bin/eco
@@ -139,7 +139,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration migration-reset check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: bench-audio format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration migration-reset check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -299,10 +299,11 @@ WIRE_FLAGS := --runtime elm/src/Wire.elm --entry ElmOs \
 # Where each sprite (sprites/) is in the atlas, for Elm: checked in like NotoSans.elm, and
 # written again whenever a sprite or the packing changes (host/common/src/sprites.rs).
 SPRITES := $(wildcard sprites/*)
-elm/src/Sprites.elm: $(SPRITES) host/common/src/sprites.rs host/common/src/atlas.rs host/common/build.rs \
-                     host/common/examples/sprites-elm.rs
+# The same run writes elm/src/SpritePictures.elm, the sprites' pixels for the paint program.
+elm/src/Sprites.elm elm/src/SpritePictures.elm &: $(SPRITES) host/common/src/sprites.rs host/common/src/atlas.rs \
+                     host/common/build.rs host/common/examples/sprites-elm.rs
 	$(CARGO) run -q --manifest-path host/Cargo.toml -p common --example sprites-elm \
-	  --target-dir $(abspath $(BUILD)/cargo-tools) -- $(abspath $@)
+	  --target-dir $(abspath $(BUILD)/cargo-tools) -- $(abspath elm/src/Sprites.elm) $(abspath elm/src/SpritePictures.elm)
 
 # .done gets the time wire started, not finished, so a file saved while wire runs (say an
 # editor's elm-format pass, a moment after the save that started `make dev`'s rebuild) is
@@ -681,7 +682,7 @@ $(BUILD)/eco-setting: FORCE
 
 # eco's backend settings (above, by ECO): elm.o is made again when they change.
 $(BUILD)/eco-backend: FORCE
-	@mkdir -p $(BUILD); s="$(ECO_SPLIT_CODEGEN) $(ECO_PARALLEL_OPT) $(ECO_DEV_OPT_O1) $(ECO_OPT_LEVEL)"; \
+	@mkdir -p $(BUILD); s="$(ECO_SPLIT_CODEGEN) $(ECO_PARALLEL_OPT) $(ECO_OPT_LEVEL)"; \
 	  echo "$$s" | cmp -s - $@ || echo "$$s" > $@
 
 # /usr/share/licenses/elmos: Elm OS's LICENSE, THIRD_PARTY.md, and the license texts of
@@ -959,6 +960,15 @@ bench: $(BUILD)/wire/.done
 	cd $(BUILD)/bench && $(ECO) make $(abspath elm/bench/src/Bench.elm) --optimize --output=bench.o
 	$(call LINK_ECO_EXE,$(BUILD)/bench/bench,$(BUILD)/bench/bench.o)
 	$(BUILD)/bench/bench
+
+# The audio process's mixing (elm/src/AudioMix.elm), natively: how long 10 ms of sound takes.
+bench-audio: $(BUILD)/wire/.done
+	@mkdir -p $(BUILD)/bench-audio
+	python3 -I -c 'import json,sys; d=json.load(open("elm/elm.json")); d["source-directories"]=[sys.argv[1],sys.argv[2]]; json.dump(d,open(sys.argv[3],"w"),indent=4)' \
+	  $(abspath $(BUILD)/wire/src) $(abspath elm/bench/src) $(BUILD)/bench-audio/elm.json
+	cd $(BUILD)/bench-audio && $(ECO) make $(abspath elm/bench/src/AudioBench.elm) --optimize --output=bench.o
+	$(call LINK_ECO_EXE,$(BUILD)/bench-audio/bench,$(BUILD)/bench-audio/bench.o)
+	$(BUILD)/bench-audio/bench
 
 # ---- formatting: every Elm source is formatted by tools/format, Elm OS's own Elm formatter,
 # written in Elm (eco's parser and its port of elm-format's printer; it writes what

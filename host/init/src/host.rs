@@ -39,7 +39,7 @@ use crate::tls_socket;
 use crate::websocket;
 use common::raster;
 
-use crate::{elm, error_screen, http, net, persist};
+use crate::{elm, error_screen, http, net, persist, sleep};
 
 /// Elm draws only when asked.
 ///
@@ -54,9 +54,6 @@ use crate::{elm, error_screen, http, net, persist};
 /// second, ask again anyway.
 const FRAME_INTERVAL: f64 = 1.0 / 60.0;
 const FRAME_TIMEOUT: f64 = 1.0;
-/// Woken with the lid still closed after sleeping at least this long (seconds): sleep
-/// again (see `Host::sleep`).
-const SLEEP_AGAIN_AFTER: f64 = 10.0;
 
 enum Renderer {
     Gpu(Gpu),
@@ -98,6 +95,12 @@ struct Host {
     images: Vec<u8>,
     /// What Elm wrote into it that the GPU renderer hasn't been sent yet.
     image_writes: Vec<images::Write>,
+    /// The last few sleeps (`PowerAction::Sleep`), for the Debug app.
+    sleeps: std::collections::VecDeque<protocol::SleepReport>,
+    /// When to tell Elm again that the lid is still closed, after a sleep that ended
+    /// (or failed) at once.
+    sleep_retry: sleep::Retry,
+    sleep_again_at: Option<f64>,
 }
 
 impl Host {
@@ -342,24 +345,46 @@ impl Host {
             return;
         }
         log!("host", "going to sleep, as Elm asked");
+        self.sleep_again_at = None;
         // The message log and Elm's files, in case the battery runs out while asleep.
         persist::flush();
-        match sys::sleep() {
-            Err(e) => log!("host", "couldn't sleep: {e}"),
-            Ok(slept) => {
-                log!("host", "awake after {slept:.1} s asleep");
-                self.inputs.woke();
-                // Woken with the lid still closed (a key pressed in a bag, say): no
-                // event says so, as the switch didn't change. Tell Elm, so it can sleep
-                // again; but not after waking straight away, which would only repeat.
-                if self.inputs.lid_closed() == Some(true) {
-                    if slept >= SLEEP_AGAIN_AFTER {
-                        elm::send(&ToElm::Lid { closed: true });
-                    } else {
-                        log!("host", "woke at once with the lid closed: staying awake until it opens and closes");
-                    }
-                }
+        let report = sleep::sleep();
+        if report.error.is_empty() {
+            self.inputs.woke();
+        }
+        // Still closed (woken by something else, or it couldn't sleep): no event says
+        // so, as the switch didn't change. Tell Elm again, so it can sleep again: at
+        // once after a good sleep, otherwise after a wait, so a computer that can't
+        // stay asleep doesn't spin (sleep::Retry). Staying awake with the lid closed
+        // would empty the battery in a few hours.
+        if self.inputs.lid_closed() == Some(true) {
+            let wait = self.sleep_retry.after(&report);
+            if wait > 0.0 {
+                log!("host", "the lid is still closed: trying to sleep again in {wait:.0} s");
             }
+            self.sleep_again_at = Some(now() + wait);
+        }
+        if self.sleeps.len() >= 5 {
+            self.sleeps.pop_front();
+        }
+        self.sleeps.push_back(report);
+        self.send_sleeps();
+    }
+
+    fn send_sleeps(&self) {
+        elm::send(&ToElm::Sleeps {
+            sleeps: self.sleeps.iter().cloned().collect(),
+            no_driver: sleep::pci_without_driver(),
+        });
+    }
+
+    /// When a sleep's retry is due: if the lid is still closed, tell Elm.
+    fn sleep_again(&mut self) {
+        self.sleep_again_at = None;
+        if self.inputs.lid_closed() == Some(true) {
+            elm::send(&ToElm::Lid { closed: true });
+        } else {
+            self.sleep_retry.reset();
         }
     }
 
@@ -439,6 +464,12 @@ impl Host {
                     files::request(self.program, Request::ReadBytes { path, offset, length })
                 }
                 Effect::Sha256 { path, length } => files::request(self.program, Request::Sha256 { path, length }),
+                Effect::ReadFile { path } => files::request(self.program, Request::ReadFile { path }),
+                Effect::MountRemovable => files::request_after(
+                    self.program,
+                    crate::removable::mount_all,
+                    Request::ListDir { path: crate::removable::MEDIA.to_string() },
+                ),
                 Effect::WriteSys { path, text } => files::write_sys(path, text),
                 Effect::AppendFile { path, text } => persist::append_file(path, text),
                 Effect::WriteFile { path, data } => persist::write_file(path, data),
@@ -472,6 +503,21 @@ impl Host {
                 Effect::UpdateInstall { disk, layout } => crate::install::update(disk, layout),
                 Effect::FollowDeployed => crate::update::follow_deployed(),
                 Effect::KeyboardLights { caps_lock } => self.inputs.set_caps_lock(caps_lock),
+                Effect::Async { id, job } => {
+                    let build = elm::build();
+                    let spawn_build = build.clone();
+                    crate::workers::run(
+                        build.unwrap_or_default(),
+                        std::sync::Arc::new(move || elm::spawn_worker(&spawn_build)),
+                        id,
+                        job,
+                    );
+                }
+                // Only workers send it (workers.rs reads theirs).
+                Effect::AsyncDone { .. } => log!("host", "the Elm program sent AsyncDone, which only workers send"),
+                Effect::Audio { graph, sources } => crate::audio::graph(&elm::build(), graph, sources),
+                // Only the audio process sends it (audio.rs reads its own).
+                Effect::AudioSamples { .. } => log!("host", "the Elm program sent AudioSamples, which only the audio process sends"),
             }
         }
         if cursor_dirty {
@@ -588,6 +634,9 @@ pub fn run() -> ! {
         program: 0,
         images: images::empty(),
         image_writes: Vec::new(),
+        sleeps: std::collections::VecDeque::new(),
+        sleep_retry: sleep::Retry::new(),
+        sleep_again_at: None,
     };
     // The cursor's size depends on the screen's, which we only know once a renderer is
     // up; both renderers draw the cursor themselves at start, so fix it up after.
@@ -607,6 +656,8 @@ pub fn run() -> ! {
     host.cursor_move();
     host.send_renderer();
     send_system();
+    // The Debug app lists the PCI devices without a driver before any sleep, too.
+    host.send_sleeps();
     host.stats = Stats::new();
     host.stats.send(host.gpu_pid());
     let mut last_stats = now();
@@ -638,6 +689,9 @@ pub fn run() -> ! {
         if let Some(t) = host.cpu_next_at {
             due = due.min(t);
         }
+        if let Some(t) = host.sleep_again_at {
+            due = due.min(t);
+        }
         if host.awaiting_render {
             due = due.min(host.asked_at + FRAME_TIMEOUT);
         }
@@ -652,6 +706,9 @@ pub fn run() -> ! {
             panic!("ELMOS_TEST_PANIC=main asked for this panic");
         }
         host.inputs.release_tap(t);
+        if host.sleep_again_at.is_some_and(|a| t >= a) {
+            host.sleep_again();
+        }
         if t - last_scan >= 1.0 {
             host.inputs.scan();
             last_scan = t;

@@ -38,6 +38,12 @@
     {"updateInstall": {"disk": "nvme0n1", "layout": "3f2a"}},
     "followDeployed",
     {"keyboardLights": {"capsLock": true}},
+    {"async": {"id": "async 3", "job": [0, 2, 10]}},
+    {"asyncDone": {"id": "async 3", "answer": [1, 2, 255]}},
+    {"audio": {"graph": [0], "sources": [{"id": 300, "sampleRate": 48000, "channels": 1, "samples": [1, 0, 255, 255]}]}},
+    {"audioSamples": {"startMs": 1796342400010.5, "samples": [0, 0, 1, 0], "more": true}},
+    "mountRemovable",
+    {"readFile": {"path": "/media/sdb1/Songs/Für Elise.mid"}},
     {"render": [{"display": 33, "triangles": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 64, 0, 64, 96, 69, 0, 0, 32, 65, 0, 0, 0, 0, 0, 0, 96, 65, 0, 64, 96, 69, 0, 0, 32, 65, 0, 0, 32, 65, 0, 0, 96, 65, 0, 224, 96, 69, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 64, 0, 64, 96, 69, 0, 0, 32, 65, 0, 0, 32, 65, 0, 0, 96, 65, 0, 224, 96, 69, 0, 0, 0, 0, 0, 0, 32, 65, 0, 0, 128, 64, 0, 224, 96, 69, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0]}, {"display": 34, "triangles": []}]}
   ],
   "fromHost": [
@@ -82,6 +88,7 @@
     {"build": {"status": {"failed": {"step": "Compiling", "output": "-- TYPE MISMATCH --"}}}},
     {"build": {"status": {"built": {"build": "local-1a2b3c"}}}},
     {"build": {"status": {"migrationNeeded": {"path": "Evergreen/Migrate/Local.elm", "text": "module Evergreen.Migrate.Local exposing (model)\n", "changes": "changed: Calculator.Model"}}}},
+    {"build": {"status": {"localTypes": {"modules": [["Evergreen/Local/Main.elm", "module Evergreen.Local.Main exposing (..)\n"], ["Evergreen/LocalNew/Main.elm", ""]]}}}},
     {"displaysChanged": {"displays": [{"id": 33, "name": "eDP-1", "x": 0, "y": 0, "w": 2560, "h": 1600, "widthMm": 300, "heightMm": 190}]}},
     {"httpResponse": {"id": "weather", "status": 200, "body": [123, 125, 0, 255]}},
     {"httpError": {"id": "weather", "error": "timeout", "message": "the server took too long"}},
@@ -96,6 +103,17 @@
     {"install": {"status": {"running": {"step": "Copying the tools", "done": 0.5}}}},
     {"install": {"status": {"failed": {"step": "Checking the disk", "message": "It changed", "wrote": false}}}},
     {"install": {"status": {"installed": {"grub": "menuentry \"Elm OS\" {\n}\n"}}}},
-    {"lid": {"closed": true}}
+    {"lid": {"closed": true}},
+    {"sleeps": {"sleeps": [{"at": 1796342400000, "asleepS": 3540.5, "kind": "s2idle", "lowPowerS": 3400.25, "wokeBy": "lid", "error": ""}, {"at": 1796342500000, "asleepS": 0, "kind": "deep", "lowPowerS": null, "wokeBy": "", "error": "mem: Device or resource busy"}], "noDriver": ["00:1f.3 8086:a0c8 audio"]}},
+    {"asyncJob": {"id": "async 3", "job": [0, 2, 10]}},
+    {"asyncAnswer": {"id": "async 3", "answer": [1, 2, 255]}},
+    {"asyncFailed": {"id": "async 3", "message": "the worker was killed (SIGKILL)"}},
+    {"audioGraph": {"graph": [0], "sources": [{"id": 300, "sampleRate": 48000, "channels": 1, "samples": [1, 0, 255, 255]}]}},
+    {"audioNeed": {"startMs": 1796342400010.5, "frames": 480, "sampleRate": 48000}},
+    "audioRestarted",
+    {"midiDevices": {"devices": [{"id": 1796342400000123, "name": "MC70"}, {"id": 7, "name": "Keyboard"}]}},
+    {"midi": {"device": 1796342400000123, "time": 1796342400250, "data": [144, 60, 100, 64, 0]}},
+    {"file": {"path": "/media/sdb1/song.mid", "data": [77, 84, 104, 100]}},
+    {"file": {"path": "/media/sdb1/gone.mid", "data": null}}
   ]
 }

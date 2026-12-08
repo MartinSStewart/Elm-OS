@@ -32,6 +32,8 @@ decoder give the same bytes as the host's, so the two sides can't drift apart.
 
 -}
 
+import Audio exposing (SourceData)
+import AudioMix
 import Bytes exposing (Bytes)
 import Bytes.Decode as BD
 import Bytes.Encode as BE
@@ -44,6 +46,9 @@ import Network.Wpa2Password exposing (Wpa2Password)
 import Postcard
 import Sprite exposing (Triangle)
 import Units exposing (DevicePixels, UiScale)
+import Wire
+import WireCodecs
+import Workers
 
 
 port toHost : Bytes -> Cmd msg
@@ -141,6 +146,27 @@ type Effect
       -- Lights the keyboards' Caps Lock lights, or puts them out (host/init/src/input.rs).
       -- Whether Caps Lock is on is kept here, in the Model. No answer.
     | KeyboardLights { capsLock : Bool }
+      -- Runs a job in a worker process (host/init/src/workers.rs): this same build,
+      -- started again, so a slow function doesn't hold up frames (Async.elm). Sent in
+      -- Wire3 (WireCodecs.encodeJob). Answered on `fromHost` with asyncAnswer or
+      -- asyncFailed carrying the same id. Main keeps the jobs waiting for an answer in
+      -- its Model, and Persist starts them again after a restart.
+    | Async { id : String, job : Workers.Job }
+      -- From a worker only (Persist.elm): the answer to its job, a Workers.Answer.
+    | AsyncDone { id : String, answer : Bytes }
+      -- What should be playing (AudioMix.encodeGraph), with the sources the audio
+      -- process doesn't have yet. Persist.elm sends it when it changes; the host passes
+      -- it on to the audio process (host/init/src/audio.rs).
+    | Audio { graph : Bytes, sources : List SourceData }
+      -- From the audio process only: the samples the host asked for (HostMessage.AudioNeed),
+      -- 16-bit, left and right, and whether anything plays after them (else the host
+      -- stops the sound card until the next Audio).
+    | AudioSamples { startMs : Float, samples : Bytes, more : Bool }
+      -- Mount the USB sticks plugged in, read-only, under /media; answered with the
+      -- Dir of /media.
+    | MountRemovable
+      -- A whole file (at most 16 MiB), answered with HostMessage.File.
+    | ReadFile String
 
 
 type PowerAction
@@ -426,3 +452,31 @@ encode effect =
                         0
                     )
                 ]
+
+        Async { id, job } ->
+            Postcard.variant 32 [ Postcard.string id, Postcard.bytes (Wire.toBytes (WireCodecs.encodeJob job)) ]
+
+        AsyncDone { id, answer } ->
+            Postcard.variant 33 [ Postcard.string id, Postcard.bytes answer ]
+
+        Audio { graph, sources } ->
+            Postcard.variant 34 [ Postcard.bytes graph, Postcard.list AudioMix.encodeSource sources ]
+
+        AudioSamples { startMs, samples, more } ->
+            Postcard.variant 35
+                [ Postcard.float64 startMs
+                , Postcard.bytes samples
+                , BE.unsignedInt8
+                    (if more then
+                        1
+
+                     else
+                        0
+                    )
+                ]
+
+        MountRemovable ->
+            Postcard.variant 36 []
+
+        ReadFile path ->
+            Postcard.variant 37 [ Postcard.string path ]

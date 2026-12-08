@@ -10,11 +10,15 @@ program (Main.persistConfig.fromHost).
 
 -}
 
+import Audio exposing (SourceData)
+import AudioMix
 import Bytes exposing (Bytes)
 import Bytes.Decode as BD
 import Code.Types
+import DebugInfo.Types
 import Display exposing (Display)
 import Install.Types
+import MidiViewer.Types
 import Network
 import Network.Ipv4 as Ipv4 exposing (Ipv4)
 import Network.Types
@@ -120,6 +124,11 @@ type ToElm
       -- running build's, and it needs this migration (Evergreen/Migrate/Local.elm),
       -- filled in, among its modules (host/init/src/build.rs).
     | MigrationNeeded { path : String, text : String, changes : String }
+      -- The copies of the types a migration made on the computer is between
+      -- (Evergreen.Local and Evergreen.LocalNew, by path under elm/src), as the host
+      -- wrote them for the build asked for: the Code app type checks the migration
+      -- against them.
+    | LocalTypes (List ( String, String ))
       -- The computer's disks (Effect.ListDisks).
     | Disks (List Install.Types.Disk)
       -- How an install (Effect.Install or UpdateInstall) is going.
@@ -127,6 +136,42 @@ type ToElm
       -- A laptop's lid closed (True) or opened. Also after waking from Effect.Sleep with
       -- the lid still closed, unless the computer woke straight away.
     | Lid Bool
+      -- The last few times the computer slept since boot, and the PCI devices without a
+      -- driver (the Debug app).
+    | Sleeps DebugInfo.Types.Sleeps
+      -- To a worker process only (Persist.elm): id, the job to run (Effect.Async's).
+    | AsyncJob String Bytes
+      -- id, a worker's answer to Effect.Async (Async.elm reads it).
+    | AsyncAnswer String Bytes
+      -- id, why no answer came: the worker crashed, or couldn't be started.
+    | AsyncFailed String String
+      -- To the audio process only (Persist.elm, AudioMix.elm): what should be playing,
+      -- and sources it doesn't have yet (Effect.Audio's).
+    | AudioGraph Bytes (List SourceData)
+      -- To the audio process only: work out these samples.
+    | AudioNeed { startMs : Float, frames : Int, sampleRate : Int }
+      -- The audio process started again (it crashed, say), without what it was sent:
+      -- Persist.elm sends it all again. Not logged.
+    | AudioRestarted
+      -- The MIDI inputs (USB piano keyboards), at start and when one comes or goes.
+    | MidiDevices (List MidiViewer.Types.Device)
+      -- Bytes from a MIDI input (its id), as they came, and the wall clock then.
+    | Midi Int Time.Posix Bytes
+      -- A file Effect.ReadFile asked for, or Nothing if it couldn't be read.
+    | File String (Maybe Bytes)
+
+
+sleepReport : BD.Decoder DebugInfo.Types.SleepReport
+sleepReport =
+    BD.map5
+        (\at asleepS kind lowPowerS ( wokeBy, error ) ->
+            { at = round at, asleepS = asleepS, kind = kind, lowPowerS = lowPowerS, wokeBy = wokeBy, error = error }
+        )
+        P.decodeFloat64
+        P.decodeFloat64
+        P.decodeString
+        (P.decodeMaybe P.decodeFloat64)
+        (P.decodeTuple P.decodeString P.decodeString)
 
 
 type HttpFailure
@@ -318,6 +363,45 @@ decoder =
                     40 ->
                         BD.map Lid P.decodeBool
 
+                    41 ->
+                        BD.map2 (\reports noDriver -> Sleeps { reports = reports, noDriver = noDriver })
+                            (P.decodeList sleepReport)
+                            (P.decodeList P.decodeString)
+
+                    42 ->
+                        BD.map2 AsyncJob P.decodeString P.decodeBytes
+
+                    43 ->
+                        BD.map2 AsyncAnswer P.decodeString P.decodeBytes
+
+                    44 ->
+                        BD.map2 AsyncFailed P.decodeString P.decodeString
+
+                    45 ->
+                        BD.map2 AudioGraph P.decodeBytes (P.decodeList AudioMix.decodeSource)
+
+                    46 ->
+                        BD.map3 (\startMs frames sampleRate -> AudioNeed { startMs = startMs, frames = frames, sampleRate = sampleRate })
+                            P.decodeFloat64
+                            P.decodeUnsigned
+                            P.decodeUnsigned
+
+                    47 ->
+                        BD.succeed AudioRestarted
+
+                    48 ->
+                        BD.map MidiDevices
+                            (P.decodeList (BD.map2 (\id name -> { id = id, name = name }) P.decodeUnsigned P.decodeString))
+
+                    49 ->
+                        BD.map3 (\device time data -> Midi device (Time.millisToPosix (round time)) data)
+                            P.decodeUnsigned
+                            P.decodeFloat64
+                            P.decodeBytes
+
+                    50 ->
+                        BD.map2 File P.decodeString (P.decodeMaybe P.decodeBytes)
+
                     _ ->
                         BD.fail
             )
@@ -462,6 +546,9 @@ buildMessage =
 
                     3 ->
                         BD.map3 (\path text changes -> MigrationNeeded { path = path, text = text, changes = changes }) P.decodeString P.decodeString P.decodeString
+
+                    4 ->
+                        BD.map LocalTypes (P.decodeList (P.decodeTuple P.decodeString P.decodeString))
 
                     _ ->
                         BD.fail

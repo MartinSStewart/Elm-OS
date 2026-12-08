@@ -1,7 +1,7 @@
 module DebugInfo exposing (Info, limits, view)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
-and the screen's brightness.
+and the screen's brightness and the sound's volume.
 -}
 
 import App
@@ -9,7 +9,7 @@ import BootInfo
 import Clock
 import Color
 import Coord exposing (Coord)
-import DebugInfo.Types exposing (RendererInfo, SystemStats)
+import DebugInfo.Types exposing (RendererInfo, SleepReport, Sleeps, SystemStats)
 import Display exposing (Display)
 import Quantity
 import Sprite
@@ -30,10 +30,12 @@ type alias Info =
     , frameIntervals : List Float -- milliseconds, newest first
     , bootInfo : BootInfo.Model
     , brightness : Maybe String -- the screen's, "60%", if it has a backlight
+    , volume : String -- the sound's, "60%" or "Muted"
     , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix }
     , time : Maybe Time.Posix -- the wall clock now
     , utcOffsetMinutes : Maybe Int
     , restarts : List { at : Int, why : String } -- programs that hung or crashed since boot
+    , sleeps : Sleeps
     }
 
 
@@ -41,7 +43,7 @@ type alias Info =
 -}
 limits : App.Limits
 limits =
-    App.fixed (Coord.xy 600 600)
+    App.fixed (Coord.xy 600 760)
 
 
 line : String -> String -> Coord UiPixels -> Ui.Element id
@@ -155,42 +157,52 @@ view model size =
                 seconds ms =
                     Weather.fixed 2 (ms / 1000) ++ " s"
             in
-            Ui.column
-                3
-                (line "Build" (BootInfo.buildText model.bootInfo) size2
-                    :: List.indexedMap
-                        (\i display ->
-                            line
-                                (if i == 0 then
-                                    "Screen"
+            -- Scrolls when the rows are taller than the window.
+            Ui.viewport { id = UiId.DebugInfo DebugInfo.Types.RowsViewport, viewportHeight = Coord.y size2 }
+                (Ui.column
+                    3
+                    (line "Build" (BootInfo.buildText model.bootInfo) size2
+                        :: List.indexedMap
+                            (\i display ->
+                                line
+                                    (if i == 0 then
+                                        "Screen"
 
-                                 else
-                                    ""
-                                )
-                                (display.name
-                                    ++ " "
-                                    ++ String.fromInt (Coord.xRaw display.size)
-                                    ++ " x "
-                                    ++ String.fromInt (Coord.yRaw display.size)
-                                    ++ ", UI scale "
-                                    ++ String.fromInt (Units.scaleInt (Display.uiScale display))
-                                    ++ "x"
-                                )
-                                size2
-                        )
-                        model.displays
-                    ++ [ line "Mouse" (String.fromInt (Coord.xRaw model.mouse) ++ ", " ++ String.fromInt (Coord.yRaw model.mouse)) size2
-                       , rendererLine
-                       , cursorLine
-                       , line "Frame" (frameText model.frameIntervals) size2
-                       , line "Snapshot" (snapshotText model) size2
-                       ]
-                    ++ restartLines model size2
-                    ++ statsLines
-                    ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
-                            :: brightnessLine model.brightness
-                            :: List.map (\( label, text ) -> line label text size2) (BootInfo.bootRows seconds model.bootInfo)
-                       )
+                                     else
+                                        ""
+                                    )
+                                    (display.name
+                                        ++ " "
+                                        ++ String.fromInt (Coord.xRaw display.size)
+                                        ++ " x "
+                                        ++ String.fromInt (Coord.yRaw display.size)
+                                        ++ ", UI scale "
+                                        ++ String.fromInt (Units.scaleInt (Display.uiScale display))
+                                        ++ "x"
+                                    )
+                                    size2
+                            )
+                            model.displays
+                        ++ [ line "Mouse" (String.fromInt (Coord.xRaw model.mouse) ++ ", " ++ String.fromInt (Coord.yRaw model.mouse)) size2
+                           , rendererLine
+                           , cursorLine
+                           , line "Frame" (frameText model.frameIntervals) size2
+                           , line "Snapshot" (snapshotText model) size2
+                           ]
+                        ++ restartLines model size2
+                        ++ sleepLines model size2
+                        ++ statsLines
+                        ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
+                                :: brightnessLine model.brightness
+                                :: volumeLine model.volume
+                                :: Ui.row
+                                    8
+                                    [ Ui.monoText (String.padRight 10 ' ' "Sound")
+                                    , Ui.button { id = UiId.TestSoundButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "Play a test sound")
+                                    ]
+                                :: List.map (\( label, text ) -> line label text size2) (BootInfo.bootRows seconds model.bootInfo)
+                           )
+                    )
                 )
         )
 
@@ -211,6 +223,19 @@ brightnessLine brightness =
 
         Nothing ->
             Ui.monoText (String.padRight 10 ' ' "Backlight" ++ "none (brightness is set on the monitor)")
+
+
+{-| The sound's volume, with buttons to change it (the volume keys do too, SoundVolume.elm).
+-}
+volumeLine : String -> Ui.Element UiId
+volumeLine volume =
+    Ui.row
+        8
+        [ Ui.monoText (String.padRight 10 ' ' "Volume" ++ String.padRight 6 ' ' volume)
+        , Ui.button { id = UiId.VolumeDownButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "-")
+        , Ui.button { id = UiId.VolumeUpButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "+")
+        , Ui.button { id = UiId.MuteButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "Mute")
+        ]
 
 
 {-| Green for the GPU, orange for the CPU, as the host's old corner badge was.
@@ -296,6 +321,93 @@ restartLines model size =
                         size
                 )
                 restarts
+
+
+{-| The last few sleeps, newest first (how long, how much of it in S0ix, what woke the
+computer), and the PCI devices without a driver, which stay powered on while asleep and
+can keep the chipset out of S0ix.
+-}
+sleepLines : Info -> Coord UiPixels -> List (Ui.Element UiId)
+sleepLines model size =
+    let
+        labelled : String -> List String -> List (Ui.Element UiId)
+        labelled label texts =
+            List.indexedMap
+                (\i text ->
+                    line
+                        (if i == 0 then
+                            label
+
+                         else
+                            ""
+                        )
+                        text
+                        size
+                )
+                texts
+    in
+    labelled "Sleeps"
+        (case List.reverse model.sleeps.reports of
+            [] ->
+                [ "none since boot" ]
+
+            reports ->
+                List.concatMap (sleepText model) (List.take 3 reports)
+        )
+        ++ labelled "No driver"
+            (case model.sleeps.noDriver of
+                [] ->
+                    [ "none" ]
+
+                devices ->
+                    devices
+            )
+
+
+{-| A sleep in two lines, so the window's width doesn't cut off what woke it.
+-}
+sleepText : Info -> SleepReport -> List String
+sleepText model report =
+    let
+        at =
+            Clock.timeOnly model.utcOffsetMinutes (Time.millisToPosix report.at)
+    in
+    if report.error /= "" then
+        [ at ++ " failed:", "  " ++ report.error ]
+
+    else
+        [ at
+            ++ " "
+            ++ duration report.asleepS
+            ++ " "
+            ++ report.kind
+            ++ (case report.lowPowerS of
+                    Just low ->
+                        ", S0ix " ++ Weather.fixed 0 (100 * low / max 1 report.asleepS) ++ "%"
+
+                    Nothing ->
+                        ""
+               )
+        , "  woke: "
+            ++ (if report.wokeBy == "" then
+                    "?"
+
+                else
+                    report.wokeBy
+               )
+        ]
+
+
+duration : Float -> String
+duration seconds =
+    if seconds < 60 then
+        Weather.fixed 0 seconds ++ " s"
+
+    else if seconds < 3600 then
+        Weather.fixed 0 (seconds / 60) ++ " min"
+
+    else
+        Weather.fixed 1 (seconds / 3600) ++ " h"
 
 
 {-| The size of the Model's newest snapshot, and when it was written.

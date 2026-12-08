@@ -1,5 +1,6 @@
 module PaintTest exposing (suite)
 
+import Bitwise
 import Bytes
 import Color
 import Coord
@@ -7,7 +8,9 @@ import Dict
 import Expect
 import Paint
 import Paint.Types
+import Sprites
 import Test exposing (Test)
+import Units exposing (UiPixels)
 import Wire
 
 
@@ -18,7 +21,7 @@ suite =
             (\_ ->
                 let
                     biggest =
-                        Paint.onClick (Paint.Types.SizeButton 60 36) Paint.init
+                        Paint.onClick window (Paint.Types.SizeButton 60 36) Paint.init
 
                     stroke i model =
                         model
@@ -41,6 +44,74 @@ suite =
                     , redone = Paint.undo drawn |> Paint.redo |> (\m -> ( black m 60 30, black m 600 300 ))
                     }
             )
+        , Test.test "Save keeps the canvas, Load opens it again, and Delete forgets it"
+            (\_ ->
+                let
+                    black model x y =
+                        Paint.pixelAt ( x, y ) model == Just (Color.toInt Color.black)
+
+                    drawn =
+                        Paint.init
+                            |> Paint.startStroke (Coord.xy 100 100)
+                            |> Paint.endStroke
+
+                    saved =
+                        Paint.onClick window Paint.Types.SaveButton drawn
+
+                    cleared =
+                        Paint.onClick window Paint.Types.ClearButton saved
+
+                    opened =
+                        Paint.onClick window (Paint.Types.SavedButton "Picture 1") cleared
+
+                    deleted =
+                        Paint.onClick window (Paint.Types.DeleteButton "Picture 1") cleared
+                in
+                Expect.equal
+                    { names = [ "Picture 1" ], cleared = False, opened = True, undone = False, forgotten = [], chunksKept = True }
+                    { names = List.map .name saved.saved
+                    , cleared = black cleared 100 100
+                    , opened = black opened 100 100
+                    , undone = black (Paint.undo opened) 100 100
+                    , forgotten = List.map .name deleted.saved
+                    , chunksKept = Dict.size saved.pixels == Dict.size (Paint.onClick window Paint.Types.ClearButton saved).pixels
+                    }
+            )
+        , Test.test "a sprite opens as the canvas, keeping its transparent pixels, and the canvas grows to fit it"
+            (\_ ->
+                let
+                    big =
+                        Paint.onClick window (Paint.Types.SizeButton 60 36) Paint.init
+
+                    sprite =
+                        Paint.onClick window (Paint.Types.SpriteButton Sprites.CursorArrow 2) big
+
+                    alpha x y model =
+                        Paint.pixelAt ( x, y ) model |> Maybe.map (\pixel -> Bitwise.and pixel 0xFF)
+                in
+                Expect.equal
+                    { corner = Just 255, transparent = Just 0, outside = Just (Color.toInt Color.white), size = 60, undone = Just (Color.toInt Color.white) }
+                    { corner = alpha 0 0 sprite
+                    , transparent = alpha 20 0 sprite
+                    , outside = Paint.pixelAt ( 100, 100 ) sprite
+                    , size = sprite.canvas.across
+                    , undone = Paint.pixelAt ( 0, 0 ) (Paint.undo sprite)
+                    }
+            )
+        , Test.test "zoomed in, mouse steps smaller than a canvas pixel still move the stroke"
+            (\_ ->
+                let
+                    zoomed =
+                        { init | zoom = 4, offset = ( 0, 0 ), brush = 1 }
+
+                    drawn =
+                        zoomed
+                            |> Paint.startStroke (Coord.xy 2 2)
+                            |> repeat 40 (Paint.strokeBy (Coord.xy 1 0))
+                            |> Paint.endStroke
+                in
+                Expect.equal (Just (Color.toInt Color.black)) (Paint.pixelAt ( 10, 0 ) drawn)
+            )
         , Test.test "a bigger canvas keeps what was drawn, and a smaller one crops it"
             (\_ ->
                 let
@@ -50,7 +121,7 @@ suite =
                             |> Paint.endStroke
 
                     size across down =
-                        Paint.onClick (Paint.Types.SizeButton across down) drawn
+                        Paint.onClick window (Paint.Types.SizeButton across down) drawn
 
                     black model x y =
                         Paint.pixelAt ( x, y ) model == Just (Color.toInt Color.black)
@@ -186,6 +257,11 @@ suite =
 fillModel : Int -> Paint.Model
 fillModel radius =
     { init | tool = Paint.Types.Fill, color = red, brush = radius }
+
+
+window : Coord.Coord UiPixels
+window =
+    Coord.xy 1100 800
 
 
 init : Paint.Model

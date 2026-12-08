@@ -18,6 +18,8 @@ import About.Types
 import App
 import AsciiCollab
 import AsciiCollab.Types
+import Async
+import Audio exposing (Audio)
 import BootInfo
 import Bounds exposing (Bounds)
 import Brightness
@@ -56,6 +58,8 @@ import Install.Types
 import Json.Decode as D
 import Json.Encode as E
 import Keyboard exposing (Key(..))
+import MidiViewer
+import MidiViewer.Types
 import ModelTree
 import ModelViewer
 import ModelViewer.Types
@@ -73,6 +77,7 @@ import ScreenshotViewer
 import ScreenshotViewer.Types
 import Scroll
 import SeqDict exposing (SeqDict)
+import SoundVolume
 import Sprite exposing (Triangle)
 import TextInput
 import TextInputMultiline
@@ -80,13 +85,14 @@ import TicTacToe
 import TicTacToe.Types
 import Time
 import TypeCheck exposing (TypeCheckCache)
-import Ui exposing (ElementState(..), Length(..))
+import Ui exposing (ElementState(..))
 import UiId exposing (UiId(..))
 import Units exposing (DevicePixels, UiPixels, UiScale)
 import Weather exposing (WeatherState(..))
 import Weather.Types
 import WebViewer
 import WebViewer.Types
+import Workers
 
 
 
@@ -138,6 +144,8 @@ type Input
     | BuildUpdate Code.Types.BuildStatus
       -- A build of Elm OS made here needs a migration from the running Model's types.
     | BuildMigrationNeeded { path : String, text : String, changes : String }
+      -- The types a migration made here is between, as the host wrote them for the build.
+    | BuildLocalTypes (List ( String, String ))
       -- The computer's disks, and how an install is going (the Install app).
     | DisksListed (List Install.Types.Disk)
     | InstallUpdate Install.Types.Status
@@ -148,6 +156,15 @@ type Input
     | CommandLine (Maybe String)
       -- A laptop's lid closed (True) or opened.
     | Lid Bool
+    | Sleeps DebugInfo.Types.Sleeps
+      -- The MIDI inputs (USB piano keyboards) now, and bytes one sent: its id, when.
+    | MidiDevices (List MidiViewer.Types.Device)
+    | MidiInput Int Time.Posix Bytes
+      -- A folder on a USB stick (under /media) listed, and a file read, for the MIDI app.
+    | MidiDir String (Maybe (List String))
+    | MidiFile String (Maybe Bytes)
+      -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`).
+    | AsyncResponse String (Result String Workers.Answer)
 
 
 {-| What a message from the host (HostMessage.elm) means here.
@@ -261,6 +278,9 @@ toInput message =
             if path == Brightness.backlightDir then
                 Ok (Brightness (Brightness.Dir entries))
 
+            else if MidiViewer.isMediaPath path then
+                Ok (MidiDir path entries)
+
             else
                 Ok (BootInfo (BootInfo.Dir path entries))
 
@@ -323,6 +343,9 @@ toInput message =
         HostMessage.MigrationNeeded need ->
             Ok (BuildMigrationNeeded need)
 
+        HostMessage.LocalTypes modules ->
+            Ok (BuildLocalTypes modules)
+
         HostMessage.Disks disks ->
             Ok (DisksListed disks)
 
@@ -331,6 +354,36 @@ toInput message =
 
         HostMessage.Lid closed ->
             Ok (Lid closed)
+
+        HostMessage.Sleeps sleeps ->
+            Ok (Sleeps sleeps)
+
+        HostMessage.AsyncJob _ _ ->
+            Err "jobs are for worker processes (Persist.elm)"
+
+        HostMessage.AsyncAnswer id answer ->
+            Ok (AsyncResponse id (Async.answer answer))
+
+        HostMessage.AsyncFailed id why ->
+            Ok (AsyncResponse id (Err why))
+
+        HostMessage.AudioGraph _ _ ->
+            Err "audio graphs are for the audio process (Persist.elm)"
+
+        HostMessage.AudioNeed _ ->
+            Err "sample requests are for the audio process (Persist.elm)"
+
+        HostMessage.AudioRestarted ->
+            Err "Persist.elm handles AudioRestarted"
+
+        HostMessage.MidiDevices devices ->
+            Ok (MidiDevices devices)
+
+        HostMessage.Midi device time data ->
+            Ok (MidiInput device time data)
+
+        HostMessage.File path data ->
+            Ok (MidiFile path data)
 
 
 {-| The host sends -1 for a time it doesn't know.
@@ -384,8 +437,12 @@ type alias Model =
     , geoUrl : String
     , weatherUrl : String
     , system : Maybe About.Types.SystemInfo
+
+    -- How the computer slept since boot (the Debug app).
+    , sleeps : DebugInfo.Types.Sleeps
     , bootInfo : BootInfo.Model
     , brightness : Brightness.Model
+    , volume : SoundVolume.Model
     , aboutOpen : Bool
     , newsOpen : Bool
     , news : NewsState
@@ -416,12 +473,21 @@ type alias Model =
     , install : Install.Model
     , history : History.Types.Model
     , modelViewer : ModelViewer.Model
+    , midiViewer : MidiViewer.Model
     , takingScreenshot : Maybe ScreenshotPreview
     , screenshots : List Ui.Screenshot
 
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
     , testFacts : Maybe (List ( String, String ))
+
+    -- When the test sound (the Debug app's button, and the QEMU tests) started playing.
+    , testSoundAt : Maybe Time.Posix
+
+    -- The jobs for workers (Effect.Async) waiting for their answer, by id. Kept here, so
+    -- they are saved with the Model and migrated with it, and started again after a
+    -- restart (Persist's restartJobs). `update` keeps it, from the effects and answers.
+    , asyncJobs : SeqDict String Workers.Job
     }
 
 
@@ -453,6 +519,7 @@ type App
     | InstallApp
     | HistoryApp
     | ModelViewerApp
+    | MidiViewerApp
     | DebugApp
     | NetworkApp
     | WeatherApp
@@ -462,7 +529,7 @@ type App
 -}
 allApps : List App
 allApps =
-    [ DebugApp, NetworkApp, WeatherApp, AboutApp, NewsApp, HackerNewsApp, EmailApp, WebViewerApp, AsciiCollabApp, CalculatorApp, TicTacToeApp, PaintApp, EditorApp, CodeApp, ScreenshotViewerApp, InstallApp, HistoryApp, ModelViewerApp ]
+    [ DebugApp, NetworkApp, WeatherApp, AboutApp, NewsApp, HackerNewsApp, EmailApp, WebViewerApp, AsciiCollabApp, CalculatorApp, TicTacToeApp, PaintApp, EditorApp, CodeApp, ScreenshotViewerApp, InstallApp, HistoryApp, ModelViewerApp, MidiViewerApp ]
 
 
 {-| Msg and Model hold only plain data (no Json values or functions), so they can be
@@ -505,8 +572,10 @@ init =
     , geoUrl = Weather.defaultGeoUrl
     , weatherUrl = Weather.defaultWeatherUrl
     , system = Nothing
+    , sleeps = DebugInfo.Types.noSleeps
     , bootInfo = BootInfo.init
     , brightness = Brightness.init
+    , volume = SoundVolume.init
     , aboutOpen = False
     , newsOpen = False
     , news = NewsNotRequested
@@ -527,16 +596,22 @@ init =
     , weatherOpen = True
     , upgradingTo = Nothing
     , reflashNeeded = Nothing
-    , uiState = Ui.init
+    , uiState =
+        Ui.init
+            |> Ui.insertElement (MidiViewer MidiViewer.Types.TempoInput) (TextInputState (TextInput.paste "100" TextInput.init))
+            |> Ui.insertElement (MidiViewer MidiViewer.Types.DelayInput) (TextInputState (TextInput.paste "0" TextInput.init))
     , showUiBorders = False
     , inspected = Nothing
     , screenshotViewer = ScreenshotViewer.init
     , install = Install.init
     , history = History.Types.init
     , modelViewer = ModelViewer.init
+    , midiViewer = MidiViewer.init
     , takingScreenshot = Nothing
     , screenshots = []
     , testFacts = Nothing
+    , testSoundAt = Nothing
+    , asyncJobs = SeqDict.empty
     }
 
 
@@ -556,11 +631,56 @@ update msg model =
     -- A module's check also depends on the modules it imports: when one of them is saved
     -- (or reverted), the shown module is checked again. (The same SeqDict when nothing
     -- was saved, which == sees at once.)
-    if updated.code.saved == model.code.saved then
-        ( updated, effects )
+    ( if updated.code.saved == model.code.saved then
+        { updated | asyncJobs = trackJobs msg effects updated.asyncJobs }
 
-    else
-        ( { updated | typeCheck = TypeCheck.forgetResults updated.typeCheck }, effects )
+      else
+        { updated | typeCheck = TypeCheck.forgetResults updated.typeCheck, asyncJobs = trackJobs msg effects updated.asyncJobs }
+    , effects
+    )
+
+
+{-| The jobs for workers waiting for an answer, after `msg` and the effects it gave:
+less the one it answers, plus the ones started.
+-}
+trackJobs : Msg -> List Effect -> SeqDict String Workers.Job -> SeqDict String Workers.Job
+trackJobs msg effects jobs =
+    List.foldl
+        (\effect acc ->
+            case effect of
+                Effect.Async { id, job } ->
+                    SeqDict.insert id job acc
+
+                _ ->
+                    acc
+        )
+        (case msg of
+            GotInput (Ok (AsyncResponse id _)) ->
+                SeqDict.remove id jobs
+
+            GotInput (Ok _) ->
+                jobs
+
+            GotInput (Err _) ->
+                jobs
+
+            Tick _ ->
+                jobs
+
+            SnapshotWritten _ ->
+                jobs
+        )
+        effects
+
+
+{-| Persist's restartJobs: the jobs waiting for an answer that the host isn't running
+(it is running those in `inFlight`).
+-}
+restartJobs : List String -> Model -> List Effect
+restartJobs inFlight model =
+    SeqDict.toList model.asyncJobs
+        |> List.filter (\( id, _ ) -> not (List.member id inFlight))
+        |> List.map (\( id, job ) -> Effect.Async { id = id, job = job })
 
 
 updateHelp : Msg -> Model -> ( Model, List Effect )
@@ -577,7 +697,26 @@ updateHelp msg model =
                 ( email, emailEffects ) =
                     Email.tick (Time.posixToMillis time) model.email
             in
-            ( { model | bootInfo = bootInfo, time = Just time, asciiCollab = asciiCollab, email = email }
+            ( { model
+                | bootInfo = bootInfo
+                , time = Just time
+                , midiViewer = MidiViewer.expire time model.midiViewer
+                , asciiCollab = asciiCollab
+                , email = email
+                , testSoundAt =
+                    case model.testSoundAt of
+                        Just _ ->
+                            model.testSoundAt
+
+                        Nothing ->
+                            case model.testFacts of
+                                Just _ ->
+                                    -- The QEMU tests record it (make test).
+                                    Just (Time.millisToPosix (Time.posixToMillis time + 2000))
+
+                                Nothing ->
+                                    Nothing
+              }
             , bootEffects
                 ++ asciiEffects
                 ++ emailEffects
@@ -647,16 +786,14 @@ step event model =
             )
 
         CommandLine text ->
-            ( { model
-                | testFacts =
-                    if List.member "ELMOS_TEST=1" (String.words (Maybe.withDefault "" text)) then
-                        Just []
+            if List.member "ELMOS_TEST=1" (String.words (Maybe.withDefault "" text)) then
+                ( { model | testFacts = Just [] }
+                , -- To see that worker processes work (the "worker" fact).
+                  [ Async.run (asyncRequestIdToString SelfTestJob) (Workers.SelfTest (List.range 1 1000)) ]
+                )
 
-                    else
-                        Nothing
-              }
-            , []
-            )
+            else
+                ( { model | testFacts = Nothing }, [] )
 
         DisplaysChanged displays ->
             -- The host sends where the mouse is next.
@@ -664,6 +801,68 @@ step event model =
 
         Lid closed ->
             ( model, lidEffects closed model.displays )
+
+        Sleeps sleeps ->
+            ( { model | sleeps = sleeps }, [] )
+
+        MidiDevices devices ->
+            ( { model | midiViewer = MidiViewer.devicesChanged devices model.midiViewer }, [] )
+
+        MidiInput device time data ->
+            ( { model | midiViewer = MidiViewer.received device time data model.midiViewer }, [] )
+
+        MidiDir path entries ->
+            ( { model | midiViewer = MidiViewer.listed path entries model.midiViewer }, [] )
+
+        MidiFile path data ->
+            ( { model | midiViewer = MidiViewer.fileRead path data model.midiViewer }, [] )
+
+        AsyncResponse id result ->
+            case stringToAsyncRequestId id of
+                Just SelfTestJob ->
+                    -- A test fact, written here rather than kept in the Model: only the
+                    -- QEMU tests ask for it.
+                    ( model
+                    , [ Effect.Log
+                            ("test worker "
+                                ++ E.encode 0
+                                    (case result of
+                                        Ok (Workers.SelfTestDone answer) ->
+                                            E.object [ ( "count", E.int answer.count ), ( "sum", E.int answer.sum ) ]
+
+                                        Ok (Workers.TypeChecked _) ->
+                                            E.object [ ( "error", E.string "a type check's answer" ) ]
+
+                                        Err error ->
+                                            E.object [ ( "error", E.string error ) ]
+                                    )
+                            )
+                      ]
+                    )
+
+                Just (TypeCheckJob job) ->
+                    ( { model
+                        | typeCheck =
+                            Code.typeCheckAnswer job
+                                (case result of
+                                    Ok (Workers.TypeChecked checked) ->
+                                        Ok checked
+
+                                    Ok (Workers.SelfTestDone _) ->
+                                        Err "the answer wasn't a type check's"
+
+                                    Err error ->
+                                        Err error
+                                )
+                                model.uiState
+                                model.code
+                                model.typeCheck
+                      }
+                    , []
+                    )
+
+                Nothing ->
+                    ( model, [] )
 
         Frame time posix ->
             let
@@ -881,7 +1080,11 @@ step event model =
                 cursor =
                     uiMouse model
             in
-            if model.showUiBorders then
+            if model.paint.pickingColor then
+                -- The paint program's colour picker: this click, wherever it is, only chooses.
+                ( { model | paint = Paint.chooseColor (colorUnderMouse model) model.paint }, [] )
+
+            else if model.showUiBorders then
                 -- The outline mode's inspector: a click shows where the element under the
                 -- mouse was made, and doesn't press it.
                 let
@@ -959,6 +1162,14 @@ step event model =
                                 , []
                                 )
 
+                            ( Paint (Paint.Types.ColorSlider channel), { relativePositionToUi } ) :: _ ->
+                                ( { model
+                                    | paint = Paint.startSlider channel (Coord.xRaw (Coord.minus relativePositionToUi cursor)) model.paint
+                                    , uiState = Ui.setFocus Nothing model.uiState
+                                  }
+                                , []
+                                )
+
                             ( AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
                                 ( { model
                                     | asciiCollab = AsciiCollab.clickGrid (Coord.minus relativePositionToUi cursor) model.asciiCollab
@@ -1002,7 +1213,7 @@ step event model =
                                     ( Code Code.Types.Input, True ) ->
                                         -- Ctrl+click on a name goes to its definition (or from
                                         -- its definition to where it is used).
-                                        case Code.ctrlClick (appUiSize CodeApp model3) model3.uiState model3.code of
+                                        case Code.ctrlClick (appUiSize CodeApp model3) model3.typeCheck model3.uiState model3.code of
                                             Just ( code, uiState ) ->
                                                 ( { model3 | code = code, uiState = uiState }, effects )
 
@@ -1049,7 +1260,7 @@ step event model =
                 Nothing ->
                     case paintCanvasUnderMouse model of
                         Just mouse ->
-                            ( { model | paint = Paint.wheel mouse model.ctrl model.shift clicks model.paint }, [] )
+                            ( { model | paint = Paint.wheel (appUiSize PaintApp model) mouse model.ctrl model.shift clicks model.paint }, [] )
 
                         Nothing ->
                             scrollUnderMouse (Scroll.WheelClicks clicks) model
@@ -1057,7 +1268,7 @@ step event model =
         Scroll across pixels pinch ->
             case paintCanvasUnderMouse model of
                 Just mouse ->
-                    ( { model | paint = Paint.scrolledBy mouse model.ctrl ( across, pixels ) pinch model.paint }, [] )
+                    ( { model | paint = Paint.scrolledBy (appUiSize PaintApp model) mouse model.ctrl ( across, pixels ) pinch model.paint }, [] )
 
                 Nothing ->
                     scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
@@ -1102,7 +1313,18 @@ step event model =
                 ( { model | showUiBorders = not model.showUiBorders, inspected = Nothing }, [] )
 
             else if Keyboard.isShift code then
-                ( { model | shift = down }, [] )
+                if down && not repeat && model.code.isOpen && model.uiState.focus == Just (Code Code.Types.Input) then
+                    let
+                        ( codeApp, uiState ) =
+                            Code.shiftPressed
+                                (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) model.time))
+                                model.uiState
+                                model.code
+                    in
+                    ( { model | shift = down, code = codeApp, uiState = uiState }, [] )
+
+                else
+                    ( { model | shift = down }, [] )
 
             else if Keyboard.isCapsLock code then
                 if down && not repeat then
@@ -1127,6 +1349,26 @@ step event model =
 
             else if key == Keyboard.BrightnessDown then
                 changeBrightness -1 model
+
+            else if key == Keyboard.VolumeUp then
+                ( { model | volume = SoundVolume.step model.time 1 model.volume }, [] )
+
+            else if key == Keyboard.VolumeDown then
+                ( { model | volume = SoundVolume.step model.time -1 model.volume }, [] )
+
+            else if key == Keyboard.VolumeMute then
+                if repeat then
+                    ( model, [] )
+
+                else
+                    ( { model | volume = SoundVolume.toggleMute model.time model.volume }, [] )
+
+            else if model.paint.pickingColor && key == Keyboard.Escape then
+                let
+                    paint =
+                        model.paint
+                in
+                ( { model | paint = { paint | pickingColor = False } }, [] )
 
             else if model.takingScreenshot /= Nothing && key == Keyboard.Escape then
                 ( { model | takingScreenshot = Nothing }, [] )
@@ -1160,6 +1402,19 @@ step event model =
                                 singleLineKey (Code Code.Types.MoveTargetInput) False key model
                         in
                         ( { typed | code = Code.moveTargetTyped typed.code }, [] )
+
+            else if model.uiState.focus == Just (Code Code.Types.ModuleSearchInput) && model.code.isOpen then
+                case Code.moduleSearchKey key model.uiState model.code of
+                    Just ( codeApp, uiState ) ->
+                        ( { model | code = codeApp, uiState = uiState }, [] )
+
+                    Nothing ->
+                        let
+                            typed : Model
+                            typed =
+                                singleLineKey (Code Code.Types.ModuleSearchInput) False key model
+                        in
+                        ( { typed | code = Code.moduleSearchTyped typed.code }, [] )
 
             else if model.uiState.focus == Just (Code Code.Types.RenameInput) && model.code.isOpen then
                 case Code.renameKey (codeStyle model) key model.uiState model.code of
@@ -1202,6 +1457,21 @@ step event model =
             else if model.uiState.focus == Just (AsciiCollab AsciiCollab.Types.GridArea) && model.asciiCollab.isOpen then
                 AsciiCollab.key (appUiSize AsciiCollabApp model) model.ctrl key model.asciiCollab
                     |> Tuple.mapFirst (\a -> { model | asciiCollab = a })
+
+            else if midiInputFocused model then
+                ( midiInputKey key model, [] )
+
+            else if key == Keyboard.Spacebar && midiSpacebar model then
+                ( { model | midiViewer = MidiViewer.spacebar model.time model.midiViewer }, [] )
+
+            else if midiKeysGo model && not model.ctrl && not model.alt && not repeat && MidiViewer.hotkey key model.midiViewer /= Nothing then
+                case MidiViewer.hotkey key model.midiViewer of
+                    Just id ->
+                        MidiViewer.onClick model.time id model.midiViewer
+                            |> Tuple.mapFirst (\midiViewer -> { model | midiViewer = midiViewer })
+
+                    Nothing ->
+                        ( model, [] )
 
             else if calculatorFocused model then
                 case ( model.ctrl, Calculator.fromKeyboard key ) of
@@ -1299,6 +1569,9 @@ step event model =
 
         BuildMigrationNeeded need ->
             ( { model | code = Code.migrationNeeded need model.code }, [] )
+
+        BuildLocalTypes modules ->
+            ( { model | code = Code.localTypes modules model.code }, [] )
 
         DisksListed disks ->
             ( { model | install = Install.disksListed disks model.install }, [] )
@@ -1518,12 +1791,22 @@ appButton id =
             else
                 Nothing
 
+        MidiViewer id2 ->
+            if id2 == MidiViewer.Types.OpenButton then
+                Just MidiViewerApp
+
+            else
+                Nothing
+
         DebugInfo debugId ->
             case debugId of
                 DebugInfo.Types.OpenButton ->
                     Just DebugApp
 
                 DebugInfo.Types.CloseButton ->
+                    Nothing
+
+                DebugInfo.Types.RowsViewport ->
                     Nothing
 
         Weather weatherId ->
@@ -1598,6 +1881,18 @@ appButton id =
         BrightnessUpButton ->
             Nothing
 
+        VolumeDownButton ->
+            Nothing
+
+        VolumeUpButton ->
+            Nothing
+
+        MuteButton ->
+            Nothing
+
+        TestSoundButton ->
+            Nothing
+
         Calculator _ ->
             Nothing
 
@@ -1655,6 +1950,9 @@ appIsOpen app model =
 
         ModelViewerApp ->
             model.modelViewer.isOpen
+
+        MidiViewerApp ->
+            model.midiViewer.isOpen
 
         DebugApp ->
             model.debugOpen
@@ -1780,6 +2078,9 @@ clickElement model id =
                 DebugInfo.Types.CloseButton ->
                     ( { model | debugOpen = False }, [] )
 
+                DebugInfo.Types.RowsViewport ->
+                    ( model, [] )
+
         CalculatorButton ->
             if model.calculatorOpen then
                 ( closeCalculator model, [] )
@@ -1818,6 +2119,20 @@ clickElement model id =
 
         BrightnessUpButton ->
             changeBrightness 1 model
+
+        VolumeDownButton ->
+            ( { model | volume = SoundVolume.step model.time -1 model.volume }, [] )
+
+        VolumeUpButton ->
+            ( { model | volume = SoundVolume.step model.time 1 model.volume }, [] )
+
+        MuteButton ->
+            ( { model | volume = SoundVolume.toggleMute model.time model.volume }, [] )
+
+        TestSoundButton ->
+            -- A little ahead, as the sound card plays what it is given some tens of ms
+            -- later: a sound that starts "now" would lose its start.
+            ( { model | testSoundAt = Maybe.map (\time -> Time.millisToPosix (Time.posixToMillis time + 100)) model.time }, [] )
 
         ConfirmPowerButton ->
             ( { model | confirmPower = Nothing }
@@ -1889,7 +2204,7 @@ clickElement model id =
             webViewerClick uiId2 model
 
         Paint uiId2 ->
-            ( { model | paint = Paint.onClick uiId2 model.paint }, [] )
+            ( { model | paint = Paint.onClick (appUiSize PaintApp model) uiId2 model.paint }, [] )
 
         Install uiId2 ->
             Install.onClick uiId2 model.install |> Tuple.mapFirst (\install -> { model | install = install })
@@ -1906,6 +2221,25 @@ clickElement model id =
 
         ModelViewer uiId2 ->
             ( modelViewerClick uiId2 model, [] )
+
+        MidiViewer uiId2 ->
+            MidiViewer.onClick model.time uiId2 model.midiViewer
+                |> Tuple.mapFirst
+                    (\midiViewer ->
+                        { model
+                            | midiViewer = midiViewer
+                            , uiState =
+                                case uiId2 of
+                                    MidiViewer.Types.TempoInput ->
+                                        Ui.setFocus (Just (MidiViewer uiId2)) model.uiState
+
+                                    MidiViewer.Types.DelayInput ->
+                                        Ui.setFocus (Just (MidiViewer uiId2)) model.uiState
+
+                                    _ ->
+                                        model.uiState
+                        }
+                    )
 
         ScreenshotViewer uiId2 ->
             ( { model
@@ -2300,6 +2634,31 @@ emailKey field key model =
             )
 
 
+dragSelectMidi : UiId -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+dragSelectMidi focus mouse position model =
+    { model
+        | uiState =
+            Ui.updateElement
+                focus
+                (\maybe ->
+                    TextInput.mouseDownMove
+                        MidiViewer.inputStyle
+                        mouse
+                        position
+                        (case maybe of
+                            Just (TextInputState state) ->
+                                state
+
+                            _ ->
+                                TextInput.init
+                        )
+                        |> TextInputState
+                        |> Just
+                )
+                model.uiState
+    }
+
+
 dragSelectEmail : UiId -> Coord UiPixels -> Coord UiPixels -> Model -> Model
 dragSelectEmail focus mouse position model =
     case focus of
@@ -2347,6 +2706,40 @@ its edits to.
 historyBranches : Model -> List String
 historyBranches model =
     [ Tuple.second (Code.GitHub.startingPoint model.code.git) ]
+
+
+{-| What a job for a worker (Async.run) is for: the id its answer comes back with.
+-}
+type AsyncRequestId
+    = -- The QEMU tests' check that workers work (`CommandLine`).
+      SelfTestJob
+      -- A Code app type check (TypeCheck.elm's id for it, "typecheck_<n>").
+    | TypeCheckJob String
+
+
+{-| Every one starts "async\_", so it can't be an HTTP request's id.
+-}
+asyncRequestIdToString : AsyncRequestId -> String
+asyncRequestIdToString request =
+    case request of
+        SelfTestJob ->
+            "async_selftest"
+
+        TypeCheckJob id ->
+            "async_" ++ id
+
+
+stringToAsyncRequestId : String -> Maybe AsyncRequestId
+stringToAsyncRequestId string =
+    case String.split "_" string of
+        [ "async", "selftest" ] ->
+            Just SelfTestJob
+
+        [ "async", "typecheck", n ] ->
+            Just (TypeCheckJob ("typecheck_" ++ n))
+
+        _ ->
+            Nothing
 
 
 httpGet : HttpRequestId -> String -> Effect
@@ -2464,13 +2857,101 @@ takeCheckout : Model -> Model
 takeCheckout model =
     case History.checkedOut model.history of
         Just ( sha, files ) ->
+            let
+                ( code, uiState ) =
+                    Code.checkoutCommit sha files model.uiState model.code
+            in
             { model
                 | history = History.clearCheckout model.history
-                , code = Code.checkoutCommit sha files model.code
+                , code = code
+                , uiState = uiState
             }
 
         Nothing ->
             model
+
+
+{-| The Tempo or Delay box of the MIDI app has the focus.
+-}
+midiInputFocused : Model -> Bool
+midiInputFocused model =
+    model.midiViewer.isOpen
+        && (case model.uiState.focus of
+                Just (MidiViewer MidiViewer.Types.TempoInput) ->
+                    True
+
+                Just (MidiViewer MidiViewer.Types.DelayInput) ->
+                    True
+
+                _ ->
+                    False
+           )
+
+
+{-| A key typed in the MIDI app's Tempo or Delay box: Enter leaves it, and what it says
+sets the speed and the delay.
+-}
+midiInputKey : Key -> Model -> Model
+midiInputKey key model =
+    case model.uiState.focus of
+        Just focus ->
+            let
+                typed : Model
+                typed =
+                    if key == Keyboard.Enter then
+                        { model | uiState = Ui.setFocus Nothing model.uiState }
+
+                    else
+                        singleLineKey focus False key model
+
+                text id =
+                    Ui.getTextInput (MidiViewer id) typed.uiState |> .current |> .text
+            in
+            { typed
+                | midiViewer =
+                    MidiViewer.settingsTyped model.time
+                        { tempo = text MidiViewer.Types.TempoInput, delay = text MidiViewer.Types.DelayInput }
+                        typed.midiViewer
+            }
+
+        Nothing ->
+            model
+
+
+{-| Whether the MIDI app's hotkeys work: it is open, and it or nothing has the focus.
+-}
+midiKeysGo : Model -> Bool
+midiKeysGo model =
+    model.midiViewer.isOpen
+        && (case model.uiState.focus of
+                Just (MidiViewer _) ->
+                    True
+
+                Just _ ->
+                    False
+
+                Nothing ->
+                    True
+           )
+
+
+{-| Whether Space goes back to the MIDI app's start point: the app has a song open, and
+it or nothing has the focus.
+-}
+midiSpacebar : Model -> Bool
+midiSpacebar model =
+    model.midiViewer.isOpen
+        && (model.midiViewer.song /= Nothing)
+        && (case model.uiState.focus of
+                Just (MidiViewer _) ->
+                    True
+
+                Just _ ->
+                    False
+
+                Nothing ->
+                    True
+           )
 
 
 {-| Keys go to the calculator after a click on it, until a click somewhere else.
@@ -2763,6 +3244,18 @@ dragSelect focus mouse position model =
         BrightnessUpButton ->
             model
 
+        VolumeDownButton ->
+            model
+
+        VolumeUpButton ->
+            model
+
+        MuteButton ->
+            model
+
+        TestSoundButton ->
+            model
+
         Calculator _ ->
             model
 
@@ -2818,6 +3311,15 @@ dragSelect focus mouse position model =
             model
 
         ModelViewer _ ->
+            model
+
+        MidiViewer MidiViewer.Types.TempoInput ->
+            dragSelectMidi focus mouse position model
+
+        MidiViewer MidiViewer.Types.DelayInput ->
+            dragSelectMidi focus mouse position model
+
+        MidiViewer _ ->
             model
 
         Lazy _ ->
@@ -3001,11 +3503,14 @@ whatever the UI under the mouse asks for (`Ui.cursorAt`). `uis` is each display'
 -}
 cursorShape : Model -> List ( Display, Ui.Element UiId ) -> Cursor
 cursorShape model uis =
-    case model.takingScreenshot of
-        Just _ ->
+    case ( model.takingScreenshot, model.paint.pickingColor ) of
+        ( Just _, _ ) ->
             Cursor.Crosshair
 
-        Nothing ->
+        ( Nothing, True ) ->
+            Cursor.Crosshair
+
+        ( Nothing, False ) ->
             let
                 display =
                     mouseDisplay model
@@ -3315,11 +3820,39 @@ paintStroke before after =
             { after | paint = Paint.strokeBy by after.paint }
 
         Nothing ->
-            if after.paint.panning then
-                { after | paint = Paint.panBy (Coord.toTuple by |> Tuple.mapBoth toFloat toFloat) after.paint }
+            if after.paint.slider /= Nothing then
+                { after | paint = Paint.slideBy (Coord.xRaw by) after.paint }
+
+            else if after.paint.panning then
+                { after | paint = Paint.panBy (appUiSize PaintApp after) (Coord.toTuple by |> Tuple.mapBoth toFloat toFloat) after.paint }
 
             else
                 after
+
+
+{-| The colour the screen shows under the mouse, which the paint program's colour picker
+takes (see Sprite.colorAt: not text). The colour it has now, if there's nothing to see.
+-}
+colorUnderMouse : Model -> Color
+colorUnderMouse model =
+    let
+        display : Display
+        display =
+            mouseDisplay model
+
+        ( x, y ) =
+            Coord.toTuple (Display.local display model.mouse) |> Tuple.mapBoth toFloat toFloat
+    in
+    Ui.view
+        model.uiState
+        (Maybe.withDefault (Time.millisToPosix 0) model.time)
+        (Display.uiScale display)
+        False
+        Nothing
+        display.size
+        (displayUi model display)
+        |> Sprite.colorAt (Units.scaleInt (Display.uiScale display)) ( x, y )
+        |> Maybe.withDefault model.paint.color
 
 
 {-| Where the mouse is on the paint canvas, if it is over it.
@@ -3358,7 +3891,28 @@ scrollUnderMouse scrollBy model =
             )
 
         [] ->
-            scrollUnderMouseOutsideViewer scrollBy model
+            case List.filter (\( id, _ ) -> id == MidiViewer MidiViewer.Types.RollArea) (hover model) of
+                _ :: _ ->
+                    -- The wheel and the touchpad move through the song.
+                    case scrollBy of
+                        Scroll.WheelClicks clicks ->
+                            ( { model | midiViewer = MidiViewer.scrolled model.time (toFloat (clicks * -wheelClickPixels)) model.midiViewer }, [] )
+
+                        Scroll.ScrollPixels pixels ->
+                            ( { model | midiViewer = MidiViewer.scrolled model.time (Quantity.unwrap pixels) model.midiViewer }, [] )
+
+                        Scroll.Momentum _ ->
+                            ( model, [] )
+
+                [] ->
+                    scrollUnderMouseOutsideViewer scrollBy model
+
+
+{-| How far a click of the wheel moves the MIDI roll, in UI pixels.
+-}
+wheelClickPixels : Int
+wheelClickPixels =
+    60
 
 
 scrollUnderMouseOutsideViewer : Scroll.By -> Model -> ( Model, List Effect )
@@ -3434,12 +3988,25 @@ displayUi model display =
             else
                 []
            )
-        ++ [ Brightness.view
-                (Display.uiSize display)
-                (Maybe.withDefault (Time.millisToPosix 0) model.time)
-                model.brightness
+        ++ [ -- The brightness or the volume slider, whichever changed last: they go in the same place.
+             if adjustedAt model.volume.lastAdjusted > adjustedAt model.brightness.lastAdjusted then
+                SoundVolume.view
+                    (Display.uiSize display)
+                    (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                    model.volume
+
+             else
+                Brightness.view
+                    (Display.uiSize display)
+                    (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                    model.brightness
            ]
         |> Ui.inFront
+
+
+adjustedAt : Maybe Time.Posix -> Int
+adjustedAt lastAdjusted =
+    Maybe.withDefault -1 (Maybe.map Time.posixToMillis lastAdjusted)
 
 
 {-| An app's view, with a warning over its top left corner if it isn't the size of the
@@ -3612,8 +4179,8 @@ appConfig app model =
 
         PaintApp ->
             { name = "Paint"
-            , view = \_ -> Paint.view model.paint
-            , limits = Paint.appSize
+            , view = \size -> Paint.view size model.paint
+            , limits = Paint.limits
             }
 
         EditorApp ->
@@ -3631,6 +4198,7 @@ appConfig app model =
                         size
                         (Ui.getCodeEditor (Code Code.Types.Input) model.uiState)
                         (Code.moveTargetText model.uiState)
+                        (Code.moduleSearchText model.uiState)
                         (Maybe.map .build model.system |> Maybe.withDefault "")
                         model.upgradingTo
                         model.typeCheck
@@ -3649,10 +4217,12 @@ appConfig app model =
                     , frameIntervals = model.frameIntervals
                     , bootInfo = model.bootInfo
                     , brightness = Brightness.percentText model.brightness
+                    , volume = SoundVolume.percentText model.volume
                     , lastSnapshot = model.lastSnapshot
                     , time = model.time
                     , utcOffsetMinutes = model.utcOffsetMinutes
                     , restarts = Maybe.map .restarts model.system |> Maybe.withDefault []
+                    , sleeps = model.sleeps
                     }
             , limits = DebugInfo.limits
             }
@@ -3679,6 +4249,12 @@ appConfig app model =
             { name = "ModelViewer"
             , view = ModelViewer.view (modelTree model) model.modelViewer
             , limits = ModelViewer.appSize
+            }
+
+        MidiViewerApp ->
+            { name = "MidiViewer"
+            , view = \size -> MidiViewer.view size model.time model.midiViewer
+            , limits = MidiViewer.limits
             }
 
         HistoryApp ->
@@ -3711,6 +4287,9 @@ persistConfig =
     , fromHost = fromHost
     , httpAnswered = httpAnswered
     , httpInterrupted = \id -> GotInput (Ok (HttpResponse id (Err Effect.Interrupted)))
+    , restartJobs = restartJobs
+    , runJob = Async.runJob
+    , audio = audio
     , webSocketsOpen = \ids -> GotInput (Ok (WebSocketsOpen ids))
     , draw = draw
     , snapshotWritten = SnapshotWritten
@@ -3726,13 +4305,12 @@ draw msg beforeDraw =
     case msg of
         GotInput (Ok (Frame _ _)) ->
             let
-                -- The Code app's type check goes a step further (TypeCheck.frame), here
-                -- rather than in `update` as it is a cache that isn't saved.
-                unfaded : Model
-                unfaded =
+                -- The Code app's type check goes further (TypeCheck.frame), here rather
+                -- than in `update` as it is a cache that isn't saved: the jobs it starts
+                -- in workers, whose answers come to `update`.
+                ( unfaded, typeCheckJobs ) =
                     let
-                        checked : TypeCheckCache
-                        checked =
+                        ( checked, jobs ) =
                             Code.typeCheckFrame
                                 (List.head beforeDraw.frameIntervals |> Maybe.withDefault 0 |> clamp 0 1000)
                                 beforeDraw.typeCheckSaved
@@ -3740,12 +4318,14 @@ draw msg beforeDraw =
                                 beforeDraw.code
                                 beforeDraw.typeCheck
                     in
-                    case TypeCheck.toSave checked of
+                    ( case TypeCheck.toSave checked of
                         Just ( saved, cache ) ->
                             { beforeDraw | typeCheck = cache, typeCheckSaved = saved }
 
                         Nothing ->
                             { beforeDraw | typeCheck = checked }
+                    , List.map (\( id, job ) -> Async.run (asyncRequestIdToString (TypeCheckJob id)) job) jobs
+                    )
 
                 uis : List ( Display, Ui.Element UiId )
                 uis =
@@ -3813,6 +4393,7 @@ draw msg beforeDraw =
                 :: imageWrites
                 ++ Effect.Render (\() -> List.map2 (\scene triangles -> { scene | triangles = triangles }) scenes placed)
                 :: factLogs
+                ++ typeCheckJobs
             )
 
         GotInput _ ->
@@ -3823,6 +4404,39 @@ draw msg beforeDraw =
 
         SnapshotWritten _ ->
             ( beforeDraw, [] )
+
+
+{-| What should be playing (Persist.elm sends it to the audio process).
+-}
+audio : Model -> Audio
+audio model =
+    Audio.group
+        [ case model.testSoundAt of
+            Just at ->
+                Audio.audio testSound at
+
+            Nothing ->
+                Audio.silence
+        , MidiViewer.audio model.time model.midiViewer
+        ]
+        |> SoundVolume.apply model.volume
+
+
+{-| A second of A (440 Hz), quietly, faded in and out so it doesn't click.
+-}
+testSound : Audio.Source
+testSound =
+    Audio.fromSamples 48000
+        (List.map
+            (\i ->
+                let
+                    t =
+                        toFloat i / 48000
+                in
+                0.25 * min 1 (min (t / 0.02) ((1 - t) / 0.02)) * sin (2 * pi * 440 * t)
+            )
+            (List.range 0 47999)
+        )
 
 
 {-| The id of the request for the kernel's command line (`CommandLine`).
@@ -3907,6 +4521,7 @@ testFacts model uis =
         )
     , json "install" (Install.testFact model.install)
     , json "history" (History.testFact model.history)
+    , json "midi" (MidiViewer.testFact model.midiViewer)
     , json "wifi"
         (E.object
             [ ( "state"
@@ -4165,6 +4780,10 @@ toolbar model display =
                                 (openHere ModelViewerApp)
                                 (Ui.text "Model")
                            , Ui.selectableButton
+                                { id = MidiViewer MidiViewer.Types.OpenButton, pad = small }
+                                (openHere MidiViewerApp)
+                                (Ui.text "MIDI")
+                           , Ui.selectableButton
                                 { id = Network Network.Types.OpenButton, pad = small }
                                 (openHere NetworkApp)
                                 (Ui.text "Network")
@@ -4177,60 +4796,63 @@ toolbar model display =
                            , Ui.button { id = PowerOffButton, pad = small } (Ui.text "Power off")
                            ]
     in
-    Ui.elWithWidth
-        { width = Coord.xRaw (Display.uiSize display), pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }
-        (\width ->
-            Ui.rowFill
-                { width = width, gap = 8 }
-                [ Shrink (Ui.row 4 buttons)
-                , Fill
-                    (\room ->
-                        Ui.right
-                            { width = Units.ui room }
-                            (Ui.row
-                                8
-                                [ case model.bootInfo.battery of
-                                    Just battery ->
-                                        case battery.percent of
-                                            Just percent ->
-                                                Ui.el
-                                                    { pad = Ui.paddingXY 6 3
-                                                    , style =
-                                                        Ui.BorderAndFill
-                                                            { borderWidth = 2
-                                                            , borderColor = Color.outlineColor
-                                                            , fillColor = Color.fillColor
-                                                            }
+    Ui.el2
+        { pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }
+        (Ui.rowFromLeft
+            8
+            [ Ui.fixed2 (Ui.row 4 buttons)
+            , \target ->
+                let
+                    room : Int
+                    room =
+                        Maybe.withDefault 0 target.width
+                in
+                Ui.right
+                    { width = Units.ui room }
+                    (Ui.row
+                        8
+                        [ case model.bootInfo.battery of
+                            Just battery ->
+                                case battery.percent of
+                                    Just percent ->
+                                        Ui.el
+                                            { pad = Ui.paddingXY 6 3
+                                            , style =
+                                                Ui.BorderAndFill
+                                                    { borderWidth = 2
+                                                    , borderColor = Color.outlineColor
+                                                    , fillColor = Color.fillColor
                                                     }
-                                                    (String.fromInt (round percent)
-                                                        ++ "%"
-                                                        ++ (case battery.status of
-                                                                BootInfo.Charging _ ->
-                                                                    "+"
+                                            }
+                                            (String.fromInt (round percent)
+                                                ++ "%"
+                                                ++ (case battery.status of
+                                                        BootInfo.Charging _ ->
+                                                            "+"
 
-                                                                BootInfo.Discharging _ ->
-                                                                    "-"
+                                                        BootInfo.Discharging _ ->
+                                                            "-"
 
-                                                                BootInfo.FullyCharged ->
-                                                                    ""
+                                                        BootInfo.FullyCharged ->
+                                                            ""
 
-                                                                BootInfo.BatteryStatusUnknown ->
-                                                                    "?"
-                                                           )
-                                                        |> Ui.text
-                                                    )
-
-                                            Nothing ->
-                                                Ui.empty
+                                                        BootInfo.BatteryStatusUnknown ->
+                                                            "?"
+                                                   )
+                                                |> Ui.text
+                                            )
 
                                     Nothing ->
                                         Ui.empty
-                                , clock (Units.ui room) model
-                                ]
-                            )
+
+                            Nothing ->
+                                Ui.empty
+                        , clock (Units.ui room) model
+                        ]
                     )
-                ]
+            ]
         )
+        { width = Just (Coord.xRaw (Display.uiSize display)), height = Nothing }
 
 
 {-| A brightness key or the debug app's - and + buttons: one step brighter (1) or darker (-1).

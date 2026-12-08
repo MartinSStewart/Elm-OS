@@ -9,6 +9,8 @@
 //!   -> {"t":"files","id":ID,"files":[[P,TEXT],...]}   TEXT is null if P can't be read
 //!   {"t":"readBytes","path":P,"offset":O,"length":N}
 //!   -> {"t":"bytes","path":P,"offset":O,"hex":HEX}   null unless all N bytes were read
+//!   {"t":"readFile","path":P}
+//!   -> {"t":"file","path":P,"data":BYTES}   null if P can't be read or is over 16 MiB
 //!   {"t":"writeSys","path":P,"text":T}   (write_sys) no answer
 //!   {"t":"sha256","path":P,"length":N|null}
 //!   -> {"t":"sha256","path":P,"hex":HEX}   of the first N bytes (all of P if null);
@@ -26,7 +28,11 @@ pub enum Request {
     ReadFiles { id: String, paths: Vec<String> },
     ReadBytes { path: String, offset: u64, length: usize },
     Sha256 { path: String, length: Option<u64> },
+    ReadFile { path: String },
 }
+
+/// The most `ReadFile` reads: more would be a big message to log and replay.
+const READ_FILE_MAX: u64 = 16 << 20;
 
 /// Writes `text` to a kernel setting under /sys, such as a CPU's clock policy or the
 /// screen's brightness. Only /sys: Elm can change how the kernel runs the hardware, but
@@ -64,9 +70,18 @@ fn write_sys_now(path: &str, text: &str) {
 
 /// Answers `req` to Elm program number `program` (elm::answer), if it's still running.
 pub fn request(program: u64, req: Request) {
+    request_after(program, || {}, req)
+}
+
+/// Like `request`, doing `first` on the same thread before reading (mounting USB
+/// sticks, say).
+pub fn request_after(program: u64, first: impl FnOnce() + Send + 'static, req: Request) {
     std::thread::Builder::new()
         .name("files".into())
-        .spawn(move || elm::answer(program, &answer(req)))
+        .spawn(move || {
+            first();
+            elm::answer(program, &answer(req))
+        })
         .expect("start a files thread");
 }
 
@@ -100,6 +115,14 @@ fn answer(req: Request) -> ToElm {
                 Some(hex(&buf))
             };
             ToElm::Bytes { hex: read(), path, offset }
+        }
+        Request::ReadFile { path } => {
+            let data = File::open(&path).ok().and_then(|f| {
+                let mut data = Vec::new();
+                f.take(READ_FILE_MAX + 1).read_to_end(&mut data).ok()?;
+                (data.len() as u64 <= READ_FILE_MAX).then_some(data)
+            });
+            ToElm::File { path, data }
         }
         Request::Sha256 { path, length } => {
             let sha = File::open(&path).ok().and_then(|f| sha256(f, length));

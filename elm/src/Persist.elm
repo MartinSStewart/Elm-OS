@@ -1,8 +1,11 @@
 module Persist exposing
     ( Codecs
     , Config
+    , Mix(..)
     , Model
     , Msg(..)
+    , Process
+    , Sent
     , appModel
     , crc32
     , fromHost
@@ -76,12 +79,16 @@ replaced.
 -}
 
 import Array exposing (Array)
+import Audio exposing (Audio, SourceData, Voice)
+import AudioMix
 import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode as BD
 import Bytes.Encode as BE
+import Dict
 import Effect exposing (Effect)
 import HostMessage
+import Set exposing (Set)
 import Time
 import Wire
 
@@ -100,6 +107,22 @@ type alias Config model msg =
 
     -- The answer to a request that was cut off by a restart or a power cut.
     , httpInterrupted : String -> msg
+
+    -- The jobs for workers (Effect.Async) the Model is waiting for, to start again once
+    -- it is restored: the host isn't running them any more (after a restart or a power
+    -- cut, or a switch to another build). Given the ids the host is still running, which
+    -- answer as usual. A job is pure, so running it again gives the same answer.
+    , restartJobs : List String -> model -> List Effect
+
+    -- In a worker process (host/init/src/workers.rs): runs a job (Effect.Async's
+    -- bytes) and gives the answer's. A worker gets jobs and nothing else, so it never
+    -- reads the snapshot or runs the program.
+    , runJob : Bytes -> Bytes
+
+    -- What should be playing (Audio.elm), worked out after each message once the Model
+    -- is restored. When it changes it goes to the audio process (AudioMix.elm), which
+    -- works out the samples; not while replaying, so a sound isn't heard twice.
+    , audio : model -> Audio
 
     -- The WebSockets open now (by id), once the Model is restored: any other the
     -- Model thinks is open was closed by a restart or a power cut.
@@ -145,14 +168,118 @@ type alias Codecs model =
 
 
 {-| The program: `config`'s, with its Model kept on the data disk.
+
+The same build also runs as a worker (`RunJob`) and as the audio process (`Mix`): the
+host starts it again for those, and sends it only their messages.
+
 -}
-program : Config model msg -> Codecs model -> Program () (Model model msg) (Msg msg)
+program : Config model msg -> Codecs model -> Program () (Process model msg) (Msg msg)
 program config codecs =
     Platform.worker
-        { init = \_ -> init |> Tuple.mapSecond Effect.toCmd
-        , update = \msg model -> update config codecs msg model |> Tuple.mapSecond Effect.toCmd
-        , subscriptions = subscriptions config
+        { init = \_ -> ( { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init }, Cmd.none )
+        , update = \msg process -> processUpdate config codecs msg process |> Tuple.mapSecond Effect.toCmd
+        , subscriptions = \process -> subscriptions config process.persist
         }
+
+
+{-| The program's Model, and what it last sent the audio process (`sendAudio`); or, in
+the audio process, what is playing.
+-}
+type alias Process model msg =
+    { persist : Model model msg
+    , sent : Sent
+    , mixer : AudioMix.Mixer
+    }
+
+
+{-| The voices last sent to the audio process, and the sources they play, which it has.
+-}
+type alias Sent =
+    { voices : List Voice, sources : Set Int }
+
+
+nothingSent : Sent
+nothingSent =
+    { voices = [], sources = Set.empty }
+
+
+processUpdate : Config model msg -> Codecs model -> Msg msg -> Process model msg -> ( Process model msg, List Effect )
+processUpdate config codecs msg process =
+    case msg of
+        Mix (MixGraph graph sources) ->
+            ( { process | mixer = AudioMix.setGraph (AudioMix.decodeGraph graph |> Maybe.withDefault []) sources process.mixer }, [] )
+
+        Mix (MixNeed request) ->
+            ( process
+            , [ Effect.AudioSamples
+                    { startMs = request.startMs
+                    , samples = AudioMix.mix request process.mixer
+                    , more = AudioMix.playsAfter (request.startMs + toFloat request.frames * 1000 / toFloat (max 1 request.sampleRate)) process.mixer
+                    }
+              ]
+            )
+
+        AudioRestarted ->
+            -- It has nothing: everything goes again.
+            sendAudio config { process | sent = nothingSent } []
+
+        DataDisk _ _ _ ->
+            persisted config codecs msg process
+
+        GotSnapshot _ ->
+            persisted config codecs msg process
+
+        ReplayDone _ ->
+            persisted config codecs msg process
+
+        AppMsg _ _ _ ->
+            persisted config codecs msg process
+
+        RunJob _ _ ->
+            persisted config codecs msg process
+
+        KeepAlive ->
+            ( process, [] )
+
+
+persisted : Config model msg -> Codecs model -> Msg msg -> Process model msg -> ( Process model msg, List Effect )
+persisted config codecs msg process =
+    let
+        ( persist, effects ) =
+            update config codecs msg process.persist
+    in
+    sendAudio config { process | persist = persist } effects
+
+
+{-| Sends the audio process what should be playing, when it isn't what was sent last,
+with the sources it doesn't have yet (each once, while it plays them).
+-}
+sendAudio : Config model msg -> Process model msg -> List Effect -> ( Process model msg, List Effect )
+sendAudio config process effects =
+    case appModel process.persist of
+        Just app ->
+            let
+                ( voices, sources ) =
+                    Audio.voices (config.audio app)
+            in
+            if voices == process.sent.voices then
+                ( process, effects )
+
+            else
+                let
+                    new : List SourceData
+                    new =
+                        sources
+                            |> Dict.filter (\id _ -> not (Set.member id process.sent.sources))
+                            |> Dict.values
+                            |> List.map Audio.sourceData
+                in
+                ( { process | sent = { voices = voices, sources = Set.fromList (Dict.keys sources) } }
+                , effects ++ [ Effect.Audio { graph = AudioMix.encodeGraph voices, sources = new } ]
+                )
+
+        Nothing ->
+            ( process, effects )
 
 
 type Model model msg
@@ -195,7 +322,20 @@ type Msg msg
     | ReplayDone Int
       -- A message for the program: its number in the log, its length in bytes, and the Msg.
     | AppMsg (Maybe Int) Int msg
+      -- In a worker: a job to run, and its id.
+    | RunJob String Bytes
+      -- In the audio process.
+    | Mix Mix
+      -- The audio process started again, without what was sent it.
+    | AudioRestarted
     | KeepAlive
+
+
+type Mix
+    = -- What should be playing (AudioMix.encodeGraph), and sources it doesn't have yet.
+      MixGraph Bytes (List SourceData)
+    | -- The samples to work out next.
+      MixNeed { startMs : Float, frames : Int, sampleRate : Int }
 
 
 {-| Take a snapshot once the messages since the last one add up to this many bytes.
@@ -253,6 +393,18 @@ fromHost config bytes =
 
                 HostMessage.ReplayDone upto ->
                     ReplayDone upto
+
+                HostMessage.AsyncJob id job ->
+                    RunJob id job
+
+                HostMessage.AudioGraph graph sources ->
+                    Mix (MixGraph graph sources)
+
+                HostMessage.AudioNeed request ->
+                    Mix (MixNeed request)
+
+                HostMessage.AudioRestarted ->
+                    AudioRestarted
 
                 _ ->
                     AppMsg seq (Bytes.width bytes) (config.fromHost (Ok message))
@@ -350,13 +502,24 @@ update config codecs msg model =
                 Running _ _ _ ->
                     ( model, [] )
 
+        RunJob id job ->
+            ( model, [ Effect.AsyncDone { id = id, answer = config.runJob job } ] )
+
+        Mix _ ->
+            -- `processUpdate`'s.
+            ( model, [] )
+
+        AudioRestarted ->
+            ( model, [] )
+
         KeepAlive ->
             ( model, [] )
 
 
 {-| Once the host has sent the logged messages again (numbered up to `upto`): applies
 the ones after the snapshot, quietly, then answers the HTTP requests that were cut
-off, then applies the new messages, and writes a snapshot.
+off, then applies the new messages, starts again the jobs for workers that were cut
+off, and writes a snapshot.
 -}
 resume : Config model msg -> Codecs model -> Disk -> Restored model -> Int -> List (Arrival msg) -> ( Model model msg, List Effect )
 resume config codecs disk restored upto arrivals =
@@ -451,7 +614,7 @@ resume config codecs disk restored upto arrivals =
                             writeSnapshot config codecs app pending s.seq
                     in
                     ( Running noted (Saving { s | logBytes = 0 }) pending
-                    , notes ++ kept ++ liveEffects ++ snapshotEffects
+                    , notes ++ kept ++ liveEffects ++ config.restartJobs disk.httpInFlight replayed.model ++ snapshotEffects
                     )
 
                 NotSaving ->

@@ -6,6 +6,7 @@
 //!   - the host thread (host.rs): the display, input devices, frames and stats,
 //!   - the Elm threads (elm.rs): start the Elm program, read what it sends, write to it,
 //!   - the networking thread (net/): wifi through wpa_supplicant, and DHCP,
+//!   - the MIDI thread (midi.rs): piano keyboards plugged in, and what they play,
 //!   - one short-lived thread per HTTP request Elm makes (http.rs),
 //!   - the persist thread (persist.rs): mounts the data disk and writes Elm's files on it.
 //!
@@ -30,6 +31,8 @@ macro_rules! log {
     };
 }
 
+mod alsa;
+mod audio;
 mod build;
 mod disks;
 mod display;
@@ -43,14 +46,18 @@ mod hotplug;
 mod http;
 mod input;
 mod install;
+mod midi;
 mod net;
 mod persist;
 mod programs;
+mod removable;
+mod sleep;
 mod update;
 mod stats;
 mod sys;
 mod tls_socket;
 mod websocket;
+mod workers;
 
 /// When /init started, in seconds on the monotonic clock (f64 bits).
 static INIT_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -91,6 +98,7 @@ fn main() {
     test_panic();
     persist::start();
     net::start();
+    midi::start();
     // Starts the Elm program once the display is up (elm::start), and never returns.
     host::run()
 }

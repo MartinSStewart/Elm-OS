@@ -31,6 +31,9 @@ type Key
     | PrintScreen
     | BrightnessDown
     | BrightnessUp
+    | VolumeMute
+    | VolumeDown
+    | VolumeUp
     | Other
 
 
@@ -108,6 +111,15 @@ fromCode { shift, capsLock } code =
 
         111 ->
             Delete
+
+        113 ->
+            VolumeMute
+
+        114 ->
+            VolumeDown
+
+        115 ->
+            VolumeUp
 
         224 ->
             BrightnessDown

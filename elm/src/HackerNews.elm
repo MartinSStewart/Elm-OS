@@ -791,19 +791,15 @@ view lazyCache windowSize model =
 
 postsView : Ui.LazyCache UiId -> List Post -> Ui.TargetSize -> Element UiId
 postsView lazyCache data =
-    Ui.column2
+    Ui.columnFromTop
         titleSpacing
-        [ ( Ui.Shrink2
-          , Ui.customText2 Small [ { text = "Hacker News", color = Color.textColor, font = Sans Bold, decorations = [], link = Nothing } ]
-          )
-        , ( Ui.Fill2
-          , Ui.viewport2
-                (HackerNews HackerNews.Types.PostsViewport)
-                (Ui.column2
-                    0
-                    (List.indexedMap (\index post -> ( Ui.Shrink2, Ui.lazy3 lazyCache postView index post )) data)
-                )
-          )
+        [ Ui.customText2 Small [ { text = "Hacker News", color = Color.textColor, font = Sans Bold, decorations = [], link = Nothing } ]
+        , Ui.viewport2
+            (HackerNews HackerNews.Types.PostsViewport)
+            (Ui.column2
+                0
+                (List.indexedMap (\index post -> Ui.lazy3 lazyCache postView index post) data)
+            )
         ]
 
 
@@ -816,16 +812,14 @@ postView index { id, title, comments } =
         , style = Ui.NoBorderOrFill
         , borderAndFillFocus = Ui.BorderOnly { borderWidth = 2, borderColor = Color.highlightColor }
         }
-        (Ui.row2
+        (Ui.rowFromLeft
             8
-            [ ( Ui.Shrink2
-              , Ui.colorText Color.dimTextColor (String.fromInt (index + 1) ++ ".")
-                    |> Ui.right { width = Sprite.textSize Small (Sans Regular) "00." |> Coord.x }
-                    |> Ui.fixed2
-              )
-            , ( Ui.Fill2, Ui.ellipsisText2 { color = Color.textColor, font = Sans Regular } title )
-            , ( Ui.Shrink2
-              , Ui.colorText
+            [ Ui.colorText Color.dimTextColor (String.fromInt (index + 1) ++ ".")
+                |> Ui.right { width = Sprite.textSize Small (Sans Regular) "00." |> Coord.x }
+                |> Ui.fixed2
+            , Ui.rowFromRight 8
+                [ Ui.ellipsisText2 { color = Color.textColor, font = Sans Regular } title
+                , Ui.colorText
                     Color.dimTextColor
                     (String.fromInt comments
                         ++ (if comments == 1 then
@@ -837,39 +831,35 @@ postView index { id, title, comments } =
                     )
                     |> Ui.right { width = Sprite.textSize Small (Sans Regular) "0000 comments" |> Coord.x }
                     |> Ui.fixed2
-              )
+                ]
             ]
         )
 
 
 commentsView : Ui.LazyCache UiId -> PostId -> String -> CommentsState -> Ui.TargetSize -> Element UiId
 commentsView lazyCache postId title comments =
-    Ui.column2
+    Ui.columnFromTop
         titleSpacing
-        [ ( Ui.Shrink2
-          , Ui.row2
-                8
-                [ ( Ui.Shrink2, Ui.button2 { id = HackerNews HackerNews.Types.BackButton, pad = Ui.paddingXY 6 0 } (Ui.text2 "< Posts") )
-                , ( Ui.Fill2, Ui.ellipsisText2 { color = Color.textColor, font = Sans Bold } title )
-                ]
-          )
-        , ( Ui.Fill2
-          , Ui.viewport2
-                (HackerNews (HackerNews.Types.CommentsViewport postId))
-                (case comments of
-                    CommentsLoading ->
-                        Ui.text2 "Loading comments..."
+        [ Ui.rowFromLeft
+            8
+            [ Ui.button2 { id = HackerNews HackerNews.Types.BackButton, pad = Ui.paddingXY 6 0 } (Ui.text2 "< Posts")
+            , Ui.ellipsisText2 { color = Color.textColor, font = Sans Bold } title
+            ]
+        , Ui.viewport2
+            (HackerNews (HackerNews.Types.CommentsViewport postId))
+            (case comments of
+                CommentsLoading ->
+                    Ui.text2 "Loading comments..."
 
-                    CommentsLoaded [] ->
-                        Ui.text2 "No comments yet."
+                CommentsLoaded [] ->
+                    Ui.text2 "No comments yet."
 
-                    CommentsLoaded loaded ->
-                        commentsColumn lazyCache loaded
+                CommentsLoaded loaded ->
+                    commentsColumn lazyCache loaded
 
-                    CommentsLoadFailed error ->
-                        Ui.text2 (Effect.httpErrorToString error)
-                )
-          )
+                CommentsLoadFailed error ->
+                    Ui.text2 (Effect.httpErrorToString error)
+            )
         ]
 
 
@@ -877,7 +867,7 @@ commentsColumn : Ui.LazyCache UiId -> List Comment -> Ui.TargetSize -> Element U
 commentsColumn lazyCache comments =
     Ui.column2
         commentSpacing
-        (List.map (\comment -> ( Ui.Shrink2, Ui.lazy3 lazyCache commentView lazyCache comment )) comments)
+        (List.map (\comment -> Ui.lazy3 lazyCache commentView lazyCache comment) comments)
 
 
 {-| A comment, and under it its replies if they are shown.
@@ -899,36 +889,30 @@ commentView lazyCache (Comment comment) =
     if comment.isExpanded then
         Ui.column2
             commentSpacing
-            [ ( Ui.Shrink2
-              , Ui.row2
-                    toggleSpacing
-                    [ ( Ui.Shrink2, repliesButton )
-                    , ( Ui.Fill2
-                      , \target ->
-                            Ui.customText2
-                                Small
-                                (commentHeader comment.author comment.date
-                                    ++ List.map (spanSegment (greyColor comment.grey)) comment.content
-                                )
-                                target
-                                |> Ui.links (HackerNews HackerNews.Types.CommentLink)
-                      )
-                    ]
-              )
-            , ( Ui.Shrink2
-              , Ui.row2
-                    0
-                    [ ( Ui.Shrink2, Ui.fixed2 (Ui.left (Units.ui replyIndent) Ui.empty) )
-                    , ( Ui.Fill2, commentsColumn lazyCache comment.children )
-                    ]
-              )
+            [ Ui.rowFromLeft
+                toggleSpacing
+                [ repliesButton
+                , \target ->
+                    Ui.customText2
+                        Small
+                        (commentHeader comment.author comment.date
+                            ++ List.map (spanSegment (greyColor comment.grey)) comment.content
+                        )
+                        target
+                        |> Ui.links (HackerNews HackerNews.Types.CommentLink)
+                ]
+            , Ui.rowFromLeft
+                0
+                [ Ui.fixed2 (Ui.left (Units.ui replyIndent) Ui.empty)
+                , commentsColumn lazyCache comment.children
+                ]
             ]
 
     else
-        Ui.row2
+        Ui.rowFromLeft
             toggleSpacing
-            [ ( Ui.Shrink2, repliesButton )
-            , ( Ui.Fill2, Ui.customText2 Small (commentHeader comment.author comment.date) )
+            [ repliesButton
+            , Ui.customText2 Small (commentHeader comment.author comment.date)
             ]
 
 

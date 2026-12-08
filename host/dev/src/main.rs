@@ -26,6 +26,8 @@
 //!   - The data disk is a directory (--data): Persist.elm's snapshot and log go there,
 //!     so the Model comes back the next time, as on Elm OS.
 //!   - Wifi is made up (fake.rs); the wired network is always connected.
+//!   - MIDI is real (host/init's midi.rs): a USB piano keyboard plugged into your
+//!     computer shows in the MIDI app, unless another program has it open.
 //!   - The debug overlay's stats are host/init's stats.rs, measuring this process
 //!     and the Elm program's.
 //!
@@ -36,6 +38,11 @@
 //! it), so the Model carries over, migrated if its types changed (read as it is, in a
 //! draft build). A program that crashes is started again, after a pause that grows
 //! while it keeps crashing; after five quick crashes it waits for the next change.
+
+/// Which build `program` is, for workers.rs: when it was built.
+fn build_key(program: &Path) -> String {
+    std::fs::metadata(program).and_then(|m| m.modified()).map_or(String::new(), |t| format!("{t:?}"))
+}
 
 /// One line on stderr, as host/init's `log!` (http.rs, files.rs and stats.rs use it).
 macro_rules! log {
@@ -57,6 +64,10 @@ mod tls_socket;
 mod websocket;
 #[path = "../../init/src/stats.rs"]
 mod stats;
+#[path = "../../init/src/workers.rs"]
+mod workers;
+#[path = "../../init/src/midi.rs"]
+mod midi;
 
 mod elm;
 mod fake;
@@ -262,6 +273,11 @@ impl Runner {
             }
         };
         let reader = stream.try_clone().expect("clone the socket to the Elm program");
+        // A rebuild is another build: its jobs for workers start again (host/init/src/workers.rs).
+        let (switched, dropped) = workers::program_started(&build_key(&self.o.program));
+        if switched {
+            elm::drop_async(dropped);
+        }
         let (id, http_in_flight) = elm::connect(stream, child.id());
         let (tx, wake) = (self.tx.clone(), self.wake.clone());
         std::thread::Builder::new()
@@ -287,6 +303,7 @@ impl Runner {
                 web_sockets_open: websocket::open_ids(),
             },
             ToElm::Mouse { x: self.mouse.0, y: self.mouse.1 },
+            midi::devices_message(),
         ]);
         for m in &first {
             elm::send(m);
@@ -475,6 +492,10 @@ impl Runner {
                 files::request(elm::program(), files::Request::ReadBytes { path, offset, length })
             }
             Effect::Sha256 { path, length } => files::request(elm::program(), files::Request::Sha256 { path, length }),
+            Effect::ReadFile { path } => files::request(elm::program(), files::Request::ReadFile { path }),
+            // The desktop mounts USB sticks under /media itself (in /media/<user> on most
+            // Linux desktops): list what is there.
+            Effect::MountRemovable => files::request(elm::program(), files::Request::ListDir { path: "/media".into() }),
             // Elm OS only (e.g. the CPU governor); the Elm program asks often, so stay quiet.
             Effect::WriteSys { .. } => {}
             Effect::AppendFile { path, text } => self.write_data(&path, text.as_bytes(), true),
@@ -521,6 +542,28 @@ impl Runner {
             }),
             // The desktop's own keyboard handling lights its keys.
             Effect::KeyboardLights { .. } => {}
+            // Workers are the program started again (host/init/src/workers.rs). A
+            // rebuild is another build: its jobs go to new workers.
+            Effect::Async { id, job } => {
+                let (program, run_dir) = (self.o.program.clone(), self.run_dir.join("workers"));
+                let build = build_key(&program);
+                // A folder per start, so workers starting together don't share the copy;
+                // a few, reused, as a JavaScript program's copy stays.
+                let starts = std::sync::atomic::AtomicU64::new(0);
+                let spawn = move || {
+                    let n = starts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 8;
+                    let dir = run_dir.join(n.to_string());
+                    std::fs::create_dir_all(&dir)?;
+                    program::spawn(&program, &dir)
+                };
+                workers::run(build, std::sync::Arc::new(spawn), id, job);
+            }
+            Effect::AsyncDone { .. } => log!("dev", "the Elm program sent AsyncDone, which only workers send"),
+            // The desktop runner has no sound: on a desktop, PipeWire or PulseAudio has
+            // the sound card, and Elm OS's audio process (host/init/src/audio.rs) writes
+            // to it directly.
+            Effect::Audio { .. } => {}
+            Effect::AudioSamples { .. } => log!("dev", "the Elm program sent AudioSamples, which only the audio process sends"),
             Effect::FollowDeployed => elm::send(&ToElm::Build {
                 status: protocol::BuildStatus::Failed {
                     step: "Going back to the deployed build".into(),
@@ -898,6 +941,7 @@ fn main() {
         if watch.is_some() { "; rebuilding when the Elm code changes" } else { "" }
     );
     elm::open_log(&data.join("log"));
+    midi::start();
     let mut runner = Runner {
         o,
         screens: Vec::new(),

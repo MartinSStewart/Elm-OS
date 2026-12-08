@@ -30,6 +30,9 @@
 # retain_initrd keeps the initramfs readable (/sys/firmware/initrd), so the debug
 # overlay can show its SHA-256, to compare with `sha256sum build/initramfs-qemu.cpio`.
 #
+# Sound: an Intel HD Audio card, played through your desktop's sound server (PulseAudio,
+# or PipeWire's PulseAudio socket), else ALSA. QEMU_AUDIO=pipewire|alsa|none picks.
+#
 # --usb boots build/elmos-usb.img instead, the way a PC boots the USB stick: UEFI
 # firmware (OVMF), the image as a USB disk, USB keyboard and mouse, only the
 # firmware's framebuffer for a display, and like a desktop, wired Ethernet (an Intel
@@ -46,6 +49,11 @@ ACCEL="-cpu max"
 [ -w /dev/kvm ] && ACCEL="-enable-kvm -cpu host"
 # QEMU's control socket, which `make paste` (scripts/qemu-paste.py) types through.
 QMP="-qmp unix:build/qemu-qmp.sock,server=on,wait=off"
+AUDIO_DRIVER="${QEMU_AUDIO:-}"
+if [ -z "$AUDIO_DRIVER" ]; then
+  if [ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/pulse/native" ]; then AUDIO_DRIVER=pa; else AUDIO_DRIVER=alsa; fi
+fi
+SOUND="-audiodev $AUDIO_DRIVER,id=snd0 -device intel-hda -device hda-output,audiodev=snd0"
 
 if [ "$1" = --install ]; then
   shift
@@ -65,7 +73,7 @@ if [ "$1" = --install ]; then
     -device qemu-xhci,id=xhci $STICK_OPTS \
     -drive if=none,id=disk,format=raw,file=build/install-disk.img -device nvme,serial=elmos-disk,drive=disk \
     -device usb-kbd -device usb-tablet -vga std -nic user,model=e1000e \
-    -display "${QEMU_DISPLAY:-gtk}" -serial mon:stdio -no-reboot $QMP "$@"
+    $SOUND -display "${QEMU_DISPLAY:-gtk}" -serial mon:stdio -no-reboot $QMP "$@"
 fi
 if [ "$1" = --usb ]; then
   shift
@@ -78,7 +86,7 @@ if [ "$1" = --usb ]; then
     -drive if=none,id=stick,format=raw,file=build/elmos-usb.img,snapshot=on \
     -device qemu-xhci -device usb-storage,drive=stick,bootindex=0 \
     -device usb-kbd -device usb-tablet -vga std -nic user,model=e1000e \
-    -display "${QEMU_DISPLAY:-gtk}" -serial mon:stdio -no-reboot $QMP "$@"
+    $SOUND -display "${QEMU_DISPLAY:-gtk}" -serial mon:stdio -no-reboot $QMP "$@"
 fi
 RES="${QEMU_RES:-1920x1080}"
 XRES="xres=${RES%x*},yres=${RES#*x},max_outputs=${QEMU_HEADS:-1}"
@@ -98,4 +106,4 @@ exec qemu-system-x86_64 $ACCEL -m 4G -smp 4 \
   -drive if=virtio,format=raw,file="${QEMU_DATA:-build/data-qemu.img}" $TOOLS \
   -append "console=ttyS0 quiet retain_initrd" \
   -vga none $GPU -device virtio-keyboard-pci -device virtio-tablet-pci \
-  -display "$DISPLAY_OPT" -serial mon:stdio -no-reboot $QMP "$@"
+  $SOUND -display "$DISPLAY_OPT" -serial mon:stdio -no-reboot $QMP "$@"

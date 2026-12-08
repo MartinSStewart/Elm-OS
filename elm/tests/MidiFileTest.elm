@@ -1,0 +1,262 @@
+module MidiFileTest exposing (suite)
+
+import Audio
+import Bytes exposing (Bytes)
+import Bytes.Encode as BE
+import Effect
+import Expect
+import Extra.Base64
+import MidiViewer
+import MidiViewer.MidiFile as MidiFile
+import MidiViewer.Songs
+import MidiViewer.Types exposing (UiId(..))
+import Test exposing (Test)
+import Time
+
+
+{-| A MIDI file: the header (format, division) and each track's bytes, which should end
+with the end-of-track event.
+-}
+file : Int -> Int -> List (List Int) -> Bytes
+file format division tracks =
+    BE.encode
+        (BE.sequence
+            (BE.string "MThd"
+                :: BE.unsignedInt32 Bytes.BE 6
+                :: BE.unsignedInt16 Bytes.BE format
+                :: BE.unsignedInt16 Bytes.BE (List.length tracks)
+                :: BE.unsignedInt16 Bytes.BE division
+                :: List.concatMap
+                    (\track ->
+                        [ BE.string "MTrk"
+                        , BE.unsignedInt32 Bytes.BE (List.length track)
+                        , BE.sequence (List.map BE.unsignedInt8 track)
+                        ]
+                    )
+                    tracks
+            )
+        )
+
+
+endOfTrack : List Int
+endOfTrack =
+    [ 0, 0xFF, 0x2F, 0 ]
+
+
+{-| (note, start ms, end ms) of each note.
+-}
+times : Bytes -> Result String (List ( Int, Int, Int ))
+times data =
+    MidiFile.fromBytes data |> Result.map (\song -> List.map (\n -> ( n.note, n.startMs, n.endMs )) song.notes)
+
+
+{-| A song of four notes, a second apart, each half a second long (C4 D4 E4 F4).
+-}
+fourNotes : Bytes
+fourNotes =
+    file 0
+        96
+        [ 0
+            :: List.concatMap (\note -> [ 0x90, note, 100, 96, 0x80, note, 0, 96 ]) [ 60, 62, 64, 65 ]
+            |> (\track -> List.take (List.length track - 1) track ++ endOfTrack)
+        ]
+
+
+loaded : MidiViewer.Model
+loaded =
+    case MidiViewer.loadSong "four.mid" fourNotes MidiViewer.init of
+        Ok model ->
+            model
+
+        Err _ ->
+            MidiViewer.init
+
+
+at : Int -> Maybe Time.Posix
+at ms =
+    Just (Time.millisToPosix (1796342400000 + ms))
+
+
+position : Int -> MidiViewer.Model -> Maybe Int
+position now model =
+    model.song |> Maybe.map (\song -> song.position + (Maybe.map2 (\since t -> Time.posixToMillis t - Time.posixToMillis since) song.playingSince (at now) |> Maybe.withDefault 0))
+
+
+click : Maybe Time.Posix -> UiId -> MidiViewer.Model -> MidiViewer.Model
+click now id model =
+    MidiViewer.onClick now id model |> Tuple.first
+
+
+{-| Opening a file from a stick: the effects of each click, and the model after.
+-}
+browse : List ( UiId, Maybe ( String, Maybe (List String) ) ) -> ( List (List Effect.Effect), MidiViewer.Model )
+browse steps =
+    List.foldl
+        (\( id, answer ) ( effects, model ) ->
+            let
+                ( clicked, new ) =
+                    MidiViewer.onClick (at 0) id model
+            in
+            ( effects ++ [ new ]
+            , case answer of
+                Just ( path, entries ) ->
+                    MidiViewer.listed path entries clicked
+
+                Nothing ->
+                    clicked
+            )
+        )
+        ( [], MidiViewer.init )
+        steps
+
+
+{-| How many notes would sound, at time `now`.
+-}
+sounds : Int -> MidiViewer.Model -> Int
+sounds now model =
+    MidiViewer.audio (at now) model |> Audio.voices |> Tuple.first |> List.length
+
+
+suite : Test
+suite =
+    Test.describe "MidiFile"
+        [ Test.test "four notes, read"
+            (\_ ->
+                fourNotes
+                    |> times
+                    |> Expect.equal (Ok [ ( 60, 0, 500 ), ( 62, 1000, 1500 ), ( 64, 2000, 2500 ), ( 65, 3000, 3500 ) ])
+            )
+        , Test.test "playing moves on with the clock, and pausing keeps the place"
+            (\_ ->
+                loaded
+                    |> click (at 0) PlayButton
+                    |> click (at 1500) PlayButton
+                    |> position 5000
+                    |> Expect.equal (Just 1500)
+            )
+        , Test.test "Space goes back to the start point and waits, space again plays"
+            (\_ ->
+                loaded
+                    |> click (at 0) ForwardButton
+                    |> click (at 0) BackButton
+                    |> click (at 0) PlayButton
+                    |> click (at 2200) SetStartButton
+                    |> MidiViewer.spacebar (at 3000)
+                    |> MidiViewer.spacebar (at 3000)
+                    |> position 3500
+                    |> Expect.equal (Just 2700)
+            )
+        , Test.test "notes sound only while playing, and not muted"
+            (\_ ->
+                let
+                    playing =
+                        click (at 0) PlayButton loaded
+                in
+                [ sounds 100 loaded, sounds 100 playing, sounds 100 (click (at 0) MuteButton playing) ]
+                    |> Expect.equal [ 0, 4, 0 ]
+            )
+        , Test.test "notes from before where it starts playing don't sound"
+            (\_ ->
+                loaded
+                    |> click (at 0) ForwardButton
+                    |> click (at 0) BackButton
+                    |> click (at 0) PlayButton
+                    |> click (at 1200) SetStartButton
+                    |> MidiViewer.spacebar (at 5000)
+                    |> MidiViewer.spacebar (at 5000)
+                    |> sounds 5000
+                    |> Expect.equal 2
+            )
+        , Test.test "opening a .mid file on a USB stick"
+            (\_ ->
+                let
+                    ( effects, model ) =
+                        browse
+                            [ ( OpenFileButton, Just ( "/media", Just [ "sdb1" ] ) )
+                            , ( FileEntry "sdb1", Just ( "/media/sdb1", Just [ ".Trashes", "Songs", "System Volume Information", "notes.txt", "Waltz.MID" ] ) )
+                            , ( FileEntry "Waltz.MID", Nothing )
+                            ]
+
+                    opened =
+                        MidiViewer.fileRead "/media/sdb1/Waltz.MID" (Just fourNotes) model
+                in
+                Expect.equal
+                    ( effects, model.browser |> Maybe.andThen .entries, Maybe.map .name opened.song )
+                    ( [ [ Effect.MountRemovable ], [ Effect.ListDir "/media/sdb1" ], [ Effect.ReadFile "/media/sdb1/Waltz.MID" ] ]
+                    , Just [ "Songs", "Waltz.MID" ]
+                    , Just "Waltz.MID"
+                    )
+            )
+        , Test.test "every built-in song reads"
+            (\_ ->
+                MidiViewer.Songs.builtIn
+                    |> List.map (\song -> ( song.name, MidiFile.fromBytes (Extra.Base64.toBytes song.base64) |> Result.map (\read -> List.length read.notes > 100) ))
+                    |> Expect.equal (List.map (\song -> ( song.name, Ok True )) MidiViewer.Songs.builtIn)
+            )
+        , Test.test "a file that isn't a folder, clicked, goes back up and says so"
+            (\_ ->
+                browse
+                    [ ( OpenFileButton, Just ( "/media", Just [ "sdb1" ] ) )
+                    , ( FileEntry "sdb1", Just ( "/media/sdb1", Nothing ) )
+                    ]
+                    |> Tuple.second
+                    |> .browser
+                    |> Maybe.map (\b -> ( b.path, b.problem ))
+                    |> Expect.equal (Just ( "/media", Just "sdb1 isn't a .mid file or a folder." ))
+            )
+        , Test.test
+            "a note a beat long at the default 120 bpm"
+            (\_ ->
+                file 0 96 [ [ 0, 0x90, 60, 100, 96, 0x80, 60, 0 ] ++ endOfTrack ]
+                    |> times
+                    |> Expect.equal (Ok [ ( 60, 0, 500 ) ])
+            )
+        , Test.test "running status and velocity 0 note-offs"
+            (\_ ->
+                file 0 96 [ [ 0, 0x90, 60, 100, 0, 64, 90, 48, 60, 0, 48, 64, 0 ] ++ endOfTrack ]
+                    |> times
+                    |> Expect.equal (Ok [ ( 60, 0, 250 ), ( 64, 0, 500 ) ])
+            )
+        , Test.test "a tempo change part way through"
+            (\_ ->
+                -- 96 ticks at 120 bpm (500 ms), then 60 bpm: 96 more ticks is 1000 ms.
+                file 0 96 [ [ 0, 0x90, 60, 100, 96, 0xFF, 0x51, 3, 0x0F, 0x42, 0x40, 96, 0x80, 60, 0 ] ++ endOfTrack ]
+                    |> times
+                    |> Expect.equal (Ok [ ( 60, 0, 1500 ) ])
+            )
+        , Test.test "format 1: tempo in the first track applies to the others"
+            (\_ ->
+                file 1
+                    480
+                    [ [ 0, 0xFF, 0x51, 3, 0x0F, 0x42, 0x40 ] ++ endOfTrack
+                    , [ 0x83, 0x60, 0x91, 67, 80, 0x83, 0x60, 0x81, 67, 0 ] ++ endOfTrack
+                    ]
+                    |> times
+                    |> Expect.equal (Ok [ ( 67, 1000, 2000 ) ])
+            )
+        , Test.test "SysEx and other meta events cancel nothing that follows a full status"
+            (\_ ->
+                file 0 96 [ [ 0, 0xF0, 2, 0x7E, 0xF7, 0, 0xFF, 0x03, 2, 65, 66, 0, 0xB0, 7, 100, 0, 0x90, 62, 70, 96, 0x80, 62, 0 ] ++ endOfTrack ]
+                    |> times
+                    |> Expect.equal (Ok [ ( 62, 0, 500 ) ])
+            )
+        , Test.test "a note still held at the end of the track ends there"
+            (\_ ->
+                file 0 96 [ [ 0, 0x90, 60, 100, 0x81, 0x40, 0xFF, 0x2F, 0 ] ]
+                    |> times
+                    |> Expect.equal (Ok [ ( 60, 0, 1000 ) ])
+            )
+        , Test.test "SMPTE division: 25 frames a second, 40 ticks a frame"
+            (\_ ->
+                file 0 (0xE7 * 256 + 40) [ [ 0, 0x90, 60, 100, 0x87, 0x68, 0x80, 60, 0 ] ++ endOfTrack ]
+                    |> times
+                    |> Expect.equal (Ok [ ( 60, 0, 1000 ) ])
+            )
+        , Test.test "not a MIDI file"
+            (\_ ->
+                BE.encode (BE.string "hello there, this is text")
+                    |> MidiFile.fromBytes
+                    |> Result.map .durationMs
+                    |> Expect.equal (Err "This isn't a MIDI file (it doesn't start with MThd).")
+            )
+        ]

@@ -100,7 +100,7 @@ pub fn trim_log(upto: u64) {
     }
 }
 
-/// Sends `msg` to the program running now. An HTTP answer or a WebSocket's message
+/// Sends `msg` to the program running now. An HTTP or worker answer or a WebSocket's message
 /// waits for the next program if none is.
 pub fn send(msg: &ToElm) {
     let mut s = state();
@@ -116,7 +116,11 @@ pub fn send(msg: &ToElm) {
             return;
         }
     }
-    if let ToElm::HttpResponse { id, .. } | ToElm::HttpError { id, .. } = msg {
+    if let ToElm::HttpResponse { id, .. }
+    | ToElm::HttpError { id, .. }
+    | ToElm::AsyncAnswer { id, .. }
+    | ToElm::AsyncFailed { id, .. } = msg
+    {
         if s.stream.is_none() {
             s.queue.push(msg.clone());
             return;
@@ -132,6 +136,20 @@ pub fn answer(program: u64, msg: &ToElm) {
     if s.program == program {
         write(&mut s, msg);
     }
+}
+
+/// A rebuild started (workers.rs's program_started): the old build's jobs, and every
+/// worker answer still waiting, are dropped, and aren't in flight any more.
+pub fn drop_async(mut dropped: Vec<String>) {
+    let mut s = state();
+    s.queue.retain(|m| match m {
+        ToElm::AsyncAnswer { id, .. } | ToElm::AsyncFailed { id, .. } => {
+            dropped.push(id.clone());
+            false
+        }
+        _ => true,
+    });
+    s.http_in_flight.retain(|id| !dropped.contains(id));
 }
 
 pub fn http_started(id: &str) {
@@ -163,7 +181,11 @@ pub fn connect(stream: UnixStream, pid: u32) -> (u64, Vec<String>) {
 pub fn flush_queue() {
     let mut s = state();
     for msg in std::mem::take(&mut s.queue) {
-        if let ToElm::HttpResponse { id, .. } | ToElm::HttpError { id, .. } = &msg {
+        if let ToElm::HttpResponse { id, .. }
+        | ToElm::HttpError { id, .. }
+        | ToElm::AsyncAnswer { id, .. }
+        | ToElm::AsyncFailed { id, .. } = &msg
+        {
             s.http_in_flight.retain(|i| i != id);
         }
         write(&mut s, &msg);

@@ -1,8 +1,10 @@
-module Paint.Types exposing (Tool(..), UiId(..))
+module Paint.Types exposing (Space(..), Tool(..), UiId(..))
 
 {-| The ids of the paint program's elements. They are here and not in Paint.elm because
 UiId.elm holds them (see its note).
 -}
+
+import Sprites
 
 
 {-| What the mouse does on the canvas.
@@ -10,6 +12,16 @@ UiId.elm holds them (see its note).
 type Tool
     = Pen
     | Fill
+
+
+{-| The colour space the colour sliders show.
+-}
+type Space
+    = Rgb
+    | Hsl
+    | Hsv
+      -- CIELAB.
+    | Lab
 
 
 type UiId
@@ -27,3 +39,18 @@ type UiId
     | ToolButton Tool
       -- A canvas size, by its chunks across and down.
     | SizeButton Int Int
+      -- Keeps the canvas as a picture, and shows the pictures.
+    | SaveButton
+      -- Shows the saved pictures and the sprites to open, instead of the canvas.
+    | LoadButton
+    | PicturesViewport
+      -- A saved picture, by its name: opens it.
+    | SavedButton String
+    | DeleteButton String
+      -- A sprite of the texture atlas at a UI scale (1 or 2): opens it.
+    | SpriteButton Sprites.Name Int
+      -- A colour slider, by its channel (0 to 2).
+    | ColorSlider Int
+    | SpaceButton Space
+      -- The next click, anywhere, chooses the colour under the mouse.
+    | PickButton

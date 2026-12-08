@@ -18,7 +18,13 @@ module Code exposing
     , githubToken
     , httpResponse
     , init
+    , localTypes
     , migrationNeeded
+    , moduleSearchKey
+    , moduleSearchResults
+    , moduleSearchText
+    , moduleSearchTyped
+    , modulesToCommit
     , moveTargetKey
     , moveTargetText
     , moveTargetTyped
@@ -30,10 +36,12 @@ module Code exposing
     , renameKey
     , save
     , saveShown
+    , shiftPressed
     , style
     , syncChanges
     , syncSearch
     , testFact
+    , typeCheckAnswer
     , typeCheckFrame
     , uncommittedChanges
     , uncommittedModules
@@ -55,15 +63,22 @@ Commit and push sends the saved modules to GitHub as a commit (Code/GitHub.elm).
 -}
 
 import App
+import Array exposing (Array)
 import BuildInfo
 import Bytes exposing (Bytes)
 import Code.Annotate
+import Code.Fields
 import Code.GitHub
 import Code.Index
+import Code.Locals
 import Code.Move
 import Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Git, GitStatus(..), Place, UiId(..), UsageList)
 import CodeEditor
 import Color
+import Compiler.Checker as Checker
+import Compiler.Core.Annotation as A
+import Compiler.IR.Source as Src
+import Compiler.Parse.Module as Parse
 import Coord exposing (Coord)
 import Dict
 import Effect exposing (Effect)
@@ -76,9 +91,11 @@ import SourceCode
 import Sprite
 import TextInput
 import TypeCheck exposing (TypeCheckCache)
+import TypeCheck.Run
 import Ui exposing (Element)
 import UiId
 import Units exposing (UiPixels)
+import Workers
 
 
 type alias Model =
@@ -114,6 +131,13 @@ type alias Model =
     , forward : List Place
     , lastPlace : Maybe Place
 
+    -- The search over the modules (double Shift): the place of the one Enter opens in the
+    -- results, while it shows (what is typed is in the UI's state, under ModuleSearchInput).
+    , moduleSearch : Maybe Int
+
+    -- When Shift was last pressed (milliseconds), to tell a double press.
+    , lastShift : Maybe Int
+
     -- Where a definition is used, shown under the code after Ctrl+click on it.
     , usages : Maybe UsageList
 
@@ -142,6 +166,8 @@ init =
     , back = []
     , forward = []
     , lastPlace = Nothing
+    , moduleSearch = Nothing
+    , lastShift = Nothing
     , usages = Nothing
     , actions = Nothing
     , checkedOut = Nothing
@@ -158,7 +184,18 @@ moduleText name model =
             Just text
 
         Nothing ->
-            SeqDict.get name SourceCode.sourceCode
+            SeqDict.get name builtFrom
+
+
+{-| The modules the running build was made from (SourceCode.elm), but the migration from
+other Model types it was made with, if any, and the copies of the types it is between
+(`isLocalMigrationModule`): those were for that build, and the next migration is from its
+types, with copies the host writes for it (`localTypes`). Keeping them would check and
+build the next migration against the wrong types.
+-}
+builtFrom : SeqDict String String
+builtFrom =
+    SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) SourceCode.sourceCode
 
 
 {-| Every module: those Elm OS was built from and those made here (by moving code to a new
@@ -166,8 +203,8 @@ module), in order.
 -}
 moduleNames : SeqDict String String -> List String
 moduleNames saved =
-    SeqDict.keys SourceCode.sourceCode
-        ++ List.filter (\name -> not (SeqDict.member name SourceCode.sourceCode)) (SeqDict.keys saved)
+    SeqDict.keys builtFrom
+        ++ List.filter (\name -> not (SeqDict.member name builtFrom)) (SeqDict.keys saved)
         |> List.sort
 
 
@@ -204,8 +241,8 @@ insertModuleTree parts (ModuleTree dict) =
 
 moduleNameTree : SeqDict String String -> ModuleTree
 moduleNameTree saved =
-    SeqDict.keys SourceCode.sourceCode
-        ++ List.filter (\name -> not (SeqDict.member name SourceCode.sourceCode)) (SeqDict.keys saved)
+    SeqDict.keys builtFrom
+        ++ List.filter (\name -> not (SeqDict.member name builtFrom)) (SeqDict.keys saved)
         |> List.foldl
             (\name dict -> insertModuleTree (String.split "." name) dict)
             (ModuleTree SeqDict.empty)
@@ -232,7 +269,7 @@ make the running program again.
 differsFromRunning : Model -> Bool
 differsFromRunning model =
     not (List.isEmpty model.removed)
-        || SeqDict.foldl (\name text acc -> acc || SeqDict.get name SourceCode.sourceCode /= Just text) False model.saved
+        || SeqDict.foldl (\name text acc -> acc || SeqDict.get name builtFrom /= Just text) False model.saved
 
 
 {-| The saved modules whose text isn't what the last push committed: changes no commit has.
@@ -316,7 +353,7 @@ saveText text model =
 
 saveModule : String -> String -> Model -> Model
 saveModule name text model =
-    if SeqDict.get name SourceCode.sourceCode == Just text && not model.local then
+    if SeqDict.get name builtFrom == Just text && not model.local then
         { model | saved = SeqDict.remove name model.saved }
 
     else
@@ -390,8 +427,11 @@ onClickHelp id boxStyle typeCheck uiState model =
         ModulesViewport ->
             ( model, uiState, [] )
 
+        ModuleSearchInput ->
+            ( model, Ui.setFocus (Just (UiId.Code ModuleSearchInput)) uiState, [] )
+
         ModuleButton name ->
-            openModule name (Ui.getCodeEditor (UiId.Code Input) uiState) uiState model
+            openModule name (Ui.getCodeEditor (UiId.Code Input) uiState) uiState { model | moduleSearch = Nothing }
 
         SaveButton ->
             let
@@ -409,11 +449,12 @@ onClickHelp id boxStyle typeCheck uiState model =
                     ( model, uiState, [] )
 
         BuildButton ->
-            -- What's in the text box is built, saved first. While a build is going the
-            -- host refuses another.
+            -- What's in the text box is built, saved first if it was edited (a box with
+            -- no edits of its own may hold older text than the module, and saving it would
+            -- put that back). While a build is going the host refuses another.
             let
                 ( saved, savedUiState ) =
-                    if model.module_ == Nothing then
+                    if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Input) uiState) then
                         ( model, uiState )
 
                     else
@@ -442,7 +483,7 @@ onClickHelp id boxStyle typeCheck uiState model =
         CommitButton ->
             let
                 ( saved, savedUiState ) =
-                    if model.module_ == Nothing then
+                    if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Input) uiState) then
                         ( model, uiState )
 
                     else
@@ -504,7 +545,7 @@ onClickHelp id boxStyle typeCheck uiState model =
             ( model, uiState, [] )
 
         UsageButton index ->
-            case model.usages |> Maybe.andThen (\list -> List.drop index list.found |> List.head) of
+            case model.usages |> Maybe.andThen (\list -> List.drop index (Tuple.first (shownUsages typeCheck list)).found |> List.head) of
                 Just usage ->
                     let
                         ( model2, uiState2 ) =
@@ -676,7 +717,7 @@ syncChanges model uiState =
                             pushed
 
                         Nothing ->
-                            Maybe.withDefault "" (SeqDict.get name SourceCode.sourceCode)
+                            Maybe.withDefault "" (SeqDict.get name builtFrom)
 
                 editor : CodeEditor.Model
                 editor =
@@ -772,13 +813,17 @@ replaceAll boxStyle uiState =
         uiState
 
 
-{-| Starts committing and pushing the saved modules, with the token and message typed.
+{-| Starts committing and pushing the saved modules (`modulesToCommit`), with the token
+and message typed.
 -}
 push : Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
 push uiState model =
     let
         git =
             model.git
+
+        modules =
+            modulesToCommit model
 
         token =
             String.trim (inputText TokenInput uiState)
@@ -792,7 +837,7 @@ push uiState model =
     if gitWorking model.git then
         ( model, uiState, [] )
 
-    else if SeqDict.isEmpty model.saved then
+    else if SeqDict.isEmpty modules then
         refuse "No module has saved changes."
 
     else if token == "" then
@@ -802,12 +847,20 @@ push uiState model =
         refuse "Type a commit message first."
 
     else
-        case Code.GitHub.start { token = token, message = message, modules = model.saved } model.git of
+        case Code.GitHub.start { token = token, message = message, modules = modules } model.git of
             Just ( git2, request ) ->
                 ( { model | git = git2 }, uiState, [ Effect.Http request ] )
 
             Nothing ->
                 refuse noCommitToStartFrom
+
+
+{-| The saved modules a commit has: all but a build's own migration from other Model types
+(`isLocalMigrationModule`), which is only for this computer's Model.
+-}
+modulesToCommit : Model -> SeqDict String String
+modulesToCommit model =
+    SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) model.saved
 
 
 noCommitToStartFrom : String
@@ -837,7 +890,7 @@ forgetPushed commit model =
         saved =
             SeqDict.filter
                 (\name text ->
-                    SeqDict.get name SourceCode.sourceCode
+                    SeqDict.get name builtFrom
                         /= Just text
                         && SeqDict.get name git.pushed
                         /= Just text
@@ -939,12 +992,32 @@ for each build (host/init/src/build.rs).
 -}
 isLocalMigrationModule : String -> Bool
 isLocalMigrationModule name =
-    name == localMigration || String.startsWith "Evergreen.Local." name || String.startsWith "Evergreen.LocalNew." name
+    name == localMigration || isLocalCopy name
 
 
 localMigration : String
 localMigration =
     "Evergreen.Migrate.Local"
+
+
+{-| The copies of the types the migration is between (Evergreen.Local and LocalNew, by path
+under elm/src), as the host wrote them for the build asked for: they take the place of any
+there were, so the migration is type checked against them.
+-}
+localTypes : List ( String, String ) -> Model -> Model
+localTypes modules model =
+    { model
+        | saved =
+            List.foldl
+                (\( path, text ) -> SeqDict.insert (String.replace "/" "." (String.dropRight 4 path)) text)
+                (SeqDict.filter (\name _ -> not (isLocalCopy name)) model.saved)
+                modules
+    }
+
+
+isLocalCopy : String -> Bool
+isLocalCopy name =
+    String.startsWith "Evergreen.Local." name || String.startsWith "Evergreen.LocalNew." name
 
 
 {-| The build stopped as its Model's types aren't the running build's, and it needs the
@@ -1084,11 +1157,20 @@ programStarted build model =
             { model
                 | local = local
                 , saved =
-                    if local then
-                        followGenerated model.saved
+                    (if model.build == Just (Built build) then
+                        -- The build asked for here runs: the migration it was made
+                        -- with, if any, has carried the Model over and is done with.
+                        SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) model.saved
 
-                    else
+                     else
                         model.saved
+                    )
+                        |> (if local then
+                                followGenerated
+
+                            else
+                                identity
+                           )
             }
         )
 
@@ -1104,7 +1186,7 @@ arrivedAtCheckout model =
             , removed = []
             , saved =
                 SeqDict.filter
-                    (\name text -> isLocalMigrationModule name || SeqDict.get name SourceCode.sourceCode /= Just text)
+                    (\name text -> isLocalMigrationModule name || SeqDict.get name builtFrom /= Just text)
                     model.saved
         }
 
@@ -1117,8 +1199,27 @@ under elm/src): they become the edits, in place of any there were, to Build and 
 other Model types than the running build's, the build asks for a migration from them, as
 for any edit (Effect.Build).
 -}
-checkoutCommit : String -> SeqDict String String -> Model -> Model
-checkoutCommit sha files model =
+checkoutCommit : String -> SeqDict String String -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+checkoutCommit sha files uiState model =
+    let
+        checkedOutModel : Model
+        checkedOutModel =
+            checkoutCommitHelp sha files model
+    in
+    -- The text box shows the commit's text of the open module (its edits are replaced
+    -- like the others'): left as it was, Build and run would save the old text over it.
+    ( checkedOutModel
+    , case Maybe.andThen (\name -> moduleText name checkedOutModel) checkedOutModel.module_ of
+        Just text ->
+            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText text)) uiState
+
+        Nothing ->
+            uiState
+    )
+
+
+checkoutCommitHelp : String -> SeqDict String String -> Model -> Model
+checkoutCommitHelp sha files model =
     let
         byName : SeqDict String String
         byName =
@@ -1129,9 +1230,9 @@ checkoutCommit sha files model =
                 |> SeqDict.fromList
     in
     { model
-        | saved = SeqDict.filter (\name text -> SeqDict.get name SourceCode.sourceCode /= Just text) byName
+        | saved = SeqDict.filter (\name text -> SeqDict.get name builtFrom /= Just text) byName
         , removed =
-            SeqDict.keys SourceCode.sourceCode
+            SeqDict.keys builtFrom
                 |> List.filter (\name -> not (SeqDict.member name byName) && name /= "BuildInfo" && not (isLocalMigrationModule name))
         , checkedOut = Just sha
         , isOpen = True
@@ -1165,7 +1266,7 @@ keepGenerated model =
         | saved =
             List.foldl
                 (\name saved ->
-                    case ( SeqDict.member name saved, SeqDict.get name SourceCode.sourceCode ) of
+                    case ( SeqDict.member name saved, SeqDict.get name builtFrom ) of
                         ( False, Just text ) ->
                             SeqDict.insert name text saved
 
@@ -1188,7 +1289,7 @@ dropUnchangedGenerated model =
 
     else
         SeqDict.filter
-            (\name text -> not (List.member name generatedModules && SeqDict.get name SourceCode.sourceCode == Just text))
+            (\name text -> not (List.member name generatedModules && SeqDict.get name builtFrom == Just text))
             model.saved
 
 
@@ -1200,7 +1301,7 @@ followGenerated : SeqDict String String -> SeqDict String String
 followGenerated saved =
     List.foldl
         (\name acc ->
-            case ( SeqDict.member name acc, SeqDict.get name SourceCode.sourceCode ) of
+            case ( SeqDict.member name acc, SeqDict.get name builtFrom ) of
                 ( True, Just built ) ->
                     SeqDict.insert name built acc
 
@@ -1293,6 +1394,285 @@ openModule name editor uiState model =
                     save (CodeEditor.text editor) model
         in
         load name uiState { saved | module_ = Just name, committing = False }
+
+
+{-| Shift was pressed (`time` in milliseconds): twice within a moment shows the search over
+the modules, with the focus in its box.
+-}
+shiftPressed : Int -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+shiftPressed time uiState model =
+    case model.lastShift of
+        Just before ->
+            if time - before <= doubleShiftMilliseconds && time >= before then
+                ( { model | lastShift = Nothing, moduleSearch = Just 0 }
+                , uiState
+                    |> Ui.insertElement
+                        (UiId.Code ModuleSearchInput)
+                        (Ui.TextInputState
+                            { current = { text = "", cursorPosition = 0, cursorSize = 0 }
+                            , undoHistory = []
+                            , redoHistory = []
+                            , lastClick = Nothing
+                            }
+                        )
+                    |> Ui.insertElement
+                        (UiId.Code ModulesViewport)
+                        (Ui.ViewportState
+                            (let
+                                viewport : Ui.ViewportModel
+                                viewport =
+                                    Ui.getViewport (UiId.Code ModulesViewport) uiState
+                             in
+                             { viewport | offset = Quantity.zero, target = Quantity.zero, momentum = 0 }
+                            )
+                        )
+                    |> Ui.setFocus (Just (UiId.Code ModuleSearchInput))
+                )
+
+            else
+                ( { model | lastShift = Just time }, uiState )
+
+        Nothing ->
+            ( { model | lastShift = Just time }, uiState )
+
+
+doubleShiftMilliseconds : Int
+doubleShiftMilliseconds =
+    400
+
+
+{-| A key in the module search's box, before the box gets it: Up and Down pick a module
+from the results, Enter opens it and Escape closes the search. Nothing for the others, which
+type in the box.
+-}
+moduleSearchKey : Keyboard.Key -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+moduleSearchKey key uiState model =
+    case model.moduleSearch of
+        Just selected ->
+            let
+                results : List String
+                results =
+                    moduleSearchResults (inputText ModuleSearchInput uiState) model.saved
+            in
+            case key of
+                Keyboard.ArrowUp ->
+                    Just ( { model | moduleSearch = Just (max 0 (selected - 1)) }, uiState )
+
+                Keyboard.ArrowDown ->
+                    Just ( { model | moduleSearch = Just (min (List.length results - 1) (selected + 1) |> max 0) }, uiState )
+
+                Keyboard.Enter ->
+                    case List.drop selected results |> List.head of
+                        Just name ->
+                            let
+                                ( opened, openedUiState, _ ) =
+                                    openModule name (Ui.getCodeEditor (UiId.Code Input) uiState) uiState { model | moduleSearch = Nothing }
+                            in
+                            Just ( opened, openedUiState )
+
+                        Nothing ->
+                            Just ( model, uiState )
+
+                Keyboard.Escape ->
+                    Just ( { model | moduleSearch = Nothing }, Ui.setFocus (Just (UiId.Code Input)) uiState )
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            Just ( model, Ui.setFocus (Just (UiId.Code Input)) uiState )
+
+
+{-| After a key typed in the search's box: the first result is the one Enter opens.
+-}
+moduleSearchTyped : Model -> Model
+moduleSearchTyped model =
+    case model.moduleSearch of
+        Just _ ->
+            { model | moduleSearch = Just 0 }
+
+        Nothing ->
+            model
+
+
+{-| The modules the search lists for what is typed, the best match first (the list of
+all of them, in order, while nothing is typed), up to `searchResultsShown`.
+-}
+moduleSearchResults : String -> SeqDict String String -> List String
+moduleSearchResults typed saved =
+    let
+        query : List Char
+        query =
+            String.toList (String.toLower (String.filter (\c -> c /= ' ') typed))
+
+        names : List String
+        names =
+            List.filter shownModule (moduleNames saved)
+    in
+    (if List.isEmpty query then
+        names
+
+     else
+        names
+            |> List.filterMap (\name -> Maybe.map (\score -> ( score, name )) (fuzzyScore query name))
+            |> List.sortBy (\( score, name ) -> ( negate score, String.length name, name ))
+            |> List.map Tuple.second
+    )
+        |> List.take searchResultsShown
+
+
+searchResultsShown : Int
+searchResultsShown =
+    40
+
+
+{-| How well the (lowercase) characters of `query` match `name`, like IntelliJ's search:
+they must all be in it, in order, but they score more at the start of a name's word (after
+a dot or at a capital letter, so "emi" finds Evergreen.Migrate), next to the one before
+and in the last word. Nothing when they aren't all in it.
+-}
+fuzzyScore : List Char -> String -> Maybe Int
+fuzzyScore query name =
+    let
+        chars : List Char
+        chars =
+            String.toList name
+
+        lastWordStart : Int
+        lastWordStart =
+            case List.reverse (String.indexes "." name) of
+                dot :: _ ->
+                    dot + 1
+
+                [] ->
+                    0
+
+        -- Whether each position starts a word.
+        starts : List Bool
+        starts =
+            List.map2
+                (\before c -> before == Nothing || before == Just '.' || (Char.isUpper c && not (Maybe.map Char.isUpper before |> Maybe.withDefault False)))
+                (Nothing :: List.map Just chars)
+                chars
+
+        positions : List ( Int, Char, Bool )
+        positions =
+            List.map3 (\i c isStart -> ( i, Char.toLower c, isStart )) (List.range 0 (List.length chars - 1)) chars starts
+
+        -- For one query character: the best score of a match of the query so far ending at
+        -- each position, given the previous character's.
+        step : Char -> List (Maybe Int) -> List (Maybe Int)
+        step wanted previous =
+            let
+                go : List ( Int, Char, Bool ) -> List (Maybe Int) -> Maybe Int -> Maybe Int -> List (Maybe Int)
+                go remaining prev bestBefore justBefore =
+                    -- bestBefore: the best score ending at a position before the one before this;
+                    -- justBefore: the one ending just before this position.
+                    case ( remaining, prev ) of
+                        ( ( i, c, isStart ) :: restPositions, here :: restPrev ) ->
+                            let
+                                best : Maybe Int
+                                best =
+                                    case ( bestBefore, justBefore ) of
+                                        ( Nothing, Nothing ) ->
+                                            Nothing
+
+                                        ( Just a, Nothing ) ->
+                                            Just a
+
+                                        ( Nothing, Just b ) ->
+                                            Just (b + 6)
+
+                                        ( Just a, Just b ) ->
+                                            Just (max a (b + 6))
+
+                                score : Maybe Int
+                                score =
+                                    if c == wanted then
+                                        Maybe.map
+                                            (\base ->
+                                                base
+                                                    + (if isStart then
+                                                        10
+
+                                                       else
+                                                        0
+                                                      )
+                                                    + (if i >= lastWordStart then
+                                                        3
+
+                                                       else
+                                                        0
+                                                      )
+                                            )
+                                            best
+
+                                    else
+                                        Nothing
+
+                                newBest : Maybe Int
+                                newBest =
+                                    case ( bestBefore, justBefore ) of
+                                        ( Just a, Just b ) ->
+                                            Just (max a b)
+
+                                        ( Just a, Nothing ) ->
+                                            Just a
+
+                                        ( Nothing, other ) ->
+                                            other
+                            in
+                            score :: go restPositions restPrev newBest here
+
+                        _ ->
+                            []
+            in
+            go positions previous Nothing Nothing
+
+        -- The first query character can start anywhere: its "previous" is a score of 0 at a
+        -- virtual position before the name, which `go` sees as the best score before.
+        first : Char -> List (Maybe Int)
+        first wanted =
+            List.map
+                (\( i, c, isStart ) ->
+                    if c == wanted then
+                        Just
+                            ((if isStart then
+                                10
+
+                              else
+                                0
+                             )
+                                + (if i >= lastWordStart then
+                                    3
+
+                                   else
+                                    0
+                                  )
+                                - min i 5
+                            )
+
+                    else
+                        Nothing
+                )
+                positions
+    in
+    case query of
+        [] ->
+            Just 0
+
+        head :: rest ->
+            List.foldl step (first head) rest
+                |> List.filterMap identity
+                |> List.maximum
+                |> Maybe.map
+                    (\score ->
+                        if String.toLower name == String.fromList query then
+                            score + 100
+
+                        else
+                            score
+                    )
 
 
 {-| As a program starts: shows the open module's text again if the text box has no
@@ -1434,16 +1814,21 @@ jump boxStyle target uiState model =
 {-| Ctrl+click in the code, with the cursor where the mouse went down (so it is on the
 name that was clicked):
 
-  - on a name that is used: goes to where it is defined, in whichever module;
+  - on a name that is used: goes to where it is defined, in whichever module: a top level
+    definition, a `let`'s, or a function's or `case` branch's argument;
   - on a name where it is defined: shows where it is used (under the code);
+  - on a record field (`model.count`, `{ model | count = 1 }`...): goes to where its type
+    alias has it, from its record's type as the type check worked it out (see Code.Fields);
+  - on a field in a type alias: shows where it is used, in every module (looked for a
+    module a frame, by `typeCheckFrame`);
   - on a module in a name (the `Ui` of `Ui.text`) or in an import: goes to the module.
 
 Nothing if there is nothing to go to (a name from a package, or not a name), and then the
 click is an ordinary one.
 
 -}
-ctrlClick : Coord UiPixels -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
-ctrlClick windowSize uiState model =
+ctrlClick : Coord UiPixels -> TypeCheckCache -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+ctrlClick windowSize typeCheck uiState model =
     case model.module_ of
         Just thisModule ->
             let
@@ -1457,7 +1842,7 @@ ctrlClick windowSize uiState model =
             in
             case Code.Index.wordAt state.cursorPosition state.text of
                 Just word ->
-                    ctrlClickWord windowSize thisModule state word uiState model
+                    ctrlClickWord windowSize typeCheck editor.revision thisModule state word uiState model
 
                 Nothing ->
                     Nothing
@@ -1466,8 +1851,53 @@ ctrlClick windowSize uiState model =
             Nothing
 
 
-ctrlClickWord : Coord UiPixels -> String -> TextInput.State -> Code.Index.Word -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
-ctrlClickWord windowSize thisModule state word uiState model =
+ctrlClickWord : Coord UiPixels -> TypeCheckCache -> Int -> String -> TextInput.State -> Code.Index.Word -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+ctrlClickWord windowSize typeCheck revision thisModule state word uiState model =
+    let
+        text : String
+        text =
+            state.text
+
+        boxStyle : CodeEditor.Style
+        boxStyle =
+            style windowSize model
+
+        imports : List Code.Index.Import
+        imports =
+            Code.Index.imports text
+
+        goToModule : String -> Maybe ( Model, Ui.Model UiId.UiId )
+        goToModule name =
+            if moduleText name model /= Nothing then
+                Just (jump boxStyle { module_ = name, position = 0, line = 0 } uiState model)
+
+            else
+                Nothing
+
+        lineStart : Int
+        lineStart =
+            word.start - word.column
+    in
+    if word.column == 7 && String.slice lineStart (lineStart + 7) text == "import " then
+        goToModule (String.join "." (word.qualifier ++ [ word.name ]))
+
+    else
+        case Code.Index.qualifierAt state.cursorPosition word of
+            Just qualifier ->
+                Code.Index.moduleOf imports qualifier |> Maybe.andThen goToModule
+
+            Nothing ->
+                if List.isEmpty word.qualifier then
+                    ctrlClickLocal windowSize typeCheck revision thisModule state word uiState model
+
+                else
+                    ctrlClickTopLevel windowSize thisModule state word uiState model
+
+
+{-| A Ctrl+click on a top level name (or a module's): see `ctrlClick`.
+-}
+ctrlClickTopLevel : Coord UiPixels -> String -> TextInput.State -> Code.Index.Word -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+ctrlClickTopLevel windowSize thisModule state word uiState model =
     let
         text : String
         text =
@@ -1493,73 +1923,290 @@ ctrlClickWord windowSize thisModule state word uiState model =
         declarationsOf : String -> List Code.Index.Declaration
         declarationsOf name =
             textOf name |> Maybe.map Code.Index.declarations |> Maybe.withDefault []
-
-        goToModule : String -> Maybe ( Model, Ui.Model UiId.UiId )
-        goToModule name =
-            if moduleText name model /= Nothing then
-                Just (jump boxStyle { module_ = name, position = 0, line = 0 } uiState model)
-
-            else
-                Nothing
-
-        lineStart : Int
-        lineStart =
-            word.start - word.column
     in
-    if word.column == 7 && String.slice lineStart (lineStart + 7) text == "import " then
-        goToModule (String.join "." (word.qualifier ++ [ word.name ]))
+    if List.isEmpty word.qualifier && List.any (\declaration -> declaration.start == word.nameStart) (declarationsOf thisModule) then
+        -- A definition: where it is used.
+        let
+            target : Code.Index.Target
+            target =
+                { module_ = thisModule, name = word.name, position = word.nameStart }
+
+            sources : List { name : String, text : String }
+            sources =
+                moduleNames model.saved
+                    |> List.filter shownModule
+                    |> List.filterMap (\name -> textOf name |> Maybe.map (\moduleText_ -> { name = name, text = moduleText_ }))
+        in
+        Just (showUsages windowSize state { module_ = thisModule, name = word.name, found = Code.Index.usages target sources } uiState model)
 
     else
-        case Code.Index.qualifierAt state.cursorPosition word of
-            Just qualifier ->
-                Code.Index.moduleOf imports qualifier |> Maybe.andThen goToModule
+        Code.Index.resolve { thisModule = thisModule, imports = imports, declarationsOf = declarationsOf } word
+            |> Maybe.map
+                (\target ->
+                    jump
+                        boxStyle
+                        { module_ = target.module_
+                        , position = target.position
+                        , line = lineOf (textOf target.module_ |> Maybe.withDefault "") target.position
+                        }
+                        uiState
+                        model
+                )
 
-            Nothing ->
-                if List.isEmpty word.qualifier && List.any (\declaration -> declaration.start == word.nameStart) (declarationsOf thisModule) then
-                    -- A definition: where it is used.
-                    let
-                        target : Code.Index.Target
-                        target =
-                            { module_ = thisModule, name = word.name, position = word.nameStart }
 
-                        sources : List { name : String, text : String }
-                        sources =
-                            moduleNames model.saved
-                                |> List.filter shownModule
-                                |> List.filterMap (\name -> textOf name |> Maybe.map (\moduleText_ -> { name = name, text = moduleText_ }))
+{-| Shows a list of usages under the code.
+-}
+showUsages : Coord UiPixels -> TextInput.State -> UsageList -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+showUsages windowSize state usages uiState model =
+    let
+        withUsages : Model
+        withUsages =
+            { model | usages = Just usages }
 
-                        withUsages : Model
-                        withUsages =
-                            { model | usages = Just { module_ = thisModule, name = word.name, found = Code.Index.usages target sources } }
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Input) uiState
+    in
+    -- The list takes some of the code's lines, so the cursor may be hidden now.
+    ( withUsages
+    , Ui.insertElement
+        (UiId.Code Input)
+        (Ui.CodeEditorState
+            (CodeEditor.select (style windowSize withUsages) state.cursorPosition state.cursorPosition editor)
+        )
+        uiState
+    )
 
-                        editor : CodeEditor.Model
-                        editor =
-                            Ui.getCodeEditor (UiId.Code Input) uiState
-                    in
-                    -- The list takes some of the code's lines, so the cursor may be hidden now.
+
+{-| A Ctrl+click on a name without a qualifier: a local name (`Code.Locals`) or a record
+field (`Code.Fields`), from the module as eco's parser reads it, or else a top level one
+(`ctrlClickTopLevel`): see `ctrlClick`.
+
+A field's record type takes a check of the module when the last one isn't of this text,
+so a name that doesn't look like a field (after a dot, before a `=` or after a `{`, `,` or
+`|`) is looked up as a top level name first.
+
+-}
+ctrlClickLocal : Coord UiPixels -> TypeCheckCache -> Int -> String -> TextInput.State -> Code.Index.Word -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+ctrlClickLocal windowSize typeCheck revision thisModule state word uiState model =
+    let
+        text : String
+        text =
+            state.text
+
+        topLevel : () -> Maybe ( Model, Ui.Model UiId.UiId )
+        topLevel () =
+            ctrlClickTopLevel windowSize thisModule state word uiState model
+
+        looksLikeField : Bool
+        looksLikeField =
+            let
+                after : String
+                after =
+                    String.slice word.end (word.end + 80) text |> String.trimLeft
+
+                before : String
+                before =
+                    String.slice (max 0 (word.start - 80)) word.start text |> String.trimRight
+            in
+            word.accessor
+                || (word.column > 0 && String.startsWith "=" after && not (String.startsWith "==" after))
+                || String.endsWith "{" before
+                || String.endsWith "," before
+                || String.endsWith "|" before
+
+        -- Flat: eco's parser is very slow on a String made of many pieces (see TypeCheck).
+        flat : String
+        flat =
+            Formatter.flat text
+
+        starts : Array Int
+        starts =
+            lineStarts flat
+
+        place : ( Int, Int )
+        place =
+            rowColumn starts state.cursorPosition
+
+        boxStyle : CodeEditor.Style
+        boxStyle =
+            style windowSize model
+
+        goTo_ : String -> Array Int -> A.Region -> ( Model, Ui.Model UiId.UiId )
+        goTo_ module_ moduleStarts (A.Region (A.Position row column) _) =
+            jump
+                boxStyle
+                { module_ = module_, position = offsetOf moduleStarts ( row, column ), line = row - 1 }
+                uiState
+                model
+
+        lineText : Int -> String
+        lineText row =
+            String.slice
+                (Array.get (row - 1) starts |> Maybe.withDefault 0)
+                (Array.get row starts |> Maybe.map (\next -> next - 1) |> Maybe.withDefault (String.length flat))
+                flat
+                |> String.trim
+                |> String.left 200
+    in
+    case Parse.fromByteString Parse.Application flat of
+        Ok parsed ->
+            case Code.Locals.at place (Code.Locals.locals parsed) of
+                Just ( local, True ) ->
                     Just
-                        ( withUsages
-                        , Ui.insertElement
-                            (UiId.Code Input)
-                            (Ui.CodeEditorState
-                                (CodeEditor.select (style windowSize withUsages) state.cursorPosition state.cursorPosition editor)
-                            )
+                        (showUsages windowSize
+                            state
+                            { module_ = thisModule
+                            , name = local.name
+                            , found =
+                                List.map
+                                    (\(A.Region (A.Position row column) _) ->
+                                        { module_ = thisModule, position = offsetOf starts ( row, column ), line = row - 1, text = lineText row }
+                                    )
+                                    local.uses
+                            }
                             uiState
+                            model
                         )
 
-                else
-                    Code.Index.resolve { thisModule = thisModule, imports = imports, declarationsOf = declarationsOf } word
-                        |> Maybe.map
-                            (\target ->
-                                jump
-                                    boxStyle
-                                    { module_ = target.module_
-                                    , position = target.position
-                                    , line = lineOf (textOf target.module_ |> Maybe.withDefault "") target.position
-                                    }
-                                    uiState
-                                    model
+                Just ( local, False ) ->
+                    Just (goTo_ thisModule starts local.definition)
+
+                Nothing ->
+                    case Code.Fields.definitionAt place thisModule parsed of
+                        Just target ->
+                            -- Looked for a module a frame (typeCheckFrame).
+                            Just (showUsages windowSize state { module_ = target.module_, name = target.alias ++ "." ++ target.field, found = [] } uiState model)
+
+                        Nothing ->
+                            let
+                                fieldUse : () -> Maybe ( Model, Ui.Model UiId.UiId )
+                                fieldUse () =
+                                    ctrlClickField typeCheck revision thisModule flat parsed place goTo_ model
+                            in
+                            if looksLikeField then
+                                orElse topLevel (fieldUse ())
+
+                            else
+                                orElse fieldUse (topLevel ())
+
+        Err _ ->
+            topLevel ()
+
+
+{-| `first`, or if that is nothing, `other`'s.
+-}
+orElse : (() -> Maybe a) -> Maybe a -> Maybe a
+orElse other first =
+    case first of
+        Just _ ->
+            first
+
+        Nothing ->
+            other ()
+
+
+{-| A Ctrl+click on a record field's use: goes to its type alias's field, when the record's
+type (as the type check worked it out) says which alias that is.
+-}
+ctrlClickField :
+    TypeCheckCache
+    -> Int
+    -> String
+    -> String
+    -> Src.Module
+    -> ( Int, Int )
+    -> (String -> Array Int -> A.Region -> ( Model, Ui.Model UiId.UiId ))
+    -> Model
+    -> Maybe ( Model, Ui.Model UiId.UiId )
+ctrlClickField typeCheck revision thisModule flat parsed place goTo_ model =
+    let
+        sites : List Checker.FieldSite
+        sites =
+            case
+                TypeCheck.latest thisModule typeCheck
+                    |> Maybe.andThen
+                        (\check ->
+                            if check.revision == revision then
+                                check.fields
+
+                            else
+                                Nothing
+                        )
+            of
+                Just found ->
+                    found
+
+                Nothing ->
+                    -- The last check isn't of this text, or was restored without them.
+                    TypeCheck.fieldSitesNow flat typeCheck
+
+        known : List Code.Fields.KnownAlias
+        known =
+            -- This module's as it is now, not as last checked.
+            Code.Fields.aliasesOf thisModule parsed
+                ++ List.filter (\k -> k.module_ /= thisModule) (TypeCheck.knownAliases typeCheck)
+    in
+    case List.filter (\site -> Code.Locals.within place site.region) sites of
+        site :: _ ->
+            case Code.Fields.owners known site.record site.field of
+                [ owner ] ->
+                    let
+                        ownerText : Maybe String
+                        ownerText =
+                            if owner.module_ == thisModule then
+                                Just flat
+
+                            else
+                                moduleText owner.module_ model |> Maybe.map Formatter.flat
+                    in
+                    ownerText
+                        |> Maybe.andThen
+                            (\ownerFlat ->
+                                (if owner.module_ == thisModule then
+                                    Just parsed
+
+                                 else
+                                    Parse.fromByteString Parse.Application ownerFlat |> Result.toMaybe
+                                )
+                                    |> Maybe.andThen (\ownerParsed -> Code.Fields.definitionIn ownerParsed owner.alias site.field)
+                                    |> Maybe.map (goTo_ owner.module_ (lineStarts ownerFlat))
                             )
+
+                _ ->
+                    Nothing
+
+        [] ->
+            Nothing
+
+
+{-| Where each line of a text starts.
+-}
+lineStarts : String -> Array Int
+lineStarts text =
+    Array.fromList (0 :: List.map ((+) 1) (String.indexes "\n" text))
+
+
+{-| A position in a text as a row and a column, both from 1 (as eco's regions count them).
+-}
+rowColumn : Array Int -> Int -> ( Int, Int )
+rowColumn starts position =
+    Array.foldl
+        (\start ( row, column, index ) ->
+            if start <= position then
+                ( index + 1, position - start + 1, index + 1 )
+
+            else
+                ( row, column, index + 1 )
+        )
+        ( 1, position + 1, 0 )
+        starts
+        |> (\( row, column, _ ) -> ( row, column ))
+
+
+offsetOf : Array Int -> ( Int, Int ) -> Int
+offsetOf starts ( row, column ) =
+    (Array.get (row - 1) starts |> Maybe.withDefault 0) + column - 1
 
 
 {-| The line (from 0) a position in the text is on.
@@ -1689,8 +2336,8 @@ last build's errors), where the cursor is, whether the text is saved, and how th
 build went. `input` is the text box's model, and `moveTarget` what is typed in the Alt+Enter
 menu's box for the module to move to.
 -}
-view : Ui.LazyCache UiId.UiId -> Coord UiPixels -> CodeEditor.Model -> String -> String -> Maybe String -> TypeCheckCache -> Model -> Element UiId.UiId
-view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
+view : Ui.LazyCache UiId.UiId -> Coord UiPixels -> CodeEditor.Model -> String -> String -> String -> Maybe String -> TypeCheckCache -> Model -> Element UiId.UiId
+view lazyCache windowSize input moveTarget searchTyped running switchingTo typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -1936,7 +2583,7 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
                                    ]
                                 ++ (case model.usages of
                                         Just usages ->
-                                            [ usagesPanel boxStyle.width usages ]
+                                            [ usagesPanel boxStyle.width (shownUsages typeCheck usages) ]
 
                                         Nothing ->
                                             []
@@ -1956,13 +2603,35 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
                     (Ui.customText Sprite.Big [ segment Color.textColor title ])
                     (Ui.row 6 buttons)
                 , Ui.row gap
-                    [ Ui.viewport
-                        { id = UiId.Code ModulesViewport, viewportHeight = boxHeight }
-                        (Ui.lazy2 lazyCache modulesList editing model.saved)
+                    [ case model.moduleSearch of
+                        Just selected ->
+                            Ui.column
+                                gap
+                                [ Ui.viewport
+                                    { id = UiId.Code ModulesViewport, viewportHeight = Quantity.max (Units.ui 0) (boxHeight |> Quantity.minus (Units.ui (moduleSearchInputHeight + gap))) }
+                                    (Ui.lazy3 lazyCache moduleSearchList editing model.saved ( selected, searchTyped ))
+                                , moduleSearchInput
+                                ]
+
+                        Nothing ->
+                            Ui.viewport
+                                { id = UiId.Code ModulesViewport, viewportHeight = boxHeight }
+                                (Ui.lazy2 lazyCache modulesList editing model.saved)
                     , pane
                     ]
                 , Ui.customText Sprite.Small (fileStatus ++ checkStatus ++ buildStatus)
                 ]
+
+        moduleSearchInput : Element UiId.UiId
+        moduleSearchInput =
+            Ui.el
+                { pad = { left = 8, right = 0, top = 0, bottom = 0 }, style = Ui.NoBorderOrFill }
+                (Ui.textInput
+                    { id = UiId.Code ModuleSearchInput
+                    , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui (sidebarWidth - 8 - 4), masked = False }
+                    , isValid = True
+                    }
+                )
     in
     Ui.elWithId
         (UiId.Code Window)
@@ -1975,11 +2644,12 @@ view lazyCache windowSize input moveTarget running switchingTo typeCheck model =
 
 
 {-| A frame (from Main's `draw`, `elapsed` milliseconds after the last): the type check
-of the module shown goes a step further, once its text has stayed the same for a moment
-(TypeCheck.frame), starting from what was `saved` (TypeCheck.restore). Only while the
-Code app is open on a module's code.
+of the module shown goes further, once its text has stayed the same for a moment
+(TypeCheck.frame), starting from what was `saved` (TypeCheck.restore), and so does a look
+for a field's uses. Only while the Code app is open on a module's code. Gives the jobs
+for workers to start (Async.run), each with its id.
 -}
-typeCheckFrame : Float -> Bytes -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> TypeCheckCache
+typeCheckFrame : Float -> Bytes -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> ( TypeCheckCache, List ( String, Workers.Job ) )
 typeCheckFrame elapsed saved uiState model typeCheck =
     case ( model.isOpen && problemsShown model, model.module_ ) of
         ( True, Just name ) ->
@@ -1987,14 +2657,85 @@ typeCheckFrame elapsed saved uiState model typeCheck =
                 editor : CodeEditor.Model
                 editor =
                     Ui.getCodeEditor (UiId.Code Input) uiState
+
+                ( checked, checkJobs ) =
+                    TypeCheck.frame elapsed
+                        (\module_ -> moduleText module_ model)
+                        (Just { module_ = name, revision = editor.revision, text = \() -> CodeEditor.text editor })
+                        (TypeCheck.restore (\module_ -> moduleText module_ model) saved typeCheck)
+
+                target : Maybe Code.Fields.Target
+                target =
+                    fieldSearch model
             in
-            TypeCheck.frame elapsed
-                (\module_ -> moduleText module_ model)
-                (Just { module_ = name, revision = editor.revision, text = \() -> CodeEditor.text editor })
-                (TypeCheck.restore (\module_ -> moduleText module_ model) saved typeCheck)
+            -- After the module shown is checked.
+            if target == Nothing || Maybe.map .revision (TypeCheck.latest name checked) == Just editor.revision then
+                TypeCheck.searchFrame (searchText uiState model)
+                    (moduleNames model.saved |> List.filter shownModule)
+                    target
+                    checked
+                    |> Tuple.mapSecond (\searchJobs -> checkJobs ++ searchJobs)
+
+            else
+                ( checked, checkJobs )
 
         _ ->
-            typeCheck
+            ( typeCheck, [] )
+
+
+{-| Each module's text for a look for a field's uses: the module shown's as it is in the
+text box.
+-}
+searchText : Ui.Model UiId.UiId -> Model -> String -> Maybe String
+searchText uiState model module_ =
+    if Just module_ == model.module_ then
+        Just (Formatter.flat (CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState)))
+
+    else
+        moduleText module_ model
+
+
+{-| A worker's answer to a type check job (`typeCheckFrame`'s), with that id.
+-}
+typeCheckAnswer : String -> Result String TypeCheck.Run.Checked -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> TypeCheckCache
+typeCheckAnswer id result uiState model typeCheck =
+    TypeCheck.answer (searchText uiState model) id result typeCheck
+
+
+{-| The field whose uses the usages panel shows, if it shows a field's: its `name` is the
+type alias's and the field's, `Model.count` (no other name has a dot), and what was found
+is kept by the type check (TypeCheck.search), not in `found`.
+-}
+fieldSearch : Model -> Maybe Code.Fields.Target
+fieldSearch model =
+    Maybe.andThen fieldTarget model.usages
+
+
+fieldTarget : UsageList -> Maybe Code.Fields.Target
+fieldTarget usages =
+    case String.split "." usages.name of
+        [ alias, field ] ->
+            Just { module_ = usages.module_, alias = alias, field = field }
+
+        _ ->
+            Nothing
+
+
+{-| The usages the panel shows: for a field's, what the type check found so far, and how
+far it got.
+-}
+shownUsages : TypeCheckCache -> UsageList -> ( UsageList, Maybe TypeCheck.Search )
+shownUsages typeCheck usages =
+    case TypeCheck.search typeCheck of
+        Just searching ->
+            if fieldTarget usages == Just searching.target then
+                ( { usages | found = searching.found }, Just searching )
+
+            else
+                ( usages, Nothing )
+
+        Nothing ->
+            ( usages, Nothing )
 
 
 {-| Whether the panel with the type check's problems shows under the code: whenever a
@@ -2092,14 +2833,14 @@ above it.
 -}
 usagesPanelHeight : Int
 usagesPanelHeight =
-    Coord.yRaw (Ui.size (usagesPanel (Units.ui 600) { module_ = "", name = "", found = [] })) + gap
+    Coord.yRaw (Ui.size (usagesPanel (Units.ui 600) ( { module_ = "", name = "", found = [] }, Nothing ))) + gap
 
 
 {-| Where a definition is used, one use to a line (a button that goes there), and a button
 to hide them. Lines are cut off where the panel ends.
 -}
-usagesPanel : Quantity Int UiPixels -> UsageList -> Element UiId.UiId
-usagesPanel width usages =
+usagesPanel : Quantity Int UiPixels -> ( UsageList, Maybe TypeCheck.Search ) -> Element UiId.UiId
+usagesPanel width ( usages, searching ) =
     let
         found : Int
         found =
@@ -2150,6 +2891,24 @@ usagesPanel width usages =
                 ++ usages.module_
                 ++ "."
                 ++ usages.name
+                ++ (case searching of
+                        Just { pending, done, total, skipped } ->
+                            (if List.isEmpty pending then
+                                ""
+
+                             else
+                                " (looked in " ++ String.fromInt done ++ " of " ++ String.fromInt total ++ " modules)"
+                            )
+                                ++ (if skipped > 0 then
+                                        " (" ++ String.fromInt skipped ++ " modules with errors not looked in)"
+
+                                    else
+                                        ""
+                                   )
+
+                        Nothing ->
+                            ""
+                   )
     in
     Ui.column
         gap
@@ -2192,6 +2951,83 @@ moduleButton open saved name last2 =
               }
             ]
         )
+
+
+{-| The height of the search's box under the list of modules.
+-}
+moduleSearchInputHeight : Int
+moduleSearchInputHeight =
+    Coord.yRaw
+        (Ui.size
+            (Ui.textInput
+                { id = UiId.Code ModuleSearchInput
+                , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 100, masked = False }
+                , isValid = True
+                }
+            )
+        )
+
+
+{-| The search's results in place of the tree of modules, the one Enter opens (`selected`)
+marked.
+-}
+moduleSearchList : Maybe String -> SeqDict String String -> ( Int, String ) -> Element UiId.UiId
+moduleSearchList open saved ( selected, typed ) =
+    let
+        results : List String
+        results =
+            moduleSearchResults typed saved
+    in
+    Ui.column
+        -2
+        (List.indexedMap
+            (\n name ->
+                if n == selected then
+                    Ui.el
+                        { pad = Ui.paddingXY 0 0
+                        , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.focusedUiColor, fillColor = Color.highlightColor }
+                        }
+                        (moduleButton open saved name (fitInSidebar name))
+
+                else
+                    Ui.el { pad = Ui.paddingXY 1 1, style = Ui.NoBorderOrFill } (moduleButton open saved name (fitInSidebar name))
+            )
+            results
+        )
+        |> Ui.el { pad = { left = 8, right = 0, top = 8, bottom = 8 }, style = Ui.NoBorderOrFill }
+
+
+{-| A module's name as long as fits in the list's width: the first words go (as "...Migrate.Local")
+when it is too long.
+-}
+fitInSidebar : String -> String
+fitInSidebar name =
+    let
+        fits : String -> Bool
+        fits label =
+            Coord.xRaw (Ui.size (moduleButton Nothing SeqDict.empty "" label)) <= sidebarWidth - 8 - 6
+
+        shorten : List String -> String
+        shorten words =
+            case words of
+                _ :: rest ->
+                    if List.isEmpty rest then
+                        String.join "." words
+
+                    else if fits ("..." ++ String.join "." rest) then
+                        "..." ++ String.join "." rest
+
+                    else
+                        shorten rest
+
+                [] ->
+                    name
+    in
+    if fits name then
+        name
+
+    else
+        shorten (String.split "." name)
 
 
 modulesList : Maybe String -> SeqDict String String -> Element UiId.UiId
@@ -2734,6 +3570,13 @@ startMove actions uiState model =
 
         Err problem ->
             ( { model | actions = Just { actions | step = ActionMessage False problem } }, uiState )
+
+
+{-| What is typed in the module search's box.
+-}
+moduleSearchText : Ui.Model UiId.UiId -> String
+moduleSearchText uiState =
+    inputText ModuleSearchInput uiState
 
 
 {-| What is typed in the box for the module to move to.
