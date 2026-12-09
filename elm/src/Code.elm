@@ -16,6 +16,7 @@ module Code exposing
     , findText
     , forgetPushed
     , githubToken
+    , goToLine
     , httpResponse
     , init
     , localTypes
@@ -2214,6 +2215,30 @@ offsetOf starts ( row, column ) =
 lineOf : String -> Int -> Int
 lineOf text position =
     List.length (String.indexes "\n" (String.left position text))
+
+
+{-| Opens a module with the cursor at the start of a line (from 1), in a window of
+`windowSize`, as a jump that can be
+gone back from: for the UI Source Map (Ctrl+Shift+Q), where an element was made. Nothing
+happens if there is no such module.
+-}
+goToLine : Coord UiPixels -> String -> Int -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+goToLine windowSize name line uiState model =
+    case moduleText name model of
+        Just text ->
+            jump
+                -- The text box as it will be with the module open: when none was, it has
+                -- no problems panel yet, and is taller.
+                (style windowSize { model | module_ = Just name, showErrors = False, committing = False })
+                { module_ = name
+                , position = Array.get (line - 1) (lineStarts text) |> Maybe.withDefault (String.length text)
+                , line = line - 1
+                }
+                uiState
+                model
+
+        Nothing ->
+            ( model, uiState )
 
 
 {-| Puts the cursor at a place, in whichever module, and shows it. That is not a jump to

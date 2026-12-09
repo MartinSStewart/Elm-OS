@@ -1,7 +1,7 @@
 module WireGen.Source exposing (rewrite, sourceCodeModule)
 
 {-| Tells each UI element where in the source it was made, for the outline mode's
-inspector (Ui.inspect, Main): each mention of a Ui function that makes an element
+UI Source Map (Ui.sourcesAt, Main): each mention of a Ui function that makes an element
 becomes a call of `UiSource.at1`, `at2` or `at3` (elm/src/UiSource.elm, by how many
 arguments it takes), with the module, the line and the function's name. On line 12 of
 Main,

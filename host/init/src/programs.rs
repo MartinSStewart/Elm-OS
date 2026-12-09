@@ -4,8 +4,8 @@
 //!   /data/programs/<name>/elm   a build (name: letters, digits, '.', '-', '_')
 //!   /data/programs/<name>/elm.js  or the JavaScript build of one, which Node runs
 //!                               (build.rs makes these as a quick stand-in while it makes
-//!                               the native build; never `current`, as Node is on the tools
-//!                               partition, which is only mounted once a build is asked for)
+//!                               the native build; Node is on the tools partition, which
+//!                               `current` mounts at boot for one)
 //!   /data/programs/current      the name of the build to run; without it, the
 //!                               initramfs's /usr/lib/elmos/elm
 //!   /data/programs/next         the name of a build to switch to once the current one
@@ -65,8 +65,19 @@ pub fn current() -> Build {
     let name = persist::on_disk(|d| d.read("programs/current"))??;
     let name = name.trim().to_owned();
     if is_js(&Some(name.clone())) {
-        log!("host", "programs/current names {name:?}, a JavaScript build, which only stands in for a while; running the built-in build");
-        None
+        // A quick build whose native build didn't come (too little memory, say): the
+        // build before it may not read its Model, so Node runs it again.
+        match crate::build::mount_tools() {
+            Ok(()) if std::path::Path::new(crate::elm::NODE).is_file() => Some(name),
+            Ok(()) => {
+                log!("host", "programs/current names {name:?}, a JavaScript build, but the tools partition has no Node; running the built-in build");
+                None
+            }
+            Err(e) => {
+                log!("host", "programs/current names {name:?}, a JavaScript build, but {e}; running the built-in build");
+                None
+            }
+        }
     } else if exists(&name) {
         Some(name)
     } else {

@@ -1692,15 +1692,33 @@ view scale viewport style offset hasFocus underlines model =
                 offset
                 (size style)
                 ++ Sprite.rectangle
-                    (if hasFocus then
-                        Color.focusedInputColor
-
-                     else
-                        Color.fillColor3
-                    )
+                    Color.fillColor3
                     viewport
                     (Coord.xy (x + pad) (y + pad))
                     (Coord.xy (boxWidth - 2 * pad) (boxHeight - 2 * pad))
+
+        -- The cursor's line, every row of it, across the whole text area: shown whether or
+        -- not the box has the focus, so it still marks the place when something else has.
+        cursorLine : List (Triangle UiPixels)
+        cursorLine =
+            let
+                line : Int
+                line =
+                    (rowAt style document (cursorRow style model)).line
+            in
+            List.concatMap
+                (\( n, row ) ->
+                    if row.line == line then
+                        Sprite.rectangle
+                            Color.focusedInputColor
+                            textArea
+                            (Coord.xy (x + pad) (top n))
+                            (Coord.xy (boxWidth - 2 * pad) height)
+
+                    else
+                        []
+                )
+                visible
 
         -- From `from` to `to` on a row, cut off at the sides of the text area.
         band color n row from to extra =
@@ -1993,7 +2011,7 @@ view scale viewport style offset hasFocus underlines model =
             Document.firstRowOf c (region.startLine - 1) document
                 + Document.rowInLine c (Document.line (region.startLine - 1) document).length (region.startColumn - 1)
     in
-    Sprite.toDevice scale (box ++ marks ++ selection ++ problemMarks)
+    Sprite.toDevice scale (box ++ cursorLine ++ marks ++ selection ++ problemMarks)
         ++ List.concatMap
             (\( n, _, segments ) ->
                 Sprite.customText scale style.fontSize textArea segments (Coord.xy textLeft (top n))
