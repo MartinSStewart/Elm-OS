@@ -832,12 +832,12 @@ test-install: | check-run-deps check-usb-deps
 
 # The data disk for QEMU. Made once: it holds what Elm OS saved, so it isn't rebuilt
 # when the script changes. Delete it to start afresh.
-# 256 MiB, like the USB stick's: room for builds made with the Code app (build.rs).
+# 1 GiB, like the USB stick's: room for builds made with the Code app (build.rs).
 $(BUILD)/data-qemu.img: | check-usb-deps
-	scripts/make-data-image.sh $@ 256
+	scripts/make-data-image.sh $@ 1024
 
-# An empty one for the tests, which copy it: 256 MiB too (make-data-image.sh's default),
-# since a build alone is about 30 MB.
+# An empty one for the tests, which copy it: 1 GiB too (make-data-image.sh's default),
+# since a build alone is about 130 MB and test-update keeps two.
 $(BUILD)/data-empty.img: scripts/make-data-image.sh scripts/make-data-fs.sh | check-usb-deps
 	scripts/make-data-image.sh $@
 
