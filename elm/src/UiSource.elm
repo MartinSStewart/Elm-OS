@@ -2,7 +2,7 @@ module UiSource exposing (at1, at2, at3)
 
 {-| What tools/wire (elm/src/WireGen/Source.elm) puts in place of each Ui function that
 makes an element, so that the element knows where it was made, for the outline mode's
-inspector (Ctrl+Shift+Q, Ui.inspect). On line 12 of Main,
+UI Source Map (Ctrl+Shift+Q, Ui.sourcesAt). On line 12 of Main,
 
     Ui.text "Hello"
 

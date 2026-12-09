@@ -468,7 +468,7 @@ type alias Model =
 
     -- The element clicked in the outline mode, and the ones it is in (innermost first),
     -- listed in the corner of the display it is on.
-    , inspected : Maybe { display : Int, sources : List Ui.Source }
+    , uiSourceMap : Maybe { display : Int, sources : List Ui.Source }
     , screenshotViewer : ScreenshotViewer.Model
     , install : Install.Model
     , history : History.Types.Model
@@ -601,7 +601,7 @@ init =
             |> Ui.insertElement (MidiViewer MidiViewer.Types.TempoInput) (TextInputState (TextInput.paste "100" TextInput.init))
             |> Ui.insertElement (MidiViewer MidiViewer.Types.DelayInput) (TextInputState (TextInput.paste "0" TextInput.init))
     , showUiBorders = False
-    , inspected = Nothing
+    , uiSourceMap = Nothing
     , screenshotViewer = ScreenshotViewer.init
     , install = Install.init
     , history = History.Types.init
@@ -1085,24 +1085,30 @@ step event model =
                 ( { model | paint = Paint.chooseColor (colorUnderMouse model) model.paint }, [] )
 
             else if model.showUiBorders then
-                -- The outline mode's inspector: a click shows where the element under the
-                -- mouse was made, and doesn't press it.
-                let
-                    display : Display
-                    display =
-                        mouseDisplay model
-                in
-                ( { model
-                    | inspected =
-                        case Ui.inspect model.uiState cursor (displayUi model display) of
-                            [] ->
-                                Nothing
+                -- The outline mode's UI Source Map: a click on one of its lines opens the
+                -- Code app there; anywhere else it shows where the element under the mouse
+                -- was made, and doesn't press it.
+                case sourceMapLineUnderMouse model of
+                    Just source ->
+                        openSource source model
 
-                            found ->
-                                Just { display = display.id, sources = List.map .source found }
-                  }
-                , []
-                )
+                    Nothing ->
+                        let
+                            display : Display
+                            display =
+                                mouseDisplay model
+                        in
+                        ( { model
+                            | uiSourceMap =
+                                case Ui.sourcesAt model.uiState cursor (displayUi model display) of
+                                    [] ->
+                                        Nothing
+
+                                    found ->
+                                        Just { display = display.id, sources = List.map .source found }
+                          }
+                        , []
+                        )
 
             else
                 case model.takingScreenshot of
@@ -1310,7 +1316,7 @@ step event model =
                 )
 
             else if model.ctrl && model.shift && key == Character "Q" && down then
-                ( { model | showUiBorders = not model.showUiBorders, inspected = Nothing }, [] )
+                ( { model | showUiBorders = not model.showUiBorders, uiSourceMap = Nothing }, [] )
 
             else if Keyboard.isShift code then
                 if down && not repeat && model.code.isOpen && model.uiState.focus == Just (Code Code.Types.Input) then
@@ -1902,6 +1908,9 @@ appButton id =
         News _ ->
             Nothing
 
+        UiSourceMapLine _ ->
+            Nothing
+
 
 appIsOpen : App -> Model -> Bool
 appIsOpen app model =
@@ -2253,6 +2262,10 @@ clickElement model id =
               }
             , []
             )
+
+        UiSourceMapLine _ ->
+            -- Its click goes to `openSource`, before any element's.
+            ( model, [] )
 
 
 {-| A click on one of the ASCII collab app's elements.
@@ -3322,6 +3335,9 @@ dragSelect focus mouse position model =
         MidiViewer _ ->
             model
 
+        UiSourceMapLine _ ->
+            model
+
         Lazy _ ->
             model
 
@@ -3515,12 +3531,17 @@ cursorShape model uis =
                 display =
                     mouseDisplay model
             in
-            case List.filter (\( d, _ ) -> d.id == display.id) uis of
-                ( _, ui ) :: _ ->
-                    Ui.cursorAt model.uiState (uiMouseOn display (mousePosition model)) ui
+            if model.showUiBorders && sourceMapLineUnderMouse model /= Nothing then
+                -- A UI Source Map line is a button, over the rest of the UI.
+                Cursor.Pointer
 
-                [] ->
-                    Cursor.Arrow
+            else
+                case List.filter (\( d, _ ) -> d.id == display.id) uis of
+                    ( _, ui ) :: _ ->
+                        Ui.cursorAt model.uiState (uiMouseOn display (mousePosition model)) ui
+
+                    [] ->
+                        Cursor.Arrow
 
 
 
@@ -3548,7 +3569,7 @@ view model cursor display ui =
         hovered
         display.size
         ui
-        ++ inspectorView model display ui
+        ++ uiSourceMapView model display ui
         ++ (case model.takingScreenshot of
                 Just data ->
                     let
@@ -3610,22 +3631,47 @@ view model cursor display ui =
            )
 
 
-{-| The outline mode's inspector (Ctrl+Shift+Q): a blue tint over the element under the
-mouse, and in the bottom right corner the element last clicked on this display and the
-ones it is in, each with where it was made (Ui.inspect).
+{-| The outline mode's UI Source Map (Ctrl+Shift+Q): a blue tint over the element under
+the mouse, and in the bottom right corner the element last clicked on this display and the
+ones it is in, each with where it was made (Ui.sourcesAt). A click on one of those opens
+the Code app at that line (`openSource`).
 -}
-inspectorView : Model -> Display -> Ui.Element UiId -> List (Triangle DevicePixels)
-inspectorView model display ui =
+uiSourceMapView : Model -> Display -> Ui.Element UiId -> List (Triangle DevicePixels)
+uiSourceMapView model display ui =
     if model.showUiBorders then
         let
             scale : UiScale
             scale =
                 Display.uiScale display
 
+            mouseHere : Bool
+            mouseHere =
+                (mouseDisplay model).id == display.id
+
+            panel : Maybe (Ui.Element UiId)
+            panel =
+                uiSourceMapPanel model display
+
+            -- The panel's line under the mouse, drawn hovered (it is a button).
+            hoveredLine : Maybe UiId
+            hoveredLine =
+                case panel of
+                    Just panelUi ->
+                        if mouseHere then
+                            Ui.hoverIdOnly model.uiState (uiMouseOn display (mousePosition model)) panelUi
+                                |> List.head
+                                |> Maybe.map Tuple.first
+
+                        else
+                            Nothing
+
+                    Nothing ->
+                        Nothing
+
             hovered : List (Triangle DevicePixels)
             hovered =
-                if (mouseDisplay model).id == display.id then
-                    case Ui.inspect model.uiState (uiMouseOn display (mousePosition model)) ui of
+                if mouseHere && hoveredLine == Nothing then
+                    case Ui.sourcesAt model.uiState (uiMouseOn display (mousePosition model)) ui of
                         { bounds } :: _ ->
                             Sprite.rectangle (Color.rgba255 40 120 255 70) bounds bounds.topLeft (Coord.minus bounds.topLeft bounds.bottomRight)
                                 |> Sprite.toDevice scale
@@ -3638,20 +3684,16 @@ inspectorView model display ui =
 
             clicked : List (Triangle DevicePixels)
             clicked =
-                case model.inspected of
-                    Just inspected ->
-                        if inspected.display == display.id then
-                            Ui.view
-                                model.uiState
-                                (Maybe.withDefault (Time.millisToPosix 0) model.time)
-                                scale
-                                False
-                                Nothing
-                                display.size
-                                (Ui.bottomRight { size = Display.uiSize display } (inspectorList inspected.sources))
-
-                        else
-                            []
+                case panel of
+                    Just panelUi ->
+                        Ui.view
+                            model.uiState
+                            (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                            scale
+                            False
+                            hoveredLine
+                            display.size
+                            panelUi
 
                     Nothing ->
                         []
@@ -3662,33 +3704,117 @@ inspectorView model display ui =
         []
 
 
-{-| The clicked element and the ones it is in, innermost first: the Ui function that
-made each, and the module and line it was called on.
+{-| The UI Source Map's list in the bottom right corner of a display, if the element last
+clicked was on it.
 -}
-inspectorList : List Ui.Source -> Ui.Element UiId
-inspectorList sources =
+uiSourceMapPanel : Model -> Display -> Maybe (Ui.Element UiId)
+uiSourceMapPanel model display =
+    case model.uiSourceMap of
+        Just clicked ->
+            if clicked.display == display.id then
+                Just (Ui.bottomRight { size = Display.uiSize display } (uiSourceMapList clicked.sources))
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| How many of the clicked element's parents the UI Source Map lists at most.
+-}
+uiSourceMapLines : Int
+uiSourceMapLines =
+    40
+
+
+{-| The clicked element and the ones it is in, innermost first: the Ui function that
+made each, and the module and line it was called on. Each is a button that opens the
+Code app there.
+-}
+uiSourceMapList : List Ui.Source -> Ui.Element UiId
+uiSourceMapList sources =
     let
+        shown : List Ui.Source
+        shown =
+            List.take uiSourceMapLines sources
+
+        functionWidth : Int
+        functionWidth =
+            List.map (\source -> String.length source.function) shown |> List.maximum |> Maybe.withDefault 0
+
+        lines : List String
+        lines =
+            List.map
+                (\source ->
+                    String.padRight (functionWidth + 5) ' ' ("Ui." ++ source.function)
+                        ++ source.module_
+                        ++ ":"
+                        ++ String.fromInt source.line
+                )
+                shown
+
+        -- Every button as wide as the longest line.
         width : Int
         width =
-            List.map (\source -> String.length source.function) sources |> List.maximum |> Maybe.withDefault 0
+            List.map String.length lines |> List.maximum |> Maybe.withDefault 0
     in
     Ui.el
         { pad = Ui.paddingXY 8 6, style = Ui.windowBorderAndFill }
         (Ui.column
-            4
-            [ Ui.text "Clicked element, then the ones it is in:"
-            , List.take 40 sources
-                |> List.map
-                    (\source ->
-                        String.padRight (width + 5) ' ' ("Ui." ++ source.function)
-                            ++ source.module_
-                            ++ ":"
-                            ++ String.fromInt source.line
+            2
+            (Ui.text "UI Source Map: the clicked element, then the ones it is in. Click one to open its code."
+                :: List.indexedMap
+                    (\index line ->
+                        Ui.button
+                            { id = UiSourceMapLine index, pad = Ui.paddingXY 4 1 }
+                            (Ui.monoText (String.padRight width ' ' line))
                     )
-                |> String.join "\n"
-                |> Ui.monoText
-            ]
+                    lines
+            )
         )
+
+
+{-| The UI Source Map's line under the mouse, if any.
+-}
+sourceMapLineUnderMouse : Model -> Maybe Ui.Source
+sourceMapLineUnderMouse model =
+    let
+        display : Display
+        display =
+            mouseDisplay model
+    in
+    case ( uiSourceMapPanel model display, model.uiSourceMap ) of
+        ( Just panelUi, Just clicked ) ->
+            case Ui.hoverIdOnly model.uiState (uiMouseOn display (mousePosition model)) panelUi of
+                ( UiSourceMapLine index, _ ) :: _ ->
+                    List.drop index clicked.sources |> List.head
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Opens the Code app (on the display the mouse is on, unless it is shown already) with
+the cursor at the start of the line an element was made on, and leaves the outline mode
+so that the code can be edited right away.
+-}
+openSource : Ui.Source -> Model -> ( Model, List Effect )
+openSource source model =
+    let
+        ( opened, effects ) =
+            if appIsOpen CodeApp model then
+                ( model, [] )
+
+            else
+                click model (Code Code.Types.OpenButton)
+
+        ( code, uiState ) =
+            Code.goToLine (appUiSize CodeApp opened) source.module_ source.line opened.uiState opened.code
+    in
+    ( { opened | code = code, uiState = uiState, showUiBorders = False, uiSourceMap = Nothing }, effects )
 
 
 {-| Closing a laptop's lid puts it to sleep, unless a screen other than its own is

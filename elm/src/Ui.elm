@@ -53,7 +53,6 @@ module Ui exposing
     , inFront
     , init
     , insertElement
-    , inspect
     , lazy2
     , lazy3
     , lazy6
@@ -86,6 +85,7 @@ module Ui exposing
     , setFocus
     , size
     , sourced
+    , sourcesAt
     , stopMomentum
     , text
     , text2
@@ -198,7 +198,7 @@ type ElementFull id lazy
       -- every `Lazy` inside it by key, so that reusing it reuses them too.
     | Lazy id lazy (ElementFull id lazy)
       -- Where in the source code the element was made: tools/wire puts each element a Ui
-      -- function makes in one (see UiSource.elm), for the outline mode's inspector (`inspect`).
+      -- function makes in one (see UiSource.elm), for the outline mode's UI Source Map (`sourcesAt`).
     | Sourced Source (ElementFull id lazy)
 
 
@@ -1244,7 +1244,7 @@ linksHelper id element =
         Text data ->
             Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Just id }
 
-        -- What the inspector's code generator wraps an element in.
+        -- What the UI Source Map's code generator wraps an element in.
         Sourced source child ->
             Sourced source (linksHelper id child)
 
@@ -2164,16 +2164,16 @@ sourced source (Element element) =
             Element (Sourced source element)
 
 
-{-| For the outline mode's inspector: the elements under `point` that know where they
+{-| For the outline mode's UI Source Map: the elements under `point` that know where they
 were made (see UiSource.elm), innermost first, each with the part of it that can be seen (a
 viewport hides what is scrolled out of it). It finds what can be seen at the point,
 and goes by the element drawn in front where they overlap. An element with nothing at
 the point to see (an `el` with no border or fill, or the gap between a row's children)
 is seen through, as is a viewport's scroll bar.
 -}
-inspect : Model id -> Coord UiPixels -> Element id -> List { source : Source, bounds : Bounds UiPixels }
-inspect model point (Element element) =
-    inspectHelper
+sourcesAt : Model id -> Coord UiPixels -> Element id -> List { source : Source, bounds : Bounds UiPixels }
+sourcesAt model point (Element element) =
+    sourcesAtHelper
         model
         point
         { topLeft = Coord.xy -100000 -100000, bottomRight = Coord.xy 100000 100000 }
@@ -2183,7 +2183,7 @@ inspect model point (Element element) =
         |> Maybe.withDefault []
 
 
-inspectHelper :
+sourcesAtHelper :
     Model id
     -> Coord UiPixels
     -> Bounds UiPixels
@@ -2191,7 +2191,7 @@ inspectHelper :
     -> ElementFull id lazy
     -> List { source : Source, bounds : Bounds UiPixels }
     -> Maybe (List { source : Source, bounds : Bounds UiPixels })
-inspectHelper model point clip position element found =
+sourcesAtHelper model point clip position element found =
     let
         elementSize : Coord UiPixels
         elementSize =
@@ -2201,7 +2201,7 @@ inspectHelper model point clip position element found =
         -- point found.
         firstOf : List ( Coord UiPixels, ElementFull id lazy ) -> Maybe (List { source : Source, bounds : Bounds UiPixels })
         firstOf children =
-            findFirst (\( at, child ) -> inspectHelper model point clip at child found) children
+            findFirst (\( at, child ) -> sourcesAtHelper model point clip at child found) children
 
         orItself : Maybe (List { source : Source, bounds : Bounds UiPixels }) -> Maybe (List { source : Source, bounds : Bounds UiPixels })
         orItself result =
@@ -2215,7 +2215,7 @@ inspectHelper model point clip position element found =
     if contains point position elementSize then
         case element of
             Sourced source child ->
-                inspectHelper
+                sourcesAtHelper
                     model
                     point
                     clip
@@ -2299,7 +2299,7 @@ inspectHelper model point clip position element found =
                             contains point inside.topLeft (Coord.minus inside.topLeft inside.bottomRight)
                                 && not (overScrollbar (Coord.minus position point) data.viewportHeight child)
                         then
-                            inspectHelper model point clip2 (Coord.plus (contentPosition viewportModel) position) child found
+                            sourcesAtHelper model point clip2 (Coord.plus (contentPosition viewportModel) position) child found
                                 |> orItself
 
                         else
@@ -2309,7 +2309,7 @@ inspectHelper model point clip position element found =
                         Just found
 
             Lazy _ _ child ->
-                inspectHelper model point clip position child found
+                sourcesAtHelper model point clip position child found
 
     else
         Nothing
