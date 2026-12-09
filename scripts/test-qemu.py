@@ -375,7 +375,9 @@ def sound_440():
         part = left[at:at + window]
         rms = math.sqrt(sum(x * x for x in part) / window)
         crossings = sum(1 for a, b in zip(part, part[1:]) if (a < 0) != (b < 0))
-        if rms > 2000 and abs(crossings / 2 / 0.1 - 440) < 20:
+        # The OS volume starts at 60%, which scales samples by its cube (SoundVolume.elm):
+        # the test sound records at an RMS of about 1250.
+        if rms > 500 and abs(crossings / 2 / 0.1 - 440) < 20:
             found += 1
     return found * 0.1
 
@@ -445,19 +447,19 @@ if not usb:
 
     # A song from a USB stick: the host mounts it read-only under /media
     # (host/init/src/removable.rs), the app looks through it and opens the .mid file.
-    press("Open .mid file")
+    press("Open .mid file (O)")
     press("sda/")
     press("Scale.mid")
     facts.wait("midi", lambda midi: (midi["song"] or {}).get("notes") == 16, "the MIDI app to open Scale.mid from the USB stick")
-    press("Play")
+    press("Play (P)")
     facts.wait("midi", lambda midi: midi["song"]["playing"], "the song to play")
     time.sleep(1.5)
     # Paused before the start point is set: Scale.mid is short, and under TCG a few slow
     # seconds can play it to its end, where the button reads Play again.
-    press("Pause")
+    press("Pause (P)")
     facts.wait("midi", lambda midi: not midi["song"]["playing"], "Pause to stop the song")
     save_png(screen(), f"{ROOT}/build/midi-song.png")
-    press("Start here")
+    press("Start here (S)")
     facts.wait("midi", lambda midi: midi["song"]["startPoint"] > 0, "Start here to set the start point")
     cmd("send-key", keys=[{"type": "qcode", "data": "spc"}])
     facts.wait("midi", lambda midi: midi["song"]["playing"], "Space to play from the start point")
