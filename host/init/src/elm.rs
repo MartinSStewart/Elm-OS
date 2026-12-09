@@ -861,12 +861,17 @@ pub fn switch_to(name: String) -> bool {
     });
     match drawn {
         Some(true) if programs::is_js(&Some(name.clone())) => {
-            // A JavaScript build only stands in until its native build is made, so the
-            // next boot runs the current build, which stays on the disk.
+            // A JavaScript build stands in until its native build is made, at boot too:
+            // the build before it may not read its Model (its types changed), and the
+            // native build may never come (too little memory).
             state().switch = None;
-            log!("host", "switched to build {name}, for now");
+            if programs::set_current(&Some(name.clone())) {
+                log!("host", "switched to build {name}, for now");
+            } else {
+                log!("host", "switched to build {name}, for now, but couldn't save that; the next boot runs {}", programs::describe(&from));
+            }
             programs::drop_kept_snapshot();
-            programs::remove_all_but_these(&[programs::current(), Some(name.clone())]);
+            programs::remove_all_but(&Some(name.clone()));
             true
         }
         Some(true) => {

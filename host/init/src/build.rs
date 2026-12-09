@@ -39,8 +39,10 @@
 //!      as local-js-<SHA-256> and switched to (elm::switch_to, which carries the Model
 //!      over and goes back if it fails). It runs in /tools/node with
 //!      host/protocol/link.js standing in for host/link. Its Ints are JavaScript's
-//!      (exact to 2^53, Bitwise on 32 bits), and it is never made the build to start
-//!      at boot: Node is on the tools partition, which isn't mounted then.
+//!      (exact to 2^53, Bitwise on 32 bits). It becomes the build to start at boot
+//!      too (programs::current mounts the tools partition for Node then): the build
+//!      before it may not read its Model, and the native build may never come (too
+//!      little memory, say).
 //!   4. The native build, at idle priority while the quick build runs: eco make to an
 //!      object file (about two minutes, 1.5 GB of memory at the most), linked with the
 //!      runtime and host/link, put on the disk as local-<SHA-256> and switched to.
@@ -1017,7 +1019,7 @@ fn remove_others(dir: &Path, wanted: &[PathBuf]) {
 }
 
 /// Mounts the tools partition at /tools, read-only, once.
-fn mount_tools() -> Result<(), String> {
+pub fn mount_tools() -> Result<(), String> {
     if Path::new(TOOLS).join("eco/bin/eco").is_file() {
         return Ok(());
     }
