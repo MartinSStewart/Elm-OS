@@ -658,7 +658,7 @@ fn codegen_pieces() -> Result<usize, Failure> {
         return Err(fail(
             "Compiling",
             format!(
-                "Compiling natively takes about {:.1} GB of memory, and only {:.1} GB is free, so the quick build stays.",
+                "Compiling natively takes about {:.2} GB of memory, and only {:.2} GB is free, so the quick build stays.",
                 (BASE_MB + PER_PIECE_MB + SPARE_MB) as f64 / 1000.0,
                 available_mb as f64 / 1000.0
             ),
