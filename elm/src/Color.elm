@@ -165,7 +165,7 @@ fillColor3 =
     rgb255 30 28 27
 
 
-{-| A text input that has the keyboard.
+{-| A text input that has the keyboard, and the Code app's line with the cursor.
 -}
 focusedInputColor : Color
 focusedInputColor =
@@ -278,7 +278,7 @@ paintPalette =
 
 
 
--- Elm code in the Code app (ElmSyntax.elm), on fillColor3 or focusedInputColor. Names
+-- Elm code in the Code app (ElmSyntax.elm), on fillColor3 or focusedInputColor (the cursor's line). Names
 -- and everything else are textColor.
 
 
