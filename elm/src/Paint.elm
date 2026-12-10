@@ -279,7 +279,8 @@ resized across down canvas =
 chunkAt : Model -> Int -> Maybe Image.Chunk
 chunkAt model index =
     Array.get index model.canvas.chunks
-        |> Maybe.andThen (\hash -> Dict.get hash model.pixels |> Maybe.map (\pixels -> { hash = hash, pixels = pixels }))
+        |> Maybe.andThen
+            (\hash -> Dict.get hash model.pixels |> Maybe.map (\pixels -> { hash = hash, pixels = pixels }))
 
 
 {-| Puts the chunk at number `index` of the canvas.
@@ -771,7 +772,11 @@ fillAround model r color target ( cx, cy ) previous =
 
         chunksReached =
             List.concatMap
-                (\chunkY -> List.map (\chunkX -> chunkY * across + chunkX) (List.range (max 0 (cx - r) // chunkSize) (min (canvasWidth_ - 1) (cx + r) // chunkSize)))
+                (\chunkY ->
+                    List.map
+                        (\chunkX -> chunkY * across + chunkX)
+                        (List.range (max 0 (cx - r) // chunkSize) (min (canvasWidth_ - 1) (cx + r) // chunkSize))
+                )
                 (List.range (max 0 (cy - r) // chunkSize) (min (canvasHeight_ - 1) (cy + r) // chunkSize))
 
         start =
@@ -834,7 +839,20 @@ fillAround model r color target ( cx, cy ) previous =
                 alreadyReached =
                     nextDistance >= (Dict.get key w.distances |> Maybe.withDefault (nextDistance + 1))
             in
-            if nx < 0 || ny < 0 || nx >= canvasWidth_ || ny >= canvasHeight_ || nextDistance > limit || alreadyReached || not (isWalkable w ( nx, ny )) then
+            if
+                nx
+                    < 0
+                    || ny
+                    < 0
+                    || nx
+                    >= canvasWidth_
+                    || ny
+                    >= canvasHeight_
+                    || nextDistance
+                    > limit
+                    || alreadyReached
+                    || not (isWalkable w ( nx, ny ))
+            then
                 ( queue, w )
 
             else
@@ -843,7 +861,9 @@ fillAround model r color target ( cx, cy ) previous =
                 )
     in
     if isWalkable start ( cx, cy ) then
-        spread (Queue [ ( cx, cy, 0 ) ] []) (setDistance 0 (cy * canvasWidth_ + cx) (setPixel across canvasWidth_ color ( cx, cy ) start))
+        spread
+            (Queue [ ( cx, cy, 0 ) ] [])
+            (setDistance 0 (cy * canvasWidth_ + cx) (setPixel across canvasWidth_ color ( cx, cy ) start))
 
     else
         start
@@ -968,7 +988,10 @@ openSaved windowSize name model =
                 remembered =
                     remember model
             in
-            panBy windowSize ( 0, 0 ) { remembered | canvas = saved.canvas, picking = False, stroke = Nothing, panning = False }
+            panBy
+                windowSize
+                ( 0, 0 )
+                { remembered | canvas = saved.canvas, picking = False, stroke = Nothing, panning = False }
                 |> prune
 
         [] ->
@@ -1237,7 +1260,10 @@ title model width =
         (Ui.text "Paint")
         (Ui.row 4
             [ Ui.button { id = Paint Paint.Types.SaveButton, pad = Ui.paddingXY 8 0 } (Ui.text "Save")
-            , Ui.selectableButton { id = Paint Paint.Types.LoadButton, pad = Ui.paddingXY 8 0 } model.picking (Ui.text "Load")
+            , Ui.selectableButton
+                { id = Paint Paint.Types.LoadButton, pad = Ui.paddingXY 8 0 }
+                model.picking
+                (Ui.text "Load")
             , Ui.button { id = Paint Paint.Types.UndoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = Paint Paint.Types.RedoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Redo")
             , Ui.button { id = Paint Paint.Types.ClearButton, pad = Ui.paddingXY 8 0 } (Ui.text "Clear")
@@ -1321,13 +1347,21 @@ sidebar model =
             ([ preview model
              , Ui.row 4
                 (List.map (spaceButton model) [ ( Rgb, "RGB" ), ( Hsl, "HSL" ), ( Hsv, "HSV" ), ( Lab, "Lab" ) ]
-                    ++ [ Ui.selectableButton { id = Paint Paint.Types.PickButton, pad = Ui.paddingXY 6 3 } model.pickingColor (Ui.text "Pick") ]
+                    ++ [ Ui.selectableButton
+                            { id = Paint Paint.Types.PickButton, pad = Ui.paddingXY 6 3 }
+                            model.pickingColor
+                            (Ui.text "Pick")
+                       ]
                 )
              ]
                 ++ row3
                 ++ List.map (\colors -> Ui.row 4 (List.map (\( index, color ) -> colorButton model index color) colors))
                     (chunksOf 8 (List.indexedMap Tuple.pair Color.paintPalette))
-                ++ [ Ui.row 4 (List.map (toolButton model) [ ( Paint.Types.Pen, "Pen" ), ( Paint.Types.Fill, "Fill" ) ] ++ List.map (brushButton model) brushes)
+                ++ [ Ui.row
+                        4
+                        (List.map (toolButton model) [ ( Paint.Types.Pen, "Pen" ), ( Paint.Types.Fill, "Fill" ) ]
+                            ++ List.map (brushButton model) brushes
+                        )
                    , Ui.text "Canvas size"
                    ]
                 ++ List.map (\pair -> Ui.row 4 (List.map (sizeButton model) pair)) (chunksOf 2 sizes)
@@ -1420,8 +1454,16 @@ colorSlider model channel =
                 left =
                     toFloat i * bandWidth
             in
-            [ Sprite.triangle (ColorSpace.fromChannels model.space 255 (at ((toFloat i + 0.5) / toFloat bands))) ( left, 0 ) ( left + bandWidth, 0 ) ( left + bandWidth, toFloat sliderHeight )
-            , Sprite.triangle (ColorSpace.fromChannels model.space 255 (at ((toFloat i + 0.5) / toFloat bands))) ( left, 0 ) ( left + bandWidth, toFloat sliderHeight ) ( left, toFloat sliderHeight )
+            [ Sprite.triangle
+                (ColorSpace.fromChannels model.space 255 (at ((toFloat i + 0.5) / toFloat bands)))
+                ( left, 0 )
+                ( left + bandWidth, 0 )
+                ( left + bandWidth, toFloat sliderHeight )
+            , Sprite.triangle
+                (ColorSpace.fromChannels model.space 255 (at ((toFloat i + 0.5) / toFloat bands)))
+                ( left, 0 )
+                ( left + bandWidth, toFloat sliderHeight )
+                ( left, toFloat sliderHeight )
             ]
 
         markX =
@@ -1429,7 +1471,11 @@ colorSlider model channel =
 
         mark color width =
             [ Sprite.triangle color ( markX - width, 0 ) ( markX + width, 0 ) ( markX + width, toFloat sliderHeight )
-            , Sprite.triangle color ( markX - width, 0 ) ( markX + width, toFloat sliderHeight ) ( markX - width, toFloat sliderHeight )
+            , Sprite.triangle
+                color
+                ( markX - width, 0 )
+                ( markX + width, toFloat sliderHeight )
+                ( markX - width, toFloat sliderHeight )
             ]
     in
     Ui.row 6
@@ -1450,7 +1496,10 @@ colorSlider model channel =
             { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
             (Ui.quads
                 { size = Coord.xy sliderWidth sliderHeight
-                , triangles = List.concatMap band (List.range 0 (bands - 1)) ++ mark Color.black 3 ++ mark Color.white 1.5
+                , triangles =
+                    List.concatMap band (List.range 0 (bands - 1))
+                        ++ mark Color.black 3
+                        ++ mark Color.white 1.5
                 }
             )
         , Ui.text (ColorSpace.channelText model.space channel value)
@@ -1473,8 +1522,14 @@ picker box model =
                 List.map
                     (\picture ->
                         Ui.leftAndRight width
-                            (Ui.button { id = Paint (Paint.Types.SavedButton picture.name), pad = Ui.paddingXY 8 3 } (Ui.text picture.name))
-                            (Ui.button { id = Paint (Paint.Types.DeleteButton picture.name), pad = Ui.paddingXY 8 3 } (Ui.text "Delete"))
+                            (Ui.button
+                                { id = Paint (Paint.Types.SavedButton picture.name), pad = Ui.paddingXY 8 3 }
+                                (Ui.text picture.name)
+                            )
+                            (Ui.button
+                                { id = Paint (Paint.Types.DeleteButton picture.name), pad = Ui.paddingXY 8 3 }
+                                (Ui.text "Delete")
+                            )
                     )
                     model.saved
 

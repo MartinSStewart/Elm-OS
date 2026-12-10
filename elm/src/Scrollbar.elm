@@ -73,7 +73,7 @@ thinThumbMargin =
 -}
 minThumbHeight : Int
 minThumbHeight =
-    40
+    16
 
 
 scrollable : Geometry -> Int
@@ -264,7 +264,10 @@ marks color clip trackPosition geometry places =
                     Sprite.rectangle
                         color
                         clip
-                        (Coord.plus (Coord.xy (width - markWidth) (min top (geometry.track - markHeight))) trackPosition)
+                        (Coord.plus
+                            (Coord.xy (width - markWidth) (min top (geometry.track - markHeight)))
+                            trackPosition
+                        )
                         (Coord.xy markWidth markHeight)
                 )
 

@@ -120,7 +120,11 @@ definitionAt ( row, column ) moduleName (Src.Module data) =
                         List.filterMap
                             (\( A.At (A.Region (A.Position startRow startColumn) (A.Position _ endColumn)) field, _ ) ->
                                 if row == startRow && column >= startColumn && column <= endColumn then
-                                    Just { module_ = moduleName, alias = A.toValue (Tuple.second alias.name), field = field }
+                                    Just
+                                        { module_ = moduleName
+                                        , alias = A.toValue (Tuple.second alias.name)
+                                        , field = field
+                                        }
 
                                 else
                                     Nothing
@@ -188,7 +192,9 @@ owners known record field =
                 List.filter (\k -> k.closed && Set.fromList k.fields == fields) known
 
             else
-                List.filter (\k -> List.member field k.fields && List.all (\f -> List.member f k.fields) record.fields) known
+                List.filter
+                    (\k -> List.member field k.fields && List.all (\f -> List.member f k.fields) record.fields)
+                    known
 
 
 {-| Whether a field used in the code is a use of the target's field: `Just True` when it

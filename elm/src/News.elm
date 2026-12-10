@@ -52,7 +52,15 @@ view lazyCache width height news =
         { pad = { top = 10, bottom = 0, left = 0, right = 0 }, style = Ui.windowBorderAndFill }
         (Ui.column
             4
-            [ Ui.customText Sprite.Small [ { text = "Wikipedia: Current events", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+            [ Ui.customText
+                Sprite.Small
+                [ { text = "Wikipedia: Current events"
+                  , color = Color.textColor
+                  , font = Sprite.Sans Sprite.Bold
+                  , decorations = []
+                  , link = Nothing
+                  }
+                ]
                 |> Ui.el { pad = Ui.paddingXY 12 0, style = Ui.NoBorderOrFill }
             , case news of
                 NewsNotRequested ->
@@ -111,7 +119,15 @@ daysView width days =
                         (\topic ->
                             Ui.column
                                 8
-                                [ Ui.customText Sprite.Small [ { text = topic.heading, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+                                [ Ui.customText
+                                    Sprite.Small
+                                    [ { text = topic.heading
+                                      , color = Color.textColor
+                                      , font = Sprite.Sans Sprite.Bold
+                                      , decorations = []
+                                      , link = Nothing
+                                      }
+                                    ]
                                 , Ui.column
                                     itemSpacing
                                     (List.map
@@ -392,7 +408,8 @@ monthName month =
 decoder : D.Decoder (List Day)
 decoder =
     D.at [ "query", "pages" ] (D.list page)
-        |> D.map (\days -> List.filterMap identity days |> List.sortWith (\dayA dayB -> Date.compare dayB.date dayA.date))
+        |> D.map
+            (\days -> List.filterMap identity days |> List.sortWith (\dayA dayB -> Date.compare dayB.date dayA.date))
 
 
 {-| Nothing for a day with no page.

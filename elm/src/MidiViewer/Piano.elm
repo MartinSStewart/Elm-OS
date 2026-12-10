@@ -74,7 +74,11 @@ tone key =
                 min 1 (t / 0.004)
                     * List.foldl
                         (\( h, amplitude ) sum ->
-                            sum + amplitude * e ^ (-t * decay * (1 + 0.5 * toFloat (h - 1))) * sin (2 * pi * f * toFloat h * t)
+                            sum
+                                + amplitude
+                                * e
+                                ^ (-t * decay * (1 + 0.5 * toFloat (h - 1)))
+                                * sin (2 * pi * f * toFloat h * t)
                         )
                         0
                         harmonics
@@ -104,7 +108,8 @@ note key velocity start end =
             Time.posixToMillis end
     in
     Audio.audio source start
-        |> Audio.playbackRateAt [ { startAt = start, targetPlaybackRate = 2 ^ (toFloat (key - base) / 12), duration = Duration.seconds 0 } ]
+        |> Audio.playbackRateAt
+            [ { startAt = start, targetPlaybackRate = 2 ^ (toFloat (key - base) / 12), duration = Duration.seconds 0 } ]
         |> Audio.scaleVolumeAt [ ( Time.millisToPosix endMs, 1 ), ( Time.millisToPosix (endMs + 200), 0 ) ]
         -- Quiet enough that a few at once don't go past full scale.
         |> Audio.scaleVolume (0.12 + 0.2 * toFloat velocity / 127)

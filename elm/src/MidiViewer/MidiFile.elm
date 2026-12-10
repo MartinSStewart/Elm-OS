@@ -128,7 +128,14 @@ trackStep state =
                                 case state.status of
                                     Just status ->
                                         channelEvent status byte
-                                            |> Decode.map (\event -> Loop { state | tick = tick, events = ( tick, event ) :: state.events })
+                                            |> Decode.map
+                                                (\event ->
+                                                    Loop
+                                                        { state
+                                                            | tick = tick
+                                                            , events = ( tick, event ) :: state.events
+                                                        }
+                                                )
 
                                     Nothing ->
                                         Decode.fail
@@ -136,7 +143,14 @@ trackStep state =
                             else if byte < 0xF0 then
                                 Decode.unsignedInt8
                                     |> Decode.andThen (channelEvent byte)
-                                    |> Decode.map (\event -> Loop { tick = tick, status = Just byte, events = ( tick, event ) :: state.events })
+                                    |> Decode.map
+                                        (\event ->
+                                            Loop
+                                                { tick = tick
+                                                , status = Just byte
+                                                , events = ( tick, event ) :: state.events
+                                                }
+                                        )
 
                             else if byte == 0xF0 || byte == 0xF7 then
                                 -- SysEx: skipped, and it cancels running status.
@@ -145,7 +159,10 @@ trackStep state =
                                     |> Decode.map (\_ -> Loop { state | tick = tick, status = Nothing })
 
                             else if byte == 0xFF then
-                                Decode.map2 Tuple.pair Decode.unsignedInt8 (varInt |> Decode.andThen (\length -> decodeRepeat length Decode.unsignedInt8))
+                                Decode.map2
+                                    Tuple.pair
+                                    Decode.unsignedInt8
+                                    (varInt |> Decode.andThen (\length -> decodeRepeat length Decode.unsignedInt8))
                                     |> Decode.map
                                         (\( metaType, payload ) ->
                                             case ( metaType, payload ) of
@@ -154,7 +171,13 @@ trackStep state =
                                                     Done (List.reverse (( tick, Other ) :: state.events))
 
                                                 ( 0x51, [ a, b, c ] ) ->
-                                                    Loop { tick = tick, status = Nothing, events = ( tick, Tempo (a * 65536 + b * 256 + c) ) :: state.events }
+                                                    Loop
+                                                        { tick = tick
+                                                        , status = Nothing
+                                                        , events =
+                                                            ( tick, Tempo (a * 65536 + b * 256 + c) )
+                                                                :: state.events
+                                                        }
 
                                                 _ ->
                                                     Loop { state | tick = tick, status = Nothing }
@@ -324,7 +347,11 @@ tickToMs division tempos =
                     (\( tick, microseconds ) acc ->
                         case acc of
                             last :: _ ->
-                                { tick = tick, ms = last.ms + toFloat (tick - last.tick) * last.msPerTick, msPerTick = toFloat microseconds / 1000 / ticksPerBeat } :: acc
+                                { tick = tick
+                                , ms = last.ms + toFloat (tick - last.tick) * last.msPerTick
+                                , msPerTick = toFloat microseconds / 1000 / ticksPerBeat
+                                }
+                                    :: acc
 
                             [] ->
                                 []
@@ -357,7 +384,14 @@ trackNotes msAt events =
             in
             ( others
             , List.map
-                (\h -> { channel = h.channel, note = h.note, velocity = h.velocity, startMs = msAt h.tick, endMs = max (msAt h.tick) (msAt at) })
+                (\h ->
+                    { channel = h.channel
+                    , note = h.note
+                    , velocity = h.velocity
+                    , startMs = msAt h.tick
+                    , endMs = max (msAt h.tick) (msAt at)
+                    }
+                )
                 these
                 ++ done
             )
@@ -368,7 +402,8 @@ trackNotes msAt events =
                     case event of
                         On channel note velocity ->
                             end channel note tick state
-                                |> Tuple.mapFirst ((::) { channel = channel, note = note, velocity = velocity, tick = tick })
+                                |> Tuple.mapFirst
+                                    ((::) { channel = channel, note = note, velocity = velocity, tick = tick })
 
                         Off channel note ->
                             end channel note tick state

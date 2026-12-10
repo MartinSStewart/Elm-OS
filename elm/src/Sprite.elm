@@ -90,7 +90,15 @@ type alias Vertex =
 
 
 type Triangle units
-    = Triangle { a : Vertex, b : Vertex, c : Vertex, color : Color, sampling : Sampling, tile : Maybe Tile, uvSpace : UvSpace }
+    = Triangle
+        { a : Vertex
+        , b : Vertex
+        , c : Vertex
+        , color : Color
+        , sampling : Sampling
+        , tile : Maybe Tile
+        , uvSpace : UvSpace
+        }
 
 
 {-| What a triangle's u, v (and tile) are measured in: atlas pixels, or the pixels of a
@@ -255,7 +263,18 @@ encoder (Triangle t) =
 
 mapCorners : (Vertex -> Vertex) -> List (Triangle a) -> List (Triangle b)
 mapCorners f =
-    List.map (\(Triangle t) -> Triangle { a = f t.a, b = f t.b, c = f t.c, color = t.color, sampling = t.sampling, tile = t.tile, uvSpace = t.uvSpace })
+    List.map
+        (\(Triangle t) ->
+            Triangle
+                { a = f t.a
+                , b = f t.b
+                , c = f t.c
+                , color = t.color
+                , sampling = t.sampling
+                , tile = t.tile
+                , uvSpace = t.uvSpace
+                }
+        )
 
 
 {-| The triangles sampling the atlas the given way.
@@ -315,7 +334,17 @@ clipTriangle area (Triangle t) =
             first :: second :: rest ->
                 -- A fan of triangles around the polygon's first corner.
                 List.map2
-                    (\b c -> Triangle { a = first, b = b, c = c, color = t.color, sampling = t.sampling, tile = t.tile, uvSpace = t.uvSpace })
+                    (\b c ->
+                        Triangle
+                            { a = first
+                            , b = b
+                            , c = c
+                            , color = t.color
+                            , sampling = t.sampling
+                            , tile = t.tile
+                            , uvSpace = t.uvSpace
+                            }
+                    )
                     (second :: rest)
                     rest
 
@@ -457,8 +486,24 @@ sprite color ( x, y ) ( w, h ) ( tx, ty ) ( tw, th ) =
         bottomRight =
             { x = right, y = bottom, u = uRight, v = vBottom }
     in
-    [ Triangle { a = topLeft, b = { x = right, y = top, u = uRight, v = vTop }, c = bottomRight, color = color, sampling = Nearest, tile = Nothing, uvSpace = AtlasPixels }
-    , Triangle { a = topLeft, b = bottomRight, c = { x = left, y = bottom, u = uLeft, v = vBottom }, color = color, sampling = Nearest, tile = Nothing, uvSpace = AtlasPixels }
+    [ Triangle
+        { a = topLeft
+        , b = { x = right, y = top, u = uRight, v = vTop }
+        , c = bottomRight
+        , color = color
+        , sampling = Nearest
+        , tile = Nothing
+        , uvSpace = AtlasPixels
+        }
+    , Triangle
+        { a = topLeft
+        , b = bottomRight
+        , c = { x = left, y = bottom, u = uLeft, v = vBottom }
+        , color = color
+        , sampling = Nearest
+        , tile = Nothing
+        , uvSpace = AtlasPixels
+        }
     ]
 
 
@@ -474,8 +519,20 @@ image picture =
     Array.toList picture.chunks
         |> List.indexedMap
             (\index chunk ->
-                sprite Color.white ( modBy picture.across index * size, index // picture.across * size ) ( size, size ) ( 0, 0 ) ( size, size )
-                    |> List.map (\(Triangle t) -> Triangle { t | uvSpace = InChunk chunk, tile = Just { left = 0, top = 0, width = size, height = size } })
+                sprite
+                    Color.white
+                    ( modBy picture.across index * size, index // picture.across * size )
+                    ( size, size )
+                    ( 0, 0 )
+                    ( size, size )
+                    |> List.map
+                        (\(Triangle t) ->
+                            Triangle
+                                { t
+                                    | uvSpace = InChunk chunk
+                                    , tile = Just { left = 0, top = 0, width = size, height = size }
+                                }
+                        )
             )
         |> List.concat
 
@@ -560,7 +617,14 @@ triangleColorAt scale ( x, y ) (Triangle t) =
                         Sprites.get scale Sprites.Solid
 
                     inside v =
-                        v.u >= toFloat left && v.u <= toFloat (left + solid.width) && v.v >= toFloat top && v.v <= toFloat (top + solid.height)
+                        v.u
+                            >= toFloat left
+                            && v.u
+                            <= toFloat (left + solid.width)
+                            && v.v
+                            >= toFloat top
+                            && v.v
+                            <= toFloat (top + solid.height)
                 in
                 if inside t.a && inside t.b && inside t.c then
                     Just ( ( channel 16777216, channel 65536, channel 256 ), tintAlpha )
@@ -589,7 +653,10 @@ triangleColorAt scale ( x, y ) (Triangle t) =
                         toFloat (modBy 256 (pixel // shift))
                 in
                 Just
-                    ( ( part 16777216 * channel 16777216 / 255, part 65536 * channel 65536 / 255, part 256 * channel 256 / 255 )
+                    ( ( part 16777216 * channel 16777216 / 255
+                      , part 65536 * channel 65536 / 255
+                      , part 256 * channel 256 / 255
+                      )
                     , part 1 / 255 * tintAlpha
                     )
 
@@ -799,9 +866,49 @@ charsPerRow =
 asciiChars : List Char
 asciiChars =
     List.map Char.fromCode
-        ([ 0x2502, 0x2524, 0x2561, 0x2562, 0x2556, 0x2555, 0x2563, 0x2551, 0x2557, 0x255D, 0x255C, 0x255B, 0x2510, 0x2514 ]
-            ++ [ 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x255E, 0x255F, 0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550 ]
-            ++ [ 0x256C, 0x2567, 0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256B, 0x256A, 0x2518, 0x250C ]
+        ([ 0x2502
+         , 0x2524
+         , 0x2561
+         , 0x2562
+         , 0x2556
+         , 0x2555
+         , 0x2563
+         , 0x2551
+         , 0x2557
+         , 0x255D
+         , 0x255C
+         , 0x255B
+         , 0x2510
+         , 0x2514
+         ]
+            ++ [ 0x2534
+               , 0x252C
+               , 0x251C
+               , 0x2500
+               , 0x253C
+               , 0x255E
+               , 0x255F
+               , 0x255A
+               , 0x2554
+               , 0x2569
+               , 0x2566
+               , 0x2560
+               , 0x2550
+               ]
+            ++ [ 0x256C
+               , 0x2567
+               , 0x2568
+               , 0x2564
+               , 0x2565
+               , 0x2559
+               , 0x2558
+               , 0x2552
+               , 0x2553
+               , 0x256B
+               , 0x256A
+               , 0x2518
+               , 0x250C
+               ]
             ++ [ 0x2591, 0x2592, 0x2593, 0x2588 ]
             ++ List.range 32 126
             ++ List.range 161 172
@@ -862,7 +969,9 @@ charTexturePosition char =
             asciiIndex char |> Maybe.withDefault questionMark
     in
     -- Each glyph's edge pixels are repeated around it in the atlas, so they are 2 pixels apart.
-    ( modBy charsPerRow index * (Tuple.first monoCharSize + 2) + 1, index // charsPerRow * (Tuple.second monoCharSize + 2) + 1 )
+    ( modBy charsPerRow index * (Tuple.first monoCharSize + 2) + 1
+    , index // charsPerRow * (Tuple.second monoCharSize + 2) + 1
+    )
 
 
 {-| The Noto Sans file for a style.
@@ -994,7 +1103,10 @@ layoutSans m size string =
                         Nothing ->
                             pen
             in
-            ( at + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance), code, ( unitsTo64 size at, char ) :: acc )
+            ( at + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance)
+            , code
+            , ( unitsTo64 size at, char ) :: acc
+            )
 
         ( end, _, placed ) =
             String.foldl step ( 0, Char.toCode ' ', [] ) string
@@ -1111,9 +1223,22 @@ caretPositions fontSize font string =
 
 {-| Text in one colour and font at a position (its top left). '\\n' starts a new line.
 -}
-text : UiScale -> Color -> FontSize -> Font -> Bounds UiPixels -> String -> Coord UiPixels -> List (Triangle DevicePixels)
+text :
+    UiScale
+    -> Color
+    -> FontSize
+    -> Font
+    -> Bounds UiPixels
+    -> String
+    -> Coord UiPixels
+    -> List (Triangle DevicePixels)
 text uiScale color fontSize font clip string position =
-    customText uiScale fontSize clip [ { text = string, color = color, font = font, decorations = [], link = Nothing } ] position
+    customText
+        uiScale
+        fontSize
+        clip
+        [ { text = string, color = color, font = font, decorations = [], link = Nothing } ]
+        position
 
 
 {-| Runs of text, each in its own colour and font but all the same size, one after
@@ -1183,15 +1308,34 @@ customText uiScale fontSize clip segments position =
                                     ( glyphs, width ) =
                                         case segment.font of
                                             Mono ->
-                                                ( monoRun s fontSize deviceClip segment.color ( (left64 + 32) // 64, (top + ascent - pixelBaseline * monoScale fontSize) * s ) segment.text
-                                                , String.length segment.text * Tuple.first monoCharSize * monoScale fontSize * 64
+                                                ( monoRun
+                                                    s
+                                                    fontSize
+                                                    deviceClip
+                                                    segment.color
+                                                    ( (left64 + 32) // 64
+                                                    , (top + ascent - pixelBaseline * monoScale fontSize) * s
+                                                    )
+                                                    segment.text
+                                                , String.length segment.text
+                                                    * Tuple.first monoCharSize
+                                                    * monoScale fontSize
+                                                    * 64
                                                 )
 
                                             Sans style ->
-                                                sansRunWidth s fontSize style deviceClip segment.color ( left64, baseline ) segment.text
+                                                sansRunWidth
+                                                    s
+                                                    fontSize
+                                                    style
+                                                    deviceClip
+                                                    segment.color
+                                                    ( left64, baseline )
+                                                    segment.text
                                 in
                                 ( pen64 + width
-                                , { left64 = left64, right64 = (x * 64 + pen64 + width) * s, segment = segment } :: spansAcc
+                                , { left64 = left64, right64 = (x * 64 + pen64 + width) * s, segment = segment }
+                                    :: spansAcc
                                 , glyphs :: glyphsAcc
                                 )
                             )
@@ -1251,7 +1395,10 @@ linesBetweenHelper first last line segments acc =
                                 0
 
                             else
-                                List.drop (first - line - 1) newlines |> List.head |> Maybe.map ((+) 1) |> Maybe.withDefault 0
+                                List.drop (first - line - 1) newlines
+                                    |> List.head
+                                    |> Maybe.map ((+) 1)
+                                    |> Maybe.withDefault 0
 
                         end : Int
                         end =
@@ -1259,9 +1406,16 @@ linesBetweenHelper first last line segments acc =
                                 String.length segment.text
 
                             else
-                                List.drop (last - line) newlines |> List.head |> Maybe.withDefault (String.length segment.text)
+                                List.drop (last - line) newlines
+                                    |> List.head
+                                    |> Maybe.withDefault (String.length segment.text)
                     in
-                    linesBetweenHelper first last endLine rest ({ segment | text = String.slice start end segment.text } :: acc)
+                    linesBetweenHelper
+                        first
+                        last
+                        endLine
+                        rest
+                        ({ segment | text = String.slice start end segment.text } :: acc)
 
         [] ->
             List.reverse acc
@@ -1318,7 +1472,13 @@ decorationRun s fontSize deviceClip baseline decoration line spans =
                 left =
                     (run.left64 + 32) // 64
             in
-            clippedSprite run.color deviceClip ( left, top ) ( (run.right64 + 32) // 64 - left, thickness ) ( 2, 2 ) ( 4, 4 )
+            clippedSprite
+                run.color
+                deviceClip
+                ( left, top )
+                ( (run.right64 + 32) // 64 - left, thickness )
+                ( 2, 2 )
+                ( 4, 4 )
                 |> fromSprite Sprites.Solid
         )
         runs
@@ -1326,7 +1486,14 @@ decorationRun s fontSize deviceClip baseline decoration line spans =
 
 {-| One line of the pixel font, from its top left in device pixels.
 -}
-monoRun : Int -> FontSize -> { left : Int, right : Int, top : Int, bottom : Int } -> Color -> ( Int, Int ) -> String -> List (Triangle DevicePixels)
+monoRun :
+    Int
+    -> FontSize
+    -> { left : Int, right : Int, top : Int, bottom : Int }
+    -> Color
+    -> ( Int, Int )
+    -> String
+    -> List (Triangle DevicePixels)
 monoRun s fontSize deviceClip color ( left, top ) string =
     let
         m =
@@ -1359,7 +1526,15 @@ Each glyph goes on the whole pixel left of where its pen is, in the atlas copy s
 right by the nearest number of 1/`NotoSans.subpixels` pixels to the rest, so its shape is
 never resampled. Advances and kerning are in font units and the same for every face.
 -}
-sansRunWidth : Int -> FontSize -> Style -> { left : Int, right : Int, top : Int, bottom : Int } -> Color -> ( Int, Int ) -> String -> ( List (Triangle DevicePixels), Int )
+sansRunWidth :
+    Int
+    -> FontSize
+    -> Style
+    -> { left : Int, right : Int, top : Int, bottom : Int }
+    -> Color
+    -> ( Int, Int )
+    -> String
+    -> ( List (Triangle DevicePixels), Int )
 sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
     let
         m : Metrics
@@ -1474,7 +1649,10 @@ faceTable style size =
                     t
 
                 [] ->
-                    { size = size, glyphs = FlatArray.empty, missing = { x = 0, y = 0, w = 0, h = 0, left = 0, top = 0, advance = 0 } }
+                    { size = size
+                    , glyphs = FlatArray.empty
+                    , missing = { x = 0, y = 0, w = 0, h = 0, left = 0, top = 0, advance = 0 }
+                    }
 
 
 {-| Every face of a style as a `FaceTable`, made once.
@@ -1565,7 +1743,9 @@ monoChar color position char =
 -}
 textSize : FontSize -> Font -> String -> Coord UiPixels
 textSize fontSize font string =
-    customTextSize fontSize [ { text = string, color = Color.textColor, font = font, decorations = [], link = Nothing } ]
+    customTextSize
+        fontSize
+        [ { text = string, color = Color.textColor, font = font, decorations = [], link = Nothing } ]
 
 
 {-| The size of `customText`'s segments: its widest line by its lines.
@@ -1578,7 +1758,10 @@ customTextSize fontSize segments =
     in
     Coord.xy
         (lines
-            |> List.map (\line -> toUiCeiling (List.foldl (\segment sum -> sum + width64 fontSize segment.font segment.text) 0 line))
+            |> List.map
+                (\line ->
+                    toUiCeiling (List.foldl (\segment sum -> sum + width64 fontSize segment.font segment.text) 0 line)
+                )
             |> List.maximum
             |> Maybe.withDefault 0
         )
@@ -1701,7 +1884,10 @@ joinLines lines =
     let
         style : Segment
         style =
-            List.concat lines |> List.head |> Maybe.withDefault { text = "", color = Color.textColor, font = Sans Regular, decorations = [], link = Nothing }
+            List.concat lines
+                |> List.head
+                |> Maybe.withDefault
+                    { text = "", color = Color.textColor, font = Sans Regular, decorations = [], link = Nothing }
 
         -- The segments in order, each '\\n' a segment of its own.
         withNewlines : List Segment
@@ -1747,10 +1933,17 @@ joinLines lines =
                     List.foldl
                         (\segment ( current, acc ) ->
                             if sameLook current.look segment && current.length < joinedLength then
-                                ( { current | texts = segment.text :: current.texts, length = current.length + String.length segment.text }, acc )
+                                ( { current
+                                    | texts = segment.text :: current.texts
+                                    , length = current.length + String.length segment.text
+                                  }
+                                , acc
+                                )
 
                             else
-                                ( { look = segment, texts = [ segment.text ], length = String.length segment.text }, finish current :: acc )
+                                ( { look = segment, texts = [ segment.text ], length = String.length segment.text }
+                                , finish current :: acc
+                                )
                         )
                         ( run, [] )
                         rest
@@ -1905,7 +2098,13 @@ wrapMonoLine fontSize limit64 line =
                     segment
                     length
                     (offset + room)
-                    { lines = List.reverse (pushSegment { segment | text = String.slice offset (offset + room) segment.text } state.current) :: state.lines
+                    { lines =
+                        List.reverse
+                            (pushSegment
+                                { segment | text = String.slice offset (offset + room) segment.text }
+                                state.current
+                            )
+                            :: state.lines
                     , current = [ marker ]
                     , column = 1
                     }
@@ -1965,7 +2164,9 @@ wrapLine fontSize limit64 line =
                                 width64 fontSize segment.font (String.slice start end segment.text)
                         in
                         { scan2
-                            | pieces = { index = index, segment = segment, start = start, end = end, width = width } :: scan2.pieces
+                            | pieces =
+                                { index = index, segment = segment, start = start, end = end, width = width }
+                                    :: scan2.pieces
                             , wordWidth = scan2.wordWidth + width
                         }
 
@@ -1982,7 +2183,16 @@ wrapLine fontSize limit64 line =
                                     placeWord fontSize limit64 (addPiece start at scan2)
                             in
                             ( at + 1
-                            , { placed | space = Just { index = index, segment = segment, start = at, end = at + 1, width = spaceWidth } }
+                            , { placed
+                                | space =
+                                    Just
+                                        { index = index
+                                        , segment = segment
+                                        , start = at
+                                        , end = at + 1
+                                        , width = spaceWidth
+                                        }
+                              }
                             )
                         )
                         ( 0, scan )
@@ -1993,7 +2203,17 @@ wrapLine fontSize limit64 line =
         ( _, lastWord ) =
             List.foldl
                 scanSegment
-                ( 0, { lines = [], current = [], open = Nothing, x = 0, widest = 0, space = Nothing, pieces = [], wordWidth = 0 } )
+                ( 0
+                , { lines = []
+                  , current = []
+                  , open = Nothing
+                  , x = 0
+                  , widest = 0
+                  , space = Nothing
+                  , pieces = []
+                  , wordWidth = 0
+                  }
+                )
                 line
 
         done : Scan
@@ -2077,7 +2297,13 @@ placeWord fontSize limit64 scan =
                         (List.map pieceSegment pieces)
                         { lines = from.lines, current = flushOpen from, x = from.x, widest = from.widest }
             in
-            { from | lines = broken.lines, current = broken.current, open = Nothing, x = broken.x, widest = broken.widest }
+            { from
+                | lines = broken.lines
+                , current = broken.current
+                , open = Nothing
+                , x = broken.x
+                , widest = broken.widest
+            }
     in
     if scan.x + spaceWidth + scan.wordWidth <= limit64 then
         List.foldl
@@ -2100,7 +2326,13 @@ placeWord fontSize limit64 scan =
         let
             newLine : Scan
             newLine =
-                { cleared | lines = List.reverse (flushOpen cleared) :: cleared.lines, current = [], open = Nothing, x = 0, widest = max scan.widest scan.x }
+                { cleared
+                    | lines = List.reverse (flushOpen cleared) :: cleared.lines
+                    , current = []
+                    , open = Nothing
+                    , x = 0
+                    , widest = max scan.widest scan.x
+                }
         in
         if scan.wordWidth <= limit64 then
             List.foldl pushPiece { newLine | x = scan.wordWidth } pieces
@@ -2133,7 +2365,11 @@ breakWord fontSize limit64 pieces state =
                                 { piece | text = String.fromChar char }
                         in
                         if state3.x + charWidth > limit64 && state3.x > 0 then
-                            { lines = List.reverse state3.current :: state3.lines, current = [ segment ], x = charWidth, widest = max state3.widest state3.x }
+                            { lines = List.reverse state3.current :: state3.lines
+                            , current = [ segment ]
+                            , x = charWidth
+                            , widest = max state3.widest state3.x
+                            }
 
                         else
                             { state3 | current = pushSegment segment state3.current, x = state3.x + charWidth }

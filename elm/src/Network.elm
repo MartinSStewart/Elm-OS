@@ -267,12 +267,21 @@ connect passwordText network =
                     Just text ->
                         case Wpa2Password.fromString text of
                             Ok password ->
-                                ( { network | wifiStatus = { state = Connecting, ssid = selected.ssid, ip = Nothing, error = "" } }
+                                ( { network
+                                    | wifiStatus =
+                                        { state = Connecting
+                                        , ssid = selected.ssid
+                                        , ip = Nothing
+                                        , error = ""
+                                        }
+                                  }
                                 , [ Effect.WifiConnect { ssid = selected.ssid, password = Just password } ]
                                 )
 
                             Err error ->
-                                ( { network | wifiStatus = { state = Failed, ssid = selected.ssid, ip = Nothing, error = error } }
+                                ( { network
+                                    | wifiStatus = { state = Failed, ssid = selected.ssid, ip = Nothing, error = error }
+                                  }
                                 , []
                                 )
 
@@ -408,7 +417,9 @@ rows model =
                                                     ""
                                            )
                                     )
-                                , Ui.button2 { id = uiId Network.Types.DisconnectButton, pad = small } (Ui.text2 "Disconnect")
+                                , Ui.button2
+                                    { id = uiId Network.Types.DisconnectButton, pad = small }
+                                    (Ui.text2 "Disconnect")
                                 ]
 
                         Failed ->
@@ -455,7 +466,14 @@ joinRows : Network -> Ui.TargetSize -> Ui.Element UiId
 joinRows model =
     case model.selected of
         Just selected ->
-            if selected.ssid == model.wifiStatus.ssid && model.wifiStatus.state /= Idle && model.wifiStatus.state /= Failed then
+            if
+                selected.ssid
+                    == model.wifiStatus.ssid
+                    && model.wifiStatus.state
+                    /= Idle
+                    && model.wifiStatus.state
+                    /= Failed
+            then
                 Ui.fixed2 Ui.empty
 
             else if selected.security == Enterprise || selected.security == Wep || selected.security == Wpa3 then
@@ -613,7 +631,9 @@ networkRow model network =
                 6
                 [ Ui.fixed2 (signalBars network.signal)
                 , Ui.rowFromRight 6
-                    [ Ui.ellipsisText2 { color = Color.textColor, font = sans } (Network.Types.ssidToString network.ssid)
+                    [ Ui.ellipsisText2
+                        { color = Color.textColor, font = sans }
+                        (Network.Types.ssidToString network.ssid)
                     , Ui.fixed2 (Ui.right { width = em 5 } (Ui.text label))
                     ]
                 ]

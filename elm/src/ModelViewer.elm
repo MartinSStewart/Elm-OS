@@ -190,7 +190,8 @@ editBar root model size =
                         "Editing " ++ pathName editing.path root ++ ". Enter to save, Escape to cancel."
                     )
                 , Ui.row 4
-                    [ Ui.textInput { id = UiId.ModelViewer EditInput, style = editStyle size, isValid = not editing.refused }
+                    [ Ui.textInput
+                        { id = UiId.ModelViewer EditInput, style = editStyle size, isValid = not editing.refused }
                     , Ui.button { id = UiId.ModelViewer SaveButton, pad = small } (Ui.text "Save")
                     , Ui.button { id = UiId.ModelViewer CancelButton, pad = small } (Ui.text "Cancel")
                     ]
@@ -281,7 +282,9 @@ rows model depth path label node =
             [ row depth
                 (case leaf.edit of
                     Just _ ->
-                        Ui.button { id = UiId.ModelViewer (Row path), pad = small } (line "  " label Color.linkColor leaf.text)
+                        Ui.button
+                            { id = UiId.ModelViewer (Row path), pad = small }
+                            (line "  " label Color.linkColor leaf.text)
 
                     Nothing ->
                         Ui.el { pad = small, style = Ui.NoBorderOrFill } (line "  " label Color.textColor leaf.text)
@@ -303,7 +306,9 @@ choiceRow depth path summary choices =
                 |> List.filter (\( _, ( name, _ ) ) -> name /= summary)
                 |> List.map
                     (\( i, ( name, _ ) ) ->
-                        Ui.button { id = UiId.ModelViewer (Choice path i), pad = small } (Ui.colorText Color.linkColor name)
+                        Ui.button
+                            { id = UiId.ModelViewer (Choice path i), pad = small }
+                            (Ui.colorText Color.linkColor name)
                     )
     in
     if List.isEmpty buttons then

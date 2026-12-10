@@ -137,7 +137,9 @@ toString localizer context tipe =
             let
                 written : List String
                 written =
-                    List.map (\( field, fieldType ) -> field ++ " : " ++ toString localizer Top fieldType) (Can.fieldsToList fields)
+                    List.map
+                        (\( field, fieldType ) -> field ++ " : " ++ toString localizer Top fieldType)
+                        (Can.fieldsToList fields)
             in
             case ( extension, written ) of
                 ( Nothing, [] ) ->
@@ -158,7 +160,12 @@ toString localizer context tipe =
 
         Can.TTuple first second third ->
             "( "
-                ++ String.join ", " (List.map (toString localizer Top) (first :: second :: Maybe.withDefault [] (Maybe.map List.singleton third)))
+                ++ String.join
+                    ", "
+                    (List.map
+                        (toString localizer Top)
+                        (first :: second :: Maybe.withDefault [] (Maybe.map List.singleton third))
+                    )
                 ++ " )"
 
 

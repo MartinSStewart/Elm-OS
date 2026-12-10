@@ -206,7 +206,10 @@ onClick : Maybe Time.Posix -> UiId -> Model -> ( Model, List Effect )
 onClick now id model =
     case id of
         OpenFileButton ->
-            ( { model | browser = Just { path = mediaDir, entries = Nothing, problem = Nothing }, song = Maybe.map (pause now) model.song }
+            ( { model
+                | browser = Just { path = mediaDir, entries = Nothing, problem = Nothing }
+                , song = Maybe.map (pause now) model.song
+              }
             , [ Effect.MountRemovable ]
             )
 
@@ -217,7 +220,9 @@ onClick now id model =
                         ( model, [] )
 
                     else
-                        ( { model | browser = Just { path = parent browser.path, entries = Nothing, problem = Nothing } }
+                        ( { model
+                            | browser = Just { path = parent browser.path, entries = Nothing, problem = Nothing }
+                          }
                         , [ Effect.ListDir (parent browser.path) ]
                         )
 
@@ -235,11 +240,15 @@ onClick now id model =
                             browser.path ++ "/" ++ name
                     in
                     if isMidiFile name then
-                        ( { model | browser = Just { browser | problem = Just ("Opening " ++ name ++ "...") } }, [ Effect.ReadFile path ] )
+                        ( { model | browser = Just { browser | problem = Just ("Opening " ++ name ++ "...") } }
+                        , [ Effect.ReadFile path ]
+                        )
 
                     else
                         -- A folder, most likely: if it isn't, listing it says so.
-                        ( { model | browser = Just { path = path, entries = Nothing, problem = Nothing } }, [ Effect.ListDir path ] )
+                        ( { model | browser = Just { path = path, entries = Nothing, problem = Nothing } }
+                        , [ Effect.ListDir path ]
+                        )
 
                 Nothing ->
                     ( model, [] )
@@ -255,7 +264,14 @@ onClick now id model =
                             ( { loaded | browser = Nothing }, [] )
 
                         Err problem ->
-                            ( { model | browser = Maybe.map (\browser -> { browser | problem = Just (name ++ ": " ++ problem) }) model.browser }, [] )
+                            ( { model
+                                | browser =
+                                    Maybe.map
+                                        (\browser -> { browser | problem = Just (name ++ ": " ++ problem) })
+                                        model.browser
+                              }
+                            , []
+                            )
 
                 [] ->
                     ( model, [] )
@@ -379,10 +395,20 @@ fileRead path data model =
                                 { loaded | browser = Nothing }
 
                             Err problem ->
-                                { model | browser = Just { browser | problem = Just (fileName path ++ ": " ++ problem) } }
+                                { model
+                                    | browser = Just { browser | problem = Just (fileName path ++ ": " ++ problem) }
+                                }
 
                     Nothing ->
-                        { model | browser = Just { browser | problem = Just ("Couldn't read " ++ fileName path ++ ". Was the stick taken out?") } }
+                        { model
+                            | browser =
+                                Just
+                                    { browser
+                                        | problem =
+                                            Just
+                                                ("Couldn't read " ++ fileName path ++ ". Was the stick taken out?")
+                                    }
+                        }
 
         Nothing ->
             model
@@ -471,7 +497,17 @@ loadSong name data model =
     MidiFile.fromBytes data
         |> Result.map
             (\song ->
-                { model | song = Just { name = name, song = song, position = 0, playingSince = Nothing, tempoPercent = model.tempoPercent, startPoint = 0 } }
+                { model
+                    | song =
+                        Just
+                            { name = name
+                            , song = song
+                            , position = 0
+                            , playingSince = Nothing
+                            , tempoPercent = model.tempoPercent
+                            , startPoint = 0
+                            }
+                }
             )
 
 
@@ -580,7 +616,11 @@ settingsTyped now typed model =
             else
                 case song.playingSince of
                     Just since ->
-                        if Maybe.map Time.posixToMillis now |> Maybe.withDefault 0 |> (\millis -> millis < Time.posixToMillis since) then
+                        if
+                            Maybe.map Time.posixToMillis now
+                                |> Maybe.withDefault 0
+                                |> (\millis -> millis < Time.posixToMillis since)
+                        then
                             { song | tempoPercent = tempo }
 
                         else
@@ -690,11 +730,16 @@ audio now model =
                                 window + 4000
 
                             wallClock ms =
-                                Time.millisToPosix (Time.posixToMillis since + (ms - song.position) * 100 // song.tempoPercent)
+                                Time.millisToPosix
+                                    (Time.posixToMillis since + (ms - song.position) * 100 // song.tempoPercent)
                         in
                         song.song.notes
-                            |> List.filter (\note -> note.startMs >= from && note.startMs < to && note.endMs + 200 > window)
-                            |> List.map (\note -> Piano.note note.note note.velocity (wallClock note.startMs) (wallClock note.endMs))
+                            |> List.filter
+                                (\note -> note.startMs >= from && note.startMs < to && note.endMs + 200 > window)
+                            |> List.map
+                                (\note ->
+                                    Piano.note note.note note.velocity (wallClock note.startMs) (wallClock note.endMs)
+                                )
                             |> Audio.group
 
                 Nothing ->
@@ -770,7 +815,9 @@ event deviceId time midiEvent model =
                     release deviceId time channel note model
             in
             { released
-                | held = released.held ++ [ { device = deviceId, channel = channel, note = note, velocity = velocity, start = time } ]
+                | held =
+                    released.held
+                        ++ [ { device = deviceId, channel = channel, note = note, velocity = velocity, start = time } ]
             }
 
         NoteOff channel note _ ->
@@ -834,7 +881,14 @@ release deviceId time channel note model =
         | held = stillDown
         , played =
             List.map
-                (\held -> { channel = held.channel, note = held.note, velocity = held.velocity, start = held.start, end = time })
+                (\held ->
+                    { channel = held.channel
+                    , note = held.note
+                    , velocity = held.velocity
+                    , start = held.start
+                    , end = time
+                    }
+                )
                 up
                 ++ model.played
     }
@@ -935,7 +989,9 @@ rows maybeNow model size =
             songControls maybeNow model
 
         rollSize =
-            Coord.xy width (Coord.yRaw size - Coord.yRaw (Ui.size controls) - Coord.yRaw (Ui.size footer) - 3 * gap |> max 40)
+            Coord.xy
+                width
+                (Coord.yRaw size - Coord.yRaw (Ui.size controls) - Coord.yRaw (Ui.size footer) - 3 * gap |> max 40)
 
         -- Before the first frame, the newest note's time.
         now =
@@ -998,7 +1054,11 @@ files browser size =
                         [ button UpButton "Up (Backspace)" ]
                      )
                         ++ [ button CancelButton "Cancel (Esc)"
-                           , Ui.colorText Color.dimTextColor (String.dropLeft (String.length mediaDir) browser.path |> (\shown -> "USB stick" ++ shown))
+                           , Ui.colorText
+                                Color.dimTextColor
+                                (String.dropLeft (String.length mediaDir) browser.path
+                                    |> (\shown -> "USB stick" ++ shown)
+                                )
                            ]
                     )
                 , case browser.problem of
@@ -1031,7 +1091,9 @@ files browser size =
                                     button (FileEntry name) name
 
                                 else
-                                    Ui.button { id = UiId.MidiViewer (FileEntry name), pad = Ui.paddingXY 6 3 } (Ui.colorText Color.dimTextColor (name ++ "/"))
+                                    Ui.button
+                                        { id = UiId.MidiViewer (FileEntry name), pad = Ui.paddingXY 6 3 }
+                                        (Ui.colorText Color.dimTextColor (name ++ "/"))
                             )
                             entries
                         )
@@ -1040,7 +1102,11 @@ files browser size =
         [ builtIn
         , top
         , Ui.viewport
-            { id = UiId.MidiViewer FilesViewport, viewportHeight = Units.ui (max 20 (Coord.yRaw size - Coord.yRaw (Ui.size builtIn) - Coord.yRaw (Ui.size top) - 8)) }
+            { id = UiId.MidiViewer FilesViewport
+            , viewportHeight =
+                Units.ui
+                    (max 20 (Coord.yRaw size - Coord.yRaw (Ui.size builtIn) - Coord.yRaw (Ui.size top) - 8))
+            }
             list
         ]
 
@@ -1112,7 +1178,12 @@ hotkeyLabel : String -> String -> String -> Ui.Element id
 hotkeyLabel before key after =
     let
         segment decorations string =
-            { text = string, color = Color.textColor, font = Sprite.Sans Sprite.Regular, decorations = decorations, link = Nothing }
+            { text = string
+            , color = Color.textColor
+            , font = Sprite.Sans Sprite.Regular
+            , decorations = decorations
+            , link = Nothing
+            }
     in
     Ui.customText Sprite.Small
         (List.filter (\seg -> seg.text /= "")
@@ -1299,7 +1370,12 @@ pianoRoll now size model =
                 ++ List.concatMap
                     (\note ->
                         if modBy 12 note == 0 || modBy 12 note == 5 then
-                            rect (Color.midiRollColor { blackLane = False, line = True }) (Tuple.first (lane l note)) 0 1 l.rollHeight
+                            rect
+                                (Color.midiRollColor { blackLane = False, line = True })
+                                (Tuple.first (lane l note))
+                                0
+                                1
+                                l.rollHeight
 
                         else
                             []
@@ -1331,7 +1407,8 @@ pianoRoll now size model =
                 Color.midiLitNoteColor note.channel
 
             else
-                Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity }
+                Color.midiChannelColor
+                    { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity }
 
         noteEdge note =
             if isLit note then
@@ -1373,7 +1450,9 @@ pianoRoll now size model =
             white ++ black
 
         playedNotes =
-            List.concatMap (\note -> noteRect note (Time.posixToMillis note.start) (Time.posixToMillis note.end)) (byKey model.played)
+            List.concatMap
+                (\note -> noteRect note (Time.posixToMillis note.start) (Time.posixToMillis note.end))
+                (byKey model.played)
 
         heldNotes =
             List.concatMap (\note -> noteRect note (Time.posixToMillis note.start) now) (byKey model.held)
@@ -1436,7 +1515,12 @@ songRoll at size model song =
                 ++ List.concatMap
                     (\note ->
                         if modBy 12 note == 0 || modBy 12 note == 5 then
-                            rect (Color.midiRollColor { blackLane = False, line = True }) (Tuple.first (lane l note)) 0 1 l.rollHeight
+                            rect
+                                (Color.midiRollColor { blackLane = False, line = True })
+                                (Tuple.first (lane l note))
+                                0
+                                1
+                                l.rollHeight
 
                         else
                             []
@@ -1445,7 +1529,10 @@ songRoll at size model song =
 
         seconds =
             List.range (at // 1000 + 1) ((at + ahead) // 1000)
-                |> List.concatMap (\second -> rect (Color.midiRollColor { blackLane = False, line = True }) l.left (y (second * 1000)) width 1)
+                |> List.concatMap
+                    (\second ->
+                        rect (Color.midiRollColor { blackLane = False, line = True }) l.left (y (second * 1000)) width 1
+                    )
 
         startLine =
             if song.startPoint >= at && song.startPoint <= at + ahead then
@@ -1463,7 +1550,8 @@ songRoll at size model song =
                 Color.midiLitNoteColor note.channel
 
             else
-                Color.midiChannelColor { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity }
+                Color.midiChannelColor
+                    { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity }
 
         noteEdge note =
             if isLit note then
@@ -1539,7 +1627,12 @@ keys l keyColor userKey whites blacks =
                         lane l note
                 in
                 rect (keyColor note) x (l.rollHeight + 1) (w - 1) (l.keysHeight - 1)
-                    ++ userMarker note x (w - 1) (l.rollHeight + 1 + (l.keysHeight - 1) * 0.6) ((l.keysHeight - 1) * 0.4)
+                    ++ userMarker
+                        note
+                        x
+                        (w - 1)
+                        (l.rollHeight + 1 + (l.keysHeight - 1) * 0.6)
+                        ((l.keysHeight - 1) * 0.4)
             )
             whites
         ++ List.concatMap

@@ -251,7 +251,13 @@ squareView model i =
     in
     Ui.selectableButton { id = TicTacToe (TicTacToe.Types.Square i), pad = Ui.noPadding }
         isWinning
-        (Ui.center { size = squareSize } (Ui.customText Big [ { text = label, color = Color.textColor, font = sans, decorations = [], link = Nothing } ]))
+        (Ui.center
+            { size = squareSize }
+            (Ui.customText
+                Big
+                [ { text = label, color = Color.textColor, font = sans, decorations = [], link = Nothing } ]
+            )
+        )
 
 
 {-| The window's size, worked out once.

@@ -529,7 +529,26 @@ type App
 -}
 allApps : List App
 allApps =
-    [ DebugApp, NetworkApp, WeatherApp, AboutApp, NewsApp, HackerNewsApp, EmailApp, WebViewerApp, AsciiCollabApp, CalculatorApp, TicTacToeApp, PaintApp, EditorApp, CodeApp, ScreenshotViewerApp, InstallApp, HistoryApp, ModelViewerApp, MidiViewerApp ]
+    [ DebugApp
+    , NetworkApp
+    , WeatherApp
+    , AboutApp
+    , NewsApp
+    , HackerNewsApp
+    , EmailApp
+    , WebViewerApp
+    , AsciiCollabApp
+    , CalculatorApp
+    , TicTacToeApp
+    , PaintApp
+    , EditorApp
+    , CodeApp
+    , ScreenshotViewerApp
+    , InstallApp
+    , HistoryApp
+    , ModelViewerApp
+    , MidiViewerApp
+    ]
 
 
 {-| Msg and Model hold only plain data (no Json values or functions), so they can be
@@ -598,8 +617,12 @@ init =
     , reflashNeeded = Nothing
     , uiState =
         Ui.init
-            |> Ui.insertElement (MidiViewer MidiViewer.Types.TempoInput) (TextInputState (TextInput.paste "100" TextInput.init))
-            |> Ui.insertElement (MidiViewer MidiViewer.Types.DelayInput) (TextInputState (TextInput.paste "0" TextInput.init))
+            |> Ui.insertElement
+                (MidiViewer MidiViewer.Types.TempoInput)
+                (TextInputState (TextInput.paste "100" TextInput.init))
+            |> Ui.insertElement
+                (MidiViewer MidiViewer.Types.DelayInput)
+                (TextInputState (TextInput.paste "0" TextInput.init))
     , showUiBorders = False
     , uiSourceMap = Nothing
     , screenshotViewer = ScreenshotViewer.init
@@ -635,7 +658,10 @@ update msg model =
         { updated | asyncJobs = trackJobs msg effects updated.asyncJobs }
 
       else
-        { updated | typeCheck = TypeCheck.forgetResults updated.typeCheck, asyncJobs = trackJobs msg effects updated.asyncJobs }
+        { updated
+            | typeCheck = TypeCheck.forgetResults updated.typeCheck
+            , asyncJobs = trackJobs msg effects updated.asyncJobs
+        }
     , effects
     )
 
@@ -741,7 +767,13 @@ updateHelp msg model =
             case value of
                 Ok event ->
                     step event model
-                        |> Tuple.mapFirst (\next -> { next | code = Code.afterEvent next.uiState next.code, uiState = Code.syncSearch next.code next.uiState |> Code.syncChanges next.code })
+                        |> Tuple.mapFirst
+                            (\next ->
+                                { next
+                                    | code = Code.afterEvent next.uiState next.code
+                                    , uiState = Code.syncSearch next.code next.uiState |> Code.syncChanges next.code
+                                }
+                            )
 
                 Err error ->
                     ( model, [ Effect.Log ("couldn't read a message from the host: " ++ error) ] )
@@ -909,7 +941,8 @@ step event model =
                                         case Effect.bodyToString response.body of
                                             Just text ->
                                                 D.decodeString decoder text
-                                                    |> Result.mapError (\error -> FailedToDecodeBody (D.errorToString error))
+                                                    |> Result.mapError
+                                                        (\error -> FailedToDecodeBody (D.errorToString error))
 
                                             Nothing ->
                                                 Err (Effect.badBody response)
@@ -987,11 +1020,18 @@ step event model =
                                 n
                                 (case result of
                                     Ok response ->
-                                        Ok { status = response.status, body = Effect.bodyToString response.body |> Maybe.withDefault "" }
+                                        Ok
+                                            { status = response.status
+                                            , body = Effect.bodyToString response.body |> Maybe.withDefault ""
+                                            }
 
                                     Err (Effect.NetworkError why) ->
                                         -- What the host said, which tells a missing network from a refused one.
-                                        Err ("Couldn't reach GitHub (" ++ why ++ "). Is Elm OS online? The Network app connects it.")
+                                        Err
+                                            ("Couldn't reach GitHub ("
+                                                ++ why
+                                                ++ "). Is Elm OS online? The Network app connects it."
+                                            )
 
                                     Err error ->
                                         Err (Effect.httpErrorToString error)
@@ -1065,7 +1105,14 @@ step event model =
                                     ( model2, [] )
 
                                 Just ( display, Ui.ViewportType viewport ) ->
-                                    ( { model2 | uiState = Ui.dragScrollbar focus (uiMouseOn display model2.mouse) viewport model2.uiState }
+                                    ( { model2
+                                        | uiState =
+                                            Ui.dragScrollbar
+                                                focus
+                                                (uiMouseOn display model2.mouse)
+                                                viewport
+                                                model2.uiState
+                                      }
                                     , []
                                     )
 
@@ -1139,7 +1186,11 @@ step event model =
                                     [] ->
                                         ( { model
                                             | screenshots =
-                                                Ui.elementToScreenshot time (Display.uiScale display) model.uiState displayUi2
+                                                Ui.elementToScreenshot
+                                                    time
+                                                    (Display.uiScale display)
+                                                    model.uiState
+                                                    displayUi2
                                                     :: model.screenshots
                                             , screenshotViewer = ScreenshotViewer.screenshotAdded model.screenshotViewer
                                             , takingScreenshot = Nothing
@@ -1170,7 +1221,11 @@ step event model =
 
                             ( Paint (Paint.Types.ColorSlider channel), { relativePositionToUi } ) :: _ ->
                                 ( { model
-                                    | paint = Paint.startSlider channel (Coord.xRaw (Coord.minus relativePositionToUi cursor)) model.paint
+                                    | paint =
+                                        Paint.startSlider
+                                            channel
+                                            (Coord.xRaw (Coord.minus relativePositionToUi cursor))
+                                            model.paint
                                     , uiState = Ui.setFocus Nothing model.uiState
                                   }
                                 , []
@@ -1178,8 +1233,14 @@ step event model =
 
                             ( AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
                                 ( { model
-                                    | asciiCollab = AsciiCollab.clickGrid (Coord.minus relativePositionToUi cursor) model.asciiCollab
-                                    , uiState = Ui.setFocus (Just (AsciiCollab AsciiCollab.Types.GridArea)) model.uiState
+                                    | asciiCollab =
+                                        AsciiCollab.clickGrid
+                                            (Coord.minus relativePositionToUi cursor)
+                                            model.asciiCollab
+                                    , uiState =
+                                        Ui.setFocus
+                                            (Just (AsciiCollab AsciiCollab.Types.GridArea))
+                                            model.uiState
                                   }
                                 , []
                                 )
@@ -1219,7 +1280,13 @@ step event model =
                                     ( Code Code.Types.Input, True ) ->
                                         -- Ctrl+click on a name goes to its definition (or from
                                         -- its definition to where it is used).
-                                        case Code.ctrlClick (appUiSize CodeApp model3) model3.typeCheck model3.uiState model3.code of
+                                        case
+                                            Code.ctrlClick
+                                                (appUiSize CodeApp model3)
+                                                model3.typeCheck
+                                                model3.uiState
+                                                model3.code
+                                        of
                                             Just ( code, uiState ) ->
                                                 ( { model3 | code = code, uiState = uiState }, effects )
 
@@ -1266,7 +1333,18 @@ step event model =
                 Nothing ->
                     case paintCanvasUnderMouse model of
                         Just mouse ->
-                            ( { model | paint = Paint.wheel (appUiSize PaintApp model) mouse model.ctrl model.shift clicks model.paint }, [] )
+                            ( { model
+                                | paint =
+                                    Paint.wheel
+                                        (appUiSize PaintApp model)
+                                        mouse
+                                        model.ctrl
+                                        model.shift
+                                        clicks
+                                        model.paint
+                              }
+                            , []
+                            )
 
                         Nothing ->
                             scrollUnderMouse (Scroll.WheelClicks clicks) model
@@ -1274,7 +1352,18 @@ step event model =
         Scroll across pixels pinch ->
             case paintCanvasUnderMouse model of
                 Just mouse ->
-                    ( { model | paint = Paint.scrolledBy (appUiSize PaintApp model) mouse model.ctrl ( across, pixels ) pinch model.paint }, [] )
+                    ( { model
+                        | paint =
+                            Paint.scrolledBy
+                                (appUiSize PaintApp model)
+                                mouse
+                                model.ctrl
+                                ( across, pixels )
+                                pinch
+                                model.paint
+                      }
+                    , []
+                    )
 
                 Nothing ->
                     scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
@@ -1382,7 +1471,11 @@ step event model =
             else if model.uiState.focus == Just (Network Network.Types.PasswordInput) then
                 typeKey key model
 
-            else if model.uiState.focus == Just (ModelViewer ModelViewer.Types.EditInput) && model.modelViewer.isOpen then
+            else if
+                model.uiState.focus
+                    == Just (ModelViewer ModelViewer.Types.EditInput)
+                    && model.modelViewer.isOpen
+            then
                 ( modelViewerKey key model, [] )
 
             else if model.uiState.focus == Just (Editor Editor.Types.Input) then
@@ -1433,14 +1526,22 @@ step event model =
             else if
                 model.code.isOpen
                     && Code.findShown model.code
-                    && (model.uiState.focus == Just (Code Code.Types.FindInput) || model.uiState.focus == Just (Code Code.Types.ReplaceInput))
+                    && (model.uiState.focus
+                            == Just (Code Code.Types.FindInput)
+                            || model.uiState.focus
+                            == Just (Code Code.Types.ReplaceInput)
+                       )
             then
                 ( codeFindKey key model, [] )
 
             else if
                 model.code.isOpen
                     && model.code.committing
-                    && (model.uiState.focus == Just (Code Code.Types.TokenInput) || model.uiState.focus == Just (Code Code.Types.MessageInput))
+                    && (model.uiState.focus
+                            == Just (Code Code.Types.TokenInput)
+                            || model.uiState.focus
+                            == Just (Code Code.Types.MessageInput)
+                       )
             then
                 case model.uiState.focus of
                     Just focus ->
@@ -1460,7 +1561,11 @@ step event model =
                     Nothing ->
                         ( model, [] )
 
-            else if model.uiState.focus == Just (AsciiCollab AsciiCollab.Types.GridArea) && model.asciiCollab.isOpen then
+            else if
+                model.uiState.focus
+                    == Just (AsciiCollab AsciiCollab.Types.GridArea)
+                    && model.asciiCollab.isOpen
+            then
                 AsciiCollab.key (appUiSize AsciiCollabApp model) model.ctrl key model.asciiCollab
                     |> Tuple.mapFirst (\a -> { model | asciiCollab = a })
 
@@ -1470,7 +1575,14 @@ step event model =
             else if key == Keyboard.Spacebar && midiSpacebar model then
                 ( { model | midiViewer = MidiViewer.spacebar model.time model.midiViewer }, [] )
 
-            else if midiKeysGo model && not model.ctrl && not model.alt && not repeat && MidiViewer.hotkey key model.midiViewer /= Nothing then
+            else if
+                midiKeysGo model
+                    && not model.ctrl
+                    && not model.alt
+                    && not repeat
+                    && MidiViewer.hotkey key model.midiViewer
+                    /= Nothing
+            then
                 case MidiViewer.hotkey key model.midiViewer of
                     Just id ->
                         MidiViewer.onClick model.time id model.midiViewer
@@ -1491,10 +1603,18 @@ step event model =
                     _ ->
                         ( model, [] )
 
-            else if model.paint.isOpen && model.ctrl && (key == Keyboard.Character "z" || key == Keyboard.Character "Z") then
+            else if
+                model.paint.isOpen
+                    && model.ctrl
+                    && (key == Keyboard.Character "z" || key == Keyboard.Character "Z")
+            then
                 ( { model | paint = Paint.undoOrRedo model.shift model.paint }, [] )
 
-            else if model.paint.isOpen && model.ctrl && (key == Keyboard.Character "y" || key == Keyboard.Character "Y") then
+            else if
+                model.paint.isOpen
+                    && model.ctrl
+                    && (key == Keyboard.Character "y" || key == Keyboard.Character "Y")
+            then
                 ( { model | paint = Paint.redo model.paint }, [] )
 
             else
@@ -1539,7 +1659,8 @@ step event model =
             BootInfo.update bootInput model.bootInfo |> Tuple.mapFirst (\info -> { model | bootInfo = info })
 
         Brightness brightnessInput ->
-            Brightness.update brightnessInput model.brightness |> Tuple.mapFirst (\brightness -> { model | brightness = brightness })
+            Brightness.update brightnessInput model.brightness
+                |> Tuple.mapFirst (\brightness -> { model | brightness = brightness })
 
         Switching build ->
             -- Persist writes the snapshot before SwitchReady goes to the host. The
@@ -2141,7 +2262,11 @@ clickElement model id =
         TestSoundButton ->
             -- A little ahead, as the sound card plays what it is given some tens of ms
             -- later: a sound that starts "now" would lose its start.
-            ( { model | testSoundAt = Maybe.map (\time -> Time.millisToPosix (Time.posixToMillis time + 100)) model.time }, [] )
+            ( { model
+                | testSoundAt = Maybe.map (\time -> Time.millisToPosix (Time.posixToMillis time + 100)) model.time
+              }
+            , []
+            )
 
         ConfirmPowerButton ->
             ( { model | confirmPower = Nothing }
@@ -2181,7 +2306,12 @@ clickElement model id =
                     ( { model | ticTacToeOpen = False }, [] )
 
                 TicTacToe.Types.NewGameButton ->
-                    ( { model | ticTacToe = TicTacToe.init, uiState = Ui.setFocus (Just (TicTacToe TicTacToe.Types.Panel)) model.uiState }, [] )
+                    ( { model
+                        | ticTacToe = TicTacToe.init
+                        , uiState = Ui.setFocus (Just (TicTacToe TicTacToe.Types.Panel)) model.uiState
+                      }
+                    , []
+                    )
 
                 TicTacToe.Types.Square i ->
                     ( { model
@@ -2311,7 +2441,13 @@ openInWebViewer url model =
         , uiState =
             Ui.insertElement
                 (WebViewer WebViewer.Types.UrlInput)
-                (TextInputState { current = { cursorPosition = String.length url, cursorSize = 0, text = url }, undoHistory = [], redoHistory = [], lastClick = Nothing })
+                (TextInputState
+                    { current = { cursorPosition = String.length url, cursorSize = 0, text = url }
+                    , undoHistory = []
+                    , redoHistory = []
+                    , lastClick = Nothing
+                    }
+                )
                 opened.uiState
       }
     , case request of
@@ -2451,7 +2587,12 @@ singleLineKey id secret key model =
             { model
                 | uiState =
                     Ui.insertElement id
-                        (TextInputState (TextInput.paste (String.replace "\n" " " model.clipboard) (Ui.getTextInput id model.uiState)))
+                        (TextInputState
+                            (TextInput.paste
+                                (String.replace "\n" " " model.clipboard)
+                                (Ui.getTextInput id model.uiState)
+                            )
+                        )
                         model.uiState
             }
 
@@ -2532,7 +2673,9 @@ linkEmail model =
 
         password : String
         password =
-            Ui.getTextInput (Email (Email.Types.InputField Email.Types.PasswordField)) model.uiState |> .current |> .text
+            Ui.getTextInput (Email (Email.Types.InputField Email.Types.PasswordField)) model.uiState
+                |> .current
+                |> .text
     in
     if String.contains "@" address && not (String.isEmpty password) then
         Email.link
@@ -2757,7 +2900,14 @@ stringToAsyncRequestId string =
 
 httpGet : HttpRequestId -> String -> Effect
 httpGet id url =
-    Effect.Http { id = httpRequestIdToString id, method = "GET", url = url, headers = [], body = Effect.noBody, timeoutMs = Just (Duration.seconds 30) }
+    Effect.Http
+        { id = httpRequestIdToString id
+        , method = "GET"
+        , url = url
+        , headers = []
+        , body = Effect.noBody
+        , timeoutMs = Just (Duration.seconds 30)
+        }
 
 
 type HttpRequestId
@@ -3195,7 +3345,12 @@ dragSelect focus mouse position model =
             }
 
         Editor Editor.Types.Input ->
-            dragSelectMultiline (Editor Editor.Types.Input) (Editor.style (appUiSize EditorApp model)) mouse position model
+            dragSelectMultiline
+                (Editor Editor.Types.Input)
+                (Editor.style (appUiSize EditorApp model))
+                mouse
+                position
+                model
 
         Code Code.Types.Input ->
             dragSelectCode (codeStyle model) mouse position model
@@ -3413,7 +3568,13 @@ codeEditorKey style key model =
             { model | uiState = Ui.setFocus Nothing model.uiState }
 
         ( True, Keyboard.Character "v" ) ->
-            { model | uiState = Ui.insertElement id (CodeEditorState (CodeEditor.paste style model.clipboard editor)) model.uiState }
+            { model
+                | uiState =
+                    Ui.insertElement
+                        id
+                        (CodeEditorState (CodeEditor.paste style model.clipboard editor))
+                        model.uiState
+            }
 
         _ ->
             let
@@ -3556,7 +3717,9 @@ view model cursor display ui =
         hovered : Maybe UiId
         hovered =
             if (mouseDisplay model).id == display.id then
-                Ui.hoverIdOnly model.uiState (uiMouseOn display (mousePosition model)) ui |> List.head |> Maybe.map Tuple.first
+                Ui.hoverIdOnly model.uiState (uiMouseOn display (mousePosition model)) ui
+                    |> List.head
+                    |> Maybe.map Tuple.first
 
             else
                 Nothing
@@ -3607,7 +3770,10 @@ view model cursor display ui =
                             color
                             bounds
                             (Coord.xy (Coord.xRaw bottomRight) (Coord.yRaw topLeft))
-                            (Coord.xy (Coord.xRaw size - Coord.xRaw bottomRight) (Coord.yRaw bottomRight - Coord.yRaw topLeft))
+                            (Coord.xy
+                                (Coord.xRaw size - Coord.xRaw bottomRight)
+                                (Coord.yRaw bottomRight - Coord.yRaw topLeft)
+                            )
 
                 Nothing ->
                     []
@@ -3673,7 +3839,11 @@ uiSourceMapView model display ui =
                 if mouseHere && hoveredLine == Nothing then
                     case Ui.sourcesAt model.uiState (uiMouseOn display (mousePosition model)) ui of
                         { bounds } :: _ ->
-                            Sprite.rectangle (Color.rgba255 40 120 255 70) bounds bounds.topLeft (Coord.minus bounds.topLeft bounds.bottomRight)
+                            Sprite.rectangle
+                                (Color.rgba255 40 120 255 70)
+                                bounds
+                                bounds.topLeft
+                                (Coord.minus bounds.topLeft bounds.bottomRight)
                                 |> Sprite.toDevice scale
 
                         [] ->
@@ -3950,7 +4120,13 @@ paintStroke before after =
                 { after | paint = Paint.slideBy (Coord.xRaw by) after.paint }
 
             else if after.paint.panning then
-                { after | paint = Paint.panBy (appUiSize PaintApp after) (Coord.toTuple by |> Tuple.mapBoth toFloat toFloat) after.paint }
+                { after
+                    | paint =
+                        Paint.panBy
+                            (appUiSize PaintApp after)
+                            (Coord.toTuple by |> Tuple.mapBoth toFloat toFloat)
+                            after.paint
+                }
 
             else
                 after
@@ -4005,7 +4181,10 @@ scrollUnderMouse scrollBy model =
                 | screenshotViewer =
                     case scrollBy of
                         Scroll.WheelClicks clicks ->
-                            ScreenshotViewer.wheel (Coord.minus relativePositionToUi (uiMouse model)) clicks model.screenshotViewer
+                            ScreenshotViewer.wheel
+                                (Coord.minus relativePositionToUi (uiMouse model))
+                                clicks
+                                model.screenshotViewer
 
                         Scroll.ScrollPixels pixels ->
                             ScreenshotViewer.scrolledBy model.shift (Quantity.unwrap pixels) model.screenshotViewer
@@ -4022,10 +4201,22 @@ scrollUnderMouse scrollBy model =
                     -- The wheel and the touchpad move through the song.
                     case scrollBy of
                         Scroll.WheelClicks clicks ->
-                            ( { model | midiViewer = MidiViewer.scrolled model.time (toFloat (clicks * -wheelClickPixels)) model.midiViewer }, [] )
+                            ( { model
+                                | midiViewer =
+                                    MidiViewer.scrolled
+                                        model.time
+                                        (toFloat (clicks * -wheelClickPixels))
+                                        model.midiViewer
+                              }
+                            , []
+                            )
 
                         Scroll.ScrollPixels pixels ->
-                            ( { model | midiViewer = MidiViewer.scrolled model.time (Quantity.unwrap pixels) model.midiViewer }, [] )
+                            ( { model
+                                | midiViewer = MidiViewer.scrolled model.time (Quantity.unwrap pixels) model.midiViewer
+                              }
+                            , []
+                            )
 
                         Scroll.Momentum _ ->
                             ( model, [] )
@@ -4155,7 +4346,9 @@ warnIfWrongSize windowSize appElement =
             , ( Coord.origin
               , Ui.el
                     { pad = Ui.paddingXY 6 3
-                    , style = Ui.BorderAndFill { borderWidth = 2, borderColor = Color.errorColor, fillColor = Color.fillColor }
+                    , style =
+                        Ui.BorderAndFill
+                            { borderWidth = 2, borderColor = Color.errorColor, fillColor = Color.fillColor }
                     }
                     (Ui.colorText
                         Color.errorColor
@@ -4185,7 +4378,11 @@ noticeText model =
         Nothing ->
             case model.reflashNeeded of
                 Just build ->
-                    Just ("Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)")
+                    Just
+                        ("Build "
+                            ++ build
+                            ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
+                        )
 
                 Nothing ->
                     Nothing
@@ -4270,7 +4467,11 @@ appConfig app model =
         HackerNewsApp ->
             { name = "HackerNews"
             , view = \size -> HackerNews.view model.lazyCache size model.hackerNews
-            , limits = { min = Coord.xy 400 300, preferred = Coord.xy HackerNews.maxWindowWidth 1100, max = Coord.xy HackerNews.maxWindowWidth 100000 }
+            , limits =
+                { min = Coord.xy 400 300
+                , preferred = Coord.xy HackerNews.maxWindowWidth 1100
+                , max = Coord.xy HackerNews.maxWindowWidth 100000
+                }
             }
 
         EmailApp ->
@@ -4287,7 +4488,12 @@ appConfig app model =
 
         AsciiCollabApp ->
             { name = "AsciiCollab"
-            , view = \size -> AsciiCollab.view size (model.uiState.focus == Just (AsciiCollab AsciiCollab.Types.GridArea)) model.asciiCollab
+            , view =
+                \size ->
+                    AsciiCollab.view
+                        size
+                        (model.uiState.focus == Just (AsciiCollab AsciiCollab.Types.GridArea))
+                        model.asciiCollab
             , limits = { min = Coord.xy 400 300, preferred = Coord.xy 1200 800, max = Coord.xy 100000 100000 }
             }
 
@@ -4482,7 +4688,10 @@ draw msg beforeDraw =
                         -- The frame's step, as `update` took it.
                         elapsed : Duration
                         elapsed =
-                            List.head unfaded.frameIntervals |> Maybe.withDefault 0 |> clamp 0 1000 |> Duration.milliseconds
+                            List.head unfaded.frameIntervals
+                                |> Maybe.withDefault 0
+                                |> clamp 0 1000
+                                |> Duration.milliseconds
                     in
                     { unfaded | uiState = Ui.fadeScrollbars elapsed mouse hovered unfaded.uiState }
 
@@ -4514,10 +4723,17 @@ draw msg beforeDraw =
                         Nothing ->
                             ( Nothing, [] )
             in
-            ( { model | typeCheck = unfaded.typeCheck, lazyCache = Ui.lazyCache (List.map Tuple.second uis), imageCache = imageCache, testFacts = facts }
-            , Effect.SetCursor { image = Cursor.image (uiScale model) cursor, color = cursorColor model, scale = uiScale model }
+            ( { model
+                | typeCheck = unfaded.typeCheck
+                , lazyCache = Ui.lazyCache (List.map Tuple.second uis)
+                , imageCache = imageCache
+                , testFacts = facts
+              }
+            , Effect.SetCursor
+                { image = Cursor.image (uiScale model) cursor, color = cursorColor model, scale = uiScale model }
                 :: imageWrites
-                ++ Effect.Render (\() -> List.map2 (\scene triangles -> { scene | triangles = triangles }) scenes placed)
+                ++ Effect.Render
+                    (\() -> List.map2 (\scene triangles -> { scene | triangles = triangles }) scenes placed)
                 :: factLogs
                 ++ typeCheckJobs
             )
@@ -4624,7 +4840,10 @@ testFacts model uis =
     in
     [ json "pointer" (E.list E.int [ Coord.xRaw model.mouse, Coord.yRaw model.mouse ])
     , json "windows"
-        (E.list (\display -> E.list (\( app, _ ) -> E.string (appConfig app model).name) (windows model display)) model.displays)
+        (E.list
+            (\display -> E.list (\( app, _ ) -> E.string (appConfig app model).name) (windows model display))
+            model.displays
+        )
     , json "buttons"
         (E.list identity
             (List.concatMap (\( display, ui ) -> List.map (button display) (Ui.buttons model.uiState ui)) uis)
@@ -4747,7 +4966,8 @@ webSocketInput input model =
 
         WebSocketOpened id headers ->
             if id == AsciiCollab.socketId then
-                AsciiCollab.webSocketOpened (appUiSize AsciiCollabApp model) headers model.asciiCollab |> withAsciiCollab
+                AsciiCollab.webSocketOpened (appUiSize AsciiCollabApp model) headers model.asciiCollab
+                    |> withAsciiCollab
 
             else
                 ( model, [] )
@@ -4836,14 +5056,18 @@ toolbar model display =
                         , pad = small
                         , inFront = []
                         , style =
-                            Ui.BorderAndFill { borderWidth = 2, borderColor = Color.outlineColor, fillColor = Color.dangerColor }
+                            Ui.BorderAndFill
+                                { borderWidth = 2, borderColor = Color.outlineColor, fillColor = Color.dangerColor }
                         , borderAndFillFocus = Ui.defaultButtonBorderAndFillFocus
                         }
                         (Ui.text "Yes")
                     ]
 
                 Nothing ->
-                    [ Ui.selectableButton { id = About About.Types.OpenButton, pad = small } (openHere AboutApp) (Ui.text "About")
+                    [ Ui.selectableButton
+                        { id = About About.Types.OpenButton, pad = small }
+                        (openHere AboutApp)
+                        (Ui.text "About")
                     , Ui.selectableButton { id = NewsButton, pad = small } (openHere NewsApp) (Ui.text "Wikipedia")
                     , Ui.selectableButton
                         { id = HackerNews HackerNews.Types.OpenButton, pad = small }
@@ -4917,7 +5141,10 @@ toolbar model display =
                                 { id = Weather Weather.Types.OpenButton, pad = small }
                                 (openHere WeatherApp)
                                 (Ui.text "Weather")
-                           , Ui.selectableButton { id = DebugInfo DebugInfo.Types.OpenButton, pad = small } (openHere DebugApp) (Ui.text "Debug")
+                           , Ui.selectableButton
+                                { id = DebugInfo DebugInfo.Types.OpenButton, pad = small }
+                                (openHere DebugApp)
+                                (Ui.text "Debug")
                            , Ui.button { id = RestartButton, pad = small } (Ui.text "Restart")
                            , Ui.button { id = PowerOffButton, pad = small } (Ui.text "Power off")
                            ]
@@ -5008,7 +5235,9 @@ notice model text =
             Ui.el { pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }
                 (Ui.el
                     { pad = Ui.paddingXY 10 6
-                    , style = Ui.BorderAndFill { borderWidth = 2, borderColor = Color.outlineColor, fillColor = Color.fillColor }
+                    , style =
+                        Ui.BorderAndFill
+                            { borderWidth = 2, borderColor = Color.outlineColor, fillColor = Color.fillColor }
                     }
                     (Ui.text text)
                 )
@@ -5102,7 +5331,9 @@ modelViewerClick id model =
                         | modelViewer = viewer2
                         , uiState =
                             model.uiState
-                                |> Ui.insertElement (ModelViewer ModelViewer.Types.EditInput) (TextInputState (TextInput.withText text))
+                                |> Ui.insertElement
+                                    (ModelViewer ModelViewer.Types.EditInput)
+                                    (TextInputState (TextInput.withText text))
                                 |> Ui.setFocus (Just (ModelViewer ModelViewer.Types.EditInput))
                     }
 

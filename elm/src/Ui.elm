@@ -329,7 +329,10 @@ elementToScreenshotHelper model element acc =
             ( acc2, CodeEditor { id = id, style = data.style, underlines = data.underlines } )
 
         Text data ->
-            ( acc, Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
+            ( acc
+            , Text
+                { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing }
+            )
 
         Button data child ->
             let
@@ -517,7 +520,11 @@ getViewport id model =
 {-| A viewport's state, its offset kept inside its content as it is now: content that got
 shorter (a list that lost items) would otherwise show blank, scrolled past its end.
 -}
-shownViewport : { a | id : id, viewportHeight : Quantity Int UiPixels } -> ElementFull id lazy -> Model id -> ViewportModel
+shownViewport :
+    { a | id : id, viewportHeight : Quantity Int UiPixels }
+    -> ElementFull id lazy
+    -> Model id
+    -> ViewportModel
 shownViewport data child model =
     let
         state : ViewportModel
@@ -853,13 +860,25 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
                     shownViewport data child model
             in
             if overScrollbar local data.viewportHeight child then
-                case Scrollbar.press (viewportGeometry data.viewportHeight childSize) (scrolled viewportModel.offset) (Coord.yRaw local) of
+                case
+                    Scrollbar.press
+                        (viewportGeometry data.viewportHeight childSize)
+                        (scrolled viewportModel.offset)
+                        (Coord.yRaw local)
+                of
                     Just pressed ->
                         { model
                             | uiState =
                                 SeqDict.insert
                                     data.id
-                                    (ViewportState (scrollTo data.viewportHeight childSize pressed.scrolled { viewportModel | grab = Just pressed.grab }))
+                                    (ViewportState
+                                        (scrollTo
+                                            data.viewportHeight
+                                            childSize
+                                            pressed.scrolled
+                                            { viewportModel | grab = Just pressed.grab }
+                                        )
+                                    )
                                     model.uiState
                             , focus = Just data.id
                         }
@@ -1177,7 +1196,9 @@ text =
 -}
 colorText : Color -> String -> Element id
 colorText color string =
-    customText Sprite.Small [ { text = string, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+    customText
+        Sprite.Small
+        [ { text = string, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
 
 
 {-| Black text in the small monospace font. '\\n' starts a new line.
@@ -1343,7 +1364,12 @@ defaultButtonBorderAndFillHover =
 
 windowBorderAndFill : Style
 windowBorderAndFill =
-    BorderFillAndDots { borderWidth = 1, borderColor = Color.outlineColor, fillColor = Color.fillColor, dotColor = Color.dotGridColor }
+    BorderFillAndDots
+        { borderWidth = 1
+        , borderColor = Color.outlineColor
+        , fillColor = Color.fillColor
+        , dotColor = Color.dotGridColor
+        }
 
 
 customButton :
@@ -1758,7 +1784,11 @@ contentPosition data =
 
 {-| The inside of a viewport at `position`, which its content shows through.
 -}
-viewportInside : Coord UiPixels -> { a | viewportHeight : Quantity Int UiPixels } -> ElementFull id lazy -> Bounds UiPixels
+viewportInside :
+    Coord UiPixels
+    -> { a | viewportHeight : Quantity Int UiPixels }
+    -> ElementFull id lazy
+    -> Bounds UiPixels
 viewportInside position data child =
     { topLeft = position
     , bottomRight =
@@ -1775,7 +1805,10 @@ rowSize : Int -> List (ElementFull id lazy) -> Coord UiPixels
 rowSize gap children =
     let
         ( w, h ) =
-            List.foldl (\child ( x, y ) -> ( Coord.xRaw (sizeHelper child) + gap + x, max (Coord.yRaw (sizeHelper child)) y )) ( 0, 0 ) children
+            List.foldl
+                (\child ( x, y ) -> ( Coord.xRaw (sizeHelper child) + gap + x, max (Coord.yRaw (sizeHelper child)) y ))
+                ( 0, 0 )
+                children
     in
     Coord.xy
         (if List.isEmpty children then
@@ -1791,7 +1824,10 @@ columnSize : Int -> List (ElementFull id lazy) -> Coord UiPixels
 columnSize gap children =
     let
         ( w, h ) =
-            List.foldl (\child ( x, y ) -> ( max (Coord.xRaw (sizeHelper child)) x, Coord.yRaw (sizeHelper child) + gap + y )) ( 0, 0 ) children
+            List.foldl
+                (\child ( x, y ) -> ( max (Coord.xRaw (sizeHelper child)) x, Coord.yRaw (sizeHelper child) + gap + y ))
+                ( 0, 0 )
+                children
     in
     Coord.xy
         w
@@ -1805,7 +1841,12 @@ columnSize gap children =
 
 {-| Where each child of a row or column goes.
 -}
-childPositions : Bool -> Int -> Coord UiPixels -> List (ElementFull id lazy) -> List ( Coord UiPixels, ElementFull id lazy )
+childPositions :
+    Bool
+    -> Int
+    -> Coord UiPixels
+    -> List (ElementFull id lazy)
+    -> List ( Coord UiPixels, ElementFull id lazy )
 childPositions isRow gap position children =
     List.foldl
         (\child ( at, acc ) ->
@@ -1929,7 +1970,9 @@ text2 =
 -}
 colorText2 : Color -> String -> TargetSize -> Element id
 colorText2 color text3 =
-    customText2 Sprite.Small [ { text = text3, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+    customText2
+        Sprite.Small
+        [ { text = text3, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
 
 
 {-| `customText` that wraps to the target width, if there is one.
@@ -2078,7 +2121,13 @@ columnFromBottom gap children target =
 along the line, then the last with what they leave of `total`. `along` reads a size along
 the line; `targetFor` makes a child's target from its size along it.
 -}
-fromStart : (Coord UiPixels -> Int) -> (Maybe Int -> TargetSize) -> Maybe Int -> Int -> List (TargetSize -> Element id) -> List (Element id)
+fromStart :
+    (Coord UiPixels -> Int)
+    -> (Maybe Int -> TargetSize)
+    -> Maybe Int
+    -> Int
+    -> List (TargetSize -> Element id)
+    -> List (Element id)
 fromStart along targetFor total gap children =
     case List.reverse children of
         last :: before ->
@@ -2096,7 +2145,13 @@ fromStart along targetFor total gap children =
 {-| The children of a `rowFromRight` or `columnFromBottom`, made: all but the first with no
 size along the line, then the first with what they leave of `total`.
 -}
-fromEnd : (Coord UiPixels -> Int) -> (Maybe Int -> TargetSize) -> Maybe Int -> Int -> List (TargetSize -> Element id) -> List (Element id)
+fromEnd :
+    (Coord UiPixels -> Int)
+    -> (Maybe Int -> TargetSize)
+    -> Maybe Int
+    -> Int
+    -> List (TargetSize -> Element id)
+    -> List (Element id)
 fromEnd along targetFor total gap children =
     case children of
         first :: after ->
@@ -2199,11 +2254,15 @@ sourcesAtHelper model point clip position element found =
 
         -- What the first of `children` (each at its position) that has something at the
         -- point found.
-        firstOf : List ( Coord UiPixels, ElementFull id lazy ) -> Maybe (List { source : Source, bounds : Bounds UiPixels })
+        firstOf :
+            List ( Coord UiPixels, ElementFull id lazy )
+            -> Maybe (List { source : Source, bounds : Bounds UiPixels })
         firstOf children =
             findFirst (\( at, child ) -> sourcesAtHelper model point clip at child found) children
 
-        orItself : Maybe (List { source : Source, bounds : Bounds UiPixels }) -> Maybe (List { source : Source, bounds : Bounds UiPixels })
+        orItself :
+            Maybe (List { source : Source, bounds : Bounds UiPixels })
+            -> Maybe (List { source : Source, bounds : Bounds UiPixels })
         orItself result =
             case result of
                 Just _ ->
@@ -2221,7 +2280,11 @@ sourcesAtHelper model point clip position element found =
                     clip
                     position
                     child
-                    (case Bounds.intersection clip { topLeft = position, bottomRight = Coord.plus position elementSize } of
+                    (case
+                        Bounds.intersection
+                            clip
+                            { topLeft = position, bottomRight = Coord.plus position elementSize }
+                     of
                         Just visible ->
                             { source = source, bounds = visible } :: found
 
@@ -2249,7 +2312,10 @@ sourcesAtHelper model point clip position element found =
 
             Button data child ->
                 -- The ones in front first.
-                firstOf (List.reverse (List.map (Tuple.pair position) data.inFront) ++ [ ( Coord.plus (paddingTopLeft data.pad) position, child ) ])
+                firstOf
+                    (List.reverse (List.map (Tuple.pair position) data.inFront)
+                        ++ [ ( Coord.plus (paddingTopLeft data.pad) position, child ) ]
+                    )
                     |> orItself
 
             Row data children ->
@@ -2299,7 +2365,13 @@ sourcesAtHelper model point clip position element found =
                             contains point inside.topLeft (Coord.minus inside.topLeft inside.bottomRight)
                                 && not (overScrollbar (Coord.minus position point) data.viewportHeight child)
                         then
-                            sourcesAtHelper model point clip2 (Coord.plus (contentPosition viewportModel) position) child found
+                            sourcesAtHelper
+                                model
+                                point
+                                clip2
+                                (Coord.plus (contentPosition viewportModel) position)
+                                child
+                                found
                                 |> orItself
 
                         else
@@ -2387,7 +2459,12 @@ buttonsHelper model clip position element found =
         Viewport data child ->
             case Bounds.intersection clip (viewportInside position data child) of
                 Just inside ->
-                    buttonsHelper model inside (Coord.plus (contentPosition (shownViewport data child model)) position) child found
+                    buttonsHelper
+                        model
+                        inside
+                        (Coord.plus (contentPosition (shownViewport data child model)) position)
+                        child
+                        found
 
                 Nothing ->
                     found
@@ -2469,7 +2546,11 @@ textsIn element found =
 -- HOVER AND FOCUS
 
 
-hover : Model id -> Coord UiPixels -> Element id -> List ( Maybe id, { relativePositionToUi : Coord UiPixels, ui : Element id } )
+hover :
+    Model id
+    -> Coord UiPixels
+    -> Element id
+    -> List ( Maybe id, { relativePositionToUi : Coord UiPixels, ui : Element id } )
 hover uiState point (Element element) =
     hoverHelper uiState [] point Coord.origin element
         |> List.map (\( a, b ) -> ( a, { relativePositionToUi = b.relativePositionToUi, ui = Element b.ui } ))
@@ -2478,7 +2559,11 @@ hover uiState point (Element element) =
 {-| All of the elements with ids that contain the given point (usually the mouse cursor position).
 The first element in the list is the top most visible element.
 -}
-hoverIdOnly : Model id -> Coord UiPixels -> Element id -> List ( id, { relativePositionToUi : Coord UiPixels, ui : Element id } )
+hoverIdOnly :
+    Model id
+    -> Coord UiPixels
+    -> Element id
+    -> List ( id, { relativePositionToUi : Coord UiPixels, ui : Element id } )
 hoverIdOnly uiState point element =
     List.filterMap
         (\( maybeId, element2 ) ->
@@ -2509,14 +2594,24 @@ cursorAt uiState point element =
                     Cursor.Text
 
                 Element (TextInputMultiline data) ->
-                    if TextInputMultiline.overScrollbar data.style (Coord.minus relativePositionToUi point) (getTextInputMultiline id uiState) then
+                    if
+                        TextInputMultiline.overScrollbar
+                            data.style
+                            (Coord.minus relativePositionToUi point)
+                            (getTextInputMultiline id uiState)
+                    then
                         Cursor.Arrow
 
                     else
                         Cursor.Text
 
                 Element (CodeEditor data) ->
-                    if CodeEditor.overScrollbar data.style (Coord.minus relativePositionToUi point) (getCodeEditor id uiState) then
+                    if
+                        CodeEditor.overScrollbar
+                            data.style
+                            (Coord.minus relativePositionToUi point)
+                            (getCodeEditor id uiState)
+                    then
                         Cursor.Arrow
 
                     else
@@ -2620,7 +2715,10 @@ hoverHelper model hovers point position element =
             Text data ->
                 ( data.linkId
                     |> Maybe.andThen
-                        (\id -> Sprite.linkAt data.fontSize data.segments (Coord.minus position point) |> Maybe.map (\_ -> id))
+                        (\id ->
+                            Sprite.linkAt data.fontSize data.segments (Coord.minus position point)
+                                |> Maybe.map (\_ -> id)
+                        )
                 , { relativePositionToUi = position, ui = element }
                 )
                     :: hovers
@@ -2711,16 +2809,22 @@ findInputHelper model id position element =
                 Nothing
 
         Row data children ->
-            findFirst (\( at, child ) -> findInputHelper model id at child) (childPositions True data.gap position children)
+            findFirst
+                (\( at, child ) -> findInputHelper model id at child)
+                (childPositions True data.gap position children)
 
         Column data children ->
-            findFirst (\( at, child ) -> findInputHelper model id at child) (childPositions False data.gap position children)
+            findFirst
+                (\( at, child ) -> findInputHelper model id at child)
+                (childPositions False data.gap position children)
 
         Single data child ->
             findInputHelper model id (Coord.plus (paddingTopLeft data.pad) position) child
 
         InFront _ children ->
-            findFirst (\( coord, child ) -> findInputHelper model id (Coord.plus coord position) child) (List.reverse children)
+            findFirst
+                (\( coord, child ) -> findInputHelper model id (Coord.plus coord position) child)
+                (List.reverse children)
 
         Text _ ->
             Nothing
@@ -2733,7 +2837,10 @@ findInputHelper model id position element =
 
         Viewport data child ->
             if data.id == id then
-                Just (ViewportType { position = position, viewportHeight = data.viewportHeight, contentSize = sizeHelper child })
+                Just
+                    (ViewportType
+                        { position = position, viewportHeight = data.viewportHeight, contentSize = sizeHelper child }
+                    )
 
             else
                 findInputHelper model id (Coord.plus (contentPosition (shownViewport data child model)) position) child
@@ -2768,7 +2875,15 @@ findFirst f list =
 focused ids, on a screen with the given UI scale. A parent draws before its children, and
 `inFront` elements after the child.
 -}
-view : Model id -> Time.Posix -> UiScale -> Bool -> Maybe id -> Coord DevicePixels -> Element id -> List (Triangle DevicePixels)
+view :
+    Model id
+    -> Time.Posix
+    -> UiScale
+    -> Bool
+    -> Maybe id
+    -> Coord DevicePixels
+    -> Element id
+    -> List (Triangle DevicePixels)
 view uiState time scale showUiBorder maybeHover screenSize (Element element) =
     viewList
         uiState
@@ -2781,13 +2896,33 @@ view uiState time scale showUiBorder maybeHover screenSize (Element element) =
         element
 
 
-viewList : Model id -> Time.Posix -> UiScale -> Bool -> Maybe id -> Bounds UiPixels -> Coord UiPixels -> ElementFull id lazy -> List (Triangle DevicePixels)
+viewList :
+    Model id
+    -> Time.Posix
+    -> UiScale
+    -> Bool
+    -> Maybe id
+    -> Bounds UiPixels
+    -> Coord UiPixels
+    -> ElementFull id lazy
+    -> List (Triangle DevicePixels)
 viewList model time scale showUiBorder maybeHover clipBounds position element =
-    case Bounds.intersection clipBounds { topLeft = position, bottomRight = Coord.plus position (sizeHelper element) } of
+    case
+        Bounds.intersection
+            clipBounds
+            { topLeft = position, bottomRight = Coord.plus position (sizeHelper element) }
+    of
         Just viewport3 ->
             case element of
                 TextInput data ->
-                    TextInput.view scale viewport3 data.style position (model.focus == Just data.id) data.isValid (getTextInput data.id model).current
+                    TextInput.view
+                        scale
+                        viewport3
+                        data.style
+                        position
+                        (model.focus == Just data.id)
+                        data.isValid
+                        (getTextInput data.id model).current
 
                 TextInputMultiline data ->
                     let
@@ -2872,16 +3007,28 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                                 Nothing ->
                                     []
                            )
-                        ++ viewList model time scale showUiBorder maybeHover viewport3 (Coord.plus (paddingTopLeft data.pad) position) child
-                        ++ List.concatMap (viewList model time scale showUiBorder maybeHover viewport3 position) data.inFront
+                        ++ viewList
+                            model
+                            time
+                            scale
+                            showUiBorder
+                            maybeHover
+                            viewport3
+                            (Coord.plus (paddingTopLeft data.pad) position)
+                            child
+                        ++ List.concatMap
+                            (viewList model time scale showUiBorder maybeHover viewport3 position)
+                            data.inFront
 
                 Row data children ->
                     childPositions True data.gap position children
-                        |> List.concatMap (\( at, child ) -> viewList model time scale showUiBorder maybeHover viewport3 at child)
+                        |> List.concatMap
+                            (\( at, child ) -> viewList model time scale showUiBorder maybeHover viewport3 at child)
 
                 Column data children ->
                     childPositions False data.gap position children
-                        |> List.concatMap (\( at, child ) -> viewList model time scale showUiBorder maybeHover viewport3 at child)
+                        |> List.concatMap
+                            (\( at, child ) -> viewList model time scale showUiBorder maybeHover viewport3 at child)
 
                 Single data child ->
                     borderAndFillView
@@ -2897,10 +3044,15 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                                     BorderOnly { borderWidth = 1, borderColor = Color.focusedUiColor }
 
                                 FillOnly fillColor ->
-                                    BorderAndFill { borderWidth = 1, borderColor = Color.focusedUiColor, fillColor = fillColor }
+                                    BorderAndFill
+                                        { borderWidth = 1, borderColor = Color.focusedUiColor, fillColor = fillColor }
 
                                 BorderAndFill data2 ->
-                                    BorderAndFill { borderWidth = 1, borderColor = Color.focusedUiColor, fillColor = data2.fillColor }
+                                    BorderAndFill
+                                        { borderWidth = 1
+                                        , borderColor = Color.focusedUiColor
+                                        , fillColor = data2.fillColor
+                                        }
 
                                 BorderFillAndDots data2 ->
                                     BorderFillAndDots { data2 | borderWidth = 1, borderColor = Color.focusedUiColor }
@@ -2909,7 +3061,15 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                             data.style
                         )
                         data.cachedSize
-                        ++ viewList model time scale showUiBorder maybeHover viewport3 (Coord.plus (paddingTopLeft data.pad) position) child
+                        ++ viewList
+                            model
+                            time
+                            scale
+                            showUiBorder
+                            maybeHover
+                            viewport3
+                            (Coord.plus (paddingTopLeft data.pad) position)
+                            child
 
                 InFront _ children ->
                     List.concatMap
@@ -2989,7 +3149,13 @@ buttonCircleGrowSpeed =
     Quantity.rate (Units.ui 250) Duration.second
 
 
-borderAndFillView : UiScale -> Bounds UiPixels -> Coord UiPixels -> Style -> Coord UiPixels -> List (Triangle DevicePixels)
+borderAndFillView :
+    UiScale
+    -> Bounds UiPixels
+    -> Coord UiPixels
+    -> Style
+    -> Coord UiPixels
+    -> List (Triangle DevicePixels)
 borderAndFillView scale clipBounds position style size2 =
     case style of
         NoBorderOrFill ->
