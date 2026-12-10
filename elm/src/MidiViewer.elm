@@ -1078,9 +1078,13 @@ songControls now model =
                          else
                             "Mute (M)"
                         )
-                    , Ui.colorText Color.dimTextColor "Tempo %"
+                    , Ui.el
+                        { pad = Ui.paddingXY 0 3, style = Ui.NoBorderOrFill }
+                        (Ui.colorText Color.dimTextColor "Tempo %")
                     , Ui.textInput { id = UiId.MidiViewer TempoInput, style = inputStyle, isValid = True }
-                    , Ui.colorText Color.dimTextColor "Delay s"
+                    , Ui.el
+                        { pad = Ui.paddingXY 0 3, style = Ui.NoBorderOrFill }
+                        (Ui.colorText Color.dimTextColor "Delay s")
                     , Ui.textInput { id = UiId.MidiViewer DelayInput, style = inputStyle, isValid = True }
                     , openSong
                     ]
