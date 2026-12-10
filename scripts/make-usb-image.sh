@@ -29,8 +29,10 @@ guid() { echo "$1" | sed 's/^\(.\{8\}\)\(.\{4\}\)\(.\{4\}\)\(.\{4\}\)\(.\{12\}\)
 # FAT stores local times, so pin the time zone too.
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}" TZ=UTC
 
-# Room for the Model, its log and a few builds of the Elm program (about 10 MB each).
-data_mib=256
+# Room for the Model, its log and a few builds of the Elm program (about 130 MB each
+# in December 2026): an update downloads the new build beside the one running, and a
+# Code app build sits beside the deployed one.
+data_mib=1024
 tools_mib=$(( ($(stat -c %s "$tools") + 1048575) / 1048576 ))
 
 rm -f "$tmp" "$img" "$img.map"

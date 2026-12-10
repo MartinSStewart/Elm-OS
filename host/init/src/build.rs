@@ -73,7 +73,7 @@ const WORK: &str = "/run/elmos-build";
 /// compiling everything (eco's cache is only good in the same place, with the same files).
 const KEPT: &str = "/data/build";
 /// The room the data disk must have left, besides what's in KEPT, to keep the sources
-/// there (about 40 MB): the USB stick's 256 MiB data partition usually doesn't.
+/// there (about 40 MB): the USB stick's 1 GiB data partition may not.
 const KEPT_IF_FREE: u64 = 300 << 20;
 
 /// The stub that SourceCode.elm is in the repository; tools/wire fills it in.
