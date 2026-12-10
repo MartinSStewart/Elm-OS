@@ -1291,10 +1291,13 @@ step event model =
                                                 ( { model3 | code = code, uiState = uiState }, effects )
 
                                             Nothing ->
-                                                ( { model3 | selectingText = True }, effects )
+                                                ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
 
                                     _ ->
-                                        ( { model3 | selectingText = True }, effects )
+                                        -- Only a press on the focused text box itself starts a
+                                        -- drag selection (a button that moves the focus to a
+                                        -- text box, like the module list, must not).
+                                        ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
 
                             [] ->
                                 ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
