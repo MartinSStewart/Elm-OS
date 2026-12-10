@@ -51,6 +51,45 @@ suite =
                 in
                 Formatter.format text |> Expect.equal (Just text)
             )
+        , Test.test "breaks a line longer than 120 characters, outermost part first"
+            (\_ ->
+                Formatter.format
+                    (String.join "\n"
+                        [ "module A exposing (a)"
+                        , "{-| A doc comment"
+                        , "over three lines (rows inside comments count too)"
+                        , "-}"
+                        , "a = f [ \"one one one one one\", \"two two two two two\" ] (g \"three three three three three\" \"four four four four four four four\")"
+                        ]
+                    )
+                    |> Expect.equal
+                        (Just
+                            (String.join "\n"
+                                [ "module A exposing (a)"
+                                , ""
+                                , "{-| A doc comment"
+                                , "over three lines (rows inside comments count too)"
+                                , "-}"
+                                , ""
+                                , ""
+                                , "a ="
+                                , "    f"
+                                , "        [ \"one one one one one\", \"two two two two two\" ]"
+                                , "        (g \"three three three three three\" \"four four four four four four four\")"
+                                , ""
+                                ]
+                            )
+                        )
+            )
+        , Test.test "leaves a long line with nothing to break"
+            (\_ ->
+                let
+                    text : String
+                    text =
+                        "module A exposing (a)\n\n\na =\n    \"" ++ String.repeat 130 "x" ++ "\"\n"
+                in
+                Formatter.format text |> Expect.equal (Just text)
+            )
         , Test.test "code that doesn't parse gives Nothing"
             (\_ ->
                 Formatter.format "module A exposing (a)\n\na =\n    f (x\n" |> Expect.equal Nothing

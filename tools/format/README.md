@@ -5,6 +5,12 @@ Elm OS formats Elm code with this instead of the elm-format binary: `make format
 Its syntax tree keeps every comment in place (not in a side list), so it is also the base
 for later editor actions that need the whole tree.
 
+The Code app also breaks lines longer than 120 characters where it can (`Formatter.format`:
+before a call's first argument, a list's second item, an operator chain's first operator and
+so on, outermost first). elm-format keeps those line breaks, so `make format-check` accepts
+what it writes. `format.js ... --break-long-lines` does the same from `make`'s side, for
+example `node tools/format/format.js build/format.js --test --break-long-lines elm/src`.
+
 The formatter itself is in the main program's sources, `elm/src/Compiler`, `Common`, `Data`
 and `Extra` (`Formatter.format` is the way in), so on-device builds have it. This folder
 has the rest: `cli/FormatCli.elm` and `format.js`, which run it in node for `make`, and

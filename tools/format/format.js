@@ -9,13 +9,15 @@
 //       comments, positions and parentheses. With --expect-unchanged, every file must also already
 //       be formatted. Files that don't parse are skipped and listed.
 //
-// ELMJS is the compiled tools/format/cli/FormatCli.elm.
+// ELMJS is the compiled tools/format/cli/FormatCli.elm. With --break-long-lines, formatting also
+// breaks lines longer than 120 characters where it can, as the Code app does (Formatter.format).
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
 const [elmJs, mode, ...rest] = process.argv.slice(2);
 const expectUnchanged = rest.includes('--expect-unchanged');
+const breakLongLines = rest.includes('--break-long-lines');
 const paths = rest.filter(a => !a.startsWith('--'));
 
 // eco's JS prints "Compiled in DEV mode..." with console.warn when it loads
@@ -33,7 +35,7 @@ app.ports.formatResult.subscribe(result => {
 function request(source, syntaxTree) {
   return new Promise(resolve => {
     waiting = resolve;
-    app.ports.formatRequest.send({ source, syntaxTree });
+    app.ports.formatRequest.send({ source, syntaxTree, breakLongLines });
   });
 }
 const format = source => request(source, false);
