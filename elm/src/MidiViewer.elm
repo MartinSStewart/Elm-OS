@@ -1047,7 +1047,7 @@ files browser size =
 
 openSong : Ui.Element UiId.UiId
 openSong =
-    Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.paddingXY 6 3 } (Ui.text "Open .mid file (O)")
+    Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.paddingXY 6 3 } (hotkeyLabel "" "O" "pen .mid file")
 
 
 {-| Playing the song: where it is, and buttons to move about in it.
@@ -1058,25 +1058,25 @@ songControls now model =
         Just song ->
             let
                 button id label =
-                    Ui.button { id = UiId.MidiViewer id, pad = Ui.paddingXY 6 3 } (Ui.text label)
+                    Ui.button { id = UiId.MidiViewer id, pad = Ui.paddingXY 6 3 } label
             in
             Ui.column 4
                 [ Ui.row 6
                     [ button PlayButton
                         (if isPlaying now song then
-                            "Pause (P)"
+                            hotkeyLabel "" "P" "ause"
 
                          else
-                            "Play (P)"
+                            hotkeyLabel "" "P" "lay"
                         )
-                    , button ToStartButton "Reset (Space)"
-                    , button SetStartButton "Start here (S)"
+                    , button ToStartButton (Ui.text "Reset (Space)")
+                    , button SetStartButton (hotkeyLabel "" "S" "tart here")
                     , button MuteButton
                         (if model.muted then
-                            "Unmute (M)"
+                            hotkeyLabel "U" "m" "ute"
 
                          else
-                            "Mute (M)"
+                            hotkeyLabel "" "M" "ute"
                         )
                     , Ui.el
                         { pad = Ui.paddingXY 0 3, style = Ui.NoBorderOrFill }
@@ -1103,6 +1103,21 @@ songControls now model =
             Ui.row
                 16
                 [ Ui.colorText Color.dimTextColor "No song open.", openSong ]
+
+
+{-| A button label whose hotkey letter is underlined: `hotkeyLabel "" "P" "lay"` is "Play" with
+the P underlined.
+-}
+hotkeyLabel : String -> String -> String -> Ui.Element id
+hotkeyLabel before key after =
+    let
+        segment decorations string =
+            { text = string, color = Color.textColor, font = Sprite.Sans Sprite.Regular, decorations = decorations, link = Nothing }
+    in
+    Ui.customText Sprite.Small
+        (List.filter (\seg -> seg.text /= "")
+            [ segment [] before, segment [ Sprite.Underline ] key, segment [] after ]
+        )
 
 
 {-| Minutes, seconds and tenths: 1:05.3
