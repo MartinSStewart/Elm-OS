@@ -447,19 +447,19 @@ if not usb:
 
     # A song from a USB stick: the host mounts it read-only under /media
     # (host/init/src/removable.rs), the app looks through it and opens the .mid file.
-    press("Open .mid file (O)")
+    press("Open .mid file")
     press("sda/")
     press("Scale.mid")
     facts.wait("midi", lambda midi: (midi["song"] or {}).get("notes") == 16, "the MIDI app to open Scale.mid from the USB stick")
-    press("Play (P)")
+    press("Play")
     facts.wait("midi", lambda midi: midi["song"]["playing"], "the song to play")
     time.sleep(1.5)
     # Paused before the start point is set: Scale.mid is short, and under TCG a few slow
     # seconds can play it to its end, where the button reads Play again.
-    press("Pause (P)")
+    press("Pause")
     facts.wait("midi", lambda midi: not midi["song"]["playing"], "Pause to stop the song")
     save_png(screen(), f"{ROOT}/build/midi-song.png")
-    press("Start here (S)")
+    press("Start here")
     facts.wait("midi", lambda midi: midi["song"]["startPoint"] > 0, "Start here to set the start point")
     cmd("send-key", keys=[{"type": "qcode", "data": "spc"}])
     facts.wait("midi", lambda midi: midi["song"]["playing"], "Space to play from the start point")
