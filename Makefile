@@ -75,10 +75,13 @@ include versions.mk
 ECO_PATCHED ?= 1
 ECO_DIR    ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/elm-os/eco-$(ECO_VER)$(if $(filter 1,$(ECO_PATCHED)),-patched)
 ifeq ($(origin ECO),undefined)
-# eco compiles an object in this many pieces at once. Its
-# default is one per core, but the bytes depend on the count, so it's fixed: builds on computers
-# with other numbers of cores stay the same. host/init/src/build.rs uses the same number.
-export ECO_SPLIT_CODEGEN := 4
+# eco splits an object into this many pieces and compiles them in parallel, one per core at a
+# time (ECO_SPLIT_MAX_WORKERS). Its default count is four per core, but the bytes depend on the
+# count, so it's fixed: builds on computers with other numbers of cores stay the same (the number
+# of pieces at a time doesn't change them). Sixteen small pieces took 4.6 GiB at the peak and four
+# big ones 8.3 GiB, in the same time (Elm OS on 4 cores, eco f6efcbb, 2026-12-11).
+# host/init/src/build.rs uses the same number.
+export ECO_SPLIT_CODEGEN := 16
 # eco's "dev" optimization tier with each piece optimized at O1: a
 # one-line rebuild took 145 s instead of 172 s at the default (cgu tier, O2), on 4 cores, and
 # `make bench` ran as fast (2026-11-28). host/init/src/build.rs uses the same.

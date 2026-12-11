@@ -1,12 +1,9 @@
 #!/bin/bash
 # Build eco, the Elm compiler, for Elm OS: eco's source at versions.mk's ECO_COMMIT, with the
-# patches in tools/eco-patched applied (0003: eco/system's FlatArray, an immutable array in one
-# flat heap array, for the font tables; 0004: the parallel backend's split moves each function into
-# its piece instead of cloning it, so the program isn't held twice at the peak; 0005: a fused
-# Bytes encoder still defines the lambdas it inlined, which Audio.fromSamples needs; 0006: a fused
-# decoder skips the bytes of `bytes n |> andThen (\_ -> ...)` instead of copying them, for the
-# audio mixer; 0001 and 0002 are in eco's master now). Each patch is a branch of
-# MartinSStewart/eco-compiler offered to eco (eco-flat-array).
+# patches in tools/eco-patched applied, if there are any. There are none now: every patch Elm OS
+# had (0001-0006: string search, parallel object output, FlatArray, the split moving functions
+# into their pieces, fused encoder lambdas, skipping unused fused `bytes`) is in eco's master.
+# A new patch goes there as NNNN-name.patch, a branch of MartinSStewart/eco-compiler offered to eco.
 #
 #   usage: tools/build-patched-eco.sh DIR [--unpatched]
 #
@@ -40,7 +37,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 log() { echo "$@" >&2; }
 
 patches=()
-[ "$patched" = 1 ] && patches=("$repo"/tools/eco-patched/*.patch)
+[ "$patched" = 1 ] && { shopt -s nullglob; patches=("$repo"/tools/eco-patched/*.patch); shopt -u nullglob; }
 key=$( { grep '^ECO_' "$repo/versions.mk"; cat "$0"; echo "patched=$patched"; \
     for f in "${patches[@]}"; do basename "$f"; cat "$f"; done; } | sha256sum | cut -c1-16)
 mkdir -p "$dir"
@@ -97,7 +94,7 @@ if ! built; then
     tmp=$(mktemp -d "$dir/.tmp.XXXXXX")
     git clone -q --filter=blob:none https://github.com/eco-lang/eco-compiler.git "$tmp/src" >&2
     git -C "$tmp/src" -c advice.detachedHead=false checkout -q "$ECO_COMMIT"
-    [ "$patched" = 0 ] || git -C "$tmp/src" apply "${patches[@]}"
+    [ "${#patches[@]}" = 0 ] || git -C "$tmp/src" apply "${patches[@]}"
     dockerfile=${ECO_DOCKERFILE:-$tmp/src/docker/static-build.Dockerfile}
     # shellcheck disable=SC2086
     DOCKER_BUILDKIT=1 "$docker" build ${ECO_DOCKER_FLAGS:-} \
