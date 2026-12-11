@@ -1,6 +1,7 @@
 module Paint exposing
     ( Canvas
     , Model
+    , Picture
     , Saved
     , Stroke
     , chooseColor
@@ -50,6 +51,7 @@ import Coord exposing (Coord)
 import Dict exposing (Dict)
 import Hex
 import Image exposing (Image)
+import LargeData exposing (LargeData)
 import Paint.ColorSpace as ColorSpace
 import Paint.Types exposing (Space(..))
 import Set exposing (Set)
@@ -89,7 +91,7 @@ type alias Model =
     -- Whether the window shows the pictures to open instead of the canvas.
     , picking : Bool
 
-    -- The pixels of each chunk the canvases (the saved ones too) have, by its hash (Image.Chunk). A chunk
+    -- The pixels of each chunk the canvases (not the saved ones) have, by its hash (Image.Chunk). A chunk
     -- is here once however many canvases (and places in them) have it, so a snapshot holds
     -- it once: most chunks of a canvas are the same as in the canvas before it, and a big
     -- blank canvas is one chunk. Chunks no canvas has any more are dropped (`prune`).
@@ -109,11 +111,20 @@ type alias Model =
     }
 
 
-{-| A picture kept with Save: the canvas as it was, under a name.
+{-| A picture kept with Save: the canvas as it was, under a name. Its pixels are LargeData,
+so they needn't stay in memory while it isn't open.
 -}
 type alias Saved =
     { name : String
-    , canvas : Canvas
+    , picture : LargeData Picture
+    }
+
+
+{-| A canvas with the pixels of its chunks (each distinct one once), by hash.
+-}
+type alias Picture =
+    { canvas : Canvas
+    , pixels : Dict ( Int, Int ) Bytes
     }
 
 
@@ -326,7 +337,7 @@ prune model =
         used =
             List.foldl (\canvas set -> Array.foldl Set.insert set canvas.chunks)
                 (Set.singleton blankChunk.hash)
-                (model.canvas :: model.undoable ++ model.redoable ++ List.map .canvas model.saved)
+                (model.canvas :: model.undoable ++ model.redoable)
     in
     { model | pixels = Dict.filter (\hash _ -> Set.member hash used) model.pixels }
 
@@ -966,12 +977,23 @@ nextName saved =
     find 1
 
 
-{-| Keeps the canvas as a picture. Only the chunks no other canvas has add to the Model's size.
+{-| Keeps the canvas as a picture, with the pixels of its chunks.
 -}
 save : Model -> Model
 save model =
+    let
+        used : Set ( Int, Int )
+        used =
+            Array.foldl Set.insert Set.empty model.canvas.chunks
+
+        picture : Picture
+        picture =
+            { canvas = model.canvas
+            , pixels = Dict.filter (\hash _ -> Set.member hash used) model.pixels
+            }
+    in
     { model
-        | saved = { name = nextName model.saved, canvas = model.canvas } :: model.saved
+        | saved = { name = nextName model.saved, picture = LargeData.set picture } :: model.saved
         , picking = True
         , stroke = Nothing
         , panning = False
@@ -987,11 +1009,21 @@ openSaved windowSize name model =
             let
                 remembered =
                     remember model
+
+                picture : Picture
+                picture =
+                    LargeData.get saved.picture
             in
             panBy
                 windowSize
                 ( 0, 0 )
-                { remembered | canvas = saved.canvas, picking = False, stroke = Nothing, panning = False }
+                { remembered
+                    | canvas = picture.canvas
+                    , pixels = Dict.union remembered.pixels picture.pixels
+                    , picking = False
+                    , stroke = Nothing
+                    , panning = False
+                }
                 |> prune
 
         [] ->
@@ -1114,7 +1146,7 @@ onClick windowSize id model =
             openSaved windowSize name model
 
         Paint.Types.DeleteButton name ->
-            prune { model | saved = List.filter (\saved -> saved.name /= name) model.saved }
+            { model | saved = List.filter (\saved -> saved.name /= name) model.saved }
 
         Paint.Types.SpriteButton name scale ->
             openSprite windowSize scale name model

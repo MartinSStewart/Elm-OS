@@ -26,6 +26,7 @@ blocks they are; below that, they are blended (`Sprite.Linear`).
 
 import Color
 import Coord exposing (Coord)
+import LargeData exposing (LargeData)
 import ScreenshotViewer.Types as Types
 import Sprite exposing (Sampling(..), Triangle)
 import Ui exposing (Element)
@@ -134,7 +135,7 @@ screenshotAdded model =
 {-| A click on one of the viewer's buttons. Takes the UI scale of the screen the viewer is
 on, the area the picture is in, and the screenshots.
 -}
-onClick : UiScale -> Coord UiPixels -> List Ui.Screenshot -> Types.UiId -> Model -> Model
+onClick : UiScale -> Coord UiPixels -> List (LargeData Ui.Screenshot) -> Types.UiId -> Model -> Model
 onClick scale area screenshots id model =
     case id of
         Types.OpenButton ->
@@ -147,7 +148,7 @@ onClick scale area screenshots id model =
             model
 
         Types.Preview index ->
-            case nth index screenshots of
+            case nth index screenshots |> Maybe.map LargeData.get of
                 Just screenshot ->
                     fit scale area screenshot { model | selected = Just index }
 
@@ -167,7 +168,7 @@ onClick scale area screenshots id model =
             zoomAbout (centre area) (1 / model.zoom) model
 
         Types.FitButton ->
-            case Maybe.andThen (\index -> nth index screenshots) model.selected of
+            case Maybe.andThen (\index -> nth index screenshots) model.selected |> Maybe.map LargeData.get of
                 Just screenshot ->
                     fit scale area screenshot model
 
@@ -293,7 +294,7 @@ nth index list =
 
 {-| The viewer's window, filling a window of the given size (UI pixels).
 -}
-view : UiScale -> Coord UiPixels -> List Ui.Screenshot -> Model -> Element UiId
+view : UiScale -> Coord UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Element UiId
 view scale window screenshots model =
     let
         area =
@@ -345,7 +346,7 @@ text =
     Ui.text
 
 
-previewList : UiScale -> Int -> List Ui.Screenshot -> Model -> Element UiId
+previewList : UiScale -> Int -> List (LargeData Ui.Screenshot) -> Model -> Element UiId
 previewList scale height screenshots model =
     Ui.viewport
         { id = ScreenshotViewer Types.PreviewList
@@ -363,7 +364,7 @@ previewList scale height screenshots model =
                 ]
 
              else
-                List.indexedMap (preview scale model) screenshots
+                List.indexedMap (\index screenshot -> preview scale model index (LargeData.get screenshot)) screenshots
             )
         )
 
@@ -394,7 +395,7 @@ preview scale model index screenshot =
         )
 
 
-imageArea : UiScale -> Coord UiPixels -> List Ui.Screenshot -> Model -> Element UiId
+imageArea : UiScale -> Coord UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Element UiId
 imageArea scale area screenshots model =
     let
         background : List (Triangle UiPixels)
@@ -408,7 +409,7 @@ imageArea scale area screenshots model =
             { size = area
             , triangles =
                 background
-                    ++ (case Maybe.andThen (\index -> nth index screenshots) model.selected of
+                    ++ (case Maybe.andThen (\index -> nth index screenshots) model.selected |> Maybe.map LargeData.get of
                             Just screenshot ->
                                 pictureTriangles scale model.zoom model.offset area screenshot
 

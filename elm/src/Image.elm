@@ -1,9 +1,12 @@
 module Image exposing
     ( Chunk
     , Image
+    , Pixels
     , chunkFromPixels
     , chunkPixels
     , chunkSize
+    , fromPixels
+    , shrinkToFit
     )
 
 {-| Pictures in colour, such as the paint program's canvas: a grid of 32 x 32 pixel
@@ -28,6 +31,16 @@ import Bytes.Encode as BE
 type alias Image =
     { across : Int
     , chunks : Array Chunk
+    }
+
+
+{-| A picture as its pixels, row by row, `width` to a row, each 0xRRGGBBAA (as
+Color.toInt): what Png and Jpeg decode, and `fromPixels` makes an Image of.
+-}
+type alias Pixels =
+    { width : Int
+    , height : Int
+    , pixels : Array Int
     }
 
 
@@ -92,3 +105,91 @@ hash pixels =
                 pixels
     in
     ( a * 67108864 + b, c )
+
+
+{-| An image from pixels row by row, each 0xRRGGBBAA, `width` to a row. The chunks at the
+right and bottom edges are filled out with transparent pixels.
+-}
+fromPixels : Pixels -> Image
+fromPixels picture =
+    let
+        across =
+            (picture.width + chunkSize - 1) // chunkSize
+
+        down =
+            (picture.height + chunkSize - 1) // chunkSize
+
+        pixelAt x y =
+            if x < picture.width && y < picture.height then
+                Array.get (y * picture.width + x) picture.pixels |> Maybe.withDefault 0
+
+            else
+                0
+
+        chunkAt index =
+            let
+                left =
+                    modBy across index * chunkSize
+
+                top =
+                    index // across * chunkSize
+            in
+            chunkFromPixels
+                (Array.initialize (chunkSize * chunkSize)
+                    (\i -> pixelAt (left + modBy chunkSize i) (top + i // chunkSize))
+                )
+    in
+    { across = across
+    , chunks = Array.initialize (across * down) chunkAt
+    }
+
+
+{-| Makes a picture at most `limit` pixels across and down, by averaging each square of
+pixels (of a whole number of them a side) into one. One that fits is left as it is.
+-}
+shrinkToFit : Int -> Pixels -> Pixels
+shrinkToFit limit picture =
+    let
+        factor =
+            (max picture.width picture.height + limit - 1) // limit
+    in
+    if factor <= 1 then
+        picture
+
+    else
+        let
+            width =
+                picture.width // factor
+
+            height =
+                picture.height // factor
+
+            channel shift pixel =
+                modBy 256 (pixel // shift)
+
+            average x y =
+                let
+                    samples =
+                        List.concatMap
+                            (\dy ->
+                                List.map
+                                    (\dx ->
+                                        Array.get ((y * factor + dy) * picture.width + x * factor + dx) picture.pixels
+                                            |> Maybe.withDefault 0
+                                    )
+                                    (List.range 0 (factor - 1))
+                            )
+                            (List.range 0 (factor - 1))
+
+                    count =
+                        factor * factor
+
+                    mean shift =
+                        List.foldl (\pixel sum -> sum + channel shift pixel) 0 samples // count
+                in
+                mean 16777216 * 16777216 + mean 65536 * 65536 + mean 256 * 256 + mean 1
+        in
+        { width = width
+        , height = height
+        , pixels = Array.initialize (width * height) (\i -> average (modBy width i) (i // width))
+        }

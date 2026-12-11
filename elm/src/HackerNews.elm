@@ -23,7 +23,6 @@ and replies are hidden at first under a comment with more than 8 of them.
 
 -}
 
-import Bytes exposing (Bytes)
 import Color
 import Coord exposing (Coord)
 import Dict exposing (Dict)
@@ -108,7 +107,7 @@ maxExpandedChildren =
 -- UPDATE
 
 
-gotHttpRequest : HttpRequestId -> Result Effect.HttpError { status : Int, body : Bytes } -> Model -> Model
+gotHttpRequest : HttpRequestId -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
 gotHttpRequest requestId result model =
     case requestId of
         TopPostsRequest ->

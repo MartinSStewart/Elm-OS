@@ -18,6 +18,7 @@ import Code.Types
 import DebugInfo.Types
 import Display exposing (Display)
 import Install.Types
+import LargeData exposing (LargeData)
 import MidiViewer.Types
 import Network
 import Network.Ipv4 as Ipv4 exposing (Ipv4)
@@ -68,7 +69,7 @@ type ToElm
       -- ids of the WebSockets open now (any other is closed).
     | DataDisk (Maybe String) (List String) (List String)
       -- id, status (404 included), body (Effect.bodyToString reads text)
-    | HttpResponse String Int Bytes
+    | HttpResponse String Int (LargeData Bytes)
       -- id, what went wrong, the host's message
     | HttpError String HttpFailure String
       -- Sorted; Nothing if the directory can't be listed.
@@ -283,7 +284,7 @@ decoder =
                             (P.decodeList P.decodeString)
 
                     16 ->
-                        BD.map3 HttpResponse P.decodeString P.decodeUnsigned P.decodeBytes
+                        BD.map3 HttpResponse P.decodeString P.decodeUnsigned (BD.map LargeData.set P.decodeBytes)
 
                     17 ->
                         BD.map3 HttpError P.decodeString httpFailure P.decodeString

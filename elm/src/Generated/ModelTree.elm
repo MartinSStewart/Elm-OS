@@ -2904,6 +2904,32 @@ choose_History_Types_UiId put i =
             ModelTree.apply put History.Types.DetailViewport
 
 
+tree_Image_Chunk put value =
+    ModelTree.record [ "hash", "pixels" ] (field_Image_Chunk put value)
+
+
+field_Image_Chunk put value i =
+    case i of
+        0 ->
+            ModelTree.tuple2 ModelTree.int ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | hash = x })) value.hash
+
+        _ ->
+            ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
+
+
+tree_Image_Image put value =
+    ModelTree.record [ "across", "chunks" ] (field_Image_Image put value)
+
+
+field_Image_Image put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | across = x })) value.across
+
+        _ ->
+            ModelTree.array tree_Image_Chunk (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x })) value.chunks
+
+
 tree_Install_Choice put value =
     case value of
         Install.InstallOn _ _ ->
@@ -3533,7 +3559,7 @@ field_Main_Model put value i =
             ModelTree.maybe tree_Main_ScreenshotPreview (ModelTree.Put (\x -> ModelTree.apply put { value | takingScreenshot = x })) value.takingScreenshot
 
         61 ->
-            ModelTree.list tree_Ui_Screenshot (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
+            ModelTree.list (ModelTree.opaqueTree "LargeData.LargeData") (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
 
         62 ->
             ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
@@ -4735,8 +4761,21 @@ field_Paint_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | panning = x })) value.panning
 
 
+tree_Paint_Picture put value =
+    ModelTree.record [ "canvas", "pixels" ] (field_Paint_Picture put value)
+
+
+field_Paint_Picture put value i =
+    case i of
+        0 ->
+            tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | canvas = x })) value.canvas
+
+        _ ->
+            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
+
+
 tree_Paint_Saved put value =
-    ModelTree.record [ "name", "canvas" ] (field_Paint_Saved put value)
+    ModelTree.record [ "name", "picture" ] (field_Paint_Saved put value)
 
 
 field_Paint_Saved put value i =
@@ -4745,7 +4784,7 @@ field_Paint_Saved put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
 
         _ ->
-            tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | canvas = x })) value.canvas
+            ModelTree.opaqueTree "LargeData.LargeData" (ModelTree.Put (\x -> ModelTree.apply put { value | picture = x })) value.picture
 
 
 tree_Paint_Stroke put value =
@@ -5972,6 +6011,57 @@ choose_Weather_Types_UiId put i =
             ModelTree.apply put Weather.Types.CloseButton
 
 
+tree_WebViewer_Block put value =
+    case value of
+        WebViewer.TextBlock _ ->
+            ModelTree.variant "TextBlock" 1 (args_WebViewer_Block put value) [] (ModelTree.unchanged put value)
+
+        WebViewer.ImageBlock _ ->
+            ModelTree.variant "ImageBlock" 1 (args_WebViewer_Block put value) [] (ModelTree.unchanged put value)
+
+
+args_WebViewer_Block put value i =
+    case value of
+        WebViewer.TextBlock a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.TextBlock new))) a0
+
+        WebViewer.ImageBlock a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageBlock new))) a0
+
+
+tree_WebViewer_ImageState put value =
+    case value of
+        WebViewer.ImageLoading ->
+            ModelTree.variant "ImageLoading" 0 (args_WebViewer_ImageState put value) names_WebViewer_ImageState (choose_WebViewer_ImageState put)
+
+        WebViewer.ImageLoaded _ ->
+            ModelTree.variant "ImageLoaded" 1 (args_WebViewer_ImageState put value) names_WebViewer_ImageState (choose_WebViewer_ImageState put)
+
+        WebViewer.ImageFailed _ ->
+            ModelTree.variant "ImageFailed" 1 (args_WebViewer_ImageState put value) names_WebViewer_ImageState (choose_WebViewer_ImageState put)
+
+
+args_WebViewer_ImageState put value i =
+    case value of
+        WebViewer.ImageLoading ->
+            ModelTree.noChild i
+
+        WebViewer.ImageLoaded a0 ->
+            ModelTree.opaqueTree "LargeData.LargeData" (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageLoaded new))) a0
+
+        WebViewer.ImageFailed a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageFailed new))) a0
+
+
+names_WebViewer_ImageState =
+    [ "ImageLoading"
+    ]
+
+
+choose_WebViewer_ImageState put _ =
+    ModelTree.apply put WebViewer.ImageLoading
+
+
 tree_WebViewer_Mode put value =
     case value of
         WebViewer.TextMode ->
@@ -6039,7 +6129,7 @@ args_WebViewer_Page put value i =
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Loading new))) a0
 
         WebViewer.Loaded a0 ->
-            (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "status", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | status = x1 })) value1.status ), ( "html", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | html = x1 })) value1.html ), ( "text", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | text = x1 })) value1.text ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Loaded new))) a0
+            (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "status", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | status = x1 })) value1.status ), ( "html", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | html = x1 })) value1.html ), ( "blocks", \() -> ModelTree.list tree_WebViewer_Block (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | blocks = x1 })) value1.blocks ), ( "images", \() -> ModelTree.array tree_WebViewer_PageImage (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | images = x1 })) value1.images ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Loaded new))) a0
 
         WebViewer.Failed a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "error", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | error = x1 })) value1.error ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Failed new))) a0
@@ -6052,6 +6142,38 @@ names_WebViewer_Page =
 
 choose_WebViewer_Page put _ =
     ModelTree.apply put WebViewer.NoPage
+
+
+tree_WebViewer_PageImage put value =
+    ModelTree.record [ "url", "alt", "state" ] (field_WebViewer_PageImage put value)
+
+
+field_WebViewer_PageImage put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | alt = x })) value.alt
+
+        _ ->
+            tree_WebViewer_ImageState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
+tree_WebViewer_Picture put value =
+    ModelTree.record [ "width", "height", "image" ] (field_WebViewer_Picture put value)
+
+
+field_WebViewer_Picture put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | height = x })) value.height
+
+        _ ->
+            tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | image = x })) value.image
 
 
 tree_WebViewer_Types_UiId put value =
