@@ -39,7 +39,21 @@ jpg("jpeg grey", smooth_rgb().convert("L"), 6, quality=90)
 b = io.BytesIO(); smooth_rgb().save(b, "JPEG", quality=90, subsampling=0, restart_marker_blocks=1); data = b.getvalue()
 assert b"\xff\xdd" in data
 back = Image.open(io.BytesIO(data)).convert("RGBA"); cases.append(("jpeg restarts", data, list(back.get_flattened_data()), 6))
-b = io.BytesIO(); smooth_rgb().save(b, "JPEG", progressive=True); cases.append(("jpeg progressive", b.getvalue(), None, 0))
+b = io.BytesIO(); smooth_rgb().save(b, "JPEG", progressive=True); cases.append(("jpeg progressive", b.getvalue(), None, "progressive JPEG"))
+# A PNG whose chunks are whole but whose compressed pixels stop half way (zlib level 9).
+import struct, zlib
+def png_chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+raw = b"".join(b"\0" + bytes((x * 7 + y * 3) % 256 for x in range(W * 3)) for y in range(H))
+cut = zlib.compress(raw, 9)
+cut = cut[: len(cut) // 2]
+data = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0)) + png_chunk(b"IDAT", cut) + png_chunk(b"IEND", b"")
+cases.append(("png cut short", data, None, "broken PNG data"))
+# A small JPEG whose frame header says it is 65535 x 65535.
+b = io.BytesIO(); smooth_rgb().save(b, "JPEG", quality=50); data = bytearray(b.getvalue())
+sof = data.index(b"\xff\xc0")
+data[sof + 5 : sof + 9] = b"\xff\xff\xff\xff"
+cases.append(("jpeg 65535x65535", bytes(data), None, "JPEG too big"))
 out = ["module ImageDecodeTest exposing (suite)", "", "{-| Pictures made by Python's Pillow (scripts/make-image-decode-test.py), with the pixels Pillow reads", "from them.", "-}", "", "import Array", "import Bytes exposing (Bytes)", "import Bytes.Encode as BE", "import Expect", "import Jpeg", "import Png", "import Test exposing (Test)", "", ""]
 out.append("suite : Test")
 out.append("suite =")
@@ -48,7 +62,7 @@ lines = []
 for i, (name, data, pixels, tol) in enumerate(cases):
     dec = "Jpeg.decode" if name.startswith("jpeg") else "Png.decode"
     if pixels is None:
-        lines.append(f'Test.test "{name} is refused" (\\_ -> {dec} (bytes file{i}) |> Result.map (\\_ -> ()) |> Expect.equal (Err "progressive JPEG"))')
+        lines.append(f'Test.test "{name} is refused" (\\_ -> {dec} (bytes file{i}) |> Result.map (\\_ -> ()) |> Expect.equal (Err "{tol}"))')
     else:
         lines.append(f'Test.test "{name}" (\\_ -> check {tol} {W} {H} (bytes file{i}) {dec} pixels{i})')
 out.append("        [ " + "\n        , ".join(lines) + "\n        ]")

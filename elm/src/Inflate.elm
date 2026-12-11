@@ -14,14 +14,15 @@ import Bitwise
 
 
 {-| A zlib stream: a 2-byte header, the DEFLATE data, and a checksum (not checked).
-Nothing if the header isn't zlib's or the data is broken.
+Nothing if the header isn't zlib's, the data is broken or cut short, or it comes to more
+than `limit` bytes.
 -}
-zlib : Array Int -> Maybe (Array Int)
-zlib input =
+zlib : Int -> Array Int -> Maybe (Array Int)
+zlib limit input =
     case ( Array.get 0 input, Array.get 1 input ) of
         ( Just cmf, Just flg ) ->
             if Bitwise.and cmf 0x0F == 8 && modBy 31 (cmf * 256 + flg) == 0 && Bitwise.and flg 0x20 == 0 then
-                inflate input 16
+                inflate limit input 16
 
             else
                 Nothing
@@ -30,15 +31,15 @@ zlib input =
             Nothing
 
 
-{-| Raw DEFLATE data, starting at this bit of the input.
+{-| Raw DEFLATE data, starting at this bit of the input, at most `limit` bytes of it.
 -}
-inflate : Array Int -> Int -> Maybe (Array Int)
-inflate input start =
-    blocks input start Array.empty
+inflate : Int -> Array Int -> Int -> Maybe (Array Int)
+inflate limit input start =
+    blocks limit input start Array.empty
 
 
-blocks : Array Int -> Int -> Array Int -> Maybe (Array Int)
-blocks input pos output =
+blocks : Int -> Array Int -> Int -> Array Int -> Maybe (Array Int)
+blocks limit input pos output =
     let
         last =
             bits input pos 1
@@ -49,11 +50,14 @@ blocks input pos output =
         next result =
             case result of
                 Just ( pos2, output2 ) ->
-                    if last == 1 then
+                    if Array.length output2 > limit then
+                        Nothing
+
+                    else if last == 1 then
                         Just output2
 
                     else
-                        blocks input pos2 output2
+                        blocks limit input pos2 output2
 
                 Nothing ->
                     Nothing
@@ -67,12 +71,12 @@ blocks input pos output =
                 next (stored input (pos + 3) output)
 
             1 ->
-                next (codes input (pos + 3) fixedLengths fixedDistances output)
+                next (codes limit input (pos + 3) fixedLengths fixedDistances output)
 
             2 ->
                 case dynamicTables input (pos + 3) of
                     Just ( pos2, lengths, distances ) ->
-                        next (codes input pos2 lengths distances output)
+                        next (codes limit input pos2 lengths distances output)
 
                     Nothing ->
                         Nothing
@@ -186,7 +190,7 @@ decodeSymbol input table pos =
 
 decodeSymbolHelp : Array Int -> Huffman -> Int -> Int -> Int -> Int -> Int -> Maybe ( Int, Int )
 decodeSymbolHelp input table pos length code0 first index =
-    if length > 15 then
+    if length > 15 || pos >= Array.length input * 8 then
         Nothing
 
     else
@@ -331,51 +335,55 @@ distanceExtras =
     Array.fromList [ 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 ]
 
 
-codes : Array Int -> Int -> Huffman -> Huffman -> Array Int -> Maybe ( Int, Array Int )
-codes input pos lengths distances output =
-    case decodeSymbol input lengths pos of
-        Just ( symbol, pos2 ) ->
-            if symbol < 256 then
-                codes input pos2 lengths distances (Array.push symbol output)
+codes : Int -> Array Int -> Int -> Huffman -> Huffman -> Array Int -> Maybe ( Int, Array Int )
+codes limit input pos lengths distances output =
+    if Array.length output > limit then
+        Nothing
 
-            else if symbol == 256 then
-                Just ( pos2, output )
+    else
+        case decodeSymbol input lengths pos of
+            Just ( symbol, pos2 ) ->
+                if symbol < 256 then
+                    codes limit input pos2 lengths distances (Array.push symbol output)
 
-            else if symbol - 257 >= Array.length lengthBases then
-                Nothing
+                else if symbol == 256 then
+                    Just ( pos2, output )
 
-            else
-                let
-                    lengthExtra =
-                        byteAt lengthExtras (symbol - 257)
+                else if symbol - 257 >= Array.length lengthBases then
+                    Nothing
 
-                    length =
-                        byteAt lengthBases (symbol - 257) + bits input pos2 lengthExtra
-                in
-                case decodeSymbol input distances (pos2 + lengthExtra) of
-                    Just ( distanceSymbol, pos3 ) ->
-                        if distanceSymbol >= Array.length distanceBases then
-                            Nothing
+                else
+                    let
+                        lengthExtra =
+                            byteAt lengthExtras (symbol - 257)
 
-                        else
-                            let
-                                distanceExtra =
-                                    byteAt distanceExtras distanceSymbol
-
-                                distance =
-                                    byteAt distanceBases distanceSymbol + bits input pos3 distanceExtra
-                            in
-                            if distance > Array.length output then
+                        length =
+                            byteAt lengthBases (symbol - 257) + bits input pos2 lengthExtra
+                    in
+                    case decodeSymbol input distances (pos2 + lengthExtra) of
+                        Just ( distanceSymbol, pos3 ) ->
+                            if distanceSymbol >= Array.length distanceBases then
                                 Nothing
 
                             else
-                                codes input (pos3 + distanceExtra) lengths distances (copy distance length output)
+                                let
+                                    distanceExtra =
+                                        byteAt distanceExtras distanceSymbol
 
-                    Nothing ->
-                        Nothing
+                                    distance =
+                                        byteAt distanceBases distanceSymbol + bits input pos3 distanceExtra
+                                in
+                                if distance > Array.length output then
+                                    Nothing
 
-        Nothing ->
-            Nothing
+                                else
+                                    codes limit input (pos3 + distanceExtra) lengths distances (copy distance length output)
+
+                        Nothing ->
+                            Nothing
+
+            Nothing ->
+                Nothing
 
 
 {-| Adds `length` bytes copied from `distance` back (which may overlap what is added).

@@ -129,7 +129,11 @@ markers data pos state =
         else if marker == 0xC0 || marker == 0xC1 then
             case frame segment of
                 Just found ->
-                    markers data next { state | frame = Just found }
+                    if found.width <= 0 || found.height <= 0 || found.width * found.height > 16000000 then
+                        Err "JPEG too big"
+
+                    else
+                        markers data next { state | frame = Just found }
 
                 Nothing ->
                     Err "unsupported JPEG"
@@ -617,7 +621,7 @@ decodeSymbol data table pos =
 
 decodeSymbolHelp : Array Int -> Huffman -> Int -> Int -> Int -> Int -> Int -> Maybe ( Int, Int )
 decodeSymbolHelp data table pos length code0 first index =
-    if length > 16 then
+    if length > 16 || pos >= Array.length data * 8 then
         Nothing
 
     else

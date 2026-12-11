@@ -59,7 +59,7 @@ decode bytes =
                             Err "PNG too big"
 
                         else
-                            case Inflate.zlib (Array.fromList (List.concat (List.reverse found.data))) of
+                            case Inflate.zlib (expectedBytes header) (Array.fromList (List.concat (List.reverse found.data))) of
                                 Just raw ->
                                     pixelsOf header found raw
 
@@ -71,6 +71,13 @@ decode bytes =
 
             Nothing ->
                 Err "broken PNG"
+
+
+{-| How many bytes the pixels are before compression: each row's filter byte and its bytes.
+-}
+expectedBytes : Header -> Int
+expectedBytes header =
+    ((header.width * channels header.colorType * header.depth + 7) // 8 + 1) * header.height
 
 
 bytesList : Int -> BD.Decoder (List Int)
