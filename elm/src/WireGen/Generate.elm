@@ -511,6 +511,35 @@ withLazyKeys options written next =
                 )
                 caches
 
+        -- A LargeData inside another can't be saved yet: once the outer one is stored,
+        -- snapshots don't run its encoder again, so they don't reach the inner ones, whose
+        -- files would be deleted at the next start (see eco's LargeDataExports.cpp).
+        nestedLargeData =
+            let
+                defs =
+                    allDefs written
+
+                nested ( key, def ) =
+                    bodyTypes def.body
+                        |> List.concatMap largeDataItems
+                        |> List.filterMap
+                            (\item ->
+                                if mentionsLargeData item then
+                                    Just (keyName key ++ " has a LargeData inside a LargeData")
+
+                                else
+                                    reach defs (usedParams defs) (List.map (\k -> ( k, keyName k )) (namedIn item)) Set.empty []
+                                        |> Tuple.first
+                                        |> Set.toList
+                                        |> List.filter (\reached -> Dict.get reached defs |> Maybe.map (.body >> bodyMentionsLargeData) |> Maybe.withDefault False)
+                                        |> List.head
+                                        |> Maybe.map (\inner -> keyName key ++ " has a LargeData whose value holds another LargeData (in " ++ keyName inner ++ ")")
+                            )
+            in
+            Dict.toList defs
+                |> List.concatMap nested
+                |> List.map (\problem -> problem ++ ": LargeData can't be nested yet")
+
         modules =
             Dict.map
                 (\_ m ->
@@ -531,11 +560,11 @@ withLazyKeys options written next =
     in
     case ( splitName options.model, splitName options.msg, splitName options.config ) of
         ( Just modelKey, Just msgKey, Just configKey ) ->
-            if List.isEmpty lazyErrors && List.isEmpty unsavedLargeData then
+            if List.isEmpty lazyErrors && List.isEmpty unsavedLargeData && List.isEmpty nestedLargeData then
                 next options modules modelKey msgKey configKey
 
             else
-                Err (lazyErrors ++ unsavedLargeData)
+                Err (lazyErrors ++ unsavedLargeData ++ nestedLargeData)
 
         _ ->
             Err [ "--model, --msg and --config must each be Module.name" ]
@@ -881,6 +910,69 @@ bodyMentionsLargeData body =
 
         Alias ty ->
             mentionsLargeData ty
+
+
+{-| The value types of the LargeData in a type.
+-}
+largeDataItems : Ty -> List Ty
+largeDataItems ty =
+    case ty of
+        TNamed ( "LargeData", "LargeData" ) args ->
+            args ++ List.concatMap largeDataItems args
+
+        TNamed _ args ->
+            List.concatMap largeDataItems args
+
+        TTuple items ->
+            List.concatMap largeDataItems items
+
+        TRecord fields ->
+            List.concatMap (Tuple.second >> largeDataItems) fields
+
+        TVar _ ->
+            []
+
+        TUnit ->
+            []
+
+        TFunction ->
+            []
+
+        TExtensibleRecord ->
+            []
+
+        TUnknown _ ->
+            []
+
+
+{-| The named types a type mentions.
+-}
+namedIn : Ty -> List Key
+namedIn ty =
+    case ty of
+        TNamed key args ->
+            key :: List.concatMap namedIn args
+
+        TTuple items ->
+            List.concatMap namedIn items
+
+        TRecord fields ->
+            List.concatMap (Tuple.second >> namedIn) fields
+
+        TVar _ ->
+            []
+
+        TUnit ->
+            []
+
+        TFunction ->
+            []
+
+        TExtensibleRecord ->
+            []
+
+        TUnknown _ ->
+            []
 
 
 mentionsLargeData : Ty -> Bool
