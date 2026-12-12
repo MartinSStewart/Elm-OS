@@ -321,12 +321,9 @@ migration can still name `Evergreen.V<n+1>.<Module>` for a shared module: `make 
 that to the earlier version that has it, and a function that copy doesn't have goes into a
 *supplement*, a copy of the module with only that function, which imports the rest (types too)
 from the earlier copy. Since newer versions import older ones, an old version can't be deleted on
-its own; `make migration-reset` deletes them all.
-
-`make migration-reset` starts the versions again: it deletes `elm/src/Evergreen` and freezes the
-program as the version after the newest there was, with no migration to it. A computer whose Model
-is older starts afresh. The numbers go on rather than starting from 1, because a computer only
-switches to a build whose Model version isn't older than its own (`host/init/src/update.rs`).
+its own, and none is ever deleted: a device's data always carries over, and a LargeData file
+written by an old version is read through that version's codecs and the migrations since, when
+it is first used (`WireLargeData`, written by tools/wire).
 
 A build reads a snapshot of any earlier version by running the migrations one after another.
 Old versions cost the Elm program a little (version 1's codecs are about 50 KB). `make test-wire`

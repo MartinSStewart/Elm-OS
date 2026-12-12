@@ -647,7 +647,7 @@ httpBody =
                         BD.map (\body -> Just (LargeData.set body)) P.decodeBytes
 
                     1 ->
-                        BD.map (LargeData.stored Wire.decodeBytes) P.decodeString
+                        BD.map (LargeData.stored { typeName = "Bytes.Bytes", current = True } (BD.decode Wire.decodeBytes)) P.decodeString
 
                     _ ->
                         BD.fail

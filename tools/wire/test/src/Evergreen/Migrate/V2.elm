@@ -1,4 +1,4 @@
-module Evergreen.Migrate.V2 exposing (model)
+module Evergreen.Migrate.V2 exposing (migrate_WireApp_Kind, model)
 
 {-| How a Model saved by version 1 becomes one of version 2 (changed: WireApp.Kind, WireApp.Model).
 
@@ -13,6 +13,7 @@ import Evergreen.V1.Sub.Things
 import Evergreen.V1.WireApp
 import Evergreen.V2.Sub.Things
 import Evergreen.V2.WireApp
+import LargeData
 import Quantity
 import SeqDict
 
@@ -53,7 +54,16 @@ migrate_App_Model old =
     , seqSet = old.seqSet
     , seqDict = old.seqDict
     , kindSeqDict = SeqDict.map (\_ -> Maybe.map migrate_App_Kind) old.kindSeqDict
+    , kindData = List.map (LargeData.migrate migrate_App_Kind) old.kindData
     }
+
+
+{-| Exposed (by this name, which `make migration` now gives it) so that a LargeData file of
+version 1 can be brought up to version 2 when it is first read.
+-}
+migrate_WireApp_Kind : Evergreen.V1.WireApp.Kind -> Evergreen.V2.WireApp.Kind
+migrate_WireApp_Kind =
+    migrate_App_Kind
 
 
 migrate_App_Kind : Evergreen.V1.WireApp.Kind -> Evergreen.V2.WireApp.Kind

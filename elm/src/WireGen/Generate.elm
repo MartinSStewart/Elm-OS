@@ -646,7 +646,7 @@ generateWith options modules modelKey msgKey configKey =
             Set.union snapshotReached lamderaReached
 
         clashes =
-            [ options.entry ]
+            [ options.entry, largeDataModule ]
                 |> List.filter (\name -> Dict.member name modules)
                 |> List.map (\name -> "there is already a module called " ++ name ++ ", and tools/wire writes one with that name")
     in
@@ -674,128 +674,493 @@ generateWith options modules modelKey msgKey configKey =
 
             Ok warnings ->
                 let
-                    reachedDefs =
-                        reached |> Set.toList |> List.filterMap (\key -> Dict.get key defs)
+                    largeData =
+                        largeDataPlan modules defs used modelKey versions local (not (List.isEmpty warnings)) snapshotReached
+                in
+                case largeData.errors of
+                    (_ :: _) as problems ->
+                        Err problems
 
-                    graph =
-                        reachedDefs
-                            |> List.map (\def -> ( ( def.moduleName, def.name ), userRefs defs (bodyTypes def.body) ))
-                            |> Dict.fromList
+                    [] ->
+                        generateFiles options modules defs used modelKey msgKey configKey versions local warnings stubs snapshotReached lamderaReached largeData
 
-                    ctx =
-                        { defs = defs, used = used, graph = graph, lamdera = False }
 
-                    lamderaCtx =
-                        { ctx | lamdera = True }
+{-| The rest of `generateWith`, once the types are known to be savable.
+-}
+generateFiles :
+    Options
+    -> Dict String Module
+    -> Dict Key Def
+    -> Dict Key (List Bool)
+    -> Key
+    -> Key
+    -> Key
+    -> List Int
+    -> Maybe Key
+    -> List String
+    -> List ( Module, Stub )
+    -> Set Key
+    -> Set Key
+    -> LargeDataPlan
+    -> Result (List String) { files : List SourceFile, warnings : List String }
+generateFiles options modules defs used modelKey msgKey configKey versions local warnings stubs snapshotReached lamderaReached largeData =
+    let
+        reached =
+            Set.union snapshotReached lamderaReached
 
-                    byModule =
-                        List.foldl
-                            (\def acc ->
-                                let
-                                    key =
-                                        ( def.moduleName, def.name )
+        reachedDefs =
+            reached |> Set.toList |> List.filterMap (\key -> Dict.get key defs)
 
-                                    flavours =
-                                        (if Set.member key snapshotReached then
-                                            [ ( ctx, def ) ]
+        graph =
+            reachedDefs
+                |> List.map (\def -> ( ( def.moduleName, def.name ), userRefs defs (bodyTypes def.body) ))
+                |> Dict.fromList
 
-                                         else
-                                            []
-                                        )
-                                            ++ (if Set.member key lamderaReached then
-                                                    [ ( lamderaCtx, def ) ]
+        ctx =
+            { defs = defs
+            , used = used
+            , graph = graph
+            , lamdera = False
+            , formats = largeData.formats
+            , loaders = Set.fromList (List.map .key largeData.loaders)
+            }
 
-                                                else
-                                                    []
-                                               )
-                                in
-                                Dict.update def.moduleName (\ds -> Just (flavours ++ Maybe.withDefault [] ds)) acc
+        lamderaCtx =
+            { ctx | lamdera = True }
+
+        byModule =
+            List.foldl
+                (\def acc ->
+                    let
+                        key =
+                            ( def.moduleName, def.name )
+
+                        flavours =
+                            (if Set.member key snapshotReached then
+                                [ ( ctx, def ) ]
+
+                             else
+                                []
                             )
-                            Dict.empty
-                            reachedDefs
-
-                    outputs =
-                        modules
-                            |> Dict.values
-                            |> List.map
-                                (\m ->
-                                    if m.name == codecsModule then
-                                        { path = m.path, source = writeStubs lamderaCtx m (List.filterMap (\( sm, stub ) -> ifSame sm m stub) stubs) }
+                                ++ (if Set.member key lamderaReached then
+                                        [ ( lamderaCtx, def ) ]
 
                                     else
-                                        case Dict.get m.name byModule of
-                                            Just ds ->
-                                                { path = m.path, source = addToModule m (List.sortBy (\( c, d ) -> ( d.name, codecPrefix c )) ds) }
+                                        []
+                                   )
+                    in
+                    Dict.update def.moduleName (\ds -> Just (flavours ++ Maybe.withDefault [] ds)) acc
+                )
+                Dict.empty
+                reachedDefs
 
-                                            Nothing ->
-                                                { path = m.path, source = m.source }
-                                )
+        outputs =
+            modules
+                |> Dict.values
+                |> List.map
+                    (\m ->
+                        if m.name == codecsModule then
+                            { path = m.path, source = writeStubs lamderaCtx m (List.filterMap (\( sm, stub ) -> ifSame sm m stub) stubs) }
 
-                    modelShape =
-                        rootShape defs used identity modelKey
+                        else
+                            case Dict.get m.name byModule of
+                                Just ds ->
+                                    { path = m.path, source = addToModule m (List.sortBy (\( c, d ) -> ( d.name, codecPrefix c )) ds) }
 
-                    -- The entry module's shapes: the structure, which a snapshot must
-                    -- have (see Persist.elm), and the shape with names, which a
-                    -- snapshot made before there were structures must have.
-                    entryShape key rename =
-                        rootStructure defs used key ++ "\n" ++ rootShape defs used rename key
+                                Nothing ->
+                                    { path = m.path, source = m.source }
+                    )
 
-                    frozenShapes =
-                        List.map (\k -> ( k, entryShape (frozenKey k modelKey) unfreezeAny )) versions
+        modelShape =
+            rootShape defs used identity modelKey
 
-                    shapes =
-                        { model = entryShape modelKey identity
-                        , named = modelShape
-                        , structure = rootStructure defs used modelKey
-                        , versions =
-                            if List.isEmpty warnings then
-                                frozenShapes
+        -- The entry module's shapes: the structure, which a snapshot must
+        -- have (see Persist.elm), and the shape with names, which a
+        -- snapshot made before there were structures must have.
+        entryShape key rename =
+            rootStructure defs used key ++ "\n" ++ rootShape defs used rename key
 
-                            else
-                                frozenShapes ++ [ ( draftVersion versions, entryShape modelKey identity ) ]
-                        , draft = not (List.isEmpty warnings)
-                        , local = Maybe.map (\k -> entryShape k unfreezeAny) local
-                        }
+        frozenShapes =
+            List.map (\k -> ( k, entryShape (frozenKey k modelKey) unfreezeAny )) versions
 
-                    -- Whether this build's types are the newest version's (they needn't be
-                    -- with a migration made on the computer): host/init/src/build.rs.
-                    typesChanged =
-                        case List.maximum versions of
-                            Just latest ->
-                                rootStructure defs used modelKey /= rootStructure defs used (frozenKey latest modelKey)
+        shapes =
+            { model = entryShape modelKey identity
+            , named = modelShape
+            , structure = rootStructure defs used modelKey
+            , versions =
+                if List.isEmpty warnings then
+                    frozenShapes
+
+                else
+                    frozenShapes ++ [ ( draftVersion versions, entryShape modelKey identity ) ]
+            , draft = not (List.isEmpty warnings)
+            , local = Maybe.map (\k -> entryShape k unfreezeAny) local
+            }
+
+        -- Whether this build's types are the newest version's (they needn't be
+        -- with a migration made on the computer): host/init/src/build.rs.
+        typesChanged =
+            case List.maximum versions of
+                Just latest ->
+                    rootStructure defs used modelKey /= rootStructure defs used (frozenKey latest modelKey)
+
+                Nothing ->
+                    True
+    in
+    Ok
+        { files =
+            List.filter (\f -> f.path /= modelTreePath) outputs
+                ++ [ { path = modelTreePath, source = modelTreeModule modules defs used modelKey }
+                   , { path = String.replace "." "/" options.entry ++ ".elm"
+                     , source = entryModule options configKey modelKey msgKey shapes
+                     }
+                   , { path = largeDataModule ++ ".elm", source = largeDataFile largeData }
+                   , { path = "model-shape", source = modelShapeFile shapes shapes.named }
+                   , { path = "model-structure", source = modelShapeFile shapes shapes.structure }
+                   , { path = "version-structures", source = versionStructuresFile (List.map (\k -> ( k, rootStructure defs used (frozenKey k modelKey) )) versions) }
+                   ]
+                ++ (case local of
+                        Just k ->
+                            [ { path = "local-structure", source = rootStructure defs used k ++ "\n" }
+                            , { path = "types-changed"
+                              , source =
+                                    if typesChanged then
+                                        "yes\n"
+
+                                    else
+                                        "no\n"
+                              }
+                            ]
+
+                        Nothing ->
+                            []
+                   )
+        , warnings = warnings
+        }
+
+
+type alias LargeDataPlan =
+    { formats : LargeDataFormats
+    , errors : List String
+
+    -- For each LargeData value type of this build's types that older files can be of:
+    -- each older format, with the steps that bring such a file up to this build's.
+    , loaders : List { key : Key, formats : List ( Int, List LargeDataStep ) }
+    }
+
+
+{-| One version's migration of a LargeData value type, done on its encoded bytes: decoded
+as `from` saves it, migrated by `migration`, encoded as `to` saves it.
+-}
+type alias LargeDataStep =
+    { from : String, to : String, migration : String }
+
+
+{-| What LargeData needs from the frozen versions. A LargeData's file names the format it
+was written in (`moduleFormat`); a build reads an older one with the decoder of the
+types that wrote it and the migrations since, one version at a time, when the value is
+first used. A version whose copy of the value's type is the one before's (a shared
+module) needs no step, nor does one whose type has the same structure as the one
+before's and whose migration module has no function for it; otherwise its migration
+module must expose the type's function (`make migration` writes it so). With a
+migration made on the computer, the running build's types (Evergreen.Local) come after
+the newest version, and its migration (Evergreen.Migrate.Local) is the last step. So a
+LargeData's value type must be one of the program's types by name, or a type with none
+of them in it (Bytes, say).
+-}
+largeDataPlan : Dict String Module -> Dict Key Def -> Dict Key (List Bool) -> Key -> List Int -> Maybe Key -> Bool -> Set Key -> LargeDataPlan
+largeDataPlan modules defs used modelKey versions local draft snapshotReached =
+    let
+        formatOf key =
+            formatHash (rootStructure defs used key)
+
+        formats =
+            { current = formatOf modelKey
+            , local = Maybe.map formatOf local |> Maybe.withDefault 0
+            , versions = versions |> List.map (\k -> ( k, formatOf (frozenKey k modelKey) )) |> Dict.fromList
+            }
+
+        items =
+            snapshotReached
+                |> Set.toList
+                |> List.filter (\( moduleName, _ ) -> not (isFrozen moduleName))
+                |> List.filterMap (\key -> Dict.get key defs |> Maybe.map (\def -> ( key, def )))
+                |> List.concatMap (\( key, def ) -> bodyTypes def.body |> List.concatMap largeDataItems |> List.map (\item -> ( key, item )))
+                |> List.filter (\( _, item ) -> not (List.isEmpty (programTypesIn defs item)))
+
+        named =
+            items
+                |> List.filterMap
+                    (\( _, item ) ->
+                        case item of
+                            TNamed key [] ->
+                                if Maybe.map .generics (Dict.get key defs) == Just [] then
+                                    Just key
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+                |> Set.fromList
+                |> Set.toList
+
+        errors =
+            items
+                |> List.filter
+                    (\( _, item ) ->
+                        case item of
+                            TNamed key [] ->
+                                not (List.member key named)
+
+                            _ ->
+                                True
+                    )
+                |> List.map
+                    (\( key, item ) ->
+                        keyName key
+                            ++ " has a LargeData of "
+                            ++ renderTy keyName False item
+                            ++ ": a LargeData's value must be one of the program's types by name, with no type variables (a type alias or custom type), or a type with none of the program's types in it, so that its migrations can be found"
+                    )
+
+        reachedFrom root =
+            reach defs used [ ( root, keyName root ) ] Set.empty [] |> Tuple.first
+
+        homesFrom root =
+            reachedFrom root
+                |> Set.toList
+                |> List.map (\( m, _ ) -> ( unfreezeAny m, m ))
+                |> Dict.fromList
+
+        -- The LargeData value types a version's Model has (by their current names):
+        -- only those can have files of its format.
+        largeDataIn root =
+            reachedFrom root
+                |> Set.toList
+                |> List.filterMap (\key -> Dict.get key defs)
+                |> List.concatMap (\def -> bodyTypes def.body |> List.concatMap largeDataItems)
+                |> List.filterMap
+                    (\item ->
+                        case item of
+                            TNamed ( moduleName, name ) [] ->
+                                Just ( unfreezeAny moduleName, name )
+
+                            _ ->
+                                Nothing
+                    )
+                |> Set.fromList
+
+        stage root format migration =
+            { format = format, homes = homesFrom root, largeData = largeDataIn root, migration = migration }
+
+        -- The types a file can have been written by, oldest first: each with its
+        -- format, where it has each module, and the migration module that leads to it.
+        stages =
+            if List.isEmpty named then
+                []
+
+            else
+                List.map (\k -> stage (frozenKey k modelKey) (Dict.get k formats.versions |> Maybe.withDefault 0) (Just (migrationModule k))) versions
+                    ++ (case local of
+                            Just localModel ->
+                                [ stage localModel formats.local Nothing
+                                , stage (localNewKey modelKey) formats.current (Just localMigrationModule)
+                                ]
 
                             Nothing ->
-                                True
-                in
-                Ok
-                    { files =
-                        List.filter (\f -> f.path /= modelTreePath) outputs
-                            ++ [ { path = modelTreePath, source = modelTreeModule modules defs used modelKey }
-                               , { path = String.replace "." "/" options.entry ++ ".elm"
-                                 , source = entryModule options configKey modelKey msgKey shapes
-                                 }
-                               , { path = "model-shape", source = modelShapeFile shapes shapes.named }
-                               , { path = "model-structure", source = modelShapeFile shapes shapes.structure }
-                               , { path = "version-structures", source = versionStructuresFile (List.map (\k -> ( k, rootStructure defs used (frozenKey k modelKey) )) versions) }
-                               ]
-                            ++ (case local of
-                                    Just k ->
-                                        [ { path = "local-structure", source = rootStructure defs used k ++ "\n" }
-                                        , { path = "types-changed"
-                                          , source =
-                                                if typesChanged then
-                                                    "yes\n"
+                                []
+                       )
 
-                                                else
-                                                    "no\n"
-                                          }
-                                        ]
+        homeIn st ( moduleName, name ) =
+            Dict.get moduleName st.homes
+                |> Maybe.andThen
+                    (\home ->
+                        if Dict.member ( home, name ) defs then
+                            Just home
 
-                                    Nothing ->
-                                        []
-                               )
-                    , warnings = warnings
-                    }
+                        else
+                            Nothing
+                    )
+
+        -- The step into `stage` for `key`: Just Nothing when none is needed.
+        stepInto key before into =
+            case ( homeIn before key, homeIn into key ) of
+                ( Just from, Just to ) ->
+                    let
+                        exposed =
+                            into.migration
+                                |> Maybe.andThen (\name -> Dict.get name modules)
+                                |> Maybe.map (\mm -> exposesValue mm (migrateName key))
+                                |> Maybe.withDefault False
+                    in
+                    if from == to then
+                        Just Nothing
+
+                    else if exposed then
+                        Just (Just { from = from, to = to, migration = Maybe.withDefault "" into.migration ++ "." ++ migrateName key })
+
+                    else if rootStructure defs used ( from, Tuple.second key ) == rootStructure defs used ( to, Tuple.second key ) then
+                        Just Nothing
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        -- From the newest stage back, while each can be brought up to the newest:
+        -- each stage's format and steps.
+        formatsOf key =
+            let
+                go later after acc =
+                    case later of
+                        into :: before :: rest ->
+                            case stepInto key before into of
+                                Just s ->
+                                    let
+                                        steps =
+                                            List.filterMap identity [ s ] ++ after
+                                    in
+                                    go (before :: rest)
+                                        steps
+                                        (if Set.member key before.largeData then
+                                            ( before.format, steps ) :: acc
+
+                                         else
+                                            acc
+                                        )
+
+                                Nothing ->
+                                    acc
+
+                        _ ->
+                            acc
+
+                newestFirst =
+                    List.reverse stages
+
+                own =
+                    case newestFirst of
+                        newest :: _ ->
+                            if Set.member key newest.largeData && draft then
+                                -- A draft reads the newest version's files as its own, as it
+                                -- does that version's Model (see ElmOs.migrate).
+                                [ ( newest.format, [] ) ]
+
+                            else
+                                []
+
+                        [] ->
+                            []
+            in
+            case newestFirst of
+                newest :: _ ->
+                    if homeIn newest key == Nothing then
+                        []
+
+                    else
+                        (own ++ List.reverse (go newestFirst [] []))
+                            |> List.filter (\( format, _ ) -> format /= formats.current)
+                            |> dedupeFormats
+
+                [] ->
+                    []
+    in
+    { formats = formats
+    , errors = errors
+    , loaders =
+        named
+            |> List.map (\key -> { key = key, formats = formatsOf key })
+            |> List.filter (\loader -> not (List.isEmpty loader.formats))
+    }
+
+
+{-| The first of each format.
+-}
+dedupeFormats : List ( Int, a ) -> List ( Int, a )
+dedupeFormats list =
+    List.foldl
+        (\( format, x ) ( seen, acc ) ->
+            if Set.member format seen then
+                ( seen, acc )
+
+            else
+                ( Set.insert format seen, ( format, x ) :: acc )
+        )
+        ( Set.empty, [] )
+        list
+        |> Tuple.second
+        |> List.reverse
+
+
+{-| The text of `largeDataModule`.
+-}
+largeDataFile : LargeDataPlan -> String
+largeDataFile plan =
+    let
+        stepCode ( moduleName, name ) st =
+            "Maybe.andThen (\\b -> Wire.fromBytes "
+                ++ st.from
+                ++ ".w3_decode_"
+                ++ name
+                ++ " b |> Maybe.map (\\v -> Wire.toBytes ("
+                ++ st.to
+                ++ ".w3_encode_"
+                ++ name
+                ++ " ("
+                ++ st.migration
+                ++ " v))))"
+
+        loaderCode loader =
+            loaderName loader.key
+                ++ " : Int -> Maybe (Bytes -> Maybe Bytes)\n"
+                ++ loaderName loader.key
+                ++ " version =\n    case version of\n"
+                ++ String.concat
+                    (List.map
+                        (\( k, steps ) ->
+                            "        "
+                                ++ String.fromInt k
+                                ++ " ->\n            "
+                                ++ (if List.isEmpty steps then
+                                        "Just Just"
+
+                                    else
+                                        "Just (\\bytes -> Just bytes"
+                                            ++ String.concat (List.map (\st -> " |> " ++ stepCode loader.key st) steps)
+                                            ++ ")"
+                                   )
+                                ++ "\n\n"
+                        )
+                        loader.formats
+                    )
+                ++ "        _ ->\n            Nothing"
+
+        names =
+            List.map (.key >> loaderName) plan.loaders
+
+        imported =
+            plan.loaders
+                |> List.concatMap (\l -> List.concatMap (\( _, steps ) -> List.concatMap (\st -> [ st.from, st.to, String.join "." (List.reverse (List.drop 1 (List.reverse (String.split "." st.migration)))) ]) steps) l.formats)
+                |> Set.fromList
+                |> Set.toList
+    in
+    String.join "\n"
+        ([ "module " ++ largeDataModule ++ " exposing (" ++ String.join ", " ("none" :: names) ++ ")"
+         , ""
+         , "{-| Written by tools/wire: how to bring a LargeData file that an older version of the"
+         , "Model's types wrote up to this version (Wire.decodeLargeData)."
+         , "-}"
+         , ""
+         , "import Bytes exposing (Bytes)"
+         ]
+            ++ List.map (\m -> "import " ++ m) imported
+            ++ [ "import Wire", "", "", "none : ()", "none =", "    ()" ]
+            ++ List.concatMap (\l -> [ "", "", loaderCode l ]) plan.loaders
+            ++ [ "" ]
+        )
 
 
 {-| The text of `model-shape`, next to the generated modules: the version of the Model
@@ -973,6 +1338,34 @@ namedIn ty =
 
         TUnknown _ ->
             []
+
+
+{-| The program's own types (not packages') that a type mentions.
+-}
+programTypesIn : Dict Key Def -> Ty -> List Key
+programTypesIn defs ty =
+    namedIn ty |> List.filter (\key -> Dict.member key defs)
+
+
+{-| The name a LargeData's value type is saved under (LargeData.store): files of the
+same bytes but of other types are other values.
+-}
+largeDataTypeName : Ty -> String
+largeDataTypeName ty =
+    renderTy keyName False ty
+
+
+{-| The module tools/wire writes with, for each LargeData value type of this build's
+types, how to bring a file an older version wrote up to this version (`largeDataFile`).
+-}
+largeDataModule : String
+largeDataModule =
+    "WireLargeData"
+
+
+loaderName : Key -> String
+loaderName ( moduleName, name ) =
+    "upgrade_" ++ String.replace "." "_" moduleName ++ "_" ++ name
 
 
 mentionsLargeData : Ty -> Bool
@@ -1771,7 +2164,53 @@ type alias Ctx =
     , used : Dict Key (List Bool)
     , graph : Dict Key (Set Key)
     , lamdera : Bool
+
+    -- The format numbers of LargeData files (`largeDataFormats`).
+    , formats : LargeDataFormats
+
+    -- The LargeData value types (by their current names) that the loaders module
+    -- (`largeDataModule`) can read from older versions.
+    , loaders : Set Key
     }
+
+
+type alias LargeDataFormats =
+    { current : Int, local : Int, versions : Dict Int Int }
+
+
+{-| The format of the LargeData files that a module's codecs write (Wire.encodeLargeData):
+a number for the Model's types they belong to, the hash of their structure
+(`rootStructure`), which no two versions share (a version is made only when the
+structure changes). A frozen version's module has its version's; a module shared by
+later versions too is that first one's, which the later ones read the same way. The
+types frozen on the computer (Evergreen.Local) are the running build's types, which
+wrote files of their structure's format, as this build's types write theirs.
+-}
+moduleFormat : Ctx -> Module -> Int
+moduleFormat ctx m =
+    case String.split "." m.name of
+        "Evergreen" :: v :: _ :: _ ->
+            if v == "Local" then
+                ctx.formats.local
+
+            else if String.startsWith "V" v then
+                String.toInt (String.dropLeft 1 v)
+                    |> Maybe.andThen (\k -> Dict.get k ctx.formats.versions)
+                    |> Maybe.withDefault ctx.formats.current
+
+            else
+                ctx.formats.current
+
+        _ ->
+            ctx.formats.current
+
+
+{-| A hash of a structure as a format number: polynomial, modulo a prime under 2^31, so
+it is the same in every backend.
+-}
+formatHash : String -> Int
+formatHash text =
+    String.foldl (\c h -> modBy 2147483647 (h * 31 + Char.toCode c)) 7 text
 
 
 codecPrefix : Ctx -> String
@@ -1824,12 +2263,24 @@ addToModule m defs =
         code =
             List.concatMap (\( c, d ) -> [ encoder c m d, decoder c m d ]) defs
 
+        joined =
+            String.join "\n\n\n" code
+
         lines =
-            m.source |> String.lines |> exposeNames m names |> addImport m
+            m.source
+                |> String.lines
+                |> exposeNames m names
+                |> addImport m
+                |> (if String.contains (largeDataModule ++ ".") joined then
+                        addImportAfter m ("import " ++ largeDataModule)
+
+                    else
+                        identity
+                   )
     in
     String.join "\n" lines
         ++ "\n\n\n\n-- ENCODERS AND DECODERS, written by tools/wire (Persist.elm saves the Model with them)\n\n\n"
-        ++ String.join "\n\n\n" code
+        ++ joined
         ++ "\n"
 
 
@@ -1876,11 +2327,11 @@ addImport m lines =
         lines
 
     else
-        addImportAfter m lines
+        addImportAfter m "import Wire" lines
 
 
-addImportAfter : Module -> List String -> List String
-addImportAfter m lines =
+addImportAfter : Module -> String -> List String -> List String
+addImportAfter m line lines =
     let
         afterRow =
             case List.map (Syntax.range >> .end >> .row) m.file.imports |> List.maximum of
@@ -1917,13 +2368,13 @@ addImportAfter m lines =
     case after of
         next :: rest ->
             if String.trim next == "" then
-                before ++ ("import Wire" :: rest)
+                before ++ (line :: rest)
 
             else
-                before ++ ("import Wire" :: after)
+                before ++ (line :: after)
 
         [] ->
-            before ++ [ "import Wire" ]
+            before ++ [ line ]
 
 
 encoder : Ctx -> Module -> Def -> String
@@ -2102,7 +2553,15 @@ encFn ctx m depth ty =
             -- Saved as the key LargeData.store gives (Wire.encodeLargeData), which also
             -- needs the value's decoder, to read it back once it has been dropped from
             -- memory. So the value's type can't have a type variable in it.
-            "(Wire.encodeLargeData " ++ encFn ctx m depth item ++ " " ++ decFn ctx m ( "LargeData", "LargeData" ) depth item ++ ")"
+            "(Wire.encodeLargeData "
+                ++ stringLiteral (largeDataTypeName item)
+                ++ " "
+                ++ String.fromInt (moduleFormat ctx m)
+                ++ " "
+                ++ encFn ctx m depth item
+                ++ " "
+                ++ decFn ctx m ( "LargeData", "LargeData" ) depth item
+                ++ ")"
 
         TNamed key args ->
             let
@@ -2256,6 +2715,36 @@ decFn ctx m self depth ty =
 
         TRecord fields ->
             "(" ++ String.join " " (decRecord ctx m self depth fields) ++ ")"
+
+        TNamed ( "LargeData", "LargeData" ) [ item ] ->
+            -- A file an older version wrote is read with that version's decoder and the
+            -- migrations since (`largeDataModule`), when this build's types are reading.
+            let
+                older =
+                    if List.isEmpty (programTypesIn ctx.defs item) then
+                        "(\\_ -> Just Just)"
+
+                    else
+                        case item of
+                            TNamed key [] ->
+                                if Set.member key ctx.loaders && not (isFrozen m.name) then
+                                    largeDataModule ++ "." ++ loaderName key
+
+                                else
+                                    "(\\_ -> Nothing)"
+
+                            _ ->
+                                "(\\_ -> Nothing)"
+            in
+            "(Wire.decodeLargeData "
+                ++ stringLiteral (largeDataTypeName item)
+                ++ " "
+                ++ String.fromInt (moduleFormat ctx m)
+                ++ " "
+                ++ older
+                ++ " "
+                ++ decFn ctx m self depth item
+                ++ ")"
 
         TNamed key args ->
             let
@@ -2655,8 +3144,7 @@ Model's types and the migration need, see Freeze.elm), and Evergreen.Migrate.V<n
 turns a Model of version n - 1 into one of version n. The newest version must have
 the same shape as the current types, so a Model saved by this build is of that
 version. They're added to by `freeze` (`make migration`), and every commit that
-changes the Model's types adds one; `make migration-reset` starts them again, from
-the version after the newest, with no migration to it.
+changes the Model's types adds one. None is ever deleted.
 -}
 frozenVersions : Dict String Module -> Key -> List Int
 frozenVersions modules modelKey =
@@ -2809,7 +3297,7 @@ versionErrors modules versions =
             gaps ++ missingMigrations
 
         _ ->
-            [ "the Model's types have no frozen version yet. Run `make migration` to freeze them as version 1 (elm/src/Evergreen/V1), or `make migration-reset` to start again after the versions there were." ]
+            [ "the Model's types have no frozen version yet. Run `make migration` to freeze them as version 1 (elm/src/Evergreen/V1)." ]
 
 
 {-| When the current types aren't those of the newest version: what changed.
@@ -2878,8 +3366,7 @@ Freeze.elm), and the migration to it from the version before, as far as tools/wi
 can write it, unless that version doesn't exist or the migration already does. The
 files to add to the source directory.
 
-With no frozen version left (`make migration-reset` deleted them), the version is the
-first, and Models saved by older ones aren't read: the program starts afresh.
+With no frozen version yet, the version is the first.
 
 -}
 freeze : Options -> Maybe Int -> List SourceFile -> Result (List String) (List SourceFile)
@@ -3129,7 +3616,7 @@ localMigrationFile defs used modelKey newHomes =
     { path = localMigrationPath
     , source =
         String.join "\n"
-            ([ "module " ++ localMigrationModule ++ " exposing (model)"
+            ([ "module " ++ localMigrationModule ++ " exposing (" ++ String.join ", " ("model" :: largeDataMigrations defs used modelKey body) ++ ")"
              , ""
              , "{-| How the running build's Model becomes this build's (" ++ changes ++ ")."
              , ""
@@ -3406,7 +3893,7 @@ migrationFile defs used modelKey old newHomes =
     { path = String.replace "." "/" name ++ ".elm"
     , source =
         String.join "\n"
-            ([ "module " ++ name ++ " exposing (model)"
+            ([ "module " ++ name ++ " exposing (" ++ String.join ", " ("model" :: largeDataMigrations defs used modelKey body) ++ ")"
              , ""
              , "{-| How a Model saved by version " ++ String.fromInt old ++ " becomes one of version " ++ String.fromInt mig.new ++ " (" ++ changes ++ ")."
              , ""
@@ -3439,6 +3926,31 @@ migrationFile defs used modelKey old newHomes =
                 ++ [ "", "", body, "" ]
             )
     }
+
+
+{-| The functions of a migration module (`body`) that migrate the value types of the
+Model's LargeData, which it exposes: a LargeData file an older version wrote is brought
+up to date with them when it is first read (`largeDataPlan`).
+-}
+largeDataMigrations : Dict Key Def -> Dict Key (List Bool) -> Key -> String -> List String
+largeDataMigrations defs used modelKey body =
+    reach defs used [ ( modelKey, keyName modelKey ) ] Set.empty []
+        |> Tuple.first
+        |> Set.toList
+        |> List.filterMap (\key -> Dict.get key defs)
+        |> List.concatMap (\def -> bodyTypes def.body |> List.concatMap largeDataItems)
+        |> List.filterMap
+            (\item ->
+                case item of
+                    TNamed key [] ->
+                        Just (migrateName key)
+
+                    _ ->
+                        Nothing
+            )
+        |> Set.fromList
+        |> Set.toList
+        |> List.filter (\name -> String.contains ("\n" ++ name ++ " :") ("\n" ++ body))
 
 
 migrateName : Key -> String
@@ -3876,6 +4388,18 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
 
                 else
                     Just (changedConv ("SeqSet.fromList (List.map " ++ f ++ " (SeqSet.toList " ++ value ++ "))") needs)
+
+            ( ( "LargeData", "LargeData" ), [ o ], [ n ] ) ->
+                -- Migrated lazily: when the value is first used (see largeDataPlan).
+                let
+                    ( f, isSame, needs ) =
+                        convFn env depth o n
+                in
+                if isSame then
+                    Just (sameConv value)
+
+                else
+                    Just (changedConv ("LargeData.migrate " ++ f ++ " " ++ value) needs)
 
             ( ( "Result", "Result" ), [ oldE, oldA ], [ newE, newA ] ) ->
                 let

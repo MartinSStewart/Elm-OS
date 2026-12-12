@@ -228,12 +228,14 @@ encodeBytes bytes =
     BE.sequence [ encodeInt (Bytes.width bytes), BE.bytes bytes ]
 
 
-{-| A LargeData: the key LargeData.store gives, which writes the value to the disk with
-`enc` the first time (into a file of its own, which `dec` reads back).
+{-| A LargeData, as the key of its file (LargeData.store). `typeName` names the value's type and
+`format` the format of the types whose codecs these are (tools/wire's `moduleFormat`): the key
+says which format the file is in, so a later version can read it with the decoder of the types
+that wrote it and the migrations since (`decodeLargeData`).
 -}
-encodeLargeData : (a -> Value) -> Decoder a -> LargeData a -> Value
-encodeLargeData enc dec data =
-    encodeString (LargeData.store (\value -> BE.encode (enc value)) dec data)
+encodeLargeData : String -> Int -> (a -> Value) -> Decoder a -> LargeData a -> Value
+encodeLargeData typeName format enc dec data =
+    encodeString (LargeData.store typeName format (\value -> BE.encode (enc value)) dec data)
 
 
 encodeBool : Bool -> Value
@@ -463,15 +465,38 @@ decodeBytes =
     decodeInt |> BD.andThen BD.bytes
 
 
-{-| A LargeData saved by `encodeLargeData`, read from its file only when it's used. Fails
-when the file isn't there.
+{-| Reads what `encodeLargeData` wrote, lazily: the file is read when the value is first used.
+Fails when the file isn't there. A file in format `format` (or with none: one the host wrote)
+is read with `dec`; one in another format is first brought up to `format` with what
+`older` gives for it (tools/wire writes these from the frozen versions' codecs and
+migrations). A format `older` doesn't know gives a value that stops the program if it is
+ever used; only a migration's intermediate versions have such values, and they only pass
+them on.
 -}
-decodeLargeData : Decoder a -> Decoder (LargeData a)
-decodeLargeData dec =
+decodeLargeData : String -> Int -> (Int -> Maybe (Bytes -> Maybe Bytes)) -> Decoder a -> Decoder (LargeData a)
+decodeLargeData typeName format older dec =
     decodeString
         |> BD.andThen
             (\key ->
-                case LargeData.stored dec key of
+                let
+                    ( current, read ) =
+                        case LargeData.keyFormat key of
+                            Nothing ->
+                                ( True, BD.decode dec )
+
+                            Just keyFormat ->
+                                if keyFormat == format then
+                                    ( True, BD.decode dec )
+
+                                else
+                                    case older keyFormat of
+                                        Just upgrade ->
+                                            ( False, \bytes -> upgrade bytes |> Maybe.andThen (BD.decode dec) )
+
+                                        Nothing ->
+                                            ( False, \_ -> Nothing )
+                in
+                case LargeData.stored { typeName = typeName, current = current } read key of
                     Just data ->
                         BD.succeed data
 

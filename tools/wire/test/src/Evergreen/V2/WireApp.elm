@@ -9,6 +9,7 @@ import Array
 import Dict
 import Evergreen.V2.Sub.Things
 import Json.Encode
+import LargeData
 import Quantity
 import SeqDict
 import SeqSet
@@ -52,6 +53,7 @@ type alias Model =
     , seqSet : SeqSet.SeqSet Int
     , seqDict : SeqDict.SeqDict ( Int, String ) (List Float)
     , kindSeqDict : SeqDict.SeqDict String (Maybe Kind)
+    , kindData : List (LargeData.LargeData Kind)
     }
 
 

@@ -37,7 +37,6 @@
 #   make migration  after changing the Model's types: freeze the program as the next version
 #                   (elm/src/Evergreen/V<n>) and write the migration to fill in (Evergreen/Migrate);
 #                   again after filling it in, to copy the code it calls
-#   make migration-reset  delete every version and migration, and start again from this one
 #   make check-migration  fail if the Model's types changed with no migration (make check,
 #                   make release and make usb run it; make and make run only warn)
 #   make protocol-tests  test the host's side of the messages between Elm and the host (host/protocol)
@@ -142,7 +141,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: bench-audio format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration migration-reset check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: bench-audio format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -370,7 +369,9 @@ endef
 # types on as they are. A migration that names a shared module as Evergreen.V<n>.Ui is
 # changed to name Evergreen.V<j>.Ui; a function the earlier copy doesn't have goes into a
 # copy of the module with only that function (a supplement). So an old version can't be
-# deleted on its own while a newer one may import it; `make migration-reset` deletes all.
+# deleted on its own while a newer one may import it. Versions are never deleted: devices'
+# data must always carry over (there was a `make migration-reset`, removed 2026-12-12), and
+# LargeData files of an old version are read through that version's codecs and migrations.
 migration: $(BUILD)/wire-tool $(BUILD)/format.js
 	@latest=$$(tools/latest-version.sh); \
 	if [ -n "$$latest" ] && [ -n "$$(git status --porcelain -- elm/src/Evergreen/V$$latest)" ]; then \
@@ -380,19 +381,6 @@ migration: $(BUILD)/wire-tool $(BUILD)/format.js
 	else \
 	  $(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --freeze yes; \
 	fi
-	$(FORMAT) --yes elm/src/Evergreen
-
-# Starts the versions again: deletes elm/src/Evergreen (every frozen version and migration)
-# and freezes the program as the version after the newest there was, with no migration to
-# it. A computer whose Model is of an older version starts afresh. Numbering on, rather than
-# from 1, matters: a computer only switches to a build whose Model version isn't older than
-# its own (host/init/src/update.rs).
-migration-reset: $(BUILD)/wire-tool $(BUILD)/format.js
-	@latest=$$(tools/latest-version.sh); \
-	next=$$(( $${latest:-0} + 1 )); \
-	echo "Deleting elm/src/Evergreen and freezing the program as version $$next, with no migration to it."; \
-	rm -r elm/src/Evergreen; \
-	$(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --freeze yes --version "$$next"
 	$(FORMAT) --yes elm/src/Evergreen
 
 # Until then, `make` (and so `make run` and `make test`) still builds, with a warning: a
@@ -428,7 +416,7 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/src --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
 	cd $(BUILD)/wire-test && $(ECO) make src/ElmOs.elm --output=/dev/null && \
-	  npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
 	# Freezing a parent module and its child modules (tools/wire/test/freeze) must give
 	# frozen modules that import only what they use, or they can import each other.
 	rm -rf $(BUILD)/wire-freeze-test && cp -r tools/wire/test/freeze $(BUILD)/wire-freeze-test

@@ -9,6 +9,7 @@ import Bytes exposing (Bytes)
 import Bytes.Encode
 import Dict exposing (Dict)
 import Json.Encode
+import LargeData exposing (LargeData)
 import Persist
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
@@ -49,6 +50,9 @@ type alias Model =
     , seqSet : SeqSet Int
     , seqDict : SeqDict ( Int, String ) (List Float)
     , kindSeqDict : SeqDict String (Maybe Kind)
+
+    -- Kept in files (LargeData); version 1's are migrated when they are first read.
+    , kindData : List (LargeData Kind)
     }
 
 
@@ -111,6 +115,7 @@ sample =
     , seqSet = SeqSet.fromList [ 3, 1, 2 ]
     , seqDict = SeqDict.fromList [ ( ( 2, "b" ), [ 1.5 ] ), ( ( 1, "a" ), [] ) ]
     , kindSeqDict = SeqDict.fromList [ ( "b", Just Delta ), ( "a", Nothing ) ]
+    , kindData = [ LargeData.set Delta ]
     }
 
 

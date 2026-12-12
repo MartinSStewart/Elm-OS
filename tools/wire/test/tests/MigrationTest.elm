@@ -11,8 +11,10 @@ import Dict
 import ElmOs
 import Evergreen.V1.Sub.Things
 import Evergreen.V1.WireApp
+import Evergreen.V2.WireApp
 import Expect
 import Json.Encode as E
+import LargeData
 import Persist
 import Quantity
 import SeqDict
@@ -55,6 +57,7 @@ v1Sample =
     , seqSet = SeqSet.fromList [ 2, 1 ]
     , seqDict = SeqDict.empty
     , kindSeqDict = SeqDict.fromList [ ( "z", Just (Evergreen.V1.WireApp.Gamma "y") ), ( "a", Nothing ) ]
+    , kindData = [ LargeData.set (Evergreen.V1.WireApp.Gamma "four"), LargeData.set Evergreen.V1.WireApp.Alpha ]
     }
 
 
@@ -140,6 +143,29 @@ suite =
 
                     _ ->
                         Expect.fail "didn't migrate"
+            )
+        , test "a version 1 LargeData is migrated when it is first read, from its version 1 file"
+            (\_ ->
+                let
+                    v2 =
+                        ElmOs.codecs.migrate 1 (Wire.toBytes (Evergreen.V1.WireApp.w3_encode_Model v1Sample))
+                in
+                Expect.all
+                    [ \_ ->
+                        v2
+                            |> Maybe.andThen (Wire.fromBytes ElmOs.codecs.modelDecoder)
+                            |> Maybe.map (.kindData >> List.map LargeData.get)
+                            |> Expect.equal (Just [ WireApp.Beta 4, WireApp.Alpha ])
+
+                    -- Version 2's Model names the file version 1 wrote: nothing was read
+                    -- or written again by the migration.
+                    , \_ ->
+                        v2
+                            |> Maybe.andThen (Wire.fromBytes Evergreen.V2.WireApp.w3_decode_Model)
+                            |> Maybe.map (.kindData >> List.length)
+                            |> Expect.equal (Just 2)
+                    ]
+                    ()
             )
         , test "restoring a version 1 snapshot migrates it"
             (\_ ->
