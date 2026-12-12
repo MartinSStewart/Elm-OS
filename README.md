@@ -324,6 +324,9 @@ from the earlier copy. Since newer versions import older ones, an old version ca
 its own, and none is ever deleted: a device's data always carries over, and a LargeData file
 written by an old version is read through that version's codecs and the migrations since, when
 it is first used (`WireLargeData`, written by tools/wire).
+A migration passes a LargeData on with `LargeData.migrate f value` (what `make migration`
+writes), which reads nothing. It mustn't call `LargeData.get` on one: a file two or more versions
+old can't be read by a frozen version's codecs, only by the running build's.
 
 A build reads a snapshot of any earlier version by running the migrations one after another.
 Old versions cost the Elm program a little (version 1's codecs are about 50 KB). `make test-wire`
