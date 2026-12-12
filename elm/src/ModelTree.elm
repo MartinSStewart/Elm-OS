@@ -17,6 +17,7 @@ module ModelTree exposing
     , float
     , int
     , json
+    , largeData
     , list
     , maybe
     , never
@@ -78,6 +79,7 @@ import Date exposing (Date)
 import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
+import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
@@ -603,6 +605,14 @@ result errTree okTree put value =
 
         Err e ->
             VariantNode "Err" 1 (\_ -> errTree (Put (\new -> apply put (Err new))) e) [] (unchanged put value)
+
+
+{-| A LargeData: its value is read (from the disk, if it was dropped from memory) only
+when it is opened.
+-}
+largeData : Tree a root -> Tree (LargeData a) root
+largeData tree put value =
+    VariantNode "LargeData" 1 (\_ -> tree (Put (\new -> apply put (LargeData.set new))) (LargeData.get value)) [] (unchanged put value)
 
 
 tuple2 : Tree a root -> Tree b root -> Tree ( a, b ) root

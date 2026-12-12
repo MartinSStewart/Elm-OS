@@ -88,6 +88,7 @@ import Bytes.Encode as BE
 import Dict
 import Effect exposing (Effect)
 import HostMessage
+import LargeData
 import Set exposing (Set)
 import Time
 import Wire
@@ -791,10 +792,17 @@ writeSnapshot config codecs app pending seq =
                     ]
                 )
 
+        -- The LargeData files it needs; and the values nothing saved or reached are
+        -- dropped (LargeData.afterSnapshot), so every LargeData the program keeps must
+        -- be in its Model (tools/wire checks the rest of what it keeps has none).
+        large : List String
+        large =
+            LargeData.afterSnapshot data
+
         ( noted, noteEffects ) =
             config.update (config.snapshotWritten (Bytes.width data)) app
     in
-    ( noted, Effect.WriteSnapshot { data = data, seq = seq } :: noteEffects )
+    ( noted, Effect.WriteSnapshot { data = data, seq = seq, large = large } :: noteEffects )
 
 
 {-| Changes whenever this file's format does. Since elmos-persist-6 a snapshot is

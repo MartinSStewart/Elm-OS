@@ -114,6 +114,7 @@ builtins =
         , ( ( "String", "String" ), Builtin "Wire.encodeString" "Wire.decodeString" [] )
         , ( ( "Char", "Char" ), Builtin "Wire.encodeChar" "Wire.decodeChar" [] )
         , ( ( "Bytes", "Bytes" ), Builtin "Wire.encodeBytes" "Wire.decodeBytes" [] )
+        , ( ( "LargeData", "LargeData" ), Builtin "Wire.encodeLargeData" "Wire.decodeLargeData" [ 0 ] )
         , ( ( "List", "List" ), Builtin "Wire.encodeList" "Wire.decodeList" [ 0 ] )
         , ( ( "Array", "Array" ), Builtin "Wire.encodeArray" "Wire.decodeArray" [ 0 ] )
         , ( ( "Set", "Set" ), Builtin "Wire.encodeSet" "Wire.decodeSet" [ 0 ] )
@@ -483,6 +484,33 @@ withLazyKeys options written next =
                 )
                 lazyKeys
 
+        -- LargeData's kernel drops the values that a snapshot didn't reach (Persist,
+        -- LargeData.afterSnapshot), so none may be kept where snapshots don't look: in
+        -- the caches that are never saved.
+        unsavedLargeData =
+            let
+                defs =
+                    allDefs written
+
+                caches =
+                    Dict.values written
+                        |> List.concatMap
+                            (\m ->
+                                Dict.keys m.types
+                                    |> List.filter (\name -> unsavedCache ( m.name, name ) /= Nothing)
+                                    |> List.map (\name -> ( ( m.name, name ), m.name ++ "." ++ name ))
+                            )
+            in
+            List.concatMap
+                (\( key, path ) ->
+                    reach defs (usedParams defs) [ ( key, path ) ] Set.empty []
+                        |> Tuple.first
+                        |> Set.toList
+                        |> List.filter (\reached -> Dict.get reached defs |> Maybe.map (.body >> bodyMentionsLargeData) |> Maybe.withDefault False)
+                        |> List.map (\reached -> path ++ " is never saved, but " ++ keyName reached ++ " in it holds a LargeData, which only stays in memory while a snapshot reaches it: keep it in the Model instead")
+                )
+                caches
+
         modules =
             Dict.map
                 (\_ m ->
@@ -503,11 +531,11 @@ withLazyKeys options written next =
     in
     case ( splitName options.model, splitName options.msg, splitName options.config ) of
         ( Just modelKey, Just msgKey, Just configKey ) ->
-            if List.isEmpty lazyErrors then
+            if List.isEmpty lazyErrors && List.isEmpty unsavedLargeData then
                 next options modules modelKey msgKey configKey
 
             else
-                Err lazyErrors
+                Err (lazyErrors ++ unsavedLargeData)
 
         _ ->
             Err [ "--model, --msg and --config must each be Module.name" ]
@@ -843,6 +871,47 @@ unsavedCache ( moduleName, name ) =
 
     else
         Nothing
+
+
+bodyMentionsLargeData : Body -> Bool
+bodyMentionsLargeData body =
+    case body of
+        Custom variants ->
+            List.any (\( _, args ) -> List.any mentionsLargeData args) variants
+
+        Alias ty ->
+            mentionsLargeData ty
+
+
+mentionsLargeData : Ty -> Bool
+mentionsLargeData ty =
+    case ty of
+        TNamed ( "LargeData", "LargeData" ) _ ->
+            True
+
+        TNamed _ args ->
+            List.any mentionsLargeData args
+
+        TTuple items ->
+            List.any mentionsLargeData items
+
+        TRecord fields ->
+            List.any (Tuple.second >> mentionsLargeData) fields
+
+        TVar _ ->
+            False
+
+        TUnit ->
+            False
+
+        TFunction ->
+            False
+
+        TExtensibleRecord ->
+            False
+
+        TUnknown _ ->
+            False
 
 
 unsavedBody : String -> Body
@@ -1936,6 +2005,12 @@ encFn ctx m depth ty =
                     "w3_r" ++ String.fromInt depth
             in
             "(\\" ++ v ++ " -> " ++ encRecord ctx m (depth + 1) fields v ++ ")"
+
+        TNamed ( "LargeData", "LargeData" ) [ item ] ->
+            -- Saved as the key LargeData.store gives (Wire.encodeLargeData), which also
+            -- needs the value's decoder, to read it back once it has been dropped from
+            -- memory. So the value's type can't have a type variable in it.
+            "(Wire.encodeLargeData " ++ encFn ctx m depth item ++ " " ++ decFn ctx m ( "LargeData", "LargeData" ) depth item ++ ")"
 
         TNamed key args ->
             let

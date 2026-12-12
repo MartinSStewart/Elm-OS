@@ -1,9 +1,10 @@
 #!/bin/bash
 # Build eco, the Elm compiler, for Elm OS: eco's source at versions.mk's ECO_COMMIT, with the
-# patches in tools/eco-patched applied, if there are any. There are none now: every patch Elm OS
-# had (0001-0006: string search, parallel object output, FlatArray, the split moving functions
-# into their pieces, fused encoder lambdas, skipping unused fused `bytes`) is in eco's master.
-# A new patch goes there as NNNN-name.patch, a branch of MartinSStewart/eco-compiler offered to eco.
+# patches in tools/eco-patched applied, if there are any. There is one: 0001-large-data adds
+# eco/system's LargeData (values kept on disk, Elm OS only: eco's master doesn't want it, since in
+# a normal OS the files can vanish). Every earlier patch (string search, parallel object output,
+# FlatArray, the split moving functions into their pieces, fused encoder lambdas, skipping unused
+# fused `bytes`) is in eco's master. A new patch goes there as NNNN-name.patch.
 #
 #   usage: tools/build-patched-eco.sh DIR [--unpatched]
 #

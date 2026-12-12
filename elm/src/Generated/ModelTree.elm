@@ -3559,7 +3559,7 @@ field_Main_Model put value i =
             ModelTree.maybe tree_Main_ScreenshotPreview (ModelTree.Put (\x -> ModelTree.apply put { value | takingScreenshot = x })) value.takingScreenshot
 
         61 ->
-            ModelTree.list (ModelTree.opaqueTree "LargeData.LargeData") (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
+            ModelTree.list (ModelTree.largeData tree_Ui_Screenshot) (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
 
         62 ->
             ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
@@ -4784,7 +4784,7 @@ field_Paint_Saved put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
 
         _ ->
-            ModelTree.opaqueTree "LargeData.LargeData" (ModelTree.Put (\x -> ModelTree.apply put { value | picture = x })) value.picture
+            ModelTree.largeData tree_Paint_Picture (ModelTree.Put (\x -> ModelTree.apply put { value | picture = x })) value.picture
 
 
 tree_Paint_Stroke put value =
@@ -6047,7 +6047,7 @@ args_WebViewer_ImageState put value i =
             ModelTree.noChild i
 
         WebViewer.ImageLoaded a0 ->
-            ModelTree.opaqueTree "LargeData.LargeData" (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageLoaded new))) a0
+            ModelTree.largeData tree_WebViewer_Picture (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageLoaded new))) a0
 
         WebViewer.ImageFailed a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageFailed new))) a0

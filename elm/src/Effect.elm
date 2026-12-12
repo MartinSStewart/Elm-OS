@@ -106,7 +106,7 @@ type Effect
       -- drops the logged messages up to that number, and ReplayLog has the host send
       -- the logged messages after that number again, then ReplayDone.
     | ReadSnapshot
-    | WriteSnapshot { data : Bytes, seq : Int }
+    | WriteSnapshot { data : Bytes, seq : Int, large : List String }
     | ReplayLog { after : Int }
       -- WebSockets (host/init/src/websocket.rs), ws:// or wss://, with extra request
       -- headers (a cookie, say). Answered on `fromHost` with webSocketOpened, a
@@ -209,7 +209,11 @@ can be images or anything else; text is the usual case.
 -}
 bodyToString : LargeData Bytes -> Maybe String
 bodyToString body =
-    LargeData.decodeBytes (BD.string (LargeData.width body)) body
+    let
+        bytes =
+            LargeData.get body
+    in
+    BD.decode (BD.string (Bytes.width bytes)) bytes
 
 
 {-| A response that isn't what was asked for (its status isn't 2xx, or its body can't
@@ -384,8 +388,8 @@ encode effect =
         ReadSnapshot ->
             Postcard.variant 16 []
 
-        WriteSnapshot { data, seq } ->
-            Postcard.variant 17 [ Postcard.bytes data, Postcard.unsigned seq ]
+        WriteSnapshot { data, seq, large } ->
+            Postcard.variant 17 [ Postcard.bytes data, Postcard.unsigned seq, Postcard.list Postcard.string large ]
 
         ReplayLog { after } ->
             Postcard.variant 18 [ Postcard.unsigned after ]

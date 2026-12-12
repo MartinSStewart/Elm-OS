@@ -66,7 +66,8 @@ effects =
     , Effect.Log "couldn't read a message from the host"
     , Effect.SwitchReady
     , Effect.ReadSnapshot
-    , Effect.WriteSnapshot { data = byteList [ 0, 1, 255 ], seq = 300 }
+    , Effect.WriteSnapshot { data = byteList [ 0, 1, 255 ], seq = 300, large = [] }
+    , Effect.WriteSnapshot { data = byteList [ 7 ], seq = 1, large = [ "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945", "ab" ] }
     , Effect.ReplayLog { after = 12 }
     , Effect.WebSocketOpen { id = "ascii-collab", url = "wss://ascii-collab.app/_w", headers = [ ( "Cookie", "sid=abc" ) ] }
     , Effect.WebSocketSend { id = "ascii-collab", data = byteList [ 2, 1, 0, 255 ] }

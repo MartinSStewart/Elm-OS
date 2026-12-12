@@ -5,11 +5,17 @@
 //!
 //!   Effect::Http { id, method, url, headers, body, timeoutMs }
 //!   -> ToElm::HttpResponse { id, status, body }   any status, 404 included
+//!
+//! A body of protocol::HTTP_BODY_INLINE_MAX bytes or more is written to the LargeData
+//! directory on the data disk first (`store`), and the message names its file
+//! (HttpBody::Stored), so the message log doesn't hold it and Elm keeps it on the disk
+//! (as a LargeData Bytes) until it's used.
 //!   -> ToElm::HttpError { id, error: badUrl | timeout | network, message }
 //!
 //! Bodies both ways are bytes, as they are on the wire: nothing here reads them as text.
 
-use protocol::{HttpFailure, ToElm};
+use protocol::{HttpBody, HttpFailure, ToElm};
+use std::io::Write;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -88,7 +94,7 @@ pub fn request(req: Request) {
                         status,
                         body.len()
                     );
-                    ToElm::HttpResponse { id: req.id.clone(), status, body }
+                    ToElm::HttpResponse { id: req.id.clone(), status, body: stored(body) }
                 }
                 Err(f) => {
                     let (error, message) = match f {
@@ -103,4 +109,76 @@ pub fn request(req: Request) {
             elm::send(&msg);
         })
         .ok();
+}
+
+/// The body as the message carries it: in a file of the LargeData directory if it is big
+/// and there is a data disk (and the file could be written), otherwise as it is.
+fn stored(body: Vec<u8>) -> HttpBody {
+    let Some(dir) = crate::large_data_dir().filter(|_| body.len() >= protocol::HTTP_BODY_INLINE_MAX) else {
+        return HttpBody::Inline(body);
+    };
+    match store(&dir, &body) {
+        Ok(key) => HttpBody::Stored { key },
+        Err(err) => {
+            log!("http", "couldn't write a {}-byte body to the disk ({err}); sending it as it is", body.len());
+            HttpBody::Inline(body)
+        }
+    }
+}
+
+/// Writes the file eco's LargeData kernel would write for `body` as a LargeData Bytes
+/// (Wire.encodeBytes: the length as Lamdera writes an Int, then the bytes), named by
+/// the SHA-256 of what it holds: a temporary file, fsync, rename, fsync of the
+/// directory, so it is on the disk before the message naming it is logged. Gives its
+/// key for LargeData.stored, whose value hash Elm works out when it needs it.
+fn store(dir: &std::path::Path, body: &[u8]) -> std::io::Result<String> {
+    let mut data = wire_length(body.len());
+    data.extend_from_slice(body);
+    let sha: String = ring::digest::digest(&ring::digest::SHA256, &data)
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let path = dir.join(&sha);
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() == data.len() as u64) {
+        return Ok(format!("{sha}-h-0"));
+    }
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!(".tmp-http-{sha}"));
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(&data)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, &path)?;
+    std::fs::File::open(dir)?.sync_all()?;
+    Ok(format!("{sha}-h-0"))
+}
+
+/// A length as Wire.elm's encodeInt writes it (Lamdera's Int: zigzagged, then 1 to 5
+/// bytes); bodies are at most MAX_BODY bytes, so never past 32 bits.
+fn wire_length(len: usize) -> Vec<u8> {
+    let n = 2 * len as u64;
+    if n <= 215 {
+        vec![n as u8]
+    } else if n <= 9431 {
+        vec![(216 + (n - 216) / 256) as u8, ((n - 216) % 256) as u8]
+    } else if n < 65536 {
+        vec![252, (n >> 8) as u8, n as u8]
+    } else if n < 16_777_216 {
+        vec![253, (n >> 16) as u8, (n >> 8) as u8, n as u8]
+    } else {
+        vec![254, (n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn wire_lengths() {
+        assert_eq!(super::wire_length(0), vec![0]);
+        assert_eq!(super::wire_length(107), vec![214]);
+        assert_eq!(super::wire_length(108), vec![216, 0]);
+        assert_eq!(super::wire_length(70_000), vec![253, 2, 34, 224]);
+        assert_eq!(super::wire_length(16 << 20), vec![254, 2, 0, 0, 0]);
+    }
 }

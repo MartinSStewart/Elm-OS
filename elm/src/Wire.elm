@@ -12,6 +12,7 @@ module Wire exposing
     , decodeFloat
     , decodeInt
     , decodeJson
+    , decodeLargeData
     , decodeList
     , decodeMaybe
     , decodeOrder
@@ -38,6 +39,7 @@ module Wire exposing
     , encodeFloat
     , encodeInt
     , encodeJson
+    , encodeLargeData
     , encodeList
     , encodeMaybe
     , encodeOrder
@@ -115,6 +117,7 @@ import Date exposing (Date)
 import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
+import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
@@ -223,6 +226,14 @@ encodeString s =
 encodeBytes : Bytes -> Value
 encodeBytes bytes =
     BE.sequence [ encodeInt (Bytes.width bytes), BE.bytes bytes ]
+
+
+{-| A LargeData: the key LargeData.store gives, which writes the value to the disk with
+`enc` the first time (into a file of its own, which `dec` reads back).
+-}
+encodeLargeData : (a -> Value) -> Decoder a -> LargeData a -> Value
+encodeLargeData enc dec data =
+    encodeString (LargeData.store (\value -> BE.encode (enc value)) dec data)
 
 
 encodeBool : Bool -> Value
@@ -450,6 +461,23 @@ decodeString =
 decodeBytes : Decoder Bytes
 decodeBytes =
     decodeInt |> BD.andThen BD.bytes
+
+
+{-| A LargeData saved by `encodeLargeData`, read from its file only when it's used. Fails
+when the file isn't there.
+-}
+decodeLargeData : Decoder a -> Decoder (LargeData a)
+decodeLargeData dec =
+    decodeString
+        |> BD.andThen
+            (\key ->
+                case LargeData.stored dec key of
+                    Just data ->
+                        BD.succeed data
+
+                    Nothing ->
+                        fail
+            )
 
 
 decodeBool : Decoder Bool

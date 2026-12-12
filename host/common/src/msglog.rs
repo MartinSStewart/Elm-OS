@@ -221,6 +221,76 @@ pub fn unframe_snapshot(file: &[u8]) -> Option<&[u8]> {
     (file.get(at + length) == Some(&b'\n') && crc32(data) == crc).then_some(data)
 }
 
+/// A snapshot file with the LargeData files the snapshot needs (Effect::WriteSnapshot's
+/// `large`): `frame_snapshot` of the data, then of their names, one a line. A host from
+/// before reads only the first.
+pub fn frame_snapshot_with_large(data: &[u8], large: &[String]) -> Vec<u8> {
+    let mut out = frame_snapshot(data);
+    out.extend_from_slice(&frame_snapshot(large.join("\n").as_bytes()));
+    out
+}
+
+/// The LargeData files a snapshot file (`frame_snapshot_with_large`) says its snapshot
+/// needs; None if it doesn't say, or isn't intact.
+pub fn snapshot_large(file: &[u8]) -> Option<Vec<String>> {
+    let data = unframe_snapshot(file)?;
+    // The second entry starts after the first one's header (two fields, each ending in
+    // a space), data and newline.
+    let header = file.iter().position(|&b| b == b' ')? + 1;
+    let header = header + file[header..].iter().position(|&b| b == b' ')? + 1;
+    let names = unframe_snapshot(file.get(header + data.len() + 1..)?)?;
+    let names = std::str::from_utf8(names).ok()?;
+    Some(names.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect())
+}
+
+/// Deletes the files in `dir`, the LargeData directory, that nothing needs: those no
+/// snapshot file in `data` names (`snapshot_large`: the snapshot, the one kept before a
+/// switch and an unreadable one), no message in `log` names (`names_file` says which file
+/// a message names: a big HTTP body), and half-written ones. Only while no program is
+/// writing one. Nothing is deleted when the snapshot doesn't say which files it needs
+/// (written by an older build). Gives how many files it deleted, their bytes and how
+/// many it kept, or None when it deleted nothing on purpose.
+pub fn clean_large_data(
+    data: &Path,
+    dir: &Path,
+    log: &MsgLog,
+    names_file: impl Fn(&[u8]) -> Option<String>,
+) -> io::Result<Option<(usize, u64, usize)>> {
+    let listing = match std::fs::read_dir(dir) {
+        Ok(listing) => listing,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let mut keep = std::collections::HashSet::new();
+    for name in ["snapshot", "snapshot-before-switch", "snapshot-unreadable"] {
+        let Ok(file) = std::fs::read(data.join(name)) else { continue };
+        match snapshot_large(&file) {
+            Some(files) => keep.extend(files),
+            None if name == "snapshot" && !file.is_empty() => return Ok(None),
+            None => {}
+        }
+    }
+    for (_, message) in log.entries(0, log.last())? {
+        keep.extend(names_file(&message));
+    }
+    let (mut removed, mut bytes) = (0, 0u64);
+    for entry in listing.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if keep.contains(&name) {
+            continue;
+        }
+        let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if std::fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+            bytes += len;
+        }
+    }
+    if removed > 0 {
+        File::open(dir)?.sync_all()?;
+    }
+    Ok(Some((removed, bytes, keep.len())))
+}
+
 /// What Effect::ReadSnapshot finds in the snapshot file.
 pub enum SnapshotFile {
     Missing,
@@ -262,6 +332,16 @@ pub fn crc32(data: &[u8]) -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn snapshot_with_large_files() {
+        let large = vec!["ab".to_owned(), "cd".to_owned()];
+        let file = super::frame_snapshot_with_large(b"some data", &large);
+        assert_eq!(super::unframe_snapshot(&file), Some(&b"some data"[..]));
+        assert_eq!(super::snapshot_large(&file), Some(large));
+        assert_eq!(super::snapshot_large(&super::frame_snapshot(b"x")), None);
+        assert_eq!(super::snapshot_large(&super::frame_snapshot_with_large(b"", &[])), Some(vec![]));
+    }
+
     use super::*;
 
     fn dir(name: &str) -> PathBuf {

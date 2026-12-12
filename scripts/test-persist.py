@@ -324,7 +324,8 @@ def snapshot_text():
     data = disk_file("snapshot")
     if data is None:
         fail("no snapshot on the disk")
-    [payload] = entries(data, "snapshot")
+    # The second entry, if any, lists the LargeData files the snapshot needs (msglog.rs).
+    payload, *_large = entries(data, "snapshot")
     r = Wire3(payload)
     try:
         return [r.string(), r.int(), r.string(), r.int(), r.bytes(), r.list(r.string)]
