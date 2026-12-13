@@ -113,7 +113,7 @@ pub fn request(req: Request) {
 
 /// The body as the message carries it: in a file of the LargeData directory if it is big
 /// and there is a data disk (and the file could be written), otherwise as it is.
-fn stored(body: Vec<u8>) -> HttpBody {
+pub fn stored(body: Vec<u8>) -> HttpBody {
     let Some(dir) = crate::large_data_dir().filter(|_| body.len() >= protocol::HTTP_BODY_INLINE_MAX) else {
         return HttpBody::Inline(body);
     };

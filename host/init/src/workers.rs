@@ -210,6 +210,8 @@ fn run_on(mut worker: Worker, id: &str, job: Vec<u8>) -> (ToElm, Option<Worker>)
                     for effect in effects {
                         match effect {
                             Effect::AsyncDone { id: done, answer } if done == id => {
+                                // A big answer goes in a LargeData file, like a big HTTP body.
+                                let answer = crate::http::stored(answer);
                                 return (ToElm::AsyncAnswer { id: done, answer }, Some(worker));
                             }
                             Effect::Log { text } => log!("elm worker", "{text}"),

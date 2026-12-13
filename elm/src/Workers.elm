@@ -14,6 +14,7 @@ writes for them (WireCodecs.elm), so their types can't hold functions.
 -}
 
 import Bytes exposing (Bytes)
+import LargeData exposing (LargeData)
 import TypeCheck.Run
 import WebViewer.Picture
 
@@ -23,8 +24,9 @@ type Job
       SelfTest (List Int)
       -- The Code app's type check of one module (TypeCheck.elm).
     | TypeCheck TypeCheck.Run.Job
-      -- A picture the web viewer fetched (a PNG or JPEG file), to decode.
-    | DecodePicture Bytes
+      -- A picture the web viewer fetched (a PNG or JPEG file), to decode: the HTTP
+      -- body's handle, so the bytes stay in their file rather than in the Model.
+    | DecodePicture (LargeData Bytes)
 
 
 type Answer
@@ -43,4 +45,4 @@ run job =
             TypeChecked (TypeCheck.Run.check check)
 
         DecodePicture body ->
-            PictureDecoded (WebViewer.Picture.decode body)
+            PictureDecoded (WebViewer.Picture.decode (LargeData.get body))

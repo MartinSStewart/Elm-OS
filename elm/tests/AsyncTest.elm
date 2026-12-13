@@ -5,6 +5,7 @@ import Bytes.Encode as BE
 import Effect exposing (Effect)
 import Expect
 import HostMessage
+import LargeData
 import Main
 import SeqDict
 import Test exposing (Test)
@@ -39,6 +40,7 @@ suite =
             (\() ->
                 Wire.toBytes (WireCodecs.encodeJob (Workers.SelfTest [ 1, 2, 3, 4 ]))
                     |> Main.persistConfig.runJob
+                    |> LargeData.set
                     |> Async.answer
                     |> Expect.equal (Ok (Workers.SelfTestDone { count = 4, sum = 10 }))
             )
@@ -46,6 +48,7 @@ suite =
             (\() ->
                 BE.encode (BE.unsignedInt8 200)
                     |> Main.persistConfig.runJob
+                    |> LargeData.set
                     |> Async.answer
                     |> Result.toMaybe
                     |> Expect.equal Nothing
@@ -60,11 +63,24 @@ suite =
                         Wire.toBytes (WireCodecs.encodeAnswer (Workers.SelfTestDone { count = 1000, sum = 500500 }))
 
                     ( answered, _ ) =
-                        receive (HostMessage.AsyncAnswer "async_selftest" answer) started
+                        receive (HostMessage.AsyncAnswer "async_selftest" (LargeData.set answer)) started
                 in
                 Expect.equal
                     ( SeqDict.toList started.asyncJobs, SeqDict.toList answered.asyncJobs )
                     ( [ ( "async_selftest", selfTest ) ], [] )
+            )
+        , Test.test "a job whose worker ran out of memory is kept and listed, and not restarted on its own"
+            (\() ->
+                let
+                    ( started, _ ) =
+                        testing
+
+                    ( killed, _ ) =
+                        receive (HostMessage.AsyncOutOfMemory "async_selftest") started
+                in
+                Expect.equal
+                    ( SeqDict.keys killed.asyncJobs, killed.outOfMemory, Main.persistConfig.restartJobs [] killed )
+                    ( [ "async_selftest" ], [ "async_selftest" ], [] )
             )
         , Test.test "after a restart, a job the host isn't running starts again"
             (\() ->

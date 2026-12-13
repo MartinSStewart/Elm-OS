@@ -6285,4 +6285,4 @@ args_Workers_Job put value i =
             tree_TypeCheck_Run_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheck new))) a0
 
         Workers.DecodePicture a0 ->
-            ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.DecodePicture new))) a0
+            ModelTree.largeData ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.DecodePicture new))) a0

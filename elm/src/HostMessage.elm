@@ -143,8 +143,9 @@ type ToElm
     | Sleeps DebugInfo.Types.Sleeps
       -- To a worker process only (Persist.elm): id, the job to run (Effect.Async's).
     | AsyncJob String Bytes
-      -- id, a worker's answer to Effect.Async (Async.elm reads it).
-    | AsyncAnswer String Bytes
+      -- id, a worker's answer to Effect.Async (Async.elm reads it): kept in a file by
+      -- the host when it is big, like an HTTP body.
+    | AsyncAnswer String (LargeData Bytes)
       -- id, why no answer came: the worker crashed, or couldn't be started.
     | AsyncFailed String String
       -- To the audio process only (Persist.elm, AudioMix.elm): what should be playing,
@@ -379,7 +380,7 @@ decoder =
                         BD.map2 AsyncJob P.decodeString P.decodeBytes
 
                     43 ->
-                        BD.map2 AsyncAnswer P.decodeString P.decodeBytes
+                        BD.map2 asyncAnswer P.decodeString httpBody
 
                     44 ->
                         BD.map2 AsyncFailed P.decodeString P.decodeString
@@ -673,6 +674,16 @@ httpResponse id status body =
 
         Nothing ->
             HttpError id Network "the response's body is gone from the disk"
+
+
+asyncAnswer : String -> Maybe (LargeData Bytes) -> ToElm
+asyncAnswer id answer =
+    case answer of
+        Just data ->
+            AsyncAnswer id data
+
+        Nothing ->
+            AsyncFailed id "the worker's answer is gone from the disk"
 
 
 httpFailure : BD.Decoder HttpFailure

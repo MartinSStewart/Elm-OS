@@ -111,7 +111,7 @@ picture in a worker (`WebViewer.Picture.decode`, answered with `gotPicture`).
 -}
 type Next
     = Fetch RequestId String
-    | Decode RequestId Bytes
+    | Decode RequestId (LargeData Bytes)
 
 
 {-| How many pictures of a page are fetched at most.
@@ -399,7 +399,7 @@ setImage index state page =
 
 {-| A fetched picture's bytes, or why there are none.
 -}
-fetchedImage : Result Effect.HttpError Effect.HttpResponse -> Result String Bytes
+fetchedImage : Result Effect.HttpError Effect.HttpResponse -> Result String (LargeData Bytes)
 fetchedImage result =
     case result of
         Ok data ->
@@ -407,7 +407,7 @@ fetchedImage result =
                 Err ("status " ++ String.fromInt data.status)
 
             else
-                Ok (LargeData.get data.body)
+                Ok data.body
 
         Err error ->
             Err (Effect.httpErrorToString error)

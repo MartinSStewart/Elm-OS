@@ -96,12 +96,7 @@ pub fn clean_large_data(data: &std::path::Path) {
     let s = state();
     let Some(log) = s.log.as_ref() else { return };
     let dir = data.join(protocol::LARGE_DATA_DIR);
-    let names_file = |message: &[u8]| match ToElm::from_bytes(message)? {
-        ToElm::HttpResponse { body: protocol::HttpBody::Stored { key }, .. } => {
-            Some(key.split('-').next().unwrap_or_default().to_owned())
-        }
-        _ => None,
-    };
+    let names_file = |message: &[u8]| protocol::stored_file(&ToElm::from_bytes(message)?);
     match common::msglog::clean_large_data(data, &dir, log, names_file) {
         Ok(Some((removed, bytes, kept))) if removed > 0 => {
             log!("dev", "deleted {removed} LargeData files nothing needs ({bytes} bytes); {kept} kept")

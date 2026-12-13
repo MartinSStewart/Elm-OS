@@ -625,12 +625,9 @@ pub enum ToElm {
         #[serde(with = "serde_bytes")]
         job: Vec<u8>,
     },
-    /// The answer to `Effect::Async`, from a worker, as it sent it.
-    AsyncAnswer {
-        id: String,
-        #[serde(with = "serde_bytes")]
-        answer: Vec<u8>,
-    },
+    /// The answer to `Effect::Async`, from a worker, as it sent it: like an HTTP body,
+    /// in a LargeData file when it is big (so the message log stays small).
+    AsyncAnswer { id: String, answer: HttpBody },
     /// `Effect::Async` got no answer: the worker crashed or was killed (it ran out of
     /// memory, say), or couldn't be started. `message` says which.
     AsyncFailed { id: String, message: String },
@@ -793,7 +790,18 @@ pub enum HttpBody {
     Stored { key: String },
 }
 
-/// Bodies at least this big are `HttpBody::Stored`, when there is a data disk.
+/// The LargeData file a logged message names, if it does (its SHA-256): a big HTTP
+/// body or worker answer, which the host wrote. Kept at start while the log holds it.
+pub fn stored_file(msg: &ToElm) -> Option<String> {
+    match msg {
+        ToElm::HttpResponse { body: HttpBody::Stored { key }, .. } | ToElm::AsyncAnswer { answer: HttpBody::Stored { key }, .. } => {
+            Some(key.split('-').next().unwrap_or_default().to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// Bodies (and worker answers) at least this big are `HttpBody::Stored`, when there is a data disk.
 pub const HTTP_BODY_INLINE_MAX: usize = 64 * 1024;
 
 /// Where LargeData's files are, on the data disk: eco's LargeData kernel writes them

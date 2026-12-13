@@ -134,14 +134,10 @@ fn clean_large_data(log: &MsgLog) {
     }
 }
 
-/// The LargeData file a logged message names, if it does: a big HTTP body (http.rs).
+/// The LargeData file a logged message names, if it does: a big HTTP body (http.rs) or
+/// worker answer (workers.rs).
 pub fn stored_body(message: &[u8]) -> Option<String> {
-    match ToElm::from_bytes(message)? {
-        ToElm::HttpResponse { body: protocol::HttpBody::Stored { key }, .. } => {
-            Some(key.split('-').next().unwrap_or_default().to_owned())
-        }
-        _ => None,
-    }
+    protocol::stored_file(&ToElm::from_bytes(message)?)
 }
 
 /// Whether the data disk is mounted, once the persist thread knows: waits for it.
