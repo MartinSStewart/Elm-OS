@@ -866,6 +866,9 @@ step event model =
                                         Ok (Workers.TypeChecked _) ->
                                             E.object [ ( "error", E.string "a type check's answer" ) ]
 
+                                        Ok (Workers.PictureDecoded _) ->
+                                            E.object [ ( "error", E.string "a picture's answer" ) ]
+
                                         Err error ->
                                             E.object [ ( "error", E.string error ) ]
                                     )
@@ -884,12 +887,38 @@ step event model =
                                     Ok (Workers.SelfTestDone _) ->
                                         Err "the answer wasn't a type check's"
 
+                                    Ok (Workers.PictureDecoded _) ->
+                                        Err "the answer wasn't a type check's"
+
                                     Err error ->
                                         Err error
                                 )
                                 model.uiState
                                 model.code
                                 model.typeCheck
+                      }
+                    , []
+                    )
+
+                Just (WebViewerJob picture) ->
+                    ( { model
+                        | webViewer =
+                            WebViewer.gotPicture
+                                picture
+                                (case result of
+                                    Ok (Workers.PictureDecoded decoded) ->
+                                        decoded
+
+                                    Ok (Workers.SelfTestDone _) ->
+                                        Err "the answer wasn't a picture's"
+
+                                    Ok (Workers.TypeChecked _) ->
+                                        Err "the answer wasn't a picture's"
+
+                                    Err error ->
+                                        Err error
+                                )
+                                model.webViewer
                       }
                     , []
                     )
@@ -1017,7 +1046,7 @@ step event model =
                                     WebViewer.gotHttpRequest request result model.webViewer
                             in
                             ( { model | webViewer = webViewer }
-                            , List.map (\( request2, url ) -> httpGet (WebViewerRequest request2) url) requests
+                            , List.map webViewerNext requests
                             )
 
                         CodeRequest n ->
@@ -2881,6 +2910,8 @@ type AsyncRequestId
       SelfTestJob
       -- A Code app type check (TypeCheck.elm's id for it, "typecheck_<n>").
     | TypeCheckJob String
+      -- A picture the web viewer fetched, to decode.
+    | WebViewerJob WebViewer.RequestId
 
 
 {-| Every one starts "async\_", so it can't be an HTTP request's id.
@@ -2894,6 +2925,9 @@ asyncRequestIdToString request =
         TypeCheckJob id ->
             "async_" ++ id
 
+        WebViewerJob picture ->
+            "async_webviewer_" ++ WebViewer.requestIdToString picture
+
 
 stringToAsyncRequestId : String -> Maybe AsyncRequestId
 stringToAsyncRequestId string =
@@ -2904,8 +2938,23 @@ stringToAsyncRequestId string =
         [ "async", "typecheck", n ] ->
             Just (TypeCheckJob ("typecheck_" ++ n))
 
+        "async" :: "webviewer" :: rest ->
+            WebViewer.stringToRequestId rest |> Maybe.map WebViewerJob
+
         _ ->
             Nothing
+
+
+{-| A step the web viewer asks for: a fetch, or a picture to decode in a worker.
+-}
+webViewerNext : WebViewer.Next -> Effect
+webViewerNext next =
+    case next of
+        WebViewer.Fetch request url ->
+            httpGet (WebViewerRequest request) url
+
+        WebViewer.Decode request body ->
+            Async.run (asyncRequestIdToString (WebViewerJob request)) (Workers.DecodePicture body)
 
 
 httpGet : HttpRequestId -> String -> Effect

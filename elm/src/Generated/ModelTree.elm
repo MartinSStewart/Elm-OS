@@ -6161,10 +6161,14 @@ field_WebViewer_PageImage put value i =
 
 
 tree_WebViewer_Picture put value =
-    ModelTree.record [ "width", "height", "image" ] (field_WebViewer_Picture put value)
+    tree_WebViewer_Picture_Picture put value
 
 
-field_WebViewer_Picture put value i =
+tree_WebViewer_Picture_Picture put value =
+    ModelTree.record [ "width", "height", "image" ] (field_WebViewer_Picture_Picture put value)
+
+
+field_WebViewer_Picture_Picture put value i =
     case i of
         0 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
@@ -6250,6 +6254,9 @@ tree_Workers_Job put value =
         Workers.TypeCheck _ ->
             ModelTree.variant "TypeCheck" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.DecodePicture _ ->
+            ModelTree.variant "DecodePicture" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
 
 args_Workers_Job put value i =
     case value of
@@ -6258,3 +6265,6 @@ args_Workers_Job put value i =
 
         Workers.TypeCheck a0 ->
             tree_TypeCheck_Run_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheck new))) a0
+
+        Workers.DecodePicture a0 ->
+            ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.DecodePicture new))) a0
