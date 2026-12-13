@@ -942,7 +942,7 @@ step event model =
 
         AsyncOutOfMemory id ->
             if SeqDict.member id model.asyncJobs then
-                ( { model | outOfMemory = List.filter ((/=) id) model.outOfMemory ++ [ id ] }, [] )
+                ( showDebug { model | outOfMemory = List.filter ((/=) id) model.outOfMemory ++ [ id ] }, [] )
 
             else
                 -- Not one the Model keeps (a Code app type check, which `draw` starts):
@@ -950,7 +950,13 @@ step event model =
                 step (AsyncResponse id (Err "the computer ran out of memory")) model
 
         MemoryLow low ->
-            ( { model | memoryLow = low }, [] )
+            ( if low && not model.memoryLow then
+                showDebug { model | memoryLow = low }
+
+              else
+                { model | memoryLow = low }
+            , []
+            )
 
         Frame time posix ->
             let
@@ -1730,10 +1736,10 @@ step event model =
         Switching build ->
             -- Persist writes the snapshot before SwitchReady goes to the host. The
             -- notice shows on the frame the host asks for after it.
-            ( { model | upgradingTo = Just build }, [ Effect.SwitchReady ] )
+            ( showDebug { model | upgradingTo = Just build }, [ Effect.SwitchReady ] )
 
         ReflashNeeded build ->
-            ( { model | reflashNeeded = Just build }, [] )
+            ( showDebug { model | reflashNeeded = Just build }, [] )
 
         WebSocketsOpen ids ->
             webSocketInput (WebSocketsOpen ids) model
@@ -4420,8 +4426,8 @@ findInput id model =
 
 
 {-| Everything the UI framework draws on a display: the toolbar along the top, each
-app open on this display in the window `windows` gives it, and on the main display the
-notices.
+app open on this display in the window `windows` gives it, and the brightness or volume
+slider.
 -}
 displayUi : Model -> Display -> Ui.Element UiId
 displayUi model display =
@@ -4434,19 +4440,6 @@ displayUi model display =
                 )
             )
             (windows model display)
-        ++ (if display.id == (mainDisplay model).id then
-                (case noticeText model of
-                    Just text ->
-                        [ notice model text ]
-
-                    Nothing ->
-                        []
-                )
-                    ++ memoryWarning model
-
-            else
-                []
-           )
         ++ [ -- The brightness or the volume slider, whichever changed last: they go in the same place.
              if adjustedAt model.volume.lastAdjusted > adjustedAt model.brightness.lastAdjusted then
                 SoundVolume.view
@@ -4509,25 +4502,34 @@ sizeToString coord =
     String.fromInt (Coord.xRaw coord) ++ " x " ++ String.fromInt (Coord.yRaw coord)
 
 
-{-| What the notice in the main display's bottom right corner says, if there is one.
+{-| What needs attention, at the top of the Debug app (which opens when one comes,
+`showDebug`): an upgrade going on, a newer build that needs a reflash, low memory.
+Jobs whose worker ran out of memory are listed there too (`outOfMemory`).
 -}
-noticeText : Model -> Maybe String
-noticeText model =
-    case model.upgradingTo of
-        Just build ->
-            Just ("Upgrade to " ++ build ++ " in progress")
+notices : Model -> List String
+notices model =
+    List.filterMap identity
+        [ Maybe.map (\build -> "Upgrade to " ++ build ++ " in progress") model.upgradingTo
+        , Maybe.map
+            (\build -> "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)")
+            model.reflashNeeded
+        , if model.memoryLow then
+            Just "The computer is low on memory. Closing apps frees some."
 
-        Nothing ->
-            case model.reflashNeeded of
-                Just build ->
-                    Just
-                        ("Build "
-                            ++ build
-                            ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
-                        )
+          else
+            Nothing
+        ]
 
-                Nothing ->
-                    Nothing
+
+{-| Opens the Debug app on the main display as the newest window, for something in
+`notices` or `outOfMemory`.
+-}
+showDebug : Model -> Model
+showDebug model =
+    { model
+        | debugOpen = True
+        , appDisplays = SeqDict.remove DebugApp model.appDisplays |> SeqDict.insert DebugApp (mainDisplay model).name
+    }
 
 
 
@@ -4697,6 +4699,8 @@ appConfig app model =
                     , utcOffsetMinutes = model.utcOffsetMinutes
                     , restarts = Maybe.map .restarts model.system |> Maybe.withDefault []
                     , sleeps = model.sleeps
+                    , notices = notices model
+                    , outOfMemory = List.map (\id -> ( id, jobName id )) model.outOfMemory
                     }
             , limits = DebugInfo.limits
             }
@@ -5056,7 +5060,7 @@ testFacts model uis =
                     ""
             )
         )
-    , json "notice" (E.string (Maybe.withDefault "" (noticeText model)))
+    , json "notice" (E.string (String.join "; " (notices model)))
     ]
 
 
@@ -5366,77 +5370,6 @@ changeBrightness direction model =
 toolbarHeight : Int
 toolbarHeight =
     8 + 2 * 3 + Quantity.unwrap (Sprite.lineHeight App.bodySize)
-
-
-{-| In the main display's bottom left corner, while the computer is low on memory or a
-job's worker ran out of it: says so, and for each such job a Retry button (which runs
-it again) and a Stop button (which drops it: the app never gets its answer).
--}
-memoryWarning : Model -> List ( Coord UiPixels, Ui.Element UiId )
-memoryWarning model =
-    let
-        small =
-            Ui.paddingXY 6 3
-
-        lines : List (Ui.Element UiId)
-        lines =
-            (if model.memoryLow then
-                [ Ui.colorText Color.errorColor "The computer is low on memory. Closing apps frees some." ]
-
-             else
-                []
-            )
-                ++ List.map
-                    (\id ->
-                        Ui.row
-                            8
-                            [ Ui.text (jobName id ++ " ran out of memory.")
-                            , Ui.button { id = RetryJobButton id, pad = small } (Ui.text "Retry")
-                            , Ui.button { id = StopJobButton id, pad = small } (Ui.text "Stop")
-                            ]
-                    )
-                    model.outOfMemory
-    in
-    if List.isEmpty lines then
-        []
-
-    else
-        let
-            element : Ui.Element UiId
-            element =
-                Ui.el { pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }
-                    (Ui.el
-                        { pad = Ui.paddingXY 10 6
-                        , style =
-                            Ui.BorderAndFill
-                                { borderWidth = 2, borderColor = Color.errorColor, fillColor = Color.fillColor }
-                        }
-                        (Ui.column 6 lines)
-                    )
-        in
-        [ ( Coord.xy 0 (Coord.yRaw (Display.uiSize (mainDisplay model)) - Coord.yRaw (Ui.size element)), element ) ]
-
-
-{-| In the bottom right corner: while the host switches to a newer build, or when the
-newest build needs the USB stick flashed again. The next program starts without it
-(`Displays`).
--}
-notice : Model -> String -> ( Coord UiPixels, Ui.Element UiId )
-notice model text =
-    let
-        element : Ui.Element id
-        element =
-            Ui.el { pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }
-                (Ui.el
-                    { pad = Ui.paddingXY 10 6
-                    , style =
-                        Ui.BorderAndFill
-                            { borderWidth = 2, borderColor = Color.outlineColor, fillColor = Color.fillColor }
-                    }
-                    (Ui.text text)
-                )
-    in
-    ( Display.uiSize (mainDisplay model) |> Coord.minus (Ui.size element), element )
 
 
 
