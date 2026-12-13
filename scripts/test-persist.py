@@ -2,7 +2,8 @@
 host/init/src/persist.rs), in QEMU, on a copy of build/data-empty.img.
 
   1. Boot, open the text editor and type "hello", open the calculator and work out
-     6 * 7. Once Elm says so, wait for the host to say it has fsynced the log, then
+     6 * 7, and take a screenshot (a LargeData: once a snapshot saves it, it is a file
+     in /data/large, and every later boot must read it back). Once Elm says so, wait for the host to say it has fsynced the log, then
      kill QEMU: a power cut. Check every entry on the disk has the right length and
      CRC-32, and that the host's message log (host/common/src/msglog.rs) carries on
      from the snapshot's number.
@@ -15,8 +16,9 @@ host/init/src/persist.rs), in QEMU, on a copy of build/data-empty.img.
      have "hello". Type " world" and restart with the toolbar's Restart button: Elm
      takes a snapshot before the restart, so the log has only the messages after it,
      and the next boot has "hello world".
-  4. Power cuts at random moments while typing, a few times over: every boot must
-     come back, with the editor's text one of the texts it had, never something else,
+  4. Power cuts at random moments while typing (and sometimes taking a screenshot), a
+     few times over: every boot must come back, with the editor's text one of the texts
+     it had, never something else, every screenshot from before readable,
      and the log on the disk must have everything the host said it had fsynced.
 
 What the editor and the calculator have, and where the buttons are, come from the facts
@@ -188,6 +190,21 @@ def restored_text():
 QCODES = {" ": "spc", "-": "minus", ".": "dot"}
 
 
+def take_screenshot():
+    """PrintScreen, then a click on what to take (here, whatever is in the middle)."""
+    cmd("send-key", keys=[{"type": "qcode", "data": "print"}])
+    time.sleep(0.3)
+    click(w // 2, h // 2)
+
+
+def check_screenshots(want_suffix):
+    """The screenshots taken before (newest first), each read back from its file."""
+    got = facts.wait("screenshots", lambda _: True, "the screenshots after the restore")
+    if got[len(got) - len(want_suffix):] != want_suffix:
+        fail(f"the screenshots are {got}, which don't end with the ones taken before, {want_suffix}")
+    return got
+
+
 def type_text(text, pause=0.15):
     for ch in text:
         cmd("send-key", keys=[{"type": "qcode", "data": QCODES.get(ch, ch)}])
@@ -352,6 +369,10 @@ for key in ["kp_6", "kp_multiply", "kp_7", "kp_enter"]:
     cmd("send-key", keys=[{"type": "qcode", "data": key}])
     time.sleep(0.3)
 wait_text("calculator", "42")
+# A screenshot: a LargeData, kept in its own file once a snapshot has saved it. Every
+# boot after this must read it back (the "screenshots" fact reads each one's file).
+take_screenshot()
+shots = facts.wait("screenshots", lambda s: len(s) == 1, "the screenshot to be taken")
 # Elm has handled the keys, so it has asked for them to be logged.
 wait_for_syncs()
 power_cut()
@@ -374,7 +395,8 @@ boot()
 if restored_text() != "hello":
     fail(f"after the power cut the editor has {facts.get('editor')!r}, not 'hello'")
 wait_text("calculator", "42")
-print("after the power cut, the editor and calculator are back as they were")
+check_screenshots(shots)
+print("after the power cut, the editor, calculator and screenshot are back as they were")
 wait_for("[persist] wrote /data/snapshot")
 power_cut()
 log_entries(disk_file("log"))  # no torn entry any more
@@ -387,7 +409,8 @@ replace_file("log", b"ELMOSLG1" + struct.pack("<Q", snap[3]))
 boot()
 if restored_text() != "hello":
     fail(f"from the snapshot taken at start alone, the editor has {facts.get('editor')!r}, not 'hello'")
-print("the snapshot taken at start has 'hello'")
+check_screenshots(shots)
+print("the snapshot taken at start has 'hello', and the screenshot, read from its file")
 click_editor()
 type_text(" world")
 wait_text("editor", "hello world")
@@ -414,6 +437,7 @@ if base != snap[3]:
 boot()
 if restored_text() != "hello world":
     fail(f"after Restart the editor has {facts.get('editor')!r}, not 'hello world'")
+check_screenshots(shots)
 print(f"Restart takes a snapshot first: 'hello world', and the log has only the {len(after_restart)} messages after it")
 
 # ---- 4. power cuts at random moments
@@ -421,6 +445,9 @@ print(f"Restart takes a snapshot first: 'hello world', and the log has only the 
 random.seed(int(os.environ.get("SEED", time.time())))
 texts = ["hello world"]
 for round in range(int(os.environ.get("ROUNDS", 3))):
+    # Sometimes a screenshot too, so a power cut can come while its file is written.
+    if random.random() < 0.5:
+        take_screenshot()
     click_editor()
     durable = texts[-1]
     text = texts[-1]
@@ -441,6 +468,7 @@ for round in range(int(os.environ.get("ROUNDS", 3))):
     if got not in texts or len(got) < len(durable):
         fail(f"expected one of the texts it had, at least {durable!r}")
     texts = texts[:texts.index(got) + 1]
+    shots = check_screenshots(shots)
 power_cut()
 
 print("PASS")

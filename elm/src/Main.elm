@@ -4860,6 +4860,9 @@ testFacts model uis =
         )
     , json "editor" (E.string (Ui.getTextInputMultiline (Editor Editor.Types.Input) model.uiState).input.current.text)
     , json "calculator" (E.string (Calculator.display model.calculator))
+    , -- Each screenshot's time, read through LargeData: a screenshot whose file is gone
+      -- stops the program (scripts/test-persist.py).
+      json "screenshots" (E.list (\shot -> E.int (Time.posixToMillis (LargeData.get shot).time)) model.screenshots)
     , json "code" (Code.testFact model.code)
     , json "typecheck"
         (case TypeCheck.progress model.typeCheck of

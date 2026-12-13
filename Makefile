@@ -32,6 +32,8 @@
 #   make review-tests  run the tests of the custom review rules
 #   make elm-tests  run the Elm program's unit tests (elm/tests, e.g. the calculator)
 #   make test-wire  test tools/wire, which writes the encoders and decoders for the Model and Msg
+#   make test-tla   check the TLA+ models in tools/tla with TLC (needs java)
+#   make test-largedata  test eco/system's LargeData kernel, natively and in JS
 #   make test-format  run tools/format (Elm OS's Elm formatter) over every Elm file and check it
 #   make test-typecheck  type check elm/src with tools/typecheck (the Code app's checker); make package-interfaces
 #   make migration  after changing the Model's types: freeze the program as the next version
@@ -141,7 +143,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: bench-audio format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: bench-audio format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -405,6 +407,33 @@ $(BUILD)/wire-tool.o: $(WIRE_SRC) $(BUILD)/eco-setting | check-deps
 
 WIRE_FREEZE_TEST = $(BUILD)/wire-tool --src $(BUILD)/wire-freeze-test/src --out $(BUILD)/wire-freeze-test/out \
   --runtime elm/src/Wire.elm --entry ElmOs --config Nest.config --model Nest.Model --msg Nest.Msg --freeze yes
+
+# The TLA+ models in tools/tla (the LargeData files' life across power cuts), checked with
+# TLC: each must pass, and each of its mutants must fail. Needs java.
+test-tla:
+	tools/tla/check.sh
+	@echo "passed: test-tla" $(SAY)
+
+# eco/system's LargeData kernel (tools/eco-patched/0001-large-data.patch), natively (with
+# room for one value in memory, so values are evicted and read back) and in JS: every check
+# of tools/largedata-test must say ok, and `get` of a migrated value must stop the program.
+LDT = $(BUILD)/largedata-test
+test-largedata: eco
+	rm -rf $(LDT) && mkdir -p $(LDT)/large-native $(LDT)/large-js $(LDT)/large-abort
+	cp -r tools/largedata-test/elm.json tools/largedata-test/src $(LDT)/
+	cd $(LDT) && $(ECO) make src/LargeDataTest.elm --output=test.o && $(ECO) make src/LargeDataTest.elm --output=test.js
+	cd $(LDT) && $(ECO) make src/LargeDataMigratedGet.elm --output=abort.o
+	$(call LINK_ECO_EXE,$(LDT)/test,$(LDT)/test.o)
+	$(call LINK_ECO_EXE,$(LDT)/abort,$(LDT)/abort.o)
+	ECO_LARGE_DATA_DIR=$(abspath $(LDT)/large-native) ECO_LARGE_DATA_RAM=1 $(LDT)/test > $(LDT)/native.txt 2>&1
+	ECO_LARGE_DATA_DIR=$(abspath $(LDT)/large-js) node tools/largedata-test/run-js.js $(LDT)/test.js LargeDataTest > $(LDT)/js.txt 2>&1
+	if ECO_LARGE_DATA_DIR=$(abspath $(LDT)/large-abort) $(LDT)/abort > $(LDT)/abort.txt 2>&1; then \
+	  echo "test-largedata: get of a migrated value didn't stop the program"; cat $(LDT)/abort.txt; exit 1; fi
+	grep -q "passed on by .migrate." $(LDT)/abort.txt || { cat $(LDT)/abort.txt; exit 1; }
+	for f in native js; do \
+	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 16 ]; then \
+	    echo "test-largedata ($$f):"; cat $(LDT)/$$f.txt; exit 1; fi; done
+	@echo "passed: test-largedata" $(SAY)
 
 # tools/wire's own test: a program whose Model has every kind of type it handles
 # (tools/wire/test), whose generated code must compile and read back what it writes.
@@ -1029,7 +1058,7 @@ elm-tests: $(BUILD)/wire/.done
 	rm -rf $(BUILD)/wire/tests && cp -r elm/tests $(BUILD)/wire/tests
 	$(CARGO) run -q --locked --manifest-path host/Cargo.toml -p protocol --bin protocol-examples --target-dir $(abspath $(BUILD)/cargo-tools) > $(BUILD)/protocol-examples.json
 	python3 -I tools/protocol-examples.py host/protocol/examples.json $(BUILD)/protocol-examples.json $(BUILD)/wire/tests/ProtocolExamples.elm
-	cd $(BUILD)/wire && npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	cd $(BUILD)/wire && ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire/test-large) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
 	@echo "passed: elm-tests" $(SAY)
 
 # The host's side of the messages between Elm and the host, against the examples in
@@ -1052,7 +1081,7 @@ dev-check:
 	@echo "passed: dev-check" $(SAY)
 
 check:
-	+$(MAKE) -j1 check-migration format-check test-format test-typecheck review review-tests elm-tests test-wire protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. The host builds it in memory at boot (atlas::build),
