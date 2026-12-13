@@ -514,9 +514,9 @@ impl Runner {
                 let (data, damaged) = file.answer();
                 elm::send(&ToElm::Snapshot { data, damaged });
             }
-            Effect::WriteSnapshot { data, seq } => {
+            Effect::WriteSnapshot { data, seq, large } => {
                 let path = self.data.join("snapshot");
-                if let Err(e) = common::msglog::write_atomically(&path, &common::msglog::frame_snapshot(&data)) {
+                if let Err(e) = common::msglog::write_atomically(&path, &common::msglog::frame_snapshot_with_large(&data, &large)) {
                     log!("dev", "writing {}: {e}", path.display());
                 } else {
                     elm::trim_log(seq);
@@ -941,6 +941,8 @@ fn main() {
         if watch.is_some() { "; rebuilding when the Elm code changes" } else { "" }
     );
     elm::open_log(&data.join("log"));
+    let _ = LARGE_DATA_DIR.set(data.join(protocol::LARGE_DATA_DIR));
+    elm::clean_large_data(&data);
     midi::start();
     let mut runner = Runner {
         o,
@@ -981,4 +983,12 @@ fn main() {
         log!("dev", "{e}");
     }
     runner.stop();
+}
+
+/// The LargeData directory, in the data directory, as on Elm OS (host/init/src/persist.rs):
+/// where eco's LargeData kernel keeps the Model's big values and http.rs big bodies.
+static LARGE_DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+fn large_data_dir() -> Option<PathBuf> {
+    LARGE_DATA_DIR.get().cloned()
 }

@@ -1,6 +1,8 @@
 module CodeGitHubTest exposing (suite)
 
 import BuildInfo
+import Bytes
+import Bytes.Decode
 import Code.GitHub exposing (Answer(..))
 import Code.Types exposing (Git, GitStatus(..))
 import Effect exposing (HttpRequest)
@@ -182,5 +184,5 @@ answers list =
 
 bodyOf : HttpRequest -> Maybe String
 bodyOf request =
-    Effect.bodyToString request.body
+    Bytes.Decode.decode (Bytes.Decode.string (Bytes.width request.body)) request.body
         |> Maybe.andThen (\text -> D.decodeString D.value text |> Result.toMaybe |> Maybe.map (\_ -> text))

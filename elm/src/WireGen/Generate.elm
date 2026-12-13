@@ -114,6 +114,7 @@ builtins =
         , ( ( "String", "String" ), Builtin "Wire.encodeString" "Wire.decodeString" [] )
         , ( ( "Char", "Char" ), Builtin "Wire.encodeChar" "Wire.decodeChar" [] )
         , ( ( "Bytes", "Bytes" ), Builtin "Wire.encodeBytes" "Wire.decodeBytes" [] )
+        , ( ( "LargeData", "LargeData" ), Builtin "Wire.encodeLargeData" "Wire.decodeLargeData" [ 0 ] )
         , ( ( "List", "List" ), Builtin "Wire.encodeList" "Wire.decodeList" [ 0 ] )
         , ( ( "Array", "Array" ), Builtin "Wire.encodeArray" "Wire.decodeArray" [ 0 ] )
         , ( ( "Set", "Set" ), Builtin "Wire.encodeSet" "Wire.decodeSet" [ 0 ] )
@@ -483,6 +484,62 @@ withLazyKeys options written next =
                 )
                 lazyKeys
 
+        -- LargeData's kernel drops the values that a snapshot didn't reach (Persist,
+        -- LargeData.afterSnapshot), so none may be kept where snapshots don't look: in
+        -- the caches that are never saved.
+        unsavedLargeData =
+            let
+                defs =
+                    allDefs written
+
+                caches =
+                    Dict.values written
+                        |> List.concatMap
+                            (\m ->
+                                Dict.keys m.types
+                                    |> List.filter (\name -> unsavedCache ( m.name, name ) /= Nothing)
+                                    |> List.map (\name -> ( ( m.name, name ), m.name ++ "." ++ name ))
+                            )
+            in
+            List.concatMap
+                (\( key, path ) ->
+                    reach defs (usedParams defs) [ ( key, path ) ] Set.empty []
+                        |> Tuple.first
+                        |> Set.toList
+                        |> List.filter (\reached -> Dict.get reached defs |> Maybe.map (.body >> bodyMentionsLargeData) |> Maybe.withDefault False)
+                        |> List.map (\reached -> path ++ " is never saved, but " ++ keyName reached ++ " in it holds a LargeData, which only stays in memory while a snapshot reaches it: keep it in the Model instead")
+                )
+                caches
+
+        -- A LargeData inside another can't be saved yet: once the outer one is stored,
+        -- snapshots don't run its encoder again, so they don't reach the inner ones, whose
+        -- files would be deleted at the next start (see eco's LargeDataExports.cpp).
+        nestedLargeData =
+            let
+                defs =
+                    allDefs written
+
+                nested ( key, def ) =
+                    bodyTypes def.body
+                        |> List.concatMap largeDataItems
+                        |> List.filterMap
+                            (\item ->
+                                if mentionsLargeData item then
+                                    Just (keyName key ++ " has a LargeData inside a LargeData")
+
+                                else
+                                    reach defs (usedParams defs) (List.map (\k -> ( k, keyName k )) (namedIn item)) Set.empty []
+                                        |> Tuple.first
+                                        |> Set.toList
+                                        |> List.filter (\reached -> Dict.get reached defs |> Maybe.map (.body >> bodyMentionsLargeData) |> Maybe.withDefault False)
+                                        |> List.head
+                                        |> Maybe.map (\inner -> keyName key ++ " has a LargeData whose value holds another LargeData (in " ++ keyName inner ++ ")")
+                            )
+            in
+            Dict.toList defs
+                |> List.concatMap nested
+                |> List.map (\problem -> problem ++ ": LargeData can't be nested yet")
+
         modules =
             Dict.map
                 (\_ m ->
@@ -503,11 +560,11 @@ withLazyKeys options written next =
     in
     case ( splitName options.model, splitName options.msg, splitName options.config ) of
         ( Just modelKey, Just msgKey, Just configKey ) ->
-            if List.isEmpty lazyErrors then
+            if List.isEmpty lazyErrors && List.isEmpty unsavedLargeData && List.isEmpty nestedLargeData then
                 next options modules modelKey msgKey configKey
 
             else
-                Err lazyErrors
+                Err (lazyErrors ++ unsavedLargeData ++ nestedLargeData)
 
         _ ->
             Err [ "--model, --msg and --config must each be Module.name" ]
@@ -589,7 +646,7 @@ generateWith options modules modelKey msgKey configKey =
             Set.union snapshotReached lamderaReached
 
         clashes =
-            [ options.entry ]
+            [ options.entry, largeDataModule, fuzzModule ]
                 |> List.filter (\name -> Dict.member name modules)
                 |> List.map (\name -> "there is already a module called " ++ name ++ ", and tools/wire writes one with that name")
     in
@@ -617,128 +674,1305 @@ generateWith options modules modelKey msgKey configKey =
 
             Ok warnings ->
                 let
-                    reachedDefs =
-                        reached |> Set.toList |> List.filterMap (\key -> Dict.get key defs)
+                    largeData =
+                        largeDataPlan modules defs used modelKey versions local (not (List.isEmpty warnings)) snapshotReached
+                in
+                case largeData.errors of
+                    (_ :: _) as problems ->
+                        Err problems
 
-                    graph =
-                        reachedDefs
-                            |> List.map (\def -> ( ( def.moduleName, def.name ), userRefs defs (bodyTypes def.body) ))
-                            |> Dict.fromList
+                    [] ->
+                        generateFiles options modules defs used modelKey msgKey configKey versions local warnings stubs snapshotReached lamderaReached largeData
 
-                    ctx =
-                        { defs = defs, used = used, graph = graph, lamdera = False }
 
-                    lamderaCtx =
-                        { ctx | lamdera = True }
+{-| The rest of `generateWith`, once the types are known to be savable.
+-}
+generateFiles :
+    Options
+    -> Dict String Module
+    -> Dict Key Def
+    -> Dict Key (List Bool)
+    -> Key
+    -> Key
+    -> Key
+    -> List Int
+    -> Maybe Key
+    -> List String
+    -> List ( Module, Stub )
+    -> Set Key
+    -> Set Key
+    -> LargeDataPlan
+    -> Result (List String) { files : List SourceFile, warnings : List String }
+generateFiles options modules defs used modelKey msgKey configKey versions local warnings stubs snapshotReached lamderaReached largeData =
+    let
+        reached =
+            Set.union snapshotReached lamderaReached
 
-                    byModule =
-                        List.foldl
-                            (\def acc ->
-                                let
-                                    key =
-                                        ( def.moduleName, def.name )
+        reachedDefs =
+            reached |> Set.toList |> List.filterMap (\key -> Dict.get key defs)
 
-                                    flavours =
-                                        (if Set.member key snapshotReached then
-                                            [ ( ctx, def ) ]
+        graph =
+            reachedDefs
+                |> List.map (\def -> ( ( def.moduleName, def.name ), userRefs defs (bodyTypes def.body) ))
+                |> Dict.fromList
+
+        ctx =
+            { defs = defs
+            , used = used
+            , graph = graph
+            , lamdera = False
+            , formats = largeData.formats
+            , loaders = Set.fromList (List.map .key largeData.loaders)
+            }
+
+        lamderaCtx =
+            { ctx | lamdera = True }
+
+        byModule =
+            List.foldl
+                (\def acc ->
+                    let
+                        key =
+                            ( def.moduleName, def.name )
+
+                        flavours =
+                            (if Set.member key snapshotReached then
+                                [ ( ctx, def ) ]
+
+                             else
+                                []
+                            )
+                                ++ (if Set.member key lamderaReached then
+                                        [ ( lamderaCtx, def ) ]
+
+                                    else
+                                        []
+                                   )
+                    in
+                    Dict.update def.moduleName (\ds -> Just (flavours ++ Maybe.withDefault [] ds)) acc
+                )
+                Dict.empty
+                reachedDefs
+
+        outputs =
+            modules
+                |> Dict.values
+                |> List.map
+                    (\m ->
+                        if m.name == codecsModule then
+                            { path = m.path, source = writeStubs lamderaCtx m (List.filterMap (\( sm, stub ) -> ifSame sm m stub) stubs) }
+
+                        else
+                            case Dict.get m.name byModule of
+                                Just ds ->
+                                    { path = m.path, source = addToModule m (List.sortBy (\( c, d ) -> ( d.name, codecPrefix c )) ds) }
+
+                                Nothing ->
+                                    { path = m.path, source = m.source }
+                    )
+
+        modelShape =
+            rootShape defs used identity modelKey
+
+        -- The entry module's shapes: the structure, which a snapshot must
+        -- have (see Persist.elm), and the shape with names, which a
+        -- snapshot made before there were structures must have.
+        entryShape key rename =
+            rootStructure defs used key ++ "\n" ++ rootShape defs used rename key
+
+        frozenShapes =
+            List.map (\k -> ( k, entryShape (frozenKey k modelKey) unfreezeAny )) versions
+
+        shapes =
+            { model = entryShape modelKey identity
+            , named = modelShape
+            , structure = rootStructure defs used modelKey
+            , versions =
+                if List.isEmpty warnings then
+                    frozenShapes
+
+                else
+                    frozenShapes ++ [ ( draftVersion versions, entryShape modelKey identity ) ]
+            , draft = not (List.isEmpty warnings)
+            , local = Maybe.map (\k -> entryShape k unfreezeAny) local
+            }
+
+        -- Whether this build's types are the newest version's (they needn't be
+        -- with a migration made on the computer): host/init/src/build.rs.
+        typesChanged =
+            case List.maximum versions of
+                Just latest ->
+                    rootStructure defs used modelKey /= rootStructure defs used (frozenKey latest modelKey)
+
+                Nothing ->
+                    True
+    in
+    Ok
+        { files =
+            List.filter (\f -> f.path /= modelTreePath) outputs
+                ++ [ { path = modelTreePath, source = modelTreeModule modules defs used modelKey }
+                   , { path = String.replace "." "/" options.entry ++ ".elm"
+                     , source = entryModule options configKey modelKey msgKey shapes
+                     }
+                   , { path = largeDataModule ++ ".elm", source = largeDataFile largeData }
+                   , { path = fuzzModule ++ ".elm", source = fuzzFile ctx modules snapshotReached versions modelKey }
+                   , { path = "model-shape", source = modelShapeFile shapes shapes.named }
+                   , { path = "model-structure", source = modelShapeFile shapes shapes.structure }
+                   , { path = "version-structures", source = versionStructuresFile (List.map (\k -> ( k, rootStructure defs used (frozenKey k modelKey) )) versions) }
+                   ]
+                ++ (case local of
+                        Just k ->
+                            [ { path = "local-structure", source = rootStructure defs used k ++ "\n" }
+                            , { path = "types-changed"
+                              , source =
+                                    if typesChanged then
+                                        "yes\n"
+
+                                    else
+                                        "no\n"
+                              }
+                            ]
+
+                        Nothing ->
+                            []
+                   )
+        , warnings = warnings
+        }
+
+
+type alias LargeDataPlan =
+    { formats : LargeDataFormats
+    , errors : List String
+
+    -- For each LargeData value type of this build's types that older files can be of:
+    -- each older format, with the steps that bring such a file up to this build's.
+    , loaders : List { key : Key, formats : List ( Int, List LargeDataStep ) }
+    }
+
+
+{-| One version's migration of a LargeData value type, done on its encoded bytes: decoded
+as `from` saves it, migrated by `migration`, encoded as `to` saves it.
+-}
+type alias LargeDataStep =
+    { from : String, to : String, migration : String }
+
+
+{-| What LargeData needs from the frozen versions. A LargeData's file names the format it
+was written in (`moduleFormat`); a build reads an older one with the decoder of the
+types that wrote it and the migrations since, one version at a time, when the value is
+first used. A version whose copy of the value's type is the one before's (a shared
+module) needs no step, nor does one whose type has the same structure as the one
+before's and whose migration module has no function for it; otherwise its migration
+module must expose the type's function (`make migration` writes it so). With a
+migration made on the computer, the running build's types (Evergreen.Local) come after
+the newest version, and its migration (Evergreen.Migrate.Local) is the last step. So a
+LargeData's value type must be one of the program's types by name, or a type with none
+of them in it (Bytes, say).
+-}
+largeDataPlan : Dict String Module -> Dict Key Def -> Dict Key (List Bool) -> Key -> List Int -> Maybe Key -> Bool -> Set Key -> LargeDataPlan
+largeDataPlan modules defs used modelKey versions local draft snapshotReached =
+    let
+        formatOf key =
+            formatHash (rootStructure defs used key)
+
+        formats =
+            { current = formatOf modelKey
+            , local = Maybe.map formatOf local |> Maybe.withDefault 0
+            , versions = versions |> List.map (\k -> ( k, formatOf (frozenKey k modelKey) )) |> Dict.fromList
+            }
+
+        items =
+            snapshotReached
+                |> Set.toList
+                |> List.filter (\( moduleName, _ ) -> not (isFrozen moduleName))
+                |> List.filterMap (\key -> Dict.get key defs |> Maybe.map (\def -> ( key, def )))
+                |> List.concatMap (\( key, def ) -> bodyTypes def.body |> List.concatMap largeDataItems |> List.map (\item -> ( key, item )))
+                |> List.filter (\( _, item ) -> not (List.isEmpty (programTypesIn defs item)))
+
+        named =
+            items
+                |> List.filterMap
+                    (\( _, item ) ->
+                        case item of
+                            TNamed key [] ->
+                                if Maybe.map .generics (Dict.get key defs) == Just [] then
+                                    Just key
+
+                                else
+                                    Nothing
+
+                            _ ->
+                                Nothing
+                    )
+                |> Set.fromList
+                |> Set.toList
+
+        errors =
+            items
+                |> List.filter
+                    (\( _, item ) ->
+                        case item of
+                            TNamed key [] ->
+                                not (List.member key named)
+
+                            _ ->
+                                True
+                    )
+                |> List.map
+                    (\( key, item ) ->
+                        keyName key
+                            ++ " has a LargeData of "
+                            ++ renderTy keyName False item
+                            ++ ": a LargeData's value must be one of the program's types by name, with no type variables (a type alias or custom type), or a type with none of the program's types in it, so that its migrations can be found"
+                    )
+
+        reachedFrom root =
+            reach defs used [ ( root, keyName root ) ] Set.empty [] |> Tuple.first
+
+        homesFrom root =
+            reachedFrom root
+                |> Set.toList
+                |> List.map (\( m, _ ) -> ( unfreezeAny m, m ))
+                |> Dict.fromList
+
+        -- The LargeData value types a version's Model has (by their current names):
+        -- only those can have files of its format.
+        largeDataIn root =
+            reachedFrom root
+                |> Set.toList
+                |> List.filterMap (\key -> Dict.get key defs)
+                |> List.concatMap (\def -> bodyTypes def.body |> List.concatMap largeDataItems)
+                |> List.filterMap
+                    (\item ->
+                        case item of
+                            TNamed ( moduleName, name ) [] ->
+                                Just ( unfreezeAny moduleName, name )
+
+                            _ ->
+                                Nothing
+                    )
+                |> Set.fromList
+
+        stage root format migration =
+            { format = format, homes = homesFrom root, largeData = largeDataIn root, migration = migration }
+
+        -- The types a file can have been written by, oldest first: each with its
+        -- format, where it has each module, and the migration module that leads to it.
+        stages =
+            if List.isEmpty named then
+                []
+
+            else
+                List.map (\k -> stage (frozenKey k modelKey) (Dict.get k formats.versions |> Maybe.withDefault 0) (Just (migrationModule k))) versions
+                    ++ (case local of
+                            Just localModel ->
+                                [ stage localModel formats.local Nothing
+                                , stage (localNewKey modelKey) formats.current (Just localMigrationModule)
+                                ]
+
+                            Nothing ->
+                                []
+                       )
+
+        homeIn st ( moduleName, name ) =
+            Dict.get moduleName st.homes
+                |> Maybe.andThen
+                    (\home ->
+                        if Dict.member ( home, name ) defs then
+                            Just home
+
+                        else
+                            Nothing
+                    )
+
+        -- The step into `stage` for `key`: Just Nothing when none is needed.
+        stepInto key before into =
+            case ( homeIn before key, homeIn into key ) of
+                ( Just from, Just to ) ->
+                    let
+                        exposed =
+                            into.migration
+                                |> Maybe.andThen (\name -> Dict.get name modules)
+                                |> Maybe.map (\mm -> exposesValue mm (migrateName key))
+                                |> Maybe.withDefault False
+                    in
+                    if from == to then
+                        Just Nothing
+
+                    else if exposed then
+                        Just (Just { from = from, to = to, migration = Maybe.withDefault "" into.migration ++ "." ++ migrateName key })
+
+                    else if rootStructure defs used ( from, Tuple.second key ) == rootStructure defs used ( to, Tuple.second key ) then
+                        Just Nothing
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        -- From the newest stage back, while each can be brought up to the newest:
+        -- each stage's format and steps.
+        formatsOf key =
+            let
+                go later after acc =
+                    case later of
+                        into :: before :: rest ->
+                            case stepInto key before into of
+                                Just s ->
+                                    let
+                                        steps =
+                                            List.filterMap identity [ s ] ++ after
+                                    in
+                                    go (before :: rest)
+                                        steps
+                                        (if Set.member key before.largeData then
+                                            ( before.format, steps ) :: acc
 
                                          else
-                                            []
+                                            acc
                                         )
-                                            ++ (if Set.member key lamderaReached then
-                                                    [ ( lamderaCtx, def ) ]
+
+                                Nothing ->
+                                    acc
+
+                        _ ->
+                            acc
+
+                newestFirst =
+                    List.reverse stages
+
+                own =
+                    case newestFirst of
+                        newest :: _ ->
+                            if Set.member key newest.largeData && draft then
+                                -- A draft reads the newest version's files as its own, as it
+                                -- does that version's Model (see ElmOs.migrate).
+                                [ ( newest.format, [] ) ]
+
+                            else
+                                []
+
+                        [] ->
+                            []
+            in
+            case newestFirst of
+                newest :: _ ->
+                    if homeIn newest key == Nothing then
+                        []
+
+                    else
+                        (own ++ List.reverse (go newestFirst [] []))
+                            |> List.filter (\( format, _ ) -> format /= formats.current)
+                            |> dedupeFormats
+
+                [] ->
+                    []
+
+        -- A step that is needed but missing: files of the versions before it couldn't be read.
+        missingSteps =
+            named
+                |> List.concatMap
+                    (\key ->
+                        let
+                            go earlier later =
+                                case later of
+                                    before :: into :: rest ->
+                                        let
+                                            hasFiles =
+                                                List.any (\st -> Set.member key st.largeData) (before :: earlier)
+                                        in
+                                        (case ( hasFiles, homeIn before key, homeIn into key ) of
+                                            ( True, Just _, Just _ ) ->
+                                                if stepInto key before into == Nothing then
+                                                    [ Maybe.withDefault "the migration" into.migration
+                                                        ++ " must expose "
+                                                        ++ migrateName key
+                                                        ++ ": "
+                                                        ++ keyName key
+                                                        ++ " changed, and older versions' LargeData files of it are migrated by it when they are first read"
+                                                    ]
 
                                                 else
                                                     []
-                                               )
-                                in
-                                Dict.update def.moduleName (\ds -> Just (flavours ++ Maybe.withDefault [] ds)) acc
-                            )
-                            Dict.empty
-                            reachedDefs
 
-                    outputs =
-                        modules
-                            |> Dict.values
-                            |> List.map
-                                (\m ->
-                                    if m.name == codecsModule then
-                                        { path = m.path, source = writeStubs lamderaCtx m (List.filterMap (\( sm, stub ) -> ifSame sm m stub) stubs) }
+                                            _ ->
+                                                []
+                                        )
+                                            ++ go (before :: earlier) (into :: rest)
+
+                                    _ ->
+                                        []
+                        in
+                        go [] stages
+                    )
+    in
+    { formats = formats
+    , errors = errors ++ missingSteps
+    , loaders =
+        named
+            |> List.map (\key -> { key = key, formats = formatsOf key })
+            |> List.filter (\loader -> not (List.isEmpty loader.formats))
+    }
+
+
+{-| The first of each format.
+-}
+dedupeFormats : List ( Int, a ) -> List ( Int, a )
+dedupeFormats list =
+    List.foldl
+        (\( format, x ) ( seen, acc ) ->
+            if Set.member format seen then
+                ( seen, acc )
+
+            else
+                ( Set.insert format seen, ( format, x ) :: acc )
+        )
+        ( Set.empty, [] )
+        list
+        |> Tuple.second
+        |> List.reverse
+
+
+{-| The text of `largeDataModule`.
+-}
+largeDataFile : LargeDataPlan -> String
+largeDataFile plan =
+    let
+        stepCode ( moduleName, name ) st =
+            "Maybe.andThen (\\b -> Wire.fromBytes "
+                ++ st.from
+                ++ ".w3_decode_"
+                ++ name
+                ++ " b |> Maybe.map (\\v -> Wire.toBytes ("
+                ++ st.to
+                ++ ".w3_encode_"
+                ++ name
+                ++ " ("
+                ++ st.migration
+                ++ " v))))"
+
+        loaderCode loader =
+            loaderName loader.key
+                ++ " : Int -> Maybe (Bytes -> Maybe Bytes)\n"
+                ++ loaderName loader.key
+                ++ " version =\n    case version of\n"
+                ++ String.concat
+                    (List.map
+                        (\( k, steps ) ->
+                            "        "
+                                ++ String.fromInt k
+                                ++ " ->\n            "
+                                ++ (if List.isEmpty steps then
+                                        "Just Just"
 
                                     else
-                                        case Dict.get m.name byModule of
-                                            Just ds ->
-                                                { path = m.path, source = addToModule m (List.sortBy (\( c, d ) -> ( d.name, codecPrefix c )) ds) }
+                                        "Just (\\bytes -> Just bytes"
+                                            ++ String.concat (List.map (\st -> " |> " ++ stepCode loader.key st) steps)
+                                            ++ ")"
+                                   )
+                                ++ "\n\n"
+                        )
+                        loader.formats
+                    )
+                ++ "        _ ->\n            Nothing"
 
-                                            Nothing ->
-                                                { path = m.path, source = m.source }
-                                )
+        names =
+            List.map (.key >> loaderName) plan.loaders
 
-                    modelShape =
-                        rootShape defs used identity modelKey
+        imported =
+            plan.loaders
+                |> List.concatMap (\l -> List.concatMap (\( _, steps ) -> List.concatMap (\st -> [ st.from, st.to, String.join "." (List.reverse (List.drop 1 (List.reverse (String.split "." st.migration)))) ]) steps) l.formats)
+                |> Set.fromList
+                |> Set.toList
+    in
+    String.join "\n"
+        ([ "module " ++ largeDataModule ++ " exposing (" ++ String.join ", " ("none" :: names) ++ ")"
+         , ""
+         , "{-| Written by tools/wire: how to bring a LargeData file that an older version of the"
+         , "Model's types wrote up to this version (Wire.decodeLargeData)."
+         , "-}"
+         , ""
+         , "import Bytes exposing (Bytes)"
+         ]
+            ++ List.map (\m -> "import " ++ m) imported
+            ++ [ "import Wire", "", "", "none : ()", "none =", "    ()" ]
+            ++ List.concatMap (\l -> [ "", "", loaderCode l ]) plan.loaders
+            ++ [ "" ]
+        )
 
-                    -- The entry module's shapes: the structure, which a snapshot must
-                    -- have (see Persist.elm), and the shape with names, which a
-                    -- snapshot made before there were structures must have.
-                    entryShape key rename =
-                        rootStructure defs used key ++ "\n" ++ rootShape defs used rename key
 
-                    frozenShapes =
-                        List.map (\k -> ( k, entryShape (frozenKey k modelKey) unfreezeAny )) versions
 
-                    shapes =
-                        { model = entryShape modelKey identity
-                        , named = modelShape
-                        , structure = rootStructure defs used modelKey
-                        , versions =
-                            if List.isEmpty warnings then
-                                frozenShapes
+-- FUZZING
 
-                            else
-                                frozenShapes ++ [ ( draftVersion versions, entryShape modelKey identity ) ]
-                        , draft = not (List.isEmpty warnings)
-                        , local = Maybe.map (\k -> entryShape k unfreezeAny) local
-                        }
 
-                    -- Whether this build's types are the newest version's (they needn't be
-                    -- with a migration made on the computer): host/init/src/build.rs.
-                    typesChanged =
-                        case List.maximum versions of
-                            Just latest ->
-                                rootStructure defs used modelKey /= rootStructure defs used (frozenKey latest modelKey)
+{-| The module tools/wire writes with random saved Models, as bytes, of this build's
+types and of every frozen version's (`fuzzFile`), for elm/tests/WireFuzzTest.elm.
+-}
+fuzzModule : String
+fuzzModule =
+    "WireFuzz"
 
-                            Nothing ->
-                                True
+
+{-| The text of `fuzzModule`. For each type a Model is made of, `fz_<Module>_<Name> depth`
+is a fuzzer of what its encoder writes, made without the type's values (so without its
+constructors): the bytes are written the way the codecs write them, in the canonical
+form a decoder and encoder give back unchanged (Dicts and Sets of at most one entry,
+floats that aren't NaN, a LargeData as a key to a file of its value's bytes in a format
+no version writes, so it is only passed on, never read). Past `fuzzDepth` levels, lists
+are empty and a custom type picks only variants that don't lead back to it.
+-}
+fuzzFile : Ctx -> Dict String Module -> Set Key -> List Int -> Key -> String
+fuzzFile ctx modules snapshotReached versions modelKey =
+    let
+        defs =
+            snapshotReached
+                |> Set.toList
+                |> List.filterMap (\key -> Dict.get key ctx.defs)
+
+        roots =
+            List.map (\k -> ( Just k, frozenKey k modelKey )) versions ++ [ ( Nothing, modelKey ) ]
+
+        projected =
+            projections ctx versions modelKey
+
+        imported =
+            roots
+                |> List.map (Tuple.second >> Tuple.first)
+                |> Set.fromList
+                |> Set.toList
+
+        versionEntry ( version, ( moduleName, name ) ) =
+            "    , { version = "
+                ++ (case version of
+                        Just k ->
+                            "Just " ++ String.fromInt k
+
+                        Nothing ->
+                            "Nothing"
+                   )
+                ++ ", model = "
+                ++ fuzzName ( moduleName, name )
+                ++ " 0, roundTrip = \\saved -> Wire.fromBytes "
+                ++ moduleName
+                ++ ".w3_decode_"
+                ++ name
+                ++ " saved |> Maybe.map (\\v -> Wire.toBytes ("
+                ++ moduleName
+                ++ ".w3_encode_"
+                ++ name
+                ++ " v)), project = "
+                ++ (case Maybe.andThen (\k -> Dict.get k projected.byVersion) version of
+                        Just fn ->
+                            "Just (\\saved -> Wire.fromBytes " ++ fn ++ " saved |> Maybe.map Wire.toBytes)"
+
+                        Nothing ->
+                            "Nothing"
+                   )
+                ++ " }"
+    in
+    String.join "\n"
+        ([ "module " ++ fuzzModule ++ " exposing (Version, versions)"
+         , ""
+         , "{-| Written by tools/wire: random saved Models, as bytes (elm/tests/WireFuzzTest.elm)."
+         , "-}"
+         , ""
+         , "import Bytes exposing (Bytes)"
+         , "import Bytes.Decode"
+         , "import Bytes.Encode"
+         , "import Date"
+         , "import Fuzz exposing (Fuzzer)"
+         , "import Json.Encode"
+         , "import LargeData"
+         , "import Quantity"
+         , "import Time"
+         , "import Wire"
+         ]
+            ++ List.map (\m -> "import " ++ m) imported
+            ++ [ ""
+               , ""
+               , "{-| A version's Model (`version` Nothing: this build's), its decoder and encoder one"
+               , "after the other, and, when the next version only adds to its types, what brings"
+               , "a Model of the next version back to it (leaving out what was added)."
+               , "-}"
+               , "type alias Version ="
+               , "    { version : Maybe Int, model : Fuzzer Bytes.Encode.Encoder, roundTrip : Bytes -> Maybe Bytes, project : Maybe (Bytes -> Maybe Bytes) }"
+               , ""
+               , ""
+               , "versions : List Version"
+               , "versions ="
+               , "    [ " ++ String.dropLeft 6 (String.join "\n" (List.map versionEntry roots))
+               , "    ]"
+               , ""
+               , ""
+               , "fuzzDepth : Int"
+               , "fuzzDepth ="
+               , "    " ++ String.fromInt 3
+               , ""
+               , ""
+               , "decodeAll : List (Bytes.Decode.Decoder a) -> Bytes.Decode.Decoder (List a)"
+               , "decodeAll decoders ="
+               , "    List.foldr (Bytes.Decode.map2 (::)) (Bytes.Decode.succeed []) decoders"
+               , ""
+               , ""
+               , "{-| Up to `most` items, none past `fuzzDepth`."
+               , "-}"
+               , "upTo : Int -> Int -> Fuzzer a -> Fuzzer (List a)"
+               , "upTo depth most item ="
+               , "    if depth >= fuzzDepth then"
+               , "        Fuzz.constant []"
+               , ""
+               , "    else"
+               , "        Fuzz.listOfLengthBetween 0 most item"
+               , ""
+               , ""
+               , "items : Int -> Int -> Fuzzer Bytes.Encode.Encoder -> Fuzzer Bytes.Encode.Encoder"
+               , "items depth most item ="
+               , "    Fuzz.map (Wire.encodeList identity) (upTo depth most item)"
+               , ""
+               , ""
+               , "maybe : Int -> Fuzzer Bytes.Encode.Encoder -> Fuzzer Bytes.Encode.Encoder"
+               , "maybe depth item ="
+               , "    if depth >= fuzzDepth then"
+               , "        Fuzz.constant (Wire.encodeMaybe identity Nothing)"
+               , ""
+               , "    else"
+               , "        Fuzz.oneOf [ Fuzz.constant (Wire.encodeMaybe identity Nothing), Fuzz.map (Just >> Wire.encodeMaybe identity) item ]"
+               , ""
+               , ""
+               , "result : Fuzzer Bytes.Encode.Encoder -> Fuzzer Bytes.Encode.Encoder -> Fuzzer Bytes.Encode.Encoder"
+               , "result error value ="
+               , "    Fuzz.oneOf [ Fuzz.map (Err >> Wire.encodeResult identity identity) error, Fuzz.map (Ok >> Wire.encodeResult identity identity) value ]"
+               , ""
+               , ""
+               , "int : Fuzzer Int"
+               , "int ="
+               , "    Fuzz.oneOf [ Fuzz.intRange -1000 1000, Fuzz.intRange -1099511627776 1099511627776 ]"
+               , ""
+               , ""
+               , "string : Fuzzer String"
+               , "string ="
+               , "    Fuzz.oneOf [ Fuzz.asciiStringOfLengthBetween 0 6, Fuzz.oneOfValues [ \"\", \"é\", \"日本\", \"😀 x\" ] ]"
+               , ""
+               , ""
+               , "char : Fuzzer Char"
+               , "char ="
+               , "    Fuzz.oneOf [ Fuzz.asciiChar, Fuzz.oneOfValues [ 'é', '日', '😀' ] ]"
+               , ""
+               , ""
+               , "bytes : Fuzzer Bytes"
+               , "bytes ="
+               , "    Fuzz.listOfLengthBetween 0 4 (Fuzz.intRange 0 255) |> Fuzz.map (List.map Bytes.Encode.unsignedInt8 >> Bytes.Encode.sequence >> Bytes.Encode.encode)"
+               , ""
+               , ""
+               , "{-| A key to a file of `value`'s bytes, in format 1, which no version's types write:"
+               , "the codecs only pass it on, without reading it."
+               , "-}"
+               , "largeData : Bytes.Encode.Encoder -> Bytes.Encode.Encoder"
+               , "largeData value ="
+               , "    let"
+               , "        encoded ="
+               , "            Bytes.Encode.encode value"
+               , ""
+               , "        key ="
+               , "            LargeData.store \"WireFuzz\" 1 identity (Bytes.Decode.bytes (Bytes.width encoded)) (LargeData.set encoded)"
+               , "    in"
+               , "    Wire.encodeString (String.left 64 key ++ \"-u-0@1\")"
+               ]
+            ++ List.concatMap (\def -> [ "", "", fuzzDef ctx modules def ]) defs
+            ++ List.concatMap (\fn -> [ "", "", fn ]) projected.functions
+            ++ [ "" ]
+        )
+
+
+{-| For each frozen version whose next version only adds to its types (record fields,
+variants), a decoder of the next version's saved Model that writes this version's: it
+leaves out what was added, and fails on a value of an added variant. A migration that
+only adds must give back everything it was given, so this brings its result back to its
+input (elm/tests/WireFuzzTest.elm). Versions whose next changes a type otherwise have
+none. Each pair of types is the old and new type of one name (`unfreezeAny`).
+-}
+projections : Ctx -> List Int -> Key -> { functions : List String, byVersion : Dict Int String }
+projections ctx versions modelKey =
+    let
+        pairs =
+            List.map2 Tuple.pair versions (List.drop 1 versions)
+                |> List.filterMap
+                    (\( old, new ) ->
+                        let
+                            oldKey =
+                                frozenKey old modelKey
+
+                            newKey =
+                                frozenKey new modelKey
+                        in
+                        if additive ctx.defs [] (TNamed oldKey []) (TNamed newKey []) then
+                            Just ( old, ( oldKey, newKey ) )
+
+                        else
+                            Nothing
+                    )
+
+        needed =
+            pairs
+                |> List.foldl (\( _, ( o, n ) ) acc -> projectionPairs ctx.defs ( o, n ) acc) []
+    in
+    { functions = List.map (projectionDef ctx) needed
+    , byVersion = pairs |> List.map (\( old, keys ) -> ( old, projectionName keys )) |> Dict.fromList
+    }
+
+
+projectionName : ( Key, Key ) -> String
+projectionName ( old, new ) =
+    "pj_" ++ String.replace "." "_" (Tuple.first old) ++ "_" ++ Tuple.second old ++ "__" ++ String.replace "." "_" (Tuple.first new)
+
+
+{-| Whether `new` holds everything `old` does: the same type, or the same name's type
+with more record fields or variants (and each of the old ones' parts so too). `seen`:
+the pairs being checked already (a recursive type).
+-}
+additive : Dict Key Def -> List ( Key, Key ) -> Ty -> Ty -> Bool
+additive defs seen old new =
+    case ( old, new ) of
+        ( TVar a, TVar b ) ->
+            a == b
+
+        ( TUnit, TUnit ) ->
+            True
+
+        ( TTuple xs, TTuple ys ) ->
+            List.length xs == List.length ys && List.all identity (List.map2 (additive defs seen) xs ys)
+
+        ( TRecord xs, TRecord ys ) ->
+            List.all
+                (\( f, t ) ->
+                    case List.filter (\( g, _ ) -> g == f) ys of
+                        [ ( _, u ) ] ->
+                            additive defs seen t u
+
+                        _ ->
+                            False
+                )
+                xs
+
+        ( TNamed ok oargs, TNamed nk nargs ) ->
+            List.length oargs
+                == List.length nargs
+                && List.all identity (List.map2 (additive defs seen) oargs nargs)
+                && (if ok == nk || List.member ( ok, nk ) seen then
+                        True
+
+                    else
+                        case ( Dict.get ok defs, Dict.get nk defs ) of
+                            ( Just od, Just nd ) ->
+                                unfreezeAny od.moduleName
+                                    == unfreezeAny nd.moduleName
+                                    && od.name
+                                    == nd.name
+                                    && od.generics
+                                    == nd.generics
+                                    && (case ( od.body, nd.body ) of
+                                            ( Custom ovs, Custom nvs ) ->
+                                                List.all
+                                                    (\( c, ts ) ->
+                                                        case List.filter (\( d, _ ) -> d == c) nvs of
+                                                            [ ( _, us ) ] ->
+                                                                List.length ts == List.length us && List.all identity (List.map2 (additive defs (( ok, nk ) :: seen)) ts us)
+
+                                                            _ ->
+                                                                False
+                                                    )
+                                                    ovs
+
+                                            ( Alias ot, Alias nt ) ->
+                                                additive defs (( ok, nk ) :: seen) ot nt
+
+                                            _ ->
+                                                False
+                                       )
+
+                            _ ->
+                                False
+                   )
+
+        _ ->
+            False
+
+
+{-| The pairs of named types (old, new) a projection of `pair` needs, added to `acc`.
+-}
+projectionPairs : Dict Key Def -> ( Key, Key ) -> List ( Key, Key ) -> List ( Key, Key )
+projectionPairs defs pair acc =
+    if List.member pair acc then
+        acc
+
+    else
+        case ( Dict.get (Tuple.first pair) defs, Dict.get (Tuple.second pair) defs ) of
+            ( Just od, Just nd ) ->
+                let
+                    tyPairs =
+                        case ( od.body, nd.body ) of
+                            ( Custom ovs, Custom nvs ) ->
+                                List.concatMap
+                                    (\( c, ts ) ->
+                                        List.filter (\( d, _ ) -> d == c) nvs
+                                            |> List.concatMap (\( _, us ) -> List.map2 Tuple.pair ts us)
+                                    )
+                                    ovs
+
+                            ( Alias ot, Alias nt ) ->
+                                [ ( ot, nt ) ]
+
+                            _ ->
+                                []
                 in
-                Ok
-                    { files =
-                        List.filter (\f -> f.path /= modelTreePath) outputs
-                            ++ [ { path = modelTreePath, source = modelTreeModule modules defs used modelKey }
-                               , { path = String.replace "." "/" options.entry ++ ".elm"
-                                 , source = entryModule options configKey modelKey msgKey shapes
-                                 }
-                               , { path = "model-shape", source = modelShapeFile shapes shapes.named }
-                               , { path = "model-structure", source = modelShapeFile shapes shapes.structure }
-                               , { path = "version-structures", source = versionStructuresFile (List.map (\k -> ( k, rootStructure defs used (frozenKey k modelKey) )) versions) }
-                               ]
-                            ++ (case local of
-                                    Just k ->
-                                        [ { path = "local-structure", source = rootStructure defs used k ++ "\n" }
-                                        , { path = "types-changed"
-                                          , source =
-                                                if typesChanged then
-                                                    "yes\n"
+                List.foldl (\( t, u ) a -> List.foldl (projectionPairs defs) a (namedPairs t u)) (pair :: acc) tyPairs
 
-                                                else
-                                                    "no\n"
-                                          }
-                                        ]
+            _ ->
+                pair :: acc
 
-                                    Nothing ->
-                                        []
-                               )
-                    , warnings = warnings
-                    }
+
+{-| The pairs of named program types at the same places in `old` and `new`.
+-}
+namedPairs : Ty -> Ty -> List ( Key, Key )
+namedPairs old new =
+    case ( old, new ) of
+        ( TTuple xs, TTuple ys ) ->
+            List.concat (List.map2 namedPairs xs ys)
+
+        ( TRecord xs, TRecord ys ) ->
+            List.concatMap
+                (\( g, u ) ->
+                    case List.filter (\( f, _ ) -> f == g) xs of
+                        [ ( _, t ) ] ->
+                            namedPairs t u
+
+                        _ ->
+                            -- Added: read as it is, to be left out.
+                            namedPairs u u
+                )
+                ys
+
+        ( TNamed ok oargs, TNamed nk nargs ) ->
+            (if Dict.member ok builtins then
+                []
+
+             else
+                [ ( ok, nk ) ]
+            )
+                ++ List.concat (List.map2 namedPairs oargs nargs)
+
+        _ ->
+            []
+
+
+projectionDef : Ctx -> ( Key, Key ) -> String
+projectionDef ctx ( oldKey, newKey ) =
+    case ( Dict.get oldKey ctx.defs, Dict.get newKey ctx.defs ) of
+        ( Just od, Just nd ) ->
+            let
+                params =
+                    usedOf ctx od
+
+                name =
+                    projectionName ( oldKey, newKey )
+
+                signature =
+                    name
+                        ++ " : "
+                        ++ String.concat (List.map (\_ -> "Bytes.Decode.Decoder Bytes.Encode.Encoder -> ") params)
+                        ++ "Bytes.Decode.Decoder Bytes.Encode.Encoder"
+
+                body =
+                    case ( od.body, nd.body ) of
+                        ( Custom ovs, Custom nvs ) ->
+                            "Bytes.Decode.unsignedInt8\n        |> Bytes.Decode.andThen\n            (\\tag ->\n                case tag of\n"
+                                ++ String.concat
+                                    (List.map
+                                        (\( c, us ) ->
+                                            let
+                                                newTag =
+                                                    tagOf nvs c
+                                            in
+                                            case List.filter (\( d, _ ) -> d == c) ovs of
+                                                [ ( _, ts ) ] ->
+                                                    "                    "
+                                                        ++ String.fromInt newTag
+                                                        ++ " ->\n                        Bytes.Decode.map (Wire.encodeCustom "
+                                                        ++ String.fromInt (tagOf ovs c)
+                                                        ++ ") (decodeAll [ "
+                                                        ++ String.join ", " (List.map2 (projTy ctx) ts us)
+                                                        ++ " ])\n\n"
+
+                                                _ ->
+                                                    "                    "
+                                                        ++ String.fromInt newTag
+                                                        ++ " ->\n                        -- "
+                                                        ++ c
+                                                        ++ " was added.\n                        Bytes.Decode.fail\n\n"
+                                        )
+                                        nvs
+                                    )
+                                ++ "                    _ ->\n                        Bytes.Decode.fail\n            )"
+
+                        ( Alias ot, Alias nt ) ->
+                            projTy ctx ot nt
+
+                        _ ->
+                            "Bytes.Decode.fail"
+            in
+            signature ++ "\n" ++ name ++ String.concat (List.map (\g -> " pj_p_" ++ g) params) ++ " =\n    " ++ body
+
+        _ ->
+            ""
+
+
+{-| A decoder of a saved `new` that writes it as a saved `old`.
+-}
+projTy : Ctx -> Ty -> Ty -> String
+projTy ctx old new =
+    let
+        dec name =
+            builtinCodec ctx name
+
+        copy decode encode =
+            "(Bytes.Decode.map " ++ encode ++ " " ++ decode ++ ")"
+    in
+    case ( old, new ) of
+        ( TVar v, _ ) ->
+            "pj_p_" ++ v
+
+        ( TUnit, _ ) ->
+            "(Bytes.Decode.succeed (Wire.encodeUnit ()))"
+
+        ( TTuple xs, TTuple ys ) ->
+            "(Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " (List.map2 (projTy ctx) xs ys) ++ " ]))"
+
+        ( TRecord xs, TRecord ys ) ->
+            "(Bytes.Decode.map (List.filterMap identity >> Wire.encodeRecord) (decodeAll [ "
+                ++ String.join ", "
+                    (List.map
+                        (\( g, u ) ->
+                            case List.filter (\( f, _ ) -> f == g) xs of
+                                [ ( _, t ) ] ->
+                                    "Bytes.Decode.map Just " ++ projTy ctx t u
+
+                                _ ->
+                                    -- Added: read, and left out.
+                                    "Bytes.Decode.map (\\_ -> Nothing) " ++ projTy ctx u u
+                        )
+                        (byName ys)
+                    )
+                ++ " ]))"
+
+        ( TNamed ( "LargeData", "LargeData" ) _, _ ) ->
+            copy "Wire.decodeString" "Wire.encodeString"
+
+        ( TNamed ok oargs, TNamed nk nargs ) ->
+            let
+                pairs =
+                    List.map2 Tuple.pair (dataArgs ctx.used ok oargs) (dataArgs ctx.used nk nargs)
+
+                args =
+                    List.map (\( t, u ) -> projTy ctx t u) pairs
+
+                one =
+                    List.head args |> Maybe.withDefault "Bytes.Decode.fail"
+            in
+            case ok of
+                ( "Basics", "Int" ) ->
+                    copy (dec "Wire.decodeInt") (dec "Wire.encodeInt")
+
+                ( "Basics", "Float" ) ->
+                    copy "Wire.decodeFloat" "Wire.encodeFloat"
+
+                ( "Basics", "Bool" ) ->
+                    copy "Wire.decodeBool" "Wire.encodeBool"
+
+                ( "Basics", "Order" ) ->
+                    copy "Wire.decodeOrder" "Wire.encodeOrder"
+
+                ( "Basics", "Never" ) ->
+                    "Bytes.Decode.fail"
+
+                ( "String", "String" ) ->
+                    copy "Wire.decodeString" "Wire.encodeString"
+
+                ( "Char", "Char" ) ->
+                    copy "Wire.decodeChar" "Wire.encodeChar"
+
+                ( "Bytes", "Bytes" ) ->
+                    copy "Wire.decodeBytes" "Wire.encodeBytes"
+
+                ( "Date", "Date" ) ->
+                    copy (dec "Wire.decodeDate") (dec "Wire.encodeDate")
+
+                ( "Time", "Posix" ) ->
+                    copy (dec "Wire.decodePosix") (dec "Wire.encodePosix")
+
+                ( "Json.Encode", "Value" ) ->
+                    copy "Wire.decodeJson" "Wire.encodeJson"
+
+                ( "Json.Decode", "Value" ) ->
+                    copy "Wire.decodeJson" "Wire.encodeJson"
+
+                ( "Quantity", "Quantity" ) ->
+                    case dataArgs ctx.used ok oargs of
+                        [ TNamed ( "Basics", "Int" ) [] ] ->
+                            copy ("(Wire.decodeQuantity " ++ dec "Wire.decodeInt" ++ ")") ("(Wire.encodeQuantity " ++ dec "Wire.encodeInt" ++ ")")
+
+                        _ ->
+                            copy "(Wire.decodeQuantity Wire.decodeFloat)" "(Wire.encodeQuantity Wire.encodeFloat)"
+
+                ( "List", "List" ) ->
+                    copy ("(Wire.decodeList " ++ one ++ ")") "(Wire.encodeList identity)"
+
+                ( "Array", "Array" ) ->
+                    copy ("(Wire.decodeList " ++ one ++ ")") "(Wire.encodeList identity)"
+
+                ( "Set", "Set" ) ->
+                    copy ("(Wire.decodeList " ++ one ++ ")") "(Wire.encodeList identity)"
+
+                ( "SeqSet", "SeqSet" ) ->
+                    copy ("(Wire.decodeList " ++ one ++ ")") "(Wire.encodeList identity)"
+
+                ( "Dict", "Dict" ) ->
+                    copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
+
+                ( "SeqDict", "SeqDict" ) ->
+                    copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
+
+                ( "Maybe", "Maybe" ) ->
+                    copy ("(Wire.decodeMaybe " ++ one ++ ")") "(Wire.encodeMaybe identity)"
+
+                ( "Result", "Result" ) ->
+                    case args of
+                        [ e, a ] ->
+                            copy ("(Wire.decodeResult " ++ e ++ " " ++ a ++ ")") "(Wire.encodeResult identity identity)"
+
+                        _ ->
+                            "Bytes.Decode.fail"
+
+                _ ->
+                    "(Bytes.Decode.succeed () |> Bytes.Decode.andThen (\\() -> " ++ projectionName ( ok, nk ) ++ String.concat (List.map (\a -> " " ++ a) args) ++ "))"
+
+        _ ->
+            "Bytes.Decode.fail"
+
+
+fuzzName : Key -> String
+fuzzName ( moduleName, name ) =
+    "fz_" ++ String.replace "." "_" moduleName ++ "_" ++ name
+
+
+fuzzDef : Ctx -> Dict String Module -> Def -> String
+fuzzDef ctx modules def =
+    let
+        key =
+            ( def.moduleName, def.name )
+
+        params =
+            usedOf ctx def
+
+        signature =
+            fuzzName key
+                ++ " : Int -> "
+                ++ String.concat (List.map (\_ -> "Fuzzer Bytes.Encode.Encoder -> ") params)
+                ++ "Fuzzer Bytes.Encode.Encoder"
+
+        unsaved =
+            Dict.get def.moduleName modules
+                |> Maybe.map (\m -> unsavedValue m def.name /= Nothing)
+                |> Maybe.withDefault False
+
+        -- Whether `ty` leads back to this type other than through something that can
+        -- be empty (a list, a Maybe...).
+        leadsBack ty =
+            Set.toList (directRefs ty) |> List.any (\k -> k == key || Set.member key (reachableFrom ctx.graph k))
+
+        body =
+            case def.body of
+                Custom variants ->
+                    if unsaved then
+                        "Fuzz.constant (Wire.encodeCustom 0 [])"
+
+                    else
+                        let
+                            variant ( ctor, tys ) =
+                                if List.isEmpty tys then
+                                    "Fuzz.constant (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ " [])"
+
+                                else
+                                    "Fuzz.map (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ ") (Fuzz.sequence [ " ++ String.join ", " (List.map (fuzzTy ctx) tys) ++ " ])"
+
+                            base =
+                                List.filter (\( _, tys ) -> not (List.any leadsBack tys)) variants
+                        in
+                        if List.isEmpty base || List.length base == List.length variants then
+                            "Fuzz.oneOf [ " ++ String.join ", " (List.map variant variants) ++ " ]"
+
+                        else
+                            "if depth >= fuzzDepth then\n        Fuzz.oneOf [ "
+                                ++ String.join ", " (List.map variant base)
+                                ++ " ]\n\n    else\n        Fuzz.oneOf [ "
+                                ++ String.join ", " (List.map variant variants)
+                                ++ " ]"
+
+                Alias ty ->
+                    fuzzTy ctx ty
+    in
+    signature ++ "\n" ++ fuzzName key ++ " depth" ++ String.concat (List.map (\g -> " fz_p_" ++ g) params) ++ " =\n    " ++ body
+
+
+{-| The program's types `ty` holds other than inside something that can be empty.
+-}
+directRefs : Ty -> Set Key
+directRefs ty =
+    case ty of
+        TTuple items ->
+            List.foldl (\t acc -> Set.union (directRefs t) acc) Set.empty items
+
+        TRecord fields ->
+            List.foldl (\( _, t ) acc -> Set.union (directRefs t) acc) Set.empty fields
+
+        TNamed key args ->
+            if List.member key emptyable then
+                Set.empty
+
+            else if Dict.member key builtins then
+                List.foldl (\t acc -> Set.union (directRefs t) acc) Set.empty args
+
+            else
+                List.foldl (\t acc -> Set.union (directRefs t) acc) (Set.singleton key) args
+
+        _ ->
+            Set.empty
+
+
+emptyable : List Key
+emptyable =
+    [ ( "List", "List" ), ( "Array", "Array" ), ( "Set", "Set" ), ( "Dict", "Dict" ), ( "SeqSet", "SeqSet" ), ( "SeqDict", "SeqDict" ), ( "Maybe", "Maybe" ) ]
+
+
+reachableFrom : Dict Key (Set Key) -> Key -> Set Key
+reachableFrom graph start =
+    let
+        go queue seen =
+            case queue of
+                [] ->
+                    seen
+
+                k :: rest ->
+                    if Set.member k seen then
+                        go rest seen
+
+                    else
+                        go (Set.toList (Dict.get k graph |> Maybe.withDefault Set.empty) ++ rest) (Set.insert k seen)
+    in
+    go (Set.toList (Dict.get start graph |> Maybe.withDefault Set.empty)) Set.empty
+
+
+{-| A fuzzer of what the codecs write for a `ty`, as an expression (with `depth` in scope).
+-}
+fuzzTy : Ctx -> Ty -> String
+fuzzTy ctx ty =
+    let
+        enc name =
+            builtinCodec ctx name
+
+        args key list =
+            dataArgs ctx.used key list
+    in
+    case ty of
+        TVar v ->
+            "fz_p_" ++ v
+
+        TUnit ->
+            "(Fuzz.constant (Wire.encodeUnit ()))"
+
+        TTuple items ->
+            "(Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ String.join ", " (List.map (fuzzTy ctx) items) ++ " ]))"
+
+        TRecord fields ->
+            "(Fuzz.map Wire.encodeRecord (Fuzz.sequence [ " ++ String.join ", " (List.map (Tuple.second >> fuzzTy ctx) (byName fields)) ++ " ]))"
+
+        TNamed ( "LargeData", "LargeData" ) [ item ] ->
+            "(Fuzz.map largeData " ++ fuzzTy ctx item ++ ")"
+
+        TNamed key list ->
+            case ( key, args key list ) of
+                ( ( "Basics", "Int" ), _ ) ->
+                    "(Fuzz.map " ++ enc "Wire.encodeInt" ++ " int)"
+
+                ( ( "Basics", "Float" ), _ ) ->
+                    "(Fuzz.map Wire.encodeFloat Fuzz.niceFloat)"
+
+                ( ( "Basics", "Bool" ), _ ) ->
+                    "(Fuzz.map Wire.encodeBool Fuzz.bool)"
+
+                ( ( "Basics", "Order" ), _ ) ->
+                    "(Fuzz.map Wire.encodeOrder (Fuzz.oneOfValues [ LT, EQ, GT ]))"
+
+                ( ( "String", "String" ), _ ) ->
+                    "(Fuzz.map Wire.encodeString string)"
+
+                ( ( "Char", "Char" ), _ ) ->
+                    "(Fuzz.map Wire.encodeChar char)"
+
+                ( ( "Bytes", "Bytes" ), _ ) ->
+                    "(Fuzz.map Wire.encodeBytes bytes)"
+
+                ( ( "Date", "Date" ), _ ) ->
+                    "(Fuzz.map (Date.fromRataDie >> " ++ enc "Wire.encodeDate" ++ ") (Fuzz.intRange 1 800000))"
+
+                ( ( "Time", "Posix" ), _ ) ->
+                    "(Fuzz.map (Time.millisToPosix >> " ++ enc "Wire.encodePosix" ++ ") (Fuzz.intRange 0 4000000000000))"
+
+                ( ( "Json.Encode", "Value" ), _ ) ->
+                    "(Fuzz.map Wire.encodeJson (Fuzz.oneOfValues [ Json.Encode.null, Json.Encode.int 3, Json.Encode.string \"x\" ]))"
+
+                ( ( "Json.Decode", "Value" ), _ ) ->
+                    "(Fuzz.map Wire.encodeJson (Fuzz.oneOfValues [ Json.Encode.null, Json.Encode.int 3, Json.Encode.string \"x\" ]))"
+
+                ( ( "Quantity", "Quantity" ), [ TNamed ( "Basics", "Int" ) [] ] ) ->
+                    "(Fuzz.map (Quantity.unsafe >> Wire.encodeQuantity " ++ enc "Wire.encodeInt" ++ ") int)"
+
+                ( ( "Quantity", "Quantity" ), _ ) ->
+                    "(Fuzz.map (Quantity.unsafe >> Wire.encodeQuantity Wire.encodeFloat) Fuzz.niceFloat)"
+
+                ( ( "List", "List" ), [ item ] ) ->
+                    "(items depth 2 " ++ fuzzTy ctx item ++ ")"
+
+                ( ( "Array", "Array" ), [ item ] ) ->
+                    "(items depth 2 " ++ fuzzTy ctx item ++ ")"
+
+                ( ( "Set", "Set" ), [ item ] ) ->
+                    "(items depth 1 " ++ fuzzTy ctx item ++ ")"
+
+                ( ( "SeqSet", "SeqSet" ), [ item ] ) ->
+                    "(items depth 1 " ++ fuzzTy ctx item ++ ")"
+
+                ( ( "Dict", "Dict" ), [ k, v ] ) ->
+                    "(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))"
+
+                ( ( "SeqDict", "SeqDict" ), [ k, v ] ) ->
+                    "(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))"
+
+                ( ( "Maybe", "Maybe" ), [ item ] ) ->
+                    "(maybe depth " ++ fuzzTy ctx item ++ ")"
+
+                ( ( "Result", "Result" ), [ e, a ] ) ->
+                    "(result " ++ fuzzTy ctx e ++ " " ++ fuzzTy ctx a ++ ")"
+
+                ( _, dataTys ) ->
+                    if Dict.member key ctx.defs then
+                        "(Fuzz.lazy (\\() -> " ++ fuzzName key ++ " (depth + 1)" ++ String.concat (List.map (\t -> " " ++ fuzzTy ctx t) dataTys) ++ "))"
+
+                    else
+                        "(Fuzz.invalid " ++ stringLiteral ("no fuzzer for " ++ keyName key) ++ ")"
+
+        _ ->
+            "(Fuzz.invalid \"a type that can't be saved\")"
 
 
 {-| The text of `model-shape`, next to the generated modules: the version of the Model
@@ -843,6 +2077,138 @@ unsavedCache ( moduleName, name ) =
 
     else
         Nothing
+
+
+bodyMentionsLargeData : Body -> Bool
+bodyMentionsLargeData body =
+    case body of
+        Custom variants ->
+            List.any (\( _, args ) -> List.any mentionsLargeData args) variants
+
+        Alias ty ->
+            mentionsLargeData ty
+
+
+{-| The value types of the LargeData in a type.
+-}
+largeDataItems : Ty -> List Ty
+largeDataItems ty =
+    case ty of
+        TNamed ( "LargeData", "LargeData" ) args ->
+            args ++ List.concatMap largeDataItems args
+
+        TNamed _ args ->
+            List.concatMap largeDataItems args
+
+        TTuple items ->
+            List.concatMap largeDataItems items
+
+        TRecord fields ->
+            List.concatMap (Tuple.second >> largeDataItems) fields
+
+        TVar _ ->
+            []
+
+        TUnit ->
+            []
+
+        TFunction ->
+            []
+
+        TExtensibleRecord ->
+            []
+
+        TUnknown _ ->
+            []
+
+
+{-| The named types a type mentions.
+-}
+namedIn : Ty -> List Key
+namedIn ty =
+    case ty of
+        TNamed key args ->
+            key :: List.concatMap namedIn args
+
+        TTuple items ->
+            List.concatMap namedIn items
+
+        TRecord fields ->
+            List.concatMap (Tuple.second >> namedIn) fields
+
+        TVar _ ->
+            []
+
+        TUnit ->
+            []
+
+        TFunction ->
+            []
+
+        TExtensibleRecord ->
+            []
+
+        TUnknown _ ->
+            []
+
+
+{-| The program's own types (not packages') that a type mentions.
+-}
+programTypesIn : Dict Key Def -> Ty -> List Key
+programTypesIn defs ty =
+    namedIn ty |> List.filter (\key -> Dict.member key defs)
+
+
+{-| The name a LargeData's value type is saved under (LargeData.store): files of the
+same bytes but of other types are other values.
+-}
+largeDataTypeName : Ty -> String
+largeDataTypeName ty =
+    renderTy keyName False ty
+
+
+{-| The module tools/wire writes with, for each LargeData value type of this build's
+types, how to bring a file an older version wrote up to this version (`largeDataFile`).
+-}
+largeDataModule : String
+largeDataModule =
+    "WireLargeData"
+
+
+loaderName : Key -> String
+loaderName ( moduleName, name ) =
+    "upgrade_" ++ String.replace "." "_" moduleName ++ "_" ++ name
+
+
+mentionsLargeData : Ty -> Bool
+mentionsLargeData ty =
+    case ty of
+        TNamed ( "LargeData", "LargeData" ) _ ->
+            True
+
+        TNamed _ args ->
+            List.any mentionsLargeData args
+
+        TTuple items ->
+            List.any mentionsLargeData items
+
+        TRecord fields ->
+            List.any (Tuple.second >> mentionsLargeData) fields
+
+        TVar _ ->
+            False
+
+        TUnit ->
+            False
+
+        TFunction ->
+            False
+
+        TExtensibleRecord ->
+            False
+
+        TUnknown _ ->
+            False
 
 
 unsavedBody : String -> Body
@@ -1610,7 +2976,53 @@ type alias Ctx =
     , used : Dict Key (List Bool)
     , graph : Dict Key (Set Key)
     , lamdera : Bool
+
+    -- The format numbers of LargeData files (`largeDataFormats`).
+    , formats : LargeDataFormats
+
+    -- The LargeData value types (by their current names) that the loaders module
+    -- (`largeDataModule`) can read from older versions.
+    , loaders : Set Key
     }
+
+
+type alias LargeDataFormats =
+    { current : Int, local : Int, versions : Dict Int Int }
+
+
+{-| The format of the LargeData files that a module's codecs write (Wire.encodeLargeData):
+a number for the Model's types they belong to, the hash of their structure
+(`rootStructure`), which no two versions share (a version is made only when the
+structure changes). A frozen version's module has its version's; a module shared by
+later versions too is that first one's, which the later ones read the same way. The
+types frozen on the computer (Evergreen.Local) are the running build's types, which
+wrote files of their structure's format, as this build's types write theirs.
+-}
+moduleFormat : Ctx -> Module -> Int
+moduleFormat ctx m =
+    case String.split "." m.name of
+        "Evergreen" :: v :: _ :: _ ->
+            if v == "Local" then
+                ctx.formats.local
+
+            else if String.startsWith "V" v then
+                String.toInt (String.dropLeft 1 v)
+                    |> Maybe.andThen (\k -> Dict.get k ctx.formats.versions)
+                    |> Maybe.withDefault ctx.formats.current
+
+            else
+                ctx.formats.current
+
+        _ ->
+            ctx.formats.current
+
+
+{-| A hash of a structure as a format number: polynomial, modulo a prime under 2^31, so
+it is the same in every backend.
+-}
+formatHash : String -> Int
+formatHash text =
+    String.foldl (\c h -> modBy 2147483647 (h * 31 + Char.toCode c)) 7 text
 
 
 codecPrefix : Ctx -> String
@@ -1663,12 +3075,24 @@ addToModule m defs =
         code =
             List.concatMap (\( c, d ) -> [ encoder c m d, decoder c m d ]) defs
 
+        joined =
+            String.join "\n\n\n" code
+
         lines =
-            m.source |> String.lines |> exposeNames m names |> addImport m
+            m.source
+                |> String.lines
+                |> exposeNames m names
+                |> addImport m
+                |> (if String.contains (largeDataModule ++ ".") joined then
+                        addImportAfter m ("import " ++ largeDataModule)
+
+                    else
+                        identity
+                   )
     in
     String.join "\n" lines
         ++ "\n\n\n\n-- ENCODERS AND DECODERS, written by tools/wire (Persist.elm saves the Model with them)\n\n\n"
-        ++ String.join "\n\n\n" code
+        ++ joined
         ++ "\n"
 
 
@@ -1715,11 +3139,11 @@ addImport m lines =
         lines
 
     else
-        addImportAfter m lines
+        addImportAfter m "import Wire" lines
 
 
-addImportAfter : Module -> List String -> List String
-addImportAfter m lines =
+addImportAfter : Module -> String -> List String -> List String
+addImportAfter m line lines =
     let
         afterRow =
             case List.map (Syntax.range >> .end >> .row) m.file.imports |> List.maximum of
@@ -1756,13 +3180,13 @@ addImportAfter m lines =
     case after of
         next :: rest ->
             if String.trim next == "" then
-                before ++ ("import Wire" :: rest)
+                before ++ (line :: rest)
 
             else
-                before ++ ("import Wire" :: after)
+                before ++ (line :: after)
 
         [] ->
-            before ++ [ "import Wire" ]
+            before ++ [ line ]
 
 
 encoder : Ctx -> Module -> Def -> String
@@ -1937,6 +3361,20 @@ encFn ctx m depth ty =
             in
             "(\\" ++ v ++ " -> " ++ encRecord ctx m (depth + 1) fields v ++ ")"
 
+        TNamed ( "LargeData", "LargeData" ) [ item ] ->
+            -- Saved as the key LargeData.store gives (Wire.encodeLargeData), which also
+            -- needs the value's decoder, to read it back once it has been dropped from
+            -- memory. So the value's type can't have a type variable in it.
+            "(Wire.encodeLargeData "
+                ++ stringLiteral (largeDataTypeName item)
+                ++ " "
+                ++ String.fromInt (moduleFormat ctx m)
+                ++ " "
+                ++ encFn ctx m depth item
+                ++ " "
+                ++ decFn ctx m ( "LargeData", "LargeData" ) depth item
+                ++ ")"
+
         TNamed key args ->
             let
                 ( fn, argCodecs ) =
@@ -2089,6 +3527,40 @@ decFn ctx m self depth ty =
 
         TRecord fields ->
             "(" ++ String.join " " (decRecord ctx m self depth fields) ++ ")"
+
+        TNamed ( "LargeData", "LargeData" ) [ item ] ->
+            -- A file an older version wrote is read with that version's decoder and the
+            -- migrations since (`largeDataModule`), when this build's types are reading. A
+            -- frozen version's codec (only migrations use them) can't read any.
+            let
+                older =
+                    if isFrozen m.name then
+                        "Nothing"
+
+                    else if List.isEmpty (programTypesIn ctx.defs item) then
+                        "(Just (\\_ -> Just Just))"
+
+                    else
+                        case item of
+                            TNamed key [] ->
+                                if Set.member key ctx.loaders then
+                                    "(Just " ++ largeDataModule ++ "." ++ loaderName key ++ ")"
+
+                                else
+                                    "(Just (\\_ -> Nothing))"
+
+                            _ ->
+                                "(Just (\\_ -> Nothing))"
+            in
+            "(Wire.decodeLargeData "
+                ++ stringLiteral (largeDataTypeName item)
+                ++ " "
+                ++ String.fromInt (moduleFormat ctx m)
+                ++ " "
+                ++ older
+                ++ " "
+                ++ decFn ctx m self depth item
+                ++ ")"
 
         TNamed key args ->
             let
@@ -2488,8 +3960,7 @@ Model's types and the migration need, see Freeze.elm), and Evergreen.Migrate.V<n
 turns a Model of version n - 1 into one of version n. The newest version must have
 the same shape as the current types, so a Model saved by this build is of that
 version. They're added to by `freeze` (`make migration`), and every commit that
-changes the Model's types adds one; `make migration-reset` starts them again, from
-the version after the newest, with no migration to it.
+changes the Model's types adds one. None is ever deleted.
 -}
 frozenVersions : Dict String Module -> Key -> List Int
 frozenVersions modules modelKey =
@@ -2642,7 +4113,7 @@ versionErrors modules versions =
             gaps ++ missingMigrations
 
         _ ->
-            [ "the Model's types have no frozen version yet. Run `make migration` to freeze them as version 1 (elm/src/Evergreen/V1), or `make migration-reset` to start again after the versions there were." ]
+            [ "the Model's types have no frozen version yet. Run `make migration` to freeze them as version 1 (elm/src/Evergreen/V1)." ]
 
 
 {-| When the current types aren't those of the newest version: what changed.
@@ -2711,8 +4182,7 @@ Freeze.elm), and the migration to it from the version before, as far as tools/wi
 can write it, unless that version doesn't exist or the migration already does. The
 files to add to the source directory.
 
-With no frozen version left (`make migration-reset` deleted them), the version is the
-first, and Models saved by older ones aren't read: the program starts afresh.
+With no frozen version yet, the version is the first.
 
 -}
 freeze : Options -> Maybe Int -> List SourceFile -> Result (List String) (List SourceFile)
@@ -2962,7 +4432,7 @@ localMigrationFile defs used modelKey newHomes =
     { path = localMigrationPath
     , source =
         String.join "\n"
-            ([ "module " ++ localMigrationModule ++ " exposing (model)"
+            ([ "module " ++ localMigrationModule ++ " exposing (" ++ String.join ", " ("model" :: largeDataMigrations defs used modelKey body) ++ ")"
              , ""
              , "{-| How the running build's Model becomes this build's (" ++ changes ++ ")."
              , ""
@@ -3239,7 +4709,7 @@ migrationFile defs used modelKey old newHomes =
     { path = String.replace "." "/" name ++ ".elm"
     , source =
         String.join "\n"
-            ([ "module " ++ name ++ " exposing (model)"
+            ([ "module " ++ name ++ " exposing (" ++ String.join ", " ("model" :: largeDataMigrations defs used modelKey body) ++ ")"
              , ""
              , "{-| How a Model saved by version " ++ String.fromInt old ++ " becomes one of version " ++ String.fromInt mig.new ++ " (" ++ changes ++ ")."
              , ""
@@ -3272,6 +4742,31 @@ migrationFile defs used modelKey old newHomes =
                 ++ [ "", "", body, "" ]
             )
     }
+
+
+{-| The functions of a migration module (`body`) that migrate the value types of the
+Model's LargeData, which it exposes: a LargeData file an older version wrote is brought
+up to date with them when it is first read (`largeDataPlan`).
+-}
+largeDataMigrations : Dict Key Def -> Dict Key (List Bool) -> Key -> String -> List String
+largeDataMigrations defs used modelKey body =
+    reach defs used [ ( modelKey, keyName modelKey ) ] Set.empty []
+        |> Tuple.first
+        |> Set.toList
+        |> List.filterMap (\key -> Dict.get key defs)
+        |> List.concatMap (\def -> bodyTypes def.body |> List.concatMap largeDataItems)
+        |> List.filterMap
+            (\item ->
+                case item of
+                    TNamed key [] ->
+                        Just (migrateName key)
+
+                    _ ->
+                        Nothing
+            )
+        |> Set.fromList
+        |> Set.toList
+        |> List.filter (\name -> String.contains ("\n" ++ name ++ " :") ("\n" ++ body))
 
 
 migrateName : Key -> String
@@ -3709,6 +5204,21 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
 
                 else
                     Just (changedConv ("SeqSet.fromList (List.map " ++ f ++ " (SeqSet.toList " ++ value ++ "))") needs)
+
+            ( ( "LargeData", "LargeData" ), [ o ], [ n ] ) ->
+                -- Migrated lazily: when the value is first used (see largeDataPlan).
+                let
+                    ( _, isSame, needs ) =
+                        convFn env depth o n
+                in
+                if isSame then
+                    Just (sameConv value)
+
+                else
+                    -- The item type's function is only written (and exposed,
+                    -- `largeDataMigrations`): every LargeData of the type is migrated by
+                    -- it, when it is first read.
+                    Just (changedConv ("LargeData.migrate " ++ value) needs)
 
             ( ( "Result", "Result" ), [ oldE, oldA ], [ newE, newA ] ) ->
                 let

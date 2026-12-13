@@ -65,7 +65,7 @@ enum Op {
     Append { path: PathBuf, text: String },
     Write { path: PathBuf, data: Vec<u8> },
     Log { seq: u64, message: Vec<u8> },
-    WriteSnapshot { data: Vec<u8>, seq: u64 },
+    WriteSnapshot { data: Vec<u8>, seq: u64, large: Vec<String> },
     Flush(Sender<()>),
     Run(Box<dyn FnOnce(&mut Writer) + Send>),
 }
@@ -87,6 +87,7 @@ pub fn start() {
             });
             let mut writer = Writer::default();
             if mounted {
+                let _ = std::fs::create_dir(large_data_dir());
                 match MsgLog::open(&Disk::path("log")) {
                     Ok((log, note)) => {
                         log!("persist", "{note}");
@@ -96,6 +97,7 @@ pub fn start() {
                         if !writer.skipped.is_empty() {
                             log!("persist", "replays leave out logged messages {:?}", writer.skipped);
                         }
+                        clean_large_data(&log);
                         writer.log = Some(log);
                     }
                     Err(err) => log!("persist", "can't open the message log: {err}; not logging messages"),
@@ -109,6 +111,37 @@ pub fn start() {
             }
         })
         .expect("start the persist thread");
+}
+
+/// The LargeData directory (protocol::LARGE_DATA_DIR): eco's LargeData kernel keeps
+/// values there that the Model holds (ECO_LARGE_DATA_DIR, set for the program by elm.rs),
+/// each a file named by the SHA-256 of what it holds, and http.rs writes big bodies
+/// there before logging their message.
+pub fn large_data_dir() -> PathBuf {
+    Disk::path(protocol::LARGE_DATA_DIR)
+}
+
+/// Deletes the LargeData files nothing needs (msglog::clean_large_data), at start, before
+/// any program runs.
+fn clean_large_data(log: &MsgLog) {
+    let dir = large_data_dir();
+    match msglog::clean_large_data(Path::new(MOUNT_POINT), &dir, log, stored_body) {
+        Ok(Some((removed, bytes, kept))) if removed > 0 => {
+            log!("persist", "deleted {removed} LargeData files nothing needs ({bytes} bytes); {kept} kept")
+        }
+        Ok(_) => {}
+        Err(err) => log!("persist", "cleaning {}: {err}; kept every file", dir.display()),
+    }
+}
+
+/// The LargeData file a logged message names, if it does: a big HTTP body (http.rs).
+pub fn stored_body(message: &[u8]) -> Option<String> {
+    match ToElm::from_bytes(message)? {
+        ToElm::HttpResponse { body: protocol::HttpBody::Stored { key }, .. } => {
+            Some(key.split('-').next().unwrap_or_default().to_owned())
+        }
+        _ => None,
+    }
 }
 
 /// Whether the data disk is mounted, once the persist thread knows: waits for it.
@@ -242,8 +275,8 @@ fn read_skipped() -> BTreeSet<u64> {
 }
 
 /// Effect::WriteSnapshot.
-pub fn write_snapshot(data: Vec<u8>, seq: u64) {
-    send(Op::WriteSnapshot { data, seq });
+pub fn write_snapshot(data: Vec<u8>, seq: u64, large: Vec<String>) {
+    send(Op::WriteSnapshot { data, seq, large });
 }
 
 /// Effect::ReadSnapshot, for program number `program`: after the writes before it.
@@ -410,8 +443,8 @@ impl Writer {
                 Some(Op::Append { path, text }) => self.append(path, &text),
                 Some(Op::Write { path, data }) => self.write(&path, &data),
                 Some(Op::Log { seq, message }) => self.log(seq, &message),
-                Some(Op::WriteSnapshot { data, seq }) => {
-                    self.write(&Disk::path("snapshot"), &msglog::frame_snapshot(&data));
+                Some(Op::WriteSnapshot { data, seq, large }) => {
+                    self.write(&Disk::path("snapshot"), &msglog::frame_snapshot_with_large(&data, &large));
                     if !self.failed {
                         if let Some(log) = &mut self.log {
                             if let Err(err) = log.trim(seq) {

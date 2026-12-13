@@ -58,6 +58,7 @@ import Install.Types
 import Json.Decode as D
 import Json.Encode as E
 import Keyboard exposing (Key(..))
+import LargeData exposing (LargeData)
 import MidiViewer
 import MidiViewer.Types
 import ModelTree
@@ -107,7 +108,7 @@ type Input
       -- The host's monotonic clock, in milliseconds, when it asked for the frame, and
       -- the wall clock then: draw now.
     | Frame Float Time.Posix
-    | HttpResponse String (Result HttpError { status : Int, body : Bytes })
+    | HttpResponse String (Result HttpError Effect.HttpResponse)
     | Mouse Int Int
     | Button Int Bool
     | Wheel Int -- clicks, positive is up
@@ -475,7 +476,7 @@ type alias Model =
     , modelViewer : ModelViewer.Model
     , midiViewer : MidiViewer.Model
     , takingScreenshot : Maybe ScreenshotPreview
-    , screenshots : List Ui.Screenshot
+    , screenshots : List (LargeData Ui.Screenshot)
 
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
@@ -1010,9 +1011,13 @@ step event model =
                             , []
                             )
 
-                        WebViewerRequest count ->
-                            ( { model | webViewer = WebViewer.gotHttpRequest count result model.webViewer }
-                            , []
+                        WebViewerRequest request ->
+                            let
+                                ( webViewer, requests ) =
+                                    WebViewer.gotHttpRequest request result model.webViewer
+                            in
+                            ( { model | webViewer = webViewer }
+                            , List.map (\( request2, url ) -> httpGet (WebViewerRequest request2) url) requests
                             )
 
                         CodeRequest n ->
@@ -1175,7 +1180,7 @@ step event model =
                                     ( _, { ui } ) :: _ ->
                                         ( { model
                                             | screenshots =
-                                                Ui.elementToScreenshot time (Display.uiScale display) model.uiState ui
+                                                LargeData.set (Ui.elementToScreenshot time (Display.uiScale display) model.uiState ui)
                                                     :: model.screenshots
                                             , screenshotViewer = ScreenshotViewer.screenshotAdded model.screenshotViewer
                                             , takingScreenshot = Nothing
@@ -1186,11 +1191,13 @@ step event model =
                                     [] ->
                                         ( { model
                                             | screenshots =
-                                                Ui.elementToScreenshot
-                                                    time
-                                                    (Display.uiScale display)
-                                                    model.uiState
-                                                    displayUi2
+                                                LargeData.set
+                                                    (Ui.elementToScreenshot
+                                                        time
+                                                        (Display.uiScale display)
+                                                        model.uiState
+                                                        displayUi2
+                                                    )
                                                     :: model.screenshots
                                             , screenshotViewer = ScreenshotViewer.screenshotAdded model.screenshotViewer
                                             , takingScreenshot = Nothing
@@ -1291,10 +1298,13 @@ step event model =
                                                 ( { model3 | code = code, uiState = uiState }, effects )
 
                                             Nothing ->
-                                                ( { model3 | selectingText = True }, effects )
+                                                ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
 
                                     _ ->
-                                        ( { model3 | selectingText = True }, effects )
+                                        -- Only a press on the focused text box itself starts a
+                                        -- drag selection (a button that moves the focus to a
+                                        -- text box, like the module list, must not).
+                                        ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
 
                             [] ->
                                 ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
@@ -2451,8 +2461,8 @@ openInWebViewer url model =
                 opened.uiState
       }
     , case request of
-        Just ( count, url2 ) ->
-            [ httpGet (WebViewerRequest count) url2 ]
+        Just ( request2, url2 ) ->
+            [ httpGet (WebViewerRequest request2) url2 ]
 
         Nothing ->
             []
@@ -2508,8 +2518,8 @@ webViewerGo model =
     in
     ( { model | webViewer = webViewer }
     , case request of
-        Just ( count, url ) ->
-            [ httpGet (WebViewerRequest count) url ]
+        Just ( request2, url ) ->
+            [ httpGet (WebViewerRequest request2) url ]
 
         Nothing ->
             []
@@ -2915,7 +2925,7 @@ type HttpRequestId
     | ForecastRequest
     | NewsRequest
     | HackerNewsRequest HackerNews.HttpRequestId
-    | WebViewerRequest Int
+    | WebViewerRequest WebViewer.RequestId
       -- The Code app's commits (Code.GitHub.requestId).
     | CodeRequest Int
       -- Whether the deployed builds have the commit the Code app pushed (Code.GitHub.containsCheck).
@@ -2945,8 +2955,8 @@ httpRequestIdToString request =
         HackerNewsRequest request2 ->
             "hackernews_" ++ HackerNews.httpRequestIdToString request2
 
-        WebViewerRequest count ->
-            "webviewer_" ++ WebViewer.requestIdToString count
+        WebViewerRequest request2 ->
+            "webviewer_" ++ WebViewer.requestIdToString request2
 
         CodeRequest n ->
             Code.GitHub.requestId n
@@ -4850,6 +4860,9 @@ testFacts model uis =
         )
     , json "editor" (E.string (Ui.getTextInputMultiline (Editor Editor.Types.Input) model.uiState).input.current.text)
     , json "calculator" (E.string (Calculator.display model.calculator))
+    , -- Each screenshot's time, read through LargeData: a screenshot whose file is gone
+      -- stops the program (scripts/test-persist.py).
+      json "screenshots" (E.list (\shot -> E.int (Time.posixToMillis (LargeData.get shot).time)) model.screenshots)
     , json "code" (Code.testFact model.code)
     , json "typecheck"
         (case TypeCheck.progress model.typeCheck of

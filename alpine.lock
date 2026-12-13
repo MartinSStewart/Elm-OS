@@ -21,7 +21,7 @@ musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev mai
 musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main libxau 1.0.12-r0 cc1cb2d10587aa1ab850ac881f3223574555bf7acf7bce5e3c46d2c95534e95c
 musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main libxcb 1.17.0-r0 b46b8cbf0098fc320ebb6d29ed3df47516b5b45c06a5aeee363078c5b7781447
 musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main libxdmcp 1.1.5-r1 2d26da8177d27a870067eba372ef0c01b0229e10a084b5d58449f094068255e7
-musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main libxml2 2.13.9-r1 be361698c6f728f492b99550e99e898ae478940fe593d8c11b14c5f3d1b5a938
+musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main libxml2 2.13.9-r2 860fee4cdcb0e6c0ce44fcb12e1bf7f9ff0159bc23a48be96223d7c4495204f6
 musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main libxshmfence 1.3.3-r0 e918449bbfbc52585f29341d1dafeb217507e48ee02a0ec9080da954d5b8cd0e
 musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main llvm20-libs 20.1.8-r0 d0926e20a9e2e65f03f673c1d9d2e69f807e5858920146a0eaedaa68b30fe443
 musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main mesa 25.1.9-r0 aa23ac67f7ba4d0d0330246e9313992c057fe33905072b32f4eb6bf9326cb7a3
@@ -34,9 +34,9 @@ musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev mai
 musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main spirv-tools 1.4.313.0-r0 aee0231895638719480f05cc328b45d132afb09030f8957d5ba3a930cc06b9c2
 musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main wayland-libs-client 1.23.1-r3 1772469c9f58e9ae06c03905a42844fb87cc060c16555c6182c4015fd19c46fa
 musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main wayland-libs-server 1.23.1-r3 4e799eaec00a74f5a268e36b8985353fbb6be17442d5fecf825b2e7fb0ac2e4a
-musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main xz-libs 5.8.4-r0 37e169b7b400304fa7027cab79f9c1c7a280e83acf6c95463384b8abb7ebb254
+musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main xz-libs 5.8.5-r0 5d71e61b1c413f0395126e77ff78a4fac36751def17f6feb6aba6ac6f76d8d51
 musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main zlib 1.4-r0 a271d6491037f7037010ac98b40f7d2b81c733f425b20294ee771b6ed7571038
-musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main zstd-libs 1.5.7-r0 1bdd6e57cfbfbfd6e8481cad37ddd5d199950715bec1879b3afb600272dbb09e
+musl,mesa-egl,mesa-gles,mesa-gbm,mesa-dri-gallium,libdrm,mesa-dev,libdrm-dev main zstd-libs 1.6.0-r1 104620bbdad7095d3849b79c6b3acdff656c4699b83a6fba79adbe26e1cc65b6
 linux-firmware-i915,linux-firmware-other main linux-firmware-i915 20250509-r0 4f36cc4d9103c62497aee8f11c0e518b7d0e7ee748e884615310ab4337dec2e9
 linux-firmware-i915,linux-firmware-other main linux-firmware-other 20250509-r0 1f798874593224af8e36671505d58bef7fb479d89bab46bda4919b77c981cc8a
 linux-firmware-nvidia main linux-firmware-nvidia 20250509-r0 7c5912e66de600210d1e88af9bfa8ee5b393c2b9afe6a1fed83cc0ff1643b63e

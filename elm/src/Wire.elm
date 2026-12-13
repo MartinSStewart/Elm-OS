@@ -12,6 +12,7 @@ module Wire exposing
     , decodeFloat
     , decodeInt
     , decodeJson
+    , decodeLargeData
     , decodeList
     , decodeMaybe
     , decodeOrder
@@ -38,6 +39,7 @@ module Wire exposing
     , encodeFloat
     , encodeInt
     , encodeJson
+    , encodeLargeData
     , encodeList
     , encodeMaybe
     , encodeOrder
@@ -115,6 +117,7 @@ import Date exposing (Date)
 import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
+import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
@@ -223,6 +226,16 @@ encodeString s =
 encodeBytes : Bytes -> Value
 encodeBytes bytes =
     BE.sequence [ encodeInt (Bytes.width bytes), BE.bytes bytes ]
+
+
+{-| A LargeData, as the key of its file (LargeData.store). `typeName` names the value's type and
+`format` the format of the types whose codecs these are (tools/wire's `moduleFormat`): the key
+says which format the file is in, so a later version can read it with the decoder of the types
+that wrote it and the migrations since (`decodeLargeData`).
+-}
+encodeLargeData : String -> Int -> (a -> Value) -> Decoder a -> LargeData a -> Value
+encodeLargeData typeName format enc dec data =
+    encodeString (LargeData.store typeName format (\value -> BE.encode (enc value)) dec data)
 
 
 encodeBool : Bool -> Value
@@ -450,6 +463,53 @@ decodeString =
 decodeBytes : Decoder Bytes
 decodeBytes =
     decodeInt |> BD.andThen BD.bytes
+
+
+{-| Reads what `encodeLargeData` wrote, lazily: the file is read when the value is first used.
+Fails when the file isn't there. A file in format `format` (or with none: one the host wrote)
+is read with `dec`; one in another format is first brought up to `format` with what
+`older` gives for it (tools/wire writes these from the frozen versions' codecs and
+migrations). With no `older` (a frozen version's codec, which only migrations use), the
+value can't be read at all, only passed on (`LargeData.migrate`): every file is read by the
+running build's types, so every value is migrated the same way.
+-}
+decodeLargeData : String -> Int -> Maybe (Int -> Maybe (Bytes -> Maybe Bytes)) -> Decoder a -> Decoder (LargeData a)
+decodeLargeData typeName format older dec =
+    decodeString
+        |> BD.andThen
+            (\key ->
+                let
+                    ( current, read ) =
+                        case ( LargeData.keyFormat key, older ) of
+                            ( _, Nothing ) ->
+                                ( False, \_ -> Nothing )
+
+                            ( Nothing, Just _ ) ->
+                                ( True, BD.decode dec )
+
+                            ( Just keyFormat, Just upgrades ) ->
+                                if keyFormat == format then
+                                    ( True, BD.decode dec )
+
+                                else
+                                    case upgrades keyFormat of
+                                        Just upgrade ->
+                                            ( False, \bytes -> upgrade bytes |> Maybe.andThen (BD.decode dec) )
+
+                                        Nothing ->
+                                            ( False, \_ -> Nothing )
+                in
+                case LargeData.stored { typeName = typeName, current = current } read key of
+                    Just data ->
+                        if older == Nothing then
+                            BD.succeed (LargeData.migrate data)
+
+                        else
+                            BD.succeed data
+
+                    Nothing ->
+                        fail
+            )
 
 
 decodeBool : Decoder Bool

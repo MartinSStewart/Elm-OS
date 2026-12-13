@@ -43,18 +43,37 @@ pub(crate) fn log_line(line: &str) {
 }
 pub(crate) use log;
 
-type BytesCallback = extern "C" fn(data: *const u8, length: usize, user: *mut c_void);
+/// eco's `eco_port`: a port's handle, valid for the life of the process.
+#[repr(C)]
+struct EcoPort {
+    _private: [u8; 0],
+}
+
+/// eco's `eco_value`: a cursor at an Elm value, 64 bytes, read only through eco's functions.
+#[repr(C)]
+struct EcoValue {
+    _words: [u64; 8],
+}
+
+type ValueCallback = extern "C" fn(payload: *const EcoValue, user: *mut c_void);
 
 // eco's port API (include/eco/eco_embed.h in eco's bundle).
 extern "C" {
-    fn eco_port_send_bytes(
-        port: *const c_char,
+    fn eco_port_get(name: *const c_char) -> *mut EcoPort;
+    fn eco_port_send_buffer(
+        port: *mut EcoPort,
         data: *const u8,
         length: usize,
         release: Option<extern "C" fn(*mut c_void)>,
         ctx: *mut c_void,
     ) -> c_int;
-    fn eco_port_subscribe_bytes(port: *const c_char, cb: BytesCallback, user: *mut c_void) -> c_int;
+    fn eco_port_subscribe_value(
+        port: *mut EcoPort,
+        cb: ValueCallback,
+        user: *mut c_void,
+        destroy: Option<extern "C" fn(*mut c_void)>,
+    ) -> c_int;
+    fn eco_value_bytes(value: *const EcoValue, data: *mut *const u8, length: *mut usize);
 }
 
 /// Our end of the socket, for writing; eco calls us on Elm's thread.
@@ -115,10 +134,11 @@ fn from_host(mut stream: UnixStream) {
 /// as it starts, eco refuses: wait for it (only this thread sends, so in order).
 fn send(message: &[u8]) {
     for _ in 0..10_000 {
-        // SAFETY: a static NUL-terminated name, and bytes eco copies before returning
-        // (no release function).
+        // SAFETY: a static NUL-terminated name, whose handle eco keeps for the life of the
+        // process, and bytes eco copies before returning (no release function).
         let sent = unsafe {
-            eco_port_send_bytes(c"fromHost".as_ptr(), message.as_ptr(), message.len(), None, std::ptr::null_mut())
+            let port = eco_port_get(c"fromHost".as_ptr());
+            eco_port_send_buffer(port, message.as_ptr(), message.len(), None, std::ptr::null_mut())
         };
         if sent == 0 {
             return;
@@ -131,13 +151,18 @@ fn send(message: &[u8]) {
 /// Calls `f` with the bytes of each value Elm sends on the bytes port `port`, on Elm's
 /// thread. eco lends `f` the Elm value's own bytes for as long as the call lasts.
 fn subscribe_bytes(port: &'static CStr, f: fn(&[u8])) {
-    extern "C" fn trampoline(data: *const u8, length: usize, user: *mut c_void) {
-        // SAFETY: `user` is the fn pointer we registered, and eco hands us `length`
-        // bytes at `data`, valid during the call (data may be null when length is 0).
+    extern "C" fn trampoline(payload: *const EcoValue, user: *mut c_void) {
+        let mut data: *const u8 = std::ptr::null();
+        let mut length: usize = 0;
+        // SAFETY: `user` is the fn pointer we registered, and `payload` is eco's cursor at
+        // the port's Bytes value, valid during the call; eco points `data` at its `length`
+        // bytes, in place (data may be null when length is 0).
         let f: fn(&[u8]) = unsafe { std::mem::transmute(user) };
-        let bytes = if length == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(data, length) } };
+        unsafe { eco_value_bytes(payload, &mut data, &mut length) };
+        let bytes = if length == 0 || data.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(data, length) } };
         f(bytes);
     }
-    // SAFETY: a static port name and a plain function pointer as user data.
-    unsafe { eco_port_subscribe_bytes(port.as_ptr(), trampoline, f as *mut c_void) };
+    // SAFETY: a static port name and a plain function pointer as user data, which needs no
+    // destroy function.
+    unsafe { eco_port_subscribe_value(eco_port_get(port.as_ptr()), trampoline, f as *mut c_void, None) };
 }

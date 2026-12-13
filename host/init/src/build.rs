@@ -571,15 +571,16 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
     std::fs::create_dir_all(&tmp).map_err(|e| fail("Compiling", e.to_string()))?;
     let object = work.join("elm.o");
     let _ = std::fs::remove_file(&object);
-    let mut pieces = codegen_pieces()?;
+    let mut workers = codegen_workers()?;
     loop {
         let compiled = run(
             "Compiling",
             eco_command(&wire)
-                // Pieces compiled at once, as many as memory allows (the Makefile uses four,
-                // ECO_SPLIT_CODEGEN there; with fewer the bytes differ, which only changes the
-                // build's name).
-                .env("ECO_SPLIT_CODEGEN", pieces.to_string())
+                // The program in sixteen pieces, as the Makefile splits it (ECO_SPLIT_CODEGEN
+                // there; with another count the bytes differ, which only changes the build's
+                // name), and as many compiled at once as memory allows, which doesn't change them.
+                .env("ECO_SPLIT_CODEGEN", "16")
+                .env("ECO_SPLIT_MAX_WORKERS", workers.to_string())
                 // eco's dev optimization tier at O1, as the Makefile builds: faster to build,
                 // and as fast to run.
                 .env("ECO_PARALLEL_OPT", "dev")
@@ -591,12 +592,12 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
         match compiled {
             Ok(()) => break,
             // Killed, and not for a newer build: the kernel ran out of memory (the compile
-            // is what it kills first, see set_idle), the estimate in codegen_pieces being
+            // is what it kills first, see set_idle), the estimate in codegen_workers being
             // short. One piece at a time takes the least.
             Err(failure) if was_killed(&failure.1) && !superseded() => {
-                if pieces > 1 {
-                    log!("build", "the native compile ran out of memory with {pieces} pieces: again with 1");
-                    pieces = 1;
+                if workers > 1 {
+                    log!("build", "the native compile ran out of memory with {workers} pieces at once: again with 1");
+                    workers = 1;
                     let _ = std::fs::remove_file(&object);
                     continue;
                 }
@@ -635,17 +636,17 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
 }
 
 /// How many pieces eco can compile at once in the memory that's free now, the quick
-/// build's included. Measured on Elm OS itself (2026-12-01, with a migration made here,
-/// which adds about 0.5 GB, and eco's split moving functions into the pieces instead of
-/// copying them, tools/eco-patched/0004): 6.8 GB for four pieces, in 210 s, and 4.9 GB for
-/// one, in 540 s; about 4.3 GB and 0.65 GB more for each piece. It grows with the program
-/// (2026-11-29 it was 3.3 + 0.9), hence the margin, and a compile killed anyway is tried
-/// again with one piece. Running out
+/// build's included. Measured on Elm OS itself (2026-12-11, eco f6efcbb, sixteen pieces):
+/// 4.6 GB at the peak with one piece at a time (13.4 min) and with four (6.6 min). The
+/// peak is the front end's, before the pieces, which then take 4.05 GB with one at a time
+/// and 4.3 GB with four: about 0.1 GB each. It grows with the program (4.4 + 0.8 per piece
+/// was the estimate on 2026-12-01, with eco 7d2b5e8 and four big pieces), hence the margin,
+/// and a compile killed anyway is tried again with one piece at a time. Running out
 /// would first slow everything down (there's no swap), the quick build too, and then
 /// kill the compile anyway.
-fn codegen_pieces() -> Result<usize, Failure> {
-    const BASE_MB: u64 = 4400;
-    const PER_PIECE_MB: u64 = 800;
+fn codegen_workers() -> Result<usize, Failure> {
+    const BASE_MB: u64 = 4900;
+    const PER_PIECE_MB: u64 = 200;
     const SPARE_MB: u64 = 500;
     let available_mb = std::fs::read_to_string("/proc/meminfo")
         .ok()
@@ -655,8 +656,8 @@ fn codegen_pieces() -> Result<usize, Failure> {
         })
         .map(|kb| kb / 1024)
         .ok_or_else(|| fail("Compiling", "Couldn't read how much memory is free (/proc/meminfo)."))?;
-    let pieces = available_mb.saturating_sub(BASE_MB + SPARE_MB) / PER_PIECE_MB;
-    if pieces == 0 {
+    let workers = available_mb.saturating_sub(BASE_MB + SPARE_MB) / PER_PIECE_MB;
+    if workers == 0 {
         return Err(fail(
             "Compiling",
             format!(
@@ -666,9 +667,9 @@ fn codegen_pieces() -> Result<usize, Failure> {
             ),
         ));
     }
-    let pieces = pieces.min(4) as usize;
-    log!("build", "{available_mb} MB of memory free: compiling {pieces} piece(s) at once");
-    Ok(pieces)
+    let workers = workers.min(4) as usize;
+    log!("build", "{available_mb} MB of memory free: compiling {workers} piece(s) at once");
+    Ok(workers)
 }
 
 /// Whether a tool's output (from `run`) ends with it having been killed (SIGKILL).

@@ -2,6 +2,7 @@ port module Effect exposing
     ( Effect(..)
     , HttpError(..)
     , HttpRequest
+    , HttpResponse
     , PowerAction(..)
     , badBody
     , bodyToString
@@ -41,6 +42,7 @@ import Color exposing (Color)
 import Cursor
 import Duration exposing (Duration)
 import Install.Types
+import LargeData exposing (LargeData)
 import Network.Types exposing (Ssid)
 import Network.Wpa2Password exposing (Wpa2Password)
 import Postcard
@@ -104,7 +106,7 @@ type Effect
       -- drops the logged messages up to that number, and ReplayLog has the host send
       -- the logged messages after that number again, then ReplayDone.
     | ReadSnapshot
-    | WriteSnapshot { data : Bytes, seq : Int }
+    | WriteSnapshot { data : Bytes, seq : Int, large : List String }
     | ReplayLog { after : Int }
       -- WebSockets (host/init/src/websocket.rs), ws:// or wss://, with extra request
       -- headers (a cookie, say). Answered on `fromHost` with webSocketOpened, a
@@ -186,6 +188,15 @@ type alias HttpRequest =
     }
 
 
+{-| An answer from a server: any status, 404 included. The body as it came, so not
+necessarily text, and as LargeData since it can be big (a download).
+-}
+type alias HttpResponse =
+    { status : Int
+    , body : LargeData Bytes
+    }
+
+
 {-| A request with no body (a GET, say).
 -}
 noBody : Bytes
@@ -196,15 +207,19 @@ noBody =
 {-| A body read as UTF-8 text. Bodies are bytes, as they came from the server, so they
 can be images or anything else; text is the usual case.
 -}
-bodyToString : Bytes -> Maybe String
+bodyToString : LargeData Bytes -> Maybe String
 bodyToString body =
-    BD.decode (BD.string (Bytes.width body)) body
+    let
+        bytes =
+            LargeData.get body
+    in
+    BD.decode (BD.string (Bytes.width bytes)) bytes
 
 
 {-| A response that isn't what was asked for (its status isn't 2xx, or its body can't
 be read): BadBody, with the body as text, or empty if it isn't text.
 -}
-badBody : { status : Int, body : Bytes } -> HttpError
+badBody : HttpResponse -> HttpError
 badBody response =
     BadBody { status = response.status, body = bodyToString response.body |> Maybe.withDefault "" }
 
@@ -373,8 +388,8 @@ encode effect =
         ReadSnapshot ->
             Postcard.variant 16 []
 
-        WriteSnapshot { data, seq } ->
-            Postcard.variant 17 [ Postcard.bytes data, Postcard.unsigned seq ]
+        WriteSnapshot { data, seq, large } ->
+            Postcard.variant 17 [ Postcard.bytes data, Postcard.unsigned seq, Postcard.list Postcard.string large ]
 
         ReplayLog { after } ->
             Postcard.variant 18 [ Postcard.unsigned after ]

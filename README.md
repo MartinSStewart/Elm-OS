@@ -38,6 +38,8 @@ make test-gpu     # the same test on the GPU
 make test-persist # power cuts and a restart: the Model must come back
 make test-errors  # the error screen: a crash loop, a hang, panics in /init
 make test-wire    # the encoder/decoder generator (tools/wire) on every kind of type
+make test-tla     # TLA+ models (tools/tla): LargeData files survive any power cut
+make test-largedata  # eco/system's LargeData kernel, natively and in JS (tools/largedata-test)
 make check        # every test that doesn't boot: elm-review, Elm unit tests, test-wire, protocol
 make bench        # times the Hacker News app on a saved 3,236-comment page, natively (elm/bench)
 make GPU=0        # leave Mesa out: CPU rendering only, much smaller initramfs
@@ -321,12 +323,14 @@ migration can still name `Evergreen.V<n+1>.<Module>` for a shared module: `make 
 that to the earlier version that has it, and a function that copy doesn't have goes into a
 *supplement*, a copy of the module with only that function, which imports the rest (types too)
 from the earlier copy. Since newer versions import older ones, an old version can't be deleted on
-its own; `make migration-reset` deletes them all.
-
-`make migration-reset` starts the versions again: it deletes `elm/src/Evergreen` and freezes the
-program as the version after the newest there was, with no migration to it. A computer whose Model
-is older starts afresh. The numbers go on rather than starting from 1, because a computer only
-switches to a build whose Model version isn't older than its own (`host/init/src/update.rs`).
+its own, and none is ever deleted: a device's data always carries over, and a LargeData file
+written by an old version is read through that version's codecs and the migrations since, when
+it is first used (`WireLargeData`, written by tools/wire).
+A migration passes a LargeData on with `LargeData.migrate value` (what `make migration` writes),
+which reads nothing and takes no function: every file of a type is migrated by the one
+`migrate_<Module>_<Type>` its migration module exposes (wire refuses to build without it), when the
+running build first reads it. `LargeData.get` stops the program in a migration (only the running
+build's types read files); `LargeData.set` is fine.
 
 A build reads a snapshot of any earlier version by running the migrations one after another.
 Old versions cost the Elm program a little (version 1's codecs are about 50 KB). `make test-wire`

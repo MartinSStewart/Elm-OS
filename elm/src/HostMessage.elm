@@ -18,12 +18,14 @@ import Code.Types
 import DebugInfo.Types
 import Display exposing (Display)
 import Install.Types
+import LargeData exposing (LargeData)
 import MidiViewer.Types
 import Network
 import Network.Ipv4 as Ipv4 exposing (Ipv4)
 import Network.Types
 import Postcard as P
 import Time
+import Wire
 
 
 type ToElm
@@ -68,7 +70,7 @@ type ToElm
       -- ids of the WebSockets open now (any other is closed).
     | DataDisk (Maybe String) (List String) (List String)
       -- id, status (404 included), body (Effect.bodyToString reads text)
-    | HttpResponse String Int Bytes
+    | HttpResponse String Int (LargeData Bytes)
       -- id, what went wrong, the host's message
     | HttpError String HttpFailure String
       -- Sorted; Nothing if the directory can't be listed.
@@ -283,7 +285,7 @@ decoder =
                             (P.decodeList P.decodeString)
 
                     16 ->
-                        BD.map3 HttpResponse P.decodeString P.decodeUnsigned P.decodeBytes
+                        BD.map3 httpResponse P.decodeString P.decodeUnsigned httpBody
 
                     17 ->
                         BD.map3 HttpError P.decodeString httpFailure P.decodeString
@@ -629,6 +631,37 @@ maybeIpv4 text =
 
             Err () ->
                 BD.fail
+
+
+{-| The body as it came, or the file the host wrote it to (a big one, before logging the
+message: protocol's HttpBody), which LargeData reads only when it is used; Nothing when
+that file isn't there.
+-}
+httpBody : BD.Decoder (Maybe (LargeData Bytes))
+httpBody =
+    P.decodeUnsigned
+        |> BD.andThen
+            (\tag ->
+                case tag of
+                    0 ->
+                        BD.map (\body -> Just (LargeData.set body)) P.decodeBytes
+
+                    1 ->
+                        BD.map (LargeData.stored { typeName = "Bytes.Bytes", current = True } (BD.decode Wire.decodeBytes)) P.decodeString
+
+                    _ ->
+                        BD.fail
+            )
+
+
+httpResponse : String -> Int -> Maybe (LargeData Bytes) -> ToElm
+httpResponse id status body =
+    case body of
+        Just data ->
+            HttpResponse id status data
+
+        Nothing ->
+            HttpError id Network "the response's body is gone from the disk"
 
 
 httpFailure : BD.Decoder HttpFailure

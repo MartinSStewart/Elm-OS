@@ -189,6 +189,10 @@ pub enum Effect {
         #[serde(with = "serde_bytes")]
         data: Vec<u8>,
         seq: u64,
+        /// The files in the LargeData directory (`LARGE_DATA_DIR`) that the snapshot
+        /// needs, by name. The host keeps them with the snapshot, and at start deletes the
+        /// files that neither it nor a logged message after it names.
+        large: Vec<String>,
     },
     /// Sends the logged messages numbered after `after` that went to earlier programs
     /// (each with its number), then `ToElm::ReplayDone`.
@@ -525,12 +529,7 @@ pub enum ToElm {
         web_sockets_open: Vec<String>,
     },
     /// Any status, 404 included. The body as it came, so not necessarily text.
-    HttpResponse {
-        id: String,
-        status: u16,
-        #[serde(with = "serde_bytes")]
-        body: Vec<u8>,
-    },
+    HttpResponse { id: String, status: u16, body: HttpBody },
     HttpError { id: String, error: HttpFailure, message: String },
     /// Sorted; null if the directory can't be listed.
     Dir { path: String, entries: Option<Vec<String>> },
@@ -772,6 +771,26 @@ pub enum WiredState {
     Connected,
     Failed,
 }
+
+/// An HTTP response's body. A big one is written to the LargeData directory before the
+/// message is logged, so neither the log nor the message carries it: `Stored` names the
+/// file, which holds the body as Wire.elm writes Bytes (its length, as Lamdera writes an
+/// Int, then the bytes), so it is the same file Elm's LargeData.store would write for it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum HttpBody {
+    Inline(#[serde(with = "serde_bytes")] Vec<u8>),
+    /// `LargeData.stored`'s key: the file's name (the SHA-256 of what it holds), then
+    /// `-h-0` (no value hash: Elm works it out when it first needs it).
+    Stored { key: String },
+}
+
+/// Bodies at least this big are `HttpBody::Stored`, when there is a data disk.
+pub const HTTP_BODY_INLINE_MAX: usize = 64 * 1024;
+
+/// Where LargeData's files are, on the data disk: eco's LargeData kernel writes them
+/// (as ECO_LARGE_DATA_DIR tells it), and the host writes big HTTP bodies there.
+pub const LARGE_DATA_DIR: &str = "large";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "camelCase")]

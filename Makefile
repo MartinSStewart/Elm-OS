@@ -32,12 +32,13 @@
 #   make review-tests  run the tests of the custom review rules
 #   make elm-tests  run the Elm program's unit tests (elm/tests, e.g. the calculator)
 #   make test-wire  test tools/wire, which writes the encoders and decoders for the Model and Msg
+#   make test-tla   check the TLA+ models in tools/tla with TLC (needs java)
+#   make test-largedata  test eco/system's LargeData kernel, natively and in JS
 #   make test-format  run tools/format (Elm OS's Elm formatter) over every Elm file and check it
 #   make test-typecheck  type check elm/src with tools/typecheck (the Code app's checker); make package-interfaces
 #   make migration  after changing the Model's types: freeze the program as the next version
 #                   (elm/src/Evergreen/V<n>) and write the migration to fill in (Evergreen/Migrate);
 #                   again after filling it in, to copy the code it calls
-#   make migration-reset  delete every version and migration, and start again from this one
 #   make check-migration  fail if the Model's types changed with no migration (make check,
 #                   make release and make usb run it; make and make run only warn)
 #   make protocol-tests  test the host's side of the messages between Elm and the host (host/protocol)
@@ -75,10 +76,13 @@ include versions.mk
 ECO_PATCHED ?= 1
 ECO_DIR    ?= $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/elm-os/eco-$(ECO_VER)$(if $(filter 1,$(ECO_PATCHED)),-patched)
 ifeq ($(origin ECO),undefined)
-# eco compiles an object in this many pieces at once. Its
-# default is one per core, but the bytes depend on the count, so it's fixed: builds on computers
-# with other numbers of cores stay the same. host/init/src/build.rs uses the same number.
-export ECO_SPLIT_CODEGEN := 4
+# eco splits an object into this many pieces and compiles them in parallel, one per core at a
+# time (ECO_SPLIT_MAX_WORKERS). Its default count is four per core, but the bytes depend on the
+# count, so it's fixed: builds on computers with other numbers of cores stay the same (the number
+# of pieces at a time doesn't change them). Sixteen small pieces took 4.6 GiB at the peak and four
+# big ones 8.3 GiB, in the same time (Elm OS on 4 cores, eco f6efcbb, 2026-12-11).
+# host/init/src/build.rs uses the same number.
+export ECO_SPLIT_CODEGEN := 16
 # eco's "dev" optimization tier with each piece optimized at O1: a
 # one-line rebuild took 145 s instead of 172 s at the default (cgu tier, O2), on 4 cores, and
 # `make bench` ran as fast (2026-11-28). host/init/src/build.rs uses the same.
@@ -139,7 +143,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: bench-audio format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration migration-reset check-migration review review-fix review-tests elm-tests test-wire protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: bench-audio format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -367,7 +371,9 @@ endef
 # types on as they are. A migration that names a shared module as Evergreen.V<n>.Ui is
 # changed to name Evergreen.V<j>.Ui; a function the earlier copy doesn't have goes into a
 # copy of the module with only that function (a supplement). So an old version can't be
-# deleted on its own while a newer one may import it; `make migration-reset` deletes all.
+# deleted on its own while a newer one may import it. Versions are never deleted: devices'
+# data must always carry over (there was a `make migration-reset`, removed 2026-12-12), and
+# LargeData files of an old version are read through that version's codecs and migrations.
 migration: $(BUILD)/wire-tool $(BUILD)/format.js
 	@latest=$$(tools/latest-version.sh); \
 	if [ -n "$$latest" ] && [ -n "$$(git status --porcelain -- elm/src/Evergreen/V$$latest)" ]; then \
@@ -377,19 +383,6 @@ migration: $(BUILD)/wire-tool $(BUILD)/format.js
 	else \
 	  $(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --freeze yes; \
 	fi
-	$(FORMAT) --yes elm/src/Evergreen
-
-# Starts the versions again: deletes elm/src/Evergreen (every frozen version and migration)
-# and freezes the program as the version after the newest there was, with no migration to
-# it. A computer whose Model is of an older version starts afresh. Numbering on, rather than
-# from 1, matters: a computer only switches to a build whose Model version isn't older than
-# its own (host/init/src/update.rs).
-migration-reset: $(BUILD)/wire-tool $(BUILD)/format.js
-	@latest=$$(tools/latest-version.sh); \
-	next=$$(( $${latest:-0} + 1 )); \
-	echo "Deleting elm/src/Evergreen and freezing the program as version $$next, with no migration to it."; \
-	rm -r elm/src/Evergreen; \
-	$(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --freeze yes --version "$$next"
 	$(FORMAT) --yes elm/src/Evergreen
 
 # Until then, `make` (and so `make run` and `make test`) still builds, with a warning: a
@@ -415,6 +408,33 @@ $(BUILD)/wire-tool.o: $(WIRE_SRC) $(BUILD)/eco-setting | check-deps
 WIRE_FREEZE_TEST = $(BUILD)/wire-tool --src $(BUILD)/wire-freeze-test/src --out $(BUILD)/wire-freeze-test/out \
   --runtime elm/src/Wire.elm --entry ElmOs --config Nest.config --model Nest.Model --msg Nest.Msg --freeze yes
 
+# The TLA+ models in tools/tla (the LargeData files' life across power cuts), checked with
+# TLC: each must pass, and each of its mutants must fail. Needs java.
+test-tla:
+	tools/tla/check.sh
+	@echo "passed: test-tla" $(SAY)
+
+# eco/system's LargeData kernel (tools/eco-patched/0001-large-data.patch), natively (with
+# room for one value in memory, so values are evicted and read back) and in JS: every check
+# of tools/largedata-test must say ok, and `get` of a migrated value must stop the program.
+LDT = $(BUILD)/largedata-test
+test-largedata: eco
+	rm -rf $(LDT) && mkdir -p $(LDT)/large-native $(LDT)/large-js $(LDT)/large-abort
+	cp -r tools/largedata-test/elm.json tools/largedata-test/src $(LDT)/
+	cd $(LDT) && $(ECO) make src/LargeDataTest.elm --output=test.o && $(ECO) make src/LargeDataTest.elm --output=test.js
+	cd $(LDT) && $(ECO) make src/LargeDataMigratedGet.elm --output=abort.o
+	$(call LINK_ECO_EXE,$(LDT)/test,$(LDT)/test.o)
+	$(call LINK_ECO_EXE,$(LDT)/abort,$(LDT)/abort.o)
+	ECO_LARGE_DATA_DIR=$(abspath $(LDT)/large-native) ECO_LARGE_DATA_RAM=1 $(LDT)/test > $(LDT)/native.txt 2>&1
+	ECO_LARGE_DATA_DIR=$(abspath $(LDT)/large-js) node tools/largedata-test/run-js.js $(LDT)/test.js LargeDataTest > $(LDT)/js.txt 2>&1
+	if ECO_LARGE_DATA_DIR=$(abspath $(LDT)/large-abort) $(LDT)/abort > $(LDT)/abort.txt 2>&1; then \
+	  echo "test-largedata: get of a migrated value didn't stop the program"; cat $(LDT)/abort.txt; exit 1; fi
+	grep -q "passed on by .migrate." $(LDT)/abort.txt || { cat $(LDT)/abort.txt; exit 1; }
+	for f in native js; do \
+	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 16 ]; then \
+	    echo "test-largedata ($$f):"; cat $(LDT)/$$f.txt; exit 1; fi; done
+	@echo "passed: test-largedata" $(SAY)
+
 # tools/wire's own test: a program whose Model has every kind of type it handles
 # (tools/wire/test), whose generated code must compile and read back what it writes.
 test-wire: $(BUILD)/wire-tool | check-deps
@@ -425,7 +445,7 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/src --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
 	cd $(BUILD)/wire-test && $(ECO) make src/ElmOs.elm --output=/dev/null && \
-	  npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
 	# Freezing a parent module and its child modules (tools/wire/test/freeze) must give
 	# frozen modules that import only what they use, or they can import each other.
 	rm -rf $(BUILD)/wire-freeze-test && cp -r tools/wire/test/freeze $(BUILD)/wire-freeze-test
@@ -1038,7 +1058,7 @@ elm-tests: $(BUILD)/wire/.done
 	rm -rf $(BUILD)/wire/tests && cp -r elm/tests $(BUILD)/wire/tests
 	$(CARGO) run -q --locked --manifest-path host/Cargo.toml -p protocol --bin protocol-examples --target-dir $(abspath $(BUILD)/cargo-tools) > $(BUILD)/protocol-examples.json
 	python3 -I tools/protocol-examples.py host/protocol/examples.json $(BUILD)/protocol-examples.json $(BUILD)/wire/tests/ProtocolExamples.elm
-	cd $(BUILD)/wire && npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	cd $(BUILD)/wire && ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire/test-large) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
 	@echo "passed: elm-tests" $(SAY)
 
 # The host's side of the messages between Elm and the host, against the examples in
@@ -1061,7 +1081,7 @@ dev-check:
 	@echo "passed: dev-check" $(SAY)
 
 check:
-	+$(MAKE) -j1 check-migration format-check test-format test-typecheck review review-tests elm-tests test-wire protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. The host builds it in memory at boot (atlas::build),

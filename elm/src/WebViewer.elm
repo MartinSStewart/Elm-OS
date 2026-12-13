@@ -1,7 +1,12 @@
 module WebViewer exposing
-    ( Mode(..)
+    ( Block(..)
+    , ImageState(..)
+    , Mode(..)
     , Model
     , Page(..)
+    , PageImage
+    , Picture
+    , RequestId(..)
     , go
     , gotHttpRequest
     , init
@@ -14,20 +19,26 @@ module WebViewer exposing
     , view
     )
 
-{-| The website viewer: type an address, and it fetches the page and shows it as just
-the text in it (`pageText`) or as the raw HTML string.
+{-| The website viewer: type an address, and it fetches the page and shows it as the
+text in it with its pictures (`pageBlocks`), or as the raw HTML string.
 
-It shows one page at a time and has no links, images, scripts or styles: it is a way to
-look at what a server sends.
+It shows one page at a time and has no links, scripts or styles: it is a way to look at
+what a server sends. Pictures are PNG and JPEG (Png.elm, Jpeg.elm), fetched once the
+page is in, and kept as LargeData.
 
 -}
 
+import Array exposing (Array)
 import Bytes exposing (Bytes)
 import Color
 import Coord exposing (Coord)
 import Effect
 import HtmlParser exposing (Node(..))
-import Sprite exposing (Font(..), FontSize(..), Style(..))
+import Image exposing (Image)
+import Jpeg
+import LargeData exposing (LargeData)
+import Png
+import Sprite exposing (Font(..), FontSize(..), Sampling(..), Style(..))
 import TextInput
 import Ui exposing (Element)
 import UiId exposing (UiId(..))
@@ -53,8 +64,64 @@ type Mode
 type Page
     = NoPage
     | Loading String
-    | Loaded { url : String, status : Int, html : String, text : String }
+    | Loaded { url : String, status : Int, html : String, blocks : List Block, images : Array PageImage }
     | Failed { url : String, error : String }
+
+
+{-| A piece of a page's text view: a paragraph's text, or a picture (by its place in the
+page's `images`).
+-}
+type Block
+    = TextBlock String
+    | ImageBlock Int
+
+
+{-| A picture on a page: where it is from, its alternative text, and how fetching it went.
+-}
+type alias PageImage =
+    { url : String
+    , alt : String
+    , state : ImageState
+    }
+
+
+type ImageState
+    = ImageLoading
+    | ImageLoaded (LargeData Picture)
+    | ImageFailed String
+
+
+{-| A decoded picture: its size in pixels, and its pixels (filled out with transparent
+ones to whole chunks).
+-}
+type alias Picture =
+    { width : Int
+    , height : Int
+    , image : Image
+    }
+
+
+{-| A request the viewer makes: a page (by the count of pages asked for), or a picture
+on it (the page's count, and the picture's place in its `images`).
+-}
+type RequestId
+    = PageRequest Int
+    | ImageRequest Int Int
+
+
+{-| How many pictures of a page are fetched at most.
+-}
+maxImages : Int
+maxImages =
+    40
+
+
+{-| A picture's biggest width and height, in pixels: a bigger one is shrunk to fit, so
+a page's pictures fit in the image texture (Image.elm).
+-}
+maxImageSize : Int
+maxImageSize =
+    800
 
 
 init : Model
@@ -114,18 +181,27 @@ normaliseUrl typed =
                 Just ("https://" ++ url)
 
 
-{-| A request's id in the HTTP effect: the count of pages asked for so far.
+{-| A request's id in the HTTP effect: the count of pages asked for so far, and for a
+picture its place on the page.
 -}
-requestIdToString : Int -> String
-requestIdToString count =
-    String.fromInt count
+requestIdToString : RequestId -> String
+requestIdToString requestId =
+    case requestId of
+        PageRequest count ->
+            String.fromInt count
+
+        ImageRequest count index ->
+            String.fromInt count ++ "_" ++ String.fromInt index
 
 
-stringToRequestId : List String -> Maybe Int
+stringToRequestId : List String -> Maybe RequestId
 stringToRequestId parts =
     case parts of
         [ count ] ->
-            String.toInt count
+            String.toInt count |> Maybe.map PageRequest
+
+        [ count, index ] ->
+            Maybe.map2 ImageRequest (String.toInt count) (String.toInt index)
 
         _ ->
             Nothing
@@ -134,54 +210,218 @@ stringToRequestId parts =
 {-| Starts loading what was typed in the address box: the new model, and the id and URL
 of the request to make (Nothing if nothing was typed).
 -}
-go : String -> Model -> ( Model, Maybe ( Int, String ) )
+go : String -> Model -> ( Model, Maybe ( RequestId, String ) )
 go typed model =
     case normaliseUrl typed of
         Just url ->
             ( { model | page = Loading url, requestCount = model.requestCount + 1 }
-            , Just ( model.requestCount + 1, url )
+            , Just ( PageRequest (model.requestCount + 1), url )
             )
 
         Nothing ->
             ( model, Nothing )
 
 
-gotHttpRequest : Int -> Result Effect.HttpError { status : Int, body : Bytes } -> Model -> Model
-gotHttpRequest count result model =
-    case model.page of
-        Loading url ->
-            if count == model.requestCount then
-                gotPage url result model
+{-| An answer to one of the viewer's requests: the new model, and the requests to make
+next (a page's pictures).
+-}
+gotHttpRequest : RequestId -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List ( RequestId, String ) )
+gotHttpRequest requestId result model =
+    case requestId of
+        PageRequest count ->
+            case model.page of
+                Loading url ->
+                    if count == model.requestCount then
+                        gotPage count url result model
 
-            else
-                model
+                    else
+                        ( model, [] )
 
-        NoPage ->
-            model
+                NoPage ->
+                    ( model, [] )
 
-        Loaded _ ->
-            model
+                Loaded _ ->
+                    ( model, [] )
 
-        Failed _ ->
-            model
+                Failed _ ->
+                    ( model, [] )
+
+        ImageRequest count index ->
+            case model.page of
+                Loaded page ->
+                    if count == model.requestCount then
+                        ( { model
+                            | page =
+                                Loaded
+                                    { page
+                                        | images =
+                                            case Array.get index page.images of
+                                                Just image ->
+                                                    Array.set index { image | state = gotImage result } page.images
+
+                                                Nothing ->
+                                                    page.images
+                                    }
+                          }
+                        , []
+                        )
+
+                    else
+                        ( model, [] )
+
+                NoPage ->
+                    ( model, [] )
+
+                Loading _ ->
+                    ( model, [] )
+
+                Failed _ ->
+                    ( model, [] )
 
 
-gotPage : String -> Result Effect.HttpError { status : Int, body : Bytes } -> Model -> Model
-gotPage url result model =
+gotPage : Int -> String -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List ( RequestId, String ) )
+gotPage count url result model =
     case result of
         Ok data ->
             case Effect.bodyToString data.body of
                 Just html ->
-                    { model
+                    let
+                        ( blocks, sources ) =
+                            pageBlocks html
+
+                        images : List PageImage
+                        images =
+                            List.take maxImages sources
+                                |> List.map
+                                    (\( src, alt ) ->
+                                        { url = resolveUrl url src
+                                        , alt = alt
+                                        , state = ImageLoading
+                                        }
+                                    )
+                    in
+                    ( { model
                         | page =
-                            Loaded { url = url, status = data.status, html = html, text = pageText html }
-                    }
+                            Loaded
+                                { url = url
+                                , status = data.status
+                                , html = html
+                                , blocks = List.filter (isShown (List.length images)) blocks
+                                , images = Array.fromList images
+                                }
+                      }
+                    , List.indexedMap (\index image -> ( ImageRequest count index, image.url )) images
+                    )
 
                 Nothing ->
-                    { model | page = Failed { url = url, error = "The page isn't text (" ++ String.fromInt data.status ++ ")." } }
+                    ( { model | page = Failed { url = url, error = "The page isn't text (" ++ String.fromInt data.status ++ ")." } }
+                    , []
+                    )
 
         Err error ->
-            { model | page = Failed { url = url, error = Effect.httpErrorToString error } }
+            ( { model | page = Failed { url = url, error = Effect.httpErrorToString error } }, [] )
+
+
+isShown : Int -> Block -> Bool
+isShown imageCount block =
+    case block of
+        TextBlock _ ->
+            True
+
+        ImageBlock index ->
+            index < imageCount
+
+
+{-| A fetched picture, decoded and shrunk to fit.
+-}
+gotImage : Result Effect.HttpError Effect.HttpResponse -> ImageState
+gotImage result =
+    case result of
+        Ok data ->
+            if data.status < 200 || data.status >= 300 then
+                ImageFailed ("status " ++ String.fromInt data.status)
+
+            else
+                let
+                    body : Bytes
+                    body =
+                        LargeData.get data.body
+
+                    decoded =
+                        if Png.isPng body then
+                            Png.decode body
+
+                        else if Jpeg.isJpeg body then
+                            Jpeg.decode body
+
+                        else
+                            Err "not a PNG or JPEG"
+                in
+                case decoded of
+                    Ok pixels ->
+                        let
+                            shrunk =
+                                Image.shrinkToFit maxImageSize pixels
+                        in
+                        ImageLoaded
+                            (LargeData.set
+                                { width = shrunk.width
+                                , height = shrunk.height
+                                , image = Image.fromPixels shrunk
+                                }
+                            )
+
+                    Err error ->
+                        ImageFailed error
+
+        Err error ->
+            ImageFailed (Effect.httpErrorToString error)
+
+
+{-| A picture's address on a page at `pageUrl`: as it is if it is a whole URL, else
+relative to the page.
+-}
+resolveUrl : String -> String -> String
+resolveUrl pageUrl src0 =
+    let
+        src =
+            String.replace "&amp;" "&" (String.trim src0)
+
+        scheme =
+            case String.split "://" pageUrl of
+                first :: _ ->
+                    first
+
+                [] ->
+                    "https"
+
+        afterScheme =
+            String.dropLeft (String.length scheme + 3) pageUrl
+
+        origin =
+            scheme ++ "://" ++ (String.split "/" afterScheme |> List.head |> Maybe.withDefault "")
+
+        withoutQuery =
+            String.split "?" pageUrl |> List.head |> Maybe.withDefault pageUrl
+
+        directory =
+            if String.contains "/" afterScheme then
+                String.split "/" withoutQuery |> List.reverse |> List.drop 1 |> List.reverse |> String.join "/"
+
+            else
+                withoutQuery
+    in
+    if String.contains "://" src then
+        src
+
+    else if String.startsWith "//" src then
+        scheme ++ ":" ++ src
+
+    else if String.startsWith "/" src then
+        origin ++ src
+
+    else
+        directory ++ "/" ++ src
 
 
 
@@ -194,13 +434,56 @@ start a new line (a blank line between paragraphs), a `<br>` ends one.
 -}
 pageText : String -> String
 pageText html =
+    pageLines html
+        |> List.filter (\line -> not (String.startsWith imageMark line))
+        |> dropExtraBlankLines
+        |> String.join "\n"
+
+
+pageLines : String -> List String
+pageLines html =
     HtmlParser.parse html
         |> List.foldr textOf []
         |> resolveBreaks
         |> String.split "\n"
         |> List.map (\line -> String.words line |> String.join " ")
-        |> dropExtraBlankLines
-        |> String.join "\n"
+
+
+{-| The page as `pageText` has it, with each picture (`<img>`) as a block of its own, and
+the pictures' addresses (as written in the page) and alternative texts, in order.
+-}
+pageBlocks : String -> ( List Block, List ( String, String ) )
+pageBlocks html =
+    let
+        step : String -> { blocks : List Block, text : List String, images : List ( String, String ) } -> { blocks : List Block, text : List String, images : List ( String, String ) }
+        step line acc =
+            if String.startsWith imageMark line then
+                case String.split imageMark line of
+                    [ _, src, alt ] ->
+                        { blocks = ImageBlock (List.length acc.images) :: textBlock acc.text acc.blocks
+                        , text = []
+                        , images = ( src, alt ) :: acc.images
+                        }
+
+                    _ ->
+                        acc
+
+            else
+                { acc | text = line :: acc.text }
+
+        textBlock : List String -> List Block -> List Block
+        textBlock reversedLines blocks =
+            case dropExtraBlankLines (List.reverse reversedLines) of
+                [] ->
+                    blocks
+
+                lines ->
+                    TextBlock (String.join "\n" lines) :: blocks
+
+        done =
+            List.foldl step { blocks = [], text = [], images = [] } (pageLines html)
+    in
+    ( List.reverse (textBlock done.text done.blocks), List.reverse done.images )
 
 
 {-| Marks in the text for where a block starts or ends: a line break, or a blank line.
@@ -216,6 +499,13 @@ blankLine =
     "\u{0002}"
 
 
+{-| Starts a line that is a picture: the mark, its address, the mark, its alternative text.
+-}
+imageMark : String
+imageMark =
+    "\u{0003}"
+
+
 textOf : Node -> List String -> List String
 textOf node acc =
     case node of
@@ -225,12 +515,30 @@ textOf node acc =
         Comment _ ->
             acc
 
-        Element name _ children ->
+        Element name attributes children ->
             if List.member name hiddenTags then
                 acc
 
             else if name == "br" then
                 "\n" :: acc
+
+            else if name == "img" then
+                case HtmlParser.getAttribute "src" attributes of
+                    Just src ->
+                        if String.isEmpty (String.trim src) || String.startsWith "data:" (String.trim src) then
+                            acc
+
+                        else
+                            "\n"
+                                :: imageMark
+                                :: String.replace " " "%20" (String.trim src)
+                                :: imageMark
+                                :: (HtmlParser.getAttribute "alt" attributes |> Maybe.withDefault "" |> collapseSpaces)
+                                :: "\n"
+                                :: acc
+
+                    Nothing ->
+                        acc
 
             else if name == "li" then
                 lineBreak :: "• " :: List.foldr textOf (lineBreak :: acc) children
@@ -454,7 +762,7 @@ view windowSize model =
                 Loaded page ->
                     case model.mode of
                         TextMode ->
-                            wrapped width Color.textColor (Sans Regular) page.text
+                            Ui.column gap (List.map (viewBlock width page.images) page.blocks)
 
                         HtmlMode ->
                             wrapped width Color.textColor Mono page.html
@@ -505,3 +813,77 @@ wrapped width color font text =
         Small
         (Units.ui width)
         [ { text = text, color = color, font = font, decorations = [], link = Nothing } ]
+
+
+viewBlock : Int -> Array PageImage -> Block -> Element UiId
+viewBlock width images block =
+    case block of
+        TextBlock text ->
+            wrapped width Color.textColor (Sans Regular) text
+
+        ImageBlock index ->
+            case Array.get index images of
+                Just image ->
+                    viewImage width image
+
+                Nothing ->
+                    Ui.empty
+
+
+{-| A picture, a pixel of it for each UI pixel, shrunk to the width if it is wider.
+Until it is in, or if it can't be shown, its alternative text.
+-}
+viewImage : Int -> PageImage -> Element UiId
+viewImage width image =
+    let
+        placeholder why =
+            wrapped
+                width
+                Color.dimTextColor
+                (Sans Regular)
+                ("["
+                    ++ (if String.isEmpty image.alt then
+                            "picture"
+
+                        else
+                            image.alt
+                       )
+                    ++ why
+                    ++ "]"
+                )
+    in
+    case image.state of
+        ImageLoading ->
+            placeholder ""
+
+        ImageFailed error ->
+            placeholder (": " ++ error)
+
+        ImageLoaded data ->
+            let
+                picture : Picture
+                picture =
+                    LargeData.get data
+
+                scale =
+                    min 1 (toFloat width / toFloat (max 1 picture.width))
+
+                size =
+                    Coord.xy
+                        (max 1 (floor (toFloat picture.width * scale)))
+                        (max 1 (floor (toFloat picture.height * scale)))
+            in
+            Ui.quads
+                { size = size
+                , triangles =
+                    Sprite.image picture.image
+                        |> Sprite.scaleAndMove scale ( 0, 0 )
+                        |> Sprite.clipTo { left = 0, top = 0, right = toFloat (Coord.xRaw size), bottom = toFloat (Coord.yRaw size) }
+                        |> Sprite.sampled
+                            (if scale < 1 then
+                                Linear
+
+                             else
+                                Nearest
+                            )
+                }

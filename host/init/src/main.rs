@@ -102,3 +102,9 @@ fn main() {
     // Starts the Elm program once the display is up (elm::start), and never returns.
     host::run()
 }
+
+/// Where http.rs writes big bodies (persist::large_data_dir), once the data disk is
+/// mounted; None without one.
+fn large_data_dir() -> Option<std::path::PathBuf> {
+    persist::is_mounted().then(persist::large_data_dir)
+}

@@ -35,6 +35,10 @@ pub fn spawn(program: &Path, run_dir: &Path) -> std::io::Result<(Child, UnixStre
         Command::new(&copy)
     };
     command.env("ELMOS_HOST_FD", "3").stdin(Stdio::null());
+    // Where eco's LargeData kernel keeps the Model's big values, as on Elm OS.
+    if let Some(dir) = crate::large_data_dir() {
+        command.env("ECO_LARGE_DATA_DIR", dir);
+    }
     // SAFETY: only async-signal-safe calls between fork and exec.
     unsafe {
         command.pre_exec(move || {

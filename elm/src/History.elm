@@ -35,7 +35,6 @@ History.Graph lays the commits out in lanes.
 -}
 
 import App
-import Bytes exposing (Bytes)
 import Color exposing (Color)
 import Coord
 import Date
@@ -228,7 +227,7 @@ fetchDetail token sha model =
 
 {-| GitHub's answer for what commit `sha` changed.
 -}
-gotDetail : String -> Result Effect.HttpError { status : Int, body : Bytes } -> Model -> Model
+gotDetail : String -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
 gotDetail sha result model =
     { model
         | details =
@@ -312,7 +311,7 @@ fetchBases request model =
 
 {-| The file server's answer for the module in place `i` of round `generation`.
 -}
-gotBase : Int -> Int -> Result Effect.HttpError { status : Int, body : Bytes } -> Model -> Model
+gotBase : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
 gotBase generation i result model =
     if generation /= model.baseGeneration then
         model
@@ -393,7 +392,7 @@ startCheckout token sha model =
 
 {-| GitHub's list of the commit's files: its modules are asked for, a few at a time.
 -}
-gotCheckoutTree : Int -> Result Effect.HttpError { status : Int, body : Bytes } -> Model -> ( Model, List Effect )
+gotCheckoutTree : Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
 gotCheckoutTree generation result model =
     case model.checkout of
         Just checkout ->
@@ -458,7 +457,7 @@ askFiles checkout model =
 
 {-| The file server's answer for file `i` of the commit being fetched.
 -}
-gotCheckoutFile : Int -> Int -> Result Effect.HttpError { status : Int, body : Bytes } -> Model -> ( Model, List Effect )
+gotCheckoutFile : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
 gotCheckoutFile generation i result model =
     case model.checkout of
         Just checkout ->
@@ -521,7 +520,7 @@ clearCheckout model =
 {-| GitHub's answer to request `i` of refresh `generation`. Answers to an older refresh
 change nothing.
 -}
-gotResponse : Int -> Int -> Result Effect.HttpError { status : Int, body : Bytes } -> Model -> Model
+gotResponse : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
 gotResponse generation i result model =
     if generation /= model.generation then
         model
@@ -564,12 +563,12 @@ gotResponse generation i result model =
                 model
 
 
-answer : Result Effect.HttpError { status : Int, body : Bytes } -> Result String (List Commit)
+answer : Result Effect.HttpError Effect.HttpResponse -> Result String (List Commit)
 answer =
     answerWith decodeCommits
 
 
-answerWith : D.Decoder a -> Result Effect.HttpError { status : Int, body : Bytes } -> Result String a
+answerWith : D.Decoder a -> Result Effect.HttpError Effect.HttpResponse -> Result String a
 answerWith decoder result =
     case result of
         Ok response ->

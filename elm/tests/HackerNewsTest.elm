@@ -7,6 +7,7 @@ import Coord exposing (Coord)
 import Expect
 import HackerNews exposing (HackerNewsState(..))
 import HackerNews.Types exposing (PostId(..))
+import LargeData
 import SeqDict
 import Sprite
 import Test exposing (Test)
@@ -27,7 +28,7 @@ openPosts n model =
 
 respond : HackerNews.HttpRequestId -> String -> HackerNews.Model -> HackerNews.Model
 respond requestId html model =
-    HackerNews.gotHttpRequest requestId (Ok { status = 200, body = Bytes.Encode.encode (Bytes.Encode.string html) }) model
+    HackerNews.gotHttpRequest requestId (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string html)) }) model
 
 
 frontPage : String

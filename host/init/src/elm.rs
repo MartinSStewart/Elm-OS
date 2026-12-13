@@ -1016,6 +1016,10 @@ fn spawn_with(build: &Build, kind: Kind) -> std::io::Result<(std::process::Child
         Command::new(programs::path(build))
     };
     command.env("ELMOS_HOST_FD", "3");
+    // Where eco's LargeData kernel keeps the Model's big values (persist::large_data_dir);
+    // a worker reads the ones its job names there too. Without a data disk nothing is
+    // written: Persist takes no snapshot.
+    command.env("ECO_LARGE_DATA_DIR", crate::persist::large_data_dir());
     if kind == Kind::Program {
         command.stderr(Stdio::piped()); // forward_stderr
     }
