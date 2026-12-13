@@ -469,27 +469,30 @@ decodeBytes =
 Fails when the file isn't there. A file in format `format` (or with none: one the host wrote)
 is read with `dec`; one in another format is first brought up to `format` with what
 `older` gives for it (tools/wire writes these from the frozen versions' codecs and
-migrations). A format `older` doesn't know gives a value that stops the program if it is
-ever used; only a migration's intermediate versions have such values, and they only pass
-them on.
+migrations). With no `older` (a frozen version's codec, which only migrations use), the
+value can't be read at all, only passed on (`LargeData.migrate`): every file is read by the
+running build's types, so every value is migrated the same way.
 -}
-decodeLargeData : String -> Int -> (Int -> Maybe (Bytes -> Maybe Bytes)) -> Decoder a -> Decoder (LargeData a)
+decodeLargeData : String -> Int -> Maybe (Int -> Maybe (Bytes -> Maybe Bytes)) -> Decoder a -> Decoder (LargeData a)
 decodeLargeData typeName format older dec =
     decodeString
         |> BD.andThen
             (\key ->
                 let
                     ( current, read ) =
-                        case LargeData.keyFormat key of
-                            Nothing ->
+                        case ( LargeData.keyFormat key, older ) of
+                            ( _, Nothing ) ->
+                                ( False, \_ -> Nothing )
+
+                            ( Nothing, Just _ ) ->
                                 ( True, BD.decode dec )
 
-                            Just keyFormat ->
+                            ( Just keyFormat, Just upgrades ) ->
                                 if keyFormat == format then
                                     ( True, BD.decode dec )
 
                                 else
-                                    case older keyFormat of
+                                    case upgrades keyFormat of
                                         Just upgrade ->
                                             ( False, \bytes -> upgrade bytes |> Maybe.andThen (BD.decode dec) )
 
@@ -498,7 +501,11 @@ decodeLargeData typeName format older dec =
                 in
                 case LargeData.stored { typeName = typeName, current = current } read key of
                     Just data ->
-                        BD.succeed data
+                        if older == Nothing then
+                            BD.succeed (LargeData.migrate data)
+
+                        else
+                            BD.succeed data
 
                     Nothing ->
                         fail

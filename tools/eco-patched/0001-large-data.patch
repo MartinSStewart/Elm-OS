@@ -1,4 +1,4 @@
-From 4afd75aa7dd03e2c939672a0bfec9f1355eb5ba2 Mon Sep 17 00:00:00 2001
+From b14e05bfbd25feaf662289c0ef669c172efc11dd Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 11 Dec 2026 22:02:55 +0000
 Subject: [PATCH] Add eco/system's LargeData, values kept out of the heap and
@@ -23,15 +23,15 @@ never evicts.
  system-kernel-cpp/CMakeLists.txt              |   6 +-
  system-kernel-cpp/elm.json                    |   3 +-
  system-kernel-cpp/src/Eco/Kernel/LargeData.js | 250 +++++++
- system-kernel-cpp/src/LargeData.elm           | 151 +++++
- .../eco-system/LargeData/LargeDataExports.cpp | 639 ++++++++++++++++++
- 6 files changed, 1048 insertions(+), 3 deletions(-)
+ system-kernel-cpp/src/LargeData.elm           | 142 ++++
+ .../eco-system/LargeData/LargeDataExports.cpp | 633 ++++++++++++++++++
+ 6 files changed, 1033 insertions(+), 3 deletions(-)
  create mode 100644 system-kernel-cpp/src/Eco/Kernel/LargeData.js
  create mode 100644 system-kernel-cpp/src/LargeData.elm
  create mode 100644 system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
 
 diff --git a/runtime/src/codegen/CMakeLists.txt b/runtime/src/codegen/CMakeLists.txt
-index 2a6aec2b..3e4061cc 100644
+index 2544f989..d38757a1 100644
 --- a/runtime/src/codegen/CMakeLists.txt
 +++ b/runtime/src/codegen/CMakeLists.txt
 @@ -870,7 +870,7 @@ set(ECO_KERNEL_MODS MVar Hash NativeDriver GC Crash
@@ -76,7 +76,7 @@ index 29ac48b5..086b40b4 100644
      "dependencies": {
 diff --git a/system-kernel-cpp/src/Eco/Kernel/LargeData.js b/system-kernel-cpp/src/Eco/Kernel/LargeData.js
 new file mode 100644
-index 00000000..6e853645
+index 00000000..537e563c
 --- /dev/null
 +++ b/system-kernel-cpp/src/Eco/Kernel/LargeData.js
 @@ -0,0 +1,250 @@
@@ -96,7 +96,7 @@ index 00000000..6e853645
 +
 +var _LargeData_entries = new Map();      // id -> entry
 +var _LargeData_byHash = new Map();       // value hash -> [id]
-+var _LargeData_bySha = new Map();        // stored file and type -> id
++var _LargeData_bySha = new Map();        // stored file, type and format -> id
 +var _LargeData_unknownHash = [];
 +var _LargeData_nextId = 1;
 +var _LargeData_snapshots = 0;
@@ -154,13 +154,13 @@ index 00000000..6e853645
 +{
 +	var e = _LargeData_entry(id);
 +	if (e.resident) return;
++	if (e.migrated) _LargeData_fail('value ' + e.sha + " was passed on by `migrate`, so it can't be read until the program that migrated it has saved it and read it back with its own types");
 +	if (!_LargeData_dir) _LargeData_fail('value ' + e.sha + ' is not in memory and there is no ECO_LARGE_DATA_DIR');
 +	var buffer = _LargeData_fs().readFileSync(_LargeData_dir + '/' + e.sha);
 +	var bytes = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 +	var result = e.decoder(bytes);
 +	if (result === __Maybe_Nothing) _LargeData_fail("the file " + e.sha + " doesn't decode");
 +	var value = result.a;
-+	for (var i = 0; i < e.maps.length; i++) value = e.maps[i](value);
 +	e.value = value;
 +	e.resident = true;
 +	if (!e.hashKnown) _LargeData_setHash(id, e, __FNV_hash(value));
@@ -196,7 +196,7 @@ index 00000000..6e853645
 +	var id = _LargeData_nextId++;
 +	var entry = {
 +		value: value, resident: true, decoder: null, hashKnown: false, hash: 0, sha: '', size: 0,
-+		createdAt: _LargeData_snapshots, visitedAt: -1, format: 0, maps: []
++		createdAt: _LargeData_snapshots, visitedAt: -1, format: 0, migrated: false
 +	};
 +	_LargeData_entries.set(id, entry);
 +	_LargeData_setHash(id, entry, h);
@@ -241,7 +241,7 @@ index 00000000..6e853645
 +	_LargeData_configure();
 +	var e = _LargeData_entry(id);
 +	e.visitedAt = _LargeData_snapshots;
-+	if (!e.decoder) e.decoder = decoder;
++	if (!e.decoder && !e.migrated) e.decoder = decoder;
 +	if (e.sha) return _LargeData_keyOf(e.sha, e);
 +	var bytes = encode(e.value);
 +	var sha = require('crypto').createHash('sha256')
@@ -251,7 +251,7 @@ index 00000000..6e853645
 +	if (!_LargeData_dir) return _LargeData_keyOf(sha, e);
 +	_LargeData_write(sha, bytes);
 +	e.sha = sha;
-+	_LargeData_bySha.set(sha + '|' + type, id);
++	_LargeData_bySha.set(sha + '|' + type + '|' + format, id);
 +	return _LargeData_keyOf(sha, e);
 +});
 +
@@ -263,7 +263,7 @@ index 00000000..6e853645
 +	var match = /^([0-9a-f]+)-([^-]*)-(-?[0-9]+)$/.exec(at < 0 ? key : key.slice(0, at));
 +	if (!match) return -1;
 +	var sha = match[1];
-+	var known = _LargeData_bySha.get(sha + '|' + type);
++	var known = _LargeData_bySha.get(sha + '|' + type + '|' + format);
 +	if (known !== undefined && _LargeData_entries.has(known))
 +	{
 +		var found = _LargeData_entries.get(known);
@@ -276,29 +276,29 @@ index 00000000..6e853645
 +	var id = _LargeData_nextId++;
 +	var entry = {
 +		value: null, resident: false, decoder: decoder, hashKnown: false, hash: 0, sha: sha, size: size,
-+		createdAt: _LargeData_snapshots, visitedAt: -1, format: format, maps: []
++		createdAt: _LargeData_snapshots, visitedAt: -1, format: format, migrated: false
 +	};
 +	_LargeData_entries.set(id, entry);
-+	_LargeData_bySha.set(sha + '|' + type, id);
++	_LargeData_bySha.set(sha + '|' + type + '|' + format, id);
 +	if (!current) {}
 +	else if (match[2] === _LargeData_hashTag()) _LargeData_setHash(id, entry, Number(match[3]));
 +	else _LargeData_unknownHash.push(id);
 +	return id;
 +});
 +
-+var _LargeData_migrate = F2(function(f, id)
++// Natively: Eco_Kernel_LargeData_migrate.
++var _LargeData_migrate = function(id)
 +{
 +	var old = _LargeData_entry(id);
-+	if (!old.sha || !old.decoder) return -1;
++	if (!old.sha) _LargeData_fail("`migrate` was given a value that isn't stored: a migration's values come from a snapshot");
 +	var made = {
-+		value: null, resident: false, decoder: old.decoder, hashKnown: false, hash: 0, sha: old.sha,
-+		size: old.size, createdAt: _LargeData_snapshots, visitedAt: -1, format: old.format,
-+		maps: old.maps.concat([f])
++		value: null, resident: false, decoder: null, hashKnown: false, hash: 0, sha: old.sha,
++		size: old.size, createdAt: _LargeData_snapshots, visitedAt: -1, format: old.format, migrated: true
 +	};
 +	var newId = _LargeData_nextId++;
 +	_LargeData_entries.set(newId, made);
 +	return newId;
-+});
++};
 +
 +function _LargeData_afterSnapshot(snapshot)
 +{
@@ -332,10 +332,10 @@ index 00000000..6e853645
 +}
 diff --git a/system-kernel-cpp/src/LargeData.elm b/system-kernel-cpp/src/LargeData.elm
 new file mode 100644
-index 00000000..3ce6ff53
+index 00000000..04dad1c0
 --- /dev/null
 +++ b/system-kernel-cpp/src/LargeData.elm
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,142 @@
 +module LargeData exposing
 +    ( LargeData, set, get, decodeBytes, migrate
 +    , store, stored, keyFormat, afterSnapshot
@@ -365,7 +365,7 @@ index 00000000..3ce6ff53
 +A program's snapshot codec saves a `LargeData` as the key `store` gives, and reads it back with `stored`.
 +A key names the format its file was written in (a number the codec chooses, such as the version of the
 +program's types), so that a codec that reads newer types can read an older file with a decoder for that
-+format followed by the migration to its own type (`keyFormat`, `migrate`).
++format followed by the migrations to its own type (`keyFormat`, `migrate`).
 +Once a snapshot of everything the program keeps is encoded, it calls `afterSnapshot`: the kernel cannot see
 +which values the program still has, so it drops the values that were not saved and that the snapshot did not
 +reach (unless they were made since the snapshot before). So every `LargeData` a program keeps must be in
@@ -407,30 +407,21 @@ index 00000000..3ce6ff53
 +    Bytes.Decode.decode decoder (get data)
 +
 +
-+{-| A value made from a kept one by `f`. When the kept value is stored and not needed now, nothing is read: the
-+new value shares the file, and `f` runs when `get` first asks for it. This is how a migration of a program's
-+types carries a `LargeData` over without reading every one.
-+
-+A migrated value's value hash is learnt only when it is read, so until then `set` of an equal value gives
-+another `LargeData`, which isn't `==` to it.
++{-| A stored value passed on, unread, as a value of a migration's newer type: for a migration of a program's
++saved types (a codec that reads the newer types reads its file with the migrations for the file's format, see
++`stored`). It can't be read (`get` stops the program) until it has been saved and read back that way, so every
++value is migrated by the same function, read or not. The value must be stored, as every value read from a
++snapshot is.
 +
 +-}
-+migrate : (a -> b) -> LargeData a -> LargeData b
-+migrate f (LargeData id) =
-+    let
-+        made =
-+            migratedId f id
-+    in
-+    if made < 0 then
-+        set (f (get (LargeData id)))
-+
-+    else
-+        LargeData made
++migrate : LargeData a -> LargeData b
++migrate (LargeData id) =
++    LargeData (migratedId id)
 +
 +
-+migratedId : (a -> b) -> Int -> Int
-+migratedId f id =
-+    Eco.Kernel.LargeData.migrate f id
++migratedId : Int -> Int
++migratedId id =
++    Eco.Kernel.LargeData.migrate id
 +
 +
 +{-| The key to save in place of the value: the first time, the value is encoded with `encode` and written
@@ -489,10 +480,10 @@ index 00000000..3ce6ff53
 +        |> List.filter (\line -> line /= "")
 diff --git a/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp b/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
 new file mode 100644
-index 00000000..1ef20824
+index 00000000..18a46b60
 --- /dev/null
 +++ b/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
-@@ -0,0 +1,639 @@
+@@ -0,0 +1,633 @@
 +//===- LargeDataExports.cpp - C-linkage exports for eco/system's LargeData kernel --------------------===//
 +//
 +// `LargeData a` (system-kernel-cpp/src/LargeData.elm) is a value kept in this kernel's table rather than in
@@ -514,15 +505,16 @@ index 00000000..1ef20824
 +// Formats. A codec gives `store` the number of the format its encoder writes (for Elm OS, the version of the
 +// program's types), and the key ends with `@<format>`; `stored` takes it back, with whether it is the format
 +// the reading codec's decoder reads. A codec that reads an older format passes a decoder that reads that
-+// format and makes the newer value. `migrate` makes a value of another type from a stored one without loading
-+// it: the new entry shares the old one's file and format, and its value is the old one's, decoded, with the
-+// given functions applied, when `get` first asks for it. A key's own value hash is trusted only in the
++// format and makes the newer value. `migrate` passes a stored value on to a migration's newer type without
++// loading it: the new entry shares the old one's file and format and has no decoder, so it can't be read; the
++// newer types' codec, which reads the key the migration's result is saved with, reads it with the migrations
++// for its format. So every value is migrated the same way, read or not. A key's own value hash is trusted only in the
 +// reading codec's format; otherwise the entry learns its hash when it is loaded, so until then `set` of an
 +// equal value gives another entry (and `==` on the two is False).
 +//
 +// Types. Two values of different types can be stored as the same bytes (two empty lists, say), so `store`
-+// and `stored` take the name of the value's type, and `stored` reuses an entry only for the same file and
-+// type.
++// and `stored` take the name of the value's type, and `stored` reuses an entry only for the same file, type
++// and format (the same bytes in two formats can be two values of the same type).
 +//
 +// Memory. A stored entry's value can be dropped from the table (evicted) and read back from its file by
 +// `get`, through its decoder. Stored values are evicted, least recently used first, when the stored values the
@@ -682,12 +674,12 @@ index 00000000..1ef20824
 +    uint64_t createdAt = 0;    // `s_snapshots` when made, or found again by `set`
 +    uint64_t visitedAt = ~0ull;  // `s_snapshots` when last reached by `store`
 +    int64_t format = 0;        // the stored file's format; 0 for one no codec wrote (the host's)
-+    std::vector<uint64_t> maps;  // functions applied to the decoded value, in order (`migrate`; GC roots)
++    bool migrated = false;     // made by `migrate`: never read, only saved again (with its file's key)
 +};
 +
 +std::unordered_map<int64_t, Entry> s_entries;
 +std::unordered_multimap<int64_t, int64_t> s_byHash;    // value hash -> ids
-+std::unordered_map<std::string, int64_t> s_bySha;       // stored file and type -> id
++std::unordered_map<std::string, int64_t> s_bySha;       // stored file, type and format -> id
 +std::vector<int64_t> s_unknownHash;                     // stored entries whose value hash isn't known yet
 +int64_t s_nextId = 1;
 +uint64_t s_clock = 0;
@@ -712,7 +704,6 @@ index 00000000..1ef20824
 +            for (auto& [id, e] : s_entries) {
 +                if (e.resident) evacuate(e.value);
 +                if (e.hasDecoder) evacuate(e.decoder);
-+                for (uint64_t& f : e.maps) evacuate(f);
 +            }
 +        },
 +        "eco-large-data");
@@ -877,6 +868,7 @@ index 00000000..1ef20824
 +    {
 +        Entry& e = entryOf(id);
 +        if (e.resident) return;
++        if (e.migrated) fail("value " + e.sha + " was passed on by `migrate`, so it can't be read until the program that migrated it has saved it and read it back with its own types");
 +        if (!e.hasDecoder) fail("value " + e.sha + " has no decoder");
 +        if (s_dir.empty()) fail("value " + e.sha + " is not in memory and there is no ECO_LARGE_DATA_DIR");
 +    }
@@ -900,11 +892,6 @@ index 00000000..1ef20824
 +        word = Export::encode(boxed);
 +    } else {
 +        word = Export::encode(v.p);
-+    }
-+    // `migrate`'s functions. Each call is a GC point, but nothing holds `word` across one but the call.
-+    for (size_t i = 0; i < entryOf(id).maps.size(); i++) {
-+        HPtr f = HPtr::fromBits(entryOf(id).maps[i]);
-+        word = eco_apply_closure(f, &word, 1).toBits();
 +    }
 +    Entry& e = entryOf(id);
 +    e.value = word;
@@ -936,7 +923,9 @@ index 00000000..1ef20824
 +    return key;
 +}
 +
-+std::string shaKey(const std::string& sha, const std::string& type) { return sha + "|" + type; }
++std::string shaKey(const std::string& sha, const std::string& type, int64_t format) {
++    return sha + "|" + type + "|" + std::to_string(format);
++}
 +
 +HPtr string(const std::string& s) { return HPtr::fromHPointer(alloc::allocStringFromUTF8(s)); }
 +
@@ -994,7 +983,7 @@ index 00000000..1ef20824
 +    {
 +        Entry& e = entryOf(id);
 +        e.visitedAt = s_snapshots;
-+        if (!e.hasDecoder) {
++        if (!e.hasDecoder && !e.migrated) {
 +            e.decoder = decoder.toBits();
 +            e.hasDecoder = true;
 +        }
@@ -1020,7 +1009,7 @@ index 00000000..1ef20824
 +        return string(keyOf(unstored));
 +    }
 +    e.sha = hex;
-+    s_bySha[shaKey(hex, typeName)] = id;
++    s_bySha[shaKey(hex, typeName, format)] = id;
 +    s_residentStored += e.size;
 +    fitBudget(id);
 +    return string(keyOf(entryOf(id)));
@@ -1042,7 +1031,7 @@ index 00000000..1ef20824
 +    const int64_t h = std::strtoll(k.c_str() + dash2 + 1, nullptr, 10);
 +    const size_t at = k.find('@', dash2);
 +    const int64_t format = at == std::string::npos ? 0 : std::strtoll(k.c_str() + at + 1, nullptr, 10);
-+    auto found = s_bySha.find(shaKey(sha, typeName));
++    auto found = s_bySha.find(shaKey(sha, typeName, format));
 +    if (found != s_bySha.end() && s_entries.count(found->second)) {
 +        Entry& e = s_entries[found->second];
 +        if (!e.hasDecoder) {
@@ -1063,7 +1052,7 @@ index 00000000..1ef20824
 +    e.format = format;
 +    e.createdAt = s_snapshots;
 +    e.lastUse = ++s_clock;
-+    s_bySha[shaKey(sha, typeName)] = id;
++    s_bySha[shaKey(sha, typeName, format)] = id;
 +    if (!current) {
 +        // Another format: the hash is learnt when the value is loaded (see the top of this file).
 +    } else if (tag == hashTag()) {
@@ -1074,16 +1063,12 @@ index 00000000..1ef20824
 +    return id;
 +}
 +
-+// `migrate`: a new entry whose value is entry `id`'s with `f` applied, made when it is first loaded; or -1
-+// when entry `id` isn't stored (its value is in memory, and the caller applies `f` itself).
-+int64_t Eco_Kernel_LargeData_migrate(HPtr f, int64_t id) {
++// `migrate`: a new entry for entry `id`'s file, to be saved again with that file's key (see Formats).
++int64_t Eco_Kernel_LargeData_migrate(int64_t id) {
 +    Entry& old = entryOf(id);
-+    if (old.sha.empty() || !old.hasDecoder) return -1;
++    if (old.sha.empty()) fail("`migrate` was given a value that isn't stored: a migration's values come from a snapshot");
 +    Entry made;
-+    made.decoder = old.decoder;
-+    made.hasDecoder = true;
-+    made.maps = old.maps;
-+    made.maps.push_back(f.toBits());
++    made.migrated = true;
 +    made.sha = old.sha;
 +    made.size = old.size;
 +    made.format = old.format;

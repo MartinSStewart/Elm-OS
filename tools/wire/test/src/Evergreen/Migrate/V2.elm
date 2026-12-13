@@ -54,7 +54,7 @@ migrate_App_Model old =
     , seqSet = old.seqSet
     , seqDict = old.seqDict
     , kindSeqDict = SeqDict.map (\_ -> Maybe.map migrate_App_Kind) old.kindSeqDict
-    , kindData = List.map (LargeData.migrate migrate_App_Kind) old.kindData
+    , kindData = List.map LargeData.migrate old.kindData
     }
 
 
