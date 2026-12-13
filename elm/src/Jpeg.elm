@@ -4,16 +4,19 @@ module Jpeg exposing (decode, isJpeg)
 coded, 8-bit, greyscale or YCbCr with any chroma subsampling, with restart markers. Not
 progressive ones (an error), nor CMYK.
 
-The inverse DCT is the plain separable one, with a shortcut for blocks that are one flat
-colour, so it is correct rather than fast.
+A row of MCUs is decoded at a time and turned into rows of pixels, which go to
+Image.Rows (shrunk as they come), so only one row of blocks is ever in memory. Huffman
+codes up to 9 bits long are looked up in a table; the inverse DCT is the separable one,
+each 8-point pass split into its even and odd halves.
 
 -}
 
-import Array exposing (Array)
 import Bitwise
+import ByteWords
 import Bytes exposing (Bytes)
 import Bytes.Decode as BD
 import Dict exposing (Dict)
+import FlatArray exposing (FlatArray)
 import Image exposing (Pixels)
 
 
@@ -25,9 +28,14 @@ type alias Component =
     }
 
 
+{-| A Huffman table: how many codes of each length (1 to 16), the symbols in order of
+their codes, and `fast`: for each 9 bits, `symbol + 1024 * length` of the code they start
+with, or 0 when that code is longer.
+-}
 type alias Huffman =
-    { counts : Array Int
-    , symbols : Array Int
+    { counts : FlatArray Int
+    , symbols : FlatArray Int
+    , fast : FlatArray Int
     }
 
 
@@ -39,7 +47,7 @@ type alias Frame =
 
 
 type alias State =
-    { quant : Dict Int (Array Int)
+    { quant : Dict Int (FlatArray Int)
     , dc : Dict Int Huffman
     , ac : Dict Int Huffman
     , frame : Maybe Frame
@@ -54,77 +62,75 @@ isJpeg bytes =
     BD.decode (BD.map2 Tuple.pair BD.unsignedInt8 BD.unsignedInt8) bytes == Just ( 0xFF, 0xD8 )
 
 
-decode : Bytes -> Result String Pixels
-decode bytes =
+{-| The picture, shrunk to at most `limit` pixels across and down (Image.rows).
+-}
+decode : Int -> Bytes -> Result String Pixels
+decode limit bytes =
     if not (isJpeg bytes) then
         Err "not a JPEG"
 
     else
-        case BD.decode (allBytes (Bytes.width bytes)) bytes of
-            Just data ->
-                markers data 2 { quant = Dict.empty, dc = Dict.empty, ac = Dict.empty, frame = Nothing, restart = 0 }
-
-            Nothing ->
-                Err "broken JPEG"
+        markers limit { words = ByteWords.fromBytes bytes, length = Bytes.width bytes } 2 { quant = Dict.empty, dc = Dict.empty, ac = Dict.empty, frame = Nothing, restart = 0 }
 
 
-allBytes : Int -> BD.Decoder (Array Int)
-allBytes n =
-    BD.loop ( n, [] )
-        (\( left, acc ) ->
-            if left <= 0 then
-                BD.succeed (BD.Done (Array.fromList (List.reverse acc)))
-
-            else
-                BD.map (\byte -> BD.Loop ( left - 1, byte :: acc )) BD.unsignedInt8
-        )
+{-| The file's bytes (ByteWords.elm).
+-}
+type alias Data =
+    { words : FlatArray Int
+    , length : Int
+    }
 
 
-at : Array Int -> Int -> Int
-at array i =
-    Array.get i array |> Maybe.withDefault 0
+byte : Data -> Int -> Int
+byte data i =
+    ByteWords.byteAt i data.words
 
 
-word : Array Int -> Int -> Int
-word data i =
-    at data i * 256 + at data (i + 1)
+at : Int -> FlatArray Int -> Int
+at i array =
+    FlatArray.get i array |> Maybe.withDefault 0
+
+
+word : FlatArray Int -> Int -> Int
+word segment i =
+    at i segment * 256 + at (i + 1) segment
 
 
 
 -- MARKERS
 
 
-markers : Array Int -> Int -> State -> Result String Pixels
-markers data pos state =
-    if pos + 4 > Array.length data then
+markers : Int -> Data -> Int -> State -> Result String Pixels
+markers limit data pos state =
+    if pos + 4 > data.length then
         Err "JPEG cut short"
 
-    else if at data pos /= 0xFF then
+    else if byte data pos /= 0xFF then
         Err "broken JPEG"
 
     else
         let
             marker =
-                at data (pos + 1)
+                byte data (pos + 1)
 
             length =
-                word data (pos + 2)
+                byte data (pos + 2) * 256 + byte data (pos + 3)
 
             segment =
-                Array.slice (pos + 4) (pos + 2 + length) data
+                FlatArray.initialize (length - 2) (\i -> byte data (pos + 4 + i))
 
             next =
                 pos + 2 + length
         in
         if marker == 0xFF then
             -- Fill bytes.
-            markers data (pos + 1) state
+            markers limit data (pos + 1) state
 
         else if marker == 0xDB then
-            markers data next { state | quant = quantTables segment 0 state.quant }
+            markers limit data next { state | quant = quantTables segment 0 state.quant }
 
         else if marker == 0xC4 then
-            markers data next (huffmanTables segment 0 state)
+            markers limit data next (huffmanTables segment 0 state)
 
         else if marker == 0xC0 || marker == 0xC1 then
             case frame segment of
@@ -133,7 +139,7 @@ markers data pos state =
                         Err "JPEG too big"
 
                     else
-                        markers data next { state | frame = Just found }
+                        markers limit data next { state | frame = Just found }
 
                 Nothing ->
                     Err "unsupported JPEG"
@@ -145,38 +151,38 @@ markers data pos state =
             Err "unsupported JPEG"
 
         else if marker == 0xDD then
-            markers data next { state | restart = word segment 0 }
+            markers limit data next { state | restart = word segment 0 }
 
         else if marker == 0xDA then
-            scan data segment next state
+            scan limit data segment next state
 
         else if marker == 0xD9 then
             Err "JPEG without pixels"
 
         else
             -- APPn, COM and the rest: skipped.
-            markers data next state
+            markers limit data next state
 
 
-quantTables : Array Int -> Int -> Dict Int (Array Int) -> Dict Int (Array Int)
+quantTables : FlatArray Int -> Int -> Dict Int (FlatArray Int) -> Dict Int (FlatArray Int)
 quantTables segment pos tables =
-    if pos >= Array.length segment then
+    if pos >= FlatArray.length segment then
         tables
 
     else
         let
             info =
-                at segment pos
+                at pos segment
 
             wide =
                 Bitwise.shiftRightBy 4 info == 1
 
             table =
                 if wide then
-                    Array.initialize 64 (\k -> word segment (pos + 1 + 2 * k))
+                    FlatArray.initialize 64 (\k -> word segment (pos + 1 + 2 * k))
 
                 else
-                    Array.slice (pos + 1) (pos + 65) segment
+                    FlatArray.slice (pos + 1) (pos + 65) segment
         in
         quantTables segment
             (pos
@@ -191,26 +197,24 @@ quantTables segment pos tables =
             (Dict.insert (Bitwise.and info 15) table tables)
 
 
-huffmanTables : Array Int -> Int -> State -> State
+huffmanTables : FlatArray Int -> Int -> State -> State
 huffmanTables segment pos state =
-    if pos >= Array.length segment then
+    if pos >= FlatArray.length segment then
         state
 
     else
         let
             info =
-                at segment pos
+                at pos segment
 
             counts =
-                Array.slice (pos + 1) (pos + 17) segment
+                FlatArray.slice (pos + 1) (pos + 17) segment
 
             total =
-                Array.foldl (+) 0 counts
+                FlatArray.foldl (+) 0 counts
 
             table =
-                { counts = Array.append (Array.fromList [ 0 ]) counts
-                , symbols = Array.slice (pos + 17) (pos + 17 + total) segment
-                }
+                huffman (FlatArray.append (FlatArray.fromList [ 0 ]) counts) (FlatArray.slice (pos + 17) (pos + 17 + total) segment)
 
             id =
                 Bitwise.and info 15
@@ -225,11 +229,11 @@ huffmanTables segment pos state =
         huffmanTables segment (pos + 17 + total) state2
 
 
-frame : Array Int -> Maybe Frame
+frame : FlatArray Int -> Maybe Frame
 frame segment =
     let
         count =
-            at segment 5
+            at 5 segment
 
         components =
             List.map
@@ -238,15 +242,15 @@ frame segment =
                         base =
                             6 + 3 * i
                     in
-                    { id = at segment base
-                    , h = Bitwise.shiftRightBy 4 (at segment (base + 1))
-                    , v = Bitwise.and 15 (at segment (base + 1))
-                    , quant = at segment (base + 2)
+                    { id = at base segment
+                    , h = Bitwise.shiftRightBy 4 (at (base + 1) segment)
+                    , v = Bitwise.and 15 (at (base + 1) segment)
+                    , quant = at (base + 2) segment
                     }
                 )
                 (List.range 0 (count - 1))
     in
-    if at segment 0 /= 8 || not (count == 1 || count == 3) || List.any (\c -> c.h < 1 || c.v < 1 || c.h > 4 || c.v > 4) components then
+    if at 0 segment /= 8 || not (count == 1 || count == 3) || List.any (\c -> c.h < 1 || c.v < 1 || c.h > 4 || c.v > 4) components then
         Nothing
 
     else
@@ -254,26 +258,121 @@ frame segment =
 
 
 
+-- HUFFMAN CODES
+
+
+fastBits : Int
+fastBits =
+    9
+
+
+huffman : FlatArray Int -> FlatArray Int -> Huffman
+huffman counts symbols =
+    { counts = counts
+    , symbols = symbols
+    , fast =
+        FlatArray.initialize (2 ^ fastBits)
+            (\bitsAhead ->
+                slowSymbol counts symbols (\i -> Bitwise.and 1 (Bitwise.shiftRightBy (fastBits - 1 - i) bitsAhead)) fastBits 1 0 0 0
+                    |> max 0
+            )
+    }
+
+
+{-| The next symbol and its code's length, as `symbol + 1024 * length`; -1 if the bits
+there aren't a code.
+-}
+decodeSymbol : FlatArray Int -> Huffman -> Int -> Int
+decodeSymbol words table pos =
+    let
+        fast =
+            at (peek words pos fastBits) table.fast
+    in
+    if fast > 0 then
+        fast
+
+    else
+        slowSymbol table.counts table.symbols (\i -> peek words (pos + i) 1) 16 1 0 0 0
+
+
+{-| A code read a bit at a time (`bitAt i` is its bit `i`), at most `maxLength` bits.
+-}
+slowSymbol : FlatArray Int -> FlatArray Int -> (Int -> Int) -> Int -> Int -> Int -> Int -> Int -> Int
+slowSymbol counts symbols bitAt maxLength length code0 first index =
+    if length > maxLength then
+        -1
+
+    else
+        let
+            code =
+                code0 + bitAt (length - 1)
+
+            count =
+                at length counts
+        in
+        if code - count < first then
+            case FlatArray.get (index + code - first) symbols of
+                Just symbol ->
+                    symbol + 1024 * length
+
+                Nothing ->
+                    -1
+
+        else
+            slowSymbol counts symbols bitAt maxLength (length + 1) (code * 2) ((first + count) * 2) (index + count)
+
+
+{-| `n` bits (at most 16) from this bit on, the first the highest. The entropy-coded data
+is in 16-bit words, the first byte the high one.
+-}
+peek : FlatArray Int -> Int -> Int -> Int
+peek words pos n =
+    let
+        k =
+            Bitwise.shiftRightBy 4 pos
+
+        value =
+            at k words * 65536 + at (k + 1) words
+    in
+    Bitwise.and (Bitwise.shiftLeftBy n 1 - 1)
+        (Bitwise.shiftRightZfBy (32 - Bitwise.and pos 15 - n) value)
+
+
+{-| A coefficient of `size` bits: their value, or below zero when the first is 0.
+-}
+extend : Int -> Int -> Int
+extend size value =
+    if size == 0 then
+        0
+
+    else if value < Bitwise.shiftLeftBy (size - 1) 1 then
+        value - Bitwise.shiftLeftBy size 1 + 1
+
+    else
+        value
+
+
+
 -- THE SCAN
 
 
 {-| The entropy-coded data after SOS, without the stuffed zero bytes, cut at each restart
-marker.
+marker, each part as 16-bit words.
 -}
-segments : Array Int -> Int -> List Int -> List (Array Int) -> List (Array Int)
+segments : Data -> Int -> List Int -> List (FlatArray Int) -> List (FlatArray Int)
 segments data pos current done =
-    if pos >= Array.length data then
+    if pos >= data.length then
         List.reverse (finish current done)
 
     else
         let
-            byte =
-                at data pos
+            b =
+                byte data pos
         in
-        if byte == 0xFF then
+        if b == 0xFF then
             let
                 next =
-                    at data (pos + 1)
+                    byte data (pos + 1)
             in
             if next == 0 then
                 segments data (pos + 2) (0xFF :: current) done
@@ -288,14 +387,29 @@ segments data pos current done =
                 List.reverse (finish current done)
 
         else
-            segments data (pos + 1) (byte :: current) done
+            segments data (pos + 1) (b :: current) done
 
 
 {-| Ends the segment being read, whose bytes are in `current` last first.
 -}
-finish : List Int -> List (Array Int) -> List (Array Int)
+finish : List Int -> List (FlatArray Int) -> List (FlatArray Int)
 finish current done =
-    Array.fromList (List.reverse current) :: done
+    FlatArray.fromList (pairs (List.reverse current) []) :: done
+
+
+{-| Bytes two at a time as 16-bit words, the first the high byte (a last odd one with a 0).
+-}
+pairs : List Int -> List Int -> List Int
+pairs bytes done =
+    case bytes of
+        high :: low :: rest ->
+            pairs rest ((high * 256 + low) :: done)
+
+        [ high ] ->
+            List.reverse (high * 256 :: done)
+
+        [] ->
+            List.reverse done
 
 
 type alias ScanComponent =
@@ -303,12 +417,12 @@ type alias ScanComponent =
     , index : Int
     , dc : Huffman
     , ac : Huffman
-    , quant : Array Int
+    , quant : FlatArray Int
     }
 
 
-scan : Array Int -> Array Int -> Int -> State -> Result String Pixels
-scan data header next state =
+scan : Int -> Data -> FlatArray Int -> Int -> State -> Result String Pixels
+scan limit data header next state =
     case state.frame of
         Nothing ->
             Err "JPEG scan before its frame"
@@ -316,7 +430,7 @@ scan data header next state =
         Just found ->
             let
                 count =
-                    at header 0
+                    at 0 header
 
                 scanned : List (Maybe ScanComponent)
                 scanned =
@@ -324,10 +438,10 @@ scan data header next state =
                         (\i ->
                             let
                                 id =
-                                    at header (1 + 2 * i)
+                                    at (1 + 2 * i) header
 
                                 tables =
-                                    at header (2 + 2 * i)
+                                    at (2 + 2 * i) header
                             in
                             List.filter (\( _, c ) -> c.id == id) (List.indexedMap Tuple.pair found.components)
                                 |> List.head
@@ -348,11 +462,27 @@ scan data header next state =
                 Err "unsupported JPEG"
 
             else
-                decodeFrame found components state.restart (segments data next [] [])
+                decodeFrame limit found components state.restart (segments data next [] [])
 
 
-decodeFrame : Frame -> List ScanComponent -> Int -> List (Array Int) -> Result String Pixels
-decodeFrame found components restart parts =
+
+-- DECODING
+
+
+{-| Where decoding is: the segment being read (and those after it), the bit it reads
+next, the MCUs left before the next restart marker, and each component's DC prediction.
+-}
+type alias Reader =
+    { words : FlatArray Int
+    , rest : List (FlatArray Int)
+    , pos : Int
+    , left : Int
+    , predictions : List Int
+    }
+
+
+decodeFrame : Int -> Frame -> List ScanComponent -> Int -> List (FlatArray Int) -> Result String Pixels
+decodeFrame limit found components restart parts =
     let
         hMax =
             List.foldl (\c m -> max c.component.h m) 1 components
@@ -364,139 +494,135 @@ decodeFrame found components restart parts =
             List.length components == 1
 
         -- A single component's MCU is one block, whatever its sampling factors.
-        mcusAcross =
+        ( blocksWide, blocksHigh ) =
             if single then
-                (found.width + 7) // 8
+                ( \_ -> 1, \_ -> 1 )
 
             else
-                (found.width + 8 * hMax - 1) // (8 * hMax)
+                ( \c -> c.component.h, \c -> c.component.v )
+
+        mcuWidth =
+            if single then
+                8
+
+            else
+                8 * hMax
+
+        mcuHeight =
+            if single then
+                8
+
+            else
+                8 * vMax
+
+        mcusAcross =
+            (found.width + mcuWidth - 1) // mcuWidth
 
         mcusDown =
-            if single then
-                (found.height + 7) // 8
-
-            else
-                (found.height + 8 * vMax - 1) // (8 * vMax)
-
-        mcuCount =
-            mcusAcross * mcusDown
+            (found.height + mcuHeight - 1) // mcuHeight
 
         perPart =
             if restart > 0 then
                 restart
 
             else
-                mcuCount
+                mcusAcross * mcusDown
 
-        blocksAcross c =
-            if single then
-                mcusAcross
+        startReader : List (FlatArray Int) -> Maybe Reader
+        startReader rest =
+            case rest of
+                words :: more ->
+                    Just { words = words, rest = more, pos = 0, left = perPart, predictions = List.map (\_ -> 0) components }
 
-            else
-                mcusAcross * c.component.h
+                [] ->
+                    Nothing
 
-        -- Each component's blocks, by their place in its grid of blocks.
-        decodePart : Array Int -> Int -> Dict Int (List ( Int, Array Int )) -> Result String (Dict Int (List ( Int, Array Int )))
-        decodePart part firstMcu blocks0 =
+        -- One MCU: each component's blocks, in the order they come.
+        mcu : Reader -> Result String ( Reader, List (List (FlatArray Int)) )
+        mcu reader0 =
             let
-                lastMcu =
-                    min mcuCount (firstMcu + perPart)
-
-                mcuLoop : Int -> Int -> Array Int -> Dict Int (List ( Int, Array Int )) -> Result String (Dict Int (List ( Int, Array Int )))
-                mcuLoop mcu pos predictions blocks =
-                    if mcu >= lastMcu then
-                        Ok blocks
+                reader =
+                    if reader0.left <= 0 then
+                        startReader reader0.rest |> Maybe.withDefault { reader0 | words = FlatArray.empty, left = perPart }
 
                     else
-                        let
-                            mx =
-                                modBy mcusAcross mcu
+                        reader0
 
-                            my =
-                                mcu // mcusAcross
+                step : ScanComponent -> ( Result String ( Int, List Int ), List (List (FlatArray Int)) ) -> ( Result String ( Int, List Int ), List (List (FlatArray Int)) )
+                step c ( result, done ) =
+                    case result of
+                        Ok ( pos, predictionsLeft ) ->
+                            case predictionsLeft of
+                                prediction :: others ->
+                                    case blocks reader.words c (blocksWide c * blocksHigh c) pos prediction [] of
+                                        Ok ( pos2, prediction2, componentBlocks ) ->
+                                            ( Ok ( pos2, others ++ [ prediction2 ] ), componentBlocks :: done )
 
-                            placesOf c =
-                                if single then
-                                    [ ( 0, 0 ) ]
+                                        Err error ->
+                                            ( Err error, done )
 
-                                else
-                                    List.concatMap (\bv -> List.map (\bh -> ( bh, bv )) (List.range 0 (c.component.h - 1))) (List.range 0 (c.component.v - 1))
+                                [] ->
+                                    ( Ok ( pos, [] ), done )
 
-                            step : ScanComponent -> Result String ( Int, Array Int, Dict Int (List ( Int, Array Int )) ) -> Result String ( Int, Array Int, Dict Int (List ( Int, Array Int )) )
-                            step c result =
-                                case result of
-                                    Ok ( pos1, predictions1, blocks1 ) ->
-                                        List.foldl
-                                            (\( bh, bv ) inner ->
-                                                case inner of
-                                                    Ok ( pos2, predictions2, blocks2 ) ->
-                                                        case block part c (at predictions2 c.index) pos2 of
-                                                            Just ( pos3, prediction, samples ) ->
-                                                                let
-                                                                    placeIndex =
-                                                                        if single then
-                                                                            mcu
+                        Err error ->
+                            ( Err error, done )
+            in
+            case List.foldl step ( Ok ( reader.pos, reader.predictions ), [] ) components of
+                ( Ok ( pos, predictions ), done ) ->
+                    Ok ( { reader | pos = pos, predictions = predictions, left = reader.left - 1 }, List.reverse done )
 
-                                                                        else
-                                                                            (my * c.component.v + bv) * blocksAcross c + mx * c.component.h + bh
-                                                                in
-                                                                Ok
-                                                                    ( pos3
-                                                                    , Array.set c.index prediction predictions2
-                                                                    , Dict.update c.index
-                                                                        (\list -> Just (( placeIndex, samples ) :: Maybe.withDefault [] list))
-                                                                        blocks2
-                                                                    )
+                ( Err error, _ ) ->
+                    Err error
 
-                                                            Nothing ->
-                                                                Err "broken JPEG data"
+        -- A row of MCUs: each component's blocks, row by row of blocks, left to right.
+        mcuRow : Reader -> Result String ( Reader, List (FlatArray (FlatArray Int)) )
+        mcuRow reader0 =
+            let
+                loop i reader done =
+                    if i >= mcusAcross then
+                        Ok ( reader, List.reverse done )
 
-                                                    Err error ->
-                                                        Err error
-                                            )
-                                            (Ok ( pos1, predictions1, blocks1 ))
-                                            (placesOf c)
-
-                                    Err error ->
-                                        Err error
-                        in
-                        case List.foldl step (Ok ( pos, predictions, blocks )) components of
-                            Ok ( pos2, predictions2, blocks2 ) ->
-                                mcuLoop (mcu + 1) pos2 predictions2 blocks2
+                    else
+                        case mcu reader of
+                            Ok ( reader2, mcuBlocks ) ->
+                                loop (i + 1) reader2 (mcuBlocks :: done)
 
                             Err error ->
                                 Err error
             in
-            mcuLoop firstMcu 0 (Array.repeat (List.length components) 0) blocks0
+            case loop 0 reader0 [] of
+                Ok ( reader, mcus ) ->
+                    Ok
+                        ( reader
+                        , List.indexedMap
+                            (\ci c ->
+                                let
+                                    perMcu =
+                                        List.map (\m -> List.drop ci m |> List.head |> Maybe.withDefault []) mcus
+                                in
+                                -- Block (bx, by) of the MCU is the component's block bx + h * by in it.
+                                List.concatMap
+                                    (\by -> List.concatMap (\m -> List.take (blocksWide c) (List.drop (by * blocksWide c) m)) perMcu)
+                                    (List.range 0 (blocksHigh c - 1))
+                                    |> FlatArray.fromList
+                            )
+                            components
+                        )
 
-        decodeParts : List (Array Int) -> Int -> Dict Int (List ( Int, Array Int )) -> Result String (Dict Int (List ( Int, Array Int )))
-        decodeParts rest firstMcu blocks =
-            if firstMcu >= mcuCount then
-                Ok blocks
+                Err error ->
+                    Err error
 
-            else
-                case rest of
-                    part :: more ->
-                        case decodePart part firstMcu blocks of
-                            Ok blocks2 ->
-                                decodeParts more (firstMcu + perPart) blocks2
+        greyBlock =
+            FlatArray.repeat 64 128
 
-                            Err error ->
-                                Err error
-
-                    [] ->
-                        -- Data cut short: the rest stays grey.
-                        Ok blocks
-    in
-    case decodeParts parts 0 Dict.empty of
-        Ok blocks ->
+        pixelRows : Int -> List (FlatArray (FlatArray Int)) -> Image.Rows -> Image.Rows
+        pixelRows my planes shrinking =
             let
-                planes : List ( ScanComponent, Dict Int (Array Int) )
-                planes =
-                    List.map (\c -> ( c, Dict.fromList (Dict.get c.index blocks |> Maybe.withDefault []) )) components
+                top =
+                    my * mcuHeight
 
-                sample : ( ScanComponent, Dict Int (Array Int) ) -> Int -> Int -> Int
-                sample ( c, plane ) x y =
+                sample : ScanComponent -> FlatArray (FlatArray Int) -> Int -> Int -> Int
+                sample c plane x y =
                     let
                         cx =
                             if single then
@@ -511,58 +637,93 @@ decodeFrame found components restart parts =
 
                             else
                                 y * c.component.v // vMax
+
+                        across =
+                            mcusAcross * blocksWide c
                     in
-                    case Dict.get ((cy // 8) * blocksAcross c + cx // 8) plane of
+                    case FlatArray.get ((cy // 8) * across + cx // 8) plane of
                         Just samples ->
-                            at samples (modBy 8 cy * 8 + modBy 8 cx)
+                            at (Bitwise.and cx 7 * 8 + Bitwise.and cy 7) samples
 
                         Nothing ->
                             128
 
-                pixel : Int -> Int
-                pixel i =
-                    let
-                        x =
-                            modBy found.width i
-
-                        y =
-                            i // found.width
-                    in
-                    case planes of
-                        [ grey ] ->
+                -- A row's pixels, red, green, blue and alpha, made from its end back.
+                row y =
+                    case List.map2 Tuple.pair components planes of
+                        [ ( c, plane ) ] ->
                             let
-                                g =
-                                    sample grey x y
-                            in
-                            rgba g g g
+                                greys x done =
+                                    if x < 0 then
+                                        done
 
-                        [ luma, blue, red ] ->
+                                    else
+                                        let
+                                            g =
+                                                sample c plane x y
+                                        in
+                                        greys (x - 1) (g :: g :: g :: 255 :: done)
+                            in
+                            FlatArray.fromList (greys (found.width - 1) [])
+
+                        [ ( lumaC, luma ), ( blueC, blue ), ( redC, red ) ] ->
                             let
-                                yy =
-                                    toFloat (sample luma x y)
+                                colors x done =
+                                    if x < 0 then
+                                        done
 
-                                cb =
-                                    toFloat (sample blue x y - 128)
+                                    else
+                                        let
+                                            yy =
+                                                toFloat (sample lumaC luma x y)
 
-                                cr =
-                                    toFloat (sample red x y - 128)
+                                            cb =
+                                                toFloat (sample blueC blue x y - 128)
+
+                                            cr =
+                                                toFloat (sample redC red x y - 128)
+                                        in
+                                        colors (x - 1)
+                                            (clamp255 (yy + 1.402 * cr)
+                                                :: clamp255 (yy - 0.344136 * cb - 0.714136 * cr)
+                                                :: clamp255 (yy + 1.772 * cb)
+                                                :: 255
+                                                :: done
+                                            )
                             in
-                            rgba
-                                (clamp255 (yy + 1.402 * cr))
-                                (clamp255 (yy - 0.344136 * cb - 0.714136 * cr))
-                                (clamp255 (yy + 1.772 * cb))
+                            FlatArray.fromList (colors (found.width - 1) [])
 
                         _ ->
-                            0
+                            FlatArray.repeat (found.width * 4) 0
             in
-            Ok
-                { width = found.width
-                , height = found.height
-                , pixels = Array.initialize (found.width * found.height) pixel
-                }
+            List.foldl (\y acc -> Image.addRow (row y) acc)
+                shrinking
+                (List.range 0 (min mcuHeight (found.height - top) - 1))
 
-        Err error ->
-            Err error
+        greyRow =
+            List.map (\c -> FlatArray.repeat (mcusAcross * blocksWide c * blocksHigh c) greyBlock) components
+
+        rowsLoop : Int -> Maybe Reader -> Image.Rows -> Result String Image.Rows
+        rowsLoop my maybeReader shrinking =
+            if my >= mcusDown then
+                Ok shrinking
+
+            else
+                case maybeReader of
+                    Just reader ->
+                        case mcuRow reader of
+                            Ok ( reader2, planes ) ->
+                                rowsLoop (my + 1) (Just reader2) (pixelRows my planes shrinking)
+
+                            Err error ->
+                                Err error
+
+                    Nothing ->
+                        -- Data cut short: the rest stays grey.
+                        rowsLoop (my + 1) Nothing (pixelRows my greyRow shrinking)
+    in
+    rowsLoop 0 (startReader parts) (Image.rows limit found.width found.height)
+        |> Result.map Image.toPixels
 
 
 clamp255 : Float -> Int
@@ -570,214 +731,354 @@ clamp255 value =
     clamp 0 255 (round value)
 
 
-rgba : Int -> Int -> Int -> Int
-rgba r g b =
-    r * 16777216 + g * 65536 + b * 256 + 255
-
-
 
 -- BLOCKS
 
 
-{-| The bit at this position, the highest of each byte first.
+{-| `n` blocks of a component: the position after them, the last DC value (the next
+block's prediction), and their samples.
 -}
-bit : Array Int -> Int -> Int
-bit data pos =
-    Bitwise.and 1 (Bitwise.shiftRightBy (7 - modBy 8 pos) (at data (pos // 8)))
-
-
-bits : Array Int -> Int -> Int -> Int
-bits data pos n =
-    bitsHelp data pos n 0
-
-
-bitsHelp : Array Int -> Int -> Int -> Int -> Int
-bitsHelp data pos n value =
+blocks : FlatArray Int -> ScanComponent -> Int -> Int -> Int -> List (FlatArray Int) -> Result String ( Int, Int, List (FlatArray Int) )
+blocks words c n pos prediction done =
     if n <= 0 then
-        value
-
-    else
-        bitsHelp data (pos + 1) (n - 1) (value * 2 + bit data pos)
-
-
-{-| A coefficient of `size` bits: their value, or below zero when the first is 0.
--}
-extend : Int -> Int -> Int
-extend size value =
-    if size == 0 then
-        0
-
-    else if value < 2 ^ (size - 1) then
-        value - 2 ^ size + 1
-
-    else
-        value
-
-
-decodeSymbol : Array Int -> Huffman -> Int -> Maybe ( Int, Int )
-decodeSymbol data table pos =
-    decodeSymbolHelp data table pos 1 0 0 0
-
-
-decodeSymbolHelp : Array Int -> Huffman -> Int -> Int -> Int -> Int -> Int -> Maybe ( Int, Int )
-decodeSymbolHelp data table pos length code0 first index =
-    if length > 16 || pos >= Array.length data * 8 then
-        Nothing
+        Ok ( pos, prediction, List.reverse done )
 
     else
         let
-            code =
-                code0 + bit data pos
+            found =
+                decodeSymbol words c.dc pos
 
-            count =
-                at table.counts length
+            size =
+                Bitwise.and found 1023
+
+            pos2 =
+                pos + Bitwise.shiftRightBy 10 found
+
+            dc =
+                prediction + extend size (peek words pos2 size)
         in
-        if code - count < first then
-            Array.get (index + code - first) table.symbols |> Maybe.map (\symbol -> ( symbol, pos + 1 ))
+        if found < 0 then
+            Err "broken JPEG data"
 
         else
-            decodeSymbolHelp data table (pos + 1) (length + 1) (code * 2) ((first + count) * 2) (index + count)
-
-
-{-| One 8 x 8 block: the position after it, its DC value (the next block's prediction),
-and its 64 samples, row by row.
--}
-block : Array Int -> ScanComponent -> Int -> Int -> Maybe ( Int, Int, Array Int )
-block data c prediction pos =
-    case decodeSymbol data c.dc pos of
-        Just ( size, pos2 ) ->
-            let
-                dc =
-                    prediction + extend size (bits data pos2 size)
-            in
-            case acCoefficients data c (pos2 + size) 1 (Array.set 0 (dc * at c.quant 0) (Array.repeat 64 0)) of
-                Just ( pos3, coefficients ) ->
-                    Just ( pos3, dc, inverseDct coefficients )
+            case acCoefficients words c (pos2 + size) 1 [] of
+                Just coefficients ->
+                    blocks words c (n - 1) coefficients.pos dc (inverseDct (toFloat (dc * at 0 c.quant)) coefficients.rows coefficients.nonzero :: done)
 
                 Nothing ->
-                    Nothing
-
-        Nothing ->
-            Nothing
+                    Err "broken JPEG data"
 
 
-acCoefficients : Array Int -> ScanComponent -> Int -> Int -> Array Int -> Maybe ( Int, Array Int )
-acCoefficients data c pos k coefficients =
+{-| The AC coefficients of a block, from the `k`th (in zigzag order) on: those not zero,
+each as `row * 8 + column + 64 * (its value, dequantized, + 2^20)` (one number below 2^27,
+so there is nothing to allocate but the list), and which rows have any (a bit each).
+-}
+acCoefficients : FlatArray Int -> ScanComponent -> Int -> Int -> List Int -> Maybe { pos : Int, rows : Int, nonzero : List Int }
+acCoefficients words c pos k nonzero =
     if k >= 64 then
-        Just ( pos, coefficients )
+        Just { pos = pos, rows = rowsOf nonzero 0, nonzero = nonzero }
 
     else
-        case decodeSymbol data c.ac pos of
-            Just ( rs, pos2 ) ->
-                let
-                    run =
-                        Bitwise.shiftRightBy 4 rs
+        let
+            found =
+                decodeSymbol words c.ac pos
 
-                    size =
-                        Bitwise.and 15 rs
-                in
-                if size == 0 then
-                    if run == 15 then
-                        acCoefficients data c pos2 (k + 16) coefficients
+            rs =
+                Bitwise.and found 1023
 
-                    else
-                        Just ( pos2, coefficients )
+            pos2 =
+                pos + Bitwise.shiftRightBy 10 found
 
-                else
-                    let
-                        k2 =
-                            k + run
-                    in
-                    if k2 >= 64 then
-                        Nothing
+            run =
+                Bitwise.shiftRightBy 4 rs
 
-                    else
-                        acCoefficients data
-                            c
-                            (pos2 + size)
-                            (k2 + 1)
-                            (Array.set (at zigzag k2) (extend size (bits data pos2 size) * at c.quant k2) coefficients)
+            size =
+                Bitwise.and 15 rs
+        in
+        if found < 0 then
+            Nothing
 
-            Nothing ->
+        else if size == 0 then
+            if run == 15 then
+                acCoefficients words c pos2 (k + 16) nonzero
+
+            else
+                Just { pos = pos2, rows = rowsOf nonzero 0, nonzero = nonzero }
+
+        else
+            let
+                k2 =
+                    k + run
+            in
+            if k2 >= 64 then
                 Nothing
 
+            else
+                acCoefficients words
+                    c
+                    (pos2 + size)
+                    (k2 + 1)
+                    ((at k2 zigzag + 64 * (clamp -1048575 1048575 (extend size (peek words pos2 size) * at k2 c.quant) + 1048576)) :: nonzero)
 
-zigzag : Array Int
+
+{-| Which rows the coefficients are in, a bit each.
+-}
+rowsOf : List Int -> Int -> Int
+rowsOf nonzero rows =
+    case nonzero of
+        coefficient :: rest ->
+            rowsOf rest (Bitwise.or rows (Bitwise.shiftLeftBy (Bitwise.shiftRightBy 3 (Bitwise.and coefficient 63)) 1))
+
+        [] ->
+            rows
+
+
+zigzag : FlatArray Int
 zigzag =
-    Array.fromList
+    FlatArray.fromList
         [ 0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63 ]
 
 
-{-| cos((2x + 1) u pi / 16), times 1/sqrt 2 for u = 0, halved: at x * 8 + u.
+
+-- THE INVERSE DCT
+
+
+{-| Eight numbers: a row or a column of a block.
 -}
-cosines : Array Float
-cosines =
-    Array.initialize 64
-        (\i ->
-            let
-                x =
-                    i // 8
-
-                u =
-                    modBy 8 i
-
-                scale =
-                    if u == 0 then
-                        1 / sqrt 2
-
-                    else
-                        1
-            in
-            scale * cos (toFloat ((2 * x + 1) * u) * pi / 16) / 2
-        )
+type alias Eight =
+    { a0 : Float
+    , a1 : Float
+    , a2 : Float
+    , a3 : Float
+    , a4 : Float
+    , a5 : Float
+    , a6 : Float
+    , a7 : Float
+    }
 
 
-inverseDct : Array Int -> Array Int
-inverseDct coefficients =
-    let
-        flat =
-            Array.foldl (\value ( i, isFlat ) -> ( i + 1, isFlat && (i == 0 || value == 0) )) ( 0, True ) coefficients
-                |> Tuple.second
-    in
-    if flat then
-        Array.repeat 64 (clamp 0 255 (round (toFloat (at coefficients 0) / 8 + 128)))
+zeros : Eight
+zeros =
+    Eight 0 0 0 0 0 0 0 0
+
+
+{-| A block's 64 samples, column by column (sample (x, y) at x * 8 + y), from its DC
+value and its other coefficients (as acCoefficients gives them), dequantized.
+-}
+inverseDct : Float -> Int -> List Int -> FlatArray Int
+inverseDct dc rows nonzero =
+    if List.isEmpty nonzero then
+        FlatArray.repeat 64 (clamp 0 255 (round (dc / 8 + 128)))
 
     else
         let
-            cosAt i =
-                Array.get i cosines |> Maybe.withDefault 0
+            rowAt v =
+                if v == 0 || Bitwise.and rows (Bitwise.shiftLeftBy v 1) /= 0 then
+                    idct8
+                        (rowCoefficients v
+                            nonzero
+                            (if v == 0 then
+                                dc
 
-            coefficient i =
-                toFloat (at coefficients i)
+                             else
+                                0
+                            )
+                            0
+                            0
+                            0
+                            0
+                            0
+                            0
+                            0
+                        )
 
-            -- Along each row first (u), then down (v).
-            rows : Array Float
-            rows =
-                Array.initialize 64
-                    (\i ->
-                        let
-                            v =
-                                i // 8
+                else
+                    zeros
 
-                            x =
-                                modBy 8 i
-                        in
-                        sum8 (\u -> cosAt (x * 8 + u) * coefficient (v * 8 + u))
-                    )
+            first =
+                rowAt 0
+
+            second =
+                rowAt 1
+
+            third =
+                rowAt 2
+
+            fourth =
+                rowAt 3
+
+            fifth =
+                rowAt 4
+
+            sixth =
+                rowAt 5
+
+            seventh =
+                rowAt 6
+
+            eighth =
+                rowAt 7
+
+            column x0 x1 x2 x3 x4 x5 x6 x7 =
+                idct8 (Eight x0 x1 x2 x3 x4 x5 x6 x7)
         in
-        Array.initialize 64
-            (\i ->
-                let
-                    y =
-                        i // 8
-
-                    x =
-                        modBy 8 i
-                in
-                clamp 0 255 (round (sum8 (\v -> cosAt (y * 8 + v) * (Array.get (v * 8 + x) rows |> Maybe.withDefault 0)) + 128))
+        FlatArray.fromList
+            (columnSamples (column first.a0 second.a0 third.a0 fourth.a0 fifth.a0 sixth.a0 seventh.a0 eighth.a0)
+                (columnSamples (column first.a1 second.a1 third.a1 fourth.a1 fifth.a1 sixth.a1 seventh.a1 eighth.a1)
+                    (columnSamples (column first.a2 second.a2 third.a2 fourth.a2 fifth.a2 sixth.a2 seventh.a2 eighth.a2)
+                        (columnSamples (column first.a3 second.a3 third.a3 fourth.a3 fifth.a3 sixth.a3 seventh.a3 eighth.a3)
+                            (columnSamples (column first.a4 second.a4 third.a4 fourth.a4 fifth.a4 sixth.a4 seventh.a4 eighth.a4)
+                                (columnSamples (column first.a5 second.a5 third.a5 fourth.a5 fifth.a5 sixth.a5 seventh.a5 eighth.a5)
+                                    (columnSamples (column first.a6 second.a6 third.a6 fourth.a6 fifth.a6 sixth.a6 seventh.a6 eighth.a6)
+                                        (columnSamples (column first.a7 second.a7 third.a7 fourth.a7 fifth.a7 sixth.a7 seventh.a7 eighth.a7) [])
+                                    )
+                                )
+                            )
+                        )
+                    )
+                )
             )
 
 
-sum8 : (Int -> Float) -> Float
-sum8 f =
-    f 0 + f 1 + f 2 + f 3 + f 4 + f 5 + f 6 + f 7
+{-| A column's samples, put in front of `rest`.
+-}
+columnSamples : Eight -> List Int -> List Int
+columnSamples e rest =
+    toSample e.a0 :: toSample e.a1 :: toSample e.a2 :: toSample e.a3 :: toSample e.a4 :: toSample e.a5 :: toSample e.a6 :: toSample e.a7 :: rest
+
+
+toSample : Float -> Int
+toSample value =
+    clamp 0 255 (round (value + 128))
+
+
+{-| Row `v`'s coefficients, from the list of those that aren't zero.
+-}
+rowCoefficients : Int -> List Int -> Float -> Float -> Float -> Float -> Float -> Float -> Float -> Float -> Eight
+rowCoefficients v nonzero zero one two three four five six seven =
+    case nonzero of
+        coefficient :: rest ->
+            let
+                place =
+                    Bitwise.and coefficient 63
+            in
+            if Bitwise.shiftRightBy 3 place /= v then
+                rowCoefficients v rest zero one two three four five six seven
+
+            else
+                let
+                    value =
+                        toFloat (Bitwise.shiftRightBy 6 coefficient - 1048576)
+                in
+                case Bitwise.and place 7 of
+                    0 ->
+                        rowCoefficients v rest value one two three four five six seven
+
+                    1 ->
+                        rowCoefficients v rest zero value two three four five six seven
+
+                    2 ->
+                        rowCoefficients v rest zero one value three four five six seven
+
+                    3 ->
+                        rowCoefficients v rest zero one two value four five six seven
+
+                    4 ->
+                        rowCoefficients v rest zero one two three value five six seven
+
+                    5 ->
+                        rowCoefficients v rest zero one two three four value six seven
+
+                    6 ->
+                        rowCoefficients v rest zero one two three four five value seven
+
+                    _ ->
+                        rowCoefficients v rest zero one two three four five six value
+
+        [] ->
+            Eight zero one two three four five six seven
+
+
+{-| cos (k pi / 16) / 2: the 8-point inverse DCT's constants (the DC one also times
+1 / sqrt 2).
+-}
+cos1 : Float
+cos1 =
+    cos (pi / 16) / 2
+
+
+cos2 : Float
+cos2 =
+    cos (2 * pi / 16) / 2
+
+
+cos3 : Float
+cos3 =
+    cos (3 * pi / 16) / 2
+
+
+cos4 : Float
+cos4 =
+    cos (4 * pi / 16) / 2
+
+
+cos5 : Float
+cos5 =
+    cos (5 * pi / 16) / 2
+
+
+cos6 : Float
+cos6 =
+    cos (6 * pi / 16) / 2
+
+
+cos7 : Float
+cos7 =
+    cos (7 * pi / 16) / 2
+
+
+{-| The 8-point inverse DCT: out x = sum over u of c(u) cos ((2x + 1) u pi / 16) / 2 times
+in u, where c(0) = 1 / sqrt 2 and c(u) = 1 otherwise. The even coefficients give what
+x and 7 - x share, the odd ones what they differ by.
+-}
+idct8 : Eight -> Eight
+idct8 e =
+    let
+        -- cos4 = cos (pi / 4) / 2 is also the DC's 1 / (2 sqrt 2).
+        dcPlus =
+            (e.a0 + e.a4) * cos4
+
+        dcMinus =
+            (e.a0 - e.a4) * cos4
+
+        twoSixA =
+            e.a2 * cos2 + e.a6 * cos6
+
+        twoSixB =
+            e.a2 * cos6 - e.a6 * cos2
+
+        evenA =
+            dcPlus + twoSixA
+
+        evenD =
+            dcPlus - twoSixA
+
+        evenB =
+            dcMinus + twoSixB
+
+        evenC =
+            dcMinus - twoSixB
+
+        oddA =
+            e.a1 * cos1 + e.a3 * cos3 + e.a5 * cos5 + e.a7 * cos7
+
+        oddB =
+            e.a1 * cos3 - e.a3 * cos7 - e.a5 * cos1 - e.a7 * cos5
+
+        oddC =
+            e.a1 * cos5 - e.a3 * cos1 + e.a5 * cos7 + e.a7 * cos3
+
+        oddD =
+            e.a1 * cos7 - e.a3 * cos5 + e.a5 * cos3 - e.a7 * cos1
+    in
+    Eight (evenA + oddA) (evenB + oddB) (evenC + oddC) (evenD + oddD) (evenD - oddD) (evenC - oddC) (evenB - oddB) (evenA - oddA)

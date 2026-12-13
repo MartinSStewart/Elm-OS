@@ -37,23 +37,19 @@ decode body =
     let
         decoded =
             if Png.isPng body then
-                Png.decode body
+                Png.decode maxSize body
 
             else if Jpeg.isJpeg body then
-                Jpeg.decode body
+                Jpeg.decode maxSize body
 
             else
                 Err "not a PNG or JPEG"
     in
     Result.map
         (\pixels ->
-            let
-                shrunk =
-                    Image.shrinkToFit maxSize pixels
-            in
-            { width = shrunk.width
-            , height = shrunk.height
-            , image = Image.fromPixels shrunk
+            { width = pixels.width
+            , height = pixels.height
+            , image = Image.fromPixels pixels
             }
         )
         decoded
