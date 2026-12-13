@@ -676,6 +676,12 @@ pub enum ToElm {
     /// Whether the computer is low on memory (memory.rs): at start, and whenever it
     /// changes.
     Memory { low: bool },
+    /// The data disk (persist.rs): at start, and whenever one of these changes. `low`:
+    /// under a tenth of it is free; `free_mib` is how much is (MiB), sent again while
+    /// low as it changes. `not_saving`: why nothing is written to it until the next
+    /// restart (a write failed, or the host fell back to the built-in build, which
+    /// mustn't overwrite the Model a newer build saved), or null while saving.
+    Storage { low: bool, free_mib: u64, not_saving: Option<String> },
 }
 
 /// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
@@ -1050,6 +1056,7 @@ mod tests {
             ToElm::AsyncFailed { .. } => "asyncFailed",
             ToElm::AsyncOutOfMemory { .. } => "asyncOutOfMemory",
             ToElm::Memory { .. } => "memory",
+            ToElm::Storage { .. } => "storage",
             ToElm::AudioGraph { .. } => "audioGraph",
             ToElm::AudioNeed { .. } => "audioNeed",
             ToElm::AudioRestarted => "audioRestarted",
@@ -1058,7 +1065,7 @@ mod tests {
             ToElm::File { .. } => "file",
         }
     }
-    const TO_ELM_TAGS: usize = 53;
+    const TO_ELM_TAGS: usize = 54;
 
     #[test]
     fn reads_the_render_example() {

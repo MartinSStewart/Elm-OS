@@ -119,6 +119,7 @@
     {"file": {"path": "/media/sdb1/song.mid", "data": [77, 84, 104, 100]}},
     {"file": {"path": "/media/sdb1/gone.mid", "data": null}},
     {"asyncOutOfMemory": {"id": "async 3"}},
-    {"memory": {"low": true}}
+    {"memory": {"low": true}},
+    {"storage": {"low": true, "freeMib": 90, "notSaving": "the built-in build is running"}}
   ]
 }

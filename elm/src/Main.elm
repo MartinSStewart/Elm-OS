@@ -173,6 +173,8 @@ type Input
     | AsyncOutOfMemory String
       -- Whether the computer is low on memory (the warning).
     | MemoryLow Bool
+      -- How the data disk is (the low-space and not-saving warnings).
+    | StorageChanged HostMessage.StorageState
 
 
 {-| What a message from the host (HostMessage.elm) means here.
@@ -381,6 +383,9 @@ toInput message =
         HostMessage.Memory low ->
             Ok (MemoryLow low)
 
+        HostMessage.Storage storage ->
+            Ok (StorageChanged storage)
+
         HostMessage.AudioGraph _ _ ->
             Err "audio graphs are for the audio process (Persist.elm)"
 
@@ -510,6 +515,9 @@ type alias Model =
 
     -- Whether the computer is low on memory (the host says), which shows the warning.
     , memoryLow : Bool
+
+    -- How the data disk is (the host says): low on space, or not written to.
+    , storage : HostMessage.StorageState
     }
 
 
@@ -659,6 +667,7 @@ init =
     , asyncJobs = SeqDict.empty
     , outOfMemory = []
     , memoryLow = False
+    , storage = { low = False, freeMiB = 0, notSaving = Nothing }
     }
 
 
@@ -955,6 +964,15 @@ step event model =
 
               else
                 { model | memoryLow = low }
+            , []
+            )
+
+        StorageChanged storage ->
+            ( if (storage.low && not model.storage.low) || (storage.notSaving /= Nothing && model.storage.notSaving == Nothing) then
+                showDebug { model | storage = storage }
+
+              else
+                { model | storage = storage }
             , []
             )
 
@@ -4503,7 +4521,8 @@ sizeToString coord =
 
 
 {-| What needs attention, at the top of the Debug app (which opens when one comes,
-`showDebug`): an upgrade going on, a newer build that needs a reflash, low memory.
+`showDebug`): an upgrade going on, a newer build that needs a reflash, low memory,
+nothing being saved, a data disk low on space.
 Jobs whose worker ran out of memory are listed there too (`outOfMemory`).
 -}
 notices : Model -> List String
@@ -4515,6 +4534,18 @@ notices model =
             model.reflashNeeded
         , if model.memoryLow then
             Just "The computer is low on memory. Closing apps frees some."
+
+          else
+            Nothing
+        , Maybe.map
+            (\why -> "Nothing is being saved until the next restart (" ++ why ++ "). Changes made until then will be lost.")
+            model.storage.notSaving
+        , if model.storage.low then
+            Just
+                ("The data disk is running low on space: "
+                    ++ String.fromInt model.storage.freeMiB
+                    ++ " MiB free. When it is full, nothing more is saved."
+                )
 
           else
             Nothing

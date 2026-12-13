@@ -38,7 +38,8 @@
 //!      back and the old build started again.
 //!
 //! A build on the data disk that fails to draw its first frame three times running
-//! is given up on until the next boot, for the built-in one.
+//! is given up on until the next boot, for the built-in one, which saves nothing
+//! (persist::stop_saving): it may not read the newer build's Model, and mustn't save over it.
 //!
 //! A program that leaves a frame unanswered for 30 seconds (ELMOS_HANG_SECS) has hung,
 //! and is stopped like one that crashed. A program that hangs or crashes after drawing
@@ -97,7 +98,7 @@ fn hang_after() -> Duration {
 
 /// The messages that describe how things are, of which only the newest matters, in
 /// the order a new program gets them: the displays first, as Elm expects.
-const LATEST_KINDS: usize = 14;
+const LATEST_KINDS: usize = 15;
 
 fn latest_slot(msg: &ToElm) -> Option<usize> {
     Some(match msg {
@@ -115,6 +116,7 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         ToElm::Sleeps { .. } => 11,
         ToElm::MidiDevices { .. } => 12,
         ToElm::Memory { .. } => 13,
+        ToElm::Storage { .. } => 14,
         ToElm::Frame { .. }
         | ToElm::Button { .. }
         | ToElm::Wheel { .. }
@@ -693,6 +695,12 @@ fn supervise() {
         undrawn = if drawn { 0 } else { undrawn + 1 };
         if undrawn >= 3 && build.is_some() {
             log!("host", "{} didn't draw a frame three times running; running the built-in build until the next boot", programs::describe(&build));
+            // The built-in build is older: it may not read the Model that build saved, and
+            // would start afresh and save over it, so nothing is saved until the next boot.
+            crate::persist::stop_saving(format!(
+                "the built-in build is running because {} didn't start, and it mustn't save over that build's Model",
+                programs::describe(&build)
+            ));
             state().build = None;
             undrawn = 0;
             failures = 0;

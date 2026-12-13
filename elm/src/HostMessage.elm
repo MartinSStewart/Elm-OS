@@ -1,4 +1,4 @@
-module HostMessage exposing (HttpFailure(..), ToElm(..), decode, decodeNumbered)
+module HostMessage exposing (HttpFailure(..), StorageState, ToElm(..), decode, decodeNumbered)
 
 {-| What the host sends on `fromHost` (Effect.elm): Elm's copy of host/protocol's
 `ToElm`, one variant for each of its variants, in the same order, and `decode`, which
@@ -167,6 +167,16 @@ type ToElm
     | AsyncOutOfMemory String
       -- Whether the computer is low on memory: at start, and when it changes.
     | Memory Bool
+      -- The data disk: at start, and when it changes.
+    | Storage StorageState
+
+
+{-| How the data disk is (host persist.rs): whether it is low on space (under a tenth
+free), how many MiB are free, and why nothing is written to it until the next restart,
+if it isn't.
+-}
+type alias StorageState =
+    { low : Bool, freeMiB : Int, notSaving : Maybe String }
 
 
 sleepReport : BD.Decoder DebugInfo.Types.SleepReport
@@ -415,6 +425,12 @@ decoder =
 
                     52 ->
                         BD.map Memory P.decodeBool
+
+                    53 ->
+                        BD.map3 (\low freeMiB notSaving -> Storage { low = low, freeMiB = freeMiB, notSaving = notSaving })
+                            P.decodeBool
+                            P.decodeUnsigned
+                            (P.decodeMaybe P.decodeString)
 
                     _ ->
                         BD.fail
