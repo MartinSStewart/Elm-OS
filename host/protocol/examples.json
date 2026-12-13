@@ -116,6 +116,8 @@
     {"midiDevices": {"devices": [{"id": 1796342400000123, "name": "MC70"}, {"id": 7, "name": "Keyboard"}]}},
     {"midi": {"device": 1796342400000123, "time": 1796342400250, "data": [144, 60, 100, 64, 0]}},
     {"file": {"path": "/media/sdb1/song.mid", "data": [77, 84, 104, 100]}},
-    {"file": {"path": "/media/sdb1/gone.mid", "data": null}}
+    {"file": {"path": "/media/sdb1/gone.mid", "data": null}},
+    {"asyncOutOfMemory": {"id": "async 3"}},
+    {"memory": {"low": true}}
   ]
 }

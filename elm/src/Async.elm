@@ -10,8 +10,12 @@ The answer comes back from the host like an HTTP response, as a message with the
 id (HostMessage.AsyncAnswer, or AsyncFailed), which `answer` reads. Main keeps the jobs
 waiting for an answer in its Model (`asyncJobs`), so a restart, a power cut or a switch
 to a newer build (whose migration migrates them) doesn't lose one: Persist starts them
-again. A job is pure, so it gives the same answer. The only error is a worker that
-crashed (ran out of memory, say), which isn't started again.
+again. A job is pure, so it gives the same answer.
+
+An app always gets its answer, or none: never an error. If the computer runs out of
+memory and the kernel kills the worker (HostMessage.AsyncOutOfMemory), Main's low-memory
+warning lists the job, to run again or stop; a stopped job is never answered. A worker
+that crashes (a bug) is logged and its job dropped, unanswered.
 
 -}
 

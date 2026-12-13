@@ -671,6 +671,14 @@ pub enum ToElm {
         #[serde(with = "serde_bytes")]
         data: Option<Vec<u8>>,
     },
+    /// `Effect::Async` got no answer because the kernel's OOM killer killed its worker:
+    /// the computer ran out of memory. The program asks whether to run the job again
+    /// (it sends `Effect::Async` again) or drop it. Counts as an answer, like
+    /// `AsyncFailed`.
+    AsyncOutOfMemory { id: String },
+    /// Whether the computer is low on memory (memory.rs): at start, and whenever it
+    /// changes.
+    Memory { low: bool },
 }
 
 /// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
@@ -1032,6 +1040,8 @@ mod tests {
             ToElm::AsyncJob { .. } => "asyncJob",
             ToElm::AsyncAnswer { .. } => "asyncAnswer",
             ToElm::AsyncFailed { .. } => "asyncFailed",
+            ToElm::AsyncOutOfMemory { .. } => "asyncOutOfMemory",
+            ToElm::Memory { .. } => "memory",
             ToElm::AudioGraph { .. } => "audioGraph",
             ToElm::AudioNeed { .. } => "audioNeed",
             ToElm::AudioRestarted => "audioRestarted",
@@ -1040,7 +1050,7 @@ mod tests {
             ToElm::File { .. } => "file",
         }
     }
-    const TO_ELM_TAGS: usize = 51;
+    const TO_ELM_TAGS: usize = 53;
 
     #[test]
     fn reads_the_render_example() {

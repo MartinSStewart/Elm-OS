@@ -9,6 +9,7 @@
 //!   <- Effect::AsyncDone { id, answer }
 //!   -> ToElm::AsyncAnswer { id, answer }   to the program, logged like any answer
 //!   or ToElm::AsyncFailed { id, message }  if the worker crashed or couldn't start
+//!   or ToElm::AsyncOutOfMemory { id }      if the OOM killer killed it
 //!
 //! `job` and `answer` are the program's own encoding (Elm's Workers.Job and
 //! Workers.Answer, in Wire3): only the program and its workers read them. A worker
@@ -200,7 +201,7 @@ fn run_on(mut worker: Worker, id: &str, job: Vec<u8>) -> (ToElm, Option<Worker>)
     let message = ToElm::AsyncJob { id: id.to_owned(), job }.to_bytes();
     let payload = protocol::from_host_payload(None, &message);
     if let Err(e) = link::write_message(&mut worker.stream, link::FROM_HOST, &payload) {
-        return (failed(id, worker, &format!("couldn't send it the job ({e})")), None);
+        return (failed(id, worker, &format!("couldn't send it the job ({e})"), false), None);
     }
     loop {
         match link::read_message(&mut worker.stream) {
@@ -219,19 +220,28 @@ fn run_on(mut worker: Worker, id: &str, job: Vec<u8>) -> (ToElm, Option<Worker>)
                 Err(e) => log!("workers", "couldn't read a worker's effects ({e})"),
             },
             Ok((kind, _)) => log!("workers", "a message of kind {kind} from a worker"),
-            Err(_) => return (failed(id, worker, "it stopped"), None),
+            Err(_) => return (failed(id, worker, "it stopped", true), None),
         }
     }
 }
 
-/// The worker ended without answering: says how.
-fn failed(id: &str, mut worker: Worker, what: &str) -> ToElm {
+/// The worker ended without answering: says how. Killed by SIGKILL, which only the
+/// kernel's OOM killer sends it (`program_started`'s kills are of jobs whose answers
+/// are dropped anyway), it ran out of memory: the program asks whether to run it again.
+fn failed(id: &str, mut worker: Worker, what: &str, ended: bool) -> ToElm {
     use std::os::unix::process::ExitStatusExt;
-    let _ = worker.child.kill();
+    // A worker whose socket closed is ending by itself: wait for it, as our own kill
+    // would look like the OOM killer's. One that is still there is killed.
+    if !ended {
+        let _ = worker.child.kill();
+    }
     let how = match worker.child.wait() {
         Ok(status) => match (status.code(), status.signal()) {
             (Some(code), _) => format!("exit status {code}"),
-            (_, Some(libc::SIGKILL)) => "killed (SIGKILL; out of memory?)".to_owned(),
+            (_, Some(libc::SIGKILL)) if ended => {
+                log!("workers", "job {id}: the worker was killed: out of memory");
+                return ToElm::AsyncOutOfMemory { id: id.to_owned() };
+            }
             (_, Some(libc::SIGSEGV)) => "crashed (SIGSEGV)".to_owned(),
             (_, Some(sig)) => format!("signal {sig}"),
             (None, None) => "unknown".to_owned(),

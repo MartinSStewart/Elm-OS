@@ -161,6 +161,11 @@ type ToElm
     | Midi Int Time.Posix Bytes
       -- A file Effect.ReadFile asked for, or Nothing if it couldn't be read.
     | File String (Maybe Bytes)
+      -- id: Effect.Async got no answer because the computer ran out of memory and its
+      -- worker was killed. Main asks whether to run it again.
+    | AsyncOutOfMemory String
+      -- Whether the computer is low on memory: at start, and when it changes.
+    | Memory Bool
 
 
 sleepReport : BD.Decoder DebugInfo.Types.SleepReport
@@ -403,6 +408,12 @@ decoder =
 
                     50 ->
                         BD.map2 File P.decodeString (P.decodeMaybe P.decodeBytes)
+
+                    51 ->
+                        BD.map AsyncOutOfMemory P.decodeString
+
+                    52 ->
+                        BD.map Memory P.decodeBool
 
                     _ ->
                         BD.fail

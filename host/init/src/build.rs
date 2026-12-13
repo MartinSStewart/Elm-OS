@@ -141,6 +141,24 @@ static NATIVE_TOOL: Mutex<Option<u32>> = Mutex::new(None);
 /// Whether the native half of the build going now is running, so a newer request stops it.
 static NATIVE: AtomicBool = AtomicBool::new(false);
 
+/// Whether memory.rs stopped the native half of the build going now: the computer ran
+/// low on memory, so the quick build stays.
+static STOPPED_FOR_MEMORY: AtomicBool = AtomicBool::new(false);
+
+/// The computer is low on memory (memory.rs): stops the native compile, if one is
+/// going, rather than let it push the computer into swap or the OOM killer. The quick
+/// build stays; the next build compiles natively again.
+pub fn stop_native_for_memory() {
+    if NATIVE.load(Ordering::SeqCst) {
+        if let Some(pid) = *NATIVE_TOOL.lock().unwrap_or_else(|e| e.into_inner()) {
+            log!("build", "low on memory: stopping the native build");
+            STOPPED_FOR_MEMORY.store(true, Ordering::SeqCst);
+            // SAFETY: a plain system call; the pid is our own child's, still waited for.
+            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+        }
+    }
+}
+
 fn queue() -> std::sync::MutexGuard<'static, Queue> {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -572,6 +590,7 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
     let object = work.join("elm.o");
     let _ = std::fs::remove_file(&object);
     let mut workers = codegen_workers()?;
+    STOPPED_FOR_MEMORY.store(false, Ordering::SeqCst);
     loop {
         let compiled = run(
             "Compiling",
@@ -594,6 +613,12 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
             // Killed, and not for a newer build: the kernel ran out of memory (the compile
             // is what it kills first, see set_idle), the estimate in codegen_workers being
             // short. One piece at a time takes the least.
+            Err(_) if STOPPED_FOR_MEMORY.load(Ordering::SeqCst) => {
+                return Err(fail(
+                    "Compiling",
+                    "The computer ran low on memory, so the native compile was stopped and the quick build stays.",
+                ));
+            }
             Err(failure) if was_killed(&failure.1) && !superseded() => {
                 if workers > 1 {
                     log!("build", "the native compile ran out of memory with {workers} pieces at once: again with 1");

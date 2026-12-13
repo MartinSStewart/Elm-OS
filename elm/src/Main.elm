@@ -164,8 +164,15 @@ type Input
       -- A folder on a USB stick (under /media) listed, and a file read, for the MIDI app.
     | MidiDir String (Maybe (List String))
     | MidiFile String (Maybe Bytes)
-      -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`).
+      -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`). Err is a
+      -- bug (the worker crashed, or its answer couldn't be read): it is logged, and an
+      -- app never sees it.
     | AsyncResponse String (Result String Workers.Answer)
+      -- A job's worker was killed because the computer ran out of memory: the
+      -- low-memory warning asks whether to run it again (`outOfMemory`).
+    | AsyncOutOfMemory String
+      -- Whether the computer is low on memory (the warning).
+    | MemoryLow Bool
 
 
 {-| What a message from the host (HostMessage.elm) means here.
@@ -368,6 +375,12 @@ toInput message =
         HostMessage.AsyncFailed id why ->
             Ok (AsyncResponse id (Err why))
 
+        HostMessage.AsyncOutOfMemory id ->
+            Ok (AsyncOutOfMemory id)
+
+        HostMessage.Memory low ->
+            Ok (MemoryLow low)
+
         HostMessage.AudioGraph _ _ ->
             Err "audio graphs are for the audio process (Persist.elm)"
 
@@ -489,6 +502,14 @@ type alias Model =
     -- they are saved with the Model and migrated with it, and started again after a
     -- restart (Persist's restartJobs). `update` keeps it, from the effects and answers.
     , asyncJobs : SeqDict String Workers.Job
+
+    -- Jobs in `asyncJobs` whose worker the computer ran out of memory for, in the order
+    -- it happened: the low-memory warning lists them, to run again or stop. Persist
+    -- doesn't start them again after a restart.
+    , outOfMemory : List String
+
+    -- Whether the computer is low on memory (the host says), which shows the warning.
+    , memoryLow : Bool
     }
 
 
@@ -636,6 +657,8 @@ init =
     , testFacts = Nothing
     , testSoundAt = Nothing
     , asyncJobs = SeqDict.empty
+    , outOfMemory = []
+    , memoryLow = False
     }
 
 
@@ -706,7 +729,7 @@ trackJobs msg effects jobs =
 restartJobs : List String -> Model -> List Effect
 restartJobs inFlight model =
     SeqDict.toList model.asyncJobs
-        |> List.filter (\( id, _ ) -> not (List.member id inFlight))
+        |> List.filter (\( id, _ ) -> not (List.member id inFlight) && not (List.member id model.outOfMemory))
         |> List.map (\( id, job ) -> Effect.Async { id = id, job = job })
 
 
@@ -901,30 +924,33 @@ step event model =
                     )
 
                 Just (WebViewerJob picture) ->
-                    ( { model
-                        | webViewer =
-                            WebViewer.gotPicture
-                                picture
-                                (case result of
-                                    Ok (Workers.PictureDecoded decoded) ->
-                                        decoded
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            ( { model | webViewer = WebViewer.gotPicture picture decoded model.webViewer }, [] )
 
-                                    Ok (Workers.SelfTestDone _) ->
-                                        Err "the answer wasn't a picture's"
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
-                                    Ok (Workers.TypeChecked _) ->
-                                        Err "the answer wasn't a picture's"
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
-                                    Err error ->
-                                        Err error
-                                )
-                                model.webViewer
-                      }
-                    , []
-                    )
+                        Err error ->
+                            ( model, [ asyncBug id error ] )
 
                 Nothing ->
                     ( model, [] )
+
+        AsyncOutOfMemory id ->
+            if SeqDict.member id model.asyncJobs then
+                ( { model | outOfMemory = List.filter ((/=) id) model.outOfMemory ++ [ id ] }, [] )
+
+            else
+                -- Not one the Model keeps (a Code app type check, which `draw` starts):
+                -- the type check takes it as failed, and starts it again when it can.
+                step (AsyncResponse id (Err "the computer ran out of memory")) model
+
+        MemoryLow low ->
+            ( { model | memoryLow = low }, [] )
 
         Frame time posix ->
             let
@@ -2041,6 +2067,12 @@ appButton id =
         CancelPowerButton ->
             Nothing
 
+        RetryJobButton _ ->
+            Nothing
+
+        StopJobButton _ ->
+            Nothing
+
         BrightnessDownButton ->
             Nothing
 
@@ -2282,6 +2314,24 @@ clickElement model id =
 
         CancelPowerButton ->
             ( { model | confirmPower = Nothing }, [] )
+
+        RetryJobButton jobId ->
+            ( { model | outOfMemory = List.filter ((/=) jobId) model.outOfMemory }
+            , case SeqDict.get jobId model.asyncJobs of
+                Just job ->
+                    [ Async.run jobId job ]
+
+                Nothing ->
+                    []
+            )
+
+        StopJobButton jobId ->
+            ( { model
+                | outOfMemory = List.filter ((/=) jobId) model.outOfMemory
+                , asyncJobs = SeqDict.remove jobId model.asyncJobs
+              }
+            , []
+            )
 
         BrightnessDownButton ->
             changeBrightness -1 model
@@ -2929,6 +2979,31 @@ asyncRequestIdToString request =
             "async_webviewer_" ++ WebViewer.requestIdToString picture
 
 
+{-| A worker's answer that can't happen (a bug): logged, and the job dropped.
+-}
+asyncBug : String -> String -> Effect
+asyncBug id why =
+    Effect.Log ("async job " ++ id ++ " got no answer (a bug): " ++ why)
+
+
+{-| What the low-memory warning calls a job.
+-}
+jobName : String -> String
+jobName id =
+    case stringToAsyncRequestId id of
+        Just SelfTestJob ->
+            "The workers' self test"
+
+        Just (TypeCheckJob _) ->
+            "A Code app type check"
+
+        Just (WebViewerJob _) ->
+            "Decoding a picture in the web viewer"
+
+        Nothing ->
+            id
+
+
 stringToAsyncRequestId : String -> Maybe AsyncRequestId
 stringToAsyncRequestId string =
     case String.split "_" string of
@@ -3463,6 +3538,12 @@ dragSelect focus mouse position model =
             model
 
         CancelPowerButton ->
+            model
+
+        RetryJobButton _ ->
+            model
+
+        StopJobButton _ ->
             model
 
         BrightnessDownButton ->
@@ -4354,12 +4435,14 @@ displayUi model display =
             )
             (windows model display)
         ++ (if display.id == (mainDisplay model).id then
-                case noticeText model of
+                (case noticeText model of
                     Just text ->
                         [ notice model text ]
 
                     Nothing ->
                         []
+                )
+                    ++ memoryWarning model
 
             else
                 []
@@ -5283,6 +5366,55 @@ changeBrightness direction model =
 toolbarHeight : Int
 toolbarHeight =
     8 + 2 * 3 + Quantity.unwrap (Sprite.lineHeight App.bodySize)
+
+
+{-| In the main display's bottom left corner, while the computer is low on memory or a
+job's worker ran out of it: says so, and for each such job a Retry button (which runs
+it again) and a Stop button (which drops it: the app never gets its answer).
+-}
+memoryWarning : Model -> List ( Coord UiPixels, Ui.Element UiId )
+memoryWarning model =
+    let
+        small =
+            Ui.paddingXY 6 3
+
+        lines : List (Ui.Element UiId)
+        lines =
+            (if model.memoryLow then
+                [ Ui.colorText Color.errorColor "The computer is low on memory. Closing apps frees some." ]
+
+             else
+                []
+            )
+                ++ List.map
+                    (\id ->
+                        Ui.row
+                            8
+                            [ Ui.text (jobName id ++ " ran out of memory.")
+                            , Ui.button { id = RetryJobButton id, pad = small } (Ui.text "Retry")
+                            , Ui.button { id = StopJobButton id, pad = small } (Ui.text "Stop")
+                            ]
+                    )
+                    model.outOfMemory
+    in
+    if List.isEmpty lines then
+        []
+
+    else
+        let
+            element : Ui.Element UiId
+            element =
+                Ui.el { pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }
+                    (Ui.el
+                        { pad = Ui.paddingXY 10 6
+                        , style =
+                            Ui.BorderAndFill
+                                { borderWidth = 2, borderColor = Color.errorColor, fillColor = Color.fillColor }
+                        }
+                        (Ui.column 6 lines)
+                    )
+        in
+        [ ( Coord.xy 0 (Coord.yRaw (Display.uiSize (mainDisplay model)) - Coord.yRaw (Ui.size element)), element ) ]
 
 
 {-| In the bottom right corner: while the host switches to a newer build, or when the

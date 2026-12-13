@@ -139,7 +139,8 @@ pub fn send(msg: &ToElm) {
     if let ToElm::HttpResponse { id, .. }
     | ToElm::HttpError { id, .. }
     | ToElm::AsyncAnswer { id, .. }
-    | ToElm::AsyncFailed { id, .. } = msg
+    | ToElm::AsyncFailed { id, .. }
+    | ToElm::AsyncOutOfMemory { id } = msg
     {
         if s.stream.is_none() {
             s.queue.push(msg.clone());
@@ -163,7 +164,7 @@ pub fn answer(program: u64, msg: &ToElm) {
 pub fn drop_async(mut dropped: Vec<String>) {
     let mut s = state();
     s.queue.retain(|m| match m {
-        ToElm::AsyncAnswer { id, .. } | ToElm::AsyncFailed { id, .. } => {
+        ToElm::AsyncAnswer { id, .. } | ToElm::AsyncFailed { id, .. } | ToElm::AsyncOutOfMemory { id } => {
             dropped.push(id.clone());
             false
         }
@@ -204,7 +205,8 @@ pub fn flush_queue() {
         if let ToElm::HttpResponse { id, .. }
         | ToElm::HttpError { id, .. }
         | ToElm::AsyncAnswer { id, .. }
-        | ToElm::AsyncFailed { id, .. } = &msg
+        | ToElm::AsyncFailed { id, .. }
+        | ToElm::AsyncOutOfMemory { id } = &msg
         {
             s.http_in_flight.retain(|i| i != id);
         }

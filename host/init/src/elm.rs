@@ -97,7 +97,7 @@ fn hang_after() -> Duration {
 
 /// The messages that describe how things are, of which only the newest matters, in
 /// the order a new program gets them: the displays first, as Elm expects.
-const LATEST_KINDS: usize = 13;
+const LATEST_KINDS: usize = 14;
 
 fn latest_slot(msg: &ToElm) -> Option<usize> {
     Some(match msg {
@@ -114,6 +114,7 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         ToElm::Mouse { .. } => 10,
         ToElm::Sleeps { .. } => 11,
         ToElm::MidiDevices { .. } => 12,
+        ToElm::Memory { .. } => 13,
         ToElm::Frame { .. }
         | ToElm::Button { .. }
         | ToElm::Wheel { .. }
@@ -146,6 +147,7 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::AsyncJob { .. }
         | ToElm::AsyncAnswer { .. }
         | ToElm::AsyncFailed { .. }
+        | ToElm::AsyncOutOfMemory { .. }
         | ToElm::AudioGraph { .. }
         | ToElm::AudioNeed { .. }
         | ToElm::AudioRestarted
@@ -198,7 +200,8 @@ fn http_answer(msg: &ToElm) -> Option<&str> {
         ToElm::HttpResponse { id, .. }
         | ToElm::HttpError { id, .. }
         | ToElm::AsyncAnswer { id, .. }
-        | ToElm::AsyncFailed { id, .. } => Some(id),
+        | ToElm::AsyncFailed { id, .. }
+        | ToElm::AsyncOutOfMemory { id } => Some(id),
         _ => None,
     }
 }
@@ -1020,6 +1023,7 @@ fn spawn_with(build: &Build, kind: Kind) -> std::io::Result<(std::process::Child
     // a worker reads the ones its job names there too. Without a data disk nothing is
     // written: Persist takes no snapshot.
     command.env("ECO_LARGE_DATA_DIR", crate::persist::large_data_dir());
+    command.env("ECO_LARGE_DATA_RAM", crate::memory::large_data_ram().to_string());
     if kind == Kind::Program {
         command.stderr(Stdio::piped()); // forward_stderr
     }
@@ -1075,7 +1079,7 @@ fn connect(stream: &UnixStream, pid: u32) -> u64 {
     if switched {
         let mut dropped = dropped;
         s.queue.retain(|m| match &m.msg {
-            ToElm::AsyncAnswer { id, .. } | ToElm::AsyncFailed { id, .. } => {
+            ToElm::AsyncAnswer { id, .. } | ToElm::AsyncFailed { id, .. } | ToElm::AsyncOutOfMemory { id } => {
                 dropped.push(id.clone());
                 false
             }
