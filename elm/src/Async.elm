@@ -53,4 +53,4 @@ answer bytes =
             Ok decoded
 
         Nothing ->
-            Err "the worker's answer couldn't be read (it ran another build)"
+            Err "can't happen (a bug)"
