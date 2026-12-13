@@ -6,15 +6,15 @@
 //!   Effect::Http { id, method, url, headers, body, timeoutMs }
 //!   -> ToElm::HttpResponse { id, status, body }   any status, 404 included
 //!
-//! A body of protocol::HTTP_BODY_INLINE_MAX bytes or more is written to the LargeData
+//! A body of protocol::BODY_INLINE_MAX bytes or more is written to the LargeData
 //! directory on the data disk first (`store`), and the message names its file
-//! (HttpBody::Stored), so the message log doesn't hold it and Elm keeps it on the disk
+//! (Body::Stored), so the message log doesn't hold it and Elm keeps it on the disk
 //! (as a LargeData Bytes) until it's used.
 //!   -> ToElm::HttpError { id, error: badUrl | timeout | network, message }
 //!
 //! Bodies both ways are bytes, as they are on the wire: nothing here reads them as text.
 
-use protocol::{HttpBody, HttpFailure, ToElm};
+use protocol::{Body, HttpFailure, ToElm};
 use std::io::Write;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -113,15 +113,15 @@ pub fn request(req: Request) {
 
 /// The body as the message carries it: in a file of the LargeData directory if it is big
 /// and there is a data disk (and the file could be written), otherwise as it is.
-pub fn stored(body: Vec<u8>) -> HttpBody {
-    let Some(dir) = crate::large_data_dir().filter(|_| body.len() >= protocol::HTTP_BODY_INLINE_MAX) else {
-        return HttpBody::Inline(body);
+pub fn stored(body: Vec<u8>) -> Body {
+    let Some(dir) = crate::large_data_dir().filter(|_| body.len() >= protocol::BODY_INLINE_MAX) else {
+        return Body::Inline(body);
     };
     match store(&dir, &body) {
-        Ok(key) => HttpBody::Stored { key },
+        Ok(key) => Body::Stored { key },
         Err(err) => {
             log!("http", "couldn't write a {}-byte body to the disk ({err}); sending it as it is", body.len());
-            HttpBody::Inline(body)
+            Body::Inline(body)
         }
     }
 }

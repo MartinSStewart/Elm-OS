@@ -529,7 +529,7 @@ pub enum ToElm {
         web_sockets_open: Vec<String>,
     },
     /// Any status, 404 included. The body as it came, so not necessarily text.
-    HttpResponse { id: String, status: u16, body: HttpBody },
+    HttpResponse { id: String, status: u16, body: Body },
     HttpError { id: String, error: HttpFailure, message: String },
     /// Sorted; null if the directory can't be listed.
     Dir { path: String, entries: Option<Vec<String>> },
@@ -627,7 +627,7 @@ pub enum ToElm {
     },
     /// The answer to `Effect::Async`, from a worker, as it sent it: like an HTTP body,
     /// in a LargeData file when it is big (so the message log stays small).
-    AsyncAnswer { id: String, answer: HttpBody },
+    AsyncAnswer { id: String, answer: Body },
     /// `Effect::Async` got no answer: the worker crashed or was killed (it ran out of
     /// memory, say), or couldn't be started. `message` says which.
     AsyncFailed { id: String, message: String },
@@ -777,13 +777,13 @@ pub enum WiredState {
     Failed,
 }
 
-/// An HTTP response's body. A big one is written to the LargeData directory before the
-/// message is logged, so neither the log nor the message carries it: `Stored` names the
-/// file, which holds the body as Wire.elm writes Bytes (its length, as Lamdera writes an
+/// An HTTP response's body or a worker's answer. A big one is written to the LargeData
+/// directory before the message is logged, so neither the log nor the message carries
+/// it: `Stored` names the file, which holds the body as Wire.elm writes Bytes (its length, as Lamdera writes an
 /// Int, then the bytes), so it is the same file Elm's LargeData.store would write for it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub enum HttpBody {
+pub enum Body {
     Inline(#[serde(with = "serde_bytes")] Vec<u8>),
     /// `LargeData.stored`'s key: the file's name (the SHA-256 of what it holds), then
     /// `-h-0` (no value hash: Elm works it out when it first needs it).
@@ -794,15 +794,15 @@ pub enum HttpBody {
 /// body or worker answer, which the host wrote. Kept at start while the log holds it.
 pub fn stored_file(msg: &ToElm) -> Option<String> {
     match msg {
-        ToElm::HttpResponse { body: HttpBody::Stored { key }, .. } | ToElm::AsyncAnswer { answer: HttpBody::Stored { key }, .. } => {
+        ToElm::HttpResponse { body: Body::Stored { key }, .. } | ToElm::AsyncAnswer { answer: Body::Stored { key }, .. } => {
             Some(key.split('-').next().unwrap_or_default().to_owned())
         }
         _ => None,
     }
 }
 
-/// Bodies (and worker answers) at least this big are `HttpBody::Stored`, when there is a data disk.
-pub const HTTP_BODY_INLINE_MAX: usize = 64 * 1024;
+/// Bodies (and worker answers) at least this big are `Body::Stored`, when there is a data disk.
+pub const BODY_INLINE_MAX: usize = 64 * 1024;
 
 /// Where LargeData's files are, on the data disk: eco's LargeData kernel writes them
 /// (as ECO_LARGE_DATA_DIR tells it), and the host writes big HTTP bodies there.

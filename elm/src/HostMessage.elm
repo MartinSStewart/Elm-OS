@@ -291,7 +291,7 @@ decoder =
                             (P.decodeList P.decodeString)
 
                     16 ->
-                        BD.map3 httpResponse P.decodeString P.decodeUnsigned httpBody
+                        BD.map3 httpResponse P.decodeString P.decodeUnsigned largeBody
 
                     17 ->
                         BD.map3 HttpError P.decodeString httpFailure P.decodeString
@@ -380,7 +380,7 @@ decoder =
                         BD.map2 AsyncJob P.decodeString P.decodeBytes
 
                     43 ->
-                        BD.map2 asyncAnswer P.decodeString httpBody
+                        BD.map2 asyncAnswer P.decodeString largeBody
 
                     44 ->
                         BD.map2 AsyncFailed P.decodeString P.decodeString
@@ -646,11 +646,11 @@ maybeIpv4 text =
 
 
 {-| The body as it came, or the file the host wrote it to (a big one, before logging the
-message: protocol's HttpBody), which LargeData reads only when it is used; Nothing when
+message: protocol's Body), which LargeData reads only when it is used; Nothing when
 that file isn't there.
 -}
-httpBody : BD.Decoder (Maybe (LargeData Bytes))
-httpBody =
+largeBody : BD.Decoder (Maybe (LargeData Bytes))
+largeBody =
     P.decodeUnsigned
         |> BD.andThen
             (\tag ->
