@@ -5616,8 +5616,19 @@ convFn env depth oldTy newTy =
 conv : Env -> Int -> Ty -> Ty -> String -> ( Conv, Set Key )
 conv env depth oldTy newTy value =
     let
-        mismatch =
+        hint =
             changedConv (hole ("was " ++ describeTy env.mig.old oldTy ++ ", is " ++ describeTy env.mig.new newTy)) Set.empty
+
+        -- Before giving up, look through the user's aliases: a type alias is only another
+        -- name for its type (a record that moved into an alias in another module is the
+        -- same record).
+        mismatch =
+            case ( expandAlias env.mig.defs oldTy, expandAlias env.mig.defs newTy ) of
+                ( Nothing, Nothing ) ->
+                    hint
+
+                ( o, n ) ->
+                    conv env depth (Maybe.withDefault oldTy o) (Maybe.withDefault newTy n) value
     in
     case ( oldTy, newTy ) of
         ( TUnit, TUnit ) ->
@@ -5669,6 +5680,61 @@ conv env depth oldTy newTy value =
 
         _ ->
             mismatch
+
+
+{-| The type a type alias of the user's stands for, with its arguments put in, or
+Nothing when `ty` isn't one.
+-}
+expandAlias : Dict Key Def -> Ty -> Maybe Ty
+expandAlias defs ty =
+    case ty of
+        TNamed key args ->
+            case Dict.get key defs of
+                Just def ->
+                    case def.body of
+                        Alias body ->
+                            if List.length def.generics == List.length args then
+                                Just (substituteVars (Dict.fromList (List.map2 Tuple.pair def.generics args)) body)
+
+                            else
+                                Nothing
+
+                        Custom _ ->
+                            Nothing
+
+                Nothing ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+substituteVars : Dict String Ty -> Ty -> Ty
+substituteVars vars ty =
+    case ty of
+        TVar v ->
+            Dict.get v vars |> Maybe.withDefault ty
+
+        TTuple items ->
+            TTuple (List.map (substituteVars vars) items)
+
+        TRecord fields ->
+            TRecord (List.map (Tuple.mapSecond (substituteVars vars)) fields)
+
+        TNamed key args ->
+            TNamed key (List.map (substituteVars vars) args)
+
+        TUnit ->
+            ty
+
+        TFunction ->
+            ty
+
+        TExtensibleRecord ->
+            ty
+
+        TUnknown _ ->
+            ty
 
 
 convNamed : Env -> Int -> ( Key, List Ty ) -> ( Key, List Ty ) -> String -> Maybe ( Conv, Set Key )
