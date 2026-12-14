@@ -6,8 +6,12 @@
 #                  switch to without restarting (host/init/src/elm.rs)
 #   elm.gz         the same, gzipped (about a sixth of the size): what hosts download
 #                  since there is one (host/init/src/update.rs); older hosts take `elm`
+#   assets.gz      the program's assets (build/assets/assets, see elm/assets), when it
+#                  has any: gzipped, each file as its name's length (4 bytes, big-endian),
+#                  its name, its length (8 bytes) and its bytes
 #   manifest.json  {"commit", "hostVersion", "modelVersion", "elmSha256", "elmGz",
-#                  "modelShape", "modelStructure"}: elmSha256 is the unzipped program's;
+#                  "modelShape", "modelStructure", "assets"}: elmSha256 is the unzipped
+#                  program's; "assets" is how many files assets.gz holds (0: there is none);
 #                  a computer
 #                  can only switch to it if its own host has that hostVersion
 #                  (tools/host-version.sh, /etc/elmos/host-version); otherwise the
@@ -24,9 +28,19 @@ commit=$(git rev-parse HEAD)
 if ! git diff --quiet HEAD -- 2>/dev/null; then commit="$commit-dirty"; fi
 model=$(ls elm/src/Evergreen | sed -n 's/^V\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
 elm_sha=$(sha256sum build/release/elm | cut -d' ' -f1)
+assets=$(python3 -I -c '
+import gzip, os, struct, sys
+src, out = sys.argv[1], sys.argv[2]
+names = sorted(os.listdir(src)) if os.path.isdir(src) else []
+if names:
+    with gzip.GzipFile(out, "wb", 9, mtime=0) as z:
+        for name in names:
+            data = open(os.path.join(src, name), "rb").read()
+            z.write(struct.pack(">I", len(name)) + name.encode() + struct.pack(">Q", len(data)) + data)
+print(len(names))' build/assets/assets build/release/assets.gz)
 # modelShape and modelStructure: build/wire/src/model-shape and model-structure
 # (tools/wire), so a computer that switched to this build can still tell whether a
 # build it compiles itself keeps the Model's types (host/init/src/build.rs).
-python3 -I -c 'import json, sys; print(json.dumps({"commit": sys.argv[1], "hostVersion": sys.argv[2], "modelVersion": int(sys.argv[3]), "elmSha256": sys.argv[4], "elmGz": True, "modelShape": open(sys.argv[5]).read(), "modelStructure": open(sys.argv[6]).read()}))' \
-  "$commit" "$(tools/host-version.sh)" "${model:-0}" "$elm_sha" build/wire/src/model-shape build/wire/src/model-structure > build/release/manifest.json
+python3 -I -c 'import json, sys; print(json.dumps({"commit": sys.argv[1], "hostVersion": sys.argv[2], "modelVersion": int(sys.argv[3]), "elmSha256": sys.argv[4], "elmGz": True, "modelShape": open(sys.argv[5]).read(), "modelStructure": open(sys.argv[6]).read(), "assets": int(sys.argv[7])}))' \
+  "$commit" "$(tools/host-version.sh)" "${model:-0}" "$elm_sha" build/wire/src/model-shape build/wire/src/model-structure "$assets" > build/release/manifest.json
 cat build/release/manifest.json

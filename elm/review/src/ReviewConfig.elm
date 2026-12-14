@@ -53,9 +53,11 @@ config =
     -- part of eco's compiler (tools/format/README.md), kept close to eco's code so fixes
     -- can be copied across, so it isn't held to these rules. src/WireGen is tools/wire's
     -- code generators, which the program itself doesn't use (tools/wire/cli runs them).
+    -- src/Assets and src/AssetKeys.elm are tools/wire's modules for the assets (elm/assets).
     List.map
         (Review.Rule.ignoreErrorsForDirectories
-            [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/" ]
+            [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/" ]
+            >> Review.Rule.ignoreErrorsForFiles [ "src/AssetKeys.elm" ]
         )
         rules
 

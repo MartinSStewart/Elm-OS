@@ -420,6 +420,9 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
     let name = format!("local-js-{}", &js_hash[..12]);
     let manifest = manifest(&shape, &js_hash, types_changed, commit.as_deref());
     if !(programs::exists(&name) && running_build.as_deref() == Some(name.as_str())) {
+        // The running build's assets: the sources' Assets modules are its (tools/wire stops
+        // a build whose assets' types changed, which only a computer's `make` can remake).
+        programs::copy_assets(&running_build, &name).map_err(|e| fail("Installing the quick build", format!("copying the assets: {e}")))?;
         programs::install_js(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the quick build", e.to_string()))?;
     }
     Ok(Quick { name: Some(name), shape, js_hash, wire, types_changed, commit })
@@ -631,6 +634,7 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
         return Err(fail("Installing the build", "This build is the one running already: nothing changed."));
     }
     let manifest = manifest(&quick.shape, &quick.js_hash, quick.types_changed, quick.commit.as_deref());
+    programs::copy_assets(&elm::running_build(), &name).map_err(|e| fail("Installing the build", format!("copying the assets: {e}")))?;
     programs::install(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the build", e.to_string()))?;
     Ok(name)
 }

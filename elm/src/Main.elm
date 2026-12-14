@@ -60,6 +60,7 @@ import Json.Encode as E
 import Keyboard exposing (Key(..))
 import LargeData exposing (LargeData)
 import MidiViewer
+import MidiViewer.Songs
 import MidiViewer.Types
 import ModelTree
 import ModelViewer
@@ -80,6 +81,7 @@ import Scroll
 import SeqDict exposing (SeqDict)
 import SoundVolume
 import Sprite exposing (Triangle)
+import SpritePictures
 import TextInput
 import TextInputMultiline
 import TicTacToe
@@ -4863,6 +4865,14 @@ testFacts model uis =
     , -- Each screenshot's time, read through LargeData: a screenshot whose file is gone
       -- stops the program (scripts/test-persist.py).
       json "screenshots" (E.list (\shot -> E.int (Time.posixToMillis (LargeData.get shot).time)) model.screenshots)
+    , -- The assets' sizes, read from their files: the MIDI app's songs (bytes) and the first
+      -- sprite's 2x picture (pixels) (scripts/test-persist.py).
+      json "assets"
+        (E.list E.int
+            (List.map (\song -> Bytes.width (LargeData.get song.file)) MidiViewer.Songs.builtIn
+                ++ List.map (\( name, _ ) -> String.length (SpritePictures.get 2 name).rgba // 8) (List.take 1 SpritePictures.all)
+            )
+        )
     , json "code" (Code.testFact model.code)
     , json "typecheck"
         (case TypeCheck.progress model.typeCheck of

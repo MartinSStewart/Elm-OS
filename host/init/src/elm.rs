@@ -1020,6 +1020,8 @@ fn spawn_with(build: &Build, kind: Kind) -> std::io::Result<(std::process::Child
     // a worker reads the ones its job names there too. Without a data disk nothing is
     // written: Persist takes no snapshot.
     command.env("ECO_LARGE_DATA_DIR", crate::persist::large_data_dir());
+    // The build's assets (programs::assets_dir), values made when it was built.
+    command.env("ECO_LARGE_DATA_ASSETS", programs::assets_dir(build));
     if kind == Kind::Program {
         command.stderr(Stdio::piped()); // forward_stderr
     }

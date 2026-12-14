@@ -245,6 +245,74 @@ fn install_as(name: &str, file: &str, program: &[u8], manifest: &str) -> std::io
     std::fs::File::open(&dir)?.sync_all()
 }
 
+/// The build's assets (elm/assets, made when it was built, see elm/src/WireGen/Generate.elm):
+/// the `assets` directory beside its program, where eco's LargeData kernel reads them
+/// (ECO_LARGE_DATA_ASSETS, elm.rs). A value of one that the Model keeps is copied to
+/// /data/large by the snapshot that first reaches it, so a later build needn't have it.
+pub fn assets_dir(build: &Build) -> PathBuf {
+    path(build).parent().map(|dir| dir.join("assets")).unwrap_or_else(|| PathBuf::from("assets"))
+}
+
+/// Gives build `name` its assets, before `install` puts its program there: `files`, each
+/// a name and its bytes, in programs/<name>/assets (written whole, then renamed).
+pub fn install_assets(name: &str, files: &[(String, Vec<u8>)]) -> std::io::Result<()> {
+    install_assets_with(name, |part| {
+        for (file, bytes) in files {
+            if file.is_empty() || file.starts_with('.') || file.contains('/') {
+                return Err(std::io::Error::other(format!("{file:?} isn't an asset's name")));
+            }
+            let mut f = std::fs::File::create(part.join(file))?;
+            std::io::Write::write_all(&mut f, bytes)?;
+            f.sync_all()?;
+        }
+        Ok(())
+    })
+}
+
+/// Gives build `name` the assets of build `from` (a build made on this computer has the
+/// running build's, build.rs), unless it is `from`: linked where they are on the same
+/// disk, copied otherwise (the built-in build's are in the initramfs).
+pub fn copy_assets(from: &Build, name: &str) -> std::io::Result<()> {
+    if from.as_deref() == Some(name) {
+        return Ok(());
+    }
+    let source = assets_dir(from);
+    install_assets_with(name, |part| {
+        let entries = match std::fs::read_dir(&source) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        for entry in entries {
+            let entry = entry?;
+            if !entry.file_type()?.is_file() {
+                continue;
+            }
+            let to = part.join(entry.file_name());
+            if std::fs::hard_link(entry.path(), &to).is_err() {
+                std::fs::copy(entry.path(), &to)?;
+                std::fs::File::open(&to)?.sync_all()?;
+            }
+        }
+        Ok(())
+    })
+}
+
+fn install_assets_with(name: &str, fill: impl FnOnce(&std::path::Path) -> std::io::Result<()>) -> std::io::Result<()> {
+    if !valid_name(name) {
+        return Err(std::io::Error::other(format!("{name:?} isn't a build name")));
+    }
+    let dir = persist::Disk::path(&format!("programs/{name}"));
+    let part = dir.join("assets.part");
+    let _ = std::fs::remove_dir_all(&part);
+    std::fs::create_dir_all(&part)?;
+    fill(&part)?;
+    std::fs::File::open(&part)?.sync_all()?;
+    let _ = std::fs::remove_dir_all(dir.join("assets"));
+    std::fs::rename(&part, dir.join("assets"))?;
+    std::fs::File::open(&dir)?.sync_all()
+}
+
 /// Removes every build on the disk but `keep` (the data partition holds only a few:
 /// a build is about 9 MB). The built-in one is in the initramfs, so it's always there.
 pub fn remove_all_but(keep: &Build) {

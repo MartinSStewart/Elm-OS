@@ -1,4 +1,4 @@
-From b14e05bfbd25feaf662289c0ef669c172efc11dd Mon Sep 17 00:00:00 2001
+From 874d505131f558fb48fe98a89cc60abe87ad8e02 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 11 Dec 2026 22:02:55 +0000
 Subject: [PATCH] Add eco/system's LargeData, values kept out of the heap and
@@ -18,14 +18,18 @@ There are no weak references, so `afterSnapshot` drops the entries that were nev
 the snapshot just encoded did not reach (unless they were made since the snapshot before), and
 returns the files the snapshot needs. The JavaScript kernel writes and reads the same files; it
 never evicts.
+
+A program can also be built with values already stored: `asset` names one by its key, and its file is
+read from $ECO_LARGE_DATA_ASSETS, the build's own directory, until a snapshot reaches it and copies it to
+$ECO_LARGE_DATA_DIR.
 ---
  runtime/src/codegen/CMakeLists.txt            |   2 +-
  system-kernel-cpp/CMakeLists.txt              |   6 +-
  system-kernel-cpp/elm.json                    |   3 +-
- system-kernel-cpp/src/Eco/Kernel/LargeData.js | 250 +++++++
- system-kernel-cpp/src/LargeData.elm           | 142 ++++
- .../eco-system/LargeData/LargeDataExports.cpp | 633 ++++++++++++++++++
- 6 files changed, 1033 insertions(+), 3 deletions(-)
+ system-kernel-cpp/src/Eco/Kernel/LargeData.js | 289 ++++++++
+ system-kernel-cpp/src/LargeData.elm           | 157 ++++
+ .../eco-system/LargeData/LargeDataExports.cpp | 678 ++++++++++++++++++
+ 6 files changed, 1132 insertions(+), 3 deletions(-)
  create mode 100644 system-kernel-cpp/src/Eco/Kernel/LargeData.js
  create mode 100644 system-kernel-cpp/src/LargeData.elm
  create mode 100644 system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
@@ -76,10 +80,10 @@ index 29ac48b5..086b40b4 100644
      "dependencies": {
 diff --git a/system-kernel-cpp/src/Eco/Kernel/LargeData.js b/system-kernel-cpp/src/Eco/Kernel/LargeData.js
 new file mode 100644
-index 00000000..537e563c
+index 00000000..5b173e9b
 --- /dev/null
 +++ b/system-kernel-cpp/src/Eco/Kernel/LargeData.js
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,289 @@
 +/*
 +import Elm.Kernel.Utils exposing (eq)
 +import Eco.Kernel.FNV exposing (hash)
@@ -102,6 +106,7 @@ index 00000000..537e563c
 +var _LargeData_snapshots = 0;
 +var _LargeData_configured = false;
 +var _LargeData_dir = '';
++var _LargeData_assets = '';
 +var _LargeData_tag = '';
 +
 +function _LargeData_fs() { return require('fs'); }
@@ -117,6 +122,8 @@ index 00000000..537e563c
 +	_LargeData_configured = true;
 +	var dir = typeof process !== 'undefined' && process.env && process.env.ECO_LARGE_DATA_DIR;
 +	if (dir) _LargeData_dir = dir;
++	var assets = typeof process !== 'undefined' && process.env && process.env.ECO_LARGE_DATA_ASSETS;
++	if (assets) _LargeData_assets = assets;
 +}
 +
 +function _LargeData_hashTag()
@@ -142,6 +149,11 @@ index 00000000..537e563c
 +	return e;
 +}
 +
++function _LargeData_fileOf(e)
++{
++	return (e.asset ? _LargeData_assets : _LargeData_dir) + '/' + e.sha;
++}
++
 +function _LargeData_setHash(id, e, h)
 +{
 +	e.hash = h;
@@ -155,8 +167,8 @@ index 00000000..537e563c
 +	var e = _LargeData_entry(id);
 +	if (e.resident) return;
 +	if (e.migrated) _LargeData_fail('value ' + e.sha + " was passed on by `migrate`, so it can't be read until the program that migrated it has saved it and read it back with its own types");
-+	if (!_LargeData_dir) _LargeData_fail('value ' + e.sha + ' is not in memory and there is no ECO_LARGE_DATA_DIR');
-+	var buffer = _LargeData_fs().readFileSync(_LargeData_dir + '/' + e.sha);
++	if (!_LargeData_dir && !e.asset) _LargeData_fail('value ' + e.sha + ' is not in memory and there is no ECO_LARGE_DATA_DIR');
++	var buffer = _LargeData_fs().readFileSync(_LargeData_fileOf(e));
 +	var bytes = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 +	var result = e.decoder(bytes);
 +	if (result === __Maybe_Nothing) _LargeData_fail("the file " + e.sha + " doesn't decode");
@@ -242,7 +254,16 @@ index 00000000..537e563c
 +	var e = _LargeData_entry(id);
 +	e.visitedAt = _LargeData_snapshots;
 +	if (!e.decoder && !e.migrated) e.decoder = decoder;
-+	if (e.sha) return _LargeData_keyOf(e.sha, e);
++	if (e.sha)
++	{
++		if (e.asset && _LargeData_dir)
++		{
++			var copy = _LargeData_fs().readFileSync(_LargeData_fileOf(e));
++			_LargeData_write(e.sha, new DataView(copy.buffer, copy.byteOffset, copy.byteLength));
++			e.asset = false;
++		}
++		return _LargeData_keyOf(e.sha, e);
++	}
 +	var bytes = encode(e.value);
 +	var sha = require('crypto').createHash('sha256')
 +		.update(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)).digest('hex');
@@ -257,6 +278,20 @@ index 00000000..537e563c
 +
 +var _LargeData_stored = F4(function(type, current, decoder, key)
 +{
++	return _LargeData_storedId(type, current, decoder, key, false);
++});
++
++// Natively: Eco_Kernel_LargeData_asset.
++var _LargeData_asset = F3(function(type, decoder, key)
++{
++	var id = _LargeData_storedId(type, true, decoder, key, true);
++	if (id < 0) _LargeData_fail("the program's asset " + key + ' is in neither ECO_LARGE_DATA_DIR (' + _LargeData_dir
++		+ ') nor ECO_LARGE_DATA_ASSETS (' + _LargeData_assets + ')');
++	return id;
++});
++
++function _LargeData_storedId(type, current, decoder, key, asset)
++{
 +	_LargeData_configure();
 +	var at = key.indexOf('@');
 +	var format = at < 0 ? 0 : Number(key.slice(at + 1));
@@ -270,21 +305,29 @@ index 00000000..537e563c
 +		if (!found.decoder) found.decoder = decoder;
 +		return known;
 +	}
-+	if (!_LargeData_dir) return -1;
-+	var size;
-+	try { size = _LargeData_fs().statSync(_LargeData_dir + '/' + sha).size; } catch (e) { return -1; }
++	var size = -1;
++	var inAssets = false;
++	if (_LargeData_dir)
++	{
++		try { size = _LargeData_fs().statSync(_LargeData_dir + '/' + sha).size; } catch (e) {}
++	}
++	if (size < 0 && asset && _LargeData_assets)
++	{
++		try { size = _LargeData_fs().statSync(_LargeData_assets + '/' + sha).size; inAssets = true; } catch (e) {}
++	}
++	if (size < 0) return -1;
 +	var id = _LargeData_nextId++;
 +	var entry = {
 +		value: null, resident: false, decoder: decoder, hashKnown: false, hash: 0, sha: sha, size: size,
-+		createdAt: _LargeData_snapshots, visitedAt: -1, format: format, migrated: false
++		createdAt: _LargeData_snapshots, visitedAt: -1, format: format, migrated: false, asset: inAssets
 +	};
 +	_LargeData_entries.set(id, entry);
 +	_LargeData_bySha.set(sha + '|' + type + '|' + format, id);
 +	if (!current) {}
 +	else if (match[2] === _LargeData_hashTag()) _LargeData_setHash(id, entry, Number(match[3]));
-+	else _LargeData_unknownHash.push(id);
++	else if (!asset) _LargeData_unknownHash.push(id);
 +	return id;
-+});
++}
 +
 +// Natively: Eco_Kernel_LargeData_migrate.
 +var _LargeData_migrate = function(id)
@@ -332,13 +375,13 @@ index 00000000..537e563c
 +}
 diff --git a/system-kernel-cpp/src/LargeData.elm b/system-kernel-cpp/src/LargeData.elm
 new file mode 100644
-index 00000000..04dad1c0
+index 00000000..e84cf9a4
 --- /dev/null
 +++ b/system-kernel-cpp/src/LargeData.elm
-@@ -0,0 +1,142 @@
+@@ -0,0 +1,157 @@
 +module LargeData exposing
 +    ( LargeData, set, get, decodeBytes, migrate
-+    , store, stored, keyFormat, afterSnapshot
++    , store, stored, asset, keyFormat, afterSnapshot
 +    )
 +
 +{-| A value that a program keeps for a long time but seldom looks at, such as a picture or the body of an
@@ -371,7 +414,7 @@ index 00000000..04dad1c0
 +reach (unless they were made since the snapshot before). So every `LargeData` a program keeps must be in
 +what its snapshots encode; `get` of a dropped value stops the program.
 +
-+@docs store, stored, keyFormat, afterSnapshot
++@docs store, stored, asset, keyFormat, afterSnapshot
 +
 +-}
 +
@@ -470,6 +513,21 @@ index 00000000..04dad1c0
 +    Eco.Kernel.LargeData.stored typeName current read key
 +
 +
++{-| A value the program was built with: the value of the type named `typeName` that its build stored under
++`key` (as `store` gave it), in the build's assets ($ECO_LARGE_DATA_ASSETS) or, once a snapshot has reached it,
++in the program's own files. Read lazily with `read`, like `stored`'s values. The program stops when the file
++is in neither.
++-}
++asset : String -> (Bytes -> Maybe a) -> String -> LargeData a
++asset typeName read key =
++    LargeData (assetId typeName read key)
++
++
++assetId : String -> (Bytes -> Maybe a) -> String -> Int
++assetId typeName read key =
++    Eco.Kernel.LargeData.asset typeName read key
++
++
 +{-| To call once the snapshot `snapshot` is encoded: the files it needs (each the start of a key, before
 +the first `-`), and the values nothing saved or reached are dropped.
 +-}
@@ -480,10 +538,10 @@ index 00000000..04dad1c0
 +        |> List.filter (\line -> line /= "")
 diff --git a/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp b/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
 new file mode 100644
-index 00000000..18a46b60
+index 00000000..b7eff565
 --- /dev/null
 +++ b/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
-@@ -0,0 +1,633 @@
+@@ -0,0 +1,678 @@
 +//===- LargeDataExports.cpp - C-linkage exports for eco/system's LargeData kernel --------------------===//
 +//
 +// `LargeData a` (system-kernel-cpp/src/LargeData.elm) is a value kept in this kernel's table rather than in
@@ -515,6 +573,11 @@ index 00000000..18a46b60
 +// Types. Two values of different types can be stored as the same bytes (two empty lists, say), so `store`
 +// and `stored` take the name of the value's type, and `stored` reuses an entry only for the same file, type
 +// and format (the same bytes in two formats can be two values of the same type).
++//
++// Assets. A program can be built with values already stored (`asset`): their files are in
++// $ECO_LARGE_DATA_ASSETS, which belongs to the build, and a snapshot that reaches one copies its file to
++// $ECO_LARGE_DATA_DIR, so a later build without it can still read the snapshot. An asset made by another
++// runtime learns its value hash when it is first loaded, not at the next `set`: a program can have many.
 +//
 +// Memory. A stored entry's value can be dropped from the table (evicted) and read back from its file by
 +// `get`, through its decoder. Stored values are evicted, least recently used first, when the stored values the
@@ -675,6 +738,7 @@ index 00000000..18a46b60
 +    uint64_t visitedAt = ~0ull;  // `s_snapshots` when last reached by `store`
 +    int64_t format = 0;        // the stored file's format; 0 for one no codec wrote (the host's)
 +    bool migrated = false;     // made by `migrate`: never read, only saved again (with its file's key)
++    bool asset = false;        // its file is in $ECO_LARGE_DATA_ASSETS, not yet copied to $ECO_LARGE_DATA_DIR
 +};
 +
 +std::unordered_map<int64_t, Entry> s_entries;
@@ -689,6 +753,7 @@ index 00000000..18a46b60
 +
 +bool s_configured = false;
 +std::string s_dir;
++std::string s_assets;
 +uint64_t s_budget = 512ull << 20;
 +std::string s_hashTag;
 +
@@ -745,6 +810,7 @@ index 00000000..18a46b60
 +    if (s_configured) return;
 +    s_configured = true;
 +    if (const char* dir = std::getenv("ECO_LARGE_DATA_DIR")) s_dir = dir;
++    if (const char* assets = std::getenv("ECO_LARGE_DATA_ASSETS")) s_assets = assets;
 +    if (const char* ram = std::getenv("ECO_LARGE_DATA_RAM")) {
 +        char* end = nullptr;
 +        unsigned long long n = std::strtoull(ram, &end, 10);
@@ -784,6 +850,9 @@ index 00000000..18a46b60
 +}
 +
 +std::string pathOf(const std::string& sha) { return s_dir + "/" + sha; }
++
++// Where entry `e`'s file is: the program's assets until a snapshot has copied it.
++std::string fileOf(const Entry& e) { return e.asset ? s_assets + "/" + e.sha : pathOf(e.sha); }
 +
 +bool readFile(const std::string& path, std::vector<uint8_t>& out) {
 +    int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
@@ -870,18 +939,18 @@ index 00000000..18a46b60
 +        if (e.resident) return;
 +        if (e.migrated) fail("value " + e.sha + " was passed on by `migrate`, so it can't be read until the program that migrated it has saved it and read it back with its own types");
 +        if (!e.hasDecoder) fail("value " + e.sha + " has no decoder");
-+        if (s_dir.empty()) fail("value " + e.sha + " is not in memory and there is no ECO_LARGE_DATA_DIR");
++        if (s_dir.empty() && !e.asset) fail("value " + e.sha + " is not in memory and there is no ECO_LARGE_DATA_DIR");
 +    }
 +    std::vector<uint8_t> data;
-+    std::string sha = entryOf(id).sha;
-+    if (!readFile(pathOf(sha), data)) fail("can't read " + pathOf(sha) + ": " + std::strerror(errno));
++    const std::string path = fileOf(entryOf(id));
++    if (!readFile(path, data)) fail("can't read " + path + ": " + std::strerror(errno));
 +    HPointer bytes = alloc::allocByteBuffer(data.data(), data.size());
 +    std::vector<uint8_t>().swap(data);
 +    HPtr decoder = HPtr::fromBits(entryOf(id).decoder);
 +    uint64_t arg = Export::encode(bytes);
 +    HPtr result = eco_apply_closure(decoder, &arg, 1);
 +    HPointer resultHP = result.toHPointer();
-+    if (resultHP.ptr_ind != 0) fail("the file " + pathOf(sha) + " doesn't decode");
++    if (resultHP.ptr_ind != 0) fail("the file " + path + " doesn't decode");
 +    // Just v: one field, in its own kind; a raw Int, Float or Char is boxed, as `get` returns it boxed.
 +    Custom* just = static_cast<Custom*>(Allocator::resolveFast(resultHP));
 +    const u32 kind = just->unboxed & 0x3;
@@ -928,6 +997,53 @@ index 00000000..18a46b60
 +}
 +
 +HPtr string(const std::string& s) { return HPtr::fromHPointer(alloc::allocStringFromUTF8(s)); }
++
++// `stored` and `asset`: an asset's file may be in the program's assets, and its value hash, when it is another
++// runtime's, is learnt when it is first loaded: a program has many assets, and most are never read.
++int64_t storedId(const std::string& typeName, bool current, HPtr decoder, const std::string& k, bool asset) {
++    const size_t dash1 = k.find('-');
++    const size_t dash2 = dash1 == std::string::npos ? std::string::npos : k.find('-', dash1 + 1);
++    if (dash2 == std::string::npos) return -1;
++    const std::string sha = k.substr(0, dash1);
++    const std::string tag = k.substr(dash1 + 1, dash2 - dash1 - 1);
++    const int64_t h = std::strtoll(k.c_str() + dash2 + 1, nullptr, 10);
++    const size_t at = k.find('@', dash2);
++    const int64_t format = at == std::string::npos ? 0 : std::strtoll(k.c_str() + at + 1, nullptr, 10);
++    auto found = s_bySha.find(shaKey(sha, typeName, format));
++    if (found != s_bySha.end() && s_entries.count(found->second)) {
++        Entry& e = s_entries[found->second];
++        if (!e.hasDecoder) {
++            e.decoder = decoder.toBits();
++            e.hasDecoder = true;
++        }
++        return found->second;
++    }
++    struct stat st;
++    bool inAssets = false;
++    if (s_dir.empty() || stat(pathOf(sha).c_str(), &st) != 0) {
++        if (!asset || s_assets.empty() || stat((s_assets + "/" + sha).c_str(), &st) != 0) return -1;
++        inAssets = true;
++    }
++    const int64_t id = s_nextId++;
++    Entry& e = s_entries[id];
++    e.asset = inAssets;
++    e.decoder = decoder.toBits();
++    e.hasDecoder = true;
++    e.sha = sha;
++    e.size = static_cast<uint64_t>(st.st_size);
++    e.format = format;
++    e.createdAt = s_snapshots;
++    e.lastUse = ++s_clock;
++    s_bySha[shaKey(sha, typeName, format)] = id;
++    if (!current) {
++        // Another format: the hash is learnt when the value is loaded (see the top of this file).
++    } else if (tag == hashTag()) {
++        setHash(id, e, h);
++    } else if (!asset) {
++        s_unknownHash.push_back(id);
++    }
++    return id;
++}
 +
 +}  // namespace
 +
@@ -987,7 +1103,18 @@ index 00000000..18a46b60
 +            e.decoder = decoder.toBits();
 +            e.hasDecoder = true;
 +        }
-+        if (!e.sha.empty()) return string(keyOf(e));
++        if (!e.sha.empty()) {
++            if (e.asset && !s_dir.empty()) {
++                // An asset the snapshot reaches is copied to the program's own files, so the snapshot
++                // can be read by a build whose assets don't have it.
++                std::vector<uint8_t> data;
++                const std::string from = fileOf(e);
++                if (!readFile(from, data)) fail("can't read " + from + ": " + std::strerror(errno));
++                writeFile(e.sha, data.data(), data.size());
++                entryOf(id).asset = false;
++            }
++            return string(keyOf(entryOf(id)));
++        }
 +    }
 +    HPointer roots[1] = {encode.toHPointer()};
 +    StackRootRangeGuard guard(roots, 1, 0x1);
@@ -1021,44 +1148,20 @@ index 00000000..18a46b60
 +    entries();
 +    configure();
 +    const bool current = Export::decodeBoxedBool(currentFlag.toBits());
-+    const std::string typeName = StringOps::toStdString(Export::toPtr(type.toBits()));
++    return storedId(StringOps::toStdString(Export::toPtr(type.toBits())), current, decoder,
++                    StringOps::toStdString(Export::toPtr(key.toBits())), false);
++}
++
++// `asset`: the id of the program's asset of type `type` under `key` (as `store` gave it when the program was
++// built), found in $ECO_LARGE_DATA_DIR or else $ECO_LARGE_DATA_ASSETS. Stops the program when it is in neither.
++int64_t Eco_Kernel_LargeData_asset(HPtr type, HPtr decoder, HPtr key) {
++    entries();
++    configure();
 +    const std::string k = StringOps::toStdString(Export::toPtr(key.toBits()));
-+    const size_t dash1 = k.find('-');
-+    const size_t dash2 = dash1 == std::string::npos ? std::string::npos : k.find('-', dash1 + 1);
-+    if (dash2 == std::string::npos) return -1;
-+    const std::string sha = k.substr(0, dash1);
-+    const std::string tag = k.substr(dash1 + 1, dash2 - dash1 - 1);
-+    const int64_t h = std::strtoll(k.c_str() + dash2 + 1, nullptr, 10);
-+    const size_t at = k.find('@', dash2);
-+    const int64_t format = at == std::string::npos ? 0 : std::strtoll(k.c_str() + at + 1, nullptr, 10);
-+    auto found = s_bySha.find(shaKey(sha, typeName, format));
-+    if (found != s_bySha.end() && s_entries.count(found->second)) {
-+        Entry& e = s_entries[found->second];
-+        if (!e.hasDecoder) {
-+            e.decoder = decoder.toBits();
-+            e.hasDecoder = true;
-+        }
-+        return found->second;
-+    }
-+    if (s_dir.empty()) return -1;
-+    struct stat st;
-+    if (stat(pathOf(sha).c_str(), &st) != 0) return -1;
-+    const int64_t id = s_nextId++;
-+    Entry& e = s_entries[id];
-+    e.decoder = decoder.toBits();
-+    e.hasDecoder = true;
-+    e.sha = sha;
-+    e.size = static_cast<uint64_t>(st.st_size);
-+    e.format = format;
-+    e.createdAt = s_snapshots;
-+    e.lastUse = ++s_clock;
-+    s_bySha[shaKey(sha, typeName, format)] = id;
-+    if (!current) {
-+        // Another format: the hash is learnt when the value is loaded (see the top of this file).
-+    } else if (tag == hashTag()) {
-+        setHash(id, e, h);
-+    } else {
-+        s_unknownHash.push_back(id);
++    const int64_t id = storedId(StringOps::toStdString(Export::toPtr(type.toBits())), true, decoder, k, true);
++    if (id < 0) {
++        fail("the program's asset " + k + " is in neither ECO_LARGE_DATA_DIR (" + s_dir +
++             ") nor ECO_LARGE_DATA_ASSETS (" + s_assets + ")");
 +    }
 +    return id;
 +}

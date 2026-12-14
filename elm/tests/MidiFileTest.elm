@@ -5,7 +5,7 @@ import Bytes exposing (Bytes)
 import Bytes.Encode as BE
 import Effect
 import Expect
-import Extra.Base64
+import LargeData
 import MidiViewer
 import MidiViewer.MidiFile as MidiFile
 import MidiViewer.Songs
@@ -190,7 +190,7 @@ suite =
         , Test.test "every built-in song reads"
             (\_ ->
                 MidiViewer.Songs.builtIn
-                    |> List.map (\song -> ( song.name, MidiFile.fromBytes (Extra.Base64.toBytes song.base64) |> Result.map (\read -> List.length read.notes > 100) ))
+                    |> List.map (\song -> ( song.name, MidiFile.fromBytes (LargeData.get song.file) |> Result.map (\read -> List.length read.notes > 100) ))
                     |> Expect.equal (List.map (\song -> ( song.name, Ok True )) MidiViewer.Songs.builtIn)
             )
         , Test.test "a file that isn't a folder, clicked, goes back up and says so"

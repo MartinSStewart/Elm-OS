@@ -303,23 +303,32 @@ WIRE_FLAGS := --runtime elm/src/Wire.elm --entry ElmOs \
 # Where each sprite (sprites/) is in the atlas, for Elm: checked in like NotoSans.elm, and
 # written again whenever a sprite or the packing changes (host/common/src/sprites.rs).
 SPRITES := $(wildcard sprites/*)
-# The same run writes elm/src/SpritePictures.elm, the sprites' pixels for the paint program.
-elm/src/Sprites.elm elm/src/SpritePictures.elm &: $(SPRITES) host/common/src/sprites.rs host/common/src/atlas.rs \
+# The same run writes elm/src/SpritePictures.elm, the sprites' pixels for the paint program,
+# and elm/assets/SpritePixels.elm, those pixels as an asset (on disk until Paint opens one).
+elm/src/Sprites.elm elm/src/SpritePictures.elm elm/assets/SpritePixels.elm &: $(SPRITES) host/common/src/sprites.rs host/common/src/atlas.rs \
                      host/common/build.rs host/common/examples/sprites-elm.rs
 	$(CARGO) run -q --manifest-path host/Cargo.toml -p common --example sprites-elm \
-	  --target-dir $(abspath $(BUILD)/cargo-tools) -- $(abspath elm/src/Sprites.elm) $(abspath elm/src/SpritePictures.elm)
+	  --target-dir $(abspath $(BUILD)/cargo-tools) -- $(abspath elm/src/Sprites.elm) $(abspath elm/src/SpritePictures.elm) \
+	  $(abspath elm/assets/SpritePixels.elm)
 
 # .done gets the time wire started, not finished, so a file saved while wire runs (say an
 # editor's elm-format pass, a moment after the save that started `make dev`'s rebuild) is
 # still newer and is copied by the next build, rather than left stale in build/wire. The
 # directories are here too, so a file deleted, or renamed or moved in (which keeps its
 # time), also counts as a change.
+#
+# Assets (elm/assets, see elm/src/WireGen/Generate.elm's "ASSETS"): when there are any, wire
+# also writes AssetGen.elm, which makes them, and tools/assets/step.sh runs it.
+ASSET_FLAGS := --assets elm/assets --asset-keys $(BUILD)/assets/keys
 $(BUILD)/wire/.done: $(BUILD)/wire-tool elm/elm.json $(shell find elm/src -name "*.elm" -o -type d) \
-                     elm/src/Sprites.elm $(BUILD)/BuildInfo.elm
+                     $(shell find elm/assets 2>/dev/null) elm/src/Sprites.elm $(BUILD)/BuildInfo.elm \
+                     tools/assets/run.js tools/assets/step.sh
 	@mkdir -p $(BUILD)/wire
 	@touch $@.started
 	cmp -s elm/elm.json $(BUILD)/wire/elm.json || cp elm/elm.json $(BUILD)/wire/elm.json
-	$(call WIRE,$(BUILD)/wire,--src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --draft yes --cache $(BUILD)/wire-cache)
+	$(call WIRE,$(BUILD)/wire,--src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) $(ASSET_FLAGS) --draft yes --cache $(BUILD)/wire-cache)
+	tools/assets/step.sh $(BUILD) $(ECO_BIN) $@.started $(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire/src \
+	  $(WIRE_FLAGS) $(ASSET_FLAGS) --draft yes --cache $(BUILD)/wire-cache
 	@# The Model viewer's tree (elm/src/Generated/ModelTree.elm) is checked in, so elm-review
 	@# sees what it uses: copied back when the Model's types change it, with .started's time
 	@# so it doesn't count as a change to elm/src.
@@ -417,7 +426,9 @@ test-tla:
 # eco/system's LargeData kernel (tools/eco-patched/0001-large-data.patch), natively (with
 # room for one value in memory, so values are evicted and read back) and in JS: every check
 # of tools/largedata-test must say ok, and `get` of a migrated value must stop the program.
+# Then assets, the same way.
 LDT = $(BUILD)/largedata-test
+LDT_ASSET = 7c1f8a18a1a018b79fa4b9b20f834d836cea7189ba10ecad04de40b077bdcadc
 test-largedata: eco
 	rm -rf $(LDT) && mkdir -p $(LDT)/large-native $(LDT)/large-js $(LDT)/large-abort
 	cp -r tools/largedata-test/elm.json tools/largedata-test/src $(LDT)/
@@ -433,19 +444,54 @@ test-largedata: eco
 	for f in native js; do \
 	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 16 ]; then \
 	    echo "test-largedata ($$f):"; cat $(LDT)/$$f.txt; exit 1; fi; done
+	# Assets (tools/largedata-test/src/LargeDataAsset.elm): read from the build's own files,
+	# copied to the program's by a snapshot, and a missing one stops the program.
+	cd $(LDT) && $(ECO) make src/LargeDataAsset.elm --output=asset.o && $(ECO) make src/LargeDataAsset.elm --output=asset.js
+	$(call LINK_ECO_EXE,$(LDT)/asset,$(LDT)/asset.o)
+	mkdir -p $(LDT)/assets $(LDT)/assets-none $(LDT)/asset-native $(LDT)/asset-js
+	printf '\000\000\000\013hello asset' > $(LDT)/assets/$(LDT_ASSET)
+	ECO_LARGE_DATA_DIR=$(abspath $(LDT)/asset-native) ECO_LARGE_DATA_ASSETS=$(abspath $(LDT)/assets) $(LDT)/asset > $(LDT)/asset-native.txt 2>&1
+	ECO_LARGE_DATA_DIR=$(abspath $(LDT)/asset-js) ECO_LARGE_DATA_ASSETS=$(abspath $(LDT)/assets) \
+	  node tools/largedata-test/run-js.js $(LDT)/asset.js LargeDataAsset > $(LDT)/asset-js.txt 2>&1
+	for f in native js; do \
+	  if grep -q FAIL $(LDT)/asset-$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/asset-$$f.txt)" != 4 ] || \
+	     ! cmp -s $(LDT)/assets/$(LDT_ASSET) $(LDT)/asset-$$f/$(LDT_ASSET); then \
+	    echo "test-largedata (assets, $$f):"; cat $(LDT)/asset-$$f.txt; exit 1; fi; done
+	if ECO_LARGE_DATA_DIR=$(abspath $(LDT)/large-abort) ECO_LARGE_DATA_ASSETS=$(abspath $(LDT)/assets-none) \
+	  $(LDT)/asset > $(LDT)/asset-missing.txt 2>&1; then \
+	  echo "test-largedata: a missing asset didn't stop the program"; cat $(LDT)/asset-missing.txt; exit 1; fi
+	grep -q "is in neither" $(LDT)/asset-missing.txt || { cat $(LDT)/asset-missing.txt; exit 1; }
 	@echo "passed: test-largedata" $(SAY)
 
 # tools/wire's own test: a program whose Model has every kind of type it handles
 # (tools/wire/test), whose generated code must compile and read back what it writes.
+WIRE_TEST_ASSETS = --assets tools/wire/test/assets --asset-keys $(BUILD)/wire-test/assets/keys
 test-wire: $(BUILD)/wire-tool | check-deps
 	rm -rf $(BUILD)/wire-test && mkdir -p $(BUILD)/wire-test/in
 	cp -r elm/src/. $(BUILD)/wire-test/in/ && rm -r $(BUILD)/wire-test/in/Main.elm $(BUILD)/wire-test/in/Evergreen
 	cp -r tools/wire/test/src/. $(BUILD)/wire-test/in/
 	cp -r elm/elm.json tools/wire/test/tests $(BUILD)/wire-test/
 	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/src --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg $(WIRE_TEST_ASSETS)
+	# Its assets (tools/wire/test/assets, tests/AssetTest.elm): made, then wire again with their keys.
+	node tools/assets/run.js $(ECO_BIN) $(BUILD)/wire-test/src tools/wire/test/assets/files $(BUILD)/wire-test/assets
+	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/src --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg $(WIRE_TEST_ASSETS)
+	# A build without the asset modules (the Code app's, on the computer) keeps the assets'
+	# modules it is given, so the tests below read the assets that way; but not once an
+	# asset's type has changed.
+	mkdir -p $(BUILD)/wire-test/in/Assets && cp $(BUILD)/wire-test/src/Assets/*.elm $(BUILD)/wire-test/in/Assets/
+	cp $(BUILD)/wire-test/src/AssetKeys.elm $(BUILD)/wire-test/in/
+	cp -r $(BUILD)/wire-test/in $(BUILD)/wire-test/in-changed
+	sed -i 's/^    | Delta$$/    | Delta\n    | Gamma/' $(BUILD)/wire-test/in-changed/WireApp.elm
+	! $(BUILD)/wire-tool --src $(BUILD)/wire-test/in-changed --out $(BUILD)/wire-test/out-changed --runtime elm/src/Wire.elm \
+	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg --draft yes 2> $(BUILD)/wire-test/changed.txt
+	grep -q "Assets.Shapes.kinds: its type has changed" $(BUILD)/wire-test/changed.txt
+	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/src --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
 	cd $(BUILD)/wire-test && $(ECO) make src/ElmOs.elm --output=/dev/null && \
-	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/wire-test/assets/assets) \
+	  npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
 	# Freezing a parent module and its child modules (tools/wire/test/freeze) must give
 	# frozen modules that import only what they use, or they can import each other.
 	rm -rf $(BUILD)/wire-freeze-test && cp -r tools/wire/test/freeze $(BUILD)/wire-freeze-test
@@ -727,6 +773,7 @@ $(BUILD)/initramfs.cpio: $(INITRAMFS_DEPS) $(BUILD)/licenses/.done tools/copy-li
 	cp $(BUILD)/init $(BUILD)/rootfs/init
 	mkdir -p $(BUILD)/rootfs/usr/lib/elmos
 	cp $(BUILD)/elm $(BUILD)/rootfs/usr/lib/elmos/elm
+	! [ -d $(BUILD)/assets/assets ] || cp -r $(BUILD)/assets/assets $(BUILD)/rootfs/usr/lib/elmos/assets
 	cp $(BUILD)/commit $(BUILD)/rootfs/etc/elmos/commit
 	cp $(BUILD)/host-version $(BUILD)/rootfs/etc/elmos/host-version
 	cp $(BUILD)/model-version $(BUILD)/rootfs/etc/elmos/model-version
@@ -943,8 +990,10 @@ $(BUILD)/elmos-dev: $(DEV_SRC)
 	cd host && $(CARGO) build --release --locked -p elmos-dev --target-dir $(abspath $(BUILD)/cargo-dev)
 	cp $(BUILD)/cargo-dev/release/elmos-dev $@
 
-DEV_RUN = $(BUILD)/elmos-dev --size $(DEV_SIZE) --data $(DEV_DATA) --commit "$$(git describe --always --dirty 2>/dev/null)" \
-            --watch elm/src --watch elm/elm.json
+# The program's assets (elm/assets) are where `make` made them.
+DEV_RUN = ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/assets/assets) \
+          $(BUILD)/elmos-dev --size $(DEV_SIZE) --data $(DEV_DATA) --commit "$$(git describe --always --dirty 2>/dev/null)" \
+            --watch elm/src --watch elm/elm.json --watch elm/assets
 
 dev: $(BUILD)/elm.js $(BUILD)/elmos-dev
 	$(DEV_RUN) --rebuild '$(MAKE) -s --no-print-directory $(BUILD)/elm.js' $(BUILD)/elm.js
@@ -994,7 +1043,7 @@ bench-audio: $(BUILD)/wire/.done
 # written in Elm (eco's parser and its port of elm-format's printer; it writes what
 # elm-format 0.8.8 writes; see tools/format/README.md). `make migration` formats what it writes.
 
-ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli
+ELM_DIRS := elm/src elm/assets elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli
 FORMAT = node tools/format/format.js $(BUILD)/format.js
 
 format: $(BUILD)/format.js
@@ -1058,7 +1107,7 @@ elm-tests: $(BUILD)/wire/.done
 	rm -rf $(BUILD)/wire/tests && cp -r elm/tests $(BUILD)/wire/tests
 	$(CARGO) run -q --locked --manifest-path host/Cargo.toml -p protocol --bin protocol-examples --target-dir $(abspath $(BUILD)/cargo-tools) > $(BUILD)/protocol-examples.json
 	python3 -I tools/protocol-examples.py host/protocol/examples.json $(BUILD)/protocol-examples.json $(BUILD)/wire/tests/ProtocolExamples.elm
-	cd $(BUILD)/wire && ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire/test-large) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	cd $(BUILD)/wire && ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire/test-large) ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/assets/assets) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
 	@echo "passed: elm-tests" $(SAY)
 
 # The host's side of the messages between Elm and the host, against the examples in
