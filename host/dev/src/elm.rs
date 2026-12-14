@@ -96,12 +96,7 @@ pub fn clean_large_data(data: &std::path::Path) {
     let s = state();
     let Some(log) = s.log.as_ref() else { return };
     let dir = data.join(protocol::LARGE_DATA_DIR);
-    let names_file = |message: &[u8]| match ToElm::from_bytes(message)? {
-        ToElm::HttpResponse { body: protocol::HttpBody::Stored { key }, .. } => {
-            Some(key.split('-').next().unwrap_or_default().to_owned())
-        }
-        _ => None,
-    };
+    let names_file = |message: &[u8]| protocol::stored_file(&ToElm::from_bytes(message)?);
     match common::msglog::clean_large_data(data, &dir, log, names_file) {
         Ok(Some((removed, bytes, kept))) if removed > 0 => {
             log!("dev", "deleted {removed} LargeData files nothing needs ({bytes} bytes); {kept} kept")
@@ -139,7 +134,8 @@ pub fn send(msg: &ToElm) {
     if let ToElm::HttpResponse { id, .. }
     | ToElm::HttpError { id, .. }
     | ToElm::AsyncAnswer { id, .. }
-    | ToElm::AsyncFailed { id, .. } = msg
+    | ToElm::AsyncFailed { id, .. }
+    | ToElm::AsyncOutOfMemory { id } = msg
     {
         if s.stream.is_none() {
             s.queue.push(msg.clone());
@@ -163,7 +159,7 @@ pub fn answer(program: u64, msg: &ToElm) {
 pub fn drop_async(mut dropped: Vec<String>) {
     let mut s = state();
     s.queue.retain(|m| match m {
-        ToElm::AsyncAnswer { id, .. } | ToElm::AsyncFailed { id, .. } => {
+        ToElm::AsyncAnswer { id, .. } | ToElm::AsyncFailed { id, .. } | ToElm::AsyncOutOfMemory { id } => {
             dropped.push(id.clone());
             false
         }
@@ -204,7 +200,8 @@ pub fn flush_queue() {
         if let ToElm::HttpResponse { id, .. }
         | ToElm::HttpError { id, .. }
         | ToElm::AsyncAnswer { id, .. }
-        | ToElm::AsyncFailed { id, .. } = &msg
+        | ToElm::AsyncFailed { id, .. }
+        | ToElm::AsyncOutOfMemory { id } = &msg
         {
             s.http_in_flight.retain(|i| i != id);
         }

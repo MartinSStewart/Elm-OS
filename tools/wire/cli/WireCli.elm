@@ -57,6 +57,12 @@ type alias Flags =
 
     -- `--cache <file>`: what was parsed before (Generate.Parsed).
     , cache : Maybe String
+
+    -- `--assets <dir>`: the asset modules (elm/assets, without its files/), see
+    -- Generate.Asset. `--asset-keys <file>`: the keys AssetGen.elm gave last time, a line
+    -- each, "Module.name key".
+    , assets : Maybe String
+    , assetKeys : Maybe String
     }
 
 
@@ -68,35 +74,99 @@ run env =
         Err problem ->
             fail env [ problem ]
 
-        Ok f ->
-            Task.map2 Tuple.pair
-                (readText f.runtime)
-                (elmFiles f.src "" |> Task.andThen (List.map (\p -> readText (f.src ++ "/" ++ p) |> Task.map (Generate.SourceFile p)) >> Task.sequence))
+        Ok f0 ->
+            Task.map3 (\runtime ( srcFiles, assetFiles ) keys -> ( runtime, srcFiles ++ assetFiles, ( List.map .path assetFiles, keys ) ))
+                (readText f0.runtime)
+                (Task.map2 Tuple.pair
+                    (elmFiles f0.src "" |> Task.andThen (List.map (\p -> readText (f0.src ++ "/" ++ p) |> Task.map (Generate.SourceFile p)) >> Task.sequence))
+                    (case f0.assets of
+                        Just dir ->
+                            elmFiles dir ""
+                                |> Task.onError (\_ -> Task.succeed [])
+                                |> Task.map (List.filter (\p -> not (String.startsWith "files/" p)))
+                                |> Task.andThen (List.map (\p -> readText (dir ++ "/" ++ p) |> Task.map (Generate.SourceFile p)) >> Task.sequence)
+
+                        Nothing ->
+                            Task.succeed []
+                    )
+                )
+                (case f0.assetKeys of
+                    Just path ->
+                        readText path |> Task.onError (\_ -> Task.succeed "")
+
+                    Nothing ->
+                        Task.succeed ""
+                )
                 |> Task.andThen
-                    (\( runtime, sources ) ->
-                        case f.freezeLocal of
-                            Just runningDir ->
-                                elmFiles runningDir ""
-                                    |> Task.andThen (List.map (\p -> readText (runningDir ++ "/" ++ p) |> Task.map (Generate.SourceFile p)) >> Task.sequence)
-                                    |> Task.andThen
-                                        (\running ->
-                                            case Generate.freezeLocal f.options running sources of
-                                                Err problems ->
-                                                    Task.succeed problems
+                    (\( runtime, sources, ( assetPaths, keysText ) ) ->
+                        let
+                            options =
+                                f0.options
 
-                                                Ok outputs ->
-                                                    -- In place of the copies there were.
-                                                    sources
-                                                        |> List.filter (\file -> Generate.isLocalCopyPath file.path)
-                                                        |> List.map (\file -> FileSystem.remove { recursive = False } (Path.fromPosixString (f.src ++ "/" ++ file.path)))
-                                                        |> Task.sequence
-                                                        |> Task.andThen (\_ -> outputs |> List.map (writeIfChanged f.src) |> Task.sequence)
-                                                        |> Task.andThen (\_ -> Stream.logLine ("wire: wrote " ++ String.join ", " (List.map .path outputs)) env.stdout)
-                                                        |> Task.map (\_ -> [])
+                            f =
+                                { f0
+                                    | options =
+                                        { options
+                                            | assets = Set.fromList assetPaths
+                                            , assetKeys =
+                                                keysText
+                                                    |> String.lines
+                                                    |> List.filterMap
+                                                        (\line ->
+                                                            case String.words line of
+                                                                [ name, key ] ->
+                                                                    Just ( name, key )
+
+                                                                _ ->
+                                                                    Nothing
+                                                        )
+                                                    |> Dict.fromList
+                                        }
+                                }
+
+                            clashes =
+                                sources
+                                    |> List.map .path
+                                    |> List.foldl
+                                        (\p ( seen, dup ) ->
+                                            ( Set.insert p seen
+                                            , if Set.member p seen then
+                                                p :: dup
+
+                                              else
+                                                dup
+                                            )
                                         )
+                                        ( Set.empty, [] )
+                                    |> Tuple.second
+                        in
+                        if not (List.isEmpty clashes) then
+                            Task.succeed (List.map (\p -> p ++ " is both in " ++ f.src ++ " and in the assets") clashes)
 
-                            Nothing ->
-                                runOther f env runtime sources
+                        else
+                            case f.freezeLocal of
+                                Just runningDir ->
+                                    elmFiles runningDir ""
+                                        |> Task.andThen (List.map (\p -> readText (runningDir ++ "/" ++ p) |> Task.map (Generate.SourceFile p)) >> Task.sequence)
+                                        |> Task.andThen
+                                            (\running ->
+                                                case Generate.freezeLocal f.options running sources of
+                                                    Err problems ->
+                                                        Task.succeed problems
+
+                                                    Ok outputs ->
+                                                        -- In place of the copies there were.
+                                                        sources
+                                                            |> List.filter (\file -> Generate.isLocalCopyPath file.path)
+                                                            |> List.map (\file -> FileSystem.remove { recursive = False } (Path.fromPosixString (f.src ++ "/" ++ file.path)))
+                                                            |> Task.sequence
+                                                            |> Task.andThen (\_ -> outputs |> List.map (writeIfChanged f.src) |> Task.sequence)
+                                                            |> Task.andThen (\_ -> Stream.logLine ("wire: wrote " ++ String.join ", " (List.map .path outputs)) env.stdout)
+                                                            |> Task.map (\_ -> [])
+                                            )
+
+                                Nothing ->
+                                    runOther f env runtime sources
                     )
                 |> Task.onError (\e -> Task.succeed [ FileSystem.errorToString e ])
                 |> Task.andThen
@@ -275,11 +345,13 @@ flags args =
                                     { src = src
                                     , out = out
                                     , runtime = runtime
-                                    , options = { entry = entry, config = config, model = model, msg = msg, draft = Dict.get "draft" d == Just "yes" }
+                                    , options = { entry = entry, config = config, model = model, msg = msg, draft = Dict.get "draft" d == Just "yes", assets = Set.empty, assetKeys = Dict.empty }
                                     , freeze = Dict.get "freeze" d == Just "yes"
                                     , version = Dict.get "version" d |> Maybe.andThen String.toInt
                                     , freezeLocal = Dict.get "freeze-local" d
                                     , cache = Dict.get "cache" d
+                                    , assets = Dict.get "assets" d
+                                    , assetKeys = Dict.get "asset-keys" d
                                     }
                                 )
                                 (need d "config")

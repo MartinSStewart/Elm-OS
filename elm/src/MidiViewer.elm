@@ -52,9 +52,9 @@ import Bytes.Decode as BD
 import Color
 import Coord exposing (Coord)
 import Effect exposing (Effect)
-import Extra.Base64
 import Json.Encode as E
 import Keyboard exposing (Key(..))
+import LargeData
 import MidiViewer.Midi as Midi exposing (Channel, MidiEvent(..), Note, Velocity)
 import MidiViewer.MidiFile as MidiFile
 import MidiViewer.Piano as Piano
@@ -259,7 +259,7 @@ onClick now id model =
         BuiltInSong name ->
             case List.filter (\song -> song.name == name) Songs.builtIn of
                 song :: _ ->
-                    case loadSong song.name (Extra.Base64.toBytes song.base64) model of
+                    case loadSong song.name (LargeData.get song.file) model of
                         Ok loaded ->
                             ( { loaded | browser = Nothing }, [] )
 

@@ -202,7 +202,16 @@ def check_screenshots(want_suffix):
     got = facts.wait("screenshots", lambda _: True, "the screenshots after the restore")
     if got[len(got) - len(want_suffix):] != want_suffix:
         fail(f"the screenshots are {got}, which don't end with the ones taken before, {want_suffix}")
+    check_assets()
     return got
+
+
+def check_assets():
+    """The program's assets (elm/assets), read from /usr/lib/elmos/assets: the MIDI app's two
+    songs (their .mid files' sizes) and the first sprite's 2x picture (its pixel count)."""
+    got = facts.wait("assets", lambda _: True, "the assets")
+    if got[:2] != [9867, 8875] or len(got) != 3 or got[2] <= 0:
+        fail(f"the assets are {got}, not the songs' sizes [9867, 8875] and a sprite's pixel count")
 
 
 def type_text(text, pause=0.15):

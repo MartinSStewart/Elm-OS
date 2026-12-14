@@ -50,6 +50,7 @@ module Ui exposing
     , getViewport
     , hover
     , hoverIdOnly
+    , image
     , inFront
     , init
     , insertElement
@@ -125,6 +126,7 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Cursor exposing (Cursor)
 import Duration exposing (Duration, Seconds)
+import Image exposing (Image)
 import Quantity exposing (Quantity, Rate)
 import Scroll
 import Scrollbar
@@ -192,6 +194,8 @@ type ElementFull id lazy
       -- it. `cachedSize` is the first one's size: the others can reach outside it.
     | InFront { cachedSize : Coord UiPixels } (List ( Coord UiPixels, ElementFull id lazy ))
     | Quads { size : Coord UiPixels, triangles : List (Triangle UiPixels) }
+      -- An image (`image`): its triangles are made in `view`, only for the chunks in sight.
+    | Picture { size : Coord UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling }
     | Empty
     | Viewport (ViewportData id) (ElementFull id lazy)
       -- What `lazyKeyed` made: its key (which call it was, with the arguments), and
@@ -402,6 +406,9 @@ elementToScreenshotHelper model element acc =
 
         Quads data ->
             ( acc, Quads data )
+
+        Picture data ->
+            ( acc, Picture data )
 
         Empty ->
             ( acc, Empty )
@@ -843,6 +850,9 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
         Quads _ ->
             { model | focus = Nothing }
 
+        Picture _ ->
+            { model | focus = Nothing }
+
         Empty ->
             { model | focus = Nothing }
 
@@ -995,6 +1005,9 @@ onWheelHelper id scrollBy element model =
         Quads _ ->
             model
 
+        Picture _ ->
+            model
+
         Empty ->
             model
 
@@ -1061,6 +1074,9 @@ scrolls (Element element) =
             False
 
         Quads _ ->
+            False
+
+        Picture _ ->
             False
 
         Empty ->
@@ -1595,6 +1611,9 @@ lazyParts (Element element) found =
         Quads _ ->
             found
 
+        Picture _ ->
+            found
+
         Empty ->
             found
 
@@ -1649,6 +1668,15 @@ lazyKeyed (LazyCache cache) key build =
 quads : { size : Coord UiPixels, triangles : List (Triangle UiPixels) } -> Element id
 quads data =
     Quads data |> Element
+
+
+{-| An image (Image.elm), `scale` UI pixels to an image pixel, cut off at `size`. Unlike
+`quads` of `Sprite.image`, it costs next to nothing when it is out of sight, and only
+the chunks in sight are drawn, however big the image is.
+-}
+image : { size : Coord UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling } -> Element id
+image data =
+    Picture data |> Element
 
 
 {-| Put a child somewhere in an area of the given size. `fx` and `fy` go from 0 (left, top) to 2 (right, bottom).
@@ -1752,6 +1780,9 @@ sizeHelper element =
             data.cachedSize
 
         Quads data ->
+            data.size
+
+        Picture data ->
             data.size
 
         Empty ->
@@ -2307,6 +2338,9 @@ sourcesAtHelper model point clip position element found =
             Quads _ ->
                 Just found
 
+            Picture _ ->
+                Just found
+
             Empty ->
                 Nothing
 
@@ -2490,6 +2524,9 @@ buttonsHelper model clip position element found =
         Quads _ ->
             found
 
+        Picture _ ->
+            found
+
         Empty ->
             found
 
@@ -2536,6 +2573,9 @@ textsIn element found =
             found
 
         Quads _ ->
+            found
+
+        Picture _ ->
             found
 
         Empty ->
@@ -2636,6 +2676,9 @@ cursorAt uiState point element =
                 Element (Quads _) ->
                     Cursor.Arrow
 
+                Element (Picture _) ->
+                    Cursor.Arrow
+
                 Element Empty ->
                     Cursor.Arrow
 
@@ -2724,6 +2767,9 @@ hoverHelper model hovers point position element =
                     :: hovers
 
             Quads _ ->
+                ( Nothing, { relativePositionToUi = position, ui = element } ) :: hovers
+
+            Picture _ ->
                 ( Nothing, { relativePositionToUi = position, ui = element } ) :: hovers
 
             Empty ->
@@ -2830,6 +2876,9 @@ findInputHelper model id position element =
             Nothing
 
         Quads _ ->
+            Nothing
+
+        Picture _ ->
             Nothing
 
         Empty ->
@@ -3090,6 +3139,40 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                     Sprite.move position data.triangles
                         |> Sprite.clipTo (boundsToArea viewport3)
                         |> Sprite.toDevice scale
+
+                Picture data ->
+                    let
+                        area =
+                            boundsToArea viewport3
+
+                        ( x, y ) =
+                            Coord.toTuple position
+
+                        shown =
+                            { left = max (toFloat x) area.left
+                            , top = max (toFloat y) area.top
+                            , right = min (toFloat (x + Coord.xRaw data.size)) area.right
+                            , bottom = min (toFloat (y + Coord.yRaw data.size)) area.bottom
+                            }
+
+                        inImage at origin =
+                            (at - toFloat origin) / max 1.0e-9 data.scale
+                    in
+                    if shown.right <= shown.left || shown.bottom <= shown.top then
+                        []
+
+                    else
+                        Sprite.imagePart
+                            { left = inImage shown.left x
+                            , top = inImage shown.top y
+                            , right = inImage shown.right x
+                            , bottom = inImage shown.bottom y
+                            }
+                            data.image
+                            |> Sprite.scaleAndMove data.scale ( toFloat x, toFloat y )
+                            |> Sprite.clipTo shown
+                            |> Sprite.sampled data.sampling
+                            |> Sprite.toDevice scale
 
                 Empty ->
                     []

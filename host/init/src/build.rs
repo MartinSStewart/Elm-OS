@@ -141,6 +141,24 @@ static NATIVE_TOOL: Mutex<Option<u32>> = Mutex::new(None);
 /// Whether the native half of the build going now is running, so a newer request stops it.
 static NATIVE: AtomicBool = AtomicBool::new(false);
 
+/// Whether memory.rs stopped the native half of the build going now: the computer ran
+/// low on memory, so the quick build stays.
+static STOPPED_FOR_MEMORY: AtomicBool = AtomicBool::new(false);
+
+/// The computer is low on memory (memory.rs): stops the native compile, if one is
+/// going, rather than let it push the computer into swap or the OOM killer. The quick
+/// build stays; the next build compiles natively again.
+pub fn stop_native_for_memory() {
+    if NATIVE.load(Ordering::SeqCst) {
+        if let Some(pid) = *NATIVE_TOOL.lock().unwrap_or_else(|e| e.into_inner()) {
+            log!("build", "low on memory: stopping the native build");
+            STOPPED_FOR_MEMORY.store(true, Ordering::SeqCst);
+            // SAFETY: a plain system call; the pid is our own child's, still waited for.
+            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+        }
+    }
+}
+
 fn queue() -> std::sync::MutexGuard<'static, Queue> {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -420,6 +438,9 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
     let name = format!("local-js-{}", &js_hash[..12]);
     let manifest = manifest(&shape, &js_hash, types_changed, commit.as_deref());
     if !(programs::exists(&name) && running_build.as_deref() == Some(name.as_str())) {
+        // The running build's assets: the sources' Assets modules are its (tools/wire stops
+        // a build whose assets' types changed, which only a computer's `make` can remake).
+        programs::copy_assets(&running_build, &name).map_err(|e| fail("Installing the quick build", format!("copying the assets: {e}")))?;
         programs::install_js(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the quick build", e.to_string()))?;
     }
     Ok(Quick { name: Some(name), shape, js_hash, wire, types_changed, commit })
@@ -572,6 +593,7 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
     let object = work.join("elm.o");
     let _ = std::fs::remove_file(&object);
     let mut workers = codegen_workers()?;
+    STOPPED_FOR_MEMORY.store(false, Ordering::SeqCst);
     loop {
         let compiled = run(
             "Compiling",
@@ -594,6 +616,12 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
             // Killed, and not for a newer build: the kernel ran out of memory (the compile
             // is what it kills first, see set_idle), the estimate in codegen_workers being
             // short. One piece at a time takes the least.
+            Err(_) if STOPPED_FOR_MEMORY.load(Ordering::SeqCst) => {
+                return Err(fail(
+                    "Compiling",
+                    "The computer ran low on memory, so the native compile was stopped and the quick build stays.",
+                ));
+            }
             Err(failure) if was_killed(&failure.1) && !superseded() => {
                 if workers > 1 {
                     log!("build", "the native compile ran out of memory with {workers} pieces at once: again with 1");
@@ -631,6 +659,7 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
         return Err(fail("Installing the build", "This build is the one running already: nothing changed."));
     }
     let manifest = manifest(&quick.shape, &quick.js_hash, quick.types_changed, quick.commit.as_deref());
+    programs::copy_assets(&elm::running_build(), &name).map_err(|e| fail("Installing the build", format!("copying the assets: {e}")))?;
     programs::install(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the build", e.to_string()))?;
     Ok(name)
 }

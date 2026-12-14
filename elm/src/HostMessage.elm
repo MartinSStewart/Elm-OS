@@ -1,4 +1,4 @@
-module HostMessage exposing (HttpFailure(..), ToElm(..), decode, decodeNumbered)
+module HostMessage exposing (HttpFailure(..), StorageState, ToElm(..), decode, decodeNumbered)
 
 {-| What the host sends on `fromHost` (Effect.elm): Elm's copy of host/protocol's
 `ToElm`, one variant for each of its variants, in the same order, and `decode`, which
@@ -143,8 +143,9 @@ type ToElm
     | Sleeps DebugInfo.Types.Sleeps
       -- To a worker process only (Persist.elm): id, the job to run (Effect.Async's).
     | AsyncJob String Bytes
-      -- id, a worker's answer to Effect.Async (Async.elm reads it).
-    | AsyncAnswer String Bytes
+      -- id, a worker's answer to Effect.Async (Async.elm reads it): kept in a file by
+      -- the host when it is big, like an HTTP body.
+    | AsyncAnswer String (LargeData Bytes)
       -- id, why no answer came: the worker crashed, or couldn't be started.
     | AsyncFailed String String
       -- To the audio process only (Persist.elm, AudioMix.elm): what should be playing,
@@ -161,6 +162,21 @@ type ToElm
     | Midi Int Time.Posix Bytes
       -- A file Effect.ReadFile asked for, or Nothing if it couldn't be read.
     | File String (Maybe Bytes)
+      -- id: Effect.Async got no answer because the computer ran out of memory and its
+      -- worker was killed. Main asks whether to run it again.
+    | AsyncOutOfMemory String
+      -- Whether the computer is low on memory: at start, and when it changes.
+    | Memory Bool
+      -- The data disk: at start, and when it changes.
+    | Storage StorageState
+
+
+{-| How the data disk is (host persist.rs): whether it is low on space (under a tenth
+free), how many MiB are free, and why nothing is written to it until the next restart,
+if it isn't.
+-}
+type alias StorageState =
+    { low : Bool, freeMiB : Int, notSaving : Maybe String }
 
 
 sleepReport : BD.Decoder DebugInfo.Types.SleepReport
@@ -285,7 +301,7 @@ decoder =
                             (P.decodeList P.decodeString)
 
                     16 ->
-                        BD.map3 httpResponse P.decodeString P.decodeUnsigned httpBody
+                        BD.map3 httpResponse P.decodeString P.decodeUnsigned largeBody
 
                     17 ->
                         BD.map3 HttpError P.decodeString httpFailure P.decodeString
@@ -374,7 +390,7 @@ decoder =
                         BD.map2 AsyncJob P.decodeString P.decodeBytes
 
                     43 ->
-                        BD.map2 AsyncAnswer P.decodeString P.decodeBytes
+                        BD.map2 asyncAnswer P.decodeString largeBody
 
                     44 ->
                         BD.map2 AsyncFailed P.decodeString P.decodeString
@@ -403,6 +419,18 @@ decoder =
 
                     50 ->
                         BD.map2 File P.decodeString (P.decodeMaybe P.decodeBytes)
+
+                    51 ->
+                        BD.map AsyncOutOfMemory P.decodeString
+
+                    52 ->
+                        BD.map Memory P.decodeBool
+
+                    53 ->
+                        BD.map3 (\low freeMiB notSaving -> Storage { low = low, freeMiB = freeMiB, notSaving = notSaving })
+                            P.decodeBool
+                            P.decodeUnsigned
+                            (P.decodeMaybe P.decodeString)
 
                     _ ->
                         BD.fail
@@ -634,11 +662,11 @@ maybeIpv4 text =
 
 
 {-| The body as it came, or the file the host wrote it to (a big one, before logging the
-message: protocol's HttpBody), which LargeData reads only when it is used; Nothing when
+message: protocol's Body), which LargeData reads only when it is used; Nothing when
 that file isn't there.
 -}
-httpBody : BD.Decoder (Maybe (LargeData Bytes))
-httpBody =
+largeBody : BD.Decoder (Maybe (LargeData Bytes))
+largeBody =
     P.decodeUnsigned
         |> BD.andThen
             (\tag ->
@@ -662,6 +690,16 @@ httpResponse id status body =
 
         Nothing ->
             HttpError id Network "the response's body is gone from the disk"
+
+
+asyncAnswer : String -> Maybe (LargeData Bytes) -> ToElm
+asyncAnswer id answer =
+    case answer of
+        Just data ->
+            AsyncAnswer id data
+
+        Nothing ->
+            AsyncFailed id "the worker's answer is gone from the disk"
 
 
 httpFailure : BD.Decoder HttpFailure

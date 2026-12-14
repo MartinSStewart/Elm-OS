@@ -1,8 +1,13 @@
 module WebViewerTest exposing (suite)
 
+import Array
+import Bytes.Encode as BE
 import Expect
+import Image
+import LargeData
 import Test exposing (Test)
 import WebViewer
+import WebViewer.Picture
 
 
 suite : Test
@@ -44,4 +49,90 @@ suite =
             , Test.test "nothing typed"
                 (\_ -> WebViewer.normaliseUrl "  " |> Expect.equal Nothing)
             ]
+        , Test.describe "pictures"
+            [ Test.test "a picture shown twice is fetched once"
+                (\_ -> loadedPage |> Tuple.second |> List.map nextToString |> Expect.equal [ "fetch 1_0 https://example.com/a.png", "fetch 1_1 https://example.com/b.png" ])
+            , Test.test "its decoded picture fills every place it is in"
+                (\_ ->
+                    loadedPage
+                        |> Tuple.first
+                        |> WebViewer.gotPicture (WebViewer.ImageRequest 1 0) (Ok picture)
+                        |> imageStates
+                        |> Expect.equal [ "loaded", "loading", "loaded" ]
+                )
+            , Test.test "a fetched picture is decoded in a worker"
+                (\_ ->
+                    loadedPage
+                        |> Tuple.first
+                        |> WebViewer.gotHttpRequest (WebViewer.ImageRequest 1 1) (Ok { status = 200, body = LargeData.set (BE.encode (BE.unsignedInt8 1)) })
+                        |> Tuple.second
+                        |> List.map nextToString
+                        |> Expect.equal [ "decode 1_1" ]
+                )
+            , Test.test "a failed fetch fails every place the picture is in"
+                (\_ ->
+                    loadedPage
+                        |> Tuple.first
+                        |> WebViewer.gotHttpRequest (WebViewer.ImageRequest 1 0) (Ok { status = 404, body = LargeData.set (BE.encode (BE.sequence [])) })
+                        |> Tuple.first
+                        |> imageStates
+                        |> Expect.equal [ "failed", "loading", "failed" ]
+                )
+            , Test.test "something that isn't a picture doesn't decode"
+                (\_ -> WebViewer.Picture.decode (BE.encode (BE.unsignedInt8 1)) |> Result.map .width |> Expect.equal (Err "not a PNG or JPEG"))
+            ]
         ]
+
+
+loadedPage : ( WebViewer.Model, List WebViewer.Next )
+loadedPage =
+    let
+        html =
+            "<p>x</p><img src=\"/a.png\"><img src=\"b.png\"><img src=\"a.png\">"
+    in
+    WebViewer.go "example.com" WebViewer.init
+        |> Tuple.first
+        |> WebViewer.gotHttpRequest (WebViewer.PageRequest 1) (Ok { status = 200, body = LargeData.set (BE.encode (BE.string html)) })
+
+
+picture : WebViewer.Picture
+picture =
+    { width = 1, height = 1, image = Image.fromPixels { width = 1, height = 1, pixels = Array.fromList [ 0xFF0000FF ] } }
+
+
+nextToString : WebViewer.Next -> String
+nextToString next =
+    case next of
+        WebViewer.Fetch request url ->
+            "fetch " ++ WebViewer.requestIdToString request ++ " " ++ url
+
+        WebViewer.Decode request _ ->
+            "decode " ++ WebViewer.requestIdToString request
+
+
+imageStates : WebViewer.Model -> List String
+imageStates model =
+    case model.page of
+        WebViewer.Loaded page ->
+            Array.toList page.images
+                |> List.map
+                    (\image ->
+                        case image.state of
+                            WebViewer.ImageLoading ->
+                                "loading"
+
+                            WebViewer.ImageLoaded _ ->
+                                "loaded"
+
+                            WebViewer.ImageFailed _ ->
+                                "failed"
+                    )
+
+        WebViewer.NoPage ->
+            []
+
+        WebViewer.Loading _ ->
+            []
+
+        WebViewer.Failed _ ->
+            []

@@ -60,6 +60,7 @@ import Json.Encode as E
 import Keyboard exposing (Key(..))
 import LargeData exposing (LargeData)
 import MidiViewer
+import MidiViewer.Songs
 import MidiViewer.Types
 import ModelTree
 import ModelViewer
@@ -80,6 +81,7 @@ import Scroll
 import SeqDict exposing (SeqDict)
 import SoundVolume
 import Sprite exposing (Triangle)
+import SpritePictures
 import TextInput
 import TextInputMultiline
 import TicTacToe
@@ -164,8 +166,17 @@ type Input
       -- A folder on a USB stick (under /media) listed, and a file read, for the MIDI app.
     | MidiDir String (Maybe (List String))
     | MidiFile String (Maybe Bytes)
-      -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`).
+      -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`). Err is a
+      -- bug (the worker crashed, or its answer couldn't be read): it is logged, and an
+      -- app never sees it.
     | AsyncResponse String (Result String Workers.Answer)
+      -- A job's worker was killed because the computer ran out of memory: the
+      -- low-memory warning asks whether to run it again (`outOfMemory`).
+    | AsyncOutOfMemory String
+      -- Whether the computer is low on memory (the warning).
+    | MemoryLow Bool
+      -- How the data disk is (the low-space and not-saving warnings).
+    | StorageChanged HostMessage.StorageState
 
 
 {-| What a message from the host (HostMessage.elm) means here.
@@ -368,6 +379,15 @@ toInput message =
         HostMessage.AsyncFailed id why ->
             Ok (AsyncResponse id (Err why))
 
+        HostMessage.AsyncOutOfMemory id ->
+            Ok (AsyncOutOfMemory id)
+
+        HostMessage.Memory low ->
+            Ok (MemoryLow low)
+
+        HostMessage.Storage storage ->
+            Ok (StorageChanged storage)
+
         HostMessage.AudioGraph _ _ ->
             Err "audio graphs are for the audio process (Persist.elm)"
 
@@ -489,6 +509,17 @@ type alias Model =
     -- they are saved with the Model and migrated with it, and started again after a
     -- restart (Persist's restartJobs). `update` keeps it, from the effects and answers.
     , asyncJobs : SeqDict String Workers.Job
+
+    -- Jobs in `asyncJobs` whose worker the computer ran out of memory for, in the order
+    -- it happened: the low-memory warning lists them, to run again or stop. Persist
+    -- doesn't start them again after a restart.
+    , outOfMemory : List String
+
+    -- Whether the computer is low on memory (the host says), which shows the warning.
+    , memoryLow : Bool
+
+    -- How the data disk is (the host says): low on space, or not written to.
+    , storage : HostMessage.StorageState
     }
 
 
@@ -636,6 +667,9 @@ init =
     , testFacts = Nothing
     , testSoundAt = Nothing
     , asyncJobs = SeqDict.empty
+    , outOfMemory = []
+    , memoryLow = False
+    , storage = { low = False, freeMiB = 0, notSaving = Nothing }
     }
 
 
@@ -706,7 +740,7 @@ trackJobs msg effects jobs =
 restartJobs : List String -> Model -> List Effect
 restartJobs inFlight model =
     SeqDict.toList model.asyncJobs
-        |> List.filter (\( id, _ ) -> not (List.member id inFlight))
+        |> List.filter (\( id, _ ) -> not (List.member id inFlight) && not (List.member id model.outOfMemory))
         |> List.map (\( id, job ) -> Effect.Async { id = id, job = job })
 
 
@@ -866,6 +900,9 @@ step event model =
                                         Ok (Workers.TypeChecked _) ->
                                             E.object [ ( "error", E.string "a type check's answer" ) ]
 
+                                        Ok (Workers.PictureDecoded _) ->
+                                            E.object [ ( "error", E.string "a picture's answer" ) ]
+
                                         Err error ->
                                             E.object [ ( "error", E.string error ) ]
                                     )
@@ -884,6 +921,9 @@ step event model =
                                     Ok (Workers.SelfTestDone _) ->
                                         Err "the answer wasn't a type check's"
 
+                                    Ok (Workers.PictureDecoded _) ->
+                                        Err "the answer wasn't a type check's"
+
                                     Err error ->
                                         Err error
                                 )
@@ -894,8 +934,58 @@ step event model =
                     , []
                     )
 
+                Just (WebViewerJob picture) ->
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            ( { model | webViewer = WebViewer.gotPicture picture decoded model.webViewer }, [] )
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            ( model, [ asyncBug id error ] )
+
                 Nothing ->
                     ( model, [] )
+
+        AsyncOutOfMemory id ->
+            if SeqDict.member id model.asyncJobs then
+                ( showDebug { model | outOfMemory = List.filter ((/=) id) model.outOfMemory ++ [ id ] }, [] )
+
+            else
+                -- Not one the Model keeps (a Code app type check, which `draw` starts):
+                -- the type check takes it as failed, and starts it again when it can.
+                step (AsyncResponse id (Err "the computer ran out of memory")) model
+
+        MemoryLow low ->
+            if low && not model.memoryLow then
+                let
+                    -- Saved LargeData values wait in their files until `get` reads them again.
+                    droppedMiB =
+                        LargeData.evict 0 // 1048576
+                in
+                ( showDebug { model | memoryLow = low }
+                , if droppedMiB > 0 then
+                    [ Effect.Log ("low on memory: dropped " ++ String.fromInt droppedMiB ++ " MiB of LargeData values from memory") ]
+
+                  else
+                    []
+                )
+
+            else
+                ( { model | memoryLow = low }, [] )
+
+        StorageChanged storage ->
+            ( if (storage.low && not model.storage.low) || (storage.notSaving /= Nothing && model.storage.notSaving == Nothing) then
+                showDebug { model | storage = storage }
+
+              else
+                { model | storage = storage }
+            , []
+            )
 
         Frame time posix ->
             let
@@ -1017,7 +1107,7 @@ step event model =
                                     WebViewer.gotHttpRequest request result model.webViewer
                             in
                             ( { model | webViewer = webViewer }
-                            , List.map (\( request2, url ) -> httpGet (WebViewerRequest request2) url) requests
+                            , List.map webViewerNext requests
                             )
 
                         CodeRequest n ->
@@ -1675,10 +1765,10 @@ step event model =
         Switching build ->
             -- Persist writes the snapshot before SwitchReady goes to the host. The
             -- notice shows on the frame the host asks for after it.
-            ( { model | upgradingTo = Just build }, [ Effect.SwitchReady ] )
+            ( showDebug { model | upgradingTo = Just build }, [ Effect.SwitchReady ] )
 
         ReflashNeeded build ->
-            ( { model | reflashNeeded = Just build }, [] )
+            ( showDebug { model | reflashNeeded = Just build }, [] )
 
         WebSocketsOpen ids ->
             webSocketInput (WebSocketsOpen ids) model
@@ -2012,6 +2102,12 @@ appButton id =
         CancelPowerButton ->
             Nothing
 
+        RetryJobButton _ ->
+            Nothing
+
+        StopJobButton _ ->
+            Nothing
+
         BrightnessDownButton ->
             Nothing
 
@@ -2253,6 +2349,24 @@ clickElement model id =
 
         CancelPowerButton ->
             ( { model | confirmPower = Nothing }, [] )
+
+        RetryJobButton jobId ->
+            ( { model | outOfMemory = List.filter ((/=) jobId) model.outOfMemory }
+            , case SeqDict.get jobId model.asyncJobs of
+                Just job ->
+                    [ Async.run jobId job ]
+
+                Nothing ->
+                    []
+            )
+
+        StopJobButton jobId ->
+            ( { model
+                | outOfMemory = List.filter ((/=) jobId) model.outOfMemory
+                , asyncJobs = SeqDict.remove jobId model.asyncJobs
+              }
+            , []
+            )
 
         BrightnessDownButton ->
             changeBrightness -1 model
@@ -2881,6 +2995,8 @@ type AsyncRequestId
       SelfTestJob
       -- A Code app type check (TypeCheck.elm's id for it, "typecheck_<n>").
     | TypeCheckJob String
+      -- A picture the web viewer fetched, to decode.
+    | WebViewerJob WebViewer.RequestId
 
 
 {-| Every one starts "async\_", so it can't be an HTTP request's id.
@@ -2894,6 +3010,34 @@ asyncRequestIdToString request =
         TypeCheckJob id ->
             "async_" ++ id
 
+        WebViewerJob picture ->
+            "async_webviewer_" ++ WebViewer.requestIdToString picture
+
+
+{-| A worker's answer that can't happen (a bug): logged, and the job dropped.
+-}
+asyncBug : String -> String -> Effect
+asyncBug id why =
+    Effect.Log ("async job " ++ id ++ " got no answer (a bug): " ++ why)
+
+
+{-| What the low-memory warning calls a job.
+-}
+jobName : String -> String
+jobName id =
+    case stringToAsyncRequestId id of
+        Just SelfTestJob ->
+            "The workers' self test"
+
+        Just (TypeCheckJob _) ->
+            "A Code app type check"
+
+        Just (WebViewerJob _) ->
+            "Decoding a picture in the web viewer"
+
+        Nothing ->
+            id
+
 
 stringToAsyncRequestId : String -> Maybe AsyncRequestId
 stringToAsyncRequestId string =
@@ -2904,8 +3048,23 @@ stringToAsyncRequestId string =
         [ "async", "typecheck", n ] ->
             Just (TypeCheckJob ("typecheck_" ++ n))
 
+        "async" :: "webviewer" :: rest ->
+            WebViewer.stringToRequestId rest |> Maybe.map WebViewerJob
+
         _ ->
             Nothing
+
+
+{-| A step the web viewer asks for: a fetch, or a picture to decode in a worker.
+-}
+webViewerNext : WebViewer.Next -> Effect
+webViewerNext next =
+    case next of
+        WebViewer.Fetch request url ->
+            httpGet (WebViewerRequest request) url
+
+        WebViewer.Decode request body ->
+            Async.run (asyncRequestIdToString (WebViewerJob request)) (Workers.DecodePicture body)
 
 
 httpGet : HttpRequestId -> String -> Effect
@@ -3414,6 +3573,12 @@ dragSelect focus mouse position model =
             model
 
         CancelPowerButton ->
+            model
+
+        RetryJobButton _ ->
+            model
+
+        StopJobButton _ ->
             model
 
         BrightnessDownButton ->
@@ -4290,8 +4455,8 @@ findInput id model =
 
 
 {-| Everything the UI framework draws on a display: the toolbar along the top, each
-app open on this display in the window `windows` gives it, and on the main display the
-notices.
+app open on this display in the window `windows` gives it, and the brightness or volume
+slider.
 -}
 displayUi : Model -> Display -> Ui.Element UiId
 displayUi model display =
@@ -4304,17 +4469,6 @@ displayUi model display =
                 )
             )
             (windows model display)
-        ++ (if display.id == (mainDisplay model).id then
-                case noticeText model of
-                    Just text ->
-                        [ notice model text ]
-
-                    Nothing ->
-                        []
-
-            else
-                []
-           )
         ++ [ -- The brightness or the volume slider, whichever changed last: they go in the same place.
              if adjustedAt model.volume.lastAdjusted > adjustedAt model.brightness.lastAdjusted then
                 SoundVolume.view
@@ -4377,25 +4531,47 @@ sizeToString coord =
     String.fromInt (Coord.xRaw coord) ++ " x " ++ String.fromInt (Coord.yRaw coord)
 
 
-{-| What the notice in the main display's bottom right corner says, if there is one.
+{-| What needs attention, at the top of the Debug app (which opens when one comes,
+`showDebug`): an upgrade going on, a newer build that needs a reflash, low memory,
+nothing being saved, a data disk low on space.
+Jobs whose worker ran out of memory are listed there too (`outOfMemory`).
 -}
-noticeText : Model -> Maybe String
-noticeText model =
-    case model.upgradingTo of
-        Just build ->
-            Just ("Upgrade to " ++ build ++ " in progress")
+notices : Model -> List String
+notices model =
+    List.filterMap identity
+        [ Maybe.map (\build -> "Upgrade to " ++ build ++ " in progress") model.upgradingTo
+        , Maybe.map
+            (\build -> "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)")
+            model.reflashNeeded
+        , if model.memoryLow then
+            Just "The computer is low on memory. Closing apps frees some."
 
-        Nothing ->
-            case model.reflashNeeded of
-                Just build ->
-                    Just
-                        ("Build "
-                            ++ build
-                            ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
-                        )
+          else
+            Nothing
+        , Maybe.map
+            (\why -> "Nothing is being saved until the next restart (" ++ why ++ "). Changes made until then will be lost.")
+            model.storage.notSaving
+        , if model.storage.low then
+            Just
+                ("The data disk is running low on space: "
+                    ++ String.fromInt model.storage.freeMiB
+                    ++ " MiB free. When it is full, nothing more is saved."
+                )
 
-                Nothing ->
-                    Nothing
+          else
+            Nothing
+        ]
+
+
+{-| Opens the Debug app on the main display as the newest window, for something in
+`notices` or `outOfMemory`.
+-}
+showDebug : Model -> Model
+showDebug model =
+    { model
+        | debugOpen = True
+        , appDisplays = SeqDict.remove DebugApp model.appDisplays |> SeqDict.insert DebugApp (mainDisplay model).name
+    }
 
 
 
@@ -4565,6 +4741,8 @@ appConfig app model =
                     , utcOffsetMinutes = model.utcOffsetMinutes
                     , restarts = Maybe.map .restarts model.system |> Maybe.withDefault []
                     , sleeps = model.sleeps
+                    , notices = notices model
+                    , outOfMemory = List.map (\id -> ( id, jobName id )) model.outOfMemory
                     }
             , limits = DebugInfo.limits
             }
@@ -4863,6 +5041,14 @@ testFacts model uis =
     , -- Each screenshot's time, read through LargeData: a screenshot whose file is gone
       -- stops the program (scripts/test-persist.py).
       json "screenshots" (E.list (\shot -> E.int (Time.posixToMillis (LargeData.get shot).time)) model.screenshots)
+    , -- The assets' sizes, read from their files: the MIDI app's songs (bytes) and the first
+      -- sprite's 2x picture (pixels) (scripts/test-persist.py).
+      json "assets"
+        (E.list E.int
+            (List.map (\song -> Bytes.width (LargeData.get song.file)) MidiViewer.Songs.builtIn
+                ++ List.map (\( name, _ ) -> String.length (SpritePictures.get 2 name).rgba // 8) (List.take 1 SpritePictures.all)
+            )
+        )
     , json "code" (Code.testFact model.code)
     , json "typecheck"
         (case TypeCheck.progress model.typeCheck of
@@ -4924,7 +5110,7 @@ testFacts model uis =
                     ""
             )
         )
-    , json "notice" (E.string (Maybe.withDefault "" (noticeText model)))
+    , json "notice" (E.string (String.join "; " (notices model)))
     ]
 
 
@@ -5234,28 +5420,6 @@ changeBrightness direction model =
 toolbarHeight : Int
 toolbarHeight =
     8 + 2 * 3 + Quantity.unwrap (Sprite.lineHeight App.bodySize)
-
-
-{-| In the bottom right corner: while the host switches to a newer build, or when the
-newest build needs the USB stick flashed again. The next program starts without it
-(`Displays`).
--}
-notice : Model -> String -> ( Coord UiPixels, Ui.Element UiId )
-notice model text =
-    let
-        element : Ui.Element id
-        element =
-            Ui.el { pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }
-                (Ui.el
-                    { pad = Ui.paddingXY 10 6
-                    , style =
-                        Ui.BorderAndFill
-                            { borderWidth = 2, borderColor = Color.outlineColor, fillColor = Color.fillColor }
-                    }
-                    (Ui.text text)
-                )
-    in
-    ( Display.uiSize (mainDisplay model) |> Coord.minus (Ui.size element), element )
 
 
 

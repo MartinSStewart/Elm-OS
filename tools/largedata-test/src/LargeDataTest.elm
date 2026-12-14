@@ -102,6 +102,36 @@ run () =
         , ( "stored finds the same value", \() -> readA "Text" True == Just a )
         , ( "the same file as another type is another value", \() -> readA "Other" True /= Just a && Maybe.map LargeData.get (readA "Other" True) == Just "hel1lo" )
         , ( "a big value reads back", \() -> String.length (LargeData.get big) == 100000 )
+        , ( "evict drops stored values from memory (none in JS), and get reads them back"
+          , \() ->
+                let
+                    -- Each step uses the one before, so they run in this order.
+                    resident =
+                        String.length (storeText big) + String.length (LargeData.get big)
+
+                    freed =
+                        if resident > 0 then
+                            LargeData.evict 0
+
+                        else
+                            -1
+
+                    again =
+                        if freed >= 0 then
+                            LargeData.evict 0
+
+                        else
+                            -1
+
+                    after =
+                        if again >= 0 then
+                            String.length (LargeData.get big)
+
+                        else
+                            0
+                in
+                (freed == 0 || freed >= 100000) && again == 0 && after == 100000
+          )
         , ( "records intern", \() -> recs () == recs () )
         , ( "records read back (evicted, with ECO_LARGE_DATA_RAM=1)"
           , \() ->

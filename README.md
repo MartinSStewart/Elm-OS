@@ -339,6 +339,37 @@ and that freezing shares what didn't change (`tools/wire/test/freeze`).
 Version 2 of Elm OS's own Model added `upgradingTo` (below); a Model saved by a version 1 build
 was checked to come back in a version 2 one, migrated.
 
+### Assets: data made when the program is built
+
+A module in `elm/assets` is an *asset module*: each value it exposes (with a type annotation, no
+type variables and no LargeData in it) is made when the program is built, not when it runs, and
+kept on disk. The program uses it as a `LargeData` from `Assets.<Module>`, which tools/wire writes:
+
+```elm
+-- elm/assets/Levels.elm
+levels : List Level
+levels =
+    Level.decode AssetFiles.levels_bin
+
+-- in the program
+LargeData.get Assets.Levels.levels
+```
+
+The files in `elm/assets/files` are `AssetFiles.<name>` (`levels.bin` is `levels_bin`), as `Bytes`,
+for asset modules only. `make` runs the asset modules in Node (tools/wire writes `AssetGen.elm`,
+`tools/assets/run.js` runs it), so neither their code nor the files nor the values are in the
+program: each value is a file of the build's (`build/assets/assets`, `/usr/lib/elmos/assets`, or a
+build's `assets` beside its program on the data disk), read the first time it is used and dropped
+from memory like any LargeData. A snapshot that reaches one copies its file to `/data/large`, so a
+later build without it still reads the Model. They are made again whenever the Elm code or the
+files change. `Assets/*.elm` and `AssetKeys.elm` (the files' keys) are checked in, like
+`Generated/ModelTree.elm`; elm/src's `Assets/*.elm` read with `Wire.fail` (the types' decoders are
+only in what tools/wire writes, which always writes the program's copy from them). The MIDI app's
+songs (`elm/assets/MidiSongs.elm`) and the paint program's sprite pixels (`SpritePixels.elm`,
+written by `make` from sprites/) are assets. A build on the computer (Code app) keeps the running build's assets: it
+can't make them again yet, so tools/wire stops it when an asset's type has changed.
+`make test-wire` and `make test-largedata` test them.
+
 ### Switching builds without restarting
 
 Builds of the Elm program can live on the data disk, in `/data/programs/<name>/elm`, and

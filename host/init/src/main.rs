@@ -46,6 +46,7 @@ mod hotplug;
 mod http;
 mod input;
 mod install;
+mod memory;
 mod midi;
 mod net;
 mod persist;
@@ -97,6 +98,7 @@ fn main() {
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
     test_panic();
     persist::start();
+    memory::start();
     net::start();
     midi::start();
     // Starts the Elm program once the display is up (elm::start), and never returns.

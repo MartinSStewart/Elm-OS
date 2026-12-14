@@ -39,7 +39,15 @@
 //!
 //! If a write fails (the disk is full, or the stick was pulled out), nothing more is
 //! written until the next boot, so what is on the disk stays a consistent earlier
-//! state rather than, say, a log emptied after its snapshot failed.
+//! state rather than, say, a log emptied after its snapshot failed. The same happens
+//! when elm.rs falls back to the built-in build because the one on the disk didn't
+//! start (`stop_saving`): that older build may not read the Model the newer one saved,
+//! and would start afresh and save over it (and, with it, the list of LargeData files
+//! the Model needs, so the next boot would delete them).
+//!
+//! Every 5 seconds a thread looks at how much of the disk is free and tells Elm
+//! (ToElm::Storage) when that runs low, and when nothing is being written: Elm shows
+//! both at the top of the Debug app.
 
 use common::msglog::{self, MsgLog};
 use protocol::ToElm;
@@ -60,6 +68,8 @@ const MOUNT_POINT: &str = "/data";
 const SYNC_DELAY: Duration = Duration::from_secs(1);
 /// The list of logged messages that replays leave out.
 const SKIPPED: &str = "skipped";
+/// How often `watch_storage` looks at the free space.
+const STORAGE_EVERY: Duration = Duration::from_secs(5);
 
 enum Op {
     Append { path: PathBuf, text: String },
@@ -104,6 +114,12 @@ pub fn start() {
                 }
             }
             set_mounted(mounted);
+            if mounted {
+                let spawned = std::thread::Builder::new().name("storage".into()).spawn(watch_storage);
+                if let Err(e) = spawned {
+                    log!("persist", "couldn't start watching the free space: {e}");
+                }
+            }
             // elm.rs fills in the HTTP requests in flight for each program it sends this to.
             elm::send(&ToElm::DataDisk { path: mounted.then(|| MOUNT_POINT.to_owned()), http_in_flight: Vec::new(), web_sockets_open: Vec::new() });
             if let Some(rx) = rx {
@@ -134,14 +150,10 @@ fn clean_large_data(log: &MsgLog) {
     }
 }
 
-/// The LargeData file a logged message names, if it does: a big HTTP body (http.rs).
+/// The LargeData file a logged message names, if it does: a big HTTP body (http.rs) or
+/// worker answer (workers.rs).
 pub fn stored_body(message: &[u8]) -> Option<String> {
-    match ToElm::from_bytes(message)? {
-        ToElm::HttpResponse { body: protocol::HttpBody::Stored { key }, .. } => {
-            Some(key.split('-').next().unwrap_or_default().to_owned())
-        }
-        _ => None,
-    }
+    protocol::stored_file(&ToElm::from_bytes(message)?)
 }
 
 /// Whether the data disk is mounted, once the persist thread knows: waits for it.
@@ -237,6 +249,62 @@ impl Disk<'_> {
 /// Whether messages are being logged, and the number the next one gets.
 static LOGGING: AtomicBool = AtomicBool::new(false);
 static NEXT_SEQ: AtomicU64 = AtomicU64::new(1);
+/// Why nothing is written to the data disk until the next boot (`Writer::fail`), for
+/// ToElm::Storage; None while writing.
+static NOT_SAVING: Mutex<Option<String>> = Mutex::new(None);
+
+/// Writes nothing more to the data disk until the next boot (elm.rs, when it falls back
+/// to the built-in build): no messages logged, no snapshot, no files. Writes asked for
+/// before this still happen. `why` is shown in the Debug app.
+pub fn stop_saving(why: String) {
+    LOGGING.store(false, Ordering::SeqCst);
+    *NOT_SAVING.lock().unwrap_or_else(|e| e.into_inner()) = Some(why.clone());
+    send(Op::Run(Box::new(move |w: &mut Writer| w.fail(why))));
+}
+
+/// Tells Elm how full the data disk is and whether it is written to (ToElm::Storage):
+/// at start, and whenever that changes.
+fn watch_storage() {
+    let mut low = false;
+    let mut sent: Option<(bool, u64, Option<String>)> = None;
+    loop {
+        if let Some((free, total)) = free_space(Path::new(MOUNT_POINT)) {
+            let was_low = low;
+            low = storage_low(free, total, low);
+            let free_mib = free >> 20;
+            let not_saving = NOT_SAVING.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            // While it isn't low, how much is free isn't news; while it is, each 8 MiB is.
+            let state = (low, if low { free_mib / 8 } else { 0 }, not_saving.clone());
+            if sent.as_ref() != Some(&state) {
+                if low != was_low || sent.is_none() && low {
+                    log!("persist", "{}: {free_mib} MiB of {} MiB free", if low { "the data disk is low on space" } else { "the data disk is no longer low on space" }, total >> 20);
+                }
+                elm::send(&ToElm::Storage { low, free_mib, not_saving });
+                sent = Some(state);
+            }
+        }
+        std::thread::sleep(STORAGE_EVERY);
+    }
+}
+
+/// Whether the data disk is low on space: under a tenth of it free. Once low, it stays so
+/// until an eighth is free, so the warning doesn't flicker.
+fn storage_low(free: u64, total: u64, was_low: bool) -> bool {
+    total > 0 && free < total / if was_low { 8 } else { 10 }
+}
+
+/// The bytes free (for a program that isn't root) and in all on the file system at `path`.
+fn free_space(path: &Path) -> Option<(u64, u64)> {
+    let c = CString::new(path.as_os_str().as_encoded_bytes()).ok()?;
+    // SAFETY: a zeroed statvfs is a valid out parameter, and `c` is a C string.
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: as above.
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    let block = st.f_frsize as u64;
+    Some((st.f_bavail as u64 * block, st.f_blocks as u64 * block))
+}
 
 /// Logs a message for the Elm program (its bytes, ToElm::to_bytes) before it is sent,
 /// and gives its number; None without a log. elm.rs calls this with its state locked,
@@ -249,13 +317,11 @@ pub fn log_message(message: &[u8]) -> Option<u64> {
     send(Op::Log { seq, message: message.to_vec() }).then_some(seq)
 }
 
-/// The number of the last message logged (0 for none).
+/// The number of the last message logged (0 for none). Still that after logging
+/// stopped (`stop_saving`, a failed write), so a program started then replays what was
+/// logged before.
 pub fn last_logged() -> u64 {
-    if LOGGING.load(Ordering::SeqCst) {
-        NEXT_SEQ.load(Ordering::SeqCst) - 1
-    } else {
-        0
-    }
+    NEXT_SEQ.load(Ordering::SeqCst) - 1
 }
 
 /// Leaves these logged messages out of every replay from now on (elm.rs, after a
@@ -547,13 +613,17 @@ impl Writer {
         log!("persist", "{why}; not writing to the data disk again until the next boot");
         self.failed = true;
         LOGGING.store(false, Ordering::SeqCst);
+        let mut not_saving = NOT_SAVING.lock().unwrap_or_else(|e| e.into_inner());
+        if not_saving.is_none() {
+            *not_saving = Some(why);
+        }
     }
 
     fn sync(&mut self) {
+        let mut failed = None;
         for (path, f) in &self.open {
             if let Err(err) = f.sync_data() {
-                log!("persist", "fsync {}: {err}; not writing to the data disk again until the next boot", path.display());
-                self.failed = true;
+                failed = Some(format!("fsync {}: {err}", path.display()));
             } else if crate::sys::debug() {
                 // scripts/test-persist.py reads this: everything up to here survives a power cut.
                 let bytes = f.metadata().map(|m| m.len()).unwrap_or(0);
@@ -563,15 +633,31 @@ impl Writer {
         if let Some(log) = &mut self.log {
             if log.unsynced() {
                 if let Err(err) = log.sync() {
-                    log!("persist", "fsync /data/log: {err}; not writing to the data disk again until the next boot");
-                    self.failed = true;
-                    LOGGING.store(false, Ordering::SeqCst);
+                    failed = Some(format!("fsync /data/log: {err}"));
                 } else if crate::sys::debug() {
                     // scripts/test-persist.py reads this: everything up to here survives a power cut.
                     log!("persist", "synced /data/log ({} bytes)", log.len());
                 }
             }
         }
+        if let Some(why) = failed {
+            self.fail(why);
+        }
         self.sync_due = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_is_low_under_a_tenth_until_an_eighth() {
+        let total = 1000;
+        assert!(!storage_low(101, total, false));
+        assert!(storage_low(99, total, false));
+        assert!(storage_low(120, total, true));
+        assert!(!storage_low(126, total, true));
+        assert!(!storage_low(0, 0, false));
     }
 }

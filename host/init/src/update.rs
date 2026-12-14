@@ -245,6 +245,12 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
         if hex(ring::digest::digest(&ring::digest::SHA256, &program).as_ref()) != sha {
             return Err(format!("build {name}'s elm doesn't match its manifest's SHA-256"));
         }
+        let asset_count = manifest.get("assets").and_then(|v| v.as_u64()).unwrap_or(0);
+        if asset_count > 0 {
+            let assets = assets(&get(&format!("{base}/assets.gz"), MAX_ASSETS)?, asset_count)
+                .map_err(|e| format!("build {name}'s assets.gz: {e}"))?;
+            programs::install_assets(name, &assets).map_err(|e| format!("saving build {name}'s assets: {e}"))?;
+        }
         programs::install(name, &program, &manifest_text).map_err(|e| format!("saving build {name}: {e}"))?;
     }
     if !elm::switch_to(name.to_owned()) && elm::running_build().as_deref() != Some(name) {
@@ -254,6 +260,46 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// The files of a release's assets.gz (tools/release.sh), checked: `count` of them, each
+/// named by its SHA-256 but the list of elm/assets/files (files.list).
+fn assets(gz: &[u8], count: u64) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut data = Vec::new();
+    flate2::read::GzDecoder::new(gz)
+        .take(MAX_ASSETS + 1)
+        .read_to_end(&mut data)
+        .map_err(|e| format!("unzipping it: {e}"))?;
+    if data.len() as u64 > MAX_ASSETS {
+        return Err(format!("over {} MiB", MAX_ASSETS >> 20));
+    }
+    let mut files = Vec::new();
+    let mut rest = &data[..];
+    let take = |n: usize, rest: &mut &[u8]| -> Result<Vec<u8>, String> {
+        if rest.len() < n {
+            return Err("cut short".to_owned());
+        }
+        let (head, tail) = rest.split_at(n);
+        *rest = tail;
+        Ok(head.to_vec())
+    };
+    while !rest.is_empty() {
+        let len = u32::from_be_bytes(take(4, &mut rest)?.try_into().unwrap_or_default()) as usize;
+        let name = String::from_utf8(take(len, &mut rest)?).map_err(|_| "a name isn't text")?;
+        let size = u64::from_be_bytes(take(8, &mut rest)?.try_into().unwrap_or_default());
+        let bytes = take(usize::try_from(size).map_err(|_| "too big")?, &mut rest)?;
+        if name != "files.list" && hex(ring::digest::digest(&ring::digest::SHA256, &bytes).as_ref()) != name {
+            return Err(format!("{name} doesn't match its SHA-256"));
+        }
+        files.push((name, bytes));
+    }
+    if files.len() as u64 != count {
+        return Err(format!("{} files, but its manifest says {count}", files.len()));
+    }
+    Ok(files)
+}
+
+/// The most a build's assets may unzip to.
+const MAX_ASSETS: u64 = 512 << 20;
 
 /// The last deployed build found to need the USB stick flashed again.
 static NEEDS_FLASH: Mutex<Option<String>> = Mutex::new(None);
@@ -297,4 +343,45 @@ fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
 
 fn get_json(url: &str) -> Result<serde_json::Value, String> {
     serde_json::from_slice(&get(url, 1 << 20)?).map_err(|e| format!("{url}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn gz(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut raw = Vec::new();
+        for (name, bytes) in entries {
+            raw.extend((name.len() as u32).to_be_bytes());
+            raw.extend(name.as_bytes());
+            raw.extend((bytes.len() as u64).to_be_bytes());
+            raw.extend(*bytes);
+        }
+        let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(&raw).unwrap();
+        z.finish().unwrap()
+    }
+
+    fn sha(bytes: &[u8]) -> String {
+        hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
+    }
+
+    #[test]
+    fn assets_are_read_and_checked() {
+        let a = b"an asset".as_slice();
+        let list = b"levels.bin abc\n".as_slice();
+        let good = gz(&[(&sha(a), a), ("files.list", list)]);
+        let files = assets(&good, 2).unwrap();
+        assert_eq!(files, vec![(sha(a), a.to_vec()), ("files.list".to_owned(), list.to_vec())]);
+        // A file whose name isn't its SHA-256, a wrong count, a file cut short.
+        assert!(assets(&gz(&[("0000", a)]), 1).is_err());
+        assert!(assets(&good, 3).is_err());
+        let mut cut = Vec::new();
+        flate2::read::GzDecoder::new(&good[..]).read_to_end(&mut cut).unwrap();
+        cut.truncate(cut.len() - 3);
+        let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(&cut).unwrap();
+        assert!(assets(&z.finish().unwrap(), 2).is_err());
+    }
 }

@@ -21,6 +21,9 @@ answerAll moduleText ( cache, jobs ) =
 
                     Workers.SelfTestDone _ ->
                         Err "not a type check"
+
+                    Workers.PictureDecoded _ ->
+                        Err "not a type check"
                 )
                 acc
         )

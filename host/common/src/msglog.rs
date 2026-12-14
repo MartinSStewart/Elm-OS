@@ -247,8 +247,9 @@ pub fn snapshot_large(file: &[u8]) -> Option<Vec<String>> {
 /// snapshot file in `data` names (`snapshot_large`: the snapshot, the one kept before a
 /// switch and an unreadable one), no message in `log` names (`names_file` says which file
 /// a message names: a big HTTP body), and half-written ones. Only while no program is
-/// writing one. Nothing is deleted when the snapshot doesn't say which files it needs
-/// (written by an older build). Gives how many files it deleted, their bytes and how
+/// writing one. Nothing is deleted when one of those snapshot files doesn't say which
+/// files it needs: one written by an older build, or an unreadable one that Elm kept as
+/// it was (Persist.elm writes just the snapshot, without the list). Gives how many files it deleted, their bytes and how
 /// many it kept, or None when it deleted nothing on purpose.
 pub fn clean_large_data(
     data: &Path,
@@ -266,7 +267,7 @@ pub fn clean_large_data(
         let Ok(file) = std::fs::read(data.join(name)) else { continue };
         match snapshot_large(&file) {
             Some(files) => keep.extend(files),
-            None if name == "snapshot" && !file.is_empty() => return Ok(None),
+            None if !file.is_empty() => return Ok(None),
             None => {}
         }
     }
@@ -382,6 +383,27 @@ mod tests {
         assert_eq!(unframe_snapshot(b""), None);
     }
 
+
+    #[test]
+    fn large_data_files_stay_while_a_kept_snapshot_has_no_list() {
+        let data = dir("clean");
+        let large = data.join("large");
+        std::fs::create_dir_all(&large).unwrap();
+        for name in ["needed", "old", "junk"] {
+            std::fs::write(large.join(name), name).unwrap();
+        }
+        let (log, _) = MsgLog::open(&data.join("log")).unwrap();
+        std::fs::write(data.join("snapshot"), frame_snapshot_with_large(b"new", &["needed".to_owned()])).unwrap();
+        // The Model a build couldn't read, as Persist.elm keeps it: no list of its files,
+        // so nothing is deleted (it needs "old", but nothing says so).
+        std::fs::write(data.join("snapshot-unreadable"), b"the newer build's Model").unwrap();
+        assert_eq!(clean_large_data(&data, &large, &log, |_| None).unwrap(), None);
+        assert!(large.join("old").exists() && large.join("junk").exists());
+        // With every kept snapshot listing its files, the rest go.
+        std::fs::write(data.join("snapshot-unreadable"), frame_snapshot_with_large(b"older", &["old".to_owned()])).unwrap();
+        assert_eq!(clean_large_data(&data, &large, &log, |_| None).unwrap(), Some((1, 4, 2)));
+        assert!(large.join("needed").exists() && large.join("old").exists() && !large.join("junk").exists());
+    }
 
     #[test]
     fn appends_read_back_and_trim_keeps_the_rest() {
