@@ -2904,6 +2904,22 @@ choose_History_Types_UiId put i =
             ModelTree.apply put History.Types.DetailViewport
 
 
+tree_HostMessage_StorageState put value =
+    ModelTree.record [ "low", "freeMiB", "notSaving" ] (field_HostMessage_StorageState put value)
+
+
+field_HostMessage_StorageState put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | low = x })) value.low
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | freeMiB = x })) value.freeMiB
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | notSaving = x })) value.notSaving
+
+
 tree_Image_Chunk put value =
     ModelTree.record [ "hash", "pixels" ] (field_Image_Chunk put value)
 
@@ -3370,7 +3386,7 @@ choose_Install_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "aboutOpen", "newsOpen", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "calculatorOpen", "ticTacToe", "ticTacToeOpen", "paint", "confirmPower", "editorOpen", "code", "debugOpen", "networkOpen", "weatherOpen", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "aboutOpen", "newsOpen", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "calculatorOpen", "ticTacToe", "ticTacToeOpen", "paint", "confirmPower", "editorOpen", "code", "debugOpen", "networkOpen", "weatherOpen", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -3567,8 +3583,17 @@ field_Main_Model put value i =
         63 ->
             ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
 
-        _ ->
+        64 ->
             ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
+
+        65 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
+
+        66 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
+
+        _ ->
+            tree_HostMessage_StorageState (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x })) value.storage
 
 
 tree_Main_ScreenshotPreview put value =
@@ -5623,6 +5648,12 @@ tree_UiId_UiId put value =
         UiId.CancelPowerButton ->
             ModelTree.variant "CancelPowerButton" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.RetryJobButton _ ->
+            ModelTree.variant "RetryJobButton" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.StopJobButton _ ->
+            ModelTree.variant "StopJobButton" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
         UiId.BrightnessDownButton ->
             ModelTree.variant "BrightnessDownButton" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -5727,6 +5758,12 @@ args_UiId_UiId put value i =
 
         UiId.CancelPowerButton ->
             ModelTree.noChild i
+
+        UiId.RetryJobButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (UiId.RetryJobButton new))) a0
+
+        UiId.StopJobButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (UiId.StopJobButton new))) a0
 
         UiId.BrightnessDownButton ->
             ModelTree.noChild i
@@ -6161,10 +6198,14 @@ field_WebViewer_PageImage put value i =
 
 
 tree_WebViewer_Picture put value =
-    ModelTree.record [ "width", "height", "image" ] (field_WebViewer_Picture put value)
+    tree_WebViewer_Picture_Picture put value
 
 
-field_WebViewer_Picture put value i =
+tree_WebViewer_Picture_Picture put value =
+    ModelTree.record [ "width", "height", "image" ] (field_WebViewer_Picture_Picture put value)
+
+
+field_WebViewer_Picture_Picture put value i =
     case i of
         0 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
@@ -6250,6 +6291,9 @@ tree_Workers_Job put value =
         Workers.TypeCheck _ ->
             ModelTree.variant "TypeCheck" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.DecodePicture _ ->
+            ModelTree.variant "DecodePicture" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
 
 args_Workers_Job put value i =
     case value of
@@ -6258,3 +6302,6 @@ args_Workers_Job put value i =
 
         Workers.TypeCheck a0 ->
             tree_TypeCheck_Run_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheck new))) a0
+
+        Workers.DecodePicture a0 ->
+            ModelTree.largeData ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.DecodePicture new))) a0

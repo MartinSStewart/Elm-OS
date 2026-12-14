@@ -10,14 +10,19 @@ The answer comes back from the host like an HTTP response, as a message with the
 id (HostMessage.AsyncAnswer, or AsyncFailed), which `answer` reads. Main keeps the jobs
 waiting for an answer in its Model (`asyncJobs`), so a restart, a power cut or a switch
 to a newer build (whose migration migrates them) doesn't lose one: Persist starts them
-again. A job is pure, so it gives the same answer. The only error is a worker that
-crashed (ran out of memory, say), which isn't started again.
+again. A job is pure, so it gives the same answer.
+
+An app always gets its answer, or none: never an error. If the computer runs out of
+memory and the kernel kills the worker (HostMessage.AsyncOutOfMemory), Main's low-memory
+warning lists the job, to run again or stop; a stopped job is never answered. A worker
+that crashes (a bug) is logged and its job dropped, unanswered.
 
 -}
 
 import Bytes exposing (Bytes)
 import Bytes.Encode as BE
 import Effect exposing (Effect)
+import LargeData exposing (LargeData)
 import Wire
 import WireCodecs
 import Workers
@@ -44,13 +49,13 @@ runJob job =
             BE.encode (BE.sequence [])
 
 
-{-| A worker's answer (HostMessage.AsyncAnswer's bytes).
+{-| A worker's answer (HostMessage.AsyncAnswer's bytes, in a file when they are big).
 -}
-answer : Bytes -> Result String Workers.Answer
+answer : LargeData Bytes -> Result String Workers.Answer
 answer bytes =
-    case Wire.fromBytes WireCodecs.decodeAnswer bytes of
+    case Wire.fromBytes WireCodecs.decodeAnswer (LargeData.get bytes) of
         Just decoded ->
             Ok decoded
 
         Nothing ->
-            Err "the worker's answer couldn't be read (it ran another build)"
+            Err "can't happen (a bug)"

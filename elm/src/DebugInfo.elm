@@ -36,6 +36,14 @@ type alias Info =
     , utcOffsetMinutes : Maybe Int
     , restarts : List { at : Int, why : String } -- programs that hung or crashed since boot
     , sleeps : Sleeps
+
+    -- What needs attention, shown at the top (Main opens the app when one comes): an
+    -- upgrade going on, a newer build needing a reflash, memory running low.
+    , notices : List String
+
+    -- Jobs whose worker ran out of memory: the id and what the job is, each with a
+    -- Retry and a Stop button.
+    , outOfMemory : List ( String, String )
     }
 
 
@@ -156,12 +164,28 @@ view model size =
 
                 seconds ms =
                     Weather.fixed 2 (ms / 1000) ++ " s"
+
+                notice text =
+                    Ui.customTextWrapped
+                        Sprite.Small
+                        (Coord.x size2)
+                        [ { text = text, color = Color.errorColor, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+
+                outOfMemoryLine ( id, name ) =
+                    Ui.row
+                        8
+                        [ Ui.text (name ++ " ran out of memory.")
+                        , Ui.button { id = UiId.RetryJobButton id, pad = Ui.paddingXY 6 0 } (Ui.text "Retry")
+                        , Ui.button { id = UiId.StopJobButton id, pad = Ui.paddingXY 6 0 } (Ui.text "Stop")
+                        ]
             in
             -- Scrolls when the rows are taller than the window.
             Ui.viewport { id = UiId.DebugInfo DebugInfo.Types.RowsViewport, viewportHeight = Coord.y size2 }
                 (Ui.column
                     3
-                    (line "Build" (BootInfo.buildText model.bootInfo) size2
+                    (List.map notice model.notices
+                        ++ List.map outOfMemoryLine model.outOfMemory
+                        ++ line "Build" (BootInfo.buildText model.bootInfo) size2
                         :: List.indexedMap
                             (\i display ->
                                 line

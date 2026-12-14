@@ -2,11 +2,14 @@ module Image exposing
     ( Chunk
     , Image
     , Pixels
+    , Rows
+    , addRow
     , chunkFromPixels
     , chunkPixels
     , chunkSize
     , fromPixels
-    , shrinkToFit
+    , rows
+    , toPixels
     )
 
 {-| Pictures in colour, such as the paint program's canvas: a grid of 32 x 32 pixel
@@ -24,6 +27,7 @@ import Array exposing (Array)
 import Bytes exposing (Bytes, Endianness(..))
 import Bytes.Decode as BD
 import Bytes.Encode as BE
+import FlatArray exposing (FlatArray)
 
 
 {-| `across` chunks to a row, row by row.
@@ -144,52 +148,114 @@ fromPixels picture =
     }
 
 
-{-| Makes a picture at most `limit` pixels across and down, by averaging each square of
-pixels (of a whole number of them a side) into one. One that fits is left as it is.
+{-| A decoded picture's rows on their way to `Pixels`, shrunk as they come so the
+picture is at most `limit` pixels across and down: each square of pixels (of a whole
+number of them a side) is averaged into one. A picture that fits is left as it is. Only
+the shrunk rows are kept, so a big picture never has all its pixels in memory at once.
 -}
-shrinkToFit : Int -> Pixels -> Pixels
-shrinkToFit limit picture =
+type alias Rows =
+    { factor : Int
+    , width : Int
+    , height : Int
+    , sums : FlatArray Int
+    , inGroup : Int
+    , seen : Int
+    , rows : List (FlatArray Int)
+    }
+
+
+{-| Ready for the rows of a `width` x `height` picture.
+-}
+rows : Int -> Int -> Int -> Rows
+rows limit width height =
     let
         factor =
-            (max picture.width picture.height + limit - 1) // limit
+            max 1 ((max width height + limit - 1) // limit)
     in
-    if factor <= 1 then
-        picture
+    { factor = factor
+    , width = width // factor
+    , height = height // factor
+    , sums = FlatArray.empty
+    , inGroup = 0
+    , seen = 0
+    , rows = []
+    }
+
+
+{-| The next row, top to bottom: 4 numbers a pixel, red, green, blue and alpha, each 0
+to 255.
+-}
+addRow : FlatArray Int -> Rows -> Rows
+addRow row shrinking =
+    let
+        factor =
+            shrinking.factor
+    in
+    if factor == 1 then
+        { shrinking | rows = row :: shrinking.rows, seen = shrinking.seen + 1 }
+
+    else if shrinking.seen >= shrinking.height * factor then
+        shrinking
 
     else
         let
-            width =
-                picture.width // factor
-
-            height =
-                picture.height // factor
-
-            channel shift pixel =
-                modBy 256 (pixel // shift)
-
-            average x y =
-                let
-                    samples =
-                        List.concatMap
-                            (\dy ->
-                                List.map
-                                    (\dx ->
-                                        Array.get ((y * factor + dy) * picture.width + x * factor + dx) picture.pixels
-                                            |> Maybe.withDefault 0
-                                    )
-                                    (List.range 0 (factor - 1))
-                            )
-                            (List.range 0 (factor - 1))
-
-                    count =
-                        factor * factor
-
-                    mean shift =
-                        List.foldl (\pixel sum -> sum + channel shift pixel) 0 samples // count
-                in
-                mean 16777216 * 16777216 + mean 65536 * 65536 + mean 256 * 256 + mean 1
+            sums =
+                FlatArray.initialize (shrinking.width * 4)
+                    (\i ->
+                        (FlatArray.get i shrinking.sums |> Maybe.withDefault 0)
+                            + sumAcross row ((i // 4) * factor * 4 + modBy 4 i) factor 0
+                    )
         in
-        { width = width
-        , height = height
-        , pixels = Array.initialize (width * height) (\i -> average (modBy width i) (i // width))
-        }
+        if shrinking.inGroup + 1 == factor then
+            { shrinking
+                | rows = FlatArray.map (\sum -> sum // (factor * factor)) sums :: shrinking.rows
+                , sums = FlatArray.empty
+                , inGroup = 0
+                , seen = shrinking.seen + 1
+            }
+
+        else
+            { shrinking | sums = sums, inGroup = shrinking.inGroup + 1, seen = shrinking.seen + 1 }
+
+
+{-| `count` of a row's numbers, every 4th from `at`, added up.
+-}
+sumAcross : FlatArray Int -> Int -> Int -> Int -> Int
+sumAcross row at count sum =
+    if count <= 0 then
+        sum
+
+    else
+        sumAcross row (at + 4) (count - 1) (sum + (FlatArray.get at row |> Maybe.withDefault 0))
+
+
+{-| The picture, once every row is in.
+-}
+toPixels : Rows -> Pixels
+toPixels shrinking =
+    let
+        all =
+            FlatArray.fromList (List.reverse shrinking.rows)
+
+        width =
+            shrinking.width
+
+        pixel i =
+            case FlatArray.get (i // width) all of
+                Just row ->
+                    let
+                        at =
+                            modBy width i * 4
+
+                        channel c =
+                            FlatArray.get (at + c) row |> Maybe.withDefault 0
+                    in
+                    channel 0 * 16777216 + channel 1 * 65536 + channel 2 * 256 + channel 3
+
+                Nothing ->
+                    0
+    in
+    { width = width
+    , height = shrinking.height
+    , pixels = Array.initialize (width * shrinking.height) pixel
+    }

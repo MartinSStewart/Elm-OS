@@ -38,7 +38,8 @@
 //!      back and the old build started again.
 //!
 //! A build on the data disk that fails to draw its first frame three times running
-//! is given up on until the next boot, for the built-in one.
+//! is given up on until the next boot, for the built-in one, which saves nothing
+//! (persist::stop_saving): it may not read the newer build's Model, and mustn't save over it.
 //!
 //! A program that leaves a frame unanswered for 30 seconds (ELMOS_HANG_SECS) has hung,
 //! and is stopped like one that crashed. A program that hangs or crashes after drawing
@@ -97,7 +98,7 @@ fn hang_after() -> Duration {
 
 /// The messages that describe how things are, of which only the newest matters, in
 /// the order a new program gets them: the displays first, as Elm expects.
-const LATEST_KINDS: usize = 13;
+const LATEST_KINDS: usize = 15;
 
 fn latest_slot(msg: &ToElm) -> Option<usize> {
     Some(match msg {
@@ -114,6 +115,8 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         ToElm::Mouse { .. } => 10,
         ToElm::Sleeps { .. } => 11,
         ToElm::MidiDevices { .. } => 12,
+        ToElm::Memory { .. } => 13,
+        ToElm::Storage { .. } => 14,
         ToElm::Frame { .. }
         | ToElm::Button { .. }
         | ToElm::Wheel { .. }
@@ -146,6 +149,7 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::AsyncJob { .. }
         | ToElm::AsyncAnswer { .. }
         | ToElm::AsyncFailed { .. }
+        | ToElm::AsyncOutOfMemory { .. }
         | ToElm::AudioGraph { .. }
         | ToElm::AudioNeed { .. }
         | ToElm::AudioRestarted
@@ -198,7 +202,8 @@ fn http_answer(msg: &ToElm) -> Option<&str> {
         ToElm::HttpResponse { id, .. }
         | ToElm::HttpError { id, .. }
         | ToElm::AsyncAnswer { id, .. }
-        | ToElm::AsyncFailed { id, .. } => Some(id),
+        | ToElm::AsyncFailed { id, .. }
+        | ToElm::AsyncOutOfMemory { id } => Some(id),
         _ => None,
     }
 }
@@ -690,6 +695,12 @@ fn supervise() {
         undrawn = if drawn { 0 } else { undrawn + 1 };
         if undrawn >= 3 && build.is_some() {
             log!("host", "{} didn't draw a frame three times running; running the built-in build until the next boot", programs::describe(&build));
+            // The built-in build is older: it may not read the Model that build saved, and
+            // would start afresh and save over it, so nothing is saved until the next boot.
+            crate::persist::stop_saving(format!(
+                "the built-in build is running because {} didn't start, and it mustn't save over that build's Model",
+                programs::describe(&build)
+            ));
             state().build = None;
             undrawn = 0;
             failures = 0;
@@ -1022,6 +1033,7 @@ fn spawn_with(build: &Build, kind: Kind) -> std::io::Result<(std::process::Child
     command.env("ECO_LARGE_DATA_DIR", crate::persist::large_data_dir());
     // The build's assets (programs::assets_dir), values made when it was built.
     command.env("ECO_LARGE_DATA_ASSETS", programs::assets_dir(build));
+    command.env("ECO_LARGE_DATA_RAM", crate::memory::large_data_ram().to_string());
     if kind == Kind::Program {
         command.stderr(Stdio::piped()); // forward_stderr
     }
@@ -1077,7 +1089,7 @@ fn connect(stream: &UnixStream, pid: u32) -> u64 {
     if switched {
         let mut dropped = dropped;
         s.queue.retain(|m| match &m.msg {
-            ToElm::AsyncAnswer { id, .. } | ToElm::AsyncFailed { id, .. } => {
+            ToElm::AsyncAnswer { id, .. } | ToElm::AsyncFailed { id, .. } | ToElm::AsyncOutOfMemory { id } => {
                 dropped.push(id.clone());
                 false
             }

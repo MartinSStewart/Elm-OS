@@ -534,6 +534,25 @@ withLazyKeys options written next =
                 )
                 caches
 
+        -- A worker's answer (Workers.Answer) can't hold a LargeData: the worker would store
+        -- its file, which only the answer's bytes name, and the host can't read them, so a
+        -- restart before the next snapshot would delete it. A big answer is kept in a file
+        -- by the host anyway (workers.rs), so return the plain value.
+        answerLargeData =
+            let
+                defs =
+                    allDefs written
+            in
+            if Dict.member ( "Workers", "Answer" ) defs then
+                reach defs (usedParams defs) [ ( ( "Workers", "Answer" ), "Workers.Answer" ) ] Set.empty []
+                    |> Tuple.first
+                    |> Set.toList
+                    |> List.filter (\reached -> Dict.get reached defs |> Maybe.map (.body >> bodyMentionsLargeData) |> Maybe.withDefault False)
+                    |> List.map (\reached -> "Workers.Answer can't hold a LargeData (" ++ keyName reached ++ " does): return the plain value, and LargeData.set it where the answer comes in")
+
+            else
+                []
+
         -- A LargeData inside another can't be saved yet: once the outer one is stored,
         -- snapshots don't run its encoder again, so they don't reach the inner ones, whose
         -- files would be deleted at the next start (see eco's LargeDataExports.cpp).
@@ -583,11 +602,11 @@ withLazyKeys options written next =
     in
     case ( splitName options.model, splitName options.msg, splitName options.config ) of
         ( Just modelKey, Just msgKey, Just configKey ) ->
-            if List.isEmpty lazyErrors && List.isEmpty unsavedLargeData && List.isEmpty nestedLargeData then
+            if List.isEmpty lazyErrors && List.isEmpty unsavedLargeData && List.isEmpty nestedLargeData && List.isEmpty answerLargeData then
                 next options modules modelKey msgKey configKey
 
             else
-                Err (lazyErrors ++ unsavedLargeData ++ nestedLargeData)
+                Err (lazyErrors ++ unsavedLargeData ++ nestedLargeData ++ answerLargeData)
 
         _ ->
             Err [ "--model, --msg and --config must each be Module.name" ]

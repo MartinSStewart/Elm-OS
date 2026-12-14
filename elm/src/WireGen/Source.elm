@@ -52,6 +52,7 @@ functions =
         , ( "elWithId", 3 )
         , ( "viewport", 2 )
         , ( "quads", 1 )
+        , ( "image", 1 )
         , ( "left", 2 )
         , ( "leftAndRight", 3 )
         , ( "center", 2 )

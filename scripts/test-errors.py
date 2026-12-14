@@ -12,6 +12,11 @@ copy of build/data-empty.img:
   4. A panic on the host thread (ELMOS_TEST_PANIC=main): the message is saved on the
      data disk and the computer restarts; the next boot shows it, and after Enter
      starts the Elm program as usual.
+  5. The fallback to the built-in build: programs/current names a build on the data
+     disk that crashes at once. After three starts without a frame the host runs the
+     built-in build, which must save nothing (persist::stop_saving): the snapshot
+     that build left (one the built-in build can't read) and the LargeData file it
+     names stay as they were, and the Debug app says nothing is being saved.
 
 The test programs are built here with musl-gcc, statically.
 
@@ -19,7 +24,7 @@ The test programs are built here with musl-gcc, statically.
 
 SHOTS=DIR saves a screenshot (PPM) of each error screen in DIR.
 """
-import json, os, shutil, socket, subprocess, sys, tempfile, time
+import json, os, shutil, socket, subprocess, sys, tempfile, time, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 tmp = tempfile.mkdtemp()
@@ -149,7 +154,6 @@ def disk_file(name):
 
 def put_programs(programs):
     """Each program (name -> C source), built statically, at /data/test/<name>."""
-    part = partition_copy()
     commands = ["mkdir test"]
     for name, source in programs.items():
         c = os.path.join(tmp, name + ".c")
@@ -157,9 +161,20 @@ def put_programs(programs):
         open(c, "w").write(source)
         subprocess.run(["musl-gcc", "-static", "-O1", "-o", exe, c], check=True)
         commands += [f"write {exe} test/{name}", f"sif test/{name} mode 0100755"]
+    debugfs_write(commands)
+
+
+def debugfs_write(commands):
+    """Runs debugfs commands that change the data partition, and puts it back on the disk."""
+    part = partition_copy()
     for c in commands:
         subprocess.run(["debugfs", "-w", "-R", c, part], check=True, capture_output=True)
     subprocess.run(["dd", f"if={part}", f"of={disk}", "bs=1M", "seek=1", "conv=notrunc", "status=none"], check=True)
+
+
+def frame(data):
+    """common::msglog::frame_snapshot."""
+    return f"{len(data)} {zlib.crc32(data):08x} ".encode() + data + b"\n"
 
 
 put_programs({
@@ -250,4 +265,30 @@ power_cut()
 if disk_file("host-panic.txt") is not None:
     fail("host-panic.txt is still there after it was shown")
 print("panic on the host thread: saved, restarted, shown at the next boot, then Elm started")
+
+# ---- 5. the fallback to the built-in build saves nothing
+
+# A snapshot as a newer build would leave it: one the built-in build can't read, naming
+# the LargeData file its Model needs.
+snapshot = frame(b"a Model of a newer build") + frame(b"keepme")
+for name, data in [("snapshot", snapshot), ("keepme", b"a picture"), ("current", b"bad\n")]:
+    open(os.path.join(tmp, name), "wb").write(data)
+debugfs_write(["mkdir programs", "mkdir programs/bad", "write {} programs/bad/elm".format(os.path.join(tmp, "crash")),
+               "sif programs/bad/elm mode 0100755", "write {} programs/current".format(os.path.join(tmp, "current")),
+               "rm snapshot", "write {} snapshot".format(os.path.join(tmp, "snapshot")),
+               "mkdir large", "write {} large/keepme".format(os.path.join(tmp, "keepme"))])
+boot("ELMOS_TEST=1")
+wait_for("build bad didn't draw a frame three times running")
+wait_for("not writing to the data disk again until the next boot")
+wait_for("[host] running the built-in build")
+wait_for("Nothing is being saved until the next restart", timeout=240)
+time.sleep(5)
+power_cut()
+if disk_file("snapshot") != snapshot:
+    fail("the built-in build changed the snapshot the other build left")
+if disk_file("large/keepme") != b"a picture":
+    fail("the LargeData file the snapshot names is gone")
+if disk_file("snapshot-unreadable") is not None:
+    fail("the built-in build wrote snapshot-unreadable")
+print("fallback: the built-in build ran, saved nothing, and said so in the Debug app")
 print("PASS")

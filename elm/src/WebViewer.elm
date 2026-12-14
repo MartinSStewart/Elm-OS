@@ -3,12 +3,14 @@ module WebViewer exposing
     , ImageState(..)
     , Mode(..)
     , Model
+    , Next(..)
     , Page(..)
     , PageImage
     , Picture
     , RequestId(..)
     , go
     , gotHttpRequest
+    , gotPicture
     , init
     , normaliseUrl
     , onClick
@@ -24,7 +26,8 @@ text in it with its pictures (`pageBlocks`), or as the raw HTML string.
 
 It shows one page at a time and has no links, scripts or styles: it is a way to look at
 what a server sends. Pictures are PNG and JPEG (Png.elm, Jpeg.elm), fetched once the
-page is in, and kept as LargeData.
+page is in (each address once, however often the page shows it), decoded in a worker
+process (Workers.elm), as that takes a while, and kept as LargeData.
 
 -}
 
@@ -34,15 +37,13 @@ import Color
 import Coord exposing (Coord)
 import Effect
 import HtmlParser exposing (Node(..))
-import Image exposing (Image)
-import Jpeg
 import LargeData exposing (LargeData)
-import Png
 import Sprite exposing (Font(..), FontSize(..), Sampling(..), Style(..))
 import TextInput
 import Ui exposing (Element)
 import UiId exposing (UiId(..))
 import Units exposing (UiPixels)
+import WebViewer.Picture
 import WebViewer.Types as Types
 
 
@@ -91,14 +92,10 @@ type ImageState
     | ImageFailed String
 
 
-{-| A decoded picture: its size in pixels, and its pixels (filled out with transparent
-ones to whole chunks).
+{-| A decoded picture (WebViewer.Picture).
 -}
 type alias Picture =
-    { width : Int
-    , height : Int
-    , image : Image
-    }
+    WebViewer.Picture.Picture
 
 
 {-| A request the viewer makes: a page (by the count of pages asked for), or a picture
@@ -109,19 +106,19 @@ type RequestId
     | ImageRequest Int Int
 
 
+{-| What the viewer asks Main to do next: fetch a page or picture, or decode a fetched
+picture in a worker (`WebViewer.Picture.decode`, answered with `gotPicture`).
+-}
+type Next
+    = Fetch RequestId String
+    | Decode RequestId (LargeData Bytes)
+
+
 {-| How many pictures of a page are fetched at most.
 -}
 maxImages : Int
 maxImages =
     40
-
-
-{-| A picture's biggest width and height, in pixels: a bigger one is shrunk to fit, so
-a page's pictures fit in the image texture (Image.elm).
--}
-maxImageSize : Int
-maxImageSize =
-    800
 
 
 init : Model
@@ -222,10 +219,10 @@ go typed model =
             ( model, Nothing )
 
 
-{-| An answer to one of the viewer's requests: the new model, and the requests to make
-next (a page's pictures).
+{-| An answer to one of the viewer's requests: the new model, and what to do next (fetch
+a page's pictures, or decode one).
 -}
-gotHttpRequest : RequestId -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List ( RequestId, String ) )
+gotHttpRequest : RequestId -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Next )
 gotHttpRequest requestId result model =
     case requestId of
         PageRequest count ->
@@ -250,21 +247,12 @@ gotHttpRequest requestId result model =
             case model.page of
                 Loaded page ->
                     if count == model.requestCount then
-                        ( { model
-                            | page =
-                                Loaded
-                                    { page
-                                        | images =
-                                            case Array.get index page.images of
-                                                Just image ->
-                                                    Array.set index { image | state = gotImage result } page.images
+                        case fetchedImage result of
+                            Ok body ->
+                                ( model, [ Decode requestId body ] )
 
-                                                Nothing ->
-                                                    page.images
-                                    }
-                          }
-                        , []
-                        )
+                            Err error ->
+                                ( { model | page = Loaded (setImage index (ImageFailed error) page) }, [] )
 
                     else
                         ( model, [] )
@@ -279,7 +267,7 @@ gotHttpRequest requestId result model =
                     ( model, [] )
 
 
-gotPage : Int -> String -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List ( RequestId, String ) )
+gotPage : Int -> String -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Next )
 gotPage count url result model =
     case result of
         Ok data ->
@@ -310,7 +298,18 @@ gotPage count url result model =
                                 , images = Array.fromList images
                                 }
                       }
-                    , List.indexedMap (\index image -> ( ImageRequest count index, image.url )) images
+                    , List.indexedMap (\index image -> ( index, image.url )) images
+                        |> List.foldl
+                            (\( index, imageUrl ) ( seen, fetches ) ->
+                                if List.member imageUrl seen then
+                                    ( seen, fetches )
+
+                                else
+                                    ( imageUrl :: seen, Fetch (ImageRequest count index) imageUrl :: fetches )
+                            )
+                            ( [], [] )
+                        |> Tuple.second
+                        |> List.reverse
                     )
 
                 Nothing ->
@@ -332,50 +331,86 @@ isShown imageCount block =
             index < imageCount
 
 
-{-| A fetched picture, decoded and shrunk to fit.
+{-| A worker's answer to a `Decode`: the picture, or why it couldn't be decoded. A page
+showing a picture more than once gets it for each place.
 -}
-gotImage : Result Effect.HttpError Effect.HttpResponse -> ImageState
-gotImage result =
+gotPicture : RequestId -> Result String Picture -> Model -> Model
+gotPicture requestId result model =
+    case requestId of
+        ImageRequest count index ->
+            case model.page of
+                Loaded page ->
+                    if count == model.requestCount then
+                        { model
+                            | page =
+                                Loaded
+                                    (setImage
+                                        index
+                                        (case result of
+                                            Ok picture ->
+                                                ImageLoaded (LargeData.set picture)
+
+                                            Err error ->
+                                                ImageFailed error
+                                        )
+                                        page
+                                    )
+                        }
+
+                    else
+                        model
+
+                NoPage ->
+                    model
+
+                Loading _ ->
+                    model
+
+                Failed _ ->
+                    model
+
+        PageRequest _ ->
+            model
+
+
+{-| Sets the state of the picture at `index`, and of every other one on the page from the
+same address (which was fetched once).
+-}
+setImage : Int -> ImageState -> { a | images : Array PageImage } -> { a | images : Array PageImage }
+setImage index state page =
+    case Array.get index page.images of
+        Just image ->
+            { page
+                | images =
+                    Array.map
+                        (\other ->
+                            if other.url == image.url then
+                                { other | state = state }
+
+                            else
+                                other
+                        )
+                        page.images
+            }
+
+        Nothing ->
+            page
+
+
+{-| A fetched picture's bytes, or why there are none.
+-}
+fetchedImage : Result Effect.HttpError Effect.HttpResponse -> Result String (LargeData Bytes)
+fetchedImage result =
     case result of
         Ok data ->
             if data.status < 200 || data.status >= 300 then
-                ImageFailed ("status " ++ String.fromInt data.status)
+                Err ("status " ++ String.fromInt data.status)
 
             else
-                let
-                    body : Bytes
-                    body =
-                        LargeData.get data.body
-
-                    decoded =
-                        if Png.isPng body then
-                            Png.decode body
-
-                        else if Jpeg.isJpeg body then
-                            Jpeg.decode body
-
-                        else
-                            Err "not a PNG or JPEG"
-                in
-                case decoded of
-                    Ok pixels ->
-                        let
-                            shrunk =
-                                Image.shrinkToFit maxImageSize pixels
-                        in
-                        ImageLoaded
-                            (LargeData.set
-                                { width = shrunk.width
-                                , height = shrunk.height
-                                , image = Image.fromPixels shrunk
-                                }
-                            )
-
-                    Err error ->
-                        ImageFailed error
+                Ok data.body
 
         Err error ->
-            ImageFailed (Effect.httpErrorToString error)
+            Err (Effect.httpErrorToString error)
 
 
 {-| A picture's address on a page at `pageUrl`: as it is if it is a whole URL, else
@@ -873,17 +908,14 @@ viewImage width image =
                         (max 1 (floor (toFloat picture.width * scale)))
                         (max 1 (floor (toFloat picture.height * scale)))
             in
-            Ui.quads
+            Ui.image
                 { size = size
-                , triangles =
-                    Sprite.image picture.image
-                        |> Sprite.scaleAndMove scale ( 0, 0 )
-                        |> Sprite.clipTo { left = 0, top = 0, right = toFloat (Coord.xRaw size), bottom = toFloat (Coord.yRaw size) }
-                        |> Sprite.sampled
-                            (if scale < 1 then
-                                Linear
+                , scale = scale
+                , image = picture.image
+                , sampling =
+                    if scale < 1 then
+                        Linear
 
-                             else
-                                Nearest
-                            )
+                    else
+                        Nearest
                 }

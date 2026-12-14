@@ -529,7 +529,7 @@ pub enum ToElm {
         web_sockets_open: Vec<String>,
     },
     /// Any status, 404 included. The body as it came, so not necessarily text.
-    HttpResponse { id: String, status: u16, body: HttpBody },
+    HttpResponse { id: String, status: u16, body: Body },
     HttpError { id: String, error: HttpFailure, message: String },
     /// Sorted; null if the directory can't be listed.
     Dir { path: String, entries: Option<Vec<String>> },
@@ -625,12 +625,9 @@ pub enum ToElm {
         #[serde(with = "serde_bytes")]
         job: Vec<u8>,
     },
-    /// The answer to `Effect::Async`, from a worker, as it sent it.
-    AsyncAnswer {
-        id: String,
-        #[serde(with = "serde_bytes")]
-        answer: Vec<u8>,
-    },
+    /// The answer to `Effect::Async`, from a worker, as it sent it: like an HTTP body,
+    /// in a LargeData file when it is big (so the message log stays small).
+    AsyncAnswer { id: String, answer: Body },
     /// `Effect::Async` got no answer: the worker crashed or was killed (it ran out of
     /// memory, say), or couldn't be started. `message` says which.
     AsyncFailed { id: String, message: String },
@@ -671,6 +668,20 @@ pub enum ToElm {
         #[serde(with = "serde_bytes")]
         data: Option<Vec<u8>>,
     },
+    /// `Effect::Async` got no answer because the kernel's OOM killer killed its worker:
+    /// the computer ran out of memory. The program asks whether to run the job again
+    /// (it sends `Effect::Async` again) or drop it. Counts as an answer, like
+    /// `AsyncFailed`.
+    AsyncOutOfMemory { id: String },
+    /// Whether the computer is low on memory (memory.rs): at start, and whenever it
+    /// changes.
+    Memory { low: bool },
+    /// The data disk (persist.rs): at start, and whenever one of these changes. `low`:
+    /// under a tenth of it is free; `free_mib` is how much is (MiB), sent again while
+    /// low as it changes. `not_saving`: why nothing is written to it until the next
+    /// restart (a write failed, or the host fell back to the built-in build, which
+    /// mustn't overwrite the Model a newer build saved), or null while saving.
+    Storage { low: bool, free_mib: u64, not_saving: Option<String> },
 }
 
 /// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
@@ -772,21 +783,32 @@ pub enum WiredState {
     Failed,
 }
 
-/// An HTTP response's body. A big one is written to the LargeData directory before the
-/// message is logged, so neither the log nor the message carries it: `Stored` names the
-/// file, which holds the body as Wire.elm writes Bytes (its length, as Lamdera writes an
+/// An HTTP response's body or a worker's answer. A big one is written to the LargeData
+/// directory before the message is logged, so neither the log nor the message carries
+/// it: `Stored` names the file, which holds the body as Wire.elm writes Bytes (its length, as Lamdera writes an
 /// Int, then the bytes), so it is the same file Elm's LargeData.store would write for it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub enum HttpBody {
+pub enum Body {
     Inline(#[serde(with = "serde_bytes")] Vec<u8>),
     /// `LargeData.stored`'s key: the file's name (the SHA-256 of what it holds), then
     /// `-h-0` (no value hash: Elm works it out when it first needs it).
     Stored { key: String },
 }
 
-/// Bodies at least this big are `HttpBody::Stored`, when there is a data disk.
-pub const HTTP_BODY_INLINE_MAX: usize = 64 * 1024;
+/// The LargeData file a logged message names, if it does (its SHA-256): a big HTTP
+/// body or worker answer, which the host wrote. Kept at start while the log holds it.
+pub fn stored_file(msg: &ToElm) -> Option<String> {
+    match msg {
+        ToElm::HttpResponse { body: Body::Stored { key }, .. } | ToElm::AsyncAnswer { answer: Body::Stored { key }, .. } => {
+            Some(key.split('-').next().unwrap_or_default().to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// Bodies (and worker answers) at least this big are `Body::Stored`, when there is a data disk.
+pub const BODY_INLINE_MAX: usize = 64 * 1024;
 
 /// Where LargeData's files are, on the data disk: eco's LargeData kernel writes them
 /// (as ECO_LARGE_DATA_DIR tells it), and the host writes big HTTP bodies there.
@@ -1032,6 +1054,9 @@ mod tests {
             ToElm::AsyncJob { .. } => "asyncJob",
             ToElm::AsyncAnswer { .. } => "asyncAnswer",
             ToElm::AsyncFailed { .. } => "asyncFailed",
+            ToElm::AsyncOutOfMemory { .. } => "asyncOutOfMemory",
+            ToElm::Memory { .. } => "memory",
+            ToElm::Storage { .. } => "storage",
             ToElm::AudioGraph { .. } => "audioGraph",
             ToElm::AudioNeed { .. } => "audioNeed",
             ToElm::AudioRestarted => "audioRestarted",
@@ -1040,7 +1065,7 @@ mod tests {
             ToElm::File { .. } => "file",
         }
     }
-    const TO_ELM_TAGS: usize = 51;
+    const TO_ELM_TAGS: usize = 54;
 
     #[test]
     fn reads_the_render_example() {

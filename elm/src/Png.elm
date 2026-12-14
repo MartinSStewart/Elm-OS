@@ -1,14 +1,20 @@
 module Png exposing (decode, isPng)
 
 {-| Reads PNG pictures (<https://www.w3.org/TR/png-3/>): every colour type and bit
-depth, transparency from `tRNS`, but not interlaced (Adam7) ones.
+depth, interlaced (Adam7) or not, transparency from `tRNS`.
+
+The pixels come out of Inflate a row at a time; each row is unfiltered, turned into
+red, green, blue and alpha, and handed to Image.Rows, which shrinks the picture as it
+goes. So only a row or two of the full-size picture is ever in memory (all of it for an
+interlaced one, whose rows come in seven passes).
 
 -}
 
-import Array exposing (Array)
 import Bitwise
 import Bytes exposing (Bytes, Endianness(..))
 import Bytes.Decode as BD
+import Bytes.Encode as BE
+import FlatArray exposing (FlatArray)
 import Image exposing (Pixels)
 import Inflate
 
@@ -24,10 +30,15 @@ type alias Header =
 
 type alias Chunks =
     { header : Maybe Header
-    , palette : Array Int
+    , palette : List Int
     , transparency : List Int
-    , data : List (List Int)
+    , data : List Bytes
     }
+
+
+noBytes : Bytes
+noBytes =
+    BE.encode (BE.sequence [])
 
 
 signature : List Int
@@ -42,8 +53,10 @@ isPng bytes =
     BD.decode (bytesList 8) bytes == Just signature
 
 
-decode : Bytes -> Result String Pixels
-decode bytes =
+{-| The picture, shrunk to at most `limit` pixels across and down (Image.rows).
+-}
+decode : Int -> Bytes -> Result String Pixels
+decode limit bytes =
     if not (isPng bytes) then
         Err "not a PNG"
 
@@ -52,16 +65,39 @@ decode bytes =
             Just found ->
                 case found.header of
                     Just header ->
-                        if header.interlaced then
-                            Err "interlaced PNG"
-
-                        else if header.width <= 0 || header.height <= 0 || header.width * header.height > 16000000 then
+                        if header.width <= 0 || header.height <= 0 || header.width * header.height > 16000000 then
                             Err "PNG too big"
 
+                        else if not (validDepth header) then
+                            Err "unknown PNG colour type"
+
                         else
-                            case Inflate.zlib (expectedBytes header) (Array.fromList (List.concat (List.reverse found.data))) of
-                                Just raw ->
-                                    pixelsOf header found raw
+                            let
+                                start =
+                                    firstPass header
+                                        { header = header
+                                        , palette = FlatArray.fromList found.palette
+                                        , transparency = FlatArray.fromList found.transparency
+                                        , pass = 0
+                                        , passWidth = 0
+                                        , passHeight = 0
+                                        , y = 0
+                                        , previous = []
+                                        , passRows = []
+                                        , passes = []
+                                        , shrinking = Image.rows limit header.width header.height
+                                        }
+
+                                data =
+                                    BE.encode (BE.sequence (List.map BE.bytes (List.reverse found.data)))
+                            in
+                            case Inflate.zlib (rowBytes header header.width + 1) unfiltering start data of
+                                Just done ->
+                                    if header.interlaced then
+                                        Ok (Image.toPixels (deinterlace done))
+
+                                    else
+                                        Ok (Image.toPixels done.shrinking)
 
                                 Nothing ->
                                     Err "broken PNG data"
@@ -71,13 +107,6 @@ decode bytes =
 
             Nothing ->
                 Err "broken PNG"
-
-
-{-| How many bytes the pixels are before compression: each row's filter byte and its bytes.
--}
-expectedBytes : Header -> Int
-expectedBytes header =
-    ((header.width * channels header.colorType * header.depth + 7) // 8 + 1) * header.height
 
 
 bytesList : Int -> BD.Decoder (List Int)
@@ -96,7 +125,7 @@ bytesList n =
 -}
 chunks : BD.Decoder Chunks
 chunks =
-    BD.loop { header = Nothing, palette = Array.empty, transparency = [], data = [] }
+    BD.loop { header = Nothing, palette = [], transparency = [], data = [] }
         (\found ->
             BD.unsignedInt32 BE
                 |> BD.andThen
@@ -104,19 +133,20 @@ chunks =
                         BD.string 4
                             |> BD.andThen
                                 (\kind ->
-                                    bytesList length
-                                        |> BD.andThen
-                                            (\data ->
-                                                BD.unsignedInt32 BE
-                                                    |> BD.map (\_ -> chunk kind data found)
-                                            )
+                                    (if kind == "IDAT" then
+                                        BD.bytes length |> BD.map (\data -> chunk kind [] data found)
+
+                                     else
+                                        bytesList length |> BD.map (\data -> chunk kind data noBytes found)
+                                    )
+                                        |> BD.andThen (\step -> BD.unsignedInt32 BE |> BD.map (\_ -> step))
                                 )
                     )
         )
 
 
-chunk : String -> List Int -> Chunks -> BD.Step Chunks Chunks
-chunk kind data found =
+chunk : String -> List Int -> Bytes -> Chunks -> BD.Step Chunks Chunks
+chunk kind data bytes found =
     case kind of
         "IHDR" ->
             case data of
@@ -137,38 +167,19 @@ chunk kind data found =
                     BD.Done found
 
         "PLTE" ->
-            BD.Loop { found | palette = Array.fromList (paletteColors data) }
+            BD.Loop { found | palette = data }
 
         "tRNS" ->
             BD.Loop { found | transparency = data }
 
         "IDAT" ->
-            BD.Loop { found | data = data :: found.data }
+            BD.Loop { found | data = bytes :: found.data }
 
         "IEND" ->
             BD.Done found
 
         _ ->
             BD.Loop found
-
-
-paletteColors : List Int -> List Int
-paletteColors data =
-    case data of
-        r :: g :: b :: rest ->
-            rgba r g b 255 :: paletteColors rest
-
-        _ ->
-            []
-
-
-rgba : Int -> Int -> Int -> Int -> Int
-rgba r g b a =
-    r * 16777216 + g * 65536 + b * 256 + a
-
-
-
--- PIXELS
 
 
 channels : Int -> Int
@@ -187,125 +198,341 @@ channels colorType =
             1
 
 
-pixelsOf : Header -> Chunks -> Array Int -> Result String Pixels
-pixelsOf header found raw =
+validDepth : Header -> Bool
+validDepth header =
+    case header.colorType of
+        0 ->
+            List.member header.depth [ 1, 2, 4, 8, 16 ]
+
+        3 ->
+            List.member header.depth [ 1, 2, 4, 8 ]
+
+        2 ->
+            List.member header.depth [ 8, 16 ]
+
+        4 ->
+            List.member header.depth [ 8, 16 ]
+
+        6 ->
+            List.member header.depth [ 8, 16 ]
+
+        _ ->
+            False
+
+
+{-| The bytes of a row `width` pixels wide, without its filter byte.
+-}
+rowBytes : Header -> Int -> Int
+rowBytes header width =
+    (width * channels header.colorType * header.depth + 7) // 8
+
+
+
+-- ROWS
+
+
+{-| What is done with the rows as they come out of Inflate. `pass` is the Adam7 pass (0
+for a picture that isn't interlaced, then 7 once every row is in), `previous` the row
+above, unfiltered. An interlaced picture's passes are kept (`passRows` the rows of this
+one, last first, `passes` the finished ones, last first) and put together at the end.
+-}
+type alias Unfiltering =
+    { header : Header
+    , palette : FlatArray Int
+    , transparency : FlatArray Int
+    , pass : Int
+    , passWidth : Int
+    , passHeight : Int
+    , y : Int
+    , previous : List Int
+    , passRows : List (FlatArray Int)
+    , passes : List (List (FlatArray Int))
+    , shrinking : Image.Rows
+    }
+
+
+unfiltering : Inflate.Rows Unfiltering
+unfiltering =
+    { next =
+        \state ->
+            if state.pass >= 7 then
+                0
+
+            else
+                rowBytes state.header state.passWidth + 1
+    , row = addRow
+    }
+
+
+{-| The passes of Adam7: where each starts, across and down, and how far apart its
+pixels are.
+-}
+type alias Pass =
+    { x : Int, y : Int, dx : Int, dy : Int }
+
+
+adam7 : List Pass
+adam7 =
+    [ { x = 0, y = 0, dx = 8, dy = 8 }
+    , { x = 4, y = 0, dx = 8, dy = 8 }
+    , { x = 0, y = 4, dx = 4, dy = 8 }
+    , { x = 2, y = 0, dx = 4, dy = 4 }
+    , { x = 0, y = 2, dx = 2, dy = 4 }
+    , { x = 1, y = 0, dx = 2, dy = 2 }
+    , { x = 0, y = 1, dx = 1, dy = 2 }
+    ]
+
+
+passAt : Int -> Pass
+passAt i =
+    List.drop i adam7 |> List.head |> Maybe.withDefault { x = 0, y = 0, dx = 1, dy = 1 }
+
+
+{-| The size of the pass, in pixels.
+-}
+passSize : Header -> Int -> ( Int, Int )
+passSize header i =
     let
-        bitsPerPixel =
-            channels header.colorType * header.depth
-
-        rowBytes =
-            (header.width * bitsPerPixel + 7) // 8
-
-        -- For the filters: the byte this many before is the same channel of the pixel to the left.
-        step =
-            max 1 (bitsPerPixel // 8)
-
-        validDepth =
-            case header.colorType of
-                0 ->
-                    List.member header.depth [ 1, 2, 4, 8, 16 ]
-
-                3 ->
-                    List.member header.depth [ 1, 2, 4, 8 ]
-
-                2 ->
-                    List.member header.depth [ 8, 16 ]
-
-                4 ->
-                    List.member header.depth [ 8, 16 ]
-
-                6 ->
-                    List.member header.depth [ 8, 16 ]
-
-                _ ->
-                    False
+        pass =
+            passAt i
     in
-    if not validDepth then
-        Err "unknown PNG colour type"
+    ( max 0 ((header.width - pass.x + pass.dx - 1) // pass.dx)
+    , max 0 ((header.height - pass.y + pass.dy - 1) // pass.dy)
+    )
 
-    else if Array.length raw < (rowBytes + 1) * header.height then
-        Err "PNG data cut short"
+
+{-| Gets ready for the first rows: the whole picture, or Adam7's first pass that has any.
+-}
+firstPass : Header -> Unfiltering -> Unfiltering
+firstPass header state =
+    if header.interlaced then
+        startPass 0 state
+
+    else
+        { state | pass = 0, passWidth = header.width, passHeight = header.height, y = 0, previous = List.repeat (rowBytes header header.width) 0 }
+
+
+{-| Starts pass `i`, or the first after it that has pixels (passes without any have no
+rows in the data); 7 once there are none left.
+-}
+startPass : Int -> Unfiltering -> Unfiltering
+startPass i state =
+    if i >= 7 then
+        { state | pass = 7 }
 
     else
         let
-            rows : Int -> Array Int -> List (List Int) -> List (List Int)
-            rows y previous acc =
-                if y >= header.height then
-                    List.reverse acc
-
-                else
-                    let
-                        start =
-                            y * (rowBytes + 1)
-
-                        row =
-                            unfilter
-                                (Array.get start raw |> Maybe.withDefault 0)
-                                step
-                                previous
-                                (Array.slice (start + 1) (start + 1 + rowBytes) raw)
-                    in
-                    rows (y + 1) row (rowPixels header found row :: acc)
+            ( width, height ) =
+                passSize state.header i
         in
-        Ok
-            { width = header.width
-            , height = header.height
-            , pixels = Array.fromList (List.concat (rows 0 (Array.repeat rowBytes 0) []))
+        if width == 0 || height == 0 then
+            startPass (i + 1) { state | passes = [] :: state.passes }
+
+        else
+            { state
+                | pass = i
+                , passWidth = width
+                , passHeight = height
+                , y = 0
+                , previous = List.repeat (rowBytes state.header width) 0
             }
 
 
-{-| A row's bytes before its filter: `previous` is the row above, already unfiltered.
--}
-unfilter : Int -> Int -> Array Int -> Array Int -> Array Int
-unfilter filter step previous row =
+addRow : List Int -> Unfiltering -> Unfiltering
+addRow raw state =
     let
-        at array i =
-            Array.get i array |> Maybe.withDefault 0
+        header =
+            state.header
+
+        bytesPerPixel =
+            max 1 (channels header.colorType * header.depth // 8)
+
+        unfiltered =
+            unfilter raw bytesPerPixel state.previous
+
+        rgba =
+            toRgba state (FlatArray.fromList unfiltered) state.passWidth
     in
-    case filter of
-        0 ->
-            row
+    if header.interlaced then
+        if state.y + 1 >= state.passHeight then
+            startPass (state.pass + 1) { state | passes = List.reverse (rgba :: state.passRows) :: state.passes, passRows = [] }
 
-        2 ->
-            Array.indexedMap (\i byte -> Bitwise.and 0xFF (byte + at previous i)) row
+        else
+            { state | y = state.y + 1, previous = unfiltered, passRows = rgba :: state.passRows }
 
-        _ ->
-            Array.foldl
-                (\byte ( i, out ) ->
+    else
+        { state
+            | y = state.y + 1
+            , previous = unfiltered
+            , shrinking = Image.addRow rgba state.shrinking
+            , pass =
+                if state.y + 1 >= state.passHeight then
+                    7
+
+                else
+                    0
+        }
+
+
+{-| An interlaced picture's rows, from its seven passes.
+-}
+deinterlace : Unfiltering -> Image.Rows
+deinterlace state =
+    let
+        header =
+            state.header
+
+        passes : FlatArray (FlatArray (FlatArray Int))
+        passes =
+            FlatArray.fromList (List.map FlatArray.fromList (List.reverse state.passes))
+
+        -- Which pass each pixel of an 8 x 8 square is in.
+        passOf : FlatArray Int
+        passOf =
+            FlatArray.initialize 64
+                (\i ->
                     let
-                        left =
-                            if i >= step then
-                                at out (i - step)
+                        x =
+                            modBy 8 i
 
-                            else
-                                0
-
-                        up =
-                            at previous i
-
-                        upLeft =
-                            if i >= step then
-                                at previous (i - step)
-
-                            else
-                                0
-
-                        predicted =
-                            case filter of
-                                1 ->
-                                    left
-
-                                3 ->
-                                    (left + up) // 2
-
-                                _ ->
-                                    paeth left up upLeft
+                        y =
+                            i // 8
                     in
-                    ( i + 1, Array.push (Bitwise.and 0xFF (byte + predicted)) out )
+                    List.indexedMap Tuple.pair adam7
+                        |> List.filter (\( _, p ) -> modBy p.dx (x - p.x) == 0 && x >= p.x && modBy p.dy (y - p.y) == 0 && y >= p.y)
+                        |> List.head
+                        |> Maybe.map Tuple.first
+                        |> Maybe.withDefault 0
                 )
-                ( 0, Array.empty )
-                row
-                |> Tuple.second
+
+        row y =
+            FlatArray.initialize (header.width * 4)
+                (\i ->
+                    let
+                        x =
+                            i // 4
+
+                        p =
+                            FlatArray.get (modBy 8 y * 8 + modBy 8 x) passOf |> Maybe.withDefault 0
+
+                        pass =
+                            passAt p
+                    in
+                    FlatArray.get p passes
+                        |> Maybe.andThen (FlatArray.get ((y - pass.y) // pass.dy))
+                        |> Maybe.andThen (FlatArray.get (((x - pass.x) // pass.dx) * 4 + modBy 4 i))
+                        |> Maybe.withDefault 0
+                )
+    in
+    List.foldl (\y shrinking -> Image.addRow (row y) shrinking) state.shrinking (List.range 0 (header.height - 1))
+
+
+{-| A row's bytes before its filter: `raw` is its filter byte and its bytes, `previous`
+the row above, already unfiltered.
+-}
+unfilter : List Int -> Int -> List Int -> List Int
+unfilter raw step previous =
+    case raw of
+        filter :: bytes ->
+            case filter of
+                0 ->
+                    bytes
+
+                2 ->
+                    List.map2 (\byte up -> Bitwise.and 0xFF (byte + up)) bytes previous
+
+                _ ->
+                    List.reverse (unfilterBytes filter step bytes previous previous 0 [])
+
+        [] ->
+            []
+
+
+{-| The bytes of a row filtered with Sub, Average or Paeth, which each depend on the one
+before (`step` bytes back, the same channel of the pixel to the left): the last first.
+`ups` are the bytes of the row above from here on, `upLefts` from `step` bytes back
+(from the start, for the first `step` bytes).
+-}
+unfilterBytes : Int -> Int -> List Int -> List Int -> List Int -> Int -> List Int -> List Int
+unfilterBytes filter step bytes ups upLefts i done =
+    case bytes of
+        byte :: rest ->
+            case ups of
+                up :: upRest ->
+                    case upLefts of
+                        upLeft0 :: upLeftRest ->
+                            let
+                                started =
+                                    i >= step
+
+                                left =
+                                    if started then
+                                        listAt (step - 1) done
+
+                                    else
+                                        0
+
+                                predicted =
+                                    case filter of
+                                        1 ->
+                                            left
+
+                                        3 ->
+                                            (left + up) // 2
+
+                                        4 ->
+                                            paeth left
+                                                up
+                                                (if started then
+                                                    upLeft0
+
+                                                 else
+                                                    0
+                                                )
+
+                                        _ ->
+                                            0
+                            in
+                            unfilterBytes filter
+                                step
+                                rest
+                                upRest
+                                (if started then
+                                    upLeftRest
+
+                                 else
+                                    upLefts
+                                )
+                                (i + 1)
+                                (Bitwise.and 0xFF (byte + predicted) :: done)
+
+                        [] ->
+                            done
+
+                [] ->
+                    done
+
+        [] ->
+            done
+
+
+at : Int -> FlatArray Int -> Int
+at i array =
+    FlatArray.get i array |> Maybe.withDefault 0
+
+
+listAt : Int -> List Int -> Int
+listAt i list =
+    case list of
+        x :: rest ->
+            if i <= 0 then
+                x
+
+            else
+                listAt (i - 1) rest
+
+        [] ->
+            0
 
 
 paeth : Int -> Int -> Int -> Int
@@ -333,153 +560,113 @@ paeth a b c =
         c
 
 
-{-| A row's pixels from its unfiltered bytes.
+{-| A row's pixels from its unfiltered bytes: red, green, blue and alpha, 4 numbers a
+pixel.
 -}
-rowPixels : Header -> Chunks -> Array Int -> List Int
-rowPixels header found row =
+toRgba : Unfiltering -> FlatArray Int -> Int -> FlatArray Int
+toRgba state row width =
     let
-        bytes =
-            Array.toList row
+        header =
+            state.header
 
-        samples : List Int
-        samples =
-            if header.depth == 16 then
-                -- The high byte of each.
-                List.indexedMap Tuple.pair bytes
-                    |> List.filterMap
-                        (\( i, byte ) ->
-                            if modBy 2 i == 0 then
-                                Just byte
+        depth =
+            header.depth
 
-                            else
-                                Nothing
-                        )
+        -- Sample `k` of the row (the high byte of a 16-bit one).
+        sample k =
+            if depth == 8 then
+                at k row
 
-            else if header.depth == 8 then
-                bytes
+            else if depth == 16 then
+                at (2 * k) row
 
             else
-                List.concatMap (unpack header.depth) bytes |> List.take (header.width * channels header.colorType)
+                let
+                    perByte =
+                        8 // depth
+                in
+                Bitwise.and (Bitwise.shiftLeftBy depth 1 - 1)
+                    (Bitwise.shiftRightBy (8 - depth * (modBy perByte k + 1)) (at (k // perByte) row))
 
-        scale : Int -> Int
-        scale sample =
-            case header.depth of
+        scale value =
+            case depth of
                 1 ->
-                    sample * 255
+                    value * 255
 
                 2 ->
-                    sample * 85
+                    value * 85
 
                 4 ->
-                    sample * 17
+                    value * 17
 
                 _ ->
-                    sample
+                    value
 
-        transparentGrey : Maybe Int
+        -- tRNS for greyscale holds the transparent sample, 16 bits wide.
         transparentGrey =
-            case found.transparency of
-                high :: low :: _ ->
-                    if header.colorType == 0 then
-                        Just (high * 256 + low)
+            if header.colorType == 0 && FlatArray.length state.transparency >= 2 then
+                at 0 state.transparency * 256 + at 1 state.transparency
+
+            else
+                -1
+
+        greyAlpha k =
+            if transparentGrey < 0 then
+                255
+
+            else if depth == 16 then
+                if transparentGrey // 256 == sample k then
+                    0
+
+                else
+                    255
+
+            else if transparentGrey == sample k then
+                0
+
+            else
+                255
+
+        channel : Int -> Int -> Int
+        channel p c =
+            case header.colorType of
+                0 ->
+                    if c == 3 then
+                        greyAlpha p
 
                     else
-                        Nothing
+                        scale (sample p)
+
+                2 ->
+                    if c == 3 then
+                        255
+
+                    else
+                        sample (p * 3 + c)
+
+                3 ->
+                    let
+                        index =
+                            sample p
+                    in
+                    if c == 3 then
+                        FlatArray.get index state.transparency |> Maybe.withDefault 255
+
+                    else
+                        at (index * 3 + c) state.palette
+
+                4 ->
+                    if c == 3 then
+                        sample (p * 2 + 1)
+
+                    else
+                        sample (p * 2)
 
                 _ ->
-                    Nothing
-
-        grey sample =
-            let
-                value =
-                    scale sample
-
-                alpha =
-                    -- tRNS for greyscale holds the transparent sample, 16-bit wide.
-                    case transparentGrey of
-                        Just t ->
-                            if (header.depth == 16 && t // 256 == sample) || (header.depth < 16 && t == sample) then
-                                0
-
-                            else
-                                255
-
-                        Nothing ->
-                            255
-            in
-            rgba value value value alpha
-
-        transparency : Array Int
-        transparency =
-            Array.fromList found.transparency
+                    sample (p * 4 + c)
     in
-    case header.colorType of
-        0 ->
-            List.map grey samples
+    if header.colorType == 6 && depth == 8 then
+        row
 
-        3 ->
-            List.map
-                (\index ->
-                    let
-                        color =
-                            Array.get index found.palette |> Maybe.withDefault 255
-
-                        alpha =
-                            Array.get index transparency |> Maybe.withDefault 255
-                    in
-                    color - 255 + alpha
-                )
-                samples
-
-        2 ->
-            groups3 samples []
-
-        4 ->
-            greyAlpha samples []
-
-        _ ->
-            groups4 samples []
-
-
-unpack : Int -> Int -> List Int
-unpack depth byte =
-    let
-        perByte =
-            8 // depth
-
-        mask =
-            Bitwise.shiftLeftBy depth 1 - 1
-    in
-    List.map
-        (\i -> Bitwise.and mask (Bitwise.shiftRightBy (8 - depth * (i + 1)) byte))
-        (List.range 0 (perByte - 1))
-
-
-groups3 : List Int -> List Int -> List Int
-groups3 samples acc =
-    case samples of
-        r :: g :: b :: rest ->
-            groups3 rest (rgba r g b 255 :: acc)
-
-        _ ->
-            List.reverse acc
-
-
-groups4 : List Int -> List Int -> List Int
-groups4 samples acc =
-    case samples of
-        r :: g :: b :: a :: rest ->
-            groups4 rest (rgba r g b a :: acc)
-
-        _ ->
-            List.reverse acc
-
-
-greyAlpha : List Int -> List Int -> List Int
-greyAlpha samples acc =
-    case samples of
-        v :: a :: rest ->
-            greyAlpha rest (rgba v v v a :: acc)
-
-        _ ->
-            List.reverse acc
+    else
+        FlatArray.initialize (width * 4) (\i -> channel (Bitwise.shiftRightBy 2 i) (Bitwise.and i 3))

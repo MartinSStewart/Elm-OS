@@ -22,6 +22,7 @@ module Sprite exposing
     , encoder
     , fromImageTexture
     , image
+    , imagePart
     , inAtlas
     , lineHeight
     , linkAt
@@ -512,29 +513,75 @@ for each chunk.
 -}
 image : Image -> List (Triangle units)
 image picture =
+    Array.toList picture.chunks
+        |> List.indexedMap (\index chunk -> chunkTriangles picture.across index chunk)
+        |> List.concat
+
+
+{-| The part of `image` that covers an area (in image pixels): the triangles of only the
+chunks that reach into it.
+-}
+imagePart : { left : Float, top : Float, right : Float, bottom : Float } -> Image -> List (Triangle units)
+imagePart area picture =
+    let
+        size =
+            toFloat Image.chunkSize
+
+        down =
+            (Array.length picture.chunks + picture.across - 1) // max 1 picture.across
+
+        firstColumn =
+            max 0 (floor (area.left / size))
+
+        lastColumn =
+            min (picture.across - 1) (ceiling (area.right / size) - 1)
+
+        firstRow =
+            max 0 (floor (area.top / size))
+
+        lastRow =
+            min (down - 1) (ceiling (area.bottom / size) - 1)
+    in
+    List.range firstRow lastRow
+        |> List.concatMap
+            (\row ->
+                List.range firstColumn lastColumn
+                    |> List.concatMap
+                        (\column ->
+                            let
+                                index =
+                                    row * picture.across + column
+                            in
+                            case Array.get index picture.chunks of
+                                Just chunk ->
+                                    chunkTriangles picture.across index chunk
+
+                                Nothing ->
+                                    []
+                        )
+            )
+
+
+chunkTriangles : Int -> Int -> Image.Chunk -> List (Triangle units)
+chunkTriangles across index chunk =
     let
         size =
             Image.chunkSize
     in
-    Array.toList picture.chunks
-        |> List.indexedMap
-            (\index chunk ->
-                sprite
-                    Color.white
-                    ( modBy picture.across index * size, index // picture.across * size )
-                    ( size, size )
-                    ( 0, 0 )
-                    ( size, size )
-                    |> List.map
-                        (\(Triangle t) ->
-                            Triangle
-                                { t
-                                    | uvSpace = InChunk chunk
-                                    , tile = Just { left = 0, top = 0, width = size, height = size }
-                                }
-                        )
+    sprite
+        Color.white
+        ( modBy across index * size, index // across * size )
+        ( size, size )
+        ( 0, 0 )
+        ( size, size )
+        |> List.map
+            (\(Triangle t) ->
+                Triangle
+                    { t
+                        | uvSpace = InChunk chunk
+                        , tile = Just { left = 0, top = 0, width = size, height = size }
+                    }
             )
-        |> List.concat
 
 
 {-| The colour that triangles drawn in this order (the last one on top) leave at a point, as

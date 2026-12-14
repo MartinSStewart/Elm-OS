@@ -44,6 +44,9 @@ type UiId
     | RestartButton
     | ConfirmPowerButton
     | CancelPowerButton
+      -- The low-memory warning's buttons for a job (Main.outOfMemory), by its id.
+    | RetryJobButton String
+    | StopJobButton String
     | BrightnessDownButton
     | BrightnessUpButton
     | VolumeDownButton

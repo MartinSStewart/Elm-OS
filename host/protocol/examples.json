@@ -39,7 +39,7 @@
     {"updateInstall": {"disk": "nvme0n1", "layout": "3f2a"}},
     "followDeployed",
     {"keyboardLights": {"capsLock": true}},
-    {"async": {"id": "async 3", "job": [0, 2, 10]}},
+    {"async": {"id": "async 3", "job": [1, 2, 10]}},
     {"asyncDone": {"id": "async 3", "answer": [1, 2, 255]}},
     {"audio": {"graph": [0], "sources": [{"id": 300, "sampleRate": 48000, "channels": 1, "samples": [1, 0, 255, 255]}]}},
     {"audioSamples": {"startMs": 1796342400010.5, "samples": [0, 0, 1, 0], "more": true}},
@@ -107,8 +107,9 @@
     {"install": {"status": {"installed": {"grub": "menuentry \"Elm OS\" {\n}\n"}}}},
     {"lid": {"closed": true}},
     {"sleeps": {"sleeps": [{"at": 1796342400000, "asleepS": 3540.5, "kind": "s2idle", "lowPowerS": 3400.25, "wokeBy": "lid", "error": ""}, {"at": 1796342500000, "asleepS": 0, "kind": "deep", "lowPowerS": null, "wokeBy": "", "error": "mem: Device or resource busy"}], "noDriver": ["00:1f.3 8086:a0c8 audio"]}},
-    {"asyncJob": {"id": "async 3", "job": [0, 2, 10]}},
-    {"asyncAnswer": {"id": "async 3", "answer": [1, 2, 255]}},
+    {"asyncJob": {"id": "async 3", "job": [1, 2, 10]}},
+    {"asyncAnswer": {"id": "async 3", "answer": {"inline": [1, 2, 255]}}},
+    {"asyncAnswer": {"id": "async 4", "answer": {"stored": {"key": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945-h-0"}}}},
     {"asyncFailed": {"id": "async 3", "message": "the worker was killed (SIGKILL)"}},
     {"audioGraph": {"graph": [0], "sources": [{"id": 300, "sampleRate": 48000, "channels": 1, "samples": [1, 0, 255, 255]}]}},
     {"audioNeed": {"startMs": 1796342400010.5, "frames": 480, "sampleRate": 48000}},
@@ -116,6 +117,9 @@
     {"midiDevices": {"devices": [{"id": 1796342400000123, "name": "MC70"}, {"id": 7, "name": "Keyboard"}]}},
     {"midi": {"device": 1796342400000123, "time": 1796342400250, "data": [144, 60, 100, 64, 0]}},
     {"file": {"path": "/media/sdb1/song.mid", "data": [77, 84, 104, 100]}},
-    {"file": {"path": "/media/sdb1/gone.mid", "data": null}}
+    {"file": {"path": "/media/sdb1/gone.mid", "data": null}},
+    {"asyncOutOfMemory": {"id": "async 3"}},
+    {"memory": {"low": true}},
+    {"storage": {"low": true, "freeMib": 90, "notSaving": "the built-in build is running"}}
   ]
 }
