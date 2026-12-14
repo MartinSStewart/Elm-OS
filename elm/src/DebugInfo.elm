@@ -9,7 +9,7 @@ import BootInfo
 import Clock
 import Color
 import Coord exposing (Coord)
-import DebugInfo.Types exposing (RendererInfo, SleepReport, Sleeps, SystemStats)
+import DebugInfo.Types exposing (FrameTiming, RendererInfo, SleepReport, Sleeps, SystemStats)
 import Display exposing (Display)
 import Quantity
 import Sprite
@@ -28,6 +28,7 @@ type alias Info =
     , renderer : Maybe RendererInfo
     , stats : Maybe SystemStats
     , frameIntervals : List Float -- milliseconds, newest first
+    , frameTimings : List FrameTiming -- the host's, newest first
     , bootInfo : BootInfo.Model
     , brightness : Maybe String -- the screen's, "60%", if it has a backlight
     , volume : String -- the sound's, "60%" or "Muted"
@@ -107,36 +108,10 @@ view model size =
                 onGpu =
                     Maybe.map .gpu model.renderer |> Maybe.withDefault False
 
-                perFrame maybeMs =
-                    case maybeMs of
-                        Just ms ->
-                            Weather.fixed 2 ms ++ " ms/frame" ++ percentOfFrame ms model.frameIntervals
-
-                        Nothing ->
-                            "n/a"
-
                 statsLines =
                     case model.stats of
                         Just stats ->
-                            [ line "Elm" (perFrame stats.elmMs) size2
-                            , line
-                                (if onGpu then
-                                    "Submit"
-
-                                 else
-                                    "Raster"
-                                )
-                                (perFrame stats.drawMs)
-                                size2
-                            , line "GPU time"
-                                (if onGpu then
-                                    perFrame stats.gpuMs
-
-                                 else
-                                    "n/a (drawing on the CPU)"
-                                )
-                                size2
-                            , line "CPU"
+                            [ line "CPU"
                                 (Weather.fixed 0 stats.cpu
                                     ++ "% of "
                                     ++ String.fromInt stats.cores
@@ -215,6 +190,7 @@ view model size =
                            ]
                         ++ restartLines model size2
                         ++ sleepLines model size2
+                        ++ timingLines onGpu model.frameTimings size2
                         ++ statsLines
                         ++ (line "Clock" (BootInfo.clockText model.bootInfo) size2
                                 :: brightnessLine model.brightness
@@ -312,14 +288,68 @@ frameText frameIntervals =
                 ++ " fps)"
 
 
-percentOfFrame : Float -> List Float -> String
-percentOfFrame ms frameIntervals =
-    case frameIntervals of
-        [] ->
-            ""
+{-| Each step of the last few frames (the host's timings, `FrameTiming`), from the host
+asking Elm for a frame to it being on the screen: the average and the slowest, in
+milliseconds. A frame shows on the vblank after it is ready, so one whose "Shown" is over
+a refresh is a frame late.
+-}
+timingLines : Bool -> List FrameTiming -> Coord UiPixels -> List (Ui.Element UiId)
+timingLines onGpu frames size =
+    let
+        -- Between two of a frame's times since the ask: Nothing unless both are known.
+        between : (FrameTiming -> Maybe Float) -> (FrameTiming -> Maybe Float) -> FrameTiming -> Maybe Float
+        between from to frame =
+            Maybe.map2 (-) (to frame) (from frame)
 
-        intervals ->
-            " (" ++ Weather.fixed 0 (100 * ms * toFloat (List.length intervals) / max 0.001 (List.sum intervals)) ++ "%)"
+        answered : FrameTiming -> Maybe Float
+        answered frame =
+            Maybe.map (\submit -> frame.elm + submit) frame.submit
+
+        step : ( String, FrameTiming -> Maybe Float ) -> Maybe (Ui.Element UiId)
+        step ( label, value ) =
+            case List.filterMap value frames of
+                [] ->
+                    Nothing
+
+                values ->
+                    Just
+                        (line label
+                            ("avg "
+                                ++ Weather.fixed 2 (List.sum values / toFloat (List.length values))
+                                ++ ", max "
+                                ++ Weather.fixed 2 (List.maximum values |> Maybe.withDefault 0)
+                                ++ " ms"
+                            )
+                            size
+                        )
+
+        late : Int
+        late =
+            List.length (List.filter (\frame -> Maybe.withDefault 0 frame.interval > 25) frames)
+    in
+    List.filterMap step
+        [ ( "Elm", \frame -> Just frame.elm )
+        , ( if onGpu then
+                "Submit"
+
+            else
+                "Raster"
+          , .submit
+          )
+        , -- The pipe to elmos-gpu.
+          ( "To GPU", between answered .received )
+        , -- Its CPU work: vertices, GL, the page flips.
+          ( "elmos-gpu", between .received .queued )
+        , ( "GPU", .gpu )
+        , -- The GPU finishing, then the wait for the refresh.
+          ( "To vblank", between .queued .shown )
+        , -- All of it, from the ask.
+          ( "Shown", .shown )
+        ]
+        ++ [ line "Late"
+                (String.fromInt late ++ " of the last " ++ String.fromInt (List.length frames) ++ " frames over 25 ms apart")
+                size
+           ]
 
 
 {-| Each time since boot that a program hung or crashed and Elm OS started again, newest

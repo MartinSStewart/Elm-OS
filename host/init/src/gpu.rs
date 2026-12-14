@@ -239,11 +239,11 @@ impl Gpu {
         self.cursor_command(&format!("c {fill} {}\n", picture.line()))
     }
 
-    /// Reads the renderer's "f GPU_NS" (shown) and "d" (skipped) lines. Returns how
-    /// many frames it is done with, and the GPU times it reported.
-    pub fn read_acks(&mut self, gpu_ns: &mut Vec<f64>) -> u32 {
-        let mut done = 0;
-        let Some(acks) = self.acks.as_mut() else { return 0 };
+    /// Reads the renderer's "f GPU_NS GOT_US QUEUED_US SHOWN_US" (shown) and "d"
+    /// (skipped) lines: one Ack for each frame it is done with, oldest first.
+    pub fn read_acks(&mut self) -> Vec<Ack> {
+        let mut done = Vec::new();
+        let Some(acks) = self.acks.as_mut() else { return done };
         let mut buf = [0u8; 256];
         loop {
             match acks.read(&mut buf) {
@@ -259,15 +259,19 @@ impl Gpu {
         while let Some(nl) = self.ack_buf.iter().position(|&b| b == b'\n') {
             let line: Vec<u8> = self.ack_buf.drain(..=nl).collect();
             let line = String::from_utf8_lossy(&line[..nl]);
-            if let Some(ns) = line.strip_prefix("f ") {
-                done += 1;
-                if let Ok(ns) = ns.trim().parse::<i64>() {
-                    if ns >= 0 {
-                        gpu_ns.push(ns as f64);
-                    }
-                }
+            if let Some(rest) = line.strip_prefix("f ") {
+                let mut numbers = rest.split_whitespace().map(|x| x.parse::<i64>().ok());
+                let mut next = || numbers.next().flatten();
+                let gpu_ns = next().filter(|&ns| ns >= 0);
+                let us = |x: Option<i64>| x.map(|us| us as f64 / 1e6);
+                done.push(Ack::Shown {
+                    gpu_ms: gpu_ns.map(|ns| ns as f64 / 1e6),
+                    got: us(next()),
+                    queued: us(next()),
+                    shown: us(next()),
+                });
             } else if line.starts_with('d') {
-                done += 1;
+                done.push(Ack::Skipped);
             }
         }
         if self.ack_buf.len() > 4096 {
@@ -275,6 +279,16 @@ impl Gpu {
         }
         done
     }
+}
+
+/// What elmos-gpu says about a frame it is done with (`read_acks`).
+pub enum Ack {
+    /// On the screen: the GPU time of a recent frame, and, in seconds on our clock
+    /// (sys::now), when it had the whole frame, when it had queued the page flips, and
+    /// the vblank the frame was shown at. None for what it didn't say.
+    Shown { gpu_ms: Option<f64>, got: Option<f64>, queued: Option<f64>, shown: Option<f64> },
+    /// Skipped for a newer frame.
+    Skipped,
 }
 
 impl Drop for Gpu {

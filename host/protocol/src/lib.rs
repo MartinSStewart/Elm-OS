@@ -116,6 +116,29 @@ pub struct SleepReport {
     pub error: String,
 }
 
+/// One frame, from the host asking Elm for it to it being on the screen, in
+/// milliseconds; -1 for a step that didn't happen or isn't known (the CPU renderer has
+/// no elmos-gpu steps; a frame elmos-gpu skipped for a newer one was never shown).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FrameTiming {
+    /// Since the host asked for the frame before.
+    pub interval: f32,
+    /// From asking to having Elm's answer (the socket both ways, and Elm's update,
+    /// view and encoding).
+    pub elm: f32,
+    /// Passing it on to elmos-gpu (GPU), or drawing it (CPU).
+    pub submit: f32,
+    /// From asking: elmos-gpu has the whole frame.
+    pub received: f32,
+    /// From asking: elmos-gpu has queued its page flips (its CPU work is done).
+    pub queued: f32,
+    /// The GPU drawing a recent frame (timer query results come a frame or two late).
+    pub gpu: f32,
+    /// From asking: the vblank it was shown at (GPU), or the CPU renderer done.
+    pub shown: f32,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Restart {
@@ -496,7 +519,8 @@ pub enum ToElm {
     System { kernel: String, cpu: String, commit: String, build: String, restarts: Vec<Restart> },
     /// Once, when the first frame is on screen: milliseconds since the kernel started.
     Boot { init_ms: f64, elm_ms: f64, frame_ms: f64 },
-    /// For the debug overlay, every second. -1 for a time the host doesn't know.
+    /// For the Debug app, twice a second: the load, and the timings of each frame shown
+    /// (or skipped) since the last Stats, oldest first.
     Stats {
         cores: i64,
         cpu: f64,
@@ -505,9 +529,7 @@ pub enum ToElm {
         cpu_gpu: f64,
         mem_used: i64,
         mem_total: i64,
-        gpu_ms: f64,
-        elm_ms: f64,
-        draw_ms: f64,
+        frames: Vec<FrameTiming>,
     },
     /// The wifi card, if there is one.
     WifiDevice { name: Option<String> },

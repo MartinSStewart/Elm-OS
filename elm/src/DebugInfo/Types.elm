@@ -1,4 +1,4 @@
-module DebugInfo.Types exposing (RendererInfo, SleepReport, Sleeps, SystemStats, UiId(..), noSleeps)
+module DebugInfo.Types exposing (FrameTiming, RendererInfo, SleepReport, Sleeps, SystemStats, UiId(..), noSleeps)
 
 {-| The debug app's ids, and what the host says about drawing and the machine's load: here
 rather than in DebugInfo.elm, as UiId.elm imports them and can't import a module that imports it.
@@ -17,9 +17,32 @@ type alias SystemStats =
     , cpuGpu : Float
     , memUsed : Int
     , memTotal : Int
-    , gpuMs : Maybe Float
-    , elmMs : Maybe Float
-    , drawMs : Maybe Float
+    }
+
+
+{-| One frame, from the host asking Elm for it to it being on the screen
+(host/protocol's FrameTiming), in milliseconds. Nothing for a step that didn't happen or
+isn't known: the CPU renderer (and the dev runner) has no elmos-gpu steps, and a frame
+elmos-gpu skipped for a newer one was never shown.
+
+  - interval: since the host asked for the frame before.
+  - elm: from asking to having Elm's answer (the socket both ways, and Elm's update,
+    view and encoding).
+  - submit: the host passing it on to elmos-gpu, or drawing it on the CPU.
+  - received, queued, shown: from asking until elmos-gpu had the whole frame, had queued
+    its page flips (its CPU work done), and the vblank it was shown at (or the CPU
+    renderer was done).
+  - gpu: the GPU drawing a recent frame (its timer results come a frame or two late).
+
+-}
+type alias FrameTiming =
+    { interval : Maybe Float
+    , elm : Float
+    , submit : Maybe Float
+    , received : Maybe Float
+    , queued : Maybe Float
+    , gpu : Maybe Float
+    , shown : Maybe Float
     }
 
 

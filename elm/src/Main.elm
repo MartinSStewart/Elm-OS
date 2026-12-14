@@ -118,7 +118,7 @@ type Input
     | ScrollMomentum Float -- the fingers lifted: keep going at this many UI pixels a second, 0 stops
     | Key Int Bool Bool -- code, down, autorepeat
     | Renderer DebugInfo.Types.RendererInfo
-    | Stats DebugInfo.Types.SystemStats
+    | Stats DebugInfo.Types.SystemStats (List DebugInfo.Types.FrameTiming)
     | WifiDevice Network.WifiDevice
     | WifiScan (List Network.WifiNetwork)
     | WifiStatus Network.WifiStatus
@@ -233,10 +233,20 @@ toInput message =
                     , cpuGpu = stats.cpuGpu
                     , memUsed = stats.memUsed
                     , memTotal = stats.memTotal
-                    , gpuMs = milliseconds stats.gpuMs
-                    , elmMs = milliseconds stats.elmMs
-                    , drawMs = milliseconds stats.drawMs
                     }
+                    (List.map
+                        (\frame ->
+                            { interval = milliseconds frame.interval
+                            , elm = frame.elm
+                            , submit = milliseconds frame.submit
+                            , received = milliseconds frame.received
+                            , queued = milliseconds frame.queued
+                            , gpu = milliseconds frame.gpu
+                            , shown = milliseconds frame.shown
+                            }
+                        )
+                        stats.frames
+                    )
                 )
 
         HostMessage.WifiDevice name ->
@@ -435,6 +445,8 @@ type alias Model =
     , lastFrame : Maybe Float
     , frameIntervals : List Float -- milliseconds, newest first
     , frames : Int
+    , -- The host's timings of the last few frames (`frameTimingWindow`), newest first.
+      frameTimings : List DebugInfo.Types.FrameTiming
     , -- Last frame's `Ui.lazy` elements: never saved (tools/wire saves it as empty).
       lazyCache : Ui.LazyCache UiId
     , -- Where the image chunks on screen are in the image texture: never saved (tools/wire
@@ -604,6 +616,7 @@ init =
     , stats = Nothing
     , lastFrame = Nothing
     , frameIntervals = []
+    , frameTimings = []
     , frames = 0
     , lazyCache = Ui.noLazyCache
     , imageCache = ImageCache.empty
@@ -678,6 +691,13 @@ init =
 frameWindow : Int
 frameWindow =
     60
+
+
+{-| How many frames' timings the Debug app keeps: two seconds at 60 frames a second.
+-}
+frameTimingWindow : Int
+frameTimingWindow =
+    120
 
 
 update : Msg -> Model -> ( Model, List Effect )
@@ -1723,8 +1743,13 @@ step event model =
         Renderer renderer ->
             ( { model | renderer = Just renderer }, [] )
 
-        Stats stats ->
-            ( { model | stats = Just stats }, [] )
+        Stats stats frames ->
+            ( { model
+                | stats = Just stats
+                , frameTimings = List.take frameTimingWindow (List.reverse frames ++ model.frameTimings)
+              }
+            , []
+            )
 
         WifiDevice device ->
             ( { model | network = Network.gotDevice device model.network }, [] )
@@ -4733,6 +4758,7 @@ appConfig app model =
                     , renderer = model.renderer
                     , stats = model.stats
                     , frameIntervals = model.frameIntervals
+                    , frameTimings = model.frameTimings
                     , bootInfo = model.bootInfo
                     , brightness = Brightness.percentText model.brightness
                     , volume = SoundVolume.percentText model.volume

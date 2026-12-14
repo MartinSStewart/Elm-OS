@@ -6,10 +6,11 @@ the host's stats (host/init/src/stats.rs, logged with ELMOS_STATS=1) over a whil
     MEASURE_SECONDS=60  how long to measure, after MEASURE_WARMUP seconds (default 20) to settle
     MEASURE_GPU=1       QEMU's virgl GPU (as make test-gpu; QEMU_DISPLAY picks the display)
 
-elmMs is how long Elm took to answer a frame: from the host asking until the host has
-the scene, so it includes building the view, encoding it, the port, and the host reading
-it. drawMs is the host drawing it (CPU) or passing it to elmos-gpu (GPU). cpuElm is how
-much of one core the Elm program's threads used.
+Each frame's timings (protocol::FrameTiming): elm is how long Elm took to answer a
+frame, from the host asking until the host has the scene, so it includes building the
+view, encoding it, the port, and the host reading it. submit is the host drawing it (CPU)
+or passing it to elmos-gpu (GPU); shown is from asking to the frame being on the screen.
+cpuElm is how much of one core the Elm program's threads used.
 
 Without KVM, QEMU emulates the CPU, so the numbers are many times what real hardware
 takes. Compare runs on the same machine.
@@ -62,14 +63,18 @@ frames = sum(int(n) for n, _ in lines)
 stats = [json.loads(j) for _, j in lines]
 
 
+timings = [f for s in stats for f in s["frames"]]
+
+
 def mean(key):
-    values = [s[key] for s in stats if s[key] >= 0]
+    values = [s[key] for s in (stats if key.startswith("cpu") else timings) if s[key] >= 0]
     return (statistics.mean(values), statistics.pstdev(values)) if values else (float("nan"), 0.0)
 
 
 print(f"{'GPU (virgl)' if gpu else 'CPU'} renderer, {'KVM' if '-enable-kvm' in accel else 'no KVM'}, "
       f"{elapsed:.0f} s, {frames} frames: {frames / elapsed:.1f} fps")
-for key, label in [("elmMs", "Elm answers a frame (ms)"), ("drawMs", "host draws it (ms)"),
+for key, label in [("elm", "Elm answers a frame (ms)"), ("submit", "host draws it (ms)"),
+                   ("shown", "asked to on screen (ms)"),
                    ("cpuElm", "Elm's threads (% of a core)"), ("cpuHost", "host thread (% of a core)")]:
     m, sd = mean(key)
     print(f"  {label:30} {m:8.2f}  (sd {sd:.2f})")

@@ -46,7 +46,9 @@ type ToElm
     | System { kernel : String, cpu : String, commit : String, build : String, restarts : List { at : Int, why : String } }
       -- Once, when the first frame is on screen: milliseconds since the kernel started.
     | Boot { initMs : Float, elmMs : Float, frameMs : Float }
-      -- For the debug overlay. -1 for a time the host doesn't know.
+      -- For the Debug app, twice a second: the load, and each frame shown (or skipped)
+      -- since the last Stats, oldest first (protocol::FrameTiming: milliseconds, -1 for
+      -- a step that didn't happen or isn't known).
     | Stats
         { cores : Int
         , cpu : Float
@@ -55,9 +57,7 @@ type ToElm
         , cpuGpu : Float
         , memUsed : Int
         , memTotal : Int
-        , gpuMs : Float
-        , elmMs : Float
-        , drawMs : Float
+        , frames : List { interval : Float, elm : Float, submit : Float, received : Float, queued : Float, gpu : Float, shown : Float }
         }
       -- The wifi card's name, if there is one.
     | WifiDevice (Maybe String)
@@ -589,8 +589,8 @@ stats : BD.Decoder ToElm
 stats =
     BD.map5
         (\cores cpu cpuElm cpuHost cpuGpu ->
-            BD.map5
-                (\memUsed memTotal gpuMs elmMs drawMs ->
+            BD.map3
+                (\memUsed memTotal frames ->
                     Stats
                         { cores = cores
                         , cpu = cpu
@@ -599,22 +599,37 @@ stats =
                         , cpuGpu = cpuGpu
                         , memUsed = memUsed
                         , memTotal = memTotal
-                        , gpuMs = gpuMs
-                        , elmMs = elmMs
-                        , drawMs = drawMs
+                        , frames = frames
                         }
                 )
                 P.decodeInt
                 P.decodeInt
-                P.decodeFloat64
-                P.decodeFloat64
-                P.decodeFloat64
+                (P.decodeList frameTiming)
         )
         P.decodeInt
         P.decodeFloat64
         P.decodeFloat64
         P.decodeFloat64
         P.decodeFloat64
+        |> BD.andThen identity
+
+
+frameTiming : BD.Decoder { interval : Float, elm : Float, submit : Float, received : Float, queued : Float, gpu : Float, shown : Float }
+frameTiming =
+    BD.map5
+        (\interval elm submit received queued ->
+            BD.map2
+                (\gpu shown ->
+                    { interval = interval, elm = elm, submit = submit, received = received, queued = queued, gpu = gpu, shown = shown }
+                )
+                P.decodeFloat32
+                P.decodeFloat32
+        )
+        P.decodeFloat32
+        P.decodeFloat32
+        P.decodeFloat32
+        P.decodeFloat32
+        P.decodeFloat32
         |> BD.andThen identity
 
 
