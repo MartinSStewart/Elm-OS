@@ -105,6 +105,11 @@ $(shell tools/build-patched-eco.sh $(ECO_DIR) $(if $(filter 1,$(ECO_PATCHED)),,-
 ifneq ($(.SHELLSTATUS),0)
 $(error Couldn't build eco into $(ECO_DIR); see above)
 endif
+# eco/kernel (Eco.GC, in Persist.elm) where elm-review and elm-test look for packages.
+$(shell tools/elm-home-eco-kernel.sh $(ECO_DIR))
+ifneq ($(.SHELLSTATUS),0)
+$(error Couldn't put eco/kernel into Elm's package cache; see above)
+endif
 endif
 endif
 # Find eco's runtime the same way eco does: $ECO_RUNTIME_DIR if set, otherwise
