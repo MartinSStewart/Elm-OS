@@ -1,22 +1,21 @@
-//! What the debug overlay shows, sent twice a second:
-//!
-//!   {"t":"stats","cores":N,"cpu":P,"cpuElm":P,"cpuHost":P,"cpuGpu":P,
-//!    "memUsed":MB,"memTotal":MB,"gpuMs":MS,"elmMs":MS,"drawMs":MS}
+//! What the Debug app shows about the machine, sent twice a second (ToElm::Stats):
 //!
 //! cpu: all cores; cpuElm/Host/Gpu: % of one core used by the Elm program's process,
-//! the host's (/init, all its threads), and elmos-gpu's. The times are averages per frame (-1 if unknown):
-//! GPU time, how long Elm took to answer a frame, and how long /init took to draw it
-//! (CPU) or pass it on (GPU).
+//! the host's (/init, all its threads), and elmos-gpu's. frames: every frame since the
+//! last time, each timed from the host asking Elm for it to it being on the screen
+//! (protocol::FrameTiming; host.rs fills them in).
 
-use protocol::ToElm;
+use protocol::{FrameTiming, ToElm};
 
 use crate::sys;
 
+/// At most this many frames wait for the next Stats (a frame each refresh, sent every
+/// half second: well under it).
+const MAX_FRAMES: usize = 600;
+
 #[derive(Default)]
 pub struct Stats {
-    pub gpu_ns: Vec<f64>,
-    pub elm: Vec<f64>,  // seconds Elm took to answer
-    pub draw: Vec<f64>, // seconds we took to draw
+    frames: Vec<FrameTiming>,
     last_busy: u64,
     last_total: u64,
     last_ticks: [i64; 3],
@@ -32,21 +31,18 @@ fn proc_ticks(path: &str) -> Option<i64> {
     Some(f.get(11)?.parse::<i64>().ok()? + f.get(12)?.parse::<i64>().ok()?)
 }
 
-fn average(v: &mut Vec<f64>, scale: f64) -> f64 {
-    let r = if v.is_empty() {
-        -1.0
-    } else {
-        v.iter().sum::<f64>() / v.len() as f64 * scale
-    };
-    v.clear();
-    r
-}
-
 impl Stats {
     pub fn new() -> Stats {
         let mut s = Stats::default();
         s.cpu_load();
         s
+    }
+
+    /// A frame that is done with: shown, skipped, or drawn on the CPU.
+    pub fn frame(&mut self, timing: FrameTiming) {
+        if self.frames.len() < MAX_FRAMES {
+            self.frames.push(timing);
+        }
     }
 
     /// CPU load since the last call, from /proc/stat, in percent.
@@ -115,15 +111,11 @@ impl Stats {
                 }
             }
         }
-        let frames = self.elm.len();
-        let gpu_ms = average(&mut self.gpu_ns, 1e-6);
-        let elm_ms = average(&mut self.elm, 1000.0);
-        let draw_ms = average(&mut self.draw, 1000.0);
         let [elm_cpu, host_cpu, gpu_cpu] = self.cpu_split(gpu_pid);
         // SAFETY: plain system call.
         let cores = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
         let round = |x: f64| (x * 10.0).round() / 10.0;
-        let ms = |x: f64| (x * 1000.0).round() / 1000.0;
+        let frames = self.frames.len();
         let stats = ToElm::Stats {
             cores: cores as i64,
             cpu: round(self.cpu_load()),
@@ -132,9 +124,7 @@ impl Stats {
             cpu_gpu: round(gpu_cpu),
             mem_used: (total_kb - avail_kb) / 1024,
             mem_total: total_kb / 1024,
-            gpu_ms: ms(gpu_ms),
-            elm_ms: ms(elm_ms),
-            draw_ms: ms(draw_ms),
+            frames: std::mem::take(&mut self.frames),
         };
         // For scripts/measure-frames.py: the stats on the serial console, without the
         // rest of ELMOS_DEBUG's logging, which would slow Elm down.

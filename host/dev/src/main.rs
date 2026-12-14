@@ -203,6 +203,8 @@ struct Runner {
     /// Waiting for the program to answer Switching, until then.
     switching: Option<Instant>,
     asked_at: Instant,
+    /// Milliseconds between the last two asks (-1 before there were two).
+    asked_interval: f32,
     awaiting_frame: bool,
     /// The scenes in the windows, as Elm sent them.
     shown: Vec<Scene>,
@@ -420,7 +422,16 @@ impl Runner {
         match effect {
             Effect::Render(scenes) => {
                 if self.awaiting_frame {
-                    self.stats.elm.push(self.asked_at.elapsed().as_secs_f64());
+                    // Drawn on the next tick, after the next ask: only Elm's part is timed.
+                    self.stats.frame(protocol::FrameTiming {
+                        interval: self.asked_interval,
+                        elm: (self.asked_at.elapsed().as_secs_f64() * 1000.0) as f32,
+                        submit: -1.0,
+                        received: -1.0,
+                        queued: -1.0,
+                        gpu: -1.0,
+                        shown: -1.0,
+                    });
                 }
                 self.awaiting_frame = false;
                 // Elm draws every frame; most are the same as the last. (Unlike /init,
@@ -627,6 +638,7 @@ impl Runner {
         if self.asked_at.elapsed() < due {
             return;
         }
+        self.asked_interval = (self.asked_at.elapsed().as_secs_f64() * 1000.0) as f32;
         self.asked_at = Instant::now();
         elm::send(&ToElm::frame_now((sys::now() * 1e6).round() / 1000.0));
         self.awaiting_frame = true;
@@ -637,7 +649,6 @@ impl Runner {
         if self.screens.iter().all(|s| s.scene.is_none()) {
             return;
         }
-        let start = Instant::now();
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(16) as u32;
         let textures = raster::Textures { atlas: &self.atlas, images: &self.images };
         for screen in &mut self.screens {
@@ -659,7 +670,6 @@ impl Runner {
             });
             screen.present();
         }
-        self.stats.draw.push(start.elapsed().as_secs_f64());
         if self.boot.is_none() {
             // Since the dev runner started, for the debug overlay's boot time.
             let ms = |d: Duration| (d.as_secs_f64() * 1000.0).round();
@@ -959,6 +969,7 @@ fn main() {
         crashes: 0,
         switching: None,
         asked_at: Instant::now(),
+        asked_interval: -1.0,
         awaiting_frame: false,
         shown: Vec::new(),
         stats: stats::Stats::new(),

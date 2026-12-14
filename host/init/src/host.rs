@@ -24,11 +24,11 @@
 use common::atlas::{self, Tri};
 use common::images;
 use common::cursor::Picture;
-use protocol::{Display, PowerAction, ToElm};
+use protocol::{Display, FrameTiming, PowerAction, ToElm};
 
 use crate::display::CpuDisplay;
 use crate::effects::{self, Effect, FromElm};
-use crate::gpu::Gpu;
+use crate::gpu::{self, Gpu};
 use crate::hotplug::Hotplug;
 use common::drm;
 use crate::input::{Area, Inputs};
@@ -79,7 +79,12 @@ struct Host {
     /// The cursor didn't get to the renderer: draw it again even if it hasn't changed.
     cursor_stale: bool,
     asked_at: f64,
+    /// Since the ask before `asked_at`.
+    asked_interval: f64,
     awaiting_render: bool,
+    /// The frames elmos-gpu has and hasn't said it is done with, oldest first: when
+    /// each was asked for, and its timings so far (stats.rs sends them once done).
+    frames_drawing: std::collections::VecDeque<(f64, FrameTiming)>,
     in_flight: u32,
     max_in_flight: u32,
     cpu_next_at: Option<f64>,
@@ -187,7 +192,9 @@ impl Host {
     }
 
     fn ask_for_frame(&mut self) {
-        self.asked_at = now();
+        let t = now();
+        self.asked_interval = if self.asked_at > 0.0 { t - self.asked_at } else { -1.0 };
+        self.asked_at = t;
         let ms = (self.asked_at * 1e6).round() / 1000.0;
         elm::send(&ToElm::frame_now(ms));
         self.awaiting_render = true;
@@ -256,6 +263,7 @@ impl Host {
             self.displays = g.displays.clone();
             self.hw_cursor = g.cursor_plane;
             self.renderer = Renderer::Gpu(g);
+            self.frames_drawing.clear();
         } else if !self.open_cpu() {
             log!("host", "no display; input only");
             self.hw_cursor = false;
@@ -307,8 +315,32 @@ impl Host {
         self.cursor_move();
         // Whatever was in flight went with the old renderer.
         self.in_flight = 0;
+        self.frames_drawing.clear();
         self.cpu_next_at = None;
         self.ask_for_frame();
+    }
+
+    /// Reads elmos-gpu's word on the frames it is done with, and sends their timings
+    /// with the next stats. Gives how many it is done with.
+    fn frame_acks(&mut self) -> u32 {
+        let Renderer::Gpu(g) = &mut self.renderer else { return 0 };
+        let acks = g.read_acks();
+        for ack in &acks {
+            // None for a frame drawn before the host started keeping track (a new renderer).
+            let Some((asked, timing)) = self.frames_drawing.pop_front() else { continue };
+            let since = |t: Option<f64>| t.map_or(-1.0, |t| ((t - asked) * 1000.0) as f32);
+            self.stats.frame(match *ack {
+                gpu::Ack::Shown { gpu_ms, got, queued, shown } => FrameTiming {
+                    received: since(got),
+                    queued: since(queued),
+                    gpu: gpu_ms.map_or(-1.0, |ms| ms as f32),
+                    shown: since(shown),
+                    ..timing
+                },
+                gpu::Ack::Skipped => timing,
+            });
+        }
+        acks.len() as u32
     }
 
     /// For the boot time: call when a frame is on screen.
@@ -529,11 +561,26 @@ impl Host {
                 scenes = error;
             }
             let start = now();
-            if self.awaiting_render {
-                self.stats.elm.push(start - self.asked_at);
-            }
+            let asked = self.awaiting_render.then_some(self.asked_at);
             self.draw(&scenes);
-            self.stats.draw.push(now() - start);
+            if let Some(asked) = asked {
+                let done = now();
+                let ms = |s: f64| (s * 1000.0) as f32;
+                let timing = FrameTiming {
+                    interval: if self.asked_interval < 0.0 { -1.0 } else { ms(self.asked_interval) },
+                    elm: ms(start - asked),
+                    submit: ms(done - start),
+                    received: -1.0,
+                    queued: -1.0,
+                    gpu: -1.0,
+                    shown: -1.0,
+                };
+                match self.renderer {
+                    // Done once elmos-gpu says it is on the screen (`frame_acks`).
+                    Renderer::Gpu(_) => self.frames_drawing.push_back((asked, timing)),
+                    _ => self.stats.frame(FrameTiming { shown: ms(done - asked), ..timing }),
+                }
+            }
             self.scene_drawn();
         }
     }
@@ -614,6 +661,8 @@ pub fn run() -> ! {
         cursor_hot: (0, 0),
         cursor_stale: false,
         asked_at: 0.0,
+        asked_interval: -1.0,
+        frames_drawing: std::collections::VecDeque::new(),
         awaiting_render: false,
         in_flight: 0,
         max_in_flight: if std::env::var("ELMOS_FRAMES_IN_FLIGHT")
@@ -747,10 +796,7 @@ pub fn run() -> ! {
             host.check_displays();
         }
         if fds[1].revents != 0 {
-            let done = match &mut host.renderer {
-                Renderer::Gpu(g) => g.read_acks(&mut host.stats.gpu_ns),
-                _ => 0,
-            };
+            let done = host.frame_acks();
             if done > 0 {
                 host.frame_shown();
                 host.in_flight = host.in_flight.saturating_sub(done);
@@ -766,6 +812,7 @@ pub fn run() -> ! {
         }
         if host.in_flight > 0 && t >= host.gpu_progress_at + FRAME_TIMEOUT {
             host.in_flight = 0;
+            host.frames_drawing.clear();
             if !host.awaiting_render {
                 host.ask_for_frame();
             }

@@ -1,6 +1,6 @@
 module Postcard exposing
     ( bytes, float64, int, list, maybe, string, unsigned, variant
-    , decodeBool, decodeBytes, decodeFloat64, decodeInt, decodeList, decodeMaybe, decodeString, decodeUnsigned, decodeTuple
+    , decodeBool, decodeBytes, decodeFloat32, decodeFloat64, decodeInt, decodeList, decodeMaybe, decodeString, decodeUnsigned, decodeTuple
     )
 
 {-| The binary format of the messages between Elm and the host: postcard, which the
@@ -18,7 +18,7 @@ Elm's Int is exact up to 2^53, which is as far as these go.
 
 # Decoders
 
-@docs decodeBool, decodeBytes, decodeFloat64, decodeInt, decodeList, decodeMaybe, decodeString, decodeUnsigned, decodeTuple
+@docs decodeBool, decodeBytes, decodeFloat32, decodeFloat64, decodeInt, decodeList, decodeMaybe, decodeString, decodeUnsigned, decodeTuple
 
 -}
 
@@ -160,6 +160,11 @@ decodeBool =
 decodeFloat64 : BD.Decoder Float
 decodeFloat64 =
     BD.float64 LE
+
+
+decodeFloat32 : BD.Decoder Float
+decodeFloat32 =
+    BD.float32 LE
 
 
 decodeString : BD.Decoder String

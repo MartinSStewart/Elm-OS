@@ -7,9 +7,13 @@
 //!   stdout -> "ok W H CURSOR RENDERER\n" once the display is up, CURSOR 1 if the
 //!             display has a cursor plane we drew the cursor on. Anything else,
 //!             or exiting, means "use the CPU renderer instead".
-//!             Then "f GPU_NS\n" each time a frame is on the screen, with how long
-//!             the GPU took to draw it in nanoseconds (-1 if unknown), or "d\n" for
-//!             a frame skipped because a newer one was already waiting.
+//!             Then "f GPU_NS GOT_US QUEUED_US SHOWN_US\n" each time a frame is on the
+//!             screen: how long the GPU took to draw a recent frame in nanoseconds (-1
+//!             if unknown; timer query results come in a frame or two late), and, on
+//!             CLOCK_MONOTONIC in microseconds, when the whole frame had come in from
+//!             /init, when its page flips were queued (our CPU's part done), and the
+//!             vblank it was shown at (DRM's flip event). Or "d\n" for a frame skipped
+//!             because a newer one was already waiting.
 //!   stdin  <- frames: first the writes into the image texture since the last frame
 //!             (u32 count, then for each u32 left, top, width, height and that many
 //!             RGBA pixels: common/src/images.rs), then the scenes (init/src/gpu.rs):
@@ -436,14 +440,25 @@ fn has_more(input: &File) -> bool {
     unsafe { libc::poll(p.as_mut_ptr(), 1, 0) > 0 && p[0].revents & libc::POLLIN != 0 }
 }
 
+/// Now on CLOCK_MONOTONIC (/init's clock too), in microseconds.
+fn now_us() -> i64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: writes into ts.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec as i64 * 1_000_000 + ts.tv_nsec as i64 / 1000
+}
+
 /// Waits for `pending` page flips we asked for to finish, reading DRM's event stream.
-fn wait_for_flips(card: &File, mut pending: usize) {
+/// Gives the vblank the last of them happened at (the event's CLOCK_MONOTONIC time, in
+/// microseconds), or now if there was none.
+fn wait_for_flips(card: &File, mut pending: usize) -> i64 {
     let mut buf = [0u8; 1024];
+    let mut shown = None;
     while pending > 0 {
         let n = match (&*card).read(&mut buf) {
             Ok(n) => n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return,
+            Err(_) => return now_us(),
         };
         let mut at = 0;
         while at + 8 <= n {
@@ -451,6 +466,12 @@ fn wait_for_flips(card: &File, mut pending: usize) {
             let len = u32::from_ne_bytes(buf[at + 4..at + 8].try_into().unwrap()) as usize;
             if kind == drm::EVENT_FLIP_COMPLETE {
                 pending = pending.saturating_sub(1);
+                // struct drm_event_vblank: type, length, user_data (u64), tv_sec, tv_usec, ...
+                if len >= 24 && at + 24 <= n {
+                    let sec = u32::from_ne_bytes(buf[at + 16..at + 20].try_into().unwrap()) as i64;
+                    let usec = u32::from_ne_bytes(buf[at + 20..at + 24].try_into().unwrap()) as i64;
+                    shown = Some(sec * 1_000_000 + usec);
+                }
             }
             if len < 8 {
                 break;
@@ -458,6 +479,7 @@ fn wait_for_flips(card: &File, mut pending: usize) {
             at += len;
         }
     }
+    shown.unwrap_or_else(now_us)
 }
 
 /// One display: the GBM surface and EGL window surface we draw it into, and the buffer
@@ -787,6 +809,7 @@ fn main() {
                 }
                 let _ = writeln!(stdout, "d");
             }
+            let got = now_us();
             // Each display in turn; a display with no scene is drawn black. The flips
             // all go in before we wait for any, so the displays change together.
             timer.begin();
@@ -840,12 +863,13 @@ fn main() {
                 }
                 next_bos.push(next);
             }
-            wait_for_flips(&card, pending);
+            let queued = now_us();
+            let shown = wait_for_flips(&card, pending);
             for (head, next) in heads.iter_mut().zip(next_bos) {
                 gbm_surface_release_buffer(head.gs, head.shown);
                 head.shown = next;
             }
-            let _ = writeln!(stdout, "f {gpu_ns}");
+            let _ = writeln!(stdout, "f {gpu_ns} {got} {queued} {shown}");
             let _ = stdout.flush();
         }
         for head in &heads {
