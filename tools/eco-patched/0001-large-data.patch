@@ -1,4 +1,4 @@
-From 874d505131f558fb48fe98a89cc60abe87ad8e02 Mon Sep 17 00:00:00 2001
+From 84ed3d2e45ed5fc6c610a1416c97e56ef85860d9 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 11 Dec 2026 22:02:55 +0000
 Subject: [PATCH] Add eco/system's LargeData, values kept out of the heap and
@@ -22,14 +22,17 @@ never evicts.
 A program can also be built with values already stored: `asset` names one by its key, and its file is
 read from $ECO_LARGE_DATA_ASSETS, the build's own directory, until a snapshot reaches it and copies it to
 $ECO_LARGE_DATA_DIR.
+
+`evict` drops stored values from memory down to a given size, for a program told that memory is
+short.
 ---
  runtime/src/codegen/CMakeLists.txt            |   2 +-
  system-kernel-cpp/CMakeLists.txt              |   6 +-
  system-kernel-cpp/elm.json                    |   3 +-
- system-kernel-cpp/src/Eco/Kernel/LargeData.js | 289 ++++++++
- system-kernel-cpp/src/LargeData.elm           | 157 ++++
- .../eco-system/LargeData/LargeDataExports.cpp | 678 ++++++++++++++++++
- 6 files changed, 1132 insertions(+), 3 deletions(-)
+ system-kernel-cpp/src/Eco/Kernel/LargeData.js | 295 ++++++++
+ system-kernel-cpp/src/LargeData.elm           | 174 +++++
+ .../eco-system/LargeData/LargeDataExports.cpp | 691 ++++++++++++++++++
+ 6 files changed, 1168 insertions(+), 3 deletions(-)
  create mode 100644 system-kernel-cpp/src/Eco/Kernel/LargeData.js
  create mode 100644 system-kernel-cpp/src/LargeData.elm
  create mode 100644 system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
@@ -80,10 +83,10 @@ index 29ac48b5..086b40b4 100644
      "dependencies": {
 diff --git a/system-kernel-cpp/src/Eco/Kernel/LargeData.js b/system-kernel-cpp/src/Eco/Kernel/LargeData.js
 new file mode 100644
-index 00000000..5b173e9b
+index 00000000..c409b18a
 --- /dev/null
 +++ b/system-kernel-cpp/src/Eco/Kernel/LargeData.js
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,295 @@
 +/*
 +import Elm.Kernel.Utils exposing (eq)
 +import Eco.Kernel.FNV exposing (hash)
@@ -343,6 +346,12 @@ index 00000000..5b173e9b
 +	return newId;
 +};
 +
++// `evict`: this kernel keeps every value in memory.
++function _LargeData_evict(bytes)
++{
++	return 0;
++}
++
 +function _LargeData_afterSnapshot(snapshot)
 +{
 +	var refs = '';
@@ -375,13 +384,14 @@ index 00000000..5b173e9b
 +}
 diff --git a/system-kernel-cpp/src/LargeData.elm b/system-kernel-cpp/src/LargeData.elm
 new file mode 100644
-index 00000000..e84cf9a4
+index 00000000..f9d2fdbc
 --- /dev/null
 +++ b/system-kernel-cpp/src/LargeData.elm
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,174 @@
 +module LargeData exposing
 +    ( LargeData, set, get, decodeBytes, migrate
 +    , store, stored, asset, keyFormat, afterSnapshot
++    , evict
 +    )
 +
 +{-| A value that a program keeps for a long time but seldom looks at, such as a picture or the body of an
@@ -415,6 +425,11 @@ index 00000000..e84cf9a4
 +what its snapshots encode; `get` of a dropped value stops the program.
 +
 +@docs store, stored, asset, keyFormat, afterSnapshot
++
++
++# Memory
++
++@docs evict
 +
 +-}
 +
@@ -528,6 +543,17 @@ index 00000000..e84cf9a4
 +    Eco.Kernel.LargeData.asset typeName read key
 +
 +
++{-| Drops saved values from memory, least recently used first, until those left take at most `bytes` (0
++drops them all), and gives how many bytes it dropped; `get` reads them back from their files. For a program
++told that the computer is short of memory: on its own the kernel only keeps them under `ECO_LARGE_DATA_RAM`.
++Values not saved yet stay. The memory comes back once nothing else holds the values and the garbage collector
++has run. The JavaScript kernel keeps every value, and gives 0.
++-}
++evict : Int -> Int
++evict bytes =
++    Eco.Kernel.LargeData.evict bytes
++
++
 +{-| To call once the snapshot `snapshot` is encoded: the files it needs (each the start of a key, before
 +the first `-`), and the values nothing saved or reached are dropped.
 +-}
@@ -538,10 +564,10 @@ index 00000000..e84cf9a4
 +        |> List.filter (\line -> line /= "")
 diff --git a/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp b/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
 new file mode 100644
-index 00000000..b7eff565
+index 00000000..1c7b6298
 --- /dev/null
 +++ b/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
-@@ -0,0 +1,678 @@
+@@ -0,0 +1,691 @@
 +//===- LargeDataExports.cpp - C-linkage exports for eco/system's LargeData kernel --------------------===//
 +//
 +// `LargeData a` (system-kernel-cpp/src/LargeData.elm) is a value kept in this kernel's table rather than in
@@ -1180,6 +1206,19 @@ index 00000000..b7eff565
 +    const int64_t newId = s_nextId++;
 +    s_entries[newId] = made;
 +    return newId;
++}
++
++// `evict`: drops stored values from memory, least recently used first, until those left take at most `bytes`;
++// the bytes it dropped. The budget (ECO_LARGE_DATA_RAM) stays as it was for later values.
++int64_t Eco_Kernel_LargeData_evict(int64_t bytes) {
++    entries();
++    configure();
++    const uint64_t before = s_residentStored;
++    const uint64_t budget = s_budget;
++    s_budget = bytes < 0 ? 0 : static_cast<uint64_t>(bytes);
++    fitBudget(0);  // ids start at 1: keeps none
++    s_budget = budget;
++    return static_cast<int64_t>(before - s_residentStored);
 +}
 +
 +// `afterSnapshot`: the stored files the snapshot just encoded reaches, one per line; then drops the entries

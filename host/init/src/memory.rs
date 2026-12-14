@@ -66,11 +66,12 @@ fn is_low(info: MemInfo, was_low: bool) -> bool {
 }
 
 /// How many bytes of LargeData values the Elm program may keep in memory
-/// (ECO_LARGE_DATA_RAM; the rest wait in their files): a 32nd of the RAM, between 64
-/// and 512 MiB.
+/// (ECO_LARGE_DATA_RAM; the rest wait in their files): a quarter of the RAM, at least
+/// 64 MiB. Generous, because when memory runs low Elm drops them all
+/// (`LargeData.evict`, on `ToElm::Memory`).
 pub fn large_data_ram() -> u64 {
     let total_kb = read_meminfo().map_or(0, |i| i.total);
-    (total_kb * 1024 / 32).clamp(64 << 20, 512 << 20)
+    (total_kb * 1024 / 4).max(64 << 20)
 }
 
 /// Sets up the zram swap and starts watching memory, on a thread of its own.

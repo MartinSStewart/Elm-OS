@@ -961,13 +961,22 @@ step event model =
                 step (AsyncResponse id (Err "the computer ran out of memory")) model
 
         MemoryLow low ->
-            ( if low && not model.memoryLow then
-                showDebug { model | memoryLow = low }
+            if low && not model.memoryLow then
+                let
+                    -- Saved LargeData values wait in their files until `get` reads them again.
+                    droppedMiB =
+                        LargeData.evict 0 // 1048576
+                in
+                ( showDebug { model | memoryLow = low }
+                , if droppedMiB > 0 then
+                    [ Effect.Log ("low on memory: dropped " ++ String.fromInt droppedMiB ++ " MiB of LargeData values from memory") ]
 
-              else
-                { model | memoryLow = low }
-            , []
-            )
+                  else
+                    []
+                )
+
+            else
+                ( { model | memoryLow = low }, [] )
 
         StorageChanged storage ->
             ( if (storage.low && not model.storage.low) || (storage.notSaving /= Nothing && model.storage.notSaving == Nothing) then
