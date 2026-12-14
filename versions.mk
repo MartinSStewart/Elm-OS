@@ -2,12 +2,12 @@
 # `make refresh` moves each one to the newest release and updates this file; commit it.
 #
 # The Linux kernel: a stable release from the 6.12 long-term series.
-KERNEL_VER := v6.12.115
+KERNEL_VER := v6.12.122
 # wpa_supplicant (joins wifi networks) and hostapd (the simulated access point in QEMU),
 # built from source with their own crypto instead of OpenSSL. SHA-256 of each tarball.
-HOSTAP_VER := 2.12
-WPA_SUPPLICANT_SHA256 := 08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6
-HOSTAPD_SHA256 := f43502561c28ba47ab77e18e1a973d07361c68cc8b14178e619bd5796b70eabd
+HOSTAP_VER := 2.12.2
+WPA_SUPPLICANT_SHA256 := 69355cba5418b1beefbb0ab1dee8516ad863b19abab942b22535b6cd113012c5
+HOSTAPD_SHA256 := f5288647328d761c618929a5b3f012ab534bbaaff597975f4f53332126e31f44
 # eco, the Elm compiler: built from this commit of eco's master (with tools/eco-patched/*.patch,
 # if there are any, applied unless ECO_PATCHED=0) by tools/build-patched-eco.sh, as eco's own static musl release
 # bundle, in Docker, against the prebuilt LLVM/MLIR image eco's master pins (eco's
@@ -25,4 +25,4 @@ NODE_VER := 26.13.1
 NODE_SHA256 := 1b8a8a393c7fa5b2f66eaf0314aaa23c2f3cd3a3be14d5c7bac011bf9de236ea
 
 # When `make refresh` last ran (seconds since 1970). `make` warns when it's 30 days old.
-REFRESHED := 1793970461
+REFRESHED := 1797267274
