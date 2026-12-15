@@ -1,13 +1,14 @@
 """Boot Elm OS headless in QEMU, drive it through QMP, and check what it does.
 
-Passes when it draws, the cursor follows the mouse, the toolbar's buttons open and close
-their apps, the calculator works out 6 * 7, and Elm OS joins the simulated wifi network
-and fetches the weather, from a stand-in server here rather than the internet.
+A smoke test of the plumbing under Elm, not of Elm OS's UI: it passes when Elm OS boots,
+mounts the data disk, draws, the cursor follows the mouse, a worker process answers, the
+audio process plays the test sound, and the power button powers off. It clicks no buttons,
+so moving or renaming them can't break it (Martin, 2026-12-15: the button-clicking part
+broke on every UI change and never found a bug).
 
 Apart from one look at the screen (something is drawn, and the cursor moves with the
 mouse), the test reads the facts Elm writes to the serial log (scripts/testfacts.py,
-Main.testFacts): which apps are open, what the calculator shows, where each button is
-and what it says. So a change to how Elm OS looks doesn't break it.
+Main.testFacts).
 
 With --usb the machine is a desktop without wifi, booted from the USB image, whose
 kernel command line can't have ELMOS_TEST=1 and whose log goes to the screen: it checks
@@ -89,28 +90,12 @@ else:
             # make test has Elm draw the cursor, so the screenshots show it; make test-gpu
             # puts it on the cursor plane, which screendumps leave out.
             "-append", "console=ttyS0 loglevel=4 retain_initrd" + ("" if gpu else " ELMOS_CURSOR=software")
-            + f" ELMOS_TEST=1 ELMOS_GEO_URL={web_url}/geo.json ELMOS_WEATHER_URL={web_url}/forecast"
-            # A MIDI keyboard: bytes this script writes to midi_path come out of the
-            # second serial port, which the host reads as a MIDI input (midi.rs).
-            + " ELMOS_MIDI_FILE=/dev/ttyS1", "-vga", "none", *devices, "-device", "virtio-keyboard-pci",
+            + f" ELMOS_TEST=1 ELMOS_GEO_URL={web_url}/geo.json ELMOS_WEATHER_URL={web_url}/forecast",
+            "-vga", "none", *devices, "-device", "virtio-keyboard-pci",
             "-device", "virtio-tablet-pci", "-device", "virtio-mouse-pci",
             "-audiodev", f"wav,id=snd0,path={wav_path},out.frequency=48000,out.channels=2,out.format=s16",
             "-device", "intel-hda", "-device", "hda-output,audiodev=snd0"]
-    # A USB stick (FAT, no partition table) with a song on it, for the MIDI app:
-    # a C major scale up and down, a note a second, each half a second long.
-    stick_path = os.path.join(tmp, "stick.img")
-    song_path = os.path.join(tmp, "Scale.mid")
-    track = bytes([0]) + b"".join(bytes([0x90, n, 100, 96, 0x80, n, 0, 96]) for n in [60, 62, 64, 65, 67, 69, 71, 72, 72, 71, 69, 67, 65, 64, 62, 60])[:-1] + bytes([0, 0xFF, 0x2F, 0])
-    with open(song_path, "wb") as f:
-        f.write(b"MThd" + struct.pack(">IHHH", 6, 0, 1, 96) + b"MTrk" + struct.pack(">I", len(track)) + track)
-    subprocess.run(["mkfs.vfat", "-C", "-n", "SONGS", stick_path, "2048"], check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(["mcopy", "-i", stick_path, song_path, "::Scale.mid"], check=True)
-    boot += ["-device", "qemu-xhci", "-drive", f"if=none,id=songs,format=raw,file={stick_path}",
-             "-device", "usb-storage,drive=songs"]
-midi_path = os.path.join(tmp, "midi.sock")
 serial_ports = ["-serial", f"file:{serial_path}"]
-if not usb:
-    serial_ports += ["-chardev", f"socket,id=midi,path={midi_path},server=on,wait=off", "-serial", "chardev:midi"]
 qemu = subprocess.Popen(
     ["qemu-system-x86_64", *accel, "-m", "2G", "-smp", "2", *boot, "-no-reboot",
      *serial_ports, "-qmp", f"unix:{qmp_path},server=on,wait=off"])
@@ -339,23 +324,6 @@ pointer_at(x + 200 * s, y)
 print("a 100-count mouse flick moves the pointer 200 UI pixels")
 
 
-def click_at(x, y):
-    move_and_wait(x / w, y / h)
-    cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": True}}])
-    time.sleep(0.3)
-    cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": False}}])
-    time.sleep(0.3)
-
-
-def press(label):
-    """Clicks the button that says `label` (see Facts.button)."""
-    click_at(*facts.button(label))
-
-
-def windows(want, what):
-    facts.wait("windows", lambda open_: sum(open_, []) == want, what)
-
-
 # Elm runs a job in a worker process at start (Main's SelfTestJob, Workers.elm): the
 # same program started again by the host (host/init/src/workers.rs), answering through it.
 facts.wait("worker", lambda answer: answer == {"count": 1000, "sum": 500500}, "a worker process to add up 1..1000")
@@ -396,112 +364,6 @@ print(f"played the test sound: {sound_440():.1f} s of 440 Hz recorded")
 wait_for("[audio] stopped after", timeout=60)
 for line in [line for line in open(serial_path, errors="replace").read().splitlines() if "[audio]" in line][:12]:
     print("   ", line.strip())
-
-# The debug, network and weather apps are open from the start; their toolbar buttons
-# close them.
-facts.wait("windows", lambda open_: {"Debug", "Network", "Weather"} <= set(sum(open_, [])), "the apps open at start")
-for name in ["Debug", "Network", "Weather"]:
-    press(name)
-windows([], "the Debug, Network and Weather buttons to close their apps")
-
-# The About button opens the about page; a second click closes it.
-press("About")
-windows(["About"], "the About button to open the about page")
-press("About")
-windows([], "a second click on About to close the about page")
-print("the toolbar's buttons open and close their apps")
-
-# The Calculator button opens the calculator, with the keyboard going to it: 6 * 7 on
-# the number pad, then Enter.
-press("Calculator")
-windows(["Calculator"], "the Calculator button to open the calculator")
-for key in ["kp_6", "kp_multiply", "kp_7", "ret"]:
-    cmd("send-key", keys=[{"type": "qcode", "data": key}])
-    time.sleep(0.3)
-facts.wait("calculator", lambda shown: shown == "42", "the calculator to show 42")
-save_png(screen(), f"{ROOT}/build/calculator.png")
-press("Calculator")
-windows([], "a second click on Calculator to close it")
-print("the calculator works out 6 * 7 = 42")
-
-# The MIDI app shows the keys a MIDI keyboard plays: here, MIDI bytes sent into the second
-# serial port, which the host reads as a MIDI input (ELMOS_MIDI_FILE, host/init/src/midi.rs).
-if not usb:
-    press("MIDI")
-    windows(["MidiViewer"], "the MIDI button to open the MIDI app")
-    facts.wait("midi", lambda midi: midi["devices"] == ["test"], "the host to find the test MIDI input")
-    midi = socket.socket(socket.AF_UNIX)
-    midi.connect(midi_path)
-    # A C major chord, in one message with running status, cut in two, with active
-    # sensing (0xFE, which the host drops) in the middle.
-    midi.sendall(bytes([0x90, 60, 100, 0xFE, 64]))
-    time.sleep(0.3)
-    midi.sendall(bytes([90, 67, 80]))
-    facts.wait("midi", lambda midi: sorted(midi["held"]) == ["C4", "E4", "G4"], "Elm to see C4, E4 and G4 held")
-    save_png(screen(), f"{ROOT}/build/midi.png")
-    # Let go, with note-ons of velocity 0, as many keyboards do.
-    midi.sendall(bytes([60, 0, 64, 0, 67, 0]))
-    facts.wait("midi", lambda midi: midi["held"] == [] and midi["played"] == 3, "the three notes to be let go")
-    midi.close()
-    print("the MIDI app shows the keys a MIDI keyboard plays (build/midi.png)")
-
-    # A song from a USB stick: the host mounts it read-only under /media
-    # (host/init/src/removable.rs), the app looks through it and opens the .mid file.
-    press("Open .mid file")
-    press("sda/")
-    press("Scale.mid")
-    facts.wait("midi", lambda midi: (midi["song"] or {}).get("notes") == 16, "the MIDI app to open Scale.mid from the USB stick")
-    press("Play")
-    facts.wait("midi", lambda midi: midi["song"]["playing"], "the song to play")
-    time.sleep(1.5)
-    # Paused before the start point is set: Scale.mid is short, and under TCG a few slow
-    # seconds can play it to its end, where the button reads Play again.
-    press("Pause")
-    facts.wait("midi", lambda midi: not midi["song"]["playing"], "Pause to stop the song")
-    save_png(screen(), f"{ROOT}/build/midi-song.png")
-    press("Start here")
-    facts.wait("midi", lambda midi: midi["song"]["startPoint"] > 0, "Start here to set the start point")
-    cmd("send-key", keys=[{"type": "qcode", "data": "spc"}])
-    facts.wait("midi", lambda midi: midi["song"]["playing"], "Space to play from the start point")
-    press("MIDI")
-    windows([], "a second click on MIDI to close it")
-    print("the MIDI app opens a song from a USB stick and plays it (build/midi-song.png)")
-
-# The Code app type checks the module it shows in worker processes (TypeCheck.elm): App,
-# which imports Ui and much of the UI framework, each of those checked by a worker first.
-press("Code")
-windows(["Code"], "the Code button to open the Code app")
-started = time.time()
-press("App")
-facts.wait("typecheck", lambda t: t is not None and t.get("problems") == [], "the type check of App to find no problems",
-           timeout=900)
-print(f"workers type checked App and what it imports in {time.time() - started:.0f} s")
-press("Code")
-windows([], "a second click on Code to close it")
-
-# The network app: refresh, pick the test network, type its password and press Enter.
-# Then the host joins it, gets an address by DHCP, and Elm fetches the weather.
-press("Network")
-windows(["Network"], "the Network button to open the network app")
-wait_for("AP-ENABLED", timeout=60)
-press("Refresh")
-press("Elm OS test network...")  # scripts/wifi-sim-hostapd.conf
-for ch in "password":
-    cmd("send-key", keys=[{"type": "qcode", "data": ch}])
-    time.sleep(0.2)
-cmd("send-key", keys=[{"type": "qcode", "data": "ret"}])
-wait_for("[net] wlan0: 10.0.2.", timeout=90)
-wifi = facts.wait("wifi", lambda wifi: wifi["state"] == "connected", "Elm to hear the wifi is connected", timeout=60)
-print(f"joined the simulated wifi network: {wifi}")
-end = time.time() + 60
-while not any(r.startswith("/forecast") for r in web_requests):
-    if time.time() > end or not running():
-        fail(f"Elm never asked for the weather (requests: {web_requests})")
-    time.sleep(0.5)
-facts.wait("weather", lambda place: GEO["city"] in place, "the forecast for " + GEO["city"])
-if "segfault" in open(serial_path, errors="replace").read():
-    fail("/init crashed after fetching the weather")
-print(f"fetched the weather: {web_requests}")
 
 save_png(screen(), f"{ROOT}/build/screenshot.png")
 

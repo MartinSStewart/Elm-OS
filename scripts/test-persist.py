@@ -168,10 +168,33 @@ def press(label):
     click(*facts.button(label))
 
 
+def app_list(show):
+    """Presses the Windows key, which shows or hides the app list (Main.showAppList): the
+    buttons that open apps, and Restart, are only there. Waits until it has done so."""
+    cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
+    if show:
+        facts.button("Power off")
+    else:
+        facts.wait("buttons", lambda bs: not any(b["label"] == "Power off" for b in bs), "the app list to close")
+
+
+def open_app(label):
+    """Clicks the app list's button that says `label`, which opens or closes that app. Waits
+    for the windows to change before hiding the list: the keyboard and the mouse are
+    separate devices, so the Windows key could reach Elm before the click."""
+    app_list(True)
+    before = facts.get("windows")
+    press(label)
+    facts.wait("windows", lambda open_: open_ != before, f"the {label} button to open or close its app")
+    app_list(False)
+
+
 def click_editor():
     """Clicks in the text editor (the only text box on screen here), and waits for it to
     have the keyboard focus: the keyboard and the mouse are separate devices, so keys
     sent after a click can reach Elm before it."""
+    if any(b["label"] == "Power off" for b in facts.get("buttons") or []):
+        app_list(False)  # still open from before a Restart: the Model keeps it
     click(*facts.button("...", text_box=True))
     facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the editor to have the focus")
     cmd("send-key", keys=[{"type": "qcode", "data": "end"}])
@@ -365,14 +388,16 @@ w, h = screen_size()
 # ---- 1. type, then a power cut
 
 # Close the apps open from the start, so the text editor is the only text box on screen.
+app_list(True)
 for name in ["Debug", "Network", "Weather"]:
     press(name)
-facts.wait("windows", lambda open_: sum(open_, []) == [], "the apps open at start to close")
-press("Text editor")
+    facts.wait("windows", lambda open_: name not in sum(open_, []), f"the {name} button to close its app")
+app_list(False)
+open_app("Text editor")
 facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the editor to have the focus")
 type_text("hello")
 wait_text("editor", "hello")
-press("Calculator")
+open_app("Calculator")
 facts.wait("windows", lambda open_: "Calculator" in sum(open_, []), "the calculator to open")
 for key in ["kp_6", "kp_multiply", "kp_7", "kp_enter"]:
     cmd("send-key", keys=[{"type": "qcode", "data": key}])
@@ -423,6 +448,7 @@ print("the snapshot taken at start has 'hello', and the screenshot, read from it
 click_editor()
 type_text(" world")
 wait_text("editor", "hello world")
+app_list(True)
 press("Restart")
 move(*facts.button("Yes"))
 try:

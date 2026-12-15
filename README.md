@@ -33,7 +33,7 @@ You need Linux on x86_64 with:
 make              # clones the pinned Linux 6.12 stable tag into ./linux, then builds everything
 make run          # QEMU window, drawn on the GPU (virgl)
 make run-cpu      # QEMU window, drawn on the CPU
-make test         # headless boot test, saves build/screenshot.png
+make test         # headless boot smoke test (clicks no buttons), saves build/screenshot.png
 make test-gpu     # the same test on the GPU
 make test-persist # power cuts and a restart: the Model must come back
 make test-errors  # the error screen: a crash loop, a hang, panics in /init
