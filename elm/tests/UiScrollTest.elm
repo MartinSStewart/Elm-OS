@@ -25,7 +25,7 @@ viewportOnto contentHeight =
         { id = ()
         , viewportHeight = Units.ui 100
         }
-        (Ui.quads { size = Coord.xy 10 contentHeight, triangles = [] })
+        (Ui.triangles { size = Coord.xy 10 contentHeight, triangles = [] })
 
 
 scroll : Scroll.By -> Ui.Model () -> Ui.Model ()
@@ -135,7 +135,7 @@ suite =
                             { id = ()
                             , viewportHeight = Units.ui 100
                             }
-                            (Ui.quads { size = Coord.xy 100 1000, triangles = [] })
+                            (Ui.triangles { size = Coord.xy 100 1000, triangles = [] })
 
                     after : Int -> Coord.Coord Units.UiPixels -> Ui.Model () -> Ui.Model ()
                     after n mouse model =
