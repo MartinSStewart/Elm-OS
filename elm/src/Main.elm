@@ -460,6 +460,7 @@ type alias Model =
     , ctrl : Bool
     , alt : Bool
     , capsLock : Bool
+    , lastPressedKeys : List Int
     , clipboard : String
     , selectingText : Bool -- the mouse went down in the focused text box and is still down
     , network : Network.Network
@@ -626,6 +627,7 @@ init =
     , ctrl = False
     , alt = False
     , capsLock = False
+    , lastPressedKeys = []
     , clipboard = ""
     , selectingText = False
     , network = Network.init
@@ -989,7 +991,12 @@ step event model =
                 in
                 ( showDebug { model | memoryLow = low }
                 , if droppedMiB > 0 then
-                    [ Effect.Log ("low on memory: dropped " ++ String.fromInt droppedMiB ++ " MiB of LargeData values from memory") ]
+                    [ Effect.Log
+                        ("low on memory: dropped "
+                            ++ String.fromInt droppedMiB
+                            ++ " MiB of LargeData values from memory"
+                        )
+                    ]
 
                   else
                     []
@@ -999,7 +1006,10 @@ step event model =
                 ( { model | memoryLow = low }, [] )
 
         StorageChanged storage ->
-            ( if (storage.low && not model.storage.low) || (storage.notSaving /= Nothing && model.storage.notSaving == Nothing) then
+            ( if
+                (storage.low && not model.storage.low)
+                    || (storage.notSaving /= Nothing && model.storage.notSaving == Nothing)
+              then
                 showDebug { model | storage = storage }
 
               else
@@ -1290,7 +1300,13 @@ step event model =
                                     ( _, { ui } ) :: _ ->
                                         ( { model
                                             | screenshots =
-                                                LargeData.set (Ui.elementToScreenshot time (Display.uiScale display) model.uiState ui)
+                                                LargeData.set
+                                                    (Ui.elementToScreenshot
+                                                        time
+                                                        (Display.uiScale display)
+                                                        model.uiState
+                                                        ui
+                                                    )
                                                     :: model.screenshots
                                             , screenshotViewer = ScreenshotViewer.screenshotAdded model.screenshotViewer
                                             , takingScreenshot = Nothing
@@ -1408,7 +1424,9 @@ step event model =
                                                 ( { model3 | code = code, uiState = uiState }, effects )
 
                                             Nothing ->
-                                                ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
+                                                ( { model3 | selectingText = model3.uiState.focus == Just id }
+                                                , effects
+                                                )
 
                                     _ ->
                                         -- Only a press on the focused text box itself starts a
@@ -1506,17 +1524,24 @@ step event model =
                         , capsLock = model.capsLock && not model.ctrl && not model.alt
                         }
                         code
+
+                model2 =
+                    if down && repeat == False then
+                        { model | lastPressedKeys = code :: List.take 4 model.lastPressedKeys }
+
+                    else
+                        model
             in
             if key == PrintScreen then
                 let
                     display : Display
                     display =
-                        mouseDisplay model
+                        mouseDisplay model2
                 in
-                ( { model
+                ( { model2
                     | takingScreenshot =
                         Just
-                            { mouse = model.mouse
+                            { mouse = model2.mouse
                             , bounds = Bounds.fromTopLeftAndSize display.position display.size
                             , depth = 0
                             }
@@ -1524,221 +1549,223 @@ step event model =
                 , []
                 )
 
-            else if model.ctrl && model.shift && key == Character "Q" && down then
-                ( { model | showUiBorders = not model.showUiBorders, uiSourceMap = Nothing }, [] )
+            else if model2.ctrl && model2.shift && key == Character "Q" && down then
+                ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
 
             else if Keyboard.isShift code then
-                if down && not repeat && model.code.isOpen && model.uiState.focus == Just (Code Code.Types.Input) then
+                if down && not repeat && model2.code.isOpen && model2.uiState.focus == Just (Code Code.Types.Input) then
                     let
                         ( codeApp, uiState ) =
                             Code.shiftPressed
-                                (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) model.time))
-                                model.uiState
-                                model.code
+                                (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) model2.time))
+                                model2.uiState
+                                model2.code
                     in
-                    ( { model | shift = down, code = codeApp, uiState = uiState }, [] )
+                    ( { model2 | shift = down, code = codeApp, uiState = uiState }, [] )
 
                 else
-                    ( { model | shift = down }, [] )
+                    ( { model2 | shift = down }, [] )
 
             else if Keyboard.isCapsLock code then
                 if down && not repeat then
-                    ( { model | capsLock = not model.capsLock }
-                    , [ Effect.KeyboardLights { capsLock = not model.capsLock } ]
+                    ( { model2 | capsLock = not model2.capsLock }
+                    , [ Effect.KeyboardLights { capsLock = not model2.capsLock } ]
                     )
 
                 else
-                    ( model, [] )
+                    ( model2, [] )
 
             else if Keyboard.isCtrl code then
-                ( { model | ctrl = down }, [] )
+                ( { model2 | ctrl = down }, [] )
 
             else if Keyboard.isAlt code then
-                ( { model | alt = down }, [] )
+                ( { model2 | alt = down }, [] )
 
             else if not down then
-                ( model, [] )
+                ( model2, [] )
 
             else if key == Keyboard.BrightnessUp then
-                changeBrightness 1 model
+                changeBrightness 1 model2
 
             else if key == Keyboard.BrightnessDown then
-                changeBrightness -1 model
+                changeBrightness -1 model2
 
             else if key == Keyboard.VolumeUp then
-                ( { model | volume = SoundVolume.step model.time 1 model.volume }, [] )
+                ( { model2 | volume = SoundVolume.step model2.time 1 model2.volume }, [] )
 
             else if key == Keyboard.VolumeDown then
-                ( { model | volume = SoundVolume.step model.time -1 model.volume }, [] )
+                ( { model2 | volume = SoundVolume.step model2.time -1 model2.volume }, [] )
 
             else if key == Keyboard.VolumeMute then
                 if repeat then
-                    ( model, [] )
+                    ( model2, [] )
 
                 else
-                    ( { model | volume = SoundVolume.toggleMute model.time model.volume }, [] )
+                    ( { model2 | volume = SoundVolume.toggleMute model2.time model2.volume }, [] )
 
-            else if model.paint.pickingColor && key == Keyboard.Escape then
+            else if model2.paint.pickingColor && key == Keyboard.Escape then
                 let
                     paint =
-                        model.paint
+                        model2.paint
                 in
-                ( { model | paint = { paint | pickingColor = False } }, [] )
+                ( { model2 | paint = { paint | pickingColor = False } }, [] )
 
-            else if model.takingScreenshot /= Nothing && key == Keyboard.Escape then
-                ( { model | takingScreenshot = Nothing }, [] )
+            else if model2.takingScreenshot /= Nothing && key == Keyboard.Escape then
+                ( { model2 | takingScreenshot = Nothing }, [] )
 
-            else if model.uiState.focus == Just (Network Network.Types.PasswordInput) then
-                typeKey key model
+            else if model2.uiState.focus == Just (Network Network.Types.PasswordInput) then
+                typeKey key model2
 
             else if
-                model.uiState.focus
+                model2.uiState.focus
                     == Just (ModelViewer ModelViewer.Types.EditInput)
-                    && model.modelViewer.isOpen
+                    && model2.modelViewer.isOpen
             then
-                ( modelViewerKey key model, [] )
+                ( modelViewerKey key model2, [] )
 
-            else if model.uiState.focus == Just (Editor Editor.Types.Input) then
-                ( multilineKey (Editor Editor.Types.Input) (Editor.style (appUiSize EditorApp model)) key model, [] )
+            else if model2.uiState.focus == Just (Editor Editor.Types.Input) then
+                ( multilineKey (Editor Editor.Types.Input) (Editor.style (appUiSize EditorApp model2)) key model2, [] )
 
-            else if model.uiState.focus == Just (Code Code.Types.Input) && model.code.isOpen then
-                case Code.actionsKey (codeStyle model) model.typeCheck key model.uiState model.code of
+            else if model2.uiState.focus == Just (Code Code.Types.Input) && model2.code.isOpen then
+                case Code.actionsKey (codeStyle model2) model2.typeCheck key model2.uiState model2.code of
                     Just ( codeApp, uiState ) ->
-                        ( { model | code = codeApp, uiState = uiState }, [] )
+                        ( { model2 | code = codeApp, uiState = uiState }, [] )
 
                     Nothing ->
-                        codeKey key { model | code = Code.closeActions model.code }
+                        codeKey key { model2 | code = Code.closeActions model2.code }
 
-            else if model.uiState.focus == Just (Code Code.Types.MoveTargetInput) && model.code.isOpen then
-                case Code.moveTargetKey (codeStyle model) key model.uiState model.code of
+            else if model2.uiState.focus == Just (Code Code.Types.MoveTargetInput) && model2.code.isOpen then
+                case Code.moveTargetKey (codeStyle model2) key model2.uiState model2.code of
                     Just ( codeApp, uiState ) ->
-                        ( { model | code = codeApp, uiState = uiState }, [] )
+                        ( { model2 | code = codeApp, uiState = uiState }, [] )
 
                     Nothing ->
                         let
                             typed : Model
                             typed =
-                                singleLineKey (Code Code.Types.MoveTargetInput) False key model
+                                singleLineKey (Code Code.Types.MoveTargetInput) False key model2
                         in
                         ( { typed | code = Code.moveTargetTyped typed.code }, [] )
 
-            else if model.uiState.focus == Just (Code Code.Types.ModuleSearchInput) && model.code.isOpen then
-                case Code.moduleSearchKey key model.uiState model.code of
+            else if model2.uiState.focus == Just (Code Code.Types.ModuleSearchInput) && model2.code.isOpen then
+                case Code.moduleSearchKey key model2.uiState model2.code of
                     Just ( codeApp, uiState ) ->
-                        ( { model | code = codeApp, uiState = uiState }, [] )
+                        ( { model2 | code = codeApp, uiState = uiState }, [] )
 
                     Nothing ->
                         let
                             typed : Model
                             typed =
-                                singleLineKey (Code Code.Types.ModuleSearchInput) False key model
+                                singleLineKey (Code Code.Types.ModuleSearchInput) False key model2
                         in
                         ( { typed | code = Code.moduleSearchTyped typed.code }, [] )
 
-            else if model.uiState.focus == Just (Code Code.Types.RenameInput) && model.code.isOpen then
-                case Code.renameKey (codeStyle model) key model.uiState model.code of
+            else if model2.uiState.focus == Just (Code Code.Types.RenameInput) && model2.code.isOpen then
+                case Code.renameKey (codeStyle model2) key model2.uiState model2.code of
                     Just ( codeApp, uiState ) ->
-                        ( { model | code = codeApp, uiState = uiState }, [] )
+                        ( { model2 | code = codeApp, uiState = uiState }, [] )
 
                     Nothing ->
-                        ( singleLineKey (Code Code.Types.RenameInput) False key model, [] )
+                        ( singleLineKey (Code Code.Types.RenameInput) False key model2, [] )
 
             else if
-                model.code.isOpen
-                    && Code.findShown model.code
-                    && (model.uiState.focus
+                model2.code.isOpen
+                    && Code.findShown model2.code
+                    && (model2.uiState.focus
                             == Just (Code Code.Types.FindInput)
-                            || model.uiState.focus
+                            || model2.uiState.focus
                             == Just (Code Code.Types.ReplaceInput)
                        )
             then
-                ( codeFindKey key model, [] )
+                ( codeFindKey key model2, [] )
 
             else if
-                model.code.isOpen
-                    && model.code.committing
-                    && (model.uiState.focus
+                model2.code.isOpen
+                    && model2.code.committing
+                    && (model2.uiState.focus
                             == Just (Code Code.Types.TokenInput)
-                            || model.uiState.focus
+                            || model2.uiState.focus
                             == Just (Code Code.Types.MessageInput)
                        )
             then
-                case model.uiState.focus of
+                case model2.uiState.focus of
                     Just focus ->
-                        ( singleLineKey focus (model.uiState.focus == Just (Code Code.Types.TokenInput)) key model, [] )
+                        ( singleLineKey focus (model2.uiState.focus == Just (Code Code.Types.TokenInput)) key model2
+                        , []
+                        )
 
                     Nothing ->
-                        ( model, [] )
+                        ( model2, [] )
 
-            else if model.uiState.focus == Just (WebViewer WebViewer.Types.UrlInput) && model.webViewer.isOpen then
-                webViewerKey key model
+            else if model2.uiState.focus == Just (WebViewer WebViewer.Types.UrlInput) && model2.webViewer.isOpen then
+                webViewerKey key model2
 
-            else if emailFieldFocused model /= Nothing then
-                case emailFieldFocused model of
+            else if emailFieldFocused model2 /= Nothing then
+                case emailFieldFocused model2 of
                     Just field ->
-                        emailKey field key model
+                        emailKey field key model2
 
                     Nothing ->
-                        ( model, [] )
+                        ( model2, [] )
 
             else if
-                model.uiState.focus
+                model2.uiState.focus
                     == Just (AsciiCollab AsciiCollab.Types.GridArea)
-                    && model.asciiCollab.isOpen
+                    && model2.asciiCollab.isOpen
             then
-                AsciiCollab.key (appUiSize AsciiCollabApp model) model.ctrl key model.asciiCollab
-                    |> Tuple.mapFirst (\a -> { model | asciiCollab = a })
+                AsciiCollab.key (appUiSize AsciiCollabApp model2) model2.ctrl key model2.asciiCollab
+                    |> Tuple.mapFirst (\a -> { model2 | asciiCollab = a })
 
-            else if midiInputFocused model then
-                ( midiInputKey key model, [] )
+            else if midiInputFocused model2 then
+                ( midiInputKey key model2, [] )
 
-            else if key == Keyboard.Spacebar && midiSpacebar model then
-                ( { model | midiViewer = MidiViewer.spacebar model.time model.midiViewer }, [] )
+            else if key == Keyboard.Spacebar && midiSpacebar model2 then
+                ( { model2 | midiViewer = MidiViewer.spacebar model2.time model2.midiViewer }, [] )
 
             else if
-                midiKeysGo model
-                    && not model.ctrl
-                    && not model.alt
+                midiKeysGo model2
+                    && not model2.ctrl
+                    && not model2.alt
                     && not repeat
-                    && MidiViewer.hotkey key model.midiViewer
+                    && MidiViewer.hotkey key model2.midiViewer
                     /= Nothing
             then
-                case MidiViewer.hotkey key model.midiViewer of
+                case MidiViewer.hotkey key model2.midiViewer of
                     Just id ->
-                        MidiViewer.onClick model.time id model.midiViewer
-                            |> Tuple.mapFirst (\midiViewer -> { model | midiViewer = midiViewer })
+                        MidiViewer.onClick model2.time id model2.midiViewer
+                            |> Tuple.mapFirst (\midiViewer -> { model2 | midiViewer = midiViewer })
 
                     Nothing ->
-                        ( model, [] )
+                        ( model2, [] )
 
-            else if calculatorFocused model then
-                case ( model.ctrl, Calculator.fromKeyboard key ) of
+            else if calculatorFocused model2 then
+                case ( model2.ctrl, Calculator.fromKeyboard key ) of
                     ( False, Just key2 ) ->
                         if repeat && key2 /= Calculator.Types.Backspace then
-                            ( model, [] )
+                            ( model2, [] )
 
                         else
-                            ( { model | calculator = Calculator.press key2 model.calculator }, [] )
+                            ( { model2 | calculator = Calculator.press key2 model2.calculator }, [] )
 
                     _ ->
-                        ( model, [] )
+                        ( model2, [] )
 
             else if
-                model.paint.isOpen
-                    && model.ctrl
+                model2.paint.isOpen
+                    && model2.ctrl
                     && (key == Keyboard.Character "z" || key == Keyboard.Character "Z")
             then
-                ( { model | paint = Paint.undoOrRedo model.shift model.paint }, [] )
+                ( { model2 | paint = Paint.undoOrRedo model2.shift model2.paint }, [] )
 
             else if
-                model.paint.isOpen
-                    && model.ctrl
+                model2.paint.isOpen
+                    && model2.ctrl
                     && (key == Keyboard.Character "y" || key == Keyboard.Character "Y")
             then
-                ( { model | paint = Paint.redo model.paint }, [] )
+                ( { model2 | paint = Paint.redo model2.paint }, [] )
 
             else
-                ( model, [] )
+                ( model2, [] )
 
         Renderer renderer ->
             ( { model | renderer = Just renderer }, [] )
@@ -3044,24 +3071,6 @@ asyncRequestIdToString request =
 asyncBug : String -> String -> Effect
 asyncBug id why =
     Effect.Log ("async job " ++ id ++ " got no answer (a bug): " ++ why)
-
-
-{-| What the low-memory warning calls a job.
--}
-jobName : String -> String
-jobName id =
-    case stringToAsyncRequestId id of
-        Just SelfTestJob ->
-            "The workers' self test"
-
-        Just (TypeCheckJob _) ->
-            "A Code app type check"
-
-        Just (WebViewerJob _) ->
-            "Decoding a picture in the web viewer"
-
-        Nothing ->
-            id
 
 
 stringToAsyncRequestId : String -> Maybe AsyncRequestId
@@ -4556,38 +4565,6 @@ sizeToString coord =
     String.fromInt (Coord.xRaw coord) ++ " x " ++ String.fromInt (Coord.yRaw coord)
 
 
-{-| What needs attention, at the top of the Debug app (which opens when one comes,
-`showDebug`): an upgrade going on, a newer build that needs a reflash, low memory,
-nothing being saved, a data disk low on space.
-Jobs whose worker ran out of memory are listed there too (`outOfMemory`).
--}
-notices : Model -> List String
-notices model =
-    List.filterMap identity
-        [ Maybe.map (\build -> "Upgrade to " ++ build ++ " in progress") model.upgradingTo
-        , Maybe.map
-            (\build -> "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)")
-            model.reflashNeeded
-        , if model.memoryLow then
-            Just "The computer is low on memory. Closing apps frees some."
-
-          else
-            Nothing
-        , Maybe.map
-            (\why -> "Nothing is being saved until the next restart (" ++ why ++ "). Changes made until then will be lost.")
-            model.storage.notSaving
-        , if model.storage.low then
-            Just
-                ("The data disk is running low on space: "
-                    ++ String.fromInt model.storage.freeMiB
-                    ++ " MiB free. When it is full, nothing more is saved."
-                )
-
-          else
-            Nothing
-        ]
-
-
 {-| Opens the Debug app on the main display as the newest window, for something in
 `notices` or `outOfMemory`.
 -}
@@ -4751,25 +4728,7 @@ appConfig app model =
 
         DebugApp ->
             { name = "Debug"
-            , view =
-                DebugInfo.view
-                    { displays = model.displays
-                    , mouse = model.mouse
-                    , renderer = model.renderer
-                    , stats = model.stats
-                    , frameIntervals = model.frameIntervals
-                    , frameTimings = model.frameTimings
-                    , bootInfo = model.bootInfo
-                    , brightness = Brightness.percentText model.brightness
-                    , volume = SoundVolume.percentText model.volume
-                    , lastSnapshot = model.lastSnapshot
-                    , time = model.time
-                    , utcOffsetMinutes = model.utcOffsetMinutes
-                    , restarts = Maybe.map .restarts model.system |> Maybe.withDefault []
-                    , sleeps = model.sleeps
-                    , notices = notices model
-                    , outOfMemory = List.map (\id -> ( id, jobName id )) model.outOfMemory
-                    }
+            , view = DebugInfo.view model
             , limits = DebugInfo.limits
             }
 
@@ -5072,7 +5031,9 @@ testFacts model uis =
       json "assets"
         (E.list E.int
             (List.map (\song -> Bytes.width (LargeData.get song.file)) MidiViewer.Songs.builtIn
-                ++ List.map (\( name, _ ) -> String.length (SpritePictures.get 2 name).rgba // 8) (List.take 1 SpritePictures.all)
+                ++ List.map
+                    (\( name, _ ) -> String.length (SpritePictures.get 2 name).rgba // 8)
+                    (List.take 1 SpritePictures.all)
             )
         )
     , json "code" (Code.testFact model.code)
@@ -5136,7 +5097,7 @@ testFacts model uis =
                     ""
             )
         )
-    , json "notice" (E.string (String.join "; " (notices model)))
+    , json "notice" (E.string (String.join "; " (DebugInfo.notices model)))
     ]
 
 
