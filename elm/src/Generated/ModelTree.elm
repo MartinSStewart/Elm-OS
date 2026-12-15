@@ -40,6 +40,7 @@ import TicTacToe
 import TicTacToe.Types
 import Ui
 import UiId
+import VectorEditor.Types
 import Weather
 import Weather.Types
 import WebViewer
@@ -3408,7 +3409,7 @@ choose_Install_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "aboutOpen", "newsOpen", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "calculatorOpen", "ticTacToe", "ticTacToeOpen", "paint", "confirmPower", "editorOpen", "code", "debugOpen", "networkOpen", "weatherOpen", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "aboutOpen", "newsOpen", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "calculatorOpen", "ticTacToe", "ticTacToeOpen", "paint", "vectorEditor", "confirmPower", "editorOpen", "code", "debugOpen", "networkOpen", "weatherOpen", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -3552,75 +3553,78 @@ field_Main_Model put value i =
             tree_Paint_Model (ModelTree.Put (\x -> ModelTree.apply put { value | paint = x })) value.paint
 
         46 ->
-            ModelTree.maybe (ModelTree.opaqueTree "Main.PowerAction") (ModelTree.Put (\x -> ModelTree.apply put { value | confirmPower = x })) value.confirmPower
+            tree_VectorEditor_Model (ModelTree.Put (\x -> ModelTree.apply put { value | vectorEditor = x })) value.vectorEditor
 
         47 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | editorOpen = x })) value.editorOpen
+            ModelTree.maybe (ModelTree.opaqueTree "Main.PowerAction") (ModelTree.Put (\x -> ModelTree.apply put { value | confirmPower = x })) value.confirmPower
 
         48 ->
-            tree_Code_Model (ModelTree.Put (\x -> ModelTree.apply put { value | code = x })) value.code
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | editorOpen = x })) value.editorOpen
 
         49 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | debugOpen = x })) value.debugOpen
+            tree_Code_Model (ModelTree.Put (\x -> ModelTree.apply put { value | code = x })) value.code
 
         50 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | networkOpen = x })) value.networkOpen
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | debugOpen = x })) value.debugOpen
 
         51 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | weatherOpen = x })) value.weatherOpen
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | networkOpen = x })) value.networkOpen
 
         52 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | upgradingTo = x })) value.upgradingTo
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | weatherOpen = x })) value.weatherOpen
 
         53 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | reflashNeeded = x })) value.reflashNeeded
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | upgradingTo = x })) value.upgradingTo
 
         54 ->
-            tree_Ui_Model tree_UiId_UiId (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x })) value.uiState
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | reflashNeeded = x })) value.reflashNeeded
 
         55 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showUiBorders = x })) value.showUiBorders
+            tree_Ui_Model tree_UiId_UiId (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x })) value.uiState
 
         56 ->
-            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "display", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | display = x1 })) value1.display ), ( "sources", \() -> ModelTree.list tree_Ui_Source (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sources = x1 })) value1.sources ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | uiSourceMap = x })) value.uiSourceMap
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showUiBorders = x })) value.showUiBorders
 
         57 ->
-            tree_ScreenshotViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | screenshotViewer = x })) value.screenshotViewer
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "display", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | display = x1 })) value1.display ), ( "sources", \() -> ModelTree.list tree_Ui_Source (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sources = x1 })) value1.sources ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | uiSourceMap = x })) value.uiSourceMap
 
         58 ->
-            tree_Install_Model (ModelTree.Put (\x -> ModelTree.apply put { value | install = x })) value.install
+            tree_ScreenshotViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | screenshotViewer = x })) value.screenshotViewer
 
         59 ->
-            tree_History_Types_Model (ModelTree.Put (\x -> ModelTree.apply put { value | history = x })) value.history
+            tree_Install_Model (ModelTree.Put (\x -> ModelTree.apply put { value | install = x })) value.install
 
         60 ->
-            tree_ModelViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | modelViewer = x })) value.modelViewer
+            tree_History_Types_Model (ModelTree.Put (\x -> ModelTree.apply put { value | history = x })) value.history
 
         61 ->
-            tree_MidiViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | midiViewer = x })) value.midiViewer
+            tree_ModelViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | modelViewer = x })) value.modelViewer
 
         62 ->
-            ModelTree.maybe tree_Main_ScreenshotPreview (ModelTree.Put (\x -> ModelTree.apply put { value | takingScreenshot = x })) value.takingScreenshot
+            tree_MidiViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | midiViewer = x })) value.midiViewer
 
         63 ->
-            ModelTree.list (ModelTree.largeData tree_Ui_Screenshot) (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
+            ModelTree.maybe tree_Main_ScreenshotPreview (ModelTree.Put (\x -> ModelTree.apply put { value | takingScreenshot = x })) value.takingScreenshot
 
         64 ->
-            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
+            ModelTree.list (ModelTree.largeData tree_Ui_Screenshot) (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
 
         65 ->
-            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
+            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
 
         66 ->
-            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
 
         67 ->
-            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
+            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
 
         68 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
 
         69 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
+
+        70 ->
             tree_HostMessage_StorageState (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x })) value.storage
 
         _ ->
@@ -5748,6 +5752,9 @@ tree_UiId_UiId put value =
         UiId.MidiViewer _ ->
             ModelTree.variant "MidiViewer" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.VectorEditor _ ->
+            ModelTree.variant "VectorEditor" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -5862,6 +5869,9 @@ args_UiId_UiId put value i =
         UiId.MidiViewer a0 ->
             tree_MidiViewer_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.MidiViewer new))) a0
 
+        UiId.VectorEditor a0 ->
+            tree_VectorEditor_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.VectorEditor new))) a0
+
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
 
@@ -5937,6 +5947,250 @@ choose_UiId_UiId put i =
 
 tree_Units_UiScale put value =
     ModelTree.quantity ModelTree.int put value
+
+
+tree_VectorEditor_EditorState put value =
+    ModelTree.record [ "layers", "currentLayer", "selectedNodes" ] (field_VectorEditor_EditorState put value)
+
+
+field_VectorEditor_EditorState put value i =
+    case i of
+        0 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int tree_VectorEditor_Layer) (ModelTree.Put (\x -> ModelTree.apply put { value | layers = x })) value.layers
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | currentLayer = x })) value.currentLayer
+
+        _ ->
+            ModelTree.list tree_VectorEditor_NodeId (ModelTree.Put (\x -> ModelTree.apply put { value | selectedNodes = x })) value.selectedNodes
+
+
+tree_VectorEditor_Layer put value =
+    ModelTree.record [ "paths", "color" ] (field_VectorEditor_Layer put value)
+
+
+field_VectorEditor_Layer put value i =
+    case i of
+        0 ->
+            ModelTree.list (ModelTree.list tree_VectorEditor_Node) (ModelTree.Put (\x -> ModelTree.apply put { value | paths = x })) value.paths
+
+        _ ->
+            ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x -> ModelTree.apply put { value | color = x })) value.color
+
+
+tree_VectorEditor_Model put value =
+    ModelTree.record [ "isOpen", "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl" ] (field_VectorEditor_Model put value)
+
+
+field_VectorEditor_Model put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
+
+        1 ->
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | camera = x })) value.camera
+
+        2 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        3 ->
+            tree_VectorEditor_EditorState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+        4 ->
+            ModelTree.list tree_VectorEditor_EditorState (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
+
+        5 ->
+            ModelTree.list tree_VectorEditor_EditorState (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
+
+        6 ->
+            ModelTree.maybe tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | mouse = x })) value.mouse
+
+        7 ->
+            ModelTree.maybe tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | mouseDownAt = x })) value.mouseDownAt
+
+        8 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | panning = x })) value.panning
+
+        9 ->
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "index", \() -> tree_VectorEditor_NodeId (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | index = x1 })) value1.index ), ( "position", \() -> tree_VectorEditor_Fill_Point (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | position = x1 })) value1.position ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | placing = x })) value.placing
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | ctrl = x })) value.ctrl
+
+
+tree_VectorEditor_Node put value =
+    ModelTree.record [ "position", "handlePrevious", "handleNext" ] (field_VectorEditor_Node put value)
+
+
+field_VectorEditor_Node put value i =
+    case i of
+        0 ->
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+        1 ->
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | handlePrevious = x })) value.handlePrevious
+
+        _ ->
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | handleNext = x })) value.handleNext
+
+
+tree_VectorEditor_NodeId put value =
+    ModelTree.record [ "pathIndex", "nodeIndex" ] (field_VectorEditor_NodeId put value)
+
+
+field_VectorEditor_NodeId put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pathIndex = x })) value.pathIndex
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nodeIndex = x })) value.nodeIndex
+
+
+tree_VectorEditor_Fill_Point put value =
+    ModelTree.record [ "x", "y" ] (field_VectorEditor_Fill_Point put value)
+
+
+field_VectorEditor_Fill_Point put value i =
+    case i of
+        0 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | x = x })) value.x
+
+        _ ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | y = x })) value.y
+
+
+tree_VectorEditor_Types_UiId put value =
+    case value of
+        VectorEditor.Types.OpenButton ->
+            ModelTree.variant "OpenButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.CloseButton ->
+            ModelTree.variant "CloseButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.Canvas ->
+            ModelTree.variant "Canvas" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.UndoButton ->
+            ModelTree.variant "UndoButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.RedoButton ->
+            ModelTree.variant "RedoButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.AddLayerButton ->
+            ModelTree.variant "AddLayerButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.DuplicateButton ->
+            ModelTree.variant "DuplicateButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.MirrorButton ->
+            ModelTree.variant "MirrorButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.LayersViewport ->
+            ModelTree.variant "LayersViewport" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.LayerButton _ ->
+            ModelTree.variant "LayerButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.MoveLayerUpButton _ ->
+            ModelTree.variant "MoveLayerUpButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.MoveLayerDownButton _ ->
+            ModelTree.variant "MoveLayerDownButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.RemoveLayerButton _ ->
+            ModelTree.variant "RemoveLayerButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.ColorButton _ ->
+            ModelTree.variant "ColorButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+
+args_VectorEditor_Types_UiId put value i =
+    case value of
+        VectorEditor.Types.OpenButton ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.CloseButton ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.Canvas ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.UndoButton ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.RedoButton ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.AddLayerButton ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.DuplicateButton ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.MirrorButton ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.LayersViewport ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.LayerButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.LayerButton new))) a0
+
+        VectorEditor.Types.MoveLayerUpButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.MoveLayerUpButton new))) a0
+
+        VectorEditor.Types.MoveLayerDownButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.MoveLayerDownButton new))) a0
+
+        VectorEditor.Types.RemoveLayerButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.RemoveLayerButton new))) a0
+
+        VectorEditor.Types.ColorButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.ColorButton new))) a0
+
+
+names_VectorEditor_Types_UiId =
+    [ "OpenButton"
+    , "CloseButton"
+    , "Canvas"
+    , "UndoButton"
+    , "RedoButton"
+    , "AddLayerButton"
+    , "DuplicateButton"
+    , "MirrorButton"
+    , "LayersViewport"
+    ]
+
+
+choose_VectorEditor_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put VectorEditor.Types.OpenButton
+
+        1 ->
+            ModelTree.apply put VectorEditor.Types.CloseButton
+
+        2 ->
+            ModelTree.apply put VectorEditor.Types.Canvas
+
+        3 ->
+            ModelTree.apply put VectorEditor.Types.UndoButton
+
+        4 ->
+            ModelTree.apply put VectorEditor.Types.RedoButton
+
+        5 ->
+            ModelTree.apply put VectorEditor.Types.AddLayerButton
+
+        6 ->
+            ModelTree.apply put VectorEditor.Types.DuplicateButton
+
+        7 ->
+            ModelTree.apply put VectorEditor.Types.MirrorButton
+
+        _ ->
+            ModelTree.apply put VectorEditor.Types.LayersViewport
 
 
 tree_Weather_Day put value =

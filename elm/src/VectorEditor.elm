@@ -1,0 +1,1461 @@
+module VectorEditor exposing
+    ( EditorState
+    , Layer
+    , Model
+    , Modifiers
+    , Node
+    , NodeId
+    , deleteSelected
+    , endPan
+    , init
+    , limits
+    , mouseDown
+    , mouseMoved
+    , mouseUp
+    , onClick
+    , redo
+    , scrolledBy
+    , startPan
+    , undoOrRedo
+    , view
+    , wheel
+    )
+
+{-| A vector graphics editor: layers of closed shapes, each shape a loop of points joined
+by cubic curves, drawn as flat triangles (VectorEditor.Fill).
+
+Click on the canvas to add a point to the curve nearest to it, dragging to pull out its
+handles. Click on a point or handle to select it (Shift adds to the selection) and drag it,
+or Delete the selected points. While dragging a handle, hold Ctrl to move the point's other
+handle the opposite way. The wheel zooms and the middle button drags the canvas.
+
+Where a shape overlaps itself an even number of times it's empty (VectorEditor.Fill).
+
+Positions on the canvas are in UI pixels from its top left corner; the points of the
+drawing are in its own units, "world" coordinates, with y down like the screen.
+
+-}
+
+import App
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Sprite
+import Ui exposing (Element)
+import UiId exposing (UiId(..))
+import Units exposing (UiPixels)
+import VectorEditor.Fill as Fill exposing (Point)
+import VectorEditor.Types as T
+
+
+type alias Model =
+    { isOpen : Bool
+
+    -- The world point in the middle of the canvas, and UI pixels to a world unit.
+    , camera : Point
+    , zoom : Float
+    , state : EditorState
+    , undoable : List EditorState
+    , redoable : List EditorState
+
+    -- Where the mouse is on the canvas, if it is over it (or a button is down).
+    , mouse : Maybe Point
+
+    -- Where the left button went down, in world coordinates.
+    , mouseDownAt : Maybe Point
+    , panning : Bool
+
+    -- A point being placed: it goes at `index` when the button comes up, with handles as
+    -- dragged out.
+    , placing : Maybe { index : NodeId, position : Point }
+    , ctrl : Bool
+    }
+
+
+type alias EditorState =
+    { -- In the order they are drawn, the last one on top.
+      layers : List ( Int, Layer )
+    , currentLayer : Int
+    , selectedNodes : List NodeId
+    }
+
+
+type alias Layer =
+    { paths : List (List Node)
+    , color : Color
+    }
+
+
+type alias Node =
+    { position : Point
+
+    -- The handles are where the curve leaves and arrives, from the position.
+    , handlePrevious : Point
+    , handleNext : Point
+    }
+
+
+type alias NodeId =
+    { pathIndex : Int, nodeIndex : Int }
+
+
+type DragType
+    = CenterPoint
+    | NextHandle
+    | PreviousHandle
+
+
+type alias Dragging =
+    { offset : Point, dragType : DragType }
+
+
+type alias Modifiers =
+    { ctrl : Bool, shift : Bool }
+
+
+sidebarWidth : Int
+sidebarWidth =
+    240
+
+
+gap : Int
+gap =
+    6
+
+
+{-| How near (UI pixels) the mouse must be to a point or its handle to take it.
+-}
+pointReach : Float
+pointReach =
+    8
+
+
+handleReach : Float
+handleReach =
+    10
+
+
+minZoom : Float
+minZoom =
+    0.01
+
+
+maxZoom : Float
+maxZoom =
+    50
+
+
+zoomStep : Float
+zoomStep =
+    1.2
+
+
+init : Model
+init =
+    { isOpen = False
+    , camera = { x = 100, y = 0 }
+    , zoom = 0.4
+    , state = initEditorState
+    , undoable = []
+    , redoable = []
+    , mouse = Nothing
+    , mouseDownAt = Nothing
+    , panning = False
+    , placing = Nothing
+    , ctrl = False
+    }
+
+
+initEditorState : EditorState
+initEditorState =
+    { layers = [ ( 0, initLayer ) ]
+    , currentLayer = 0
+    , selectedNodes = []
+    }
+
+
+initLayer : Layer
+initLayer =
+    { paths =
+        [ [ { position = { x = 0, y = 0 }
+            , handlePrevious = { x = 0, y = -100 }
+            , handleNext = { x = 0, y = 100 }
+            }
+          , { position = { x = 200, y = 0 }
+            , handlePrevious = { x = 0, y = 100 }
+            , handleNext = { x = 0, y = -100 }
+            }
+          ]
+        ]
+    , color = Color.rgb255 255 0 100
+    }
+
+
+
+-- POINTS
+
+
+add : Point -> Point -> Point
+add a b =
+    { x = a.x + b.x, y = a.y + b.y }
+
+
+sub : Point -> Point -> Point
+sub a b =
+    { x = a.x - b.x, y = a.y - b.y }
+
+
+neg : Point -> Point
+neg a =
+    { x = -a.x, y = -a.y }
+
+
+distance : Point -> Point -> Float
+distance a b =
+    sqrt ((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+
+
+toPoint : Coord UiPixels -> Point
+toPoint coord =
+    { x = toFloat (Coord.xRaw coord), y = toFloat (Coord.yRaw coord) }
+
+
+canvasWidthAndHeight : Coord UiPixels -> ( Float, Float )
+canvasWidthAndHeight windowSize =
+    let
+        box =
+            boxSize windowSize
+    in
+    ( toFloat (Coord.xRaw box), toFloat (Coord.yRaw box) )
+
+
+screenToWorld : Coord UiPixels -> Model -> Point -> Point
+screenToWorld windowSize model screen =
+    let
+        ( width, height ) =
+            canvasWidthAndHeight windowSize
+    in
+    { x = model.camera.x + (screen.x - width / 2) / model.zoom
+    , y = model.camera.y + (screen.y - height / 2) / model.zoom
+    }
+
+
+worldToScreen : ( Float, Float ) -> Model -> Point -> Point
+worldToScreen ( width, height ) model world =
+    { x = (world.x - model.camera.x) * model.zoom + width / 2
+    , y = (world.y - model.camera.y) * model.zoom + height / 2
+    }
+
+
+
+-- LAYERS
+
+
+{-| The current layer, or the first if the current one is gone.
+-}
+getLayer : EditorState -> ( Int, Layer )
+getLayer state =
+    case List.filter (\( id, _ ) -> id == state.currentLayer) state.layers of
+        found :: _ ->
+            found
+
+        [] ->
+            List.head state.layers |> Maybe.withDefault ( 0, initLayer )
+
+
+setLayer : Layer -> EditorState -> EditorState
+setLayer layer state =
+    let
+        ( id, _ ) =
+            getLayer state
+    in
+    if List.any (\( other, _ ) -> other == id) state.layers then
+        { state
+            | layers =
+                List.map
+                    (\( other, old ) ->
+                        if other == id then
+                            ( id, layer )
+
+                        else
+                            ( other, old )
+                    )
+                    state.layers
+        }
+
+    else
+        { state | layers = [ ( id, layer ) ] }
+
+
+addState : EditorState -> Model -> Model
+addState state model =
+    { model
+        | state = state
+        , undoable = model.state :: model.undoable |> List.take 50
+        , redoable = []
+    }
+
+
+addLayer : Layer -> Model -> Model
+addLayer layer model =
+    let
+        state =
+            model.state
+
+        id =
+            List.foldl (\( other, _ ) highest -> max other highest) 0 state.layers + 1
+    in
+    addState
+        { state | layers = state.layers ++ [ ( id, layer ) ], currentLayer = id, selectedNodes = [] }
+        model
+
+
+{-| Swaps the layer with the one above it (later in the list) or below it.
+-}
+moveLayer : Bool -> Int -> Model -> Model
+moveLayer up id model =
+    let
+        state =
+            model.state
+
+        swap layers =
+            case layers of
+                a :: b :: rest ->
+                    if up && Tuple.first a == id then
+                        b :: a :: rest
+
+                    else if not up && Tuple.first b == id then
+                        b :: a :: rest
+
+                    else
+                        a :: swap (b :: rest)
+
+                _ ->
+                    layers
+    in
+    addState { state | layers = swap state.layers } model
+
+
+
+-- CURVES
+
+
+{-| The points along the curve from a node to the next, from its position up to (leaving
+out) the next position. As many as it takes to look smooth at this zoom.
+-}
+curvePoints : Float -> Node -> Node -> List Point
+curvePoints zoom a b =
+    let
+        start =
+            a.position
+
+        firstControl =
+            add a.position a.handleNext
+
+        secondControl =
+            add b.position b.handlePrevious
+
+        end =
+            b.position
+
+        length =
+            distance start firstControl + distance firstControl secondControl + distance secondControl end
+
+        steps =
+            clamp 2 64 (ceiling (sqrt (length * zoom) * 1.5))
+
+        at t =
+            let
+                s =
+                    1 - t
+            in
+            { x = s * s * s * start.x + 3 * s * s * t * firstControl.x + 3 * s * t * t * secondControl.x + t * t * t * end.x
+            , y = s * s * s * start.y + 3 * s * s * t * firstControl.y + 3 * s * t * t * secondControl.y + t * t * t * end.y
+            }
+    in
+    List.range 0 (steps - 1)
+        |> List.map (\i -> at (toFloat i / toFloat steps))
+
+
+{-| The closed outline of a path.
+-}
+flattenPath : Float -> List Node -> List Point
+flattenPath zoom nodes =
+    case nodes of
+        first :: rest ->
+            List.map2 (curvePoints zoom) nodes (rest ++ [ first ])
+                |> List.concat
+
+        [] ->
+            []
+
+
+{-| The pieces of the outline, one for each curve, with the end of each.
+-}
+curves : Float -> List Node -> List (List Point)
+curves zoom nodes =
+    case nodes of
+        first :: rest ->
+            List.map2
+                (\a b -> curvePoints zoom a b ++ [ b.position ])
+                nodes
+                (rest ++ [ first ])
+
+        [] ->
+            []
+
+
+type alias Nearest =
+    { pathIndex : Int, nodeIndex : Int, position : Point, distance : Float }
+
+
+{-| The point of the current layer's curves nearest to a point, and which curve it is on
+(`nodeIndex` is the node the curve starts at).
+-}
+nearest : Float -> Point -> Layer -> Maybe Nearest
+nearest zoom point layer =
+    List.indexedMap
+        (\pathIndex path ->
+            List.indexedMap
+                (\nodeIndex polyline ->
+                    nearestOnPolyline point polyline
+                        |> Maybe.map
+                            (\found ->
+                                { pathIndex = pathIndex
+                                , nodeIndex = nodeIndex
+                                , position = found.position
+                                , distance = found.distance
+                                }
+                            )
+                )
+                (curves zoom path)
+                |> List.filterMap identity
+        )
+        layer.paths
+        |> List.concat
+        |> List.foldl
+            (\found best ->
+                case best of
+                    Just b ->
+                        if found.distance < b.distance then
+                            Just found
+
+                        else
+                            best
+
+                    Nothing ->
+                        Just found
+            )
+            Nothing
+
+
+nearestOnPolyline : Point -> List Point -> Maybe { position : Point, distance : Float }
+nearestOnPolyline point polyline =
+    case polyline of
+        first :: ((second :: _) as rest) ->
+            let
+                here =
+                    nearestOnSegment point first second
+            in
+            case nearestOnPolyline point rest of
+                Just later ->
+                    if later.distance < here.distance then
+                        Just later
+
+                    else
+                        Just here
+
+                Nothing ->
+                    Just here
+
+        [ only ] ->
+            Just { position = only, distance = distance point only }
+
+        [] ->
+            Nothing
+
+
+nearestOnSegment : Point -> Point -> Point -> { position : Point, distance : Float }
+nearestOnSegment point a b =
+    let
+        along =
+            sub b a
+
+        lengthSquared =
+            along.x * along.x + along.y * along.y
+
+        t =
+            if lengthSquared == 0 then
+                0
+
+            else
+                clamp 0 1 (((point.x - a.x) * along.x + (point.y - a.y) * along.y) / lengthSquared)
+
+        position =
+            { x = a.x + t * along.x, y = a.y + t * along.y }
+    in
+    { position = position, distance = distance point position }
+
+
+
+-- DRAGGING
+
+
+isSelected : EditorState -> NodeId -> Bool
+isSelected state index =
+    List.member index state.selectedNodes
+
+
+{-| The node as it is while dragging, if it is one of the selected.
+-}
+dragNode : Bool -> EditorState -> NodeId -> Maybe Dragging -> Node -> Node
+dragNode ctrl state index maybeDragging node =
+    case maybeDragging of
+        Just dragging ->
+            if isSelected state index then
+                case dragging.dragType of
+                    CenterPoint ->
+                        { node | position = add node.position dragging.offset }
+
+                    NextHandle ->
+                        let
+                            handleNext =
+                                add node.handleNext dragging.offset
+                        in
+                        { node
+                            | handleNext = handleNext
+                            , handlePrevious =
+                                if ctrl then
+                                    neg handleNext
+
+                                else
+                                    node.handlePrevious
+                        }
+
+                    PreviousHandle ->
+                        let
+                            handlePrevious =
+                                add node.handlePrevious dragging.offset
+                        in
+                        { node
+                            | handlePrevious = handlePrevious
+                            , handleNext =
+                                if ctrl then
+                                    neg handlePrevious
+
+                                else
+                                    node.handleNext
+                        }
+
+            else
+                node
+
+        Nothing ->
+            node
+
+
+dragPaths : Bool -> EditorState -> Maybe Dragging -> List (List Node) -> List (List Node)
+dragPaths ctrl state maybeDragging paths =
+    List.indexedMap
+        (\pathIndex path ->
+            List.indexedMap
+                (\nodeIndex node ->
+                    dragNode ctrl state { pathIndex = pathIndex, nodeIndex = nodeIndex } maybeDragging node
+                )
+                path
+        )
+        paths
+
+
+{-| What the mouse is dragging: the point or handle of the current layer nearest to where
+the button went down, if it is close enough, by how far the mouse has moved since.
+-}
+currentDrag : Coord UiPixels -> Model -> Maybe Dragging
+currentDrag windowSize model =
+    case ( model.mouseDownAt, model.mouse ) of
+        ( Just downAt, Just mouse ) ->
+            let
+                ( _, layer ) =
+                    getLayer model.state
+
+                offset =
+                    sub (screenToWorld windowSize model mouse) downAt
+
+                candidates =
+                    List.concatMap
+                        (\path ->
+                            List.concatMap
+                                (\node ->
+                                    [ { distance = distance downAt node.position
+                                      , reach = pointReach / model.zoom
+                                      , dragType = CenterPoint
+                                      }
+                                    , { distance = distance downAt (add node.position node.handleNext)
+                                      , reach = handleReach / model.zoom
+                                      , dragType = NextHandle
+                                      }
+                                    , { distance = distance downAt (add node.position node.handlePrevious)
+                                      , reach = handleReach / model.zoom
+                                      , dragType = PreviousHandle
+                                      }
+                                    ]
+                                )
+                                path
+                        )
+                        layer.paths
+                        |> List.filter (\candidate -> candidate.distance < candidate.reach)
+                        |> List.sortBy .distance
+            in
+            case candidates of
+                best :: _ ->
+                    Just { offset = offset, dragType = best.dragType }
+
+                [] ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Which node of the current layer the mouse went down on, for `dragging`.
+-}
+draggedIndex : Model -> Maybe NodeId
+draggedIndex model =
+    case model.mouseDownAt of
+        Just downAt ->
+            let
+                ( _, layer ) =
+                    getLayer model.state
+            in
+            List.indexedMap
+                (\pathIndex path ->
+                    List.indexedMap
+                        (\nodeIndex node ->
+                            [ ( distance downAt node.position, pointReach )
+                            , ( distance downAt (add node.position node.handleNext), handleReach )
+                            , ( distance downAt (add node.position node.handlePrevious), handleReach )
+                            ]
+                                |> List.filter (\( d, reach ) -> d < reach / model.zoom)
+                                |> List.map (\( d, _ ) -> ( d, { pathIndex = pathIndex, nodeIndex = nodeIndex } ))
+                        )
+                        path
+                )
+                layer.paths
+                |> List.concat
+                |> List.concat
+                |> List.sortBy Tuple.first
+                |> List.head
+                |> Maybe.map Tuple.second
+
+        Nothing ->
+            Nothing
+
+
+
+-- MOUSE
+
+
+{-| The left button went down on the canvas at this position (in UI pixels from its top
+left corner).
+-}
+mouseDown : Coord UiPixels -> Modifiers -> Coord UiPixels -> Model -> Model
+mouseDown windowSize modifiers position model =
+    let
+        screen =
+            toPoint position
+
+        world =
+            screenToWorld windowSize model screen
+
+        pressed =
+            { model | mouse = Just screen, mouseDownAt = Just world, ctrl = modifiers.ctrl }
+    in
+    case draggedIndex pressed of
+        Just index ->
+            let
+                state =
+                    pressed.state
+            in
+            { pressed
+                | state =
+                    { state
+                        | selectedNodes =
+                            if modifiers.shift then
+                                if isSelected state index then
+                                    List.filter (\other -> other /= index) state.selectedNodes
+
+                                else
+                                    index :: state.selectedNodes
+
+                            else
+                                [ index ]
+                    }
+            }
+
+        Nothing ->
+            let
+                ( _, layer ) =
+                    getLayer pressed.state
+
+                insertAfter =
+                    case nearest pressed.zoom world layer of
+                        Just found ->
+                            { pathIndex = found.pathIndex, nodeIndex = found.nodeIndex + 1 }
+
+                        Nothing ->
+                            { pathIndex = 0, nodeIndex = 0 }
+            in
+            { pressed | placing = Just { index = insertAfter, position = world } }
+
+
+{-| The left button came up.
+-}
+mouseUp : Coord UiPixels -> Modifiers -> Model -> Model
+mouseUp windowSize modifiers model =
+    case model.mouseDownAt of
+        Nothing ->
+            model
+
+        Just _ ->
+            let
+                released =
+                    { model | mouseDownAt = Nothing, placing = Nothing, ctrl = modifiers.ctrl }
+
+                ( _, layer ) =
+                    getLayer model.state
+            in
+            case currentDrag windowSize model of
+                Just drag ->
+                    if drag.offset == { x = 0, y = 0 } then
+                        released
+
+                    else
+                        addState
+                            (setLayer
+                                { layer | paths = dragPaths modifiers.ctrl model.state (Just drag) layer.paths }
+                                model.state
+                            )
+                            released
+
+                Nothing ->
+                    case ( model.placing, model.mouse ) of
+                        ( Just { index, position }, Just mouse ) ->
+                            let
+                                up =
+                                    screenToWorld windowSize model mouse
+
+                                node =
+                                    { position = position
+                                    , handlePrevious = sub up position
+                                    , handleNext = sub position up
+                                    }
+
+                                paths =
+                                    if List.isEmpty layer.paths then
+                                        [ [ node ] ]
+
+                                    else
+                                        List.indexedMap
+                                            (\pathIndex path ->
+                                                if pathIndex == index.pathIndex then
+                                                    List.take index.nodeIndex path
+                                                        ++ [ node ]
+                                                        ++ List.drop index.nodeIndex path
+
+                                                else
+                                                    path
+                                            )
+                                            layer.paths
+                            in
+                            addState (setLayer { layer | paths = paths } model.state) released
+
+                        _ ->
+                            released
+
+
+{-| The mouse moved. `over` is where, if it is over the canvas; `by` how far it moved in UI
+pixels, which keeps track of it while a button is down and it has gone off the canvas.
+-}
+mouseMoved : Modifiers -> { over : Maybe (Coord UiPixels), by : Coord UiPixels } -> Model -> Model
+mouseMoved modifiers { over, by } model =
+    let
+        delta =
+            toPoint by
+
+        held =
+            model.mouseDownAt /= Nothing || model.panning
+    in
+    { model
+        | ctrl = modifiers.ctrl
+        , mouse =
+            case over of
+                Just position ->
+                    Just (toPoint position)
+
+                Nothing ->
+                    if held then
+                        Maybe.map (add delta) model.mouse
+
+                    else
+                        Nothing
+        , camera =
+            if model.panning then
+                sub model.camera { x = delta.x / model.zoom, y = delta.y / model.zoom }
+
+            else
+                model.camera
+    }
+
+
+startPan : Model -> Model
+startPan model =
+    { model | panning = True }
+
+
+endPan : Model -> Model
+endPan model =
+    { model | panning = False }
+
+
+{-| Zooms in by a factor, keeping the world point under the mouse where it is.
+-}
+zoomBy : Coord UiPixels -> Coord UiPixels -> Float -> Model -> Model
+zoomBy windowSize mouse factor model =
+    let
+        screen =
+            toPoint mouse
+
+        before =
+            screenToWorld windowSize model screen
+
+        zoom =
+            clamp minZoom maxZoom (model.zoom * factor)
+
+        ( width, height ) =
+            canvasWidthAndHeight windowSize
+    in
+    { model
+        | zoom = zoom
+        , camera =
+            { x = before.x - (screen.x - width / 2) / zoom
+            , y = before.y - (screen.y - height / 2) / zoom
+            }
+    }
+
+
+{-| The wheel turned over the canvas at this position: zooms (down is out).
+-}
+wheel : Coord UiPixels -> Coord UiPixels -> Int -> Model -> Model
+wheel windowSize mouse clicks model =
+    zoomBy windowSize mouse (zoomStep ^ toFloat clicks) model
+
+
+{-| Two fingers on the touchpad moved over the canvas: it follows them, or with Ctrl they
+zoom, or they pinched by this factor.
+-}
+scrolledBy : Coord UiPixels -> Coord UiPixels -> Bool -> ( Float, Float ) -> Float -> Model -> Model
+scrolledBy windowSize mouse ctrl ( dx, dy ) pinch model =
+    if pinch /= 1 then
+        zoomBy windowSize mouse pinch model
+
+    else if ctrl then
+        zoomBy windowSize mouse (e ^ (dy / 100)) model
+
+    else
+        { model | camera = sub model.camera { x = dx / model.zoom, y = dy / model.zoom } }
+
+
+
+-- EDITING
+
+
+{-| Removes the selected points.
+-}
+deleteSelected : Model -> Model
+deleteSelected model =
+    case model.placing of
+        Just _ ->
+            { model | placing = Nothing }
+
+        Nothing ->
+            if List.isEmpty model.state.selectedNodes then
+                model
+
+            else
+                let
+                    ( _, layer ) =
+                        getLayer model.state
+
+                    paths =
+                        List.indexedMap
+                            (\pathIndex path ->
+                                List.indexedMap Tuple.pair path
+                                    |> List.filter
+                                        (\( nodeIndex, _ ) ->
+                                            not (isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
+                                        )
+                                    |> List.map Tuple.second
+                            )
+                            layer.paths
+                            |> List.filter (\path -> not (List.isEmpty path))
+
+                    state =
+                        setLayer { layer | paths = paths } model.state
+                in
+                addState { state | selectedNodes = [] } model
+
+
+undo : Model -> Model
+undo model =
+    case model.undoable of
+        previous :: rest ->
+            { model | state = previous, undoable = rest, redoable = model.state :: model.redoable }
+
+        [] ->
+            model
+
+
+redo : Model -> Model
+redo model =
+    case model.redoable of
+        next :: rest ->
+            { model | state = next, redoable = rest, undoable = model.state :: model.undoable }
+
+        [] ->
+            model
+
+
+undoOrRedo : Bool -> Model -> Model
+undoOrRedo isRedo model =
+    if isRedo then
+        redo model
+
+    else
+        undo model
+
+
+{-| Flips the selected points left to right, about their middle.
+-}
+mirror : Model -> Model
+mirror model =
+    let
+        ( _, layer ) =
+            getLayer model.state
+
+        selected : List Node
+        selected =
+            List.indexedMap
+                (\pathIndex path ->
+                    List.indexedMap Tuple.pair path
+                        |> List.filter (\( nodeIndex, _ ) -> isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
+                        |> List.map Tuple.second
+                )
+                layer.paths
+                |> List.concat
+
+        middle =
+            List.sum (List.map (\node -> node.position.x) selected) / toFloat (List.length selected)
+
+        flip node =
+            { position = { x = 2 * middle - node.position.x, y = node.position.y }
+            , handlePrevious = { x = -node.handlePrevious.x, y = node.handlePrevious.y }
+            , handleNext = { x = -node.handleNext.x, y = node.handleNext.y }
+            }
+    in
+    if List.isEmpty selected then
+        model
+
+    else
+        addState
+            (setLayer
+                { layer
+                    | paths =
+                        List.indexedMap
+                            (\pathIndex path ->
+                                List.indexedMap
+                                    (\nodeIndex node ->
+                                        if isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex } then
+                                            flip node
+
+                                        else
+                                            node
+                                    )
+                                    path
+                            )
+                            layer.paths
+                }
+                model.state
+            )
+            model
+
+
+onClick : T.UiId -> Model -> Model
+onClick id model =
+    case id of
+        T.OpenButton ->
+            { model | isOpen = not model.isOpen, mouseDownAt = Nothing, placing = Nothing, panning = False }
+
+        T.CloseButton ->
+            { model | isOpen = False, mouseDownAt = Nothing, placing = Nothing, panning = False }
+
+        T.Canvas ->
+            model
+
+        T.UndoButton ->
+            undo model
+
+        T.RedoButton ->
+            redo model
+
+        T.AddLayerButton ->
+            addLayer initLayer model
+
+        T.DuplicateButton ->
+            addLayer (getLayer model.state |> Tuple.second) model
+
+        T.MirrorButton ->
+            mirror model
+
+        T.LayersViewport ->
+            model
+
+        T.LayerButton layerId ->
+            let
+                state =
+                    model.state
+            in
+            { model | state = { state | currentLayer = layerId, selectedNodes = [] } }
+
+        T.MoveLayerUpButton layerId ->
+            moveLayer True layerId model
+
+        T.MoveLayerDownButton layerId ->
+            moveLayer False layerId model
+
+        T.RemoveLayerButton layerId ->
+            let
+                state =
+                    model.state
+            in
+            if List.length state.layers <= 1 then
+                model
+
+            else
+                addState
+                    { state
+                        | layers = List.filter (\( id2, _ ) -> id2 /= layerId) state.layers
+                        , selectedNodes = []
+                    }
+                    model
+
+        T.ColorButton index ->
+            case List.drop index Color.paintPalette |> List.head of
+                Just color ->
+                    let
+                        ( _, layer ) =
+                            getLayer model.state
+                    in
+                    addState (setLayer { layer | color = color } model.state) model
+
+                Nothing ->
+                    model
+
+
+
+-- VIEW
+
+
+title : Int -> Element UiId
+title width =
+    Ui.leftAndRight (Units.ui width)
+        (Ui.text "Vector editor")
+        (Ui.row 4
+            [ Ui.button { id = VectorEditor T.UndoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Undo")
+            , Ui.button { id = VectorEditor T.RedoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Redo")
+            , Ui.button { id = VectorEditor T.CloseButton, pad = Ui.paddingXY 6 0 } (Ui.text "×")
+            ]
+        )
+
+
+{-| The size of the canvas, from the window's: what's left beside the sidebar and under
+the title.
+-}
+boxSize : Coord UiPixels -> Coord UiPixels
+boxSize windowSize =
+    Coord.xy
+        (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
+        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title 1000)) - gap))
+
+
+view : Coord UiPixels -> Model -> Element UiId
+view windowSize model =
+    Ui.el
+        { pad = Ui.paddingXY 8 8, style = Ui.windowBorderAndFill }
+        (Ui.column gap
+            [ title (Coord.xRaw windowSize - 16)
+            , Ui.row gap
+                [ sidebar model
+                , canvasView windowSize model
+                ]
+            ]
+        )
+
+
+layersHeight : Int
+layersHeight =
+    190
+
+
+sidebar : Model -> Element UiId
+sidebar model =
+    let
+        ( currentId, _ ) =
+            getLayer model.state
+
+        ( _, currentLayer ) =
+            getLayer model.state
+
+        layerRow ( id, _ ) =
+            Ui.row 4
+                [ Ui.selectableButton
+                    { id = VectorEditor (T.LayerButton id), pad = Ui.paddingXY 8 3 }
+                    (id == currentId)
+                    (Ui.text ("Layer " ++ String.fromInt id))
+                , Ui.button { id = VectorEditor (T.MoveLayerUpButton id), pad = Ui.paddingXY 6 3 } (Ui.text "Up")
+                , Ui.button { id = VectorEditor (T.MoveLayerDownButton id), pad = Ui.paddingXY 6 3 } (Ui.text "Down")
+                , Ui.button { id = VectorEditor (T.RemoveLayerButton id), pad = Ui.paddingXY 6 3 } (Ui.text "×")
+                ]
+
+        colorButton index color =
+            Ui.selectableButton
+                { id = VectorEditor (T.ColorButton index), pad = Ui.paddingXY 3 3 }
+                (color == currentLayer.color)
+                (Ui.quads
+                    { size = Coord.xy 20 20
+                    , triangles = rectangle color 20 20
+                    }
+                )
+
+        colorRows =
+            Color.paintPalette
+                |> List.indexedMap colorButton
+                |> chunksOf 7
+                |> List.map (Ui.row 4)
+    in
+    Ui.left (Units.ui sidebarWidth)
+        (Ui.column gap
+            ([ Ui.text "Layers"
+             , Ui.viewport
+                { id = VectorEditor T.LayersViewport, viewportHeight = Units.ui layersHeight }
+                (Ui.column 4 (List.map layerRow (List.reverse model.state.layers)))
+             , Ui.row 4
+                [ Ui.button { id = VectorEditor T.AddLayerButton, pad = Ui.paddingXY 8 3 } (Ui.text "Add layer")
+                , Ui.button { id = VectorEditor T.DuplicateButton, pad = Ui.paddingXY 8 3 } (Ui.text "Duplicate")
+                ]
+             , Ui.text "Colour of the layer"
+             ]
+                ++ colorRows
+                ++ [ Ui.button { id = VectorEditor T.MirrorButton, pad = Ui.paddingXY 8 3 } (Ui.text "Mirror selected points")
+                   , Ui.colorText Color.dimTextColor "Click: add a point (drag to"
+                   , Ui.colorText Color.dimTextColor "pull out its handles)"
+                   , Ui.colorText Color.dimTextColor "Click a point: select it (Shift adds)"
+                   , Ui.colorText Color.dimTextColor "Delete: remove selected points"
+                   , Ui.colorText Color.dimTextColor "Ctrl + drag a handle: mirror the other"
+                   , Ui.colorText Color.dimTextColor "Wheel: zoom. Middle button: move"
+                   ]
+            )
+        )
+
+
+chunksOf : Int -> List a -> List (List a)
+chunksOf n list =
+    if List.isEmpty list then
+        []
+
+    else
+        List.take n list :: chunksOf n (List.drop n list)
+
+
+canvasView : Coord UiPixels -> Model -> Element UiId
+canvasView windowSize model =
+    let
+        box =
+            boxSize windowSize
+    in
+    Ui.elWithId (VectorEditor T.Canvas)
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (Ui.quads
+            { size = box
+            , triangles =
+                rectangle Color.fillColor3 (toFloat (Coord.xRaw box)) (toFloat (Coord.yRaw box))
+                    ++ (canvasTriangles windowSize model
+                            |> Sprite.clipTo
+                                { left = 0
+                                , top = 0
+                                , right = toFloat (Coord.xRaw box)
+                                , bottom = toFloat (Coord.yRaw box)
+                                }
+                       )
+            }
+        )
+
+
+{-| The paths of the layer as they are now: dragged, with the point being placed in.
+-}
+shownPaths : Coord UiPixels -> Model -> Layer -> List (List Node)
+shownPaths windowSize model layer =
+    let
+        dragged =
+            dragPaths model.ctrl model.state (currentDrag windowSize model) layer.paths
+    in
+    case ( model.placing, model.mouse, model.mouseDownAt ) of
+        ( Just { index, position }, Just mouse, Just downAt ) ->
+            let
+                pulled =
+                    sub downAt (screenToWorld windowSize model mouse)
+
+                node =
+                    { position = position, handleNext = pulled, handlePrevious = neg pulled }
+            in
+            if List.isEmpty dragged then
+                [ [ node ] ]
+
+            else
+                List.indexedMap
+                    (\pathIndex path ->
+                        if pathIndex == index.pathIndex then
+                            List.take index.nodeIndex path ++ [ node ] ++ List.drop index.nodeIndex path
+
+                        else
+                            path
+                    )
+                    dragged
+
+        _ ->
+            dragged
+
+
+canvasTriangles : Coord UiPixels -> Model -> List (Sprite.Triangle UiPixels)
+canvasTriangles windowSize model =
+    let
+        size =
+            canvasWidthAndHeight windowSize
+
+        toScreen =
+            worldToScreen size model
+
+        ( currentId, currentLayer ) =
+            getLayer model.state
+
+        layerTriangles ( id, layer ) =
+            let
+                drawn =
+                    if id == currentId then
+                        shownPaths windowSize model layer
+
+                    else
+                        layer.paths
+            in
+            List.map (\path -> flattenPath model.zoom path |> List.map toScreen) drawn
+                |> Fill.fill
+                |> List.map
+                    (\( a, b, c ) ->
+                        Sprite.triangle layer.color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y )
+                    )
+
+        paths =
+            shownPaths windowSize model currentLayer
+
+        indicator =
+            case ( model.mouse, model.mouseDownAt ) of
+                ( Just mouse, Nothing ) ->
+                    nearest model.zoom (screenToWorld windowSize model mouse) currentLayer
+                        |> Maybe.map (\found -> square Color.successColor 3 (toScreen found.position))
+                        |> Maybe.withDefault []
+
+                _ ->
+                    []
+    in
+    grid size model
+        ++ List.concatMap layerTriangles model.state.layers
+        ++ List.concatMap (outline model.zoom toScreen) paths
+        ++ List.concat
+            (List.indexedMap
+                (\pathIndex path ->
+                    List.concat
+                        (List.indexedMap
+                            (\nodeIndex node ->
+                                nodeTriangles
+                                    toScreen
+                                    (isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
+                                    node
+                            )
+                            path
+                        )
+                )
+                paths
+            )
+        ++ indicator
+
+
+outline : Float -> (Point -> Point) -> List Node -> List (Sprite.Triangle UiPixels)
+outline zoom toScreen path =
+    let
+        points =
+            flattenPath zoom path |> List.map toScreen
+    in
+    case points of
+        first :: rest ->
+            List.map2 (line Color.dimTextColor 1) points (rest ++ [ first ])
+                |> List.concat
+
+        [] ->
+            []
+
+
+nodeTriangles : (Point -> Point) -> Bool -> Node -> List (Sprite.Triangle UiPixels)
+nodeTriangles toScreen selected node =
+    let
+        color =
+            if selected then
+                Color.rgb255 0 204 26
+
+            else
+                Color.textColor
+
+        center =
+            toScreen node.position
+
+        next =
+            toScreen (add node.position node.handleNext)
+
+        previous =
+            toScreen (add node.position node.handlePrevious)
+    in
+    line color 1 center next
+        ++ line color 1 center previous
+        ++ square color 3 center
+        ++ square color 3 next
+        ++ square color 3 previous
+
+
+square : Color -> Float -> Point -> List (Sprite.Triangle UiPixels)
+square color radius center =
+    [ Sprite.triangle
+        color
+        ( center.x - radius, center.y - radius )
+        ( center.x + radius, center.y - radius )
+        ( center.x + radius, center.y + radius )
+    , Sprite.triangle
+        color
+        ( center.x - radius, center.y - radius )
+        ( center.x + radius, center.y + radius )
+        ( center.x - radius, center.y + radius )
+    ]
+
+
+{-| A straight line of this thickness.
+-}
+line : Color -> Float -> Point -> Point -> List (Sprite.Triangle UiPixels)
+line color thickness a b =
+    let
+        length =
+            distance a b
+    in
+    if length == 0 then
+        []
+
+    else
+        let
+            nx =
+                -(b.y - a.y) / length * thickness / 2
+
+            ny =
+                (b.x - a.x) / length * thickness / 2
+        in
+        [ Sprite.triangle color ( a.x + nx, a.y + ny ) ( b.x + nx, b.y + ny ) ( b.x - nx, b.y - ny )
+        , Sprite.triangle color ( a.x + nx, a.y + ny ) ( b.x - nx, b.y - ny ) ( a.x - nx, a.y - ny )
+        ]
+
+
+rectangle : Color -> Float -> Float -> List (Sprite.Triangle UiPixels)
+rectangle color width height =
+    [ Sprite.triangle color ( 0, 0 ) ( width, 0 ) ( width, height )
+    , Sprite.triangle color ( 0, 0 ) ( width, height ) ( 0, height )
+    ]
+
+
+{-| Lines every so often in the world, at 1, 2 or 5 times a power of ten, far enough apart
+to be told apart. The ones through the origin are brighter.
+-}
+grid : ( Float, Float ) -> Model -> List (Sprite.Triangle UiPixels)
+grid ( width, height ) model =
+    let
+        wanted =
+            24 / model.zoom
+
+        magnitude =
+            10 ^ toFloat (floor (logBase 10 wanted))
+
+        step =
+            [ 1, 2, 5, 10 ]
+                |> List.map (\factor -> factor * magnitude)
+                |> List.filter (\candidate -> candidate >= wanted)
+                |> List.head
+                |> Maybe.withDefault (10 * magnitude)
+
+        toScreen =
+            worldToScreen ( width, height ) model
+
+        lines from to screenLength isVertical =
+            List.range (ceiling (from / step)) (floor (to / step))
+                |> List.concatMap
+                    (\i ->
+                        let
+                            world =
+                                toFloat i * step
+
+                            color =
+                                if i == 0 then
+                                    Color.dimTextColor
+
+                                else
+                                    Color.fillColor2
+                        in
+                        if isVertical then
+                            let
+                                x =
+                                    (toScreen { x = world, y = 0 }).x
+                            in
+                            line color 1 { x = x, y = 0 } { x = x, y = screenLength }
+
+                        else
+                            let
+                                y =
+                                    (toScreen { x = 0, y = world }).y
+                            in
+                            line color 1 { x = 0, y = y } { x = screenLength, y = y }
+                    )
+
+        topLeft =
+            { x = model.camera.x - width / 2 / model.zoom, y = model.camera.y - height / 2 / model.zoom }
+
+        bottomRight =
+            { x = model.camera.x + width / 2 / model.zoom, y = model.camera.y + height / 2 / model.zoom }
+    in
+    lines topLeft.x bottomRight.x height True
+        ++ lines topLeft.y bottomRight.y width False
+
+
+limits : App.Limits
+limits =
+    let
+        sidebarHeight =
+            Coord.yRaw (Ui.size (sidebar init))
+
+        titleHeight =
+            Coord.yRaw (Ui.size (title 1000))
+    in
+    { min = Coord.xy (16 + sidebarWidth + gap + 200) (16 + titleHeight + gap + sidebarHeight)
+    , preferred = Coord.xy 1100 800
+    , max = Coord.xy 100000 100000
+    }

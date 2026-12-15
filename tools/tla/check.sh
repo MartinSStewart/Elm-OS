@@ -6,13 +6,15 @@
 # needs java.
 set -eu
 cd "$(dirname "$0")"
-JAR_VERSION=1.8.0
-JAR_SHA256=60f4f0a3d591b159868005c3a00c76859b4cd709a8a7817a414b6e9380f0875f
+# A stable release: v1.8.0 on GitHub is TLA+'s rolling nightly, rebuilt every day,
+# so its hash never holds.
+JAR_VERSION=1.7.4
+JAR_SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 JAR=${TLA2TOOLS_JAR:-$HOME/.cache/elm-os/tla2tools-$JAR_VERSION.jar}
 if [ ! -f "$JAR" ]; then
   mkdir -p "$(dirname "$JAR")"
   curl -sSfL -o "$JAR.tmp" "https://github.com/tlaplus/tlaplus/releases/download/v$JAR_VERSION/tla2tools.jar"
-  echo "$JAR_SHA256  $JAR.tmp" | sha256sum -c --quiet
+  echo "$JAR_SHA256  $JAR.tmp" | sha256sum -c --quiet || { rm -f "$JAR.tmp"; exit 1; }
   mv "$JAR.tmp" "$JAR"
 fi
 command -v java >/dev/null || { echo "test-tla: needs java" >&2; exit 1; }

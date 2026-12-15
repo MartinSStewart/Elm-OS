@@ -91,6 +91,8 @@ import TypeCheck exposing (TypeCheckCache)
 import Ui exposing (ElementState(..))
 import UiId exposing (UiId(..))
 import Units exposing (DevicePixels, UiPixels, UiScale)
+import VectorEditor
+import VectorEditor.Types
 import Weather exposing (WeatherState(..))
 import Weather.Types
 import WebViewer
@@ -489,6 +491,7 @@ type alias Model =
     , ticTacToe : TicTacToe.Model
     , ticTacToeOpen : Bool
     , paint : Paint.Model
+    , vectorEditor : VectorEditor.Model
     , confirmPower : Maybe PowerAction
     , editorOpen : Bool
     , code : Code.Model
@@ -559,6 +562,7 @@ type App
     | CalculatorApp
     | TicTacToeApp
     | PaintApp
+    | VectorEditorApp
     | EditorApp
     | CodeApp
     | ScreenshotViewerApp
@@ -587,6 +591,7 @@ allApps =
     , CalculatorApp
     , TicTacToeApp
     , PaintApp
+    , VectorEditorApp
     , EditorApp
     , CodeApp
     , ScreenshotViewerApp
@@ -654,6 +659,7 @@ init =
     , calculatorOpen = False
     , ticTacToe = TicTacToe.init
     , paint = Paint.init
+    , vectorEditor = VectorEditor.init
     , ticTacToeOpen = False
     , confirmPower = Nothing
     , editorOpen = False
@@ -861,7 +867,10 @@ step event unnoted =
 
                     else
                         { unnoted
-                            | code = Code.keyTyped (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) unnoted.time)) unnoted.code
+                            | code =
+                                Code.keyTyped
+                                    (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) unnoted.time))
+                                    unnoted.code
                         }
 
                 _ ->
@@ -1232,6 +1241,7 @@ step event unnoted =
                 model2 =
                     dragScreenshot model { model | mouse = Coord.xy x y }
                         |> paintStroke model
+                        |> vectorEditorMoved model
             in
             case model2.takingScreenshot of
                 Just data ->
@@ -1371,6 +1381,19 @@ step event unnoted =
                                 , []
                                 )
 
+                            ( VectorEditor VectorEditor.Types.Canvas, { relativePositionToUi } ) :: _ ->
+                                ( { model
+                                    | vectorEditor =
+                                        VectorEditor.mouseDown
+                                            (appUiSize VectorEditorApp model)
+                                            { ctrl = model.ctrl, shift = model.shift }
+                                            (Coord.minus relativePositionToUi cursor)
+                                            model.vectorEditor
+                                    , uiState = Ui.setFocus Nothing model.uiState
+                                  }
+                                , []
+                                )
+
                             ( Paint (Paint.Types.ColorSlider channel), { relativePositionToUi } ) :: _ ->
                                 ( { model
                                     | paint =
@@ -1463,21 +1486,34 @@ step event unnoted =
                 , uiState = Ui.onMouseUp model.uiState
                 , screenshotViewer = ScreenshotViewer.stopDragging model.screenshotViewer
                 , paint = Paint.endStroke model.paint
+                , vectorEditor =
+                    VectorEditor.mouseUp
+                        (appUiSize VectorEditorApp model)
+                        { ctrl = model.ctrl, shift = model.shift }
+                        model.vectorEditor
               }
             , []
             )
 
         Button 2 True ->
             -- The middle button over the paint canvas moves it with the mouse.
-            case paintCanvasUnderMouse model of
-                Just _ ->
+            case ( paintCanvasUnderMouse model, vectorCanvasUnderMouse model ) of
+                ( Just _, _ ) ->
                     ( { model | paint = Paint.startPan model.paint }, [] )
 
-                Nothing ->
+                ( Nothing, Just _ ) ->
+                    ( { model | vectorEditor = VectorEditor.startPan model.vectorEditor }, [] )
+
+                ( Nothing, Nothing ) ->
                     ( model, [] )
 
         Button 2 False ->
-            ( { model | paint = Paint.endPan model.paint }, [] )
+            ( { model
+                | paint = Paint.endPan model.paint
+                , vectorEditor = VectorEditor.endPan model.vectorEditor
+              }
+            , []
+            )
 
         Button _ down ->
             ( { model | pressed = down }, [] )
@@ -1504,7 +1540,17 @@ step event unnoted =
                             )
 
                         Nothing ->
-                            scrollUnderMouse (Scroll.WheelClicks clicks) model
+                            case vectorCanvasUnderMouse model of
+                                Just mouse ->
+                                    ( { model
+                                        | vectorEditor =
+                                            VectorEditor.wheel (appUiSize VectorEditorApp model) mouse clicks model.vectorEditor
+                                      }
+                                    , []
+                                    )
+
+                                Nothing ->
+                                    scrollUnderMouse (Scroll.WheelClicks clicks) model
 
         Scroll across pixels pinch ->
             case paintCanvasUnderMouse model of
@@ -1523,7 +1569,23 @@ step event unnoted =
                     )
 
                 Nothing ->
-                    scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
+                    case vectorCanvasUnderMouse model of
+                        Just mouse ->
+                            ( { model
+                                | vectorEditor =
+                                    VectorEditor.scrolledBy
+                                        (appUiSize VectorEditorApp model)
+                                        mouse
+                                        model.ctrl
+                                        ( across, pixels )
+                                        pinch
+                                        model.vectorEditor
+                              }
+                            , []
+                            )
+
+                        Nothing ->
+                            scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
 
         ScrollMomentum velocity ->
             if velocity == 0 then
@@ -1552,7 +1614,7 @@ step event unnoted =
                         model
             in
             if key == Windows && down && not repeat then
-                ( { model | showAppList = not model.showAppList }, [] )
+                ( { model2 | showAppList = not model2.showAppList }, [] )
 
             else if key == PrintScreen then
                 let
@@ -1771,6 +1833,27 @@ step event unnoted =
 
                     _ ->
                         ( model2, [] )
+
+            else if
+                model2.vectorEditor.isOpen
+                    && model2.ctrl
+                    && (key == Keyboard.Character "z" || key == Keyboard.Character "Z")
+                    && vectorCanvasUnderMouse model2
+                    /= Nothing
+            then
+                ( { model2 | vectorEditor = VectorEditor.undoOrRedo model2.shift model2.vectorEditor }, [] )
+
+            else if
+                model2.vectorEditor.isOpen
+                    && model2.ctrl
+                    && (key == Keyboard.Character "y" || key == Keyboard.Character "Y")
+                    && vectorCanvasUnderMouse model2
+                    /= Nothing
+            then
+                ( { model2 | vectorEditor = VectorEditor.redo model2.vectorEditor }, [] )
+
+            else if model2.vectorEditor.isOpen && key == Keyboard.Delete && model2.uiState.focus == Nothing then
+                ( { model2 | vectorEditor = VectorEditor.deleteSelected model2.vectorEditor }, [] )
 
             else if
                 model2.paint.isOpen
@@ -2047,6 +2130,14 @@ appButton id =
                 _ ->
                     Nothing
 
+        VectorEditor id2 ->
+            case id2 of
+                VectorEditor.Types.OpenButton ->
+                    Just VectorEditorApp
+
+                _ ->
+                    Nothing
+
         Editor editorId ->
             case editorId of
                 Editor.Types.OpenButton ->
@@ -2245,6 +2336,9 @@ appIsOpen app model =
 
         PaintApp ->
             model.paint.isOpen
+
+        VectorEditorApp ->
+            model.vectorEditor.isOpen
 
         EditorApp ->
             model.editorOpen
@@ -2545,6 +2639,9 @@ clickElement model id =
 
         Paint uiId2 ->
             ( { model | paint = Paint.onClick (appUiSize PaintApp model) uiId2 model.paint }, [] )
+
+        VectorEditor uiId2 ->
+            ( { model | vectorEditor = VectorEditor.onClick uiId2 model.vectorEditor }, [] )
 
         Install uiId2 ->
             Install.onClick uiId2 model.install |> Tuple.mapFirst (\install -> { model | install = install })
@@ -3715,6 +3812,9 @@ dragSelect focus mouse position model =
         Paint _ ->
             model
 
+        VectorEditor _ ->
+            model
+
         Install _ ->
             model
 
@@ -4403,6 +4503,39 @@ colorUnderMouse model =
         |> Maybe.withDefault model.paint.color
 
 
+{-| The mouse moved from where `before` has it to where `after` has it: the vector editor
+follows it.
+-}
+vectorEditorMoved : Model -> Model -> Model
+vectorEditorMoved before after =
+    let
+        display : Display
+        display =
+            displayOf VectorEditorApp after
+    in
+    { after
+        | vectorEditor =
+            VectorEditor.mouseMoved
+                { ctrl = after.ctrl, shift = after.shift }
+                { over = vectorCanvasUnderMouse after
+                , by = Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)
+                }
+                after.vectorEditor
+    }
+
+
+{-| Where the mouse is on the vector editor's canvas, if it is over it.
+-}
+vectorCanvasUnderMouse : Model -> Maybe (Coord UiPixels)
+vectorCanvasUnderMouse model =
+    case List.filter (\( id, _ ) -> id == VectorEditor VectorEditor.Types.Canvas) (hover model) of
+        ( _, { relativePositionToUi } ) :: _ ->
+            Just (Coord.minus relativePositionToUi (uiMouse model))
+
+        [] ->
+            Nothing
+
+
 {-| Where the mouse is on the paint canvas, if it is over it.
 -}
 paintCanvasUnderMouse : Model -> Maybe (Coord UiPixels)
@@ -4531,23 +4664,31 @@ slider.
 -}
 displayUi : Model -> Display -> Ui.Element UiId
 displayUi model display =
-    ( Coord.origin, toolbar model display )
-        :: List.map
-            (\( app, bounds ) ->
-                ( bounds.topLeft
-                , (appConfig app model).view (Coord.minus bounds.topLeft bounds.bottomRight)
-                    |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
-                )
+    let
+        displaySize =
+            Display.uiSize display
+    in
+    List.map
+        (\( app, bounds ) ->
+            ( bounds.topLeft
+            , (appConfig app model).view (Coord.minus bounds.topLeft bounds.bottomRight)
+                |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
             )
-            (windows model display)
+        )
+        (windows model display)
         ++ [ ( Coord.origin
              , if model.showAppList then
-                Ui.elWithSize
-                    { size = Display.uiSize display
-                    , pad = Ui.paddingXY 0 0
+                Ui.el2
+                    { pad = Ui.paddingXY 0 0
                     , style = Ui.FillOnly (Color.rgba255 0 0 0 150)
                     }
-                    (\size -> Ui.center { size = size } (Ui.row 0 (appOpenList display model)))
+                    (Ui.columnFromTop
+                        0
+                        [ \_ -> toolbar model display
+                        , Ui.center2 (appOpenList display model (Units.ui 800))
+                        ]
+                    )
+                    { width = Just (Coord.xRaw displaySize), height = Just (Coord.yRaw displaySize) }
                     |> Ui.elWithId AppListOverlay { pad = Ui.paddingXY 0 0, style = Ui.NoBorderOrFill }
 
                else
@@ -4556,13 +4697,13 @@ displayUi model display =
            , -- The brightness or the volume slider, whichever changed last: they go in the same place.
              if adjustedAt model.volume.lastAdjusted > adjustedAt model.brightness.lastAdjusted then
                 SoundVolume.view
-                    (Display.uiSize display)
+                    displaySize
                     (Maybe.withDefault (Time.millisToPosix 0) model.time)
                     model.volume
 
              else
                 Brightness.view
-                    (Display.uiSize display)
+                    displaySize
                     (Maybe.withDefault (Time.millisToPosix 0) model.time)
                     model.brightness
            ]
@@ -4638,12 +4779,6 @@ all; they stay open, and their toolbar buttons bring them back.
 windows : Model -> Display -> List ( App, Bounds UiPixels )
 windows model display =
     let
-        areaTopLeft =
-            Coord.xy windowGap (toolbarHeight + windowGap)
-
-        area =
-            Coord.minus (Coord.plus areaTopLeft (Coord.xy windowGap windowGap)) (Display.uiSize display)
-
         inOrder =
             List.filter (\app -> not (SeqDict.member app model.appDisplays)) allApps
                 ++ SeqDict.keys model.appDisplays
@@ -4651,15 +4786,8 @@ windows model display =
     inOrder
         |> List.filter (\app -> appIsOpen app model && (displayOf app model).id == display.id)
         |> List.map (\app -> ( app, (appConfig app model).limits ))
-        |> App.layout windowGap area
-        |> List.map
-            (\( app, bounds ) ->
-                ( app
-                , { topLeft = Coord.plus areaTopLeft bounds.topLeft
-                  , bottomRight = Coord.plus areaTopLeft bounds.bottomRight
-                  }
-                )
-            )
+        |> App.layout windowGap (Display.uiSize display)
+        |> List.map (\( app, bounds ) -> ( app, { topLeft = bounds.topLeft, bottomRight = bounds.bottomRight } ))
 
 
 {-| Whether an app has a window on a display: it is open there, and there was room for it.
@@ -4751,6 +4879,12 @@ appConfig app model =
             { name = "Paint"
             , view = \size -> Paint.view size model.paint
             , limits = Paint.limits
+            }
+
+        VectorEditorApp ->
+            { name = "VectorEditor"
+            , view = \size -> VectorEditor.view size model.vectorEditor
+            , limits = VectorEditor.limits
             }
 
         EditorApp ->
@@ -5259,97 +5393,117 @@ clock room model =
 -- TOOLBAR AND ABOUT PAGE
 
 
-appOpenList : Display -> Model -> List (Ui.Element UiId)
-appOpenList display model =
+appOpenList : Display -> Model -> Quantity Int UiPixels -> Ui.Element UiId
+appOpenList display model width =
     let
         openHere app =
             shownOn display app model
 
         small =
-            Ui.paddingXY 6 3
+            Ui.paddingXY 12 6
+
+        row items =
+            Ui.centerX width (Ui.row 4 (List.reverse items))
     in
     [ Ui.selectableButton
         { id = About About.Types.OpenButton, pad = small }
         (openHere AboutApp)
-        (Ui.text "About")
-    , Ui.selectableButton { id = NewsButton, pad = small } (openHere NewsApp) (Ui.text "Wikipedia")
-    , Ui.selectableButton
-        { id = HackerNews HackerNews.Types.OpenButton, pad = small }
-        (openHere HackerNewsApp)
-        (Ui.text "Hacker news")
-    , Ui.selectableButton
-        { id = Email Email.Types.OpenButton, pad = small }
-        (openHere EmailApp)
-        (Ui.text "Email")
-    , Ui.selectableButton
-        { id = WebViewer WebViewer.Types.OpenButton, pad = small }
-        (openHere WebViewerApp)
-        (Ui.text "Web viewer")
+        (Ui.bigText "About")
     , Ui.selectableButton
         { id = AsciiCollab AsciiCollab.Types.OpenButton, pad = small }
         (openHere AsciiCollabApp)
-        (Ui.text "ASCII collab")
+        (Ui.bigText "ASCII collab")
     , Ui.selectableButton
         { id = CalculatorButton, pad = small }
         (openHere CalculatorApp)
-        (Ui.text "Calculator")
-    , Ui.selectableButton
-        { id = TicTacToeButton, pad = small }
-        (openHere TicTacToeApp)
-        (Ui.text "Tic Tac Toe")
-    , Ui.selectableButton
-        { id = Paint Paint.Types.OpenButton, pad = small }
-        (openHere PaintApp)
-        (Ui.text "Paint")
-    , Ui.selectableButton
-        { id = Editor Editor.Types.OpenButton, pad = small }
-        (openHere EditorApp)
-        (Ui.text "Text editor")
+        (Ui.bigText "Calculator")
     , Ui.selectableButton
         { id = Code Code.Types.OpenButton, pad = small }
         (openHere CodeApp)
-        (Ui.text "Code")
+        (Ui.bigText "Code")
+    , Ui.selectableButton
+        { id = DebugInfo DebugInfo.Types.OpenButton, pad = small }
+        (openHere DebugApp)
+        (Ui.bigText "Debug")
+    , Ui.selectableButton
+        { id = Email Email.Types.OpenButton, pad = small }
+        (openHere EmailApp)
+        (Ui.bigText "Email")
+    , Ui.selectableButton
+        { id = History History.Types.OpenButton, pad = small }
+        (openHere HistoryApp)
+        (Ui.bigText "Git")
+    , Ui.selectableButton
+        { id = HackerNews HackerNews.Types.OpenButton, pad = small }
+        (openHere HackerNewsApp)
+        (Ui.bigText "Hacker news")
+    , Ui.selectableButton
+        { id = MidiViewer MidiViewer.Types.OpenButton, pad = small }
+        (openHere MidiViewerApp)
+        (Ui.bigText "MIDI")
+    , Ui.selectableButton
+        { id = ModelViewer ModelViewer.Types.OpenButton, pad = small }
+        (openHere ModelViewerApp)
+        (Ui.bigText "Model")
+    , Ui.selectableButton
+        { id = Network Network.Types.OpenButton, pad = small }
+        (openHere NetworkApp)
+        (Ui.bigText "Network")
+    , Ui.selectableButton
+        { id = Paint Paint.Types.OpenButton, pad = small }
+        (openHere PaintApp)
+        (Ui.bigText "Paint")
+    , Ui.selectableButton
+        { id = VectorEditor VectorEditor.Types.OpenButton, pad = small }
+        (openHere VectorEditorApp)
+        (Ui.bigText "Vector editor")
     , Ui.selectableButton
         { id = ScreenshotViewer ScreenshotViewer.Types.OpenButton, pad = small }
         (openHere ScreenshotViewerApp)
-        (Ui.text "Screenshots")
-    ]
-        -- Only from the USB stick: installing copies what Elm OS started from.
-        ++ (if Install.fromUsbStick model.install then
-                [ Ui.selectableButton
-                    { id = Install Install.Types.OpenButton, pad = small }
-                    (openHere InstallApp)
-                    (Ui.text "Install")
-                ]
+        (Ui.bigText "Screenshots")
+    , Ui.selectableButton
+        { id = Editor Editor.Types.OpenButton, pad = small }
+        (openHere EditorApp)
+        (Ui.bigText "Text editor")
+    , Ui.selectableButton
+        { id = TicTacToeButton, pad = small }
+        (openHere TicTacToeApp)
+        (Ui.bigText "Tic Tac Toe")
+    , Ui.selectableButton
+        { id = Weather Weather.Types.OpenButton, pad = small }
+        (openHere WeatherApp)
+        (Ui.bigText "Weather")
+    , Ui.selectableButton
+        { id = WebViewer WebViewer.Types.OpenButton, pad = small }
+        (openHere WebViewerApp)
+        (Ui.bigText "Web viewer")
+    , Ui.selectableButton { id = NewsButton, pad = small } (openHere NewsApp) (Ui.bigText "Wikipedia")
+    , if Install.fromUsbStick model.install then
+        Ui.selectableButton
+            { id = Install Install.Types.OpenButton, pad = small }
+            (openHere InstallApp)
+            (Ui.bigText "Install")
 
-            else
-                []
-           )
-        ++ [ Ui.selectableButton
-                { id = History History.Types.OpenButton, pad = small }
-                (openHere HistoryApp)
-                (Ui.text "History")
-           , Ui.selectableButton
-                { id = ModelViewer ModelViewer.Types.OpenButton, pad = small }
-                (openHere ModelViewerApp)
-                (Ui.text "Model")
-           , Ui.selectableButton
-                { id = MidiViewer MidiViewer.Types.OpenButton, pad = small }
-                (openHere MidiViewerApp)
-                (Ui.text "MIDI")
-           , Ui.selectableButton
-                { id = Network Network.Types.OpenButton, pad = small }
-                (openHere NetworkApp)
-                (Ui.text "Network")
-           , Ui.selectableButton
-                { id = Weather Weather.Types.OpenButton, pad = small }
-                (openHere WeatherApp)
-                (Ui.text "Weather")
-           , Ui.selectableButton
-                { id = DebugInfo DebugInfo.Types.OpenButton, pad = small }
-                (openHere DebugApp)
-                (Ui.text "Debug")
-           ]
+      else
+        Ui.empty
+    ]
+        |> List.foldl
+            (\item state ->
+                let
+                    itemWidth =
+                        Coord.xRaw (Ui.size item)
+                in
+                if state.width + itemWidth < Units.inUi width then
+                    { rows = state.rows
+                    , currentRow = item :: state.currentRow
+                    , width = state.width + itemWidth
+                    }
+
+                else
+                    { rows = row state.currentRow :: state.rows, currentRow = [ item ], width = itemWidth }
+            )
+            { rows = [], currentRow = [], width = 0 }
+        |> (\state -> row state.currentRow :: state.rows |> List.reverse |> Ui.column 4)
 
 
 {-| The toolbar on a display. An app's button looks pressed where the app is open; on
@@ -5358,9 +5512,6 @@ another display it moves the app there.
 toolbar : Model -> Display -> Ui.Element UiId
 toolbar model display =
     let
-        openHere app =
-            shownOn display app model
-
         small =
             Ui.paddingXY 6 3
 
@@ -5462,13 +5613,6 @@ changeBrightness : Int -> Model -> ( Model, List Effect )
 changeBrightness direction model =
     Brightness.step model.time direction model.brightness
         |> Tuple.mapFirst (\brightness -> { model | brightness = brightness })
-
-
-{-| The toolbar's buttons and the gap above them, in UI pixels.
--}
-toolbarHeight : Int
-toolbarHeight =
-    8 + 2 * 3 + Quantity.unwrap (Sprite.lineHeight App.bodySize)
 
 
 
