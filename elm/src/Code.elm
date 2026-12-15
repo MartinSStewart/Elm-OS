@@ -328,7 +328,10 @@ saveShown boxStyle uiState model =
             Formatter.format text |> Maybe.withDefault (Formatter.flat text)
     in
     ( saveText formatted model
-    , Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle formatted editor |> CodeEditor.markSaved)) uiState
+    , Ui.insertElement
+        (UiId.Code Input)
+        (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle formatted editor |> CodeEditor.markSaved))
+        uiState
     )
 
 
@@ -364,7 +367,13 @@ saveModule name text model =
 {-| A click on one of the app's elements. Opening a module puts its text in the text
 box, so this takes and gives the UI's state too, and the text box's current text.
 -}
-onClick : UiId -> CodeEditor.Style -> TypeCheckCache -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
+onClick :
+    UiId
+    -> CodeEditor.Style
+    -> TypeCheckCache
+    -> Ui.Model UiId.UiId
+    -> Model
+    -> ( Model, Ui.Model UiId.UiId, List Effect )
 onClick id boxStyle typeCheck uiState model =
     let
         -- A click anywhere but in the Alt+Enter menu closes it.
@@ -398,7 +407,13 @@ onClick id boxStyle typeCheck uiState model =
         )
 
 
-onClickHelp : UiId -> CodeEditor.Style -> TypeCheckCache -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
+onClickHelp :
+    UiId
+    -> CodeEditor.Style
+    -> TypeCheckCache
+    -> Ui.Model UiId.UiId
+    -> Model
+    -> ( Model, Ui.Model UiId.UiId, List Effect )
 onClickHelp id boxStyle typeCheck uiState model =
     case id of
         OpenButton ->
@@ -473,7 +488,10 @@ onClickHelp id boxStyle typeCheck uiState model =
                 ( { saved | build = Nothing, showErrors = False }, savedUiState, [] )
 
         DeployedButton ->
-            ( { model | build = Just (BuildRunning goingBack), showErrors = False }, uiState, [ Effect.FollowDeployed ] )
+            ( { model | build = Just (BuildRunning goingBack), showErrors = False }
+            , uiState
+            , [ Effect.FollowDeployed ]
+            )
 
         ErrorsCloseButton ->
             ( { model | showErrors = False }, uiState, [] )
@@ -546,11 +564,19 @@ onClickHelp id boxStyle typeCheck uiState model =
             ( model, uiState, [] )
 
         UsageButton index ->
-            case model.usages |> Maybe.andThen (\list -> List.drop index (Tuple.first (shownUsages typeCheck list)).found |> List.head) of
+            case
+                model.usages
+                    |> Maybe.andThen
+                        (\list -> List.drop index (Tuple.first (shownUsages typeCheck list)).found |> List.head)
+            of
                 Just usage ->
                     let
                         ( model2, uiState2 ) =
-                            jump boxStyle { module_ = usage.module_, position = usage.position, line = usage.line } uiState model
+                            jump
+                                boxStyle
+                                { module_ = usage.module_, position = usage.position, line = usage.line }
+                                uiState
+                                model
                     in
                     ( model2, uiState2, [] )
 
@@ -627,7 +653,11 @@ openFind windowSize uiState model =
         |> Ui.insertElement
             (UiId.Code FindInput)
             (Ui.TextInputState
-                { current = { text = needle, cursorPosition = String.length needle, cursorSize = -(String.length needle) }
+                { current =
+                    { text = needle
+                    , cursorPosition = String.length needle
+                    , cursorSize = -(String.length needle)
+                    }
                 , undoHistory = []
                 , redoHistory = []
                 , lastClick = Nothing
@@ -635,7 +665,14 @@ openFind windowSize uiState model =
             )
         |> Ui.insertElement
             (UiId.Code Input)
-            (Ui.CodeEditorState (CodeEditor.select shown (min editor.cursorPosition (editor.cursorPosition + editor.cursorSize)) (max editor.cursorPosition (editor.cursorPosition + editor.cursorSize)) (CodeEditor.search needle editor)))
+            (Ui.CodeEditorState
+                (CodeEditor.select
+                    shown
+                    (min editor.cursorPosition (editor.cursorPosition + editor.cursorSize))
+                    (max editor.cursorPosition (editor.cursorPosition + editor.cursorSize))
+                    (CodeEditor.search needle editor)
+                )
+            )
         |> Ui.setFocus (Just (UiId.Code FindInput))
     )
 
@@ -649,7 +686,14 @@ closeFind model =
 closes the bar, Enter in the find box goes to the next match (Shift+Enter the previous) and
 in the replace box replaces the current one. Nothing for the other keys.
 -}
-findKeyDown : CodeEditor.Style -> Bool -> Bool -> Keyboard.Key -> Model -> Ui.Model UiId.UiId -> Maybe ( Model, Ui.Model UiId.UiId )
+findKeyDown :
+    CodeEditor.Style
+    -> Bool
+    -> Bool
+    -> Keyboard.Key
+    -> Model
+    -> Ui.Model UiId.UiId
+    -> Maybe ( Model, Ui.Model UiId.UiId )
 findKeyDown boxStyle inFindBox shift key model uiState =
     case key of
         Keyboard.Escape ->
@@ -757,7 +801,10 @@ find boxStyle forward uiState =
     in
     case found of
         Just ( start, end ) ->
-            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.select boxStyle start end editor)) uiState
+            Ui.insertElement
+                (UiId.Code Input)
+                (Ui.CodeEditorState (CodeEditor.select boxStyle start end editor))
+                uiState
 
         Nothing ->
             Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState editor) uiState
@@ -775,7 +822,10 @@ findChanged boxStyle uiState =
     in
     case CodeEditor.nextMatch (min editor.cursorPosition (editor.cursorPosition + editor.cursorSize)) editor of
         Just ( start, end ) ->
-            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.select boxStyle start end editor)) uiState
+            Ui.insertElement
+                (UiId.Code Input)
+                (Ui.CodeEditorState (CodeEditor.select boxStyle start end editor))
+                uiState
 
         Nothing ->
             Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState editor) uiState
@@ -793,12 +843,16 @@ replace boxStyle uiState =
 
         selection : ( Int, Int )
         selection =
-            ( min editor.cursorPosition (editor.cursorPosition + editor.cursorSize), max editor.cursorPosition (editor.cursorPosition + editor.cursorSize) )
+            ( min editor.cursorPosition (editor.cursorPosition + editor.cursorSize)
+            , max editor.cursorPosition (editor.cursorPosition + editor.cursorSize)
+            )
     in
     if CodeEditor.matchNumber editor /= Nothing then
         Ui.insertElement
             (UiId.Code Input)
-            (Ui.CodeEditorState (CodeEditor.replaceRanges boxStyle (inputText ReplaceInput uiState) [ selection ] editor))
+            (Ui.CodeEditorState
+                (CodeEditor.replaceRanges boxStyle (inputText ReplaceInput uiState) [ selection ] editor)
+            )
             uiState
             |> find boxStyle True
 
@@ -1227,14 +1281,18 @@ checkoutCommitHelp sha files model =
             files
                 |> SeqDict.toList
                 |> List.map (\( path, text ) -> ( String.replace "/" "." (String.dropRight 4 path), text ))
-                |> List.filter (\( name, _ ) -> name /= "SourceCode" && name /= "BuildInfo" && not (isLocalMigrationModule name))
+                |> List.filter
+                    (\( name, _ ) -> name /= "SourceCode" && name /= "BuildInfo" && not (isLocalMigrationModule name))
                 |> SeqDict.fromList
     in
     { model
         | saved = SeqDict.filter (\name text -> SeqDict.get name builtFrom /= Just text) byName
         , removed =
             SeqDict.keys builtFrom
-                |> List.filter (\name -> not (SeqDict.member name byName) && name /= "BuildInfo" && not (isLocalMigrationModule name))
+                |> List.filter
+                    (\name ->
+                        not (SeqDict.member name byName) && name /= "BuildInfo" && not (isLocalMigrationModule name)
+                    )
         , checkedOut = Just sha
         , isOpen = True
         , showErrors = True
@@ -1460,14 +1518,21 @@ moduleSearchKey key uiState model =
                     Just ( { model | moduleSearch = Just (max 0 (selected - 1)) }, uiState )
 
                 Keyboard.ArrowDown ->
-                    Just ( { model | moduleSearch = Just (min (List.length results - 1) (selected + 1) |> max 0) }, uiState )
+                    Just
+                        ( { model | moduleSearch = Just (min (List.length results - 1) (selected + 1) |> max 0) }
+                        , uiState
+                        )
 
                 Keyboard.Enter ->
                     case List.drop selected results |> List.head of
                         Just name ->
                             let
                                 ( opened, openedUiState, _ ) =
-                                    openModule name (Ui.getCodeEditor (UiId.Code Input) uiState) uiState { model | moduleSearch = Nothing }
+                                    openModule
+                                        name
+                                        (Ui.getCodeEditor (UiId.Code Input) uiState)
+                                        uiState
+                                        { model | moduleSearch = Nothing }
                             in
                             Just ( opened, openedUiState )
 
@@ -1552,13 +1617,23 @@ fuzzyScore query name =
         starts : List Bool
         starts =
             List.map2
-                (\before c -> before == Nothing || before == Just '.' || (Char.isUpper c && not (Maybe.map Char.isUpper before |> Maybe.withDefault False)))
+                (\before c ->
+                    before
+                        == Nothing
+                        || before
+                        == Just '.'
+                        || (Char.isUpper c && not (Maybe.map Char.isUpper before |> Maybe.withDefault False))
+                )
                 (Nothing :: List.map Just chars)
                 chars
 
         positions : List ( Int, Char, Bool )
         positions =
-            List.map3 (\i c isStart -> ( i, Char.toLower c, isStart )) (List.range 0 (List.length chars - 1)) chars starts
+            List.map3
+                (\i c isStart -> ( i, Char.toLower c, isStart ))
+                (List.range 0 (List.length chars - 1))
+                chars
+                starts
 
         -- For one query character: the best score of a match of the query so far ending at
         -- each position, given the previous character's.
@@ -1839,7 +1914,10 @@ ctrlClick windowSize typeCheck uiState model =
 
                 state : TextInput.State
                 state =
-                    { cursorPosition = editor.cursorPosition, cursorSize = editor.cursorSize, text = CodeEditor.text editor }
+                    { cursorPosition = editor.cursorPosition
+                    , cursorSize = editor.cursorSize
+                    , text = CodeEditor.text editor
+                    }
             in
             case Code.Index.wordAt state.cursorPosition state.text of
                 Just word ->
@@ -1852,7 +1930,16 @@ ctrlClick windowSize typeCheck uiState model =
             Nothing
 
 
-ctrlClickWord : Coord UiPixels -> TypeCheckCache -> Int -> String -> TextInput.State -> Code.Index.Word -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+ctrlClickWord :
+    Coord UiPixels
+    -> TypeCheckCache
+    -> Int
+    -> String
+    -> TextInput.State
+    -> Code.Index.Word
+    -> Ui.Model UiId.UiId
+    -> Model
+    -> Maybe ( Model, Ui.Model UiId.UiId )
 ctrlClickWord windowSize typeCheck revision thisModule state word uiState model =
     let
         text : String
@@ -1897,7 +1984,14 @@ ctrlClickWord windowSize typeCheck revision thisModule state word uiState model 
 
 {-| A Ctrl+click on a top level name (or a module's): see `ctrlClick`.
 -}
-ctrlClickTopLevel : Coord UiPixels -> String -> TextInput.State -> Code.Index.Word -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+ctrlClickTopLevel :
+    Coord UiPixels
+    -> String
+    -> TextInput.State
+    -> Code.Index.Word
+    -> Ui.Model UiId.UiId
+    -> Model
+    -> Maybe ( Model, Ui.Model UiId.UiId )
 ctrlClickTopLevel windowSize thisModule state word uiState model =
     let
         text : String
@@ -1925,7 +2019,10 @@ ctrlClickTopLevel windowSize thisModule state word uiState model =
         declarationsOf name =
             textOf name |> Maybe.map Code.Index.declarations |> Maybe.withDefault []
     in
-    if List.isEmpty word.qualifier && List.any (\declaration -> declaration.start == word.nameStart) (declarationsOf thisModule) then
+    if
+        List.isEmpty word.qualifier
+            && List.any (\declaration -> declaration.start == word.nameStart) (declarationsOf thisModule)
+    then
         -- A definition: where it is used.
         let
             target : Code.Index.Target
@@ -1936,9 +2033,17 @@ ctrlClickTopLevel windowSize thisModule state word uiState model =
             sources =
                 moduleNames model.saved
                     |> List.filter shownModule
-                    |> List.filterMap (\name -> textOf name |> Maybe.map (\moduleText_ -> { name = name, text = moduleText_ }))
+                    |> List.filterMap
+                        (\name -> textOf name |> Maybe.map (\moduleText_ -> { name = name, text = moduleText_ }))
         in
-        Just (showUsages windowSize state { module_ = thisModule, name = word.name, found = Code.Index.usages target sources } uiState model)
+        Just
+            (showUsages
+                windowSize
+                state
+                { module_ = thisModule, name = word.name, found = Code.Index.usages target sources }
+                uiState
+                model
+            )
 
     else
         Code.Index.resolve { thisModule = thisModule, imports = imports, declarationsOf = declarationsOf } word
@@ -1957,7 +2062,13 @@ ctrlClickTopLevel windowSize thisModule state word uiState model =
 
 {-| Shows a list of usages under the code.
 -}
-showUsages : Coord UiPixels -> TextInput.State -> UsageList -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+showUsages :
+    Coord UiPixels
+    -> TextInput.State
+    -> UsageList
+    -> Ui.Model UiId.UiId
+    -> Model
+    -> ( Model, Ui.Model UiId.UiId )
 showUsages windowSize state usages uiState model =
     let
         withUsages : Model
@@ -1988,7 +2099,16 @@ so a name that doesn't look like a field (after a dot, before a `=` or after a `
 `|`) is looked up as a top level name first.
 
 -}
-ctrlClickLocal : Coord UiPixels -> TypeCheckCache -> Int -> String -> TextInput.State -> Code.Index.Word -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+ctrlClickLocal :
+    Coord UiPixels
+    -> TypeCheckCache
+    -> Int
+    -> String
+    -> TextInput.State
+    -> Code.Index.Word
+    -> Ui.Model UiId.UiId
+    -> Model
+    -> Maybe ( Model, Ui.Model UiId.UiId )
 ctrlClickLocal windowSize typeCheck revision thisModule state word uiState model =
     let
         text : String
@@ -2062,7 +2182,11 @@ ctrlClickLocal windowSize typeCheck revision thisModule state word uiState model
                             , found =
                                 List.map
                                     (\(A.Region (A.Position row column) _) ->
-                                        { module_ = thisModule, position = offsetOf starts ( row, column ), line = row - 1, text = lineText row }
+                                        { module_ = thisModule
+                                        , position = offsetOf starts ( row, column )
+                                        , line = row - 1
+                                        , text = lineText row
+                                        }
                                     )
                                     local.uses
                             }
@@ -2077,7 +2201,14 @@ ctrlClickLocal windowSize typeCheck revision thisModule state word uiState model
                     case Code.Fields.definitionAt place thisModule parsed of
                         Just target ->
                             -- Looked for a module a frame (typeCheckFrame).
-                            Just (showUsages windowSize state { module_ = target.module_, name = target.alias ++ "." ++ target.field, found = [] } uiState model)
+                            Just
+                                (showUsages
+                                    windowSize
+                                    state
+                                    { module_ = target.module_, name = target.alias ++ "." ++ target.field, found = [] }
+                                    uiState
+                                    model
+                                )
 
                         Nothing ->
                             let
@@ -2170,7 +2301,8 @@ ctrlClickField typeCheck revision thisModule flat parsed place goTo_ model =
                                  else
                                     Parse.fromByteString Parse.Application ownerFlat |> Result.toMaybe
                                 )
-                                    |> Maybe.andThen (\ownerParsed -> Code.Fields.definitionIn ownerParsed owner.alias site.field)
+                                    |> Maybe.andThen
+                                        (\ownerParsed -> Code.Fields.definitionIn ownerParsed owner.alias site.field)
                                     |> Maybe.map (goTo_ owner.module_ (lineStarts ownerFlat))
                             )
 
@@ -2351,7 +2483,7 @@ style windowSize model =
                   )
     in
     { fontSize = Sprite.Small
-    , width = Quantity.min width (Units.ui (Tuple.first Sprite.monoCharSize * 124))
+    , width = Quantity.min width (Units.ui (Tuple.first Sprite.monoCharSize * 128))
     , lines = max 1 ((Coord.yRaw windowSize - chrome - barHeight) // lineHeight)
     }
 
@@ -2361,7 +2493,17 @@ last build's errors), where the cursor is, whether the text is saved, and how th
 build went. `input` is the text box's model, and `moveTarget` what is typed in the Alt+Enter
 menu's box for the module to move to.
 -}
-view : Ui.LazyCache UiId.UiId -> Coord UiPixels -> CodeEditor.Model -> String -> String -> String -> Maybe String -> TypeCheckCache -> Model -> Element UiId.UiId
+view :
+    Ui.LazyCache UiId.UiId
+    -> Coord UiPixels
+    -> CodeEditor.Model
+    -> String
+    -> String
+    -> String
+    -> Maybe String
+    -> TypeCheckCache
+    -> Model
+    -> Element UiId.UiId
 view lazyCache windowSize input moveTarget searchTyped running switchingTo typeCheck model =
     let
         boxStyle : CodeEditor.Style
@@ -2410,7 +2552,9 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
         fileStatus =
             case editing of
                 Just name ->
-                    [ segment Color.dimTextColor ("Line " ++ String.fromInt (line + 1) ++ ", column " ++ String.fromInt (column + 1) ++ "   ")
+                    [ segment
+                        Color.dimTextColor
+                        ("Line " ++ String.fromInt (line + 1) ++ ", column " ++ String.fromInt (column + 1) ++ "   ")
                     , if unsaved then
                         segment Color.textColor "Not saved (Ctrl+S saves)"
 
@@ -2535,7 +2679,13 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
                     { revision = result.revision
                     , regions =
                         List.map
-                            (\problem -> { startLine = problem.startLine, startColumn = problem.startColumn, endLine = problem.endLine, endColumn = problem.endColumn })
+                            (\problem ->
+                                { startLine = problem.startLine
+                                , startColumn = problem.startColumn
+                                , endLine = problem.endLine
+                                , endColumn = problem.endColumn
+                                }
+                            )
                             result.problems
                     }
 
@@ -2548,7 +2698,15 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
                     []
 
                 ( Just _, Just working, _ ) ->
-                    [ segment Color.dimTextColor ("   Checking: " ++ String.fromInt working.done ++ " of " ++ String.fromInt working.total ++ " modules it imports") ]
+                    [ segment
+                        Color.dimTextColor
+                        ("   Checking: "
+                            ++ String.fromInt working.done
+                            ++ " of "
+                            ++ String.fromInt working.total
+                            ++ " modules it imports"
+                        )
+                    ]
 
                 ( Just _, Nothing, Just result ) ->
                     if result.revision /= input.revision then
@@ -2589,7 +2747,13 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
                     (Ui.customTextWrapped
                         Sprite.Small
                         boxStyle.width
-                        [ { text = errors, color = Color.textColor, font = Sprite.Mono, decorations = [], link = Nothing } ]
+                        [ { text = errors
+                          , color = Color.textColor
+                          , font = Sprite.Mono
+                          , decorations = []
+                          , link = Nothing
+                          }
+                        ]
                     )
 
             else
@@ -2633,7 +2797,12 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
                             Ui.column
                                 gap
                                 [ Ui.viewport
-                                    { id = UiId.Code ModulesViewport, viewportHeight = Quantity.max (Units.ui 0) (boxHeight |> Quantity.minus (Units.ui (moduleSearchInputHeight + gap))) }
+                                    { id = UiId.Code ModulesViewport
+                                    , viewportHeight =
+                                        Quantity.max
+                                            (Units.ui 0)
+                                            (boxHeight |> Quantity.minus (Units.ui (moduleSearchInputHeight + gap)))
+                                    }
                                     (Ui.lazy3 lazyCache moduleSearchList editing model.saved ( selected, searchTyped ))
                                 , moduleSearchInput
                                 ]
@@ -2653,7 +2822,12 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
                 { pad = { left = 8, right = 0, top = 0, bottom = 0 }, style = Ui.NoBorderOrFill }
                 (Ui.textInput
                     { id = UiId.Code ModuleSearchInput
-                    , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui (sidebarWidth - 8 - 4), masked = False }
+                    , style =
+                        { font = Sprite.Sans Sprite.Regular
+                        , fontSize = Sprite.Small
+                        , width = Units.ui (sidebarWidth - 8 - 4)
+                        , masked = False
+                        }
                     , isValid = True
                     }
                 )
@@ -2662,7 +2836,12 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
         (UiId.Code Window)
         -- The code shows in whole lines, so what's left of the window's height under them
         -- goes below the status line.
-        { pad = { top = 8, bottom = 8 + max 0 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size content)), left = 8, right = 8 }
+        { pad =
+            { top = 8
+            , bottom = 8 + max 0 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size content))
+            , left = 8
+            , right = 8
+            }
         , style = Ui.windowBorderAndFill
         }
         content
@@ -2674,7 +2853,13 @@ of the module shown goes further, once its text has stayed the same for a moment
 for a field's uses. Only while the Code app is open on a module's code. Gives the jobs
 for workers to start (Async.run), each with its id.
 -}
-typeCheckFrame : Float -> Bytes -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> ( TypeCheckCache, List ( String, Workers.Job ) )
+typeCheckFrame :
+    Float
+    -> Bytes
+    -> Ui.Model UiId.UiId
+    -> Model
+    -> TypeCheckCache
+    -> ( TypeCheckCache, List ( String, Workers.Job ) )
 typeCheckFrame elapsed saved uiState model typeCheck =
     case ( model.isOpen && problemsShown model, model.module_ ) of
         ( True, Just name ) ->
@@ -2722,7 +2907,13 @@ searchText uiState model module_ =
 
 {-| A worker's answer to a type check job (`typeCheckFrame`'s), with that id.
 -}
-typeCheckAnswer : String -> Result String TypeCheck.Run.Checked -> Ui.Model UiId.UiId -> Model -> TypeCheckCache -> TypeCheckCache
+typeCheckAnswer :
+    String
+    -> Result String TypeCheck.Run.Checked
+    -> Ui.Model UiId.UiId
+    -> Model
+    -> TypeCheckCache
+    -> TypeCheckCache
 typeCheckAnswer id result uiState model typeCheck =
     TypeCheck.answer (searchText uiState model) id result typeCheck
 
@@ -2939,7 +3130,16 @@ usagesPanel width ( usages, searching ) =
         gap
         [ Ui.leftAndRight
             width
-            (Ui.customText Sprite.Small [ { text = title, color = Color.textColor, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ])
+            (Ui.customText
+                Sprite.Small
+                [ { text = title
+                  , color = Color.textColor
+                  , font = Sprite.Sans Sprite.Regular
+                  , decorations = []
+                  , link = Nothing
+                  }
+                ]
+            )
             (Ui.button { id = UiId.Code UsagesCloseButton, pad = Ui.paddingXY 6 3 } (Ui.text "Close"))
         , Ui.viewport
             { id = UiId.Code UsagesViewport, viewportHeight = Units.ui (5 * rowHeight) }
@@ -2986,7 +3186,12 @@ moduleSearchInputHeight =
         (Ui.size
             (Ui.textInput
                 { id = UiId.Code ModuleSearchInput
-                , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 100, masked = False }
+                , style =
+                    { font = Sprite.Sans Sprite.Regular
+                    , fontSize = Sprite.Small
+                    , width = Units.ui 100
+                    , masked = False
+                    }
                 , isValid = True
                 }
             )
@@ -3010,12 +3215,19 @@ moduleSearchList open saved ( selected, typed ) =
                 if n == selected then
                     Ui.el
                         { pad = Ui.paddingXY 0 0
-                        , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.focusedUiColor, fillColor = Color.highlightColor }
+                        , style =
+                            Ui.BorderAndFill
+                                { borderWidth = 1
+                                , borderColor = Color.focusedUiColor
+                                , fillColor = Color.highlightColor
+                                }
                         }
                         (moduleButton open saved name (fitInSidebar name))
 
                 else
-                    Ui.el { pad = Ui.paddingXY 1 1, style = Ui.NoBorderOrFill } (moduleButton open saved name (fitInSidebar name))
+                    Ui.el
+                        { pad = Ui.paddingXY 1 1, style = Ui.NoBorderOrFill }
+                        (moduleButton open saved name (fitInSidebar name))
             )
             results
         )
@@ -3163,7 +3375,9 @@ findBar width =
 
         findButtons : Element UiId.UiId
         findButtons =
-            Ui.row 8 [ button FindPreviousButton "Previous", button FindNextButton "Next", button FindCloseButton "Close" ]
+            Ui.row
+                8
+                [ button FindPreviousButton "Previous", button FindNextButton "Next", button FindCloseButton "Close" ]
 
         replaceButtons : Element UiId.UiId
         replaceButtons =
@@ -3184,7 +3398,12 @@ findBar width =
         input id =
             Ui.textInput
                 { id = UiId.Code id
-                , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui inputWidth, masked = False }
+                , style =
+                    { font = Sprite.Sans Sprite.Regular
+                    , fontSize = Sprite.Small
+                    , width = Units.ui inputWidth
+                    , masked = False
+                    }
                 , isValid = True
                 }
     in
@@ -3211,7 +3430,10 @@ commitView : Quantity Int UiPixels -> Model -> Element UiId.UiId
 commitView width model =
     let
         line color text =
-            Ui.customTextWrapped Sprite.Small width [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+            Ui.customTextWrapped
+                Sprite.Small
+                width
+                [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
 
         input id masked =
             Ui.textInput
@@ -3237,7 +3459,11 @@ commitView width model =
                                     ", on a new branch."
 
                                 else
-                                    ", pushed to " ++ branch ++ " (or to a new branch, if " ++ branch ++ " has moved on since)."
+                                    ", pushed to "
+                                        ++ branch
+                                        ++ " (or to a new branch, if "
+                                        ++ branch
+                                        ++ " has moved on since)."
                                )
                         )
 
@@ -3361,13 +3587,20 @@ openActions uiState model =
                     Just
                         (case Code.Move.declarationAt line (CodeEditor.text editor) of
                             Just declaration ->
-                                { module_ = name, declaration = declaration.name, unannotated = declaration.unannotated, step = ChoosingAction 0 }
+                                { module_ = name
+                                , declaration = declaration.name
+                                , unannotated = declaration.unannotated
+                                , step = ChoosingAction 0
+                                }
 
                             Nothing ->
                                 { module_ = name
                                 , declaration = ""
                                 , unannotated = False
-                                , step = ActionMessage False "Alt+Enter works on a top level function, type or type alias, in a module that parses."
+                                , step =
+                                    ActionMessage
+                                        False
+                                        "Alt+Enter works on a top level function, type or type alias, in a module that parses."
                                 }
                         )
             }
@@ -3380,7 +3613,13 @@ openActions uiState model =
 action, Enter does it and Escape closes the menu. Nothing for other keys: they close the
 menu and go on to the code.
 -}
-actionsKey : CodeEditor.Style -> TypeCheckCache -> Keyboard.Key -> Ui.Model UiId.UiId -> Model -> Maybe ( Model, Ui.Model UiId.UiId )
+actionsKey :
+    CodeEditor.Style
+    -> TypeCheckCache
+    -> Keyboard.Key
+    -> Ui.Model UiId.UiId
+    -> Model
+    -> Maybe ( Model, Ui.Model UiId.UiId )
 actionsKey boxStyle typeCheck key uiState model =
     case shownActions model of
         Just actions ->
@@ -3388,10 +3627,24 @@ actionsKey boxStyle typeCheck key uiState model =
                 ChoosingAction selected ->
                     case key of
                         Keyboard.ArrowUp ->
-                            Just ( { model | actions = Just { actions | step = ChoosingAction (max 0 (selected - 1)) } }, uiState )
+                            Just
+                                ( { model | actions = Just { actions | step = ChoosingAction (max 0 (selected - 1)) } }
+                                , uiState
+                                )
 
                         Keyboard.ArrowDown ->
-                            Just ( { model | actions = Just { actions | step = ChoosingAction (min (List.length (actionsFor actions) - 1) (selected + 1)) } }, uiState )
+                            Just
+                                ( { model
+                                    | actions =
+                                        Just
+                                            { actions
+                                                | step =
+                                                    ChoosingAction
+                                                        (min (List.length (actionsFor actions) - 1) (selected + 1))
+                                            }
+                                  }
+                                , uiState
+                                )
 
                         Keyboard.Enter ->
                             Just (doAction boxStyle typeCheck selected uiState model)
@@ -3472,7 +3725,9 @@ annotate boxStyle typeCheck actions uiState model =
                     Just inferred ->
                         ( { model | actions = Nothing }
                         , Ui.insertElement (UiId.Code Input)
-                            (Ui.CodeEditorState (CodeEditor.insertAtLines boxStyle (Code.Annotate.insertions inferred) editor))
+                            (Ui.CodeEditorState
+                                (CodeEditor.insertAtLines boxStyle (Code.Annotate.insertions inferred) editor)
+                            )
                             (Ui.setFocus (Just (UiId.Code Input)) uiState)
                         )
 
@@ -3481,7 +3736,11 @@ annotate boxStyle typeCheck actions uiState model =
                             problem ("The type check didn't work out the type of " ++ actions.declaration ++ ".")
 
                         else
-                            problem ("The type of " ++ actions.declaration ++ " can't be worked out while the module has problems. Fix them first.")
+                            problem
+                                ("The type of "
+                                    ++ actions.declaration
+                                    ++ " can't be worked out while the module has problems. Fix them first."
+                                )
 
         Nothing ->
             problem "The type check hasn't finished yet. Try again in a moment."
@@ -3545,7 +3804,9 @@ runRename boxStyle actions uiState model =
     applyChanges
         boxStyle
         actions
-        (\modules -> Code.Move.rename { module_ = actions.module_, name = actions.declaration, newName = newName } modules)
+        (\modules ->
+            Code.Move.rename { module_ = actions.module_, name = actions.declaration, newName = newName } modules
+        )
         (\changed ->
             "Renamed "
                 ++ actions.declaration
@@ -3628,7 +3889,9 @@ moveTargets typed actions model =
 
         names : List String
         names =
-            List.filter (\name -> shownModule name && name /= localMigration && name /= actions.module_) (moduleNames model.saved)
+            List.filter
+                (\name -> shownModule name && name /= localMigration && name /= actions.module_)
+                (moduleNames model.saved)
 
         ( starting, containing ) =
             names
@@ -3836,10 +4099,15 @@ applyChanges boxStyle actions change message uiState model =
                 withSaved =
                     List.foldl (\( name, text ) acc -> saveModule name text acc) model changed
             in
-            ( { withSaved | actions = Just { actions | step = ActionMessage True (message (List.map Tuple.first changed)) } }
+            ( { withSaved
+                | actions = Just { actions | step = ActionMessage True (message (List.map Tuple.first changed)) }
+              }
             , case List.filter (\( name, _ ) -> name == actions.module_) changed of
                 ( _, text ) :: _ ->
-                    Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle text editor |> CodeEditor.markSaved)) focused
+                    Ui.insertElement
+                        (UiId.Code Input)
+                        (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle text editor |> CodeEditor.markSaved))
+                        focused
 
                 [] ->
                     focused
@@ -3876,7 +4144,10 @@ actionsMenu typed actions model =
 
         wrapped : Color.Color -> String -> Element UiId.UiId
         wrapped color text =
-            Ui.customTextWrapped Sprite.Small width [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+            Ui.customTextWrapped
+                Sprite.Small
+                width
+                [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
 
         -- The one Enter picks has the focus colour's border, as the keys move it.
         option : UiId -> Bool -> String -> Element UiId.UiId
@@ -3911,13 +4182,22 @@ actionsMenu typed actions model =
             case actions.step of
                 ChoosingAction selected ->
                     wrapped Color.dimTextColor actions.declaration
-                        :: List.indexedMap (\n action -> option (ActionButton n) (n == selected) (actionLabel actions.declaration action)) (actionsFor actions)
+                        :: List.indexedMap
+                            (\n action ->
+                                option (ActionButton n) (n == selected) (actionLabel actions.declaration action)
+                            )
+                            (actionsFor actions)
 
                 ChoosingModule selected others ->
                     [ wrapped Color.dimTextColor ("Move " ++ actions.declaration ++ " to the module")
                     , Ui.textInput
                         { id = UiId.Code MoveTargetInput
-                        , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = width, masked = False }
+                        , style =
+                            { font = Sprite.Sans Sprite.Regular
+                            , fontSize = Sprite.Small
+                            , width = width
+                            , masked = False
+                            }
                         , isValid = True
                         }
                     ]
@@ -3925,7 +4205,10 @@ actionsMenu typed actions model =
                                 []
 
                             else
-                                [ wrapped Color.dimTextColor ("It takes " ++ namesList (shortList others) ++ " with it, as it uses them.") ]
+                                [ wrapped
+                                    Color.dimTextColor
+                                    ("It takes " ++ namesList (shortList others) ++ " with it, as it uses them.")
+                                ]
                            )
                         ++ List.indexedMap
                             (\n target ->
