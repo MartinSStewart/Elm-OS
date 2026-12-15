@@ -35,6 +35,7 @@ module Code exposing
     , programStarted
     , reloadShown
     , renameKey
+    , runningCommit
     , save
     , saveShown
     , shiftPressed
@@ -957,6 +958,47 @@ forgetPushed commit model =
 
     else
         { model | saved = saved, git = { git | pushed = SeqDict.empty, status = GitIdle } }
+
+
+{-| The commit the running build is, for the History app: Nothing when it is a build made
+here with changes that no commit has. A build made here says the commit it was made on top
+of (BuildInfo.commit), but once its changes are pushed, it is the commit that push made,
+pushed before or after the build.
+-}
+runningCommit : Model -> Maybe String
+runningCommit model =
+    let
+        git =
+            model.git
+
+        -- The saved modules the running build was made with (those saved since aren't).
+        built : SeqDict String String
+        built =
+            modulesToCommit model
+                |> SeqDict.filter (\name text -> SeqDict.get name builtFrom == Just text)
+
+        isLastPush : Bool
+        isLastPush =
+            git.base
+                /= ""
+                && git.from
+                == BuildInfo.commit
+                && List.isEmpty model.removed
+                && not (SeqDict.isEmpty git.pushed)
+                && SeqDict.foldl (\name text acc -> acc && SeqDict.get name builtFrom == Just text) True git.pushed
+                && SeqDict.foldl (\name text acc -> acc && SeqDict.get name git.pushed == Just text) True built
+    in
+    if not model.local then
+        Just BuildInfo.commit
+
+    else if isLastPush then
+        Just git.base
+
+    else if SeqDict.isEmpty built then
+        Just BuildInfo.commit
+
+    else
+        Nothing
 
 
 {-| The commit to wait for in the deployed builds: while a build made here runs, the last

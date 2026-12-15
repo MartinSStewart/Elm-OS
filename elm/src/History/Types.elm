@@ -132,8 +132,9 @@ init =
     }
 
 
-{-| What the app shows besides its own Model: the commit the running build was made from
-("" if it wasn't from a commit), the commit the Code app's next commit goes on top of
+{-| What the app shows besides its own Model: the commit the running build is ("" if it
+wasn't made from a commit, History.uncommittedSha if it is a build made here with changes
+no commit has), the commit the Code app's next commit goes on top of
 ("" if none), the modules it has saved but not committed (their names and texts), and the time.
 -}
 type alias Context =

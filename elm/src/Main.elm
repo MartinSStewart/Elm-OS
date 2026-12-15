@@ -3036,7 +3036,13 @@ dragSelectEmail focus mouse position model =
 -}
 historyContext : Model -> History.Types.Context
 historyContext model =
-    { running = BuildInfo.commit
+    { running =
+        case Code.runningCommit model.code of
+            Just commit ->
+                commit
+
+            Nothing ->
+                History.uncommittedSha
     , base = Tuple.first (Code.GitHub.startingPoint model.code.git)
     , uncommitted = Code.uncommittedChanges model.code
     , now = model.time
