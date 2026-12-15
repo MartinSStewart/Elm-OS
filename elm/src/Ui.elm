@@ -13,11 +13,14 @@ module Ui exposing
     , TargetSize
     , ViewportData
     , ViewportModel
+    , bigText
     , bottomRight
     , button
     , button2
     , buttons
     , center
+    , center2
+    , centerX
     , codeEditor
     , colorText
     , colorText2
@@ -1217,6 +1220,19 @@ colorText color string =
         [ { text = string, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
 
 
+bigText : String -> Element id
+bigText string =
+    customText
+        Sprite.Big
+        [ { text = string
+          , color = Color.textColor
+          , font = Sprite.Sans Sprite.Regular
+          , decorations = []
+          , link = Nothing
+          }
+        ]
+
+
 {-| Black text in the small monospace font. '\\n' starts a new line.
 -}
 monoText : String -> Element id
@@ -1717,6 +1733,11 @@ left width (Element child) =
     align 0 0 ( Quantity.max width (Coord.x (sizeHelper child)), Coord.y (sizeHelper child) ) child |> Element
 
 
+centerX : Quantity Int UiPixels -> Element id -> Element id
+centerX width (Element child) =
+    align 1 0 ( Quantity.max width (Coord.x (sizeHelper child)), Coord.y (sizeHelper child) ) child |> Element
+
+
 {-| Two children in a row at least `width` wide: one at the left, the other at the right.
 -}
 leftAndRight : Quantity Int UiPixels -> Element id -> Element id -> Element id
@@ -1727,6 +1748,23 @@ leftAndRight width leftChild (Element rightChild) =
 center : { size : Coord UiPixels } -> Element id -> Element id
 center data (Element child) =
     align 1 1 data.size child |> Element
+
+
+center2 : Element id -> TargetSize -> Element id
+center2 (Element child) targetSize =
+    let
+        childSize =
+            sizeHelper child
+    in
+    align
+        1
+        1
+        (Coord.xy
+            (Maybe.withDefault (Coord.xRaw childSize) targetSize.width)
+            (Maybe.withDefault (Coord.yRaw childSize) targetSize.height)
+        )
+        child
+        |> Element
 
 
 right : { width : Quantity Int UiPixels } -> Element id -> Element id

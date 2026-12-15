@@ -861,7 +861,10 @@ step event unnoted =
 
                     else
                         { unnoted
-                            | code = Code.keyTyped (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) unnoted.time)) unnoted.code
+                            | code =
+                                Code.keyTyped
+                                    (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) unnoted.time))
+                                    unnoted.code
                         }
 
                 _ ->
@@ -1552,7 +1555,7 @@ step event unnoted =
                         model
             in
             if key == Windows && down && not repeat then
-                ( { model | showAppList = not model.showAppList }, [] )
+                ( { model2 | showAppList = not model.showAppList }, [] )
 
             else if key == PrintScreen then
                 let
@@ -4531,23 +4534,31 @@ slider.
 -}
 displayUi : Model -> Display -> Ui.Element UiId
 displayUi model display =
-    ( Coord.origin, toolbar model display )
-        :: List.map
-            (\( app, bounds ) ->
-                ( bounds.topLeft
-                , (appConfig app model).view (Coord.minus bounds.topLeft bounds.bottomRight)
-                    |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
-                )
+    let
+        displaySize =
+            Display.uiSize display
+    in
+    List.map
+        (\( app, bounds ) ->
+            ( bounds.topLeft
+            , (appConfig app model).view (Coord.minus bounds.topLeft bounds.bottomRight)
+                |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
             )
-            (windows model display)
+        )
+        (windows model display)
         ++ [ ( Coord.origin
              , if model.showAppList then
-                Ui.elWithSize
-                    { size = Display.uiSize display
-                    , pad = Ui.paddingXY 0 0
+                Ui.el2
+                    { pad = Ui.paddingXY 0 0
                     , style = Ui.FillOnly (Color.rgba255 0 0 0 150)
                     }
-                    (\size -> Ui.center { size = size } (Ui.row 0 (appOpenList display model)))
+                    (Ui.columnFromTop
+                        0
+                        [ \_ -> toolbar model display
+                        , Ui.center2 (appOpenList display model (Units.ui 800))
+                        ]
+                    )
+                    { width = Just (Coord.xRaw displaySize), height = Just (Coord.yRaw displaySize) }
                     |> Ui.elWithId AppListOverlay { pad = Ui.paddingXY 0 0, style = Ui.NoBorderOrFill }
 
                else
@@ -4556,13 +4567,13 @@ displayUi model display =
            , -- The brightness or the volume slider, whichever changed last: they go in the same place.
              if adjustedAt model.volume.lastAdjusted > adjustedAt model.brightness.lastAdjusted then
                 SoundVolume.view
-                    (Display.uiSize display)
+                    displaySize
                     (Maybe.withDefault (Time.millisToPosix 0) model.time)
                     model.volume
 
              else
                 Brightness.view
-                    (Display.uiSize display)
+                    displaySize
                     (Maybe.withDefault (Time.millisToPosix 0) model.time)
                     model.brightness
            ]
@@ -4638,12 +4649,6 @@ all; they stay open, and their toolbar buttons bring them back.
 windows : Model -> Display -> List ( App, Bounds UiPixels )
 windows model display =
     let
-        areaTopLeft =
-            Coord.xy windowGap (toolbarHeight + windowGap)
-
-        area =
-            Coord.minus (Coord.plus areaTopLeft (Coord.xy windowGap windowGap)) (Display.uiSize display)
-
         inOrder =
             List.filter (\app -> not (SeqDict.member app model.appDisplays)) allApps
                 ++ SeqDict.keys model.appDisplays
@@ -4651,15 +4656,8 @@ windows model display =
     inOrder
         |> List.filter (\app -> appIsOpen app model && (displayOf app model).id == display.id)
         |> List.map (\app -> ( app, (appConfig app model).limits ))
-        |> App.layout windowGap area
-        |> List.map
-            (\( app, bounds ) ->
-                ( app
-                , { topLeft = Coord.plus areaTopLeft bounds.topLeft
-                  , bottomRight = Coord.plus areaTopLeft bounds.bottomRight
-                  }
-                )
-            )
+        |> App.layout windowGap (Display.uiSize display)
+        |> List.map (\( app, bounds ) -> ( app, { topLeft = bounds.topLeft, bottomRight = bounds.bottomRight } ))
 
 
 {-| Whether an app has a window on a display: it is open there, and there was room for it.
@@ -5259,97 +5257,113 @@ clock room model =
 -- TOOLBAR AND ABOUT PAGE
 
 
-appOpenList : Display -> Model -> List (Ui.Element UiId)
-appOpenList display model =
+appOpenList : Display -> Model -> Quantity Int UiPixels -> Ui.Element UiId
+appOpenList display model width =
     let
         openHere app =
             shownOn display app model
 
         small =
-            Ui.paddingXY 6 3
+            Ui.paddingXY 12 6
+
+        row items =
+            Ui.centerX width (Ui.row 4 (List.reverse items))
     in
     [ Ui.selectableButton
         { id = About About.Types.OpenButton, pad = small }
         (openHere AboutApp)
-        (Ui.text "About")
-    , Ui.selectableButton { id = NewsButton, pad = small } (openHere NewsApp) (Ui.text "Wikipedia")
-    , Ui.selectableButton
-        { id = HackerNews HackerNews.Types.OpenButton, pad = small }
-        (openHere HackerNewsApp)
-        (Ui.text "Hacker news")
-    , Ui.selectableButton
-        { id = Email Email.Types.OpenButton, pad = small }
-        (openHere EmailApp)
-        (Ui.text "Email")
-    , Ui.selectableButton
-        { id = WebViewer WebViewer.Types.OpenButton, pad = small }
-        (openHere WebViewerApp)
-        (Ui.text "Web viewer")
+        (Ui.bigText "About")
     , Ui.selectableButton
         { id = AsciiCollab AsciiCollab.Types.OpenButton, pad = small }
         (openHere AsciiCollabApp)
-        (Ui.text "ASCII collab")
+        (Ui.bigText "ASCII collab")
     , Ui.selectableButton
         { id = CalculatorButton, pad = small }
         (openHere CalculatorApp)
-        (Ui.text "Calculator")
-    , Ui.selectableButton
-        { id = TicTacToeButton, pad = small }
-        (openHere TicTacToeApp)
-        (Ui.text "Tic Tac Toe")
-    , Ui.selectableButton
-        { id = Paint Paint.Types.OpenButton, pad = small }
-        (openHere PaintApp)
-        (Ui.text "Paint")
-    , Ui.selectableButton
-        { id = Editor Editor.Types.OpenButton, pad = small }
-        (openHere EditorApp)
-        (Ui.text "Text editor")
+        (Ui.bigText "Calculator")
     , Ui.selectableButton
         { id = Code Code.Types.OpenButton, pad = small }
         (openHere CodeApp)
-        (Ui.text "Code")
+        (Ui.bigText "Code")
+    , Ui.selectableButton
+        { id = DebugInfo DebugInfo.Types.OpenButton, pad = small }
+        (openHere DebugApp)
+        (Ui.bigText "Debug")
+    , Ui.selectableButton
+        { id = Email Email.Types.OpenButton, pad = small }
+        (openHere EmailApp)
+        (Ui.bigText "Email")
+    , Ui.selectableButton
+        { id = History History.Types.OpenButton, pad = small }
+        (openHere HistoryApp)
+        (Ui.bigText "Git")
+    , Ui.selectableButton
+        { id = HackerNews HackerNews.Types.OpenButton, pad = small }
+        (openHere HackerNewsApp)
+        (Ui.bigText "Hacker news")
+    , Ui.selectableButton
+        { id = MidiViewer MidiViewer.Types.OpenButton, pad = small }
+        (openHere MidiViewerApp)
+        (Ui.bigText "MIDI")
+    , Ui.selectableButton
+        { id = ModelViewer ModelViewer.Types.OpenButton, pad = small }
+        (openHere ModelViewerApp)
+        (Ui.bigText "Model")
+    , Ui.selectableButton
+        { id = Network Network.Types.OpenButton, pad = small }
+        (openHere NetworkApp)
+        (Ui.bigText "Network")
+    , Ui.selectableButton
+        { id = Paint Paint.Types.OpenButton, pad = small }
+        (openHere PaintApp)
+        (Ui.bigText "Paint")
     , Ui.selectableButton
         { id = ScreenshotViewer ScreenshotViewer.Types.OpenButton, pad = small }
         (openHere ScreenshotViewerApp)
-        (Ui.text "Screenshots")
-    ]
-        -- Only from the USB stick: installing copies what Elm OS started from.
-        ++ (if Install.fromUsbStick model.install then
-                [ Ui.selectableButton
-                    { id = Install Install.Types.OpenButton, pad = small }
-                    (openHere InstallApp)
-                    (Ui.text "Install")
-                ]
+        (Ui.bigText "Screenshots")
+    , Ui.selectableButton
+        { id = Editor Editor.Types.OpenButton, pad = small }
+        (openHere EditorApp)
+        (Ui.bigText "Text editor")
+    , Ui.selectableButton
+        { id = TicTacToeButton, pad = small }
+        (openHere TicTacToeApp)
+        (Ui.bigText "Tic Tac Toe")
+    , Ui.selectableButton
+        { id = Weather Weather.Types.OpenButton, pad = small }
+        (openHere WeatherApp)
+        (Ui.bigText "Weather")
+    , Ui.selectableButton
+        { id = WebViewer WebViewer.Types.OpenButton, pad = small }
+        (openHere WebViewerApp)
+        (Ui.bigText "Web viewer")
+    , Ui.selectableButton { id = NewsButton, pad = small } (openHere NewsApp) (Ui.bigText "Wikipedia")
+    , if Install.fromUsbStick model.install then
+        Ui.selectableButton
+            { id = Install Install.Types.OpenButton, pad = small }
+            (openHere InstallApp)
+            (Ui.bigText "Install")
 
-            else
-                []
-           )
-        ++ [ Ui.selectableButton
-                { id = History History.Types.OpenButton, pad = small }
-                (openHere HistoryApp)
-                (Ui.text "History")
-           , Ui.selectableButton
-                { id = ModelViewer ModelViewer.Types.OpenButton, pad = small }
-                (openHere ModelViewerApp)
-                (Ui.text "Model")
-           , Ui.selectableButton
-                { id = MidiViewer MidiViewer.Types.OpenButton, pad = small }
-                (openHere MidiViewerApp)
-                (Ui.text "MIDI")
-           , Ui.selectableButton
-                { id = Network Network.Types.OpenButton, pad = small }
-                (openHere NetworkApp)
-                (Ui.text "Network")
-           , Ui.selectableButton
-                { id = Weather Weather.Types.OpenButton, pad = small }
-                (openHere WeatherApp)
-                (Ui.text "Weather")
-           , Ui.selectableButton
-                { id = DebugInfo DebugInfo.Types.OpenButton, pad = small }
-                (openHere DebugApp)
-                (Ui.text "Debug")
-           ]
+      else
+        Ui.empty
+    ]
+        |> List.foldl
+            (\item state ->
+                let
+                    itemWidth =
+                        Coord.xRaw (Ui.size item)
+                in
+                if state.width + itemWidth < Units.inUi width then
+                    { rows = state.rows
+                    , currentRow = item :: state.currentRow
+                    , width = state.width + itemWidth
+                    }
+
+                else
+                    { rows = row state.currentRow :: state.rows, currentRow = [ item ], width = itemWidth }
+            )
+            { rows = [], currentRow = [], width = 0 }
+        |> (\state -> row state.currentRow :: state.rows |> List.reverse |> Ui.column 4)
 
 
 {-| The toolbar on a display. An app's button looks pressed where the app is open; on
@@ -5462,13 +5476,6 @@ changeBrightness : Int -> Model -> ( Model, List Effect )
 changeBrightness direction model =
     Brightness.step model.time direction model.brightness
         |> Tuple.mapFirst (\brightness -> { model | brightness = brightness })
-
-
-{-| The toolbar's buttons and the gap above them, in UI pixels.
--}
-toolbarHeight : Int
-toolbarHeight =
-    8 + 2 * 3 + Quantity.unwrap (Sprite.lineHeight App.bodySize)
 
 
 
