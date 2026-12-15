@@ -138,6 +138,27 @@ def press(label):
     click(*facts.button(label))
 
 
+def app_list(show):
+    """Presses the Windows key, which shows or hides the app list (Main.showAppList): the
+    buttons that open apps, and Restart, are only there. Waits until it has done so."""
+    cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
+    if show:
+        facts.button("Power off")
+    else:
+        facts.wait("buttons", lambda bs: not any(b["label"] == "Power off" for b in bs), "the app list to close")
+
+
+def open_app(label):
+    """Clicks the app list's button that says `label`, which opens or closes that app. Waits
+    for the windows to change before hiding the list: the keyboard and the mouse are
+    separate devices, so the Windows key could reach Elm before the click."""
+    app_list(True)
+    before = facts.get("windows")
+    press(label)
+    facts.wait("windows", lambda open_: open_ != before, f"the {label} button to open or close its app")
+    app_list(False)
+
+
 def editor_has(want, since, what):
     facts.wait("editor", lambda text: text == want, what, since=since)
 
@@ -167,7 +188,13 @@ def put_build(name, program):
     part = partition_copy()
     next_path = os.path.join(tmp, "next")
     open(next_path, "w").write(name + "\n")
-    debugfs(part, "mkdir programs", f"mkdir programs/{name}", f"write {program} programs/{name}/elm",
+    # Its assets (build/assets/assets, see elm/assets) beside it, as update.rs and build.rs
+    # install them: without them the program stops the first time it reads one.
+    assets = f"{ROOT}/build/assets/assets"
+    names = sorted(os.listdir(assets)) if os.path.isdir(assets) else []
+    debugfs(part, "mkdir programs", f"mkdir programs/{name}", f"mkdir programs/{name}/assets",
+            *[f"write {assets}/{n} programs/{name}/assets/{n}" for n in names],
+            f"write {program} programs/{name}/elm",
             f"sif programs/{name}/elm mode 0100755", "rm programs/next", f"write {next_path} programs/next")
     subprocess.run(["dd", f"if={part}", f"of={disk}", "bs=1M", "seek=1", "conv=notrunc", "status=none"], check=True)
 
@@ -186,7 +213,7 @@ def wait_for_after(start, text, timeout=180):
 
 boot()
 w, h = screen_size()
-press("Text editor")
+open_app("Text editor")
 # The keyboard and the mouse are separate devices: keys sent after a click can reach Elm
 # before it, so wait for the click to have given the editor the focus.
 facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the editor to have the focus")
