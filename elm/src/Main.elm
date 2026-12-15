@@ -1555,7 +1555,7 @@ step event unnoted =
                         model
             in
             if key == Windows && down && not repeat then
-                ( { model2 | showAppList = not model.showAppList }, [] )
+                ( { model2 | showAppList = not model2.showAppList }, [] )
 
             else if key == PrintScreen then
                 let
@@ -5372,9 +5372,6 @@ another display it moves the app there.
 toolbar : Model -> Display -> Ui.Element UiId
 toolbar model display =
     let
-        openHere app =
-            shownOn display app model
-
         small =
             Ui.paddingXY 6 3
 
