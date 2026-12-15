@@ -76,7 +76,10 @@ rows online model size =
         (case model of
             NoWeather ->
                 if online then
-                    [ Ui.button { id = UiId.Weather Weather.Types.RefreshButton, pad = small } (Ui.text "Get the weather") ]
+                    [ Ui.button
+                        { id = UiId.Weather Weather.Types.RefreshButton, pad = small }
+                        (Ui.text "Get the weather")
+                    ]
 
                 else
                     [ Ui.colorText Color.outlineColor "Waiting for a network connection" ]
@@ -94,7 +97,14 @@ rows online model size =
 
             GotWeather place forecast ->
                 [ Ui.leftAndRight width
-                    (Ui.text (Sprite.ellipsis Sprite.Small font (width |> Quantity.minus (App.em 6)) ("Weather in " ++ place.name)))
+                    (Ui.text
+                        (Sprite.ellipsis
+                            Sprite.Small
+                            font
+                            (width |> Quantity.minus (App.em 6))
+                            ("Weather in " ++ place.name)
+                        )
+                    )
                     (Ui.button { id = UiId.Weather Weather.Types.RefreshButton, pad = small } (Ui.text "Refresh"))
                 , Ui.row
                     8
@@ -142,7 +152,9 @@ rows online model size =
                         )
                         forecast.days
                     )
-                , Ui.colorText Color.outlineColor ("Updated " ++ String.replace "T" " " forecast.time ++ ", open-meteo.com")
+                , Ui.colorText
+                    Color.outlineColor
+                    ("Updated " ++ String.replace "T" " " forecast.time ++ ", open-meteo.com")
                 ]
         )
 
@@ -238,7 +250,7 @@ weatherIcon unit code =
             else
                 cloud ++ bolt
     in
-    Ui.quads { size = Coord.xy side side, triangles = triangles }
+    Ui.triangles { size = Coord.xy side side, triangles = triangles }
 
 
 defaultGeoUrl : String

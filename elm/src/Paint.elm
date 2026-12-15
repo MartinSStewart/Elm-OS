@@ -1340,7 +1340,7 @@ canvasView box model =
     in
     Ui.elWithId (Paint Paint.Types.Canvas)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.quads
+        (Ui.triangles
             { size = box
             , triangles =
                 Sprite.rectangle Color.fillColor3 { topLeft = Coord.origin, bottomRight = box } Coord.origin box
@@ -1413,7 +1413,7 @@ preview model =
             "#" ++ String.padLeft 6 '0' (Hex.toString n)
     in
     Ui.row 8
-        [ Ui.quads
+        [ Ui.triangles
             { size = Coord.xy 56 28
             , triangles = rectangle model.color 56 28
             }
@@ -1526,7 +1526,7 @@ colorSlider model channel =
             )
         , Ui.elWithId (Paint (Paint.Types.ColorSlider channel))
             { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-            (Ui.quads
+            (Ui.triangles
                 { size = Coord.xy sliderWidth sliderHeight
                 , triangles =
                     List.concatMap band (List.range 0 (bands - 1))
@@ -1608,7 +1608,7 @@ colorButton : Model -> Int -> Color -> Element UiId
 colorButton model index color =
     Ui.selectableButton { id = Paint (Paint.Types.ColorButton index), pad = Ui.paddingXY 3 3 }
         (color == model.color)
-        (Ui.quads
+        (Ui.triangles
             { size = Coord.xy swatchSize swatchSize
             , triangles = rectangle color (toFloat swatchSize) (toFloat swatchSize)
             }
@@ -1625,7 +1625,7 @@ brushButton model radius =
     in
     Ui.selectableButton { id = Paint (Paint.Types.BrushButton radius), pad = Ui.paddingXY 3 3 }
         (radius == model.brush)
-        (Ui.quads
+        (Ui.triangles
             { size = Coord.xy swatchSize swatchSize
             , triangles = Sprite.circle Color.textColor 1 ( s / 2, s / 2 ) (min (s / 2) (toFloat radius + 0.5))
             }

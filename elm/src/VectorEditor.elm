@@ -368,8 +368,44 @@ curvePoints zoom a b =
                 s =
                     1 - t
             in
-            { x = s * s * s * start.x + 3 * s * s * t * firstControl.x + 3 * s * t * t * secondControl.x + t * t * t * end.x
-            , y = s * s * s * start.y + 3 * s * s * t * firstControl.y + 3 * s * t * t * secondControl.y + t * t * t * end.y
+            { x =
+                s
+                    * s
+                    * s
+                    * start.x
+                    + 3
+                    * s
+                    * s
+                    * t
+                    * firstControl.x
+                    + 3
+                    * s
+                    * t
+                    * t
+                    * secondControl.x
+                    + t
+                    * t
+                    * t
+                    * end.x
+            , y =
+                s
+                    * s
+                    * s
+                    * start.y
+                    + 3
+                    * s
+                    * s
+                    * t
+                    * firstControl.y
+                    + 3
+                    * s
+                    * t
+                    * t
+                    * secondControl.y
+                    + t
+                    * t
+                    * t
+                    * end.y
             }
     in
     List.range 0 (steps - 1)
@@ -891,7 +927,11 @@ deleteSelected model =
                                 List.indexedMap Tuple.pair path
                                     |> List.filter
                                         (\( nodeIndex, _ ) ->
-                                            not (isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
+                                            not
+                                                (isSelected
+                                                    model.state
+                                                    { pathIndex = pathIndex, nodeIndex = nodeIndex }
+                                                )
                                         )
                                     |> List.map Tuple.second
                             )
@@ -946,7 +986,10 @@ mirror model =
             List.indexedMap
                 (\pathIndex path ->
                     List.indexedMap Tuple.pair path
-                        |> List.filter (\( nodeIndex, _ ) -> isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
+                        |> List.filter
+                            (\( nodeIndex, _ ) ->
+                                isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex }
+                            )
                         |> List.map Tuple.second
                 )
                 layer.paths
@@ -1129,7 +1172,7 @@ sidebar model =
             Ui.selectableButton
                 { id = VectorEditor (T.ColorButton index), pad = Ui.paddingXY 3 3 }
                 (color == currentLayer.color)
-                (Ui.quads
+                (Ui.triangles
                     { size = Coord.xy 20 20
                     , triangles = rectangle color 20 20
                     }
@@ -1141,8 +1184,10 @@ sidebar model =
                 |> chunksOf 7
                 |> List.map (Ui.row 4)
     in
-    Ui.left (Units.ui sidebarWidth)
-        (Ui.column gap
+    Ui.left
+        (Units.ui sidebarWidth)
+        (Ui.column
+            gap
             ([ Ui.text "Layers"
              , Ui.viewport
                 { id = VectorEditor T.LayersViewport, viewportHeight = Units.ui layersHeight }
@@ -1154,13 +1199,10 @@ sidebar model =
              , Ui.text "Colour of the layer"
              ]
                 ++ colorRows
-                ++ [ Ui.button { id = VectorEditor T.MirrorButton, pad = Ui.paddingXY 8 3 } (Ui.text "Mirror selected points")
-                   , Ui.colorText Color.dimTextColor "Click: add a point (drag to"
-                   , Ui.colorText Color.dimTextColor "pull out its handles)"
-                   , Ui.colorText Color.dimTextColor "Click a point: select it (Shift adds)"
-                   , Ui.colorText Color.dimTextColor "Delete: remove selected points"
-                   , Ui.colorText Color.dimTextColor "Ctrl + drag a handle: mirror the other"
-                   , Ui.colorText Color.dimTextColor "Wheel: zoom. Middle button: move"
+                ++ [ Ui.button
+                        { id = VectorEditor T.MirrorButton, pad = Ui.paddingXY 8 3 }
+                        (Ui.text "Mirror selected points")
+                   , previewView (Coord.xy 48 48) model
                    ]
             )
         )
@@ -1183,7 +1225,7 @@ canvasView windowSize model =
     in
     Ui.elWithId (VectorEditor T.Canvas)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.quads
+        (Ui.triangles
             { size = box
             , triangles =
                 rectangle Color.fillColor3 (toFloat (Coord.xRaw box)) (toFloat (Coord.yRaw box))
@@ -1193,6 +1235,26 @@ canvasView windowSize model =
                                 , top = 0
                                 , right = toFloat (Coord.xRaw box)
                                 , bottom = toFloat (Coord.yRaw box)
+                                }
+                       )
+            }
+        )
+
+
+previewView : Coord UiPixels -> Model -> Element UiId
+previewView windowSize model =
+    Ui.elWithId (VectorEditor T.Canvas)
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (Ui.triangles
+            { size = windowSize
+            , triangles =
+                rectangle Color.fillColor3 (toFloat (Coord.xRaw windowSize)) (toFloat (Coord.yRaw windowSize))
+                    ++ (previewTriangles windowSize { model | zoom = 1, camera = { x = 0, y = 0 } }
+                            |> Sprite.clipTo
+                                { left = 0
+                                , top = 0
+                                , right = toFloat (Coord.xRaw windowSize)
+                                , bottom = toFloat (Coord.yRaw windowSize)
                                 }
                        )
             }
@@ -1234,6 +1296,42 @@ shownPaths windowSize model layer =
             dragged
 
 
+previewTriangles : Coord UiPixels -> Model -> List (Sprite.Triangle UiPixels)
+previewTriangles windowSize model =
+    let
+        size =
+            canvasWidthAndHeight windowSize
+
+        toScreen =
+            worldToScreen size model
+
+        ( currentId, currentLayer ) =
+            getLayer model.state
+
+        paths =
+            shownPaths windowSize model currentLayer
+    in
+    List.concatMap (layerTriangles currentId windowSize model) model.state.layers
+
+
+layerTriangles : a -> Coord UiPixels -> Model -> ( a, Layer ) -> List (Sprite.Triangle units)
+layerTriangles currentId windowSize model ( id, layer ) =
+    let
+        size =
+            canvasWidthAndHeight windowSize
+
+        drawn =
+            if id == currentId then
+                shownPaths windowSize model layer
+
+            else
+                layer.paths
+    in
+    List.map (\path -> flattenPath model.zoom path |> List.map (worldToScreen size model)) drawn
+        |> Fill.fill
+        |> List.map (\( a, b, c ) -> Sprite.triangle layer.color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y ))
+
+
 canvasTriangles : Coord UiPixels -> Model -> List (Sprite.Triangle UiPixels)
 canvasTriangles windowSize model =
     let
@@ -1245,22 +1343,6 @@ canvasTriangles windowSize model =
 
         ( currentId, currentLayer ) =
             getLayer model.state
-
-        layerTriangles ( id, layer ) =
-            let
-                drawn =
-                    if id == currentId then
-                        shownPaths windowSize model layer
-
-                    else
-                        layer.paths
-            in
-            List.map (\path -> flattenPath model.zoom path |> List.map toScreen) drawn
-                |> Fill.fill
-                |> List.map
-                    (\( a, b, c ) ->
-                        Sprite.triangle layer.color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y )
-                    )
 
         paths =
             shownPaths windowSize model currentLayer
@@ -1276,7 +1358,7 @@ canvasTriangles windowSize model =
                     []
     in
     grid size model
-        ++ List.concatMap layerTriangles model.state.layers
+        ++ List.concatMap (layerTriangles currentId windowSize model) model.state.layers
         ++ List.concatMap (outline model.zoom toScreen) paths
         ++ List.concat
             (List.indexedMap

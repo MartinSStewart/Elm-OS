@@ -305,7 +305,7 @@ badge fontSize gpu =
         size =
             ( side, side )
     in
-    Ui.quads
+    Ui.triangles
         { size = size
         , triangles =
             Sprite.rectangle

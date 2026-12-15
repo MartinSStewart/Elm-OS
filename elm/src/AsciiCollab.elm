@@ -911,7 +911,7 @@ gridView focused cols rows model =
                 NotLoaded ->
                     []
     in
-    Ui.quads
+    Ui.triangles
         { size = size
         , triangles = Sprite.rectangle Color.white clip Coord.origin size ++ characters ++ cursor
         }
