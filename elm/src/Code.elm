@@ -19,6 +19,7 @@ module Code exposing
     , goToLine
     , httpResponse
     , init
+    , keyTyped
     , localTypes
     , migrationNeeded
     , moduleSearchKey
@@ -140,6 +141,10 @@ type alias Model =
     -- When Shift was last pressed (milliseconds), to tell a double press.
     , lastShift : Maybe Int
 
+    -- When a key other than Shift was last pressed: a double Shift just after typing is
+    -- capital letters, not the search.
+    , lastKey : Maybe Int
+
     -- Where a definition is used, shown under the code after Ctrl+click on it.
     , usages : Maybe UsageList
 
@@ -170,6 +175,7 @@ init =
     , lastPlace = Nothing
     , moduleSearch = Nothing
     , lastShift = Nothing
+    , lastKey = Nothing
     , usages = Nothing
     , actions = Nothing
     , checkedOut = Nothing
@@ -1504,7 +1510,7 @@ shiftPressed : Int -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId
 shiftPressed time uiState model =
     case model.lastShift of
         Just before ->
-            if time - before <= doubleShiftMilliseconds && time >= before then
+            if time - before <= doubleShiftMilliseconds && time >= before && not (typedRecently time model) then
                 ( { model | lastShift = Nothing, moduleSearch = Just 0 }
                 , uiState
                     |> Ui.insertElement
@@ -1535,6 +1541,26 @@ shiftPressed time uiState model =
 
         Nothing ->
             ( { model | lastShift = Just time }, uiState )
+
+
+{-| A key other than Shift was pressed (`time` in milliseconds).
+-}
+keyTyped : Int -> Model -> Model
+keyTyped time model =
+    { model | lastKey = Just time }
+
+
+{-| Whether a key other than Shift was pressed within the last half second, as when
+typing capital letters: a double Shift then doesn't open the search.
+-}
+typedRecently : Int -> Model -> Bool
+typedRecently time model =
+    case model.lastKey of
+        Just typed ->
+            time - typed <= 500
+
+        Nothing ->
+            False
 
 
 doubleShiftMilliseconds : Int

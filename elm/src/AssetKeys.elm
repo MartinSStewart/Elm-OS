@@ -17,4 +17,4 @@ k_MidiSongs_caveStoryEasy =
 
 k_SpritePixels_pictures : String
 k_SpritePixels_pictures =
-    "026b93b4efae108d9806aea492bc9d34bd25b144fed0408c30552e6008b9987d-jb25d248b-3810792383@2701619"
+    "026b93b4efae108d9806aea492bc9d34bd25b144fed0408c30552e6008b9987d-jb25d248b-3810792383@702006474"

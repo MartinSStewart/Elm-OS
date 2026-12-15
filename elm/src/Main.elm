@@ -849,7 +849,24 @@ mousePosition model =
 
 
 step : Input -> Model -> ( Model, List Effect )
-step event model =
+step event unnoted =
+    let
+        -- Keys other than Shift stop a double Shift from opening the module search.
+        model : Model
+        model =
+            case event of
+                Key code True False ->
+                    if Keyboard.isShift code then
+                        unnoted
+
+                    else
+                        { unnoted
+                            | code = Code.keyTyped (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) unnoted.time)) unnoted.code
+                        }
+
+                _ ->
+                    unnoted
+    in
     case event of
         Displays displays ->
             -- The host's first message to each program it starts: it is listening for
