@@ -567,7 +567,7 @@ wiredRows model =
                 width =
                     Units.ui (Maybe.withDefault 0 target.width)
             in
-            Ui.quads
+            Ui.triangles
                 { size = ( width, Units.ui 6 )
                 , triangles =
                     Sprite.rectangle
@@ -685,4 +685,4 @@ signalBars dbm =
                 (Coord.xy (i * 4) (18 - h))
                 (Coord.xy 3 h)
     in
-    Ui.quads { size = Coord.xy 16 18, triangles = List.concatMap bar (List.range 0 3) }
+    Ui.triangles { size = Coord.xy 16 18, triangles = List.concatMap bar (List.range 0 3) }

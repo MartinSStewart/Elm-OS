@@ -232,7 +232,8 @@ fit scale area screenshot model =
     let
         -- The picture's size in UI pixels of this screen at a zoom of 1.
         ( w, h ) =
-            pictureSize screenshot |> Tuple.mapBoth (\x -> x * uiPerScreenPixel scale) (\y -> y * uiPerScreenPixel scale)
+            pictureSize screenshot
+                |> Tuple.mapBoth (\x -> x * uiPerScreenPixel scale) (\y -> y * uiPerScreenPixel scale)
 
         ( areaW, areaH ) =
             Coord.toTuple area |> Tuple.mapBoth toFloat toFloat
@@ -280,7 +281,10 @@ zoomAbout ( x, y ) factor model =
         ( offsetX, offsetY ) =
             model.offset
     in
-    { model | zoom = zoom, offset = ( toFloat (round (x - (x - offsetX) * k)), toFloat (round (y - (y - offsetY) * k)) ) }
+    { model
+        | zoom = zoom
+        , offset = ( toFloat (round (x - (x - offsetX) * k)), toFloat (round (y - (y - offsetY) * k)) )
+    }
 
 
 nth : Int -> List a -> Maybe a
@@ -359,7 +363,13 @@ previewList scale height screenshots model =
                     { pad = Ui.paddingXY buttonPadding buttonPadding, style = Ui.NoBorderOrFill }
                     (Ui.customTextWrapped Sprite.Small
                         (Units.ui (Coord.xRaw previewSize))
-                        [ { text = "No screenshots yet. Press Print Screen, then click what to capture.", color = Color.textColor, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+                        [ { text = "No screenshots yet. Press Print Screen, then click what to capture."
+                          , color = Color.textColor
+                          , font = Sprite.Sans Sprite.Regular
+                          , decorations = []
+                          , link = Nothing
+                          }
+                        ]
                     )
                 ]
 
@@ -377,7 +387,8 @@ preview scale model index screenshot =
 
         -- The preview's biggest size in pixels of this screen.
         ( maxW, maxH ) =
-            Coord.toTuple previewSize |> Tuple.mapBoth (\x -> toFloat (x * Units.scaleInt scale)) (\y -> toFloat (y * Units.scaleInt scale))
+            Coord.toTuple previewSize
+                |> Tuple.mapBoth (\x -> toFloat (x * Units.scaleInt scale)) (\y -> toFloat (y * Units.scaleInt scale))
 
         zoom =
             min (maxW / max 1 w) (maxH / max 1 h)
@@ -388,7 +399,7 @@ preview scale model index screenshot =
     Ui.selectableButton
         { id = ScreenshotViewer (Types.Preview index), pad = Ui.paddingXY buttonPadding buttonPadding }
         (model.selected == Just index)
-        (Ui.quads
+        (Ui.triangles
             { size = size
             , triangles = pictureTriangles scale zoom ( 0, 0 ) size screenshot
             }
@@ -405,11 +416,14 @@ imageArea scale area screenshots model =
     Ui.elWithId
         (ScreenshotViewer Types.ImageArea)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.quads
+        (Ui.triangles
             { size = area
             , triangles =
                 background
-                    ++ (case Maybe.andThen (\index -> nth index screenshots) model.selected |> Maybe.map LargeData.get of
+                    ++ (case
+                            Maybe.andThen (\index -> nth index screenshots) model.selected
+                                |> Maybe.map LargeData.get
+                        of
                             Just screenshot ->
                                 pictureTriangles scale model.zoom model.offset area screenshot
 

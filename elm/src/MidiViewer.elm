@@ -1015,7 +1015,7 @@ rows maybeNow model size =
                 , Ui.elWithId
                     (UiId.MidiViewer RollArea)
                     { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-                    (Ui.quads
+                    (Ui.triangles
                         { size = rollSize
                         , triangles =
                             case model.song of

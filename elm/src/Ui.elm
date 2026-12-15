@@ -75,7 +75,6 @@ module Ui exposing
     , onMouseUp
     , onWheel
     , paddingXY
-    , quads
     , right
     , row
     , row2
@@ -96,6 +95,7 @@ module Ui exposing
     , textInput
     , textInputMultiline
     , topRight
+    , triangles
     , updateElement
     , view
     , viewport
@@ -1681,8 +1681,8 @@ lazyKeyed (LazyCache cache) key build =
             Lazy key (lazyElements [ Element child ]) child |> Element
 
 
-quads : { size : Coord UiPixels, triangles : List (Triangle UiPixels) } -> Element id
-quads data =
+triangles : { size : Coord UiPixels, triangles : List (Triangle UiPixels) } -> Element id
+triangles data =
     Quads data |> Element
 
 
