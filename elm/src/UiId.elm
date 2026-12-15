@@ -28,6 +28,7 @@ import News.Types
 import Paint.Types
 import ScreenshotViewer.Types
 import TicTacToe.Types
+import VectorEditor.Types
 import Weather.Types
 import WebViewer.Types
 
@@ -68,6 +69,7 @@ type UiId
     | History History.Types.UiId
     | ModelViewer ModelViewer.Types.UiId
     | MidiViewer MidiViewer.Types.UiId
+    | VectorEditor VectorEditor.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.

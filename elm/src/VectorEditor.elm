@@ -1,734 +1,101 @@
 module VectorEditor exposing
-    ( Config
+    ( EditorState
+    , Layer
     , Model
-    , Msg
-    , ToBackend(..)
-    , ToFrontend(..)
-    , animationFrame
+    , Modifiers
+    , Node
+    , NodeId
+    , deleteSelected
+    , endPan
     , init
-    , update
-    , updateFromBackend
+    , limits
+    , mouseDown
+    , mouseMoved
+    , mouseUp
+    , onClick
+    , redo
+    , scrolledBy
+    , startPan
+    , undoOrRedo
     , view
+    , wheel
     )
 
-import Axis2d
-import Axis3d
-import Camera3d exposing (Camera3d)
-import CubicSpline2d
-import Direction2d
-import Effect.Command as Command exposing (Command, FrontendOnly)
-import Effect.WebGL as WebGL exposing (Entity, Mesh)
-import Element exposing (Element)
-import Element.Background
-import Element.Border
-import Element.Font
-import Element.Input
-import FontRender exposing (FontVertex)
-import Geometry
-import Geometry.Types exposing (Rectangle2d)
-import Html.Events.Extra.Mouse exposing (Event)
-import Html.Events.Extra.Wheel
-import Id exposing (Id)
-import Keyboard
-import KeyboardExtra as Keyboard
-import Length exposing (Length, Meters)
-import LineSegment2d
-import List.Extra as List
-import List.Nonempty
-import Match exposing (WorldCoordinate)
-import MatchPage exposing (ScreenCoordinate, Vertex, WorldPixel)
-import Math.Matrix4 as Mat4 exposing (Mat4)
-import Math.Vector2
-import Math.Vector3
-import Pixels exposing (Pixels)
-import Point2d exposing (Point2d)
-import Point3d
-import Ports
-import QuadraticSpline2d exposing (QuadraticSpline2d)
-import Quantity exposing (Quantity(..), Rate)
-import Rectangle2d
-import SeqDict as Dict exposing (SeqDict)
-import SeqSet as Set exposing (SeqSet)
-import Serialize
-import Shape exposing (Layer, LayerId, PathSegment)
-import Size exposing (Size)
-import Ui
-import Vector2d exposing (Vector2d)
-import WebGL.Matrices
-import WebGL.Settings
+{-| A vector graphics editor: layers of closed shapes, each shape a loop of points joined
+by cubic curves, drawn as flat triangles (VectorEditor.Fill).
 
+Click on the canvas to add a point to the curve nearest to it, dragging to pull out its
+handles. Click on a point or handle to select it (Shift adds to the selection) and drag it,
+or Delete the selected points. While dragging a handle, hold Ctrl to move the point's other
+handle the opposite way. The wheel zooms and the middle button drags the canvas.
 
-type Msg
-    = MouseDown Event
-    | MouseUp Event
-    | MouseMoved Event
-    | MouseLeft Event
-    | MouseWheel Html.Events.Extra.Wheel.Event
-    | PressedLayer (Id LayerId)
-    | PressedAddLayer
-    | PressedDuplicate
-    | PressedRemoveLayer (Id LayerId)
-    | TypedColor { red : Int, green : Int, blue : Int }
-    | PressedSave
-    | TypedLoadFromClipboard String
-    | PressedMoveLayerUp (Id LayerId)
-    | PressedMoveLayerDown (Id LayerId)
-    | PressedMirrorX
+Where a shape overlaps itself an even number of times it's empty (VectorEditor.Fill).
+
+Positions on the canvas are in UI pixels from its top left corner; the points of the
+drawing are in its own units, "world" coordinates, with y down like the screen.
+
+-}
+
+import App
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Sprite
+import Ui exposing (Element)
+import UiId exposing (UiId(..))
+import Units exposing (UiPixels)
+import VectorEditor.Fill as Fill exposing (Point)
+import VectorEditor.Types as T
 
 
 type alias Model =
-    { mousePosition : Maybe (Point2d Pixels ScreenCoordinate)
-    , mousePositionPrevious : Maybe (Point2d Pixels ScreenCoordinate)
-    , mouseDownAt : Maybe (Point2d Meters WorldCoordinate)
-    , wheelDownAt : Maybe (Point2d Meters WorldCoordinate)
-    , cameraPosition : Point2d Meters WorldCoordinate
-    , editorState : EditorState
-    , undoHistory : List EditorState
-    , redoHistory : List EditorState
-    , viewportHeight : Length
-    , meshCache : Dict (Id LayerId) { pathMesh : Mesh Vertex, pathFillMesh : Mesh FontVertex }
-    , placingPoint : Maybe { index : NodeId, position : Point2d Meters WorldCoordinate }
+    { isOpen : Bool
+
+    -- The world point in the middle of the canvas, and UI pixels to a world unit.
+    , camera : Point
+    , zoom : Float
+    , state : EditorState
+    , undoable : List EditorState
+    , redoable : List EditorState
+
+    -- Where the mouse is on the canvas, if it is over it (or a button is down).
+    , mouse : Maybe Point
+
+    -- Where the left button went down, in world coordinates.
+    , mouseDownAt : Maybe Point
+    , panning : Bool
+
+    -- A point being placed: it goes at `index` when the button comes up, with handles as
+    -- dragged out.
+    , placing : Maybe { index : NodeId, position : Point }
+    , ctrl : Bool
     }
 
 
 type alias EditorState =
-    { layers : Dict (Id LayerId) Layer
-    , currentLayer : Id LayerId
-    , selectedNodes : Set NodeId
+    { -- In the order they are drawn, the last one on top.
+      layers : List ( Int, Layer )
+    , currentLayer : Int
+    , selectedNodes : List NodeId
+    }
+
+
+type alias Layer =
+    { paths : List (List Node)
+    , color : Color
+    }
+
+
+type alias Node =
+    { position : Point
+
+    -- The handles are where the curve leaves and arrives, from the position.
+    , handlePrevious : Point
+    , handleNext : Point
     }
 
 
 type alias NodeId =
     { pathIndex : Int, nodeIndex : Int }
-
-
-initLayer : Layer
-initLayer =
-    { paths =
-        [ [ { position = Point2d.origin
-            , handlePrevious = Vector2d.meters 0 -100
-            , handleNext = Vector2d.meters 0 100
-            }
-          , { position = Point2d.meters 200 0
-            , handlePrevious = Vector2d.meters 0 100
-            , handleNext = Vector2d.meters 0 -100
-            }
-          ]
-        ]
-    , red = 255
-    , green = 0
-    , blue = 100
-    }
-
-
-type ToBackend
-    = NoOpToBackend
-
-
-type ToFrontend
-    = NoOpToFrontend
-
-
-type alias Config a =
-    { a
-        | devicePixelRatio : Quantity Float (Rate WorldPixel Pixels)
-        , windowSize : Size
-        , currentKeys : List Keyboard.Key
-        , previousKeys : List Keyboard.Key
-    }
-
-
-init : Model
-init =
-    { mousePosition = Nothing
-    , mousePositionPrevious = Nothing
-    , mouseDownAt = Nothing
-    , wheelDownAt = Nothing
-    , cameraPosition = Point2d.origin
-    , undoHistory = []
-    , editorState = initEditorState
-    , redoHistory = []
-    , viewportHeight = Length.meters 2000
-    , meshCache = Dict.empty
-    , placingPoint = Nothing
-    }
-
-
-initEditorState =
-    { layers = Dict.fromList [ ( Id.fromInt 0, initLayer ) ]
-    , currentLayer = Id.fromInt 0
-    , selectedNodes = Set.empty
-    }
-
-
-getLayer : EditorState -> ( Id LayerId, Layer )
-getLayer editorState =
-    case Dict.get editorState.currentLayer editorState.layers of
-        Just layer ->
-            ( editorState.currentLayer, layer )
-
-        Nothing ->
-            Dict.toList editorState.layers |> List.head |> Maybe.withDefault ( Id.fromInt 0, initLayer )
-
-
-setLayer : Layer -> EditorState -> EditorState
-setLayer layer editorState =
-    if Dict.member editorState.currentLayer editorState.layers then
-        { editorState | layers = Dict.update editorState.currentLayer (\_ -> Just layer) editorState.layers }
-
-    else
-        case Dict.toList editorState.layers of
-            ( id, _ ) :: rest ->
-                { editorState | layers = ( id, layer ) :: rest |> Dict.fromList }
-
-            [] ->
-                { editorState | layers = [ ( Id.fromInt 0, layer ) ] |> Dict.fromList }
-
-
-nearestPathIndex : Config a -> Point2d Meters WorldCoordinate -> Bool -> Set NodeId -> Layer -> NodeId
-nearestPathIndex config point isSelectedLayer selection layer =
-    List.indexedMap
-        (\pathIndex path ->
-            pathToQuadraticSplines config Nothing isSelectedLayer selection pathIndex path
-                |> List.indexedMap
-                    (\index2 splines ->
-                        List.map
-                            (\spline ->
-                                ( { pathIndex = pathIndex, nodeIndex = index2 }, Geometry.findNearestPoint point spline |> .dist )
-                            )
-                            splines
-                    )
-        )
-        layer.paths
-        |> List.concat
-        |> List.concat
-        |> Quantity.minimumBy Tuple.second
-        |> Maybe.map Tuple.first
-        |> Maybe.withDefault { pathIndex = 0, nodeIndex = 0 }
-
-
-startPathSegment : Config a -> Point2d Meters WorldCoordinate -> Model -> Model
-startPathSegment config point model =
-    let
-        ( _, layer ) =
-            getLayer model.editorState
-
-        index : NodeId
-        index =
-            nearestPathIndex config point True model.editorState.selectedNodes layer
-    in
-    { model | placingPoint = Just { index = { index | nodeIndex = index.nodeIndex + 1 }, position = point } }
-
-
-fullPaths : Config a -> Layer -> Bool -> Model -> List (List PathSegment)
-fullPaths config layer isCurrentLayer model =
-    List.indexedMap
-        (\pathIndex path ->
-            case ( model.placingPoint, isCurrentLayer ) of
-                ( Just { index, position }, True ) ->
-                    if index.pathIndex == pathIndex then
-                        let
-                            mouseWorld : Vector2d Meters WorldCoordinate
-                            mouseWorld =
-                                case ( model.mouseDownAt, model.mousePosition ) of
-                                    ( Just mouseDownAt, Just mousePosition ) ->
-                                        Vector2d.from (screenToWorld config model mousePosition) mouseDownAt
-
-                                    _ ->
-                                        Vector2d.zero
-                        in
-                        List.take index.nodeIndex path
-                            ++ [ { position = position
-                                 , handleNext = mouseWorld
-                                 , handlePrevious = Vector2d.reverse mouseWorld
-                                 }
-                               ]
-                            ++ List.drop index.nodeIndex path
-
-                    else
-                        path
-
-                _ ->
-                    path
-        )
-        layer.paths
-
-
-finishPathSegment : Point2d Meters WorldCoordinate -> Model -> Model
-finishPathSegment point model =
-    let
-        ( _, layer ) =
-            getLayer model.editorState
-    in
-    case model.placingPoint of
-        Nothing ->
-            model
-
-        Just { index, position } ->
-            addEditorState
-                (setLayer
-                    { layer
-                        | paths =
-                            List.updateAt
-                                index.pathIndex
-                                (\path ->
-                                    List.take index.nodeIndex path
-                                        ++ [ { position = position
-                                             , handlePrevious = Vector2d.from position point
-                                             , handleNext = Vector2d.from point position
-                                             }
-                                           ]
-                                        ++ List.drop index.nodeIndex path
-                                )
-                                layer.paths
-                    }
-                    model.editorState
-                )
-                { model | placingPoint = Nothing }
-
-
-addEditorState : EditorState -> Model -> Model
-addEditorState newEditorState model =
-    { model
-        | editorState = newEditorState
-        , undoHistory = model.editorState :: model.undoHistory |> List.take 50
-        , redoHistory = []
-    }
-
-
-replaceEditorState : EditorState -> Model -> Model
-replaceEditorState newEditorState model =
-    { model | editorState = newEditorState }
-
-
-uiScale : { a | viewportHeight : Quantity Float Meters } -> Float
-uiScale model =
-    Quantity.ratio model.viewportHeight (Length.meters 800)
-
-
-updateMesh : Config a -> Model -> Model -> Model
-updateMesh config previousModel model =
-    { model
-        | meshCache =
-            Dict.map
-                (\layerId layer ->
-                    let
-                        isCurrentLayer =
-                            layerId == model.editorState.currentLayer
-
-                        maybeDragging =
-                            if isCurrentLayer then
-                                isDragging config model
-
-                            else
-                                Nothing
-                    in
-                    case
-                        ( Dict.get layerId model.meshCache
-                        , (model.editorState == previousModel.editorState)
-                            && not
-                                (Keyboard.keyPressed config Keyboard.Control
-                                    || Keyboard.keyPressed config Keyboard.Meta
-                                    || Keyboard.keyReleased config Keyboard.Control
-                                    || Keyboard.keyReleased config Keyboard.Meta
-                                )
-                            && (model.mousePosition == previousModel.mousePosition || (maybeDragging == Nothing && model.placingPoint == Nothing && not isCurrentLayer))
-                            && (model.viewportHeight == previousModel.viewportHeight || not isCurrentLayer)
-                        )
-                    of
-                        ( Just cache, True ) ->
-                            cache
-
-                        _ ->
-                            let
-                                fullPaths_ =
-                                    fullPaths config layer isCurrentLayer model
-
-                                maybeMouseWorldPosition : Maybe (Point2d Meters WorldCoordinate)
-                                maybeMouseWorldPosition =
-                                    case model.mousePosition of
-                                        Just mousePosition ->
-                                            screenToWorld config model mousePosition |> Just
-
-                                        Nothing ->
-                                            Nothing
-
-                                splines : List (List (QuadraticSpline2d Meters WorldCoordinate))
-                                splines =
-                                    List.indexedMap
-                                        (\pathIndex path ->
-                                            pathToQuadraticSplines
-                                                config
-                                                maybeDragging
-                                                isCurrentLayer
-                                                model.editorState.selectedNodes
-                                                pathIndex
-                                                path
-                                                |> List.concat
-                                        )
-                                        fullPaths_
-                            in
-                            { pathFillMesh =
-                                List.map
-                                    (\splines_ ->
-                                        List.map
-                                            (\spline ->
-                                                { position = QuadraticSpline2d.startPoint spline
-                                                , controlPoint = QuadraticSpline2d.secondControlPoint spline
-                                                }
-                                            )
-                                            splines_
-                                    )
-                                    splines
-                                    |> Shape.shapeToMesh_
-                            , pathMesh =
-                                List.indexedMap
-                                    (\pathIndex path ->
-                                        List.indexedMap
-                                            (\nodeIndex segment ->
-                                                drawSegment
-                                                    config
-                                                    maybeMouseWorldPosition
-                                                    maybeDragging
-                                                    splines
-                                                    isCurrentLayer
-                                                    model
-                                                    { pathIndex = pathIndex, nodeIndex = nodeIndex }
-                                                    segment
-                                            )
-                                            path
-                                    )
-                                    fullPaths_
-                                    |> List.concat
-                                    |> List.concat
-                                    |> WebGL.triangles
-                            }
-                )
-                model.editorState.layers
-    }
-
-
-drawSegment :
-    Config a
-    -> Maybe (Point2d Meters WorldCoordinate)
-    -> Maybe Dragging
-    -> List (List (QuadraticSpline2d Meters WorldCoordinate))
-    -> Bool
-    -> Model
-    -> NodeId
-    -> PathSegment
-    -> List ( Vertex, Vertex, Vertex )
-drawSegment config maybeMouseWorldPosition maybeDragging splines isCurrentLayer model index segment =
-    let
-        uiScale_ =
-            uiScale model
-
-        color =
-            if
-                isCurrentLayer
-                    && Set.member index model.editorState.selectedNodes
-            then
-                Math.Vector3.vec3 0 0.8 0.1
-
-            else
-                Math.Vector3.vec3 0 0 0
-
-        segment2 =
-            dragSegment
-                config
-                index
-                maybeDragging
-                isCurrentLayer
-                model.editorState.selectedNodes
-                segment
-
-        handlePrevious =
-            Point2d.translateBy segment2.handlePrevious segment2.position
-
-        handleNext =
-            Point2d.translateBy segment2.handleNext segment2.position
-
-        size =
-            3 * uiScale_
-
-        drawSquare p =
-            let
-                { x, y } =
-                    Point2d.toMeters p
-            in
-            [ ( { position = Math.Vector2.vec2 (x - size) (y - size)
-                , color = color
-                }
-              , { position = Math.Vector2.vec2 (x + size) (y - size)
-                , color = color
-                }
-              , { position = Math.Vector2.vec2 (x + size) (y + size)
-                , color = color
-                }
-              )
-            , ( { position = Math.Vector2.vec2 (x - size) (y - size)
-                , color = color
-                }
-              , { position = Math.Vector2.vec2 (x + size) (y + size)
-                , color = color
-                }
-              , { position = Math.Vector2.vec2 (x - size) (y + size)
-                , color = color
-                }
-              )
-            ]
-    in
-    drawSquare segment2.position
-        ++ drawSquare handlePrevious
-        ++ drawSquare handleNext
-        ++ (case ( maybeMouseWorldPosition, maybeDragging, ( isCurrentLayer, model.placingPoint ) ) of
-                ( Just mouseWorldPosition, Nothing, ( True, Nothing ) ) ->
-                    case
-                        List.concatMap
-                            (List.map (Geometry.findNearestPoint mouseWorldPosition))
-                            splines
-                            |> Quantity.minimumBy .dist
-                    of
-                        Just { pos } ->
-                            drawSquare pos
-
-                        Nothing ->
-                            []
-
-                _ ->
-                    []
-           )
-        ++ MatchPage.lineMesh
-            (Length.meters uiScale_)
-            color
-            (LineSegment2d.from
-                segment2.position
-                (Point2d.translateBy segment2.handleNext segment2.position)
-            )
-        ++ MatchPage.lineMesh
-            (Length.meters uiScale_)
-            color
-            (LineSegment2d.from
-                segment2.position
-                (Point2d.translateBy segment2.handlePrevious segment2.position)
-            )
-
-
-dragSegment : Config a -> NodeId -> Maybe Dragging -> Bool -> Set NodeId -> PathSegment -> PathSegment
-dragSegment config index maybeDragging isCurrentLayer selection pathSegment =
-    let
-        ctrlDown =
-            Keyboard.keyDown config Keyboard.Control || Keyboard.keyDown config Keyboard.Meta
-    in
-    case maybeDragging of
-        Just dragging ->
-            if isCurrentLayer && Set.member index selection then
-                case dragging.dragType of
-                    CenterPoint ->
-                        { pathSegment
-                            | position = Point2d.translateBy dragging.offset pathSegment.position
-                        }
-
-                    NextHandle ->
-                        let
-                            handleNext =
-                                Vector2d.plus dragging.offset pathSegment.handleNext
-                        in
-                        { pathSegment
-                            | handleNext = handleNext
-                            , handlePrevious =
-                                if ctrlDown then
-                                    Vector2d.reverse handleNext
-
-                                else
-                                    pathSegment.handlePrevious
-                        }
-
-                    PreviousHandle ->
-                        let
-                            handlePrevious =
-                                Vector2d.plus dragging.offset pathSegment.handlePrevious
-                        in
-                        { pathSegment
-                            | handlePrevious = handlePrevious
-                            , handleNext =
-                                if ctrlDown then
-                                    Vector2d.reverse handlePrevious
-
-                                else
-                                    pathSegment.handleNext
-                        }
-
-            else
-                pathSegment
-
-        Nothing ->
-            pathSegment
-
-
-pathToQuadraticSplines :
-    Config a
-    -> Maybe Dragging
-    -> Bool
-    -> Set NodeId
-    -> Int
-    -> List PathSegment
-    -> List (List (QuadraticSpline2d Meters WorldCoordinate))
-pathToQuadraticSplines config maybeDragging isSelectedLayer selection pathIndex path =
-    case path of
-        first :: rest ->
-            let
-                pathLength =
-                    List.length path
-            in
-            List.foldl
-                (\segment state ->
-                    let
-                        segment2 =
-                            dragSegment config
-                                { pathIndex = state.index.pathIndex
-                                , nodeIndex = modBy pathLength state.index.nodeIndex
-                                }
-                                maybeDragging
-                                isSelectedLayer
-                                selection
-                                segment
-                    in
-                    { index =
-                        { pathIndex = state.index.pathIndex
-                        , nodeIndex = state.index.nodeIndex + 1
-                        }
-                    , previousPoint = segment2
-                    , curves =
-                        state.curves
-                            ++ [ Geometry.cubicSplineToQuadratic
-                                    (Length.meters 1)
-                                    (CubicSpline2d.fromControlPoints
-                                        state.previousPoint.position
-                                        (Point2d.translateBy
-                                            state.previousPoint.handleNext
-                                            state.previousPoint.position
-                                        )
-                                        (Point2d.translateBy
-                                            segment2.handlePrevious
-                                            segment2.position
-                                        )
-                                        segment2.position
-                                    )
-                                    |> List.Nonempty.toList
-                               ]
-                    }
-                )
-                { index = { pathIndex = pathIndex, nodeIndex = 1 }
-                , previousPoint =
-                    dragSegment
-                        config
-                        { pathIndex = pathIndex, nodeIndex = 0 }
-                        maybeDragging
-                        isSelectedLayer
-                        selection
-                        first
-                , curves = []
-                }
-                (rest ++ [ first ])
-                |> .curves
-
-        [] ->
-            []
-
-
-animationFrame : Config a -> Model -> ( Model, Command FrontendOnly ToBackend Msg )
-animationFrame config model =
-    let
-        ( _, layer ) =
-            getLayer editorState
-
-        editorState =
-            model.editorState
-    in
-    ( if Keyboard.pressedUndo config then
-        case model.undoHistory of
-            head :: rest ->
-                { model
-                    | undoHistory = rest
-                    , editorState = head
-                    , redoHistory = editorState :: model.redoHistory
-                }
-
-            [] ->
-                model
-
-      else if Keyboard.pressedRedo config then
-        case model.redoHistory of
-            head :: rest ->
-                { model
-                    | redoHistory = rest
-                    , editorState = head
-                    , undoHistory = editorState :: model.undoHistory
-                }
-
-            [] ->
-                model
-
-      else if Keyboard.keyPressed config Keyboard.Delete then
-        if Set.isEmpty editorState.selectedNodes then
-            model
-
-        else
-            case model.placingPoint of
-                Just _ ->
-                    { model | placingPoint = Nothing }
-
-                Nothing ->
-                    addEditorState
-                        (setLayer
-                            { layer
-                                | paths =
-                                    List.indexedMap
-                                        (\pathIndex path ->
-                                            List.indexedMap Tuple.pair path
-                                                |> List.filterMap
-                                                    (\( nodeIndex, point ) ->
-                                                        if
-                                                            Set.member
-                                                                { pathIndex = pathIndex, nodeIndex = nodeIndex }
-                                                                editorState.selectedNodes
-                                                        then
-                                                            Nothing
-
-                                                        else
-                                                            Just point
-                                                    )
-                                        )
-                                        layer.paths
-                            }
-                            { editorState | selectedNodes = Set.empty }
-                        )
-                        model
-
-      else
-        model
-    , Command.none
-    )
-        |> Tuple.mapFirst (updateMesh config model)
-
-
-screenToWorld : Config a -> Model -> Point2d Pixels ScreenCoordinate -> Point2d Meters WorldCoordinate
-screenToWorld config model screenPosition =
-    let
-        camera : Camera3d Meters WorldCoordinate
-        camera =
-            MatchPage.camera model.cameraPosition model.viewportHeight
-
-        screenRectangle : Rectangle2d Pixels ScreenCoordinate
-        screenRectangle =
-            Rectangle2d.from
-                (Point2d.xy Quantity.zero (Quantity.toFloatQuantity config.windowSize.height))
-                (Point2d.xy (Quantity.toFloatQuantity config.windowSize.width) Quantity.zero)
-    in
-    Camera3d.ray camera screenRectangle screenPosition
-        |> Axis3d.originPoint
-        |> (\p -> Point3d.toMeters p |> (\a -> Point2d.meters a.x a.y))
 
 
 type DragType
@@ -738,675 +105,1357 @@ type DragType
 
 
 type alias Dragging =
-    { offset : Vector2d Meters WorldCoordinate, dragType : DragType, index : NodeId }
+    { offset : Point, dragType : DragType }
 
 
-isDragging : Config a -> Model -> Maybe Dragging
-isDragging config model =
-    case ( model.mouseDownAt, model.mousePosition ) of
-        ( Just mouseDownAt, Just mousePosition ) ->
+type alias Modifiers =
+    { ctrl : Bool, shift : Bool }
+
+
+sidebarWidth : Int
+sidebarWidth =
+    240
+
+
+gap : Int
+gap =
+    6
+
+
+{-| How near (UI pixels) the mouse must be to a point or its handle to take it.
+-}
+pointReach : Float
+pointReach =
+    8
+
+
+handleReach : Float
+handleReach =
+    10
+
+
+minZoom : Float
+minZoom =
+    0.01
+
+
+maxZoom : Float
+maxZoom =
+    50
+
+
+zoomStep : Float
+zoomStep =
+    1.2
+
+
+init : Model
+init =
+    { isOpen = False
+    , camera = { x = 100, y = 0 }
+    , zoom = 0.4
+    , state = initEditorState
+    , undoable = []
+    , redoable = []
+    , mouse = Nothing
+    , mouseDownAt = Nothing
+    , panning = False
+    , placing = Nothing
+    , ctrl = False
+    }
+
+
+initEditorState : EditorState
+initEditorState =
+    { layers = [ ( 0, initLayer ) ]
+    , currentLayer = 0
+    , selectedNodes = []
+    }
+
+
+initLayer : Layer
+initLayer =
+    { paths =
+        [ [ { position = { x = 0, y = 0 }
+            , handlePrevious = { x = 0, y = -100 }
+            , handleNext = { x = 0, y = 100 }
+            }
+          , { position = { x = 200, y = 0 }
+            , handlePrevious = { x = 0, y = 100 }
+            , handleNext = { x = 0, y = -100 }
+            }
+          ]
+        ]
+    , color = Color.rgb255 255 0 100
+    }
+
+
+
+-- POINTS
+
+
+add : Point -> Point -> Point
+add a b =
+    { x = a.x + b.x, y = a.y + b.y }
+
+
+sub : Point -> Point -> Point
+sub a b =
+    { x = a.x - b.x, y = a.y - b.y }
+
+
+neg : Point -> Point
+neg a =
+    { x = -a.x, y = -a.y }
+
+
+distance : Point -> Point -> Float
+distance a b =
+    sqrt ((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+
+
+toPoint : Coord UiPixels -> Point
+toPoint coord =
+    { x = toFloat (Coord.xRaw coord), y = toFloat (Coord.yRaw coord) }
+
+
+canvasWidthAndHeight : Coord UiPixels -> ( Float, Float )
+canvasWidthAndHeight windowSize =
+    let
+        box =
+            boxSize windowSize
+    in
+    ( toFloat (Coord.xRaw box), toFloat (Coord.yRaw box) )
+
+
+screenToWorld : Coord UiPixels -> Model -> Point -> Point
+screenToWorld windowSize model screen =
+    let
+        ( width, height ) =
+            canvasWidthAndHeight windowSize
+    in
+    { x = model.camera.x + (screen.x - width / 2) / model.zoom
+    , y = model.camera.y + (screen.y - height / 2) / model.zoom
+    }
+
+
+worldToScreen : ( Float, Float ) -> Model -> Point -> Point
+worldToScreen ( width, height ) model world =
+    { x = (world.x - model.camera.x) * model.zoom + width / 2
+    , y = (world.y - model.camera.y) * model.zoom + height / 2
+    }
+
+
+
+-- LAYERS
+
+
+{-| The current layer, or the first if the current one is gone.
+-}
+getLayer : EditorState -> ( Int, Layer )
+getLayer state =
+    case List.filter (\( id, _ ) -> id == state.currentLayer) state.layers of
+        found :: _ ->
+            found
+
+        [] ->
+            List.head state.layers |> Maybe.withDefault ( 0, initLayer )
+
+
+setLayer : Layer -> EditorState -> EditorState
+setLayer layer state =
+    let
+        ( id, _ ) =
+            getLayer state
+    in
+    if List.any (\( other, _ ) -> other == id) state.layers then
+        { state
+            | layers =
+                List.map
+                    (\( other, old ) ->
+                        if other == id then
+                            ( id, layer )
+
+                        else
+                            ( other, old )
+                    )
+                    state.layers
+        }
+
+    else
+        { state | layers = [ ( id, layer ) ] }
+
+
+addState : EditorState -> Model -> Model
+addState state model =
+    { model
+        | state = state
+        , undoable = model.state :: model.undoable |> List.take 50
+        , redoable = []
+    }
+
+
+addLayer : Layer -> Model -> Model
+addLayer layer model =
+    let
+        state =
+            model.state
+
+        id =
+            List.foldl (\( other, _ ) highest -> max other highest) 0 state.layers + 1
+    in
+    addState
+        { state | layers = state.layers ++ [ ( id, layer ) ], currentLayer = id, selectedNodes = [] }
+        model
+
+
+{-| Swaps the layer with the one above it (later in the list) or below it.
+-}
+moveLayer : Bool -> Int -> Model -> Model
+moveLayer up id model =
+    let
+        state =
+            model.state
+
+        swap layers =
+            case layers of
+                a :: b :: rest ->
+                    if up && Tuple.first a == id then
+                        b :: a :: rest
+
+                    else if not up && Tuple.first b == id then
+                        b :: a :: rest
+
+                    else
+                        a :: swap (b :: rest)
+
+                _ ->
+                    layers
+    in
+    addState { state | layers = swap state.layers } model
+
+
+
+-- CURVES
+
+
+{-| The points along the curve from a node to the next, from its position up to (leaving
+out) the next position. As many as it takes to look smooth at this zoom.
+-}
+curvePoints : Float -> Node -> Node -> List Point
+curvePoints zoom a b =
+    let
+        start =
+            a.position
+
+        firstControl =
+            add a.position a.handleNext
+
+        secondControl =
+            add b.position b.handlePrevious
+
+        end =
+            b.position
+
+        length =
+            distance start firstControl + distance firstControl secondControl + distance secondControl end
+
+        steps =
+            clamp 2 64 (ceiling (sqrt (length * zoom) * 1.5))
+
+        at t =
+            let
+                s =
+                    1 - t
+            in
+            { x = s * s * s * start.x + 3 * s * s * t * firstControl.x + 3 * s * t * t * secondControl.x + t * t * t * end.x
+            , y = s * s * s * start.y + 3 * s * s * t * firstControl.y + 3 * s * t * t * secondControl.y + t * t * t * end.y
+            }
+    in
+    List.range 0 (steps - 1)
+        |> List.map (\i -> at (toFloat i / toFloat steps))
+
+
+{-| The closed outline of a path.
+-}
+flattenPath : Float -> List Node -> List Point
+flattenPath zoom nodes =
+    case nodes of
+        first :: rest ->
+            List.map2 (curvePoints zoom) nodes (rest ++ [ first ])
+                |> List.concat
+
+        [] ->
+            []
+
+
+{-| The pieces of the outline, one for each curve, with the end of each.
+-}
+curves : Float -> List Node -> List (List Point)
+curves zoom nodes =
+    case nodes of
+        first :: rest ->
+            List.map2
+                (\a b -> curvePoints zoom a b ++ [ b.position ])
+                nodes
+                (rest ++ [ first ])
+
+        [] ->
+            []
+
+
+type alias Nearest =
+    { pathIndex : Int, nodeIndex : Int, position : Point, distance : Float }
+
+
+{-| The point of the current layer's curves nearest to a point, and which curve it is on
+(`nodeIndex` is the node the curve starts at).
+-}
+nearest : Float -> Point -> Layer -> Maybe Nearest
+nearest zoom point layer =
+    List.indexedMap
+        (\pathIndex path ->
+            List.indexedMap
+                (\nodeIndex polyline ->
+                    nearestOnPolyline point polyline
+                        |> Maybe.map
+                            (\found ->
+                                { pathIndex = pathIndex
+                                , nodeIndex = nodeIndex
+                                , position = found.position
+                                , distance = found.distance
+                                }
+                            )
+                )
+                (curves zoom path)
+                |> List.filterMap identity
+        )
+        layer.paths
+        |> List.concat
+        |> List.foldl
+            (\found best ->
+                case best of
+                    Just b ->
+                        if found.distance < b.distance then
+                            Just found
+
+                        else
+                            best
+
+                    Nothing ->
+                        Just found
+            )
+            Nothing
+
+
+nearestOnPolyline : Point -> List Point -> Maybe { position : Point, distance : Float }
+nearestOnPolyline point polyline =
+    case polyline of
+        first :: ((second :: _) as rest) ->
+            let
+                here =
+                    nearestOnSegment point first second
+            in
+            case nearestOnPolyline point rest of
+                Just later ->
+                    if later.distance < here.distance then
+                        Just later
+
+                    else
+                        Just here
+
+                Nothing ->
+                    Just here
+
+        [ only ] ->
+            Just { position = only, distance = distance point only }
+
+        [] ->
+            Nothing
+
+
+nearestOnSegment : Point -> Point -> Point -> { position : Point, distance : Float }
+nearestOnSegment point a b =
+    let
+        along =
+            sub b a
+
+        lengthSquared =
+            along.x * along.x + along.y * along.y
+
+        t =
+            if lengthSquared == 0 then
+                0
+
+            else
+                clamp 0 1 (((point.x - a.x) * along.x + (point.y - a.y) * along.y) / lengthSquared)
+
+        position =
+            { x = a.x + t * along.x, y = a.y + t * along.y }
+    in
+    { position = position, distance = distance point position }
+
+
+
+-- DRAGGING
+
+
+isSelected : EditorState -> NodeId -> Bool
+isSelected state index =
+    List.member index state.selectedNodes
+
+
+{-| The node as it is while dragging, if it is one of the selected.
+-}
+dragNode : Bool -> EditorState -> NodeId -> Maybe Dragging -> Node -> Node
+dragNode ctrl state index maybeDragging node =
+    case maybeDragging of
+        Just dragging ->
+            if isSelected state index then
+                case dragging.dragType of
+                    CenterPoint ->
+                        { node | position = add node.position dragging.offset }
+
+                    NextHandle ->
+                        let
+                            handleNext =
+                                add node.handleNext dragging.offset
+                        in
+                        { node
+                            | handleNext = handleNext
+                            , handlePrevious =
+                                if ctrl then
+                                    neg handleNext
+
+                                else
+                                    node.handlePrevious
+                        }
+
+                    PreviousHandle ->
+                        let
+                            handlePrevious =
+                                add node.handlePrevious dragging.offset
+                        in
+                        { node
+                            | handlePrevious = handlePrevious
+                            , handleNext =
+                                if ctrl then
+                                    neg handlePrevious
+
+                                else
+                                    node.handleNext
+                        }
+
+            else
+                node
+
+        Nothing ->
+            node
+
+
+dragPaths : Bool -> EditorState -> Maybe Dragging -> List (List Node) -> List (List Node)
+dragPaths ctrl state maybeDragging paths =
+    List.indexedMap
+        (\pathIndex path ->
+            List.indexedMap
+                (\nodeIndex node ->
+                    dragNode ctrl state { pathIndex = pathIndex, nodeIndex = nodeIndex } maybeDragging node
+                )
+                path
+        )
+        paths
+
+
+{-| What the mouse is dragging: the point or handle of the current layer nearest to where
+the button went down, if it is close enough, by how far the mouse has moved since.
+-}
+currentDrag : Coord UiPixels -> Model -> Maybe Dragging
+currentDrag windowSize model =
+    case ( model.mouseDownAt, model.mouse ) of
+        ( Just downAt, Just mouse ) ->
             let
                 ( _, layer ) =
-                    getLayer model.editorState
+                    getLayer model.state
 
-                uiScale_ =
-                    uiScale model
+                offset =
+                    sub (screenToWorld windowSize model mouse) downAt
+
+                candidates =
+                    List.concatMap
+                        (\path ->
+                            List.concatMap
+                                (\node ->
+                                    [ { distance = distance downAt node.position
+                                      , reach = pointReach / model.zoom
+                                      , dragType = CenterPoint
+                                      }
+                                    , { distance = distance downAt (add node.position node.handleNext)
+                                      , reach = handleReach / model.zoom
+                                      , dragType = NextHandle
+                                      }
+                                    , { distance = distance downAt (add node.position node.handlePrevious)
+                                      , reach = handleReach / model.zoom
+                                      , dragType = PreviousHandle
+                                      }
+                                    ]
+                                )
+                                path
+                        )
+                        layer.paths
+                        |> List.filter (\candidate -> candidate.distance < candidate.reach)
+                        |> List.sortBy .distance
+            in
+            case candidates of
+                best :: _ ->
+                    Just { offset = offset, dragType = best.dragType }
+
+                [] ->
+                    Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Which node of the current layer the mouse went down on, for `dragging`.
+-}
+draggedIndex : Model -> Maybe NodeId
+draggedIndex model =
+    case model.mouseDownAt of
+        Just downAt ->
+            let
+                ( _, layer ) =
+                    getLayer model.state
             in
             List.indexedMap
                 (\pathIndex path ->
                     List.indexedMap
-                        (\nodeIndex segment ->
-                            let
-                                centerDistance =
-                                    Vector2d.from mouseDownAt segment.position |> Vector2d.length
-
-                                nextDistance =
-                                    Vector2d.from
-                                        mouseDownAt
-                                        (Point2d.translateBy segment.handleNext segment.position)
-                                        |> Vector2d.length
-
-                                previousDistance =
-                                    Vector2d.from
-                                        mouseDownAt
-                                        (Point2d.translateBy segment.handlePrevious segment.position)
-                                        |> Vector2d.length
-
-                                offset =
-                                    Vector2d.from mouseDownAt (screenToWorld config model mousePosition)
-                            in
-                            [ if centerDistance |> Quantity.lessThan (Length.meters (7 * uiScale_)) then
-                                { distance = centerDistance
-                                , offset = offset
-                                , dragType = CenterPoint
-                                , index = { pathIndex = pathIndex, nodeIndex = nodeIndex }
-                                }
-                                    |> Just
-
-                              else
-                                Nothing
-                            , if nextDistance |> Quantity.lessThan (Length.meters (10 * uiScale_)) then
-                                { distance = nextDistance
-                                , offset = offset
-                                , dragType = NextHandle
-                                , index = { pathIndex = pathIndex, nodeIndex = nodeIndex }
-                                }
-                                    |> Just
-
-                              else
-                                Nothing
-                            , if previousDistance |> Quantity.lessThan (Length.meters (10 * uiScale_)) then
-                                { distance = previousDistance
-                                , offset = offset
-                                , dragType = PreviousHandle
-                                , index = { pathIndex = pathIndex, nodeIndex = nodeIndex }
-                                }
-                                    |> Just
-
-                              else
-                                Nothing
+                        (\nodeIndex node ->
+                            [ ( distance downAt node.position, pointReach )
+                            , ( distance downAt (add node.position node.handleNext), handleReach )
+                            , ( distance downAt (add node.position node.handlePrevious), handleReach )
                             ]
-                                |> List.filterMap identity
+                                |> List.filter (\( d, reach ) -> d < reach / model.zoom)
+                                |> List.map (\( d, _ ) -> ( d, { pathIndex = pathIndex, nodeIndex = nodeIndex } ))
                         )
                         path
                 )
                 layer.paths
                 |> List.concat
                 |> List.concat
-                |> Quantity.minimumBy .distance
-                |> Maybe.map (\a -> { offset = a.offset, dragType = a.dragType, index = a.index })
+                |> List.sortBy Tuple.first
+                |> List.head
+                |> Maybe.map Tuple.second
 
-        _ ->
+        Nothing ->
             Nothing
 
 
-handleMouseDown config model event =
+
+-- MOUSE
+
+
+{-| The left button went down on the canvas at this position (in UI pixels from its top
+left corner).
+-}
+mouseDown : Coord UiPixels -> Modifiers -> Coord UiPixels -> Model -> Model
+mouseDown windowSize modifiers position model =
     let
-        ( x, y ) =
-            event.pagePos
+        screen =
+            toPoint position
 
-        screenPosition : Point2d Pixels ScreenCoordinate
-        screenPosition =
-            Point2d.pixels x y
+        world =
+            screenToWorld windowSize model screen
 
-        worldPosition =
-            screenToWorld config model screenPosition
+        pressed =
+            { model | mouse = Just screen, mouseDownAt = Just world, ctrl = modifiers.ctrl }
     in
-    case event.button of
-        Html.Events.Extra.Mouse.MainButton ->
-            if x < layersViewWidth then
-                model
-
-            else
-                { model
-                    | mousePosition = Just screenPosition
-                    , mouseDownAt = Just worldPosition
-                }
-                    |> (\model2 ->
-                            case isDragging config model2 of
-                                Just dragging ->
-                                    let
-                                        editorState =
-                                            model2.editorState
-                                    in
-                                    replaceEditorState
-                                        { editorState
-                                            | selectedNodes =
-                                                if Keyboard.keyDown config Keyboard.Shift then
-                                                    if Set.member dragging.index editorState.selectedNodes then
-                                                        Set.remove dragging.index editorState.selectedNodes
-
-                                                    else
-                                                        Set.insert dragging.index editorState.selectedNodes
-
-                                                else
-                                                    Set.singleton dragging.index
-                                        }
-                                        model2
-
-                                Nothing ->
-                                    startPathSegment config worldPosition model2
-                       )
-
-        Html.Events.Extra.Mouse.MiddleButton ->
-            { model | mousePosition = Just screenPosition, wheelDownAt = Just worldPosition }
-
-        _ ->
-            model
-
-
-update : Config a -> Msg -> Model -> ( Model, Command FrontendOnly ToBackend Msg )
-update config msg model =
-    (case msg of
-        MouseDown event ->
-            ( handleMouseDown config model event, Command.none )
-
-        MouseUp event ->
+    case draggedIndex pressed of
+        Just index ->
             let
-                ( x, y ) =
-                    event.pagePos
-
-                screenPosition : Point2d Pixels ScreenCoordinate
-                screenPosition =
-                    Point2d.pixels x y
-
-                model2 =
-                    { model
-                        | mousePosition = Point2d.pixels x y |> Just
-                        , mouseDownAt = Nothing
-                    }
+                state =
+                    pressed.state
             in
-            ( case event.button of
-                Html.Events.Extra.Mouse.MainButton ->
-                    case isDragging config model of
-                        Just dragging ->
-                            let
-                                ( _, layer ) =
-                                    getLayer model.editorState
-                            in
-                            addEditorState
-                                (setLayer
-                                    { layer
-                                        | paths =
-                                            List.indexedMap
-                                                (\pathIndex path ->
-                                                    List.indexedMap
-                                                        (\nodeIndex segment ->
-                                                            dragSegment
-                                                                config
-                                                                { pathIndex = pathIndex, nodeIndex = nodeIndex }
-                                                                (Just dragging)
-                                                                True
-                                                                model.editorState.selectedNodes
-                                                                segment
-                                                        )
-                                                        path
-                                                )
-                                                layer.paths
-                                    }
-                                    model.editorState
-                                )
-                                model2
+            { pressed
+                | state =
+                    { state
+                        | selectedNodes =
+                            if modifiers.shift then
+                                if isSelected state index then
+                                    List.filter (\other -> other /= index) state.selectedNodes
+
+                                else
+                                    index :: state.selectedNodes
+
+                            else
+                                [ index ]
+                    }
+            }
+
+        Nothing ->
+            let
+                ( _, layer ) =
+                    getLayer pressed.state
+
+                insertAfter =
+                    case nearest pressed.zoom world layer of
+                        Just found ->
+                            { pathIndex = found.pathIndex, nodeIndex = found.nodeIndex + 1 }
 
                         Nothing ->
-                            finishPathSegment (screenToWorld config model screenPosition) model2
-
-                Html.Events.Extra.Mouse.MiddleButton ->
-                    { model
-                        | mousePosition = Point2d.pixels x y |> Just
-                        , wheelDownAt = Nothing
-                    }
-
-                _ ->
-                    model
-            , Command.none
-            )
-
-        MouseMoved event ->
-            if event.button == Html.Events.Extra.Mouse.MainButton then
-                let
-                    ( x, y ) =
-                        event.pagePos
-                in
-                ( { model
-                    | mousePosition = Point2d.pixels x y |> Just
-                    , mousePositionPrevious = model.mousePosition
-                    , cameraPosition =
-                        case ( model.mousePosition, model.mousePositionPrevious, model.wheelDownAt ) of
-                            ( Just mousePosition, Just mousePositionPrevious, Just _ ) ->
-                                Point2d.translateBy
-                                    (Vector2d.from
-                                        (screenToWorld config model mousePosition)
-                                        (screenToWorld config model mousePositionPrevious)
-                                    )
-                                    model.cameraPosition
-
-                            _ ->
-                                model.cameraPosition
-                  }
-                , Command.none
-                )
-
-            else
-                ( model, Command.none )
-
-        MouseWheel event ->
-            ( { model
-                | viewportHeight =
-                    Quantity.multiplyBy
-                        (if event.deltaY > 0 then
-                            1.2
-
-                         else
-                            1 / 1.2
-                        )
-                        model.viewportHeight
-              }
-            , Command.none
-            )
-
-        PressedLayer layerId ->
-            let
-                editorState =
-                    model.editorState
+                            { pathIndex = 0, nodeIndex = 0 }
             in
-            ( replaceEditorState
-                { editorState | currentLayer = layerId, selectedNodes = Set.empty }
-                model
-            , Command.none
-            )
-
-        PressedAddLayer ->
-            ( addLayer initLayer model, Command.none )
-
-        PressedRemoveLayer layerId ->
-            let
-                editorState =
-                    model.editorState
-            in
-            ( addEditorState { editorState | layers = Dict.remove layerId editorState.layers } model
-            , Command.none
-            )
-
-        TypedColor { red, green, blue } ->
-            let
-                ( _, layer ) =
-                    getLayer model.editorState
-            in
-            ( addEditorState
-                (setLayer { layer | red = red, green = green, blue = blue } model.editorState)
-                model
-            , Command.none
-            )
-
-        PressedSave ->
-            ( model
-            , Serialize.encodeToString Shape.codec { layers = model.editorState.layers }
-                |> Ports.writeToClipboard
-            )
-
-        PressedMoveLayerUp layerId ->
-            ( moveLayers True layerId model, Command.none )
-
-        PressedMoveLayerDown layerId ->
-            ( moveLayers False layerId model, Command.none )
-
-        PressedDuplicate ->
-            ( addLayer (getLayer model.editorState |> Tuple.second) model, Command.none )
-
-        MouseLeft _ ->
-            ( { model | mousePosition = Nothing }, Command.none )
-
-        TypedLoadFromClipboard text ->
-            ( case Serialize.decodeFromString Shape.codec text of
-                Ok ok ->
-                    addEditorState { initEditorState | layers = ok.layers } model
-
-                Err _ ->
-                    model
-            , Command.none
-            )
-
-        PressedMirrorX ->
-            let
-                ( _, layer ) =
-                    getLayer model.editorState
-
-                selectedPoints : List (Vector2d Meters WorldCoordinate)
-                selectedPoints =
-                    List.indexedMap
-                        (\pathIndex path ->
-                            List.indexedMap Tuple.pair path
-                                |> List.filterMap
-                                    (\( nodeIndex, segment ) ->
-                                        if
-                                            Set.member
-                                                { pathIndex = pathIndex, nodeIndex = nodeIndex }
-                                                model.editorState.selectedNodes
-                                        then
-                                            Vector2d.from Point2d.origin segment.position |> Just
-
-                                        else
-                                            Nothing
-                                    )
-                        )
-                        layer.paths
-                        |> List.concat
-
-                centerPoint : Point2d Meters WorldCoordinate
-                centerPoint =
-                    selectedPoints
-                        |> Vector2d.sum
-                        |> Vector2d.scaleBy (1 / toFloat (List.length selectedPoints))
-                        |> (\v -> Point2d.translateBy v Point2d.origin)
-            in
-            ( addEditorState
-                (setLayer
-                    { layer
-                        | paths =
-                            List.indexedMap
-                                (\pathIndex path ->
-                                    List.indexedMap
-                                        (\nodeIndex segment ->
-                                            if
-                                                Set.member
-                                                    { pathIndex = pathIndex, nodeIndex = nodeIndex }
-                                                    model.editorState.selectedNodes
-                                            then
-                                                let
-                                                    axis =
-                                                        Axis2d.withDirection Direction2d.y centerPoint
-                                                in
-                                                { position = Point2d.mirrorAcross axis segment.position
-                                                , handlePrevious = Vector2d.mirrorAcross axis segment.handlePrevious
-                                                , handleNext = Vector2d.mirrorAcross axis segment.handleNext
-                                                }
-
-                                            else
-                                                segment
-                                        )
-                                        path
-                                )
-                                layer.paths
-                    }
-                    model.editorState
-                )
-                model
-            , Command.none
-            )
-    )
-        |> Tuple.mapFirst (updateMesh config model)
+            { pressed | placing = Just { index = insertAfter, position = world } }
 
 
-addLayer : Layer -> Model -> Model
-addLayer layer model =
-    let
-        editorState =
-            model.editorState
-
-        layerId =
-            Dict.keys model.editorState.layers
-                |> List.maximumBy Id.toInt
-                |> Maybe.withDefault (Id.fromInt 0)
-                |> Id.increment
-    in
-    addEditorState
-        { editorState
-            | layers = Dict.insert layerId layer editorState.layers
-            , currentLayer = layerId
-            , selectedNodes = Set.empty
-        }
-        model
-
-
-moveLayers : Bool -> Id LayerId -> Model -> Model
-moveLayers moveUp layerId model =
-    let
-        editorState =
-            model.editorState
-    in
-    case Dict.toList editorState.layers |> List.findIndex (Tuple.first >> (==) layerId) of
-        Just index ->
-            addEditorState
-                { editorState
-                    | layers =
-                        Dict.toList editorState.layers
-                            |> List.swapAt
-                                index
-                                (if moveUp then
-                                    index - 1
-
-                                 else
-                                    index + 1
-                                )
-                            |> List.reverse
-                            |> Dict.fromList
-                }
-                model
-
+{-| The left button came up.
+-}
+mouseUp : Coord UiPixels -> Modifiers -> Model -> Model
+mouseUp windowSize modifiers model =
+    case model.mouseDownAt of
         Nothing ->
             model
 
+        Just _ ->
+            let
+                released =
+                    { model | mouseDownAt = Nothing, placing = Nothing, ctrl = modifiers.ctrl }
 
-updateFromBackend : ToFrontend -> Model -> ( Model, Command FrontendOnly ToBackend Msg )
-updateFromBackend msg model =
-    case msg of
-        NoOpToFrontend ->
-            ( model, Command.none )
+                ( _, layer ) =
+                    getLayer model.state
+            in
+            case currentDrag windowSize model of
+                Just drag ->
+                    if drag.offset == { x = 0, y = 0 } then
+                        released
+
+                    else
+                        addState
+                            (setLayer
+                                { layer | paths = dragPaths modifiers.ctrl model.state (Just drag) layer.paths }
+                                model.state
+                            )
+                            released
+
+                Nothing ->
+                    case ( model.placing, model.mouse ) of
+                        ( Just { index, position }, Just mouse ) ->
+                            let
+                                up =
+                                    screenToWorld windowSize model mouse
+
+                                node =
+                                    { position = position
+                                    , handlePrevious = sub up position
+                                    , handleNext = sub position up
+                                    }
+
+                                paths =
+                                    if List.isEmpty layer.paths then
+                                        [ [ node ] ]
+
+                                    else
+                                        List.indexedMap
+                                            (\pathIndex path ->
+                                                if pathIndex == index.pathIndex then
+                                                    List.take index.nodeIndex path
+                                                        ++ [ node ]
+                                                        ++ List.drop index.nodeIndex path
+
+                                                else
+                                                    path
+                                            )
+                                            layer.paths
+                            in
+                            addState (setLayer { layer | paths = paths } model.state) released
+
+                        _ ->
+                            released
 
 
-view : Config a -> Model -> Element Msg
-view config model =
-    Element.el
-        [ Element.width Element.fill
-        , Element.height Element.fill
-        , MatchPage.canvasView
-            config.windowSize
-            config.devicePixelRatio
-            (canvasView model)
-            |> Element.behindContent
-        , Element.htmlAttribute
-            (Html.Events.Extra.Mouse.onWithOptions
-                "mousedown"
-                { stopPropagation = False
-                , preventDefault = False
-                }
-                MouseDown
-            )
-        , Element.htmlAttribute (Html.Events.Extra.Mouse.onUp MouseUp)
-        , Element.htmlAttribute (Html.Events.Extra.Mouse.onMove MouseMoved)
-        , Element.htmlAttribute (Html.Events.Extra.Mouse.onLeave MouseLeft)
-        , Element.htmlAttribute (Html.Events.Extra.Wheel.onWheel MouseWheel)
-        , toolView config model |> Element.inFront
-        ]
-        Element.none
+{-| The mouse moved. `over` is where, if it is over the canvas; `by` how far it moved in UI
+pixels, which keeps track of it while a button is down and it has gone off the canvas.
+-}
+mouseMoved : Modifiers -> { over : Maybe (Coord UiPixels), by : Coord UiPixels } -> Model -> Model
+mouseMoved modifiers { over, by } model =
+    let
+        delta =
+            toPoint by
+
+        held =
+            model.mouseDownAt /= Nothing || model.panning
+    in
+    { model
+        | ctrl = modifiers.ctrl
+        , mouse =
+            case over of
+                Just position ->
+                    Just (toPoint position)
+
+                Nothing ->
+                    if held then
+                        Maybe.map (add delta) model.mouse
+
+                    else
+                        Nothing
+        , camera =
+            if model.panning then
+                sub model.camera { x = delta.x / model.zoom, y = delta.y / model.zoom }
+
+            else
+                model.camera
+    }
 
 
-toolView : Config a -> Model -> Element Msg
-toolView config model =
+startPan : Model -> Model
+startPan model =
+    { model | panning = True }
+
+
+endPan : Model -> Model
+endPan model =
+    { model | panning = False }
+
+
+{-| Zooms in by a factor, keeping the world point under the mouse where it is.
+-}
+zoomBy : Coord UiPixels -> Coord UiPixels -> Float -> Model -> Model
+zoomBy windowSize mouse factor model =
+    let
+        screen =
+            toPoint mouse
+
+        before =
+            screenToWorld windowSize model screen
+
+        zoom =
+            clamp minZoom maxZoom (model.zoom * factor)
+
+        ( width, height ) =
+            canvasWidthAndHeight windowSize
+    in
+    { model
+        | zoom = zoom
+        , camera =
+            { x = before.x - (screen.x - width / 2) / zoom
+            , y = before.y - (screen.y - height / 2) / zoom
+            }
+    }
+
+
+{-| The wheel turned over the canvas at this position: zooms (down is out).
+-}
+wheel : Coord UiPixels -> Coord UiPixels -> Int -> Model -> Model
+wheel windowSize mouse clicks model =
+    zoomBy windowSize mouse (zoomStep ^ toFloat clicks) model
+
+
+{-| Two fingers on the touchpad moved over the canvas: it follows them, or with Ctrl they
+zoom, or they pinched by this factor.
+-}
+scrolledBy : Coord UiPixels -> Coord UiPixels -> Bool -> ( Float, Float ) -> Float -> Model -> Model
+scrolledBy windowSize mouse ctrl ( dx, dy ) pinch model =
+    if pinch /= 1 then
+        zoomBy windowSize mouse pinch model
+
+    else if ctrl then
+        zoomBy windowSize mouse (e ^ (dy / 100)) model
+
+    else
+        { model | camera = sub model.camera { x = dx / model.zoom, y = dy / model.zoom } }
+
+
+
+-- EDITING
+
+
+{-| Removes the selected points.
+-}
+deleteSelected : Model -> Model
+deleteSelected model =
+    case model.placing of
+        Just _ ->
+            { model | placing = Nothing }
+
+        Nothing ->
+            if List.isEmpty model.state.selectedNodes then
+                model
+
+            else
+                let
+                    ( _, layer ) =
+                        getLayer model.state
+
+                    paths =
+                        List.indexedMap
+                            (\pathIndex path ->
+                                List.indexedMap Tuple.pair path
+                                    |> List.filter
+                                        (\( nodeIndex, _ ) ->
+                                            not (isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
+                                        )
+                                    |> List.map Tuple.second
+                            )
+                            layer.paths
+                            |> List.filter (\path -> not (List.isEmpty path))
+
+                    state =
+                        setLayer { layer | paths = paths } model.state
+                in
+                addState { state | selectedNodes = [] } model
+
+
+undo : Model -> Model
+undo model =
+    case model.undoable of
+        previous :: rest ->
+            { model | state = previous, undoable = rest, redoable = model.state :: model.redoable }
+
+        [] ->
+            model
+
+
+redo : Model -> Model
+redo model =
+    case model.redoable of
+        next :: rest ->
+            { model | state = next, redoable = rest, undoable = model.state :: model.undoable }
+
+        [] ->
+            model
+
+
+undoOrRedo : Bool -> Model -> Model
+undoOrRedo isRedo model =
+    if isRedo then
+        redo model
+
+    else
+        undo model
+
+
+{-| Flips the selected points left to right, about their middle.
+-}
+mirror : Model -> Model
+mirror model =
     let
         ( _, layer ) =
-            getLayer model.editorState
-    in
-    Element.column
-        [ Element.width (Element.px layersViewWidth)
-        , Element.height Element.fill
-        , Element.Background.color (Element.rgb 1 1 1)
-        , Element.Border.width 1
-        , Element.spacing 4
-        ]
-        [ layersView model.editorState.currentLayer model.editorState.layers
-        , Element.column
-            [ Element.spacing 4, Element.padding 4 ]
-            [ Element.Input.text
-                [ Element.padding 4 ]
-                { onChange =
-                    \text ->
-                        TypedColor
-                            { red = String.toInt text |> Maybe.withDefault layer.red
-                            , green = layer.green
-                            , blue = layer.blue
-                            }
-                , text = String.fromInt layer.red
-                , placeholder = Nothing
-                , label = Element.Input.labelLeft [] (Element.text "R")
-                }
-            , Element.Input.text
-                [ Element.padding 4 ]
-                { onChange =
-                    \text ->
-                        TypedColor
-                            { red = layer.red
-                            , green = String.toInt text |> Maybe.withDefault layer.green
-                            , blue = layer.blue
-                            }
-                , text = String.fromInt layer.green
-                , placeholder = Nothing
-                , label = Element.Input.labelLeft [] (Element.text "G")
-                }
-            , Element.Input.text
-                [ Element.padding 4 ]
-                { onChange =
-                    \text ->
-                        TypedColor
-                            { red = layer.red
-                            , green = layer.green
-                            , blue = String.toInt text |> Maybe.withDefault layer.blue
-                            }
-                , text = String.fromInt layer.blue
-                , placeholder = Nothing
-                , label = Element.Input.labelLeft [] (Element.text "B")
-                }
-            ]
-        , Ui.button buttonAttributes { onPress = PressedMirrorX, label = Element.text "Mirror X" }
-        , Ui.button buttonAttributes { onPress = PressedSave, label = Element.text "Save to clipboard" }
-        , Element.Input.text
-            [ Element.padding 4 ]
-            { onChange = TypedLoadFromClipboard
-            , text = ""
-            , placeholder = Element.Input.placeholder [] (Element.text "Load from clipboard") |> Just
-            , label = Element.Input.labelHidden "Load from clipboard"
+            getLayer model.state
+
+        selected : List Node
+        selected =
+            List.indexedMap
+                (\pathIndex path ->
+                    List.indexedMap Tuple.pair path
+                        |> List.filter (\( nodeIndex, _ ) -> isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
+                        |> List.map Tuple.second
+                )
+                layer.paths
+                |> List.concat
+
+        middle =
+            List.sum (List.map (\node -> node.position.x) selected) / toFloat (List.length selected)
+
+        flip node =
+            { position = { x = 2 * middle - node.position.x, y = node.position.y }
+            , handlePrevious = { x = -node.handlePrevious.x, y = node.handlePrevious.y }
+            , handleNext = { x = -node.handleNext.x, y = node.handleNext.y }
             }
-        , case model.mousePosition of
-            Just mousePosition ->
-                let
-                    { x, y } =
-                        screenToWorld config model mousePosition |> Point2d.toMeters
-                in
-                String.fromInt (round x)
-                    ++ ","
-                    ++ String.fromInt (round y)
-                    |> Element.text
-                    |> Element.el [ Element.alignBottom ]
+    in
+    if List.isEmpty selected then
+        model
 
-            Nothing ->
-                Element.none
-        ]
+    else
+        addState
+            (setLayer
+                { layer
+                    | paths =
+                        List.indexedMap
+                            (\pathIndex path ->
+                                List.indexedMap
+                                    (\nodeIndex node ->
+                                        if isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex } then
+                                            flip node
 
-
-buttonAttributes =
-    [ Element.padding 8
-    , Element.width Element.fill
-    , Element.Border.width 1
-    ]
-
-
-layersView : Id LayerId -> Dict (Id LayerId) Layer -> Element Msg
-layersView currentLayer layers =
-    List.map
-        (\( layerId, _ ) ->
-            Element.row
-                [ Element.width Element.fill ]
-                [ Ui.button
-                    ((if currentLayer == layerId then
-                        Element.Font.bold
-
-                      else
-                        Element.Font.regular
-                     )
-                        :: buttonAttributes
-                    )
-                    { onPress = PressedLayer layerId
-                    , label = "Layer " ++ String.fromInt (Id.toInt layerId) |> Element.text
-                    }
-                , Ui.button
-                    [ Element.padding 4
-                    , Element.height Element.fill
-                    , Element.Border.width 1
-                    , Element.Background.color (Element.rgb 0.8 0.8 0.8)
-                    ]
-                    { onPress = PressedMoveLayerUp layerId
-                    , label = Element.text "🡹"
-                    }
-                , Ui.button
-                    [ Element.padding 4
-                    , Element.height Element.fill
-                    , Element.Border.width 1
-                    , Element.Background.color (Element.rgb 0.8 0.8 0.8)
-                    ]
-                    { onPress = PressedMoveLayerDown layerId
-                    , label = Element.text "🡻"
-                    }
-                , Ui.button
-                    [ Element.padding 4
-                    , Element.height Element.fill
-                    , Element.Border.width 1
-                    , Element.Background.color (Element.rgb 0.8 0.8 0.8)
-                    , Element.Font.bold
-                    ]
-                    { onPress = PressedRemoveLayer layerId
-                    , label = Element.text "X"
-                    }
-                ]
-        )
-        (Dict.toList layers)
-        ++ [ Ui.button
-                buttonAttributes
-                { onPress = PressedAddLayer
-                , label = Element.text "Add layer"
+                                        else
+                                            node
+                                    )
+                                    path
+                            )
+                            layer.paths
                 }
-           , Ui.button
-                buttonAttributes
-                { onPress = PressedDuplicate
-                , label = Element.text "Duplicate"
-                }
-           ]
-        |> Element.column
-            [ Element.width Element.fill
-            , Element.Border.width 1
+                model.state
+            )
+            model
+
+
+onClick : T.UiId -> Model -> Model
+onClick id model =
+    case id of
+        T.OpenButton ->
+            { model | isOpen = not model.isOpen, mouseDownAt = Nothing, placing = Nothing, panning = False }
+
+        T.CloseButton ->
+            { model | isOpen = False, mouseDownAt = Nothing, placing = Nothing, panning = False }
+
+        T.Canvas ->
+            model
+
+        T.UndoButton ->
+            undo model
+
+        T.RedoButton ->
+            redo model
+
+        T.AddLayerButton ->
+            addLayer initLayer model
+
+        T.DuplicateButton ->
+            addLayer (getLayer model.state |> Tuple.second) model
+
+        T.MirrorButton ->
+            mirror model
+
+        T.LayersViewport ->
+            model
+
+        T.LayerButton layerId ->
+            let
+                state =
+                    model.state
+            in
+            { model | state = { state | currentLayer = layerId, selectedNodes = [] } }
+
+        T.MoveLayerUpButton layerId ->
+            moveLayer True layerId model
+
+        T.MoveLayerDownButton layerId ->
+            moveLayer False layerId model
+
+        T.RemoveLayerButton layerId ->
+            let
+                state =
+                    model.state
+            in
+            if List.length state.layers <= 1 then
+                model
+
+            else
+                addState
+                    { state
+                        | layers = List.filter (\( id2, _ ) -> id2 /= layerId) state.layers
+                        , selectedNodes = []
+                    }
+                    model
+
+        T.ColorButton index ->
+            case List.drop index Color.paintPalette |> List.head of
+                Just color ->
+                    let
+                        ( _, layer ) =
+                            getLayer model.state
+                    in
+                    addState (setLayer { layer | color = color } model.state) model
+
+                Nothing ->
+                    model
+
+
+
+-- VIEW
+
+
+title : Int -> Element UiId
+title width =
+    Ui.leftAndRight (Units.ui width)
+        (Ui.text "Vector editor")
+        (Ui.row 4
+            [ Ui.button { id = VectorEditor T.UndoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Undo")
+            , Ui.button { id = VectorEditor T.RedoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Redo")
+            , Ui.button { id = VectorEditor T.CloseButton, pad = Ui.paddingXY 6 0 } (Ui.text "×")
             ]
+        )
 
 
-layersViewWidth : number
-layersViewWidth =
+{-| The size of the canvas, from the window's: what's left beside the sidebar and under
+the title.
+-}
+boxSize : Coord UiPixels -> Coord UiPixels
+boxSize windowSize =
+    Coord.xy
+        (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
+        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title 1000)) - gap))
+
+
+view : Coord UiPixels -> Model -> Element UiId
+view windowSize model =
+    Ui.el
+        { pad = Ui.paddingXY 8 8, style = Ui.windowBorderAndFill }
+        (Ui.column gap
+            [ title (Coord.xRaw windowSize - 16)
+            , Ui.row gap
+                [ sidebar model
+                , canvasView windowSize model
+                ]
+            ]
+        )
+
+
+layersHeight : Int
+layersHeight =
     190
 
 
-canvasView : Model -> Size -> List Entity
-canvasView model canvasSize =
+sidebar : Model -> Element UiId
+sidebar model =
     let
-        viewMatrix : Mat4
-        viewMatrix =
-            WebGL.Matrices.viewProjectionMatrix
-                (MatchPage.camera model.cameraPosition model.viewportHeight)
-                { nearClipDepth = Length.meters 0.1
-                , farClipDepth = Length.meters 10
-                , aspectRatio =
-                    Quantity.ratio
-                        (Quantity.toFloatQuantity canvasSize.width)
-                        (Quantity.toFloatQuantity canvasSize.height)
-                }
+        ( currentId, _ ) =
+            getLayer model.state
+
+        ( _, currentLayer ) =
+            getLayer model.state
+
+        layerRow ( id, _ ) =
+            Ui.row 4
+                [ Ui.selectableButton
+                    { id = VectorEditor (T.LayerButton id), pad = Ui.paddingXY 8 3 }
+                    (id == currentId)
+                    (Ui.text ("Layer " ++ String.fromInt id))
+                , Ui.button { id = VectorEditor (T.MoveLayerUpButton id), pad = Ui.paddingXY 6 3 } (Ui.text "Up")
+                , Ui.button { id = VectorEditor (T.MoveLayerDownButton id), pad = Ui.paddingXY 6 3 } (Ui.text "Down")
+                , Ui.button { id = VectorEditor (T.RemoveLayerButton id), pad = Ui.paddingXY 6 3 } (Ui.text "×")
+                ]
+
+        colorButton index color =
+            Ui.selectableButton
+                { id = VectorEditor (T.ColorButton index), pad = Ui.paddingXY 3 3 }
+                (color == currentLayer.color)
+                (Ui.quads
+                    { size = Coord.xy 20 20
+                    , triangles = rectangle color 20 20
+                    }
+                )
+
+        colorRows =
+            Color.paintPalette
+                |> List.indexedMap colorButton
+                |> chunksOf 7
+                |> List.map (Ui.row 4)
     in
-    [ MatchPage.backgroundGrid model.cameraPosition (1 / Length.inMeters model.viewportHeight) canvasSize ]
-        ++ List.concatMap
-            (\( layerId, layer ) ->
-                case Dict.get layerId model.meshCache of
-                    Just cache ->
-                        FontRender.drawLayer
-                            (Math.Vector3.vec3
-                                (toFloat layer.red / 255)
-                                (toFloat layer.green / 255)
-                                (toFloat layer.blue / 255)
+    Ui.left (Units.ui sidebarWidth)
+        (Ui.column gap
+            ([ Ui.text "Layers"
+             , Ui.viewport
+                { id = VectorEditor T.LayersViewport, viewportHeight = Units.ui layersHeight }
+                (Ui.column 4 (List.map layerRow (List.reverse model.state.layers)))
+             , Ui.row 4
+                [ Ui.button { id = VectorEditor T.AddLayerButton, pad = Ui.paddingXY 8 3 } (Ui.text "Add layer")
+                , Ui.button { id = VectorEditor T.DuplicateButton, pad = Ui.paddingXY 8 3 } (Ui.text "Duplicate")
+                ]
+             , Ui.text "Colour of the layer"
+             ]
+                ++ colorRows
+                ++ [ Ui.button { id = VectorEditor T.MirrorButton, pad = Ui.paddingXY 8 3 } (Ui.text "Mirror selected points")
+                   , Ui.colorText Color.dimTextColor "Click: add a point (drag to"
+                   , Ui.colorText Color.dimTextColor "pull out its handles)"
+                   , Ui.colorText Color.dimTextColor "Click a point: select it (Shift adds)"
+                   , Ui.colorText Color.dimTextColor "Delete: remove selected points"
+                   , Ui.colorText Color.dimTextColor "Ctrl + drag a handle: mirror the other"
+                   , Ui.colorText Color.dimTextColor "Wheel: zoom. Middle button: move"
+                   ]
+            )
+        )
+
+
+chunksOf : Int -> List a -> List (List a)
+chunksOf n list =
+    if List.isEmpty list then
+        []
+
+    else
+        List.take n list :: chunksOf n (List.drop n list)
+
+
+canvasView : Coord UiPixels -> Model -> Element UiId
+canvasView windowSize model =
+    let
+        box =
+            boxSize windowSize
+    in
+    Ui.elWithId (VectorEditor T.Canvas)
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (Ui.quads
+            { size = box
+            , triangles =
+                rectangle Color.fillColor3 (toFloat (Coord.xRaw box)) (toFloat (Coord.yRaw box))
+                    ++ (canvasTriangles windowSize model
+                            |> Sprite.clipTo
+                                { left = 0
+                                , top = 0
+                                , right = toFloat (Coord.xRaw box)
+                                , bottom = toFloat (Coord.yRaw box)
+                                }
+                       )
+            }
+        )
+
+
+{-| The paths of the layer as they are now: dragged, with the point being placed in.
+-}
+shownPaths : Coord UiPixels -> Model -> Layer -> List (List Node)
+shownPaths windowSize model layer =
+    let
+        dragged =
+            dragPaths model.ctrl model.state (currentDrag windowSize model) layer.paths
+    in
+    case ( model.placing, model.mouse, model.mouseDownAt ) of
+        ( Just { index, position }, Just mouse, Just downAt ) ->
+            let
+                pulled =
+                    sub downAt (screenToWorld windowSize model mouse)
+
+                node =
+                    { position = position, handleNext = pulled, handlePrevious = neg pulled }
+            in
+            if List.isEmpty dragged then
+                [ [ node ] ]
+
+            else
+                List.indexedMap
+                    (\pathIndex path ->
+                        if pathIndex == index.pathIndex then
+                            List.take index.nodeIndex path ++ [ node ] ++ List.drop index.nodeIndex path
+
+                        else
+                            path
+                    )
+                    dragged
+
+        _ ->
+            dragged
+
+
+canvasTriangles : Coord UiPixels -> Model -> List (Sprite.Triangle UiPixels)
+canvasTriangles windowSize model =
+    let
+        size =
+            canvasWidthAndHeight windowSize
+
+        toScreen =
+            worldToScreen size model
+
+        ( currentId, currentLayer ) =
+            getLayer model.state
+
+        layerTriangles ( id, layer ) =
+            let
+                drawn =
+                    if id == currentId then
+                        shownPaths windowSize model layer
+
+                    else
+                        layer.paths
+            in
+            List.map (\path -> flattenPath model.zoom path |> List.map toScreen) drawn
+                |> Fill.fill
+                |> List.map
+                    (\( a, b, c ) ->
+                        Sprite.triangle layer.color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y )
+                    )
+
+        paths =
+            shownPaths windowSize model currentLayer
+
+        indicator =
+            case ( model.mouse, model.mouseDownAt ) of
+                ( Just mouse, Nothing ) ->
+                    nearest model.zoom (screenToWorld windowSize model mouse) currentLayer
+                        |> Maybe.map (\found -> square Color.successColor 3 (toScreen found.position))
+                        |> Maybe.withDefault []
+
+                _ ->
+                    []
+    in
+    grid size model
+        ++ List.concatMap layerTriangles model.state.layers
+        ++ List.concatMap (outline model.zoom toScreen) paths
+        ++ List.concat
+            (List.indexedMap
+                (\pathIndex path ->
+                    List.concat
+                        (List.indexedMap
+                            (\nodeIndex node ->
+                                nodeTriangles
+                                    toScreen
+                                    (isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
+                                    node
                             )
-                            cache.pathFillMesh
-                            Mat4.identity
-                            viewMatrix
-                            ++ (if layerId == model.editorState.currentLayer then
-                                    [ WebGL.entityWith
-                                        [ WebGL.Settings.cullFace WebGL.Settings.back ]
-                                        MatchPage.vertexShader
-                                        MatchPage.fragmentShader
-                                        cache.pathMesh
-                                        { view = viewMatrix
-                                        , model = Mat4.identity
-                                        }
-                                    ]
+                            path
+                        )
+                )
+                paths
+            )
+        ++ indicator
+
+
+outline : Float -> (Point -> Point) -> List Node -> List (Sprite.Triangle UiPixels)
+outline zoom toScreen path =
+    let
+        points =
+            flattenPath zoom path |> List.map toScreen
+    in
+    case points of
+        first :: rest ->
+            List.map2 (line Color.dimTextColor 1) points (rest ++ [ first ])
+                |> List.concat
+
+        [] ->
+            []
+
+
+nodeTriangles : (Point -> Point) -> Bool -> Node -> List (Sprite.Triangle UiPixels)
+nodeTriangles toScreen selected node =
+    let
+        color =
+            if selected then
+                Color.rgb255 0 204 26
+
+            else
+                Color.textColor
+
+        center =
+            toScreen node.position
+
+        next =
+            toScreen (add node.position node.handleNext)
+
+        previous =
+            toScreen (add node.position node.handlePrevious)
+    in
+    line color 1 center next
+        ++ line color 1 center previous
+        ++ square color 3 center
+        ++ square color 3 next
+        ++ square color 3 previous
+
+
+square : Color -> Float -> Point -> List (Sprite.Triangle UiPixels)
+square color radius center =
+    [ Sprite.triangle
+        color
+        ( center.x - radius, center.y - radius )
+        ( center.x + radius, center.y - radius )
+        ( center.x + radius, center.y + radius )
+    , Sprite.triangle
+        color
+        ( center.x - radius, center.y - radius )
+        ( center.x + radius, center.y + radius )
+        ( center.x - radius, center.y + radius )
+    ]
+
+
+{-| A straight line of this thickness.
+-}
+line : Color -> Float -> Point -> Point -> List (Sprite.Triangle UiPixels)
+line color thickness a b =
+    let
+        length =
+            distance a b
+    in
+    if length == 0 then
+        []
+
+    else
+        let
+            nx =
+                -(b.y - a.y) / length * thickness / 2
+
+            ny =
+                (b.x - a.x) / length * thickness / 2
+        in
+        [ Sprite.triangle color ( a.x + nx, a.y + ny ) ( b.x + nx, b.y + ny ) ( b.x - nx, b.y - ny )
+        , Sprite.triangle color ( a.x + nx, a.y + ny ) ( b.x - nx, b.y - ny ) ( a.x - nx, a.y - ny )
+        ]
+
+
+rectangle : Color -> Float -> Float -> List (Sprite.Triangle UiPixels)
+rectangle color width height =
+    [ Sprite.triangle color ( 0, 0 ) ( width, 0 ) ( width, height )
+    , Sprite.triangle color ( 0, 0 ) ( width, height ) ( 0, height )
+    ]
+
+
+{-| Lines every so often in the world, at 1, 2 or 5 times a power of ten, far enough apart
+to be told apart. The ones through the origin are brighter.
+-}
+grid : ( Float, Float ) -> Model -> List (Sprite.Triangle UiPixels)
+grid ( width, height ) model =
+    let
+        wanted =
+            24 / model.zoom
+
+        magnitude =
+            10 ^ toFloat (floor (logBase 10 wanted))
+
+        step =
+            [ 1, 2, 5, 10 ]
+                |> List.map (\factor -> factor * magnitude)
+                |> List.filter (\candidate -> candidate >= wanted)
+                |> List.head
+                |> Maybe.withDefault (10 * magnitude)
+
+        toScreen =
+            worldToScreen ( width, height ) model
+
+        lines from to screenLength isVertical =
+            List.range (ceiling (from / step)) (floor (to / step))
+                |> List.concatMap
+                    (\i ->
+                        let
+                            world =
+                                toFloat i * step
+
+                            color =
+                                if i == 0 then
+                                    Color.dimTextColor
 
                                 else
-                                    []
-                               )
+                                    Color.fillColor2
+                        in
+                        if isVertical then
+                            let
+                                x =
+                                    (toScreen { x = world, y = 0 }).x
+                            in
+                            line color 1 { x = x, y = 0 } { x = x, y = screenLength }
 
-                    Nothing ->
-                        []
-            )
-            (Dict.toList model.editorState.layers)
+                        else
+                            let
+                                y =
+                                    (toScreen { x = 0, y = world }).y
+                            in
+                            line color 1 { x = 0, y = y } { x = screenLength, y = y }
+                    )
+
+        topLeft =
+            { x = model.camera.x - width / 2 / model.zoom, y = model.camera.y - height / 2 / model.zoom }
+
+        bottomRight =
+            { x = model.camera.x + width / 2 / model.zoom, y = model.camera.y + height / 2 / model.zoom }
+    in
+    lines topLeft.x bottomRight.x height True
+        ++ lines topLeft.y bottomRight.y width False
+
+
+limits : App.Limits
+limits =
+    let
+        sidebarHeight =
+            Coord.yRaw (Ui.size (sidebar init))
+
+        titleHeight =
+            Coord.yRaw (Ui.size (title 1000))
+    in
+    { min = Coord.xy (16 + sidebarWidth + gap + 200) (16 + titleHeight + gap + sidebarHeight)
+    , preferred = Coord.xy 1100 800
+    , max = Coord.xy 100000 100000
+    }
