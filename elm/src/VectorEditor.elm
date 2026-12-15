@@ -39,11 +39,13 @@ drawing are in its own units, "world" coordinates, with y down like the screen.
 import App
 import Color exposing (Color)
 import Coord exposing (Coord)
+import Image
 import Sprite
 import Ui exposing (Element)
 import UiId exposing (UiId(..))
 import Units exposing (UiPixels)
 import VectorEditor.Fill as Fill exposing (Point)
+import VectorEditor.Raster as Raster
 import VectorEditor.Types as T
 
 
@@ -68,6 +70,9 @@ type alias Model =
     -- dragged out.
     , placing : Maybe { index : NodeId, position : Point }
     , ctrl : Bool
+
+    -- The icon preview's size, in pixels across.
+    , iconSize : Int
     }
 
 
@@ -162,6 +167,7 @@ init =
     , panning = False
     , placing = Nothing
     , ctrl = False
+    , iconSize = 32
     }
 
 
@@ -1061,6 +1067,9 @@ onClick id model =
         T.LayersViewport ->
             model
 
+        T.IconSizeButton size ->
+            { model | iconSize = size }
+
         T.LayerButton layerId ->
             let
                 state =
@@ -1136,7 +1145,7 @@ view windowSize model =
         (Ui.column gap
             [ title (Coord.xRaw windowSize - 16)
             , Ui.row gap
-                [ sidebar model
+                [ sidebar windowSize model
                 , canvasView windowSize model
                 ]
             ]
@@ -1148,8 +1157,8 @@ layersHeight =
     190
 
 
-sidebar : Model -> Element UiId
-sidebar model =
+sidebar : Coord UiPixels -> Model -> Element UiId
+sidebar windowSize model =
     let
         ( currentId, _ ) =
             getLayer model.state
@@ -1199,13 +1208,105 @@ sidebar model =
              , Ui.text "Colour of the layer"
              ]
                 ++ colorRows
-                ++ [ Ui.button
+                ++ [ Ui.text "Icon preview (3x)"
+                   , Ui.row 4 (List.map (iconSizeButton model) iconSizes)
+                   , preview windowSize model
+                   , Ui.button
                         { id = VectorEditor T.MirrorButton, pad = Ui.paddingXY 8 3 }
                         (Ui.text "Mirror selected points")
-                   , previewView (Coord.xy 48 48) model
                    ]
             )
         )
+
+
+iconSizes : List Int
+iconSizes =
+    [ 16, 32, 64 ]
+
+
+iconSizeButton : Model -> Int -> Element UiId
+iconSizeButton model size =
+    Ui.selectableButton
+        { id = VectorEditor (T.IconSizeButton size), pad = Ui.paddingXY 8 3 }
+        (size == model.iconSize)
+        (Ui.text (String.fromInt size))
+
+
+{-| The part of the drawing that becomes the icon, in world coordinates.
+-}
+iconFrame : { left : Float, top : Float, size : Float }
+iconFrame =
+    { left = -28, top = -128, size = 256 }
+
+
+{-| How much bigger than a pixel the preview draws the icon's pixels.
+-}
+previewScale : Int
+previewScale =
+    3
+
+
+{-| The icon: the frame of the drawing, rasterized with the layers as they are now.
+-}
+iconImage : Coord UiPixels -> Model -> Image.Image
+iconImage windowSize model =
+    let
+        pixelsPerUnit =
+            toFloat model.iconSize / iconFrame.size
+
+        toPixels point =
+            { x = (point.x - iconFrame.left) * pixelsPerUnit
+            , y = (point.y - iconFrame.top) * pixelsPerUnit
+            }
+
+        ( currentId, _ ) =
+            getLayer model.state
+
+        rasterLayer ( id, layer ) =
+            let
+                value =
+                    Color.toInt layer.color
+
+                drawn =
+                    if id == currentId then
+                        shownPaths windowSize model layer
+
+                    else
+                        layer.paths
+            in
+            { red = value // 16777216
+            , green = modBy 256 (value // 65536)
+            , blue = modBy 256 (value // 256)
+            , alpha = modBy 256 value
+            , polygons = List.map (\path -> flattenPath (pixelsPerUnit * 4) path |> List.map toPixels) drawn
+            }
+    in
+    Image.fromPixels
+        { width = model.iconSize
+        , height = model.iconSize
+        , pixels = Raster.raster { size = model.iconSize, samples = 4 } (List.map rasterLayer model.state.layers)
+        }
+
+
+preview : Coord UiPixels -> Model -> Element UiId
+preview windowSize model =
+    let
+        biggest =
+            previewScale * List.foldl max 0 iconSizes
+
+        shown =
+            previewScale * model.iconSize
+    in
+    Ui.triangles
+        { size = Coord.xy biggest biggest
+        , triangles =
+            rectangle Color.fillColor3 (toFloat biggest) (toFloat biggest)
+                ++ (Sprite.image (iconImage windowSize model)
+                        |> Sprite.scaleAndMove (toFloat previewScale) ( 0, 0 )
+                        |> Sprite.clipTo { left = 0, top = 0, right = toFloat shown, bottom = toFloat shown }
+                        |> Sprite.sampled Sprite.Nearest
+                   )
+        }
 
 
 chunksOf : Int -> List a -> List (List a)
@@ -1235,26 +1336,6 @@ canvasView windowSize model =
                                 , top = 0
                                 , right = toFloat (Coord.xRaw box)
                                 , bottom = toFloat (Coord.yRaw box)
-                                }
-                       )
-            }
-        )
-
-
-previewView : Coord UiPixels -> Model -> Element UiId
-previewView windowSize model =
-    Ui.elWithId (VectorEditor T.Canvas)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles
-            { size = windowSize
-            , triangles =
-                rectangle Color.fillColor3 (toFloat (Coord.xRaw windowSize)) (toFloat (Coord.yRaw windowSize))
-                    ++ (previewTriangles windowSize { model | zoom = 1, camera = { x = 0, y = 0 } }
-                            |> Sprite.clipTo
-                                { left = 0
-                                , top = 0
-                                , right = toFloat (Coord.xRaw windowSize)
-                                , bottom = toFloat (Coord.yRaw windowSize)
                                 }
                        )
             }
@@ -1294,24 +1375,6 @@ shownPaths windowSize model layer =
 
         _ ->
             dragged
-
-
-previewTriangles : Coord UiPixels -> Model -> List (Sprite.Triangle UiPixels)
-previewTriangles windowSize model =
-    let
-        size =
-            canvasWidthAndHeight windowSize
-
-        toScreen =
-            worldToScreen size model
-
-        ( currentId, currentLayer ) =
-            getLayer model.state
-
-        paths =
-            shownPaths windowSize model currentLayer
-    in
-    List.concatMap (layerTriangles currentId windowSize model) model.state.layers
 
 
 layerTriangles : a -> Coord UiPixels -> Model -> ( a, Layer ) -> List (Sprite.Triangle units)
@@ -1359,6 +1422,7 @@ canvasTriangles windowSize model =
     in
     grid size model
         ++ List.concatMap (layerTriangles currentId windowSize model) model.state.layers
+        ++ frameOutline toScreen
         ++ List.concatMap (outline model.zoom toScreen) paths
         ++ List.concat
             (List.indexedMap
@@ -1377,6 +1441,32 @@ canvasTriangles windowSize model =
                 paths
             )
         ++ indicator
+
+
+{-| The edge of the icon's frame.
+-}
+frameOutline : (Point -> Point) -> List (Sprite.Triangle UiPixels)
+frameOutline toScreen =
+    let
+        corner dx dy =
+            toScreen { x = iconFrame.left + dx * iconFrame.size, y = iconFrame.top + dy * iconFrame.size }
+
+        topLeft =
+            corner 0 0
+
+        topRight =
+            corner 1 0
+
+        bottomRight =
+            corner 1 1
+
+        bottomLeft =
+            corner 0 1
+    in
+    line Color.linkColor 1 topLeft topRight
+        ++ line Color.linkColor 1 topRight bottomRight
+        ++ line Color.linkColor 1 bottomRight bottomLeft
+        ++ line Color.linkColor 1 bottomLeft topLeft
 
 
 outline : Float -> (Point -> Point) -> List Node -> List (Sprite.Triangle UiPixels)
@@ -1532,7 +1622,7 @@ limits : App.Limits
 limits =
     let
         sidebarHeight =
-            Coord.yRaw (Ui.size (sidebar init))
+            Coord.yRaw (Ui.size (sidebar (Coord.xy 1100 800) init))
 
         titleHeight =
             Coord.yRaw (Ui.size (title 1000))

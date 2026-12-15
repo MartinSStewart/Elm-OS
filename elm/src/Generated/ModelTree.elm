@@ -5979,7 +5979,7 @@ field_VectorEditor_Layer put value i =
 
 
 tree_VectorEditor_Model put value =
-    ModelTree.record [ "isOpen", "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl" ] (field_VectorEditor_Model put value)
+    ModelTree.record [ "isOpen", "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize" ] (field_VectorEditor_Model put value)
 
 
 field_VectorEditor_Model put value i =
@@ -6014,8 +6014,11 @@ field_VectorEditor_Model put value i =
         9 ->
             ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "index", \() -> tree_VectorEditor_NodeId (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | index = x1 })) value1.index ), ( "position", \() -> tree_VectorEditor_Fill_Point (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | position = x1 })) value1.position ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | placing = x })) value.placing
 
-        _ ->
+        10 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | ctrl = x })) value.ctrl
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | iconSize = x })) value.iconSize
 
 
 tree_VectorEditor_Node put value =
@@ -6089,6 +6092,9 @@ tree_VectorEditor_Types_UiId put value =
         VectorEditor.Types.LayersViewport ->
             ModelTree.variant "LayersViewport" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
+        VectorEditor.Types.IconSizeButton _ ->
+            ModelTree.variant "IconSizeButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
         VectorEditor.Types.LayerButton _ ->
             ModelTree.variant "LayerButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
@@ -6133,6 +6139,9 @@ args_VectorEditor_Types_UiId put value i =
 
         VectorEditor.Types.LayersViewport ->
             ModelTree.noChild i
+
+        VectorEditor.Types.IconSizeButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.IconSizeButton new))) a0
 
         VectorEditor.Types.LayerButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.LayerButton new))) a0

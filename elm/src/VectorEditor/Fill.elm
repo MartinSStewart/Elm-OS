@@ -1,4 +1,4 @@
-module VectorEditor.Fill exposing (Point, fill)
+module VectorEditor.Fill exposing (Edge, Point, edges, fill, xAt)
 
 {-| Filling closed shapes with flat triangles, which is all the renderer draws.
 
@@ -35,18 +35,25 @@ point to its first.
 fill : List (List Point) -> List ( Point, Point, Point )
 fill polygons =
     let
-        edges : List Edge
-        edges =
-            List.concatMap polygonEdges polygons
+        sorted : List Edge
+        sorted =
+            edges polygons
                 |> List.sortBy .y0
 
         ys : List Float
         ys =
-            List.concatMap (\edge -> [ edge.y0, edge.y1 ]) edges
+            List.concatMap (\edge -> [ edge.y0, edge.y1 ]) sorted
                 |> List.sort
                 |> dedupe
     in
-    sweep ys edges [] []
+    sweep ys sorted [] []
+
+
+{-| The edges of closed polygons that aren't level, each pointing down.
+-}
+edges : List (List Point) -> List Edge
+edges polygons =
+    List.concatMap polygonEdges polygons
 
 
 polygonEdges : List Point -> List Edge
@@ -148,6 +155,8 @@ startedBy y pending started =
             ( started, [] )
 
 
+{-| Where the edge is at a y between its ends.
+-}
 xAt : Edge -> Float -> Float
 xAt edge y =
     edge.x0 + (y - edge.y0) / (edge.y1 - edge.y0) * (edge.x1 - edge.x0)
