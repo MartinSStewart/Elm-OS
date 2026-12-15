@@ -533,6 +533,7 @@ type alias Model =
 
     -- How the data disk is (the host says): low on space, or not written to.
     , storage : HostMessage.StorageState
+    , showAppList : Bool
     }
 
 
@@ -685,6 +686,7 @@ init =
     , outOfMemory = []
     , memoryLow = False
     , storage = { low = False, freeMiB = 0, notSaving = Nothing }
+    , showAppList = False
     }
 
 
@@ -1526,13 +1528,16 @@ step event model =
                         code
 
                 model2 =
-                    if down && repeat == False then
+                    if down && not repeat then
                         { model | lastPressedKeys = code :: List.take 4 model.lastPressedKeys }
 
                     else
                         model
             in
-            if key == PrintScreen then
+            if key == Windows && down && not repeat then
+                ( { model | showAppList = not model.showAppList }, [] )
+
+            else if key == PrintScreen then
                 let
                     display : Display
                     display =
@@ -2190,6 +2195,9 @@ appButton id =
         UiSourceMapLine _ ->
             Nothing
 
+        AppListOverlay ->
+            Nothing
+
 
 appIsOpen : App -> Model -> Bool
 appIsOpen app model =
@@ -2572,6 +2580,9 @@ clickElement model id =
         UiSourceMapLine _ ->
             -- Its click goes to `openSource`, before any element's.
             ( model, [] )
+
+        AppListOverlay ->
+            ( { model | showAppList = False }, [] )
 
 
 {-| A click on one of the ASCII collab app's elements.
@@ -3705,6 +3716,9 @@ dragSelect focus mouse position model =
         Lazy _ ->
             model
 
+        AppListOverlay ->
+            model
+
 
 {-| Selects in the Code app's text box while the mouse drags.
 -}
@@ -4503,7 +4517,20 @@ displayUi model display =
                 )
             )
             (windows model display)
-        ++ [ -- The brightness or the volume slider, whichever changed last: they go in the same place.
+        ++ [ ( Coord.origin
+             , if model.showAppList then
+                Ui.elWithSize
+                    { size = Display.uiSize display
+                    , pad = Ui.paddingXY 0 0
+                    , style = Ui.FillOnly (Color.rgba255 0 0 0 150)
+                    }
+                    (\size -> Ui.center { size = size } (Ui.row 0 (appOpenList display model)))
+                    |> Ui.elWithId AppListOverlay { pad = Ui.paddingXY 0 0, style = Ui.NoBorderOrFill }
+
+               else
+                Ui.empty
+             )
+           , -- The brightness or the volume slider, whichever changed last: they go in the same place.
              if adjustedAt model.volume.lastAdjusted > adjustedAt model.brightness.lastAdjusted then
                 SoundVolume.view
                     (Display.uiSize display)
@@ -5209,6 +5236,99 @@ clock room model =
 -- TOOLBAR AND ABOUT PAGE
 
 
+appOpenList : Display -> Model -> List (Ui.Element UiId)
+appOpenList display model =
+    let
+        openHere app =
+            shownOn display app model
+
+        small =
+            Ui.paddingXY 6 3
+    in
+    [ Ui.selectableButton
+        { id = About About.Types.OpenButton, pad = small }
+        (openHere AboutApp)
+        (Ui.text "About")
+    , Ui.selectableButton { id = NewsButton, pad = small } (openHere NewsApp) (Ui.text "Wikipedia")
+    , Ui.selectableButton
+        { id = HackerNews HackerNews.Types.OpenButton, pad = small }
+        (openHere HackerNewsApp)
+        (Ui.text "Hacker news")
+    , Ui.selectableButton
+        { id = Email Email.Types.OpenButton, pad = small }
+        (openHere EmailApp)
+        (Ui.text "Email")
+    , Ui.selectableButton
+        { id = WebViewer WebViewer.Types.OpenButton, pad = small }
+        (openHere WebViewerApp)
+        (Ui.text "Web viewer")
+    , Ui.selectableButton
+        { id = AsciiCollab AsciiCollab.Types.OpenButton, pad = small }
+        (openHere AsciiCollabApp)
+        (Ui.text "ASCII collab")
+    , Ui.selectableButton
+        { id = CalculatorButton, pad = small }
+        (openHere CalculatorApp)
+        (Ui.text "Calculator")
+    , Ui.selectableButton
+        { id = TicTacToeButton, pad = small }
+        (openHere TicTacToeApp)
+        (Ui.text "Tic Tac Toe")
+    , Ui.selectableButton
+        { id = Paint Paint.Types.OpenButton, pad = small }
+        (openHere PaintApp)
+        (Ui.text "Paint")
+    , Ui.selectableButton
+        { id = Editor Editor.Types.OpenButton, pad = small }
+        (openHere EditorApp)
+        (Ui.text "Text editor")
+    , Ui.selectableButton
+        { id = Code Code.Types.OpenButton, pad = small }
+        (openHere CodeApp)
+        (Ui.text "Code")
+    , Ui.selectableButton
+        { id = ScreenshotViewer ScreenshotViewer.Types.OpenButton, pad = small }
+        (openHere ScreenshotViewerApp)
+        (Ui.text "Screenshots")
+    ]
+        -- Only from the USB stick: installing copies what Elm OS started from.
+        ++ (if Install.fromUsbStick model.install then
+                [ Ui.selectableButton
+                    { id = Install Install.Types.OpenButton, pad = small }
+                    (openHere InstallApp)
+                    (Ui.text "Install")
+                ]
+
+            else
+                []
+           )
+        ++ [ Ui.selectableButton
+                { id = History History.Types.OpenButton, pad = small }
+                (openHere HistoryApp)
+                (Ui.text "History")
+           , Ui.selectableButton
+                { id = ModelViewer ModelViewer.Types.OpenButton, pad = small }
+                (openHere ModelViewerApp)
+                (Ui.text "Model")
+           , Ui.selectableButton
+                { id = MidiViewer MidiViewer.Types.OpenButton, pad = small }
+                (openHere MidiViewerApp)
+                (Ui.text "MIDI")
+           , Ui.selectableButton
+                { id = Network Network.Types.OpenButton, pad = small }
+                (openHere NetworkApp)
+                (Ui.text "Network")
+           , Ui.selectableButton
+                { id = Weather Weather.Types.OpenButton, pad = small }
+                (openHere WeatherApp)
+                (Ui.text "Weather")
+           , Ui.selectableButton
+                { id = DebugInfo DebugInfo.Types.OpenButton, pad = small }
+                (openHere DebugApp)
+                (Ui.text "Debug")
+           ]
+
+
 {-| The toolbar on a display. An app's button looks pressed where the app is open; on
 another display it moves the app there.
 -}
@@ -5250,90 +5370,9 @@ toolbar model display =
                     ]
 
                 Nothing ->
-                    [ Ui.selectableButton
-                        { id = About About.Types.OpenButton, pad = small }
-                        (openHere AboutApp)
-                        (Ui.text "About")
-                    , Ui.selectableButton { id = NewsButton, pad = small } (openHere NewsApp) (Ui.text "Wikipedia")
-                    , Ui.selectableButton
-                        { id = HackerNews HackerNews.Types.OpenButton, pad = small }
-                        (openHere HackerNewsApp)
-                        (Ui.text "Hacker news")
-                    , Ui.selectableButton
-                        { id = Email Email.Types.OpenButton, pad = small }
-                        (openHere EmailApp)
-                        (Ui.text "Email")
-                    , Ui.selectableButton
-                        { id = WebViewer WebViewer.Types.OpenButton, pad = small }
-                        (openHere WebViewerApp)
-                        (Ui.text "Web viewer")
-                    , Ui.selectableButton
-                        { id = AsciiCollab AsciiCollab.Types.OpenButton, pad = small }
-                        (openHere AsciiCollabApp)
-                        (Ui.text "ASCII collab")
-                    , Ui.selectableButton
-                        { id = CalculatorButton, pad = small }
-                        (openHere CalculatorApp)
-                        (Ui.text "Calculator")
-                    , Ui.selectableButton
-                        { id = TicTacToeButton, pad = small }
-                        (openHere TicTacToeApp)
-                        (Ui.text "Tic Tac Toe")
-                    , Ui.selectableButton
-                        { id = Paint Paint.Types.OpenButton, pad = small }
-                        (openHere PaintApp)
-                        (Ui.text "Paint")
-                    , Ui.selectableButton
-                        { id = Editor Editor.Types.OpenButton, pad = small }
-                        (openHere EditorApp)
-                        (Ui.text "Text editor")
-                    , Ui.selectableButton
-                        { id = Code Code.Types.OpenButton, pad = small }
-                        (openHere CodeApp)
-                        (Ui.text "Code")
-                    , Ui.selectableButton
-                        { id = ScreenshotViewer ScreenshotViewer.Types.OpenButton, pad = small }
-                        (openHere ScreenshotViewerApp)
-                        (Ui.text "Screenshots")
+                    [ Ui.button { id = RestartButton, pad = small } (Ui.text "Restart")
+                    , Ui.button { id = PowerOffButton, pad = small } (Ui.text "Power off")
                     ]
-                        -- Only from the USB stick: installing copies what Elm OS started from.
-                        ++ (if Install.fromUsbStick model.install then
-                                [ Ui.selectableButton
-                                    { id = Install Install.Types.OpenButton, pad = small }
-                                    (openHere InstallApp)
-                                    (Ui.text "Install")
-                                ]
-
-                            else
-                                []
-                           )
-                        ++ [ Ui.selectableButton
-                                { id = History History.Types.OpenButton, pad = small }
-                                (openHere HistoryApp)
-                                (Ui.text "History")
-                           , Ui.selectableButton
-                                { id = ModelViewer ModelViewer.Types.OpenButton, pad = small }
-                                (openHere ModelViewerApp)
-                                (Ui.text "Model")
-                           , Ui.selectableButton
-                                { id = MidiViewer MidiViewer.Types.OpenButton, pad = small }
-                                (openHere MidiViewerApp)
-                                (Ui.text "MIDI")
-                           , Ui.selectableButton
-                                { id = Network Network.Types.OpenButton, pad = small }
-                                (openHere NetworkApp)
-                                (Ui.text "Network")
-                           , Ui.selectableButton
-                                { id = Weather Weather.Types.OpenButton, pad = small }
-                                (openHere WeatherApp)
-                                (Ui.text "Weather")
-                           , Ui.selectableButton
-                                { id = DebugInfo DebugInfo.Types.OpenButton, pad = small }
-                                (openHere DebugApp)
-                                (Ui.text "Debug")
-                           , Ui.button { id = RestartButton, pad = small } (Ui.text "Restart")
-                           , Ui.button { id = PowerOffButton, pad = small } (Ui.text "Power off")
-                           ]
     in
     Ui.el2
         { pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }

@@ -234,7 +234,13 @@ gotRandomBytes hex model =
             connect { model | clientId = Just id }
 
         ( WaitingForId, Nothing ) ->
-            ( { model | connection = Disconnected { reason = "couldn't read " ++ randomBytesPath, retryAt = model.now + retryDelay } }, [] )
+            ( { model
+                | connection =
+                    Disconnected
+                        { reason = "couldn't read " ++ randomBytesPath, retryAt = model.now + retryDelay }
+              }
+            , []
+            )
 
         _ ->
             ( model, [] )
@@ -340,7 +346,8 @@ sessionCookie headers =
 hexToBytes : String -> BE.Encoder
 hexToBytes hex =
     List.range 0 (String.length hex // 2 - 1)
-        |> List.map (\i -> String.slice (i * 2) (i * 2 + 2) hex |> Hex.fromString |> Result.withDefault 0 |> BE.unsignedInt8)
+        |> List.map
+            (\i -> String.slice (i * 2) (i * 2 + 2) hex |> Hex.fromString |> Result.withDefault 0 |> BE.unsignedInt8)
         |> BE.sequence
 
 
@@ -495,7 +502,9 @@ tick time model =
 
                 [] ->
                     if model2.now - model2.lastSent >= 30000 then
-                        ( { model2 | lastSent = model2.now }, [ socketSend (BE.encode (BE.sequence [ BE.unsignedInt8 2, BE.unsignedInt8 1 ])) ] )
+                        ( { model2 | lastSent = model2.now }
+                        , [ socketSend (BE.encode (BE.sequence [ BE.unsignedInt8 2, BE.unsignedInt8 1 ])) ]
+                        )
 
                     else
                         ( model2, [] )
@@ -561,7 +570,9 @@ viewCells screen model =
     in
     Bounds
         { min = Grid.asciiToCellAndLocalCoord model.viewPoint |> Tuple.first
-        , max = Grid.asciiToCellAndLocalCoord (Coord.plus (Coord.xy (cols - 1) (rows - 1)) model.viewPoint) |> Tuple.first
+        , max =
+            Grid.asciiToCellAndLocalCoord (Coord.plus (Coord.xy (cols - 1) (rows - 1)) model.viewPoint)
+                |> Tuple.first
         }
 
 
@@ -739,40 +750,13 @@ key screen ctrl pressed model =
             ArrowDown ->
                 { model | cursor = Coord.plus (Coord.xy 0 1) model.cursor } |> done
 
-            Home ->
-                ( model, [] )
-
-            End ->
-                ( model, [] )
-
             PageUp ->
                 { model | cursor = Coord.plus (Coord.xy 0 -(Tuple.second (gridSize screen))) model.cursor } |> done
 
             PageDown ->
                 { model | cursor = Coord.plus (Coord.xy 0 (Tuple.second (gridSize screen))) model.cursor } |> done
 
-            ScrollLock ->
-                ( model, [] )
-
-            PrintScreen ->
-                ( model, [] )
-
-            BrightnessDown ->
-                ( model, [] )
-
-            BrightnessUp ->
-                ( model, [] )
-
-            VolumeMute ->
-                ( model, [] )
-
-            VolumeDown ->
-                ( model, [] )
-
-            VolumeUp ->
-                ( model, [] )
-
-            Other ->
+            _ ->
                 ( model, [] )
 
 
@@ -805,7 +789,9 @@ write ascii model =
                     Grid.asciiToCellAndLocalCoord model.cursor
             in
             localChange
-                (LocalGridChange { cellPosition = cellPosition, localPosition = localPosition, change = Grid.singleton ascii })
+                (LocalGridChange
+                    { cellPosition = cellPosition, localPosition = localPosition, change = Grid.singleton ascii }
+                )
                 withUndoPoint
 
         NotLoaded ->
@@ -866,7 +852,15 @@ view screen focused model =
             6
             [ Ui.leftAndRight
                 (Quantity.Quantity (cols * charWidth))
-                (Ui.text ("ascii-collab.app: " ++ Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Quantity.Quantity (cols * charWidth - 200)) status))
+                (Ui.text
+                    ("ascii-collab.app: "
+                        ++ Sprite.ellipsis
+                            Sprite.Small
+                            (Sprite.Sans Sprite.Regular)
+                            (Quantity.Quantity (cols * charWidth - 200))
+                            status
+                    )
+                )
                 (Ui.button { id = AsciiCollab AsciiCollab.Types.CloseButton, pad = Ui.paddingXY 6 3 } (Ui.text "Close"))
             , Ui.elWithId
                 (AsciiCollab AsciiCollab.Types.GridArea)
@@ -945,7 +939,9 @@ gridTriangles cols rows viewPoint local =
         (Bounds shown) =
             Bounds
                 { min = Grid.asciiToCellAndLocalCoord viewPoint |> Tuple.first
-                , max = Grid.asciiToCellAndLocalCoord (Coord.plus (Coord.xy (cols - 1) (rows - 1)) viewPoint) |> Tuple.first
+                , max =
+                    Grid.asciiToCellAndLocalCoord (Coord.plus (Coord.xy (cols - 1) (rows - 1)) viewPoint)
+                        |> Tuple.first
                 }
 
         clip =
@@ -953,7 +949,8 @@ gridTriangles cols rows viewPoint local =
     in
     cells
         |> Dict.toList
-        |> List.filter (\( coord, _ ) -> Grid.boundsContains (Coord.xy (Tuple.first coord) (Tuple.second coord)) (Bounds shown))
+        |> List.filter
+            (\( coord, _ ) -> Grid.boundsContains (Coord.xy (Tuple.first coord) (Tuple.second coord)) (Bounds shown))
         |> List.concatMap
             (\( ( cellX, cellY ), cell ) ->
                 Grid.flatten hidden cell
@@ -977,7 +974,11 @@ gridTriangles cols rows viewPoint local =
                                             position =
                                                 Coord.xy (x * charWidth) (y * charHeight)
                                         in
-                                        Sprite.rectangle (userColor 1 userId) clip position (Coord.xy charWidth charHeight)
+                                        Sprite.rectangle
+                                            (userColor 1 userId)
+                                            clip
+                                            position
+                                            (Coord.xy charWidth charHeight)
                                             ++ Sprite.monoChar (userColor 0.3 userId) position (Grid.toChar ascii)
 
                                     Nothing ->
