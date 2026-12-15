@@ -34,6 +34,7 @@ type Key
     | VolumeMute
     | VolumeDown
     | VolumeUp
+    | Windows
     | Other
 
 
@@ -120,6 +121,9 @@ fromCode { shift, capsLock } code =
 
         115 ->
             VolumeUp
+
+        125 ->
+            Windows
 
         224 ->
             BrightnessDown

@@ -125,7 +125,11 @@ press key model =
                         Just ( first, previous ) ->
                             case apply previous first (value model.entry) of
                                 Just result ->
-                                    { model | entry = Shown result, pending = Just ( result, operator ), repeat = Nothing }
+                                    { model
+                                        | entry = Shown result
+                                        , pending = Just ( result, operator )
+                                        , repeat = Nothing
+                                    }
 
                                 Nothing ->
                                     { model | entry = Error, pending = Nothing, repeat = Nothing }
@@ -262,7 +266,12 @@ equals model =
         Nothing ->
             case model.repeat of
                 Just ( operator, second ) ->
-                    { model | entry = apply operator (value model.entry) second |> Maybe.map Shown |> Maybe.withDefault Error }
+                    { model
+                        | entry =
+                            apply operator (value model.entry) second
+                                |> Maybe.map Shown
+                                |> Maybe.withDefault Error
+                    }
 
                 Nothing ->
                     { model | entry = Shown (value model.entry) }
@@ -546,58 +555,7 @@ fromKeyboard key =
         Keyboard.Backspace ->
             Just Backspace
 
-        Keyboard.Spacebar ->
-            Nothing
-
-        Keyboard.Tab ->
-            Nothing
-
-        Keyboard.ArrowLeft ->
-            Nothing
-
-        Keyboard.ArrowRight ->
-            Nothing
-
-        Keyboard.ArrowUp ->
-            Nothing
-
-        Keyboard.ArrowDown ->
-            Nothing
-
-        Keyboard.Home ->
-            Nothing
-
-        Keyboard.End ->
-            Nothing
-
-        Keyboard.PageUp ->
-            Nothing
-
-        Keyboard.PageDown ->
-            Nothing
-
-        Keyboard.Other ->
-            Nothing
-
-        Keyboard.ScrollLock ->
-            Nothing
-
-        Keyboard.PrintScreen ->
-            Nothing
-
-        Keyboard.BrightnessDown ->
-            Nothing
-
-        Keyboard.BrightnessUp ->
-            Nothing
-
-        Keyboard.VolumeMute ->
-            Nothing
-
-        Keyboard.VolumeDown ->
-            Nothing
-
-        Keyboard.VolumeUp ->
+        _ ->
             Nothing
 
 
@@ -646,7 +604,10 @@ view focused model =
 
         line fontSize color text =
             Ui.topRight { size = Coord.xy inner (Quantity.unwrap (Sprite.lineHeight fontSize)) }
-                (Ui.customText fontSize [ { text = text, color = color, font = sans, decorations = [], link = Nothing } ])
+                (Ui.customText
+                    fontSize
+                    [ { text = text, color = color, font = sans, decorations = [], link = Nothing } ]
+                )
 
         big =
             display model
@@ -721,7 +682,13 @@ keyRow model row =
                 Ui.selectableButton
                     { id = Calculator (Calculator.Types.KeyButton key), pad = Ui.noPadding }
                     (isPendingOperator model key)
-                    (Ui.center { size = size } (Ui.customText fontSize [ { text = label, color = Color.textColor, font = sans, decorations = [], link = Nothing } ]))
+                    (Ui.center
+                        { size = size }
+                        (Ui.customText
+                            fontSize
+                            [ { text = label, color = Color.textColor, font = sans, decorations = [], link = Nothing } ]
+                        )
+                    )
             )
             row
         )

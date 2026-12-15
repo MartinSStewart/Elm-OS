@@ -17,6 +17,7 @@ module History exposing
     , relativeTime
     , requestId
     , testFact
+    , uncommittedSha
     , view
     )
 
@@ -783,6 +784,18 @@ summary context model =
             if context.running == "" then
                 [ ( "This build was made from code that isn't committed, so its version isn't known.", Color.dimTextColor ) ]
 
+            else if context.running == uncommittedSha then
+                [ ( "Running a build made here, with changes no commit has"
+                        ++ (if context.base == "" then
+                                "."
+
+                            else
+                                ", on top of " ++ short context.base ++ "."
+                           )
+                  , Color.textColor
+                  )
+                ]
+
             else
                 case SeqDict.get context.running model.commits of
                     Just commit ->
@@ -964,7 +977,7 @@ graph context model target =
                         if context.base /= "" then
                             [ context.base ]
 
-                        else if context.running /= "" then
+                        else if context.running /= "" && context.running /= uncommittedSha then
                             [ context.running ]
 
                         else

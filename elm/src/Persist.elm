@@ -86,10 +86,13 @@ import Bytes exposing (Bytes)
 import Bytes.Decode as BD
 import Bytes.Encode as BE
 import Dict
+import Eco.GC
 import Effect exposing (Effect)
 import HostMessage
 import LargeData
+import Process
 import Set exposing (Set)
+import Task
 import Time
 import Wire
 
@@ -177,10 +180,62 @@ host starts it again for those, and sends it only their messages.
 program : Config model msg -> Codecs model -> Program () (Process model msg) (Msg msg)
 program config codecs =
     Platform.worker
-        { init = \_ -> ( { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init }, Cmd.none )
-        , update = \msg process -> processUpdate config codecs msg process |> Tuple.mapSecond Effect.toCmd
+        { init = \_ -> ( { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init, framesSinceGc = 0 }, Cmd.none )
+        , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames
         , subscriptions = \process -> subscriptions config process.persist
         }
+
+
+{-| The effects as a Cmd, and every `framesPerGc` frames a minor garbage collection
+once they are sent, while the program waits for the host to ask for the next frame.
+
+eco collects its nursery when it fills, in the middle of whatever is running: with a
+frame's worth of garbage made each frame, that was every 17 frames or so, and the
+collection (about 2 ms natively, several times that on a laptop on its battery's
+clocks) made that frame miss the screen's refresh. A collection costs about the same
+whether the nursery holds 1 frame's garbage or 8, as most of its work is copying what
+is still alive, so one every 8 frames is little extra work, well before the nursery
+fills by itself. Eco.GC is eco's own package (eco/kernel), not a public API.
+
+-}
+collectBetweenFrames : ( Process model msg, List Effect ) -> ( Process model msg, Cmd (Msg msg) )
+collectBetweenFrames ( process, effects ) =
+    if List.any isRender effects then
+        if process.framesSinceGc + 1 >= framesPerGc then
+            ( { process | framesSinceGc = 0 }
+            , Cmd.batch
+                [ Effect.toCmd effects
+
+                -- After a timer of 0, so on the event loop's next turn, once the frame
+                -- has gone out on the port.
+                , Process.sleep 0
+                    |> Task.andThen (\() -> Eco.GC.minorGC)
+                    |> Task.perform (\_ -> Collected)
+                ]
+            )
+
+        else
+            ( { process | framesSinceGc = process.framesSinceGc + 1 }, Effect.toCmd effects )
+
+    else
+        ( process, Effect.toCmd effects )
+
+
+isRender : Effect -> Bool
+isRender effect =
+    case effect of
+        Effect.Render _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| How many frames between `collectBetweenFrames`'s collections.
+-}
+framesPerGc : Int
+framesPerGc =
+    8
 
 
 {-| The program's Model, and what it last sent the audio process (`sendAudio`); or, in
@@ -190,6 +245,9 @@ type alias Process model msg =
     { persist : Model model msg
     , sent : Sent
     , mixer : AudioMix.Mixer
+
+    -- Frames sent since the last garbage collection between frames (`collectBetweenFrames`).
+    , framesSinceGc : Int
     }
 
 
@@ -240,6 +298,9 @@ processUpdate config codecs msg process =
             persisted config codecs msg process
 
         KeepAlive ->
+            ( process, [] )
+
+        Collected ->
             ( process, [] )
 
 
@@ -330,6 +391,8 @@ type Msg msg
       -- The audio process started again, without what was sent it.
     | AudioRestarted
     | KeepAlive
+      -- A garbage collection between frames is done (`collectBetweenFrames`).
+    | Collected
 
 
 type Mix
@@ -514,6 +577,9 @@ update config codecs msg model =
             ( model, [] )
 
         KeepAlive ->
+            ( model, [] )
+
+        Collected ->
             ( model, [] )
 
 

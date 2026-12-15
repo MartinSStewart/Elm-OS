@@ -1,17 +1,21 @@
-module DebugInfo exposing (Info, limits, view)
+module DebugInfo exposing (Info, limits, notices, view)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
 -}
 
+import About.Types
 import App
 import BootInfo
+import Brightness
 import Clock
 import Color
 import Coord exposing (Coord)
 import DebugInfo.Types exposing (FrameTiming, RendererInfo, SleepReport, Sleeps, SystemStats)
 import Display exposing (Display)
+import HostMessage
 import Quantity
+import SoundVolume
 import Sprite
 import Time
 import Ui
@@ -22,29 +26,28 @@ import Weather
 
 {-| What the app shows, from the Model.
 -}
-type alias Info =
-    { displays : List Display
-    , mouse : Coord DevicePixels
-    , renderer : Maybe RendererInfo
-    , stats : Maybe SystemStats
-    , frameIntervals : List Float -- milliseconds, newest first
-    , frameTimings : List FrameTiming -- the host's, newest first
-    , bootInfo : BootInfo.Model
-    , brightness : Maybe String -- the screen's, "60%", if it has a backlight
-    , volume : String -- the sound's, "60%" or "Muted"
-    , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix }
-    , time : Maybe Time.Posix -- the wall clock now
-    , utcOffsetMinutes : Maybe Int
-    , restarts : List { at : Int, why : String } -- programs that hung or crashed since boot
-    , sleeps : Sleeps
-
-    -- What needs attention, shown at the top (Main opens the app when one comes): an
-    -- upgrade going on, a newer build needing a reflash, memory running low.
-    , notices : List String
-
-    -- Jobs whose worker ran out of memory: the id and what the job is, each with a
-    -- Retry and a Stop button.
-    , outOfMemory : List ( String, String )
+type alias Info a =
+    { a
+        | displays : List Display
+        , mouse : Coord DevicePixels
+        , renderer : Maybe RendererInfo
+        , stats : Maybe SystemStats
+        , frameIntervals : List Float
+        , frameTimings : List FrameTiming
+        , bootInfo : BootInfo.Model
+        , brightness : Brightness.Model
+        , volume : SoundVolume.Model
+        , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix }
+        , time : Maybe Time.Posix
+        , utcOffsetMinutes : Maybe Int
+        , sleeps : Sleeps
+        , upgradingTo : Maybe String
+        , outOfMemory : List String
+        , lastPressedKeys : List Int
+        , reflashNeeded : Maybe String
+        , memoryLow : Bool
+        , storage : HostMessage.StorageState
+        , system : Maybe About.Types.SystemInfo
     }
 
 
@@ -67,7 +70,7 @@ line label value size2 =
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings.
 -}
-view : Info -> Coord UiPixels -> Ui.Element UiId
+view : Info a -> Coord UiPixels -> Ui.Element UiId
 view model size =
     App.smallWindow
         { title = "Elm OS debug", close = UiId.DebugInfo DebugInfo.Types.CloseButton, size = size }
@@ -144,12 +147,18 @@ view model size =
                     Ui.customTextWrapped
                         Sprite.Small
                         (Coord.x size2)
-                        [ { text = text, color = Color.errorColor, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+                        [ { text = text
+                          , color = Color.errorColor
+                          , font = Sprite.Sans Sprite.Regular
+                          , decorations = []
+                          , link = Nothing
+                          }
+                        ]
 
-                outOfMemoryLine ( id, name ) =
+                outOfMemoryLine id =
                     Ui.row
                         8
-                        [ Ui.text (name ++ " ran out of memory.")
+                        [ Ui.text (id ++ " ran out of memory.")
                         , Ui.button { id = UiId.RetryJobButton id, pad = Ui.paddingXY 6 0 } (Ui.text "Retry")
                         , Ui.button { id = UiId.StopJobButton id, pad = Ui.paddingXY 6 0 } (Ui.text "Stop")
                         ]
@@ -158,8 +167,8 @@ view model size =
             Ui.viewport { id = UiId.DebugInfo DebugInfo.Types.RowsViewport, viewportHeight = Coord.y size2 }
                 (Ui.column
                     3
-                    (List.map notice model.notices
-                        ++ List.map outOfMemoryLine model.outOfMemory
+                    (List.map notice (notices model)
+                        ++ List.map (\id -> outOfMemoryLine id) model.outOfMemory
                         ++ line "Build" (BootInfo.buildText model.bootInfo) size2
                         :: List.indexedMap
                             (\i display ->
@@ -182,11 +191,21 @@ view model size =
                                     size2
                             )
                             model.displays
-                        ++ [ line "Mouse" (String.fromInt (Coord.xRaw model.mouse) ++ ", " ++ String.fromInt (Coord.yRaw model.mouse)) size2
+                        ++ [ line
+                                "Mouse"
+                                (String.fromInt (Coord.xRaw model.mouse)
+                                    ++ ", "
+                                    ++ String.fromInt (Coord.yRaw model.mouse)
+                                )
+                                size2
                            , rendererLine
                            , cursorLine
                            , line "Frame" (frameText model.frameIntervals) size2
                            , line "Snapshot" (snapshotText model) size2
+                           , Ui.monoText
+                                ("Last pressed keys "
+                                    ++ String.join ", " (List.map String.fromInt model.lastPressedKeys)
+                                )
                            ]
                         ++ restartLines model size2
                         ++ sleepLines model size2
@@ -198,21 +217,58 @@ view model size =
                                 :: Ui.row
                                     8
                                     [ Ui.monoText (String.padRight 10 ' ' "Sound")
-                                    , Ui.button { id = UiId.TestSoundButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "Play a test sound")
+                                    , Ui.button
+                                        { id = UiId.TestSoundButton, pad = Ui.paddingXY 6 0 }
+                                        (Ui.monoText "Play a test sound")
                                     ]
-                                :: List.map (\( label, text ) -> line label text size2) (BootInfo.bootRows seconds model.bootInfo)
+                                :: List.map
+                                    (\( label, text ) -> line label text size2)
+                                    (BootInfo.bootRows seconds model.bootInfo)
                            )
                     )
                 )
         )
 
 
-{-| The screen's brightness, with buttons to change it (the brightness keys do too,
-Brightness.elm).
+{-| What needs attention, at the top of the Debug app (which opens when one comes,
+`showDebug`): an upgrade going on, a newer build that needs a reflash, low memory,
+nothing being saved, a data disk low on space.
+Jobs whose worker ran out of memory are listed there too (`outOfMemory`).
 -}
-brightnessLine : Maybe String -> Ui.Element UiId
+notices : Info a -> List String
+notices model =
+    List.filterMap identity
+        [ Maybe.map (\build -> "Upgrade to " ++ build ++ " in progress") model.upgradingTo
+        , Maybe.map
+            (\build ->
+                "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
+            )
+            model.reflashNeeded
+        , if model.memoryLow then
+            Just "The computer is low on memory. Closing apps frees some."
+
+          else
+            Nothing
+        , Maybe.map
+            (\why ->
+                "Nothing is being saved until the next restart (" ++ why ++ "). Changes made until then will be lost."
+            )
+            model.storage.notSaving
+        , if model.storage.low then
+            Just
+                ("The data disk is running low on space: "
+                    ++ String.fromInt model.storage.freeMiB
+                    ++ " MiB free. When it is full, nothing more is saved."
+                )
+
+          else
+            Nothing
+        ]
+
+
+brightnessLine : Brightness.Model -> Ui.Element UiId
 brightnessLine brightness =
-    case brightness of
+    case Brightness.percentText brightness of
         Just percent ->
             Ui.row
                 8
@@ -227,11 +283,11 @@ brightnessLine brightness =
 
 {-| The sound's volume, with buttons to change it (the volume keys do too, SoundVolume.elm).
 -}
-volumeLine : String -> Ui.Element UiId
+volumeLine : SoundVolume.Model -> Ui.Element UiId
 volumeLine volume =
     Ui.row
         8
-        [ Ui.monoText (String.padRight 10 ' ' "Volume" ++ String.padRight 6 ' ' volume)
+        [ Ui.monoText (String.padRight 10 ' ' "Volume" ++ String.padRight 6 ' ' (SoundVolume.percentText volume))
         , Ui.button { id = UiId.VolumeDownButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "-")
         , Ui.button { id = UiId.VolumeUpButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "+")
         , Ui.button { id = UiId.MuteButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "Mute")
@@ -347,7 +403,11 @@ timingLines onGpu frames size =
           ( "Shown", .shown )
         ]
         ++ [ line "Late"
-                (String.fromInt late ++ " of the last " ++ String.fromInt (List.length frames) ++ " frames over 25 ms apart")
+                (String.fromInt late
+                    ++ " of the last "
+                    ++ String.fromInt (List.length frames)
+                    ++ " frames over 25 ms apart"
+                )
                 size
            ]
 
@@ -355,9 +415,9 @@ timingLines onGpu frames size =
 {-| Each time since boot that a program hung or crashed and Elm OS started again, newest
 first, or that there were none.
 -}
-restartLines : Info -> Coord UiPixels -> List (Ui.Element UiId)
+restartLines : Info a -> Coord UiPixels -> List (Ui.Element UiId)
 restartLines model size =
-    case List.reverse model.restarts of
+    case List.reverse (Maybe.map .restarts model.system |> Maybe.withDefault []) of
         [] ->
             [ line "Restarts" "none since boot" size ]
 
@@ -381,7 +441,7 @@ restartLines model size =
 computer), and the PCI devices without a driver, which stay powered on while asleep and
 can keep the chipset out of S0ix.
 -}
-sleepLines : Info -> Coord UiPixels -> List (Ui.Element UiId)
+sleepLines : Info a -> Coord UiPixels -> List (Ui.Element UiId)
 sleepLines model size =
     let
         labelled : String -> List String -> List (Ui.Element UiId)
@@ -420,7 +480,7 @@ sleepLines model size =
 
 {-| A sleep in two lines, so the window's width doesn't cut off what woke it.
 -}
-sleepText : Info -> SleepReport -> List String
+sleepText : Info a -> SleepReport -> List String
 sleepText model report =
     let
         at =
@@ -466,7 +526,7 @@ duration seconds =
 
 {-| The size of the Model's newest snapshot, and when it was written.
 -}
-snapshotText : Info -> String
+snapshotText : Info a -> String
 snapshotText model =
     case model.lastSnapshot of
         Nothing ->
@@ -484,7 +544,10 @@ snapshotText model =
                         ++ Clock.timeOnly model.utcOffsetMinutes time
                         ++ (case model.time of
                                 Just now ->
-                                    ", " ++ String.fromInt (max 0 (Time.posixToMillis now - Time.posixToMillis time) // 1000) ++ " s ago"
+                                    ", "
+                                        ++ String.fromInt
+                                            (max 0 (Time.posixToMillis now - Time.posixToMillis time) // 1000)
+                                        ++ " s ago"
 
                                 Nothing ->
                                     ""

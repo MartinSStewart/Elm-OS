@@ -72,6 +72,7 @@ type UiId
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
     | Lazy LazyKey
+    | AppListOverlay
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)
