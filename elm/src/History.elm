@@ -183,7 +183,13 @@ refreshWith branches token model =
             Effect.Http
                 { id = requestId generation i
                 , method = "GET"
-                , url = "https://api.github.com/repos/" ++ repository ++ "/commits?per_page=" ++ String.fromInt perBranch ++ "&sha=" ++ branch
+                , url =
+                    "https://api.github.com/repos/"
+                        ++ repository
+                        ++ "/commits?per_page="
+                        ++ String.fromInt perBranch
+                        ++ "&sha="
+                        ++ branch
                 , headers = githubHeaders token
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)
@@ -300,7 +306,13 @@ fetchBases request model =
                 Effect.Http
                     { id = baseRequestId generation i
                     , method = "GET"
-                    , url = "https://raw.githubusercontent.com/" ++ repository ++ "/" ++ request.base ++ "/" ++ modulePath name
+                    , url =
+                        "https://raw.githubusercontent.com/"
+                            ++ repository
+                            ++ "/"
+                            ++ request.base
+                            ++ "/"
+                            ++ modulePath name
                     , headers = []
                     , body = Effect.noBody
                     , timeoutMs = Just (Duration.seconds 30)
@@ -378,7 +390,11 @@ startCheckout token sha model =
         generation =
             Maybe.map (\c -> c.generation + 1) model.checkout |> Maybe.withDefault 1
     in
-    ( { model | checkout = Just { sha = sha, generation = generation, todo = [], waiting = [], files = SeqDict.empty, error = Nothing } }
+    ( { model
+        | checkout =
+            Just
+                { sha = sha, generation = generation, todo = [], waiting = [], files = SeqDict.empty, error = Nothing }
+      }
     , [ Effect.Http
             { id = checkoutTreeRequestId generation
             , method = "GET"
@@ -401,14 +417,26 @@ gotCheckoutTree generation result model =
                 ( model, [] )
 
             else
-                case answerWith (D.field "tree" (D.list (D.map2 Tuple.pair (D.field "path" D.string) (D.field "type" D.string)))) result of
+                case
+                    answerWith
+                        (D.field
+                            "tree"
+                            (D.list (D.map2 Tuple.pair (D.field "path" D.string) (D.field "type" D.string)))
+                        )
+                        result
+                of
                     Ok entries ->
                         let
                             paths : List String
                             paths =
                                 List.filterMap
                                     (\( path, kind ) ->
-                                        if kind == "blob" && String.startsWith "elm/src/" path && String.endsWith ".elm" path then
+                                        if
+                                            kind
+                                                == "blob"
+                                                && String.startsWith "elm/src/" path
+                                                && String.endsWith ".elm" path
+                                        then
                                             Just (String.dropLeft 8 path)
 
                                         else
@@ -417,13 +445,21 @@ gotCheckoutTree generation result model =
                                     entries
                         in
                         if List.isEmpty paths then
-                            ( { model | checkout = Just { checkout | error = Just "The commit has no Elm sources (elm/src)." } }, [] )
+                            ( { model
+                                | checkout = Just { checkout | error = Just "The commit has no Elm sources (elm/src)." }
+                              }
+                            , []
+                            )
 
                         else
                             askFiles { checkout | todo = List.indexedMap Tuple.pair paths } model
 
                     Err why ->
-                        ( { model | checkout = Just { checkout | error = Just ("Couldn't list the commit's files: " ++ why) } }, [] )
+                        ( { model
+                            | checkout = Just { checkout | error = Just ("Couldn't list the commit's files: " ++ why) }
+                          }
+                        , []
+                        )
 
         Nothing ->
             ( model, [] )
@@ -440,7 +476,9 @@ askFiles checkout model =
         asked =
             List.take room checkout.todo
     in
-    ( { model | checkout = Just { checkout | todo = List.drop room checkout.todo, waiting = checkout.waiting ++ asked } }
+    ( { model
+        | checkout = Just { checkout | todo = List.drop room checkout.todo, waiting = checkout.waiting ++ asked }
+      }
     , List.map
         (\( i, path ) ->
             Effect.Http
@@ -462,7 +500,11 @@ gotCheckoutFile : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> M
 gotCheckoutFile generation i result model =
     case model.checkout of
         Just checkout ->
-            case ( checkout.generation == generation && checkout.error == Nothing, List.filter (\( j, _ ) -> j == i) checkout.waiting ) of
+            case
+                ( checkout.generation == generation && checkout.error == Nothing
+                , List.filter (\( j, _ ) -> j == i) checkout.waiting
+                )
+            of
                 ( True, ( _, path ) :: _ ) ->
                     let
                         rest : Checkout
@@ -471,7 +513,11 @@ gotCheckoutFile generation i result model =
 
                         failed : String -> ( Model, List Effect )
                         failed why =
-                            ( { model | checkout = Just { rest | error = Just ("Couldn't fetch " ++ path ++ ": " ++ why) } }, [] )
+                            ( { model
+                                | checkout = Just { rest | error = Just ("Couldn't fetch " ++ path ++ ": " ++ why) }
+                              }
+                            , []
+                            )
                     in
                     case result of
                         Ok response ->
@@ -503,7 +549,13 @@ checkedOut : Model -> Maybe ( String, SeqDict String String )
 checkedOut model =
     case model.checkout of
         Just checkout ->
-            if checkout.error == Nothing && List.isEmpty checkout.todo && List.isEmpty checkout.waiting && not (SeqDict.isEmpty checkout.files) then
+            if
+                checkout.error
+                    == Nothing
+                    && List.isEmpty checkout.todo
+                    && List.isEmpty checkout.waiting
+                    && not (SeqDict.isEmpty checkout.files)
+            then
                 Just ( checkout.sha, checkout.files )
 
             else
@@ -582,7 +634,8 @@ answerWith decoder result =
                         Err "the answer isn't text"
 
             else if response.status == 403 || response.status == 429 then
-                Err "GitHub's limit on requests was reached (60 an hour without a token, 5000 with one). Type a GitHub token in the Code app's commit view, or try again in up to an hour."
+                Err
+                    "GitHub's limit on requests was reached (60 an hour without a token, 5000 with one). Type a GitHub token in the Code app's commit view, or try again in up to an hour."
 
             else
                 Err ("GitHub said " ++ String.fromInt response.status)
@@ -782,7 +835,10 @@ summary context model =
         running : List ( String, Color )
         running =
             if context.running == "" then
-                [ ( "This build was made from code that isn't committed, so its version isn't known.", Color.dimTextColor ) ]
+                [ ( "This build was made from code that isn't committed, so its version isn't known."
+                  , Color.dimTextColor
+                  )
+                ]
 
             else if context.running == uncommittedSha then
                 [ ( "Running a build made here, with changes no commit has"
@@ -799,14 +855,22 @@ summary context model =
             else
                 case SeqDict.get context.running model.commits of
                     Just commit ->
-                        ( "Running " ++ short commit.sha ++ ": " ++ commit.subject ++ ", " ++ timeText nowSeconds commit.time
+                        ( "Running "
+                            ++ short commit.sha
+                            ++ ": "
+                            ++ commit.subject
+                            ++ ", "
+                            ++ timeText nowSeconds commit.time
                         , Color.textColor
                         )
                             :: List.filterMap
                                 (\name ->
                                     List.filter (\head -> head.name == name) model.heads
                                         |> List.head
-                                        |> Maybe.map (\head -> ( standing model.commits context.running head, Color.dimTextColor ))
+                                        |> Maybe.map
+                                            (\head ->
+                                                ( standing model.commits context.running head, Color.dimTextColor )
+                                            )
                                 )
                                 [ "deployed", "main" ]
 
@@ -831,7 +895,10 @@ summary context model =
 
                 Nothing ->
                     if model.asked then
-                        [ ( "Asked the host to check for a newer deployed build. If there is one, Elm OS switches to it.", Color.dimTextColor ) ]
+                        [ ( "Asked the host to check for a newer deployed build. If there is one, Elm OS switches to it."
+                          , Color.dimTextColor
+                          )
+                        ]
 
                     else if List.isEmpty model.waiting then
                         []
@@ -848,7 +915,19 @@ summary context model =
                             [ ( error, Color.errorColor ) ]
 
                         Nothing ->
-                            [ ( "Fetching " ++ short checkout.sha ++ "'s modules for the Code app: " ++ String.fromInt (SeqDict.size checkout.files) ++ " of " ++ String.fromInt (SeqDict.size checkout.files + List.length checkout.todo + List.length checkout.waiting), Color.dimTextColor ) ]
+                            [ ( "Fetching "
+                                    ++ short checkout.sha
+                                    ++ "'s modules for the Code app: "
+                                    ++ String.fromInt (SeqDict.size checkout.files)
+                                    ++ " of "
+                                    ++ String.fromInt
+                                        (SeqDict.size checkout.files
+                                            + List.length checkout.todo
+                                            + List.length checkout.waiting
+                                        )
+                              , Color.dimTextColor
+                              )
+                            ]
 
                 Nothing ->
                     []
@@ -920,7 +999,10 @@ body lazyCache context model =
                                 []
 
                             else
-                                [ Ui.button2 { id = UiId.History (CheckoutButton sha), pad = small } (Ui.text2 "Go to this commit") ]
+                                [ Ui.button2
+                                    { id = UiId.History (CheckoutButton sha), pad = small }
+                                    (Ui.text2 "Go to this commit")
+                                ]
 
                         Nothing ->
                             []
@@ -933,7 +1015,8 @@ body lazyCache context model =
                 \target ->
                     Ui.columnFromTop
                         8
-                        [ \listTarget -> list { listTarget | height = Maybe.map (\height -> (height - 8) // 2) target.height }
+                        [ \listTarget ->
+                            list { listTarget | height = Maybe.map (\height -> (height - 8) // 2) target.height }
                         , Ui.viewport2
                             (UiId.History DetailViewport)
                             (\targetSize ->
@@ -1191,12 +1274,18 @@ graphCell lanes row =
                         []
                    )
     in
-    Ui.quads
+    Ui.triangles
         { size = Coord.xy (lanes * laneWidth) rowHeight
         , triangles =
-            List.concatMap (\through -> segment (Color.historyLaneColor through) ( x through, 0 ) ( x through, height )) row.through
-                ++ List.concatMap (\from -> segment (Color.historyLaneColor from) ( x from, 0 ) ( x row.lane, middle )) row.incoming
-                ++ List.concatMap (\to -> segment (Color.historyLaneColor to) ( x row.lane, middle ) ( x to, height )) row.outgoing
+            List.concatMap
+                (\through -> segment (Color.historyLaneColor through) ( x through, 0 ) ( x through, height ))
+                row.through
+                ++ List.concatMap
+                    (\from -> segment (Color.historyLaneColor from) ( x from, 0 ) ( x row.lane, middle ))
+                    row.incoming
+                ++ List.concatMap
+                    (\to -> segment (Color.historyLaneColor to) ( x row.lane, middle ) ( x to, height ))
+                    row.outgoing
                 ++ dot
         }
 
@@ -1250,7 +1339,14 @@ testFact model =
 -- WHAT A COMMIT CHANGED
 
 
-detailView : Context -> SeqDict String (Maybe String) -> SeqDict String Commit -> SeqDict String Detail -> String -> Ui.TargetSize -> Ui.Element UiId.UiId
+detailView :
+    Context
+    -> SeqDict String (Maybe String)
+    -> SeqDict String Commit
+    -> SeqDict String Detail
+    -> String
+    -> Ui.TargetSize
+    -> Ui.Element UiId.UiId
 detailView context bases commits details sha target =
     let
         heading : String -> Ui.TargetSize -> Ui.Element UiId.UiId
@@ -1270,7 +1366,11 @@ detailView context bases commits details sha target =
             in
             List.map (\text -> row ( diffColor text, text )) (List.take maxDiffLines lines)
                 ++ (if List.length lines > maxDiffLines then
-                        [ row ( Color.dimTextColor, "… " ++ String.fromInt (List.length lines - maxDiffLines) ++ " more lines" ) ]
+                        [ row
+                            ( Color.dimTextColor
+                            , "… " ++ String.fromInt (List.length lines - maxDiffLines) ++ " more lines"
+                            )
+                        ]
 
                     else
                         []
@@ -1287,7 +1387,11 @@ detailView context bases commits details sha target =
                         [ row ( Color.dimTextColor, "Nothing is changed." ) ]
 
                     else if context.base == "" then
-                        [ row ( Color.errorColor, "This build wasn't made from a commit, so there is nothing to compare with." ) ]
+                        [ row
+                            ( Color.errorColor
+                            , "This build wasn't made from a commit, so there is nothing to compare with."
+                            )
+                        ]
 
                     else
                         List.concatMap
@@ -1317,7 +1421,11 @@ detailView context bases commits details sha target =
                                     (\change ->
                                         file change.filename (" (" ++ change.status ++ ")")
                                             ++ (if change.patch == "" then
-                                                    [ row ( Color.dimTextColor, "No changes to show (too big, or not text)." ) ]
+                                                    [ row
+                                                        ( Color.dimTextColor
+                                                        , "No changes to show (too big, or not text)."
+                                                        )
+                                                    ]
 
                                                 else
                                                     diffRows change.patch

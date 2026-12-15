@@ -16,7 +16,7 @@ ELMOS_TEST=1 (scripts/testfacts.py, Main.testFacts), not from the screen.
 
     python3 scripts/test-update.py      (make test-update)
 """
-import gzip, hashlib, http.server, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+import gzip, hashlib, http.server, json, os, re, shutil, socket, struct, subprocess, sys, tempfile, threading, time
 
 from testfacts import Facts
 
@@ -33,6 +33,14 @@ program = open(f"{ROOT}/build/elm", "rb").read()
 # The good build is downloaded gzipped (elmGz, as tools/release.sh publishes it); the
 # host must unzip it and check the program's SHA-256.
 program_gz = gzip.compress(program, mtime=0)
+# Its assets, as tools/release.sh publishes them (assets.gz, "assets" in the manifest):
+# update.rs installs them beside the program, which stops the first time it reads one
+# that isn't there.
+assets_dir = f"{ROOT}/build/assets/assets"
+asset_names = sorted(os.listdir(assets_dir)) if os.path.isdir(assets_dir) else []
+assets_gz = gzip.compress(b"".join(
+    struct.pack(">I", len(n)) + n.encode() + struct.pack(">Q", os.path.getsize(f"{assets_dir}/{n}"))
+    + open(f"{assets_dir}/{n}", "rb").read() for n in asset_names), mtime=0)
 host_version = open(f"{ROOT}/build/host-version").read().strip()
 model_version = int(open(f"{ROOT}/build/model-version").read().strip())
 BAD, GOOD = "a" * 40, "b" * 40
@@ -40,7 +48,8 @@ builds = {
     BAD[:12]: {"commit": BAD, "hostVersion": "0" * 64, "modelVersion": model_version,
                "elmSha256": hashlib.sha256(program).hexdigest()},
     GOOD[:12]: {"commit": GOOD, "hostVersion": host_version, "modelVersion": model_version,
-                "elmSha256": hashlib.sha256(program).hexdigest(), "elmGz": True},
+                "elmSha256": hashlib.sha256(program).hexdigest(), "elmGz": True,
+                "assets": len(asset_names)},
 }
 deployed = [BAD]
 downloads = []
@@ -60,6 +69,8 @@ class GitHub(http.server.BaseHTTPRequestHandler):
                 elif name in builds and file == "elm" and not builds[name].get("elmGz"):
                     body = program
                     downloads.append(name)
+                elif name in builds and file == "assets.gz" and builds[name].get("assets"):
+                    body = assets_gz
                 elif name in builds and file == "elm.gz" and builds[name].get("elmGz"):
                     body = program_gz
                     downloads.append(name)
@@ -175,7 +186,10 @@ json.dump({"commit": f"{GOOD[:12]}-local", "builtIn": open(f"{ROOT}/build/commit
            "modelStructure": open(f"{ROOT}/build/wire/src/model-structure").read()}, open(manifest, "w"))
 name_file = os.path.join(tmp, "current")
 open(name_file, "w").write(LOCAL + "\n")
-for c in [f"mkdir programs/{LOCAL}", f"write {ROOT}/build/elm programs/{LOCAL}/elm",
+# With the running build's assets, as build.rs copies them.
+for c in [f"mkdir programs/{LOCAL}", f"mkdir programs/{LOCAL}/assets",
+          *[f"write {assets_dir}/{n} programs/{LOCAL}/assets/{n}" for n in asset_names],
+          f"write {ROOT}/build/elm programs/{LOCAL}/elm",
           f"sif programs/{LOCAL}/elm mode 0100755", f"write {manifest} programs/{LOCAL}/manifest.json",
           "rm programs/current", f"write {name_file} programs/current"]:
     subprocess.run(["debugfs", "-w", "-R", c, part], check=True, capture_output=True)
@@ -236,7 +250,15 @@ time.sleep(10)  # several of the updater's checks
 if downloads or "switching from" in serial():
     fail("the host left the build made on this computer by itself")
 print("a build made on this computer: left alone")
+# The Windows key shows the app list (Main.showAppList), where the Code button is; a
+# second press hides it again.
+qmp_cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
 click("Code")
+# The keyboard and the mouse are separate devices: wait for the click to open the Code app
+# before the Windows key hides the list, or the key could reach Elm first.
+facts.wait("windows", lambda open_: "Code" in sum(open_, []), "the Code button to open the Code app")
+qmp_cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
+facts.wait("buttons", lambda bs: not any(b["label"] == "Power off" for b in bs), "the app list to close")
 click("Back to deployed build")
 wait_for(f"[host] switched to build {GOOD[:12]}", timeout=120)
 if f"switching from build {LOCAL} to build {GOOD[:12]}" not in serial():

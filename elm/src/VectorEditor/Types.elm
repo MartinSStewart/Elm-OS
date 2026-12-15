@@ -15,6 +15,8 @@ type UiId
     | DuplicateButton
     | MirrorButton
     | LayersViewport
+      -- How many pixels across the icon preview is.
+    | IconSizeButton Int
       -- A layer, by its id: makes it the current one.
     | LayerButton Int
     | MoveLayerUpButton Int
