@@ -3418,7 +3418,7 @@ field_Main_Model put value i =
             ModelTree.list tree_Display_Display (ModelTree.Put (\x -> ModelTree.apply put { value | displays = x })) value.displays
 
         1 ->
-            ModelTree.seqDict (ModelTree.opaqueTree "Main.App") ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | appDisplays = x })) value.appDisplays
+            ModelTree.seqDict tree_UiId_App ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | appDisplays = x })) value.appDisplays
 
         2 ->
             tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | mouse = x })) value.mouse
@@ -5648,6 +5648,156 @@ field_Ui_ViewportModel put value i =
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarWidened = x })) value.scrollbarWidened
 
 
+tree_UiId_App put value =
+    case value of
+        UiId.AboutApp ->
+            ModelTree.variant "AboutApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.NewsApp ->
+            ModelTree.variant "NewsApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.HackerNewsApp ->
+            ModelTree.variant "HackerNewsApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.EmailApp ->
+            ModelTree.variant "EmailApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.WebViewerApp ->
+            ModelTree.variant "WebViewerApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.AsciiCollabApp ->
+            ModelTree.variant "AsciiCollabApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.CalculatorApp ->
+            ModelTree.variant "CalculatorApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.TicTacToeApp ->
+            ModelTree.variant "TicTacToeApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.PaintApp ->
+            ModelTree.variant "PaintApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.VectorEditorApp ->
+            ModelTree.variant "VectorEditorApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.EditorApp ->
+            ModelTree.variant "EditorApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.CodeApp ->
+            ModelTree.variant "CodeApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.ScreenshotViewerApp ->
+            ModelTree.variant "ScreenshotViewerApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.InstallApp ->
+            ModelTree.variant "InstallApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.HistoryApp ->
+            ModelTree.variant "HistoryApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.ModelViewerApp ->
+            ModelTree.variant "ModelViewerApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.MidiViewerApp ->
+            ModelTree.variant "MidiViewerApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.DebugApp ->
+            ModelTree.variant "DebugApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.NetworkApp ->
+            ModelTree.variant "NetworkApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+        UiId.WeatherApp ->
+            ModelTree.variant "WeatherApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
+
+names_UiId_App =
+    [ "AboutApp"
+    , "NewsApp"
+    , "HackerNewsApp"
+    , "EmailApp"
+    , "WebViewerApp"
+    , "AsciiCollabApp"
+    , "CalculatorApp"
+    , "TicTacToeApp"
+    , "PaintApp"
+    , "VectorEditorApp"
+    , "EditorApp"
+    , "CodeApp"
+    , "ScreenshotViewerApp"
+    , "InstallApp"
+    , "HistoryApp"
+    , "ModelViewerApp"
+    , "MidiViewerApp"
+    , "DebugApp"
+    , "NetworkApp"
+    , "WeatherApp"
+    ]
+
+
+choose_UiId_App put i =
+    case i of
+        0 ->
+            ModelTree.apply put UiId.AboutApp
+
+        1 ->
+            ModelTree.apply put UiId.NewsApp
+
+        2 ->
+            ModelTree.apply put UiId.HackerNewsApp
+
+        3 ->
+            ModelTree.apply put UiId.EmailApp
+
+        4 ->
+            ModelTree.apply put UiId.WebViewerApp
+
+        5 ->
+            ModelTree.apply put UiId.AsciiCollabApp
+
+        6 ->
+            ModelTree.apply put UiId.CalculatorApp
+
+        7 ->
+            ModelTree.apply put UiId.TicTacToeApp
+
+        8 ->
+            ModelTree.apply put UiId.PaintApp
+
+        9 ->
+            ModelTree.apply put UiId.VectorEditorApp
+
+        10 ->
+            ModelTree.apply put UiId.EditorApp
+
+        11 ->
+            ModelTree.apply put UiId.CodeApp
+
+        12 ->
+            ModelTree.apply put UiId.ScreenshotViewerApp
+
+        13 ->
+            ModelTree.apply put UiId.InstallApp
+
+        14 ->
+            ModelTree.apply put UiId.HistoryApp
+
+        15 ->
+            ModelTree.apply put UiId.ModelViewerApp
+
+        16 ->
+            ModelTree.apply put UiId.MidiViewerApp
+
+        17 ->
+            ModelTree.apply put UiId.DebugApp
+
+        18 ->
+            ModelTree.apply put UiId.NetworkApp
+
+        _ ->
+            ModelTree.apply put UiId.WeatherApp
+
+
 tree_UiId_UiId put value =
     case value of
         UiId.About _ ->
@@ -5763,6 +5913,9 @@ tree_UiId_UiId put value =
 
         UiId.AppListOverlay ->
             ModelTree.variant "AppListOverlay" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.AppListStart _ ->
+            ModelTree.variant "AppListStart" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
 
 args_UiId_UiId put value i =
@@ -5880,6 +6033,9 @@ args_UiId_UiId put value i =
 
         UiId.AppListOverlay ->
             ModelTree.noChild i
+
+        UiId.AppListStart a0 ->
+            tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.AppListStart new))) a0
 
 
 names_UiId_UiId =

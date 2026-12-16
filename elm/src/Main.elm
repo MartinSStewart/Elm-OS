@@ -1,4 +1,4 @@
-module Main exposing (App, Model, Msg, PowerAction, ScreenshotPreview, persistConfig)
+module Main exposing (Model, Msg, PowerAction, ScreenshotPreview, persistConfig)
 
 {-| Elm OS: a mouse cursor, a toolbar with a clock, and apps that open from the toolbar,
 drawn by the UI framework (Ui.elm, from town-collab). Each open app gets a window, laid
@@ -89,7 +89,7 @@ import TicTacToe.Types
 import Time
 import TypeCheck exposing (TypeCheckCache)
 import Ui exposing (ElementState(..))
-import UiId exposing (UiId(..))
+import UiId exposing (App(..), UiId(..))
 import Units exposing (DevicePixels, UiPixels, UiScale)
 import VectorEditor
 import VectorEditor.Types
@@ -547,32 +547,6 @@ type alias ScreenshotPreview =
 type PowerAction
     = PowerOff
     | Restart
-
-
-{-| The apps the toolbar opens. Each shows on one display: the one whose toolbar opened
-it, or moved it there.
--}
-type App
-    = AboutApp
-    | NewsApp
-    | HackerNewsApp
-    | EmailApp
-    | WebViewerApp
-    | AsciiCollabApp
-    | CalculatorApp
-    | TicTacToeApp
-    | PaintApp
-    | VectorEditorApp
-    | EditorApp
-    | CodeApp
-    | ScreenshotViewerApp
-    | InstallApp
-    | HistoryApp
-    | ModelViewerApp
-    | MidiViewerApp
-    | DebugApp
-    | NetworkApp
-    | WeatherApp
 
 
 {-| Every app, in the order the ones open at start are laid out.
@@ -2306,6 +2280,9 @@ appButton id =
         AppListOverlay ->
             Nothing
 
+        AppListStart app ->
+            Nothing
+
 
 appIsOpen : App -> Model -> Bool
 appIsOpen app model =
@@ -2697,6 +2674,9 @@ clickElement model id =
 
         AppListOverlay ->
             ( { model | showAppList = False }, [] )
+
+        AppListStart app ->
+            ( model, [] )
 
 
 {-| A click on one of the ASCII collab app's elements.
@@ -3840,6 +3820,9 @@ dragSelect focus mouse position model =
             model
 
         AppListOverlay ->
+            model
+
+        AppListStart app ->
             model
 
 
