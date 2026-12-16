@@ -12,6 +12,8 @@ module History exposing
     , gotCheckoutTree
     , gotDetail
     , gotResponse
+    , onAppClose
+    , onAppOpen
     , onClick
     , parseTime
     , relativeTime
@@ -76,19 +78,23 @@ requestId generation i =
     "history_" ++ String.fromInt generation ++ "_" ++ String.fromInt i
 
 
+{-| The window opened: ask for the branches again.
+-}
+onAppOpen : Request -> Model -> ( Model, List Effect )
+onAppOpen request model =
+    refresh request model
+
+
+{-| The window closed.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    model
+
+
 onClick : UiId -> Request -> Model -> ( Model, List Effect )
 onClick id request model =
     case id of
-        OpenButton ->
-            if model.isOpen then
-                ( { model | isOpen = False }, [] )
-
-            else
-                refresh request { model | isOpen = True }
-
-        CloseButton ->
-            ( { model | isOpen = False }, [] )
-
         PullButton ->
             let
                 ( model2, effects ) =
@@ -957,10 +963,10 @@ appSize =
     }
 
 
-view : Ui.LazyCache UiId.UiId -> Context -> Model -> Coord.Coord UiPixels -> Ui.Element UiId.UiId
-view lazyCache context model size =
+view : UiId.UiId -> Ui.LazyCache UiId.UiId -> Context -> Model -> Coord.Coord UiPixels -> Ui.Element UiId.UiId
+view closeApp lazyCache context model size =
     App.smallWindow2
-        { title = "Git History", close = UiId.History CloseButton }
+        { title = "Git History", close = closeApp }
         (body lazyCache context model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

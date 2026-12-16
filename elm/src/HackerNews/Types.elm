@@ -45,7 +45,6 @@ type Comment
 
 type UiId
     = PostButton PostId
-    | OpenButton
     | PostsViewport
     | CommentsViewport PostId
     | BackButton

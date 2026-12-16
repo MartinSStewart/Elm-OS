@@ -4,6 +4,8 @@ module TicTacToe exposing
     , Status(..)
     , appSize
     , init
+    , onAppClose
+    , onAppOpen
     , press
     , status
     , view
@@ -172,6 +174,20 @@ width =
 sans : Font
 sans =
     Sans Regular
+
+
+{-| The window opened.
+-}
+onAppOpen : Model -> Model
+onAppOpen model =
+    model
+
+
+{-| The window closed.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    model
 
 
 {-| The game's window: its title, what to do next, the board and a button to start again.

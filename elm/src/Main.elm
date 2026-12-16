@@ -437,7 +437,8 @@ milliseconds ms =
 type alias Model =
     { -- Side by side; the first is the main one, with the panels on it.
       displays : List Display
-    , -- Which display each app shows on, by Display.name; the main one if it isn't connected.
+    , -- The apps open, oldest first, and the display each shows on, by Display.name; the
+      -- main one if it isn't connected.
       appDisplays : SeqDict App String
     , mouse : Coord DevicePixels
     , colorIndex : Int
@@ -961,7 +962,7 @@ step event unnoted =
 
         AsyncOutOfMemory id ->
             if SeqDict.member id model.asyncJobs then
-                ( showDebug { model | outOfMemory = List.filter ((/=) id) model.outOfMemory ++ [ id ] }, [] )
+                showDebug { model | outOfMemory = List.filter ((/=) id) model.outOfMemory ++ [ id ] }
 
             else
                 -- Not one the Model keeps (a Code app type check, which `draw` starts):
@@ -975,33 +976,34 @@ step event unnoted =
                     droppedMiB =
                         LargeData.evict 0 // 1048576
                 in
-                ( showDebug { model | memoryLow = low }
-                , if droppedMiB > 0 then
-                    [ Effect.Log
-                        ("low on memory: dropped "
-                            ++ String.fromInt droppedMiB
-                            ++ " MiB of LargeData values from memory"
-                        )
-                    ]
+                showDebug { model | memoryLow = low }
+                    |> Tuple.mapSecond
+                        (\effects ->
+                            if droppedMiB > 0 then
+                                effects
+                                    ++ [ Effect.Log
+                                            ("low on memory: dropped "
+                                                ++ String.fromInt droppedMiB
+                                                ++ " MiB of LargeData values from memory"
+                                            )
+                                       ]
 
-                  else
-                    []
-                )
+                            else
+                                effects
+                        )
 
             else
                 ( { model | memoryLow = low }, [] )
 
         StorageChanged storage ->
-            ( if
+            if
                 (storage.low && not model.storage.low)
                     || (storage.notSaving /= Nothing && model.storage.notSaving == Nothing)
-              then
+            then
                 showDebug { model | storage = storage }
 
-              else
-                { model | storage = storage }
-            , []
-            )
+            else
+                ( { model | storage = storage }, [] )
 
         Frame time posix ->
             let
@@ -1178,12 +1180,20 @@ step event unnoted =
                             ( { model | history = History.gotBase generation i result model.history }, [] )
 
                         HistoryTreeRequest generation ->
-                            History.gotCheckoutTree generation result model.history
-                                |> Tuple.mapFirst (\history -> takeCheckout { model | history = history })
+                            let
+                                ( history, historyEffects ) =
+                                    History.gotCheckoutTree generation result model.history
+                            in
+                            takeCheckout { model | history = history }
+                                |> Tuple.mapSecond (\checkoutEffects -> historyEffects ++ checkoutEffects)
 
                         HistoryFileRequest generation i ->
-                            History.gotCheckoutFile generation i result model.history
-                                |> Tuple.mapFirst (\history -> takeCheckout { model | history = history })
+                            let
+                                ( history, historyEffects ) =
+                                    History.gotCheckoutFile generation i result model.history
+                            in
+                            takeCheckout { model | history = history }
+                                |> Tuple.mapSecond (\checkoutEffects -> historyEffects ++ checkoutEffects)
 
                         HistoryRequest generation i ->
                             ( { model | history = History.gotResponse generation i result model.history }, [] )
@@ -1599,7 +1609,7 @@ step event unnoted =
                 ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
 
             else if Keyboard.isShift code then
-                if down && not repeat && model2.code.isOpen && model2.uiState.focus == Just (Code Code.Types.Input) then
+                if down && not repeat && appIsOpen CodeApp model2 && model2.uiState.focus == Just (Code Code.Types.Input) then
                     let
                         ( codeApp, uiState ) =
                             Code.shiftPressed
@@ -1665,14 +1675,14 @@ step event unnoted =
             else if
                 model2.uiState.focus
                     == Just (ModelViewer ModelViewer.Types.EditInput)
-                    && model2.modelViewer.isOpen
+                    && appIsOpen ModelViewerApp model2
             then
                 ( modelViewerKey key model2, [] )
 
             else if model2.uiState.focus == Just (Editor Editor.Types.Input) then
                 ( multilineKey (Editor Editor.Types.Input) (Editor.style (appUiSize EditorApp model2)) key model2, [] )
 
-            else if model2.uiState.focus == Just (Code Code.Types.Input) && model2.code.isOpen then
+            else if model2.uiState.focus == Just (Code Code.Types.Input) && appIsOpen CodeApp model2 then
                 case Code.actionsKey (codeStyle model2) model2.typeCheck key model2.uiState model2.code of
                     Just ( codeApp, uiState ) ->
                         ( { model2 | code = codeApp, uiState = uiState }, [] )
@@ -1680,7 +1690,7 @@ step event unnoted =
                     Nothing ->
                         codeKey key { model2 | code = Code.closeActions model2.code }
 
-            else if model2.uiState.focus == Just (Code Code.Types.MoveTargetInput) && model2.code.isOpen then
+            else if model2.uiState.focus == Just (Code Code.Types.MoveTargetInput) && appIsOpen CodeApp model2 then
                 case Code.moveTargetKey (codeStyle model2) key model2.uiState model2.code of
                     Just ( codeApp, uiState ) ->
                         ( { model2 | code = codeApp, uiState = uiState }, [] )
@@ -1693,7 +1703,7 @@ step event unnoted =
                         in
                         ( { typed | code = Code.moveTargetTyped typed.code }, [] )
 
-            else if model2.uiState.focus == Just (Code Code.Types.ModuleSearchInput) && model2.code.isOpen then
+            else if model2.uiState.focus == Just (Code Code.Types.ModuleSearchInput) && appIsOpen CodeApp model2 then
                 case Code.moduleSearchKey key model2.uiState model2.code of
                     Just ( codeApp, uiState ) ->
                         ( { model2 | code = codeApp, uiState = uiState }, [] )
@@ -1706,7 +1716,7 @@ step event unnoted =
                         in
                         ( { typed | code = Code.moduleSearchTyped typed.code }, [] )
 
-            else if model2.uiState.focus == Just (Code Code.Types.RenameInput) && model2.code.isOpen then
+            else if model2.uiState.focus == Just (Code Code.Types.RenameInput) && appIsOpen CodeApp model2 then
                 case Code.renameKey (codeStyle model2) key model2.uiState model2.code of
                     Just ( codeApp, uiState ) ->
                         ( { model2 | code = codeApp, uiState = uiState }, [] )
@@ -1715,7 +1725,7 @@ step event unnoted =
                         ( singleLineKey (Code Code.Types.RenameInput) False key model2, [] )
 
             else if
-                model2.code.isOpen
+                appIsOpen CodeApp model2
                     && Code.findShown model2.code
                     && (model2.uiState.focus
                             == Just (Code Code.Types.FindInput)
@@ -1726,7 +1736,7 @@ step event unnoted =
                 ( codeFindKey key model2, [] )
 
             else if
-                model2.code.isOpen
+                appIsOpen CodeApp model2
                     && model2.code.committing
                     && (model2.uiState.focus
                             == Just (Code Code.Types.TokenInput)
@@ -1743,7 +1753,7 @@ step event unnoted =
                     Nothing ->
                         ( model2, [] )
 
-            else if model2.uiState.focus == Just (WebViewer WebViewer.Types.UrlInput) && model2.webViewer.isOpen then
+            else if model2.uiState.focus == Just (WebViewer WebViewer.Types.UrlInput) && appIsOpen WebViewerApp model2 then
                 webViewerKey key model2
 
             else if emailFieldFocused model2 /= Nothing then
@@ -1797,7 +1807,7 @@ step event unnoted =
                         ( model2, [] )
 
             else if
-                model2.vectorEditor.isOpen
+                appIsOpen VectorEditorApp model2
                     && model2.ctrl
                     && (key == Keyboard.Character "z" || key == Keyboard.Character "Z")
                     && vectorCanvasUnderMouse model2
@@ -1806,7 +1816,7 @@ step event unnoted =
                 ( { model2 | vectorEditor = VectorEditor.undoOrRedo model2.shift model2.vectorEditor }, [] )
 
             else if
-                model2.vectorEditor.isOpen
+                appIsOpen VectorEditorApp model2
                     && model2.ctrl
                     && (key == Keyboard.Character "y" || key == Keyboard.Character "Y")
                     && vectorCanvasUnderMouse model2
@@ -1814,18 +1824,18 @@ step event unnoted =
             then
                 ( { model2 | vectorEditor = VectorEditor.redo model2.vectorEditor }, [] )
 
-            else if model2.vectorEditor.isOpen && key == Keyboard.Delete && model2.uiState.focus == Nothing then
+            else if appIsOpen VectorEditorApp model2 && key == Keyboard.Delete && model2.uiState.focus == Nothing then
                 ( { model2 | vectorEditor = VectorEditor.deleteSelected model2.vectorEditor }, [] )
 
             else if
-                model2.paint.isOpen
+                appIsOpen PaintApp model2
                     && model2.ctrl
                     && (key == Keyboard.Character "z" || key == Keyboard.Character "Z")
             then
                 ( { model2 | paint = Paint.undoOrRedo model2.shift model2.paint }, [] )
 
             else if
-                model2.paint.isOpen
+                appIsOpen PaintApp model2
                     && model2.ctrl
                     && (key == Keyboard.Character "y" || key == Keyboard.Character "Y")
             then
@@ -1884,10 +1894,10 @@ step event unnoted =
         Switching build ->
             -- Persist writes the snapshot before SwitchReady goes to the host. The
             -- notice shows on the frame the host asks for after it.
-            ( showDebug { model | upgradingTo = Just build }, [ Effect.SwitchReady ] )
+            showDebug { model | upgradingTo = Just build } |> Tuple.mapSecond (\effects -> effects ++ [ Effect.SwitchReady ])
 
         ReflashNeeded build ->
-            ( showDebug { model | reflashNeeded = Just build }, [] )
+            showDebug { model | reflashNeeded = Just build }
 
         WebSocketsOpen ids ->
             webSocketInput (WebSocketsOpen ids) model
@@ -1911,16 +1921,37 @@ step event unnoted =
             ( { model | email = Email.tlsClosed id reason model.email }, [] )
 
         BuildUpdate status ->
-            ( { model | code = Code.buildUpdate status model.code }, [] )
+            let
+                model2 =
+                    { model | code = Code.buildUpdate status model.code }
+            in
+            case status of
+                Code.Types.BuildFailed _ _ ->
+                    -- The errors show at once.
+                    ensureOpen CodeApp model2
+
+                Code.Types.BuildRunning _ ->
+                    ( model2, [] )
+
+                Code.Types.Built _ ->
+                    ( model2, [] )
 
         BuildMigrationNeeded need ->
-            ( { model | code = Code.migrationNeeded need model.code }, [] )
+            ensureOpen CodeApp { model | code = Code.migrationNeeded need model.code }
 
         BuildLocalTypes modules ->
             ( { model | code = Code.localTypes modules model.code }, [] )
 
         DisksListed disks ->
-            ( { model | install = Install.disksListed disks model.install }, [] )
+            let
+                model2 =
+                    { model | install = Install.disksListed disks model.install }
+            in
+            if Install.fromUsbStick model2.install then
+                ( model2, [] )
+
+            else
+                closeApp InstallApp model2
 
         InstallUpdate status ->
             ( { model | install = Install.statusUpdate status model.install }, [] )
@@ -2195,13 +2226,7 @@ click model id =
             Install.onClick uiId2 model.install |> Tuple.mapFirst (\install -> { model | install = install })
 
         History uiId2 ->
-            History.onClick uiId2
-                { branches = historyBranches model
-                , token = Code.githubToken model.uiState
-                , base = Tuple.first (Code.GitHub.startingPoint model.code.git)
-                , uncommitted = Code.uncommittedModules model.code
-                }
-                model.history
+            History.onClick uiId2 (historyRequest model) model.history
                 |> Tuple.mapFirst (\history -> { model | history = history })
 
         ModelViewer uiId2 ->
@@ -2247,230 +2272,364 @@ click model id =
             ( { model | showAppList = False }, [] )
 
         AppListStart app ->
-            let
-                isOpen =
-                    appIsOpen app model
-
-                ( model2, effects ) =
-                    case app of
-                        NewsApp ->
-                            case ( isOpen, model.news ) of
-                                ( _, LoadingNews _ ) ->
-                                    ( model, [] )
-
-                                ( True, _ ) ->
-                                    ( { model
-                                        | news =
-                                            case model.news of
-                                                LoadedNews days ->
-                                                    LoadingNews (Just days)
-
-                                                _ ->
-                                                    LoadingNews Nothing
-                                      }
-                                    , case model.time of
-                                        Just time ->
-                                            [ News.request
-                                                "news"
-                                                [ Date.fromPosix Time.utc time
-                                                , Date.fromPosix Time.utc time |> Date.add Date.Days -1
-                                                ]
-                                            ]
-
-                                        Nothing ->
-                                            []
-                                    )
-
-                                ( False, _ ) ->
-                                    ( model, [] )
-
-                        TicTacToeApp ->
-                            if isOpen then
-                                ( model, [] )
-
-                            else
-                                ( { model
-                                    | uiState = Ui.setFocus (Just (TicTacToe TicTacToe.Types.Panel)) model.uiState
-                                  }
-                                , []
-                                )
-
-                        _ ->
-                            ( model, [] )
-            in
-            ( { model2
-                | appDisplays =
-                    SeqDict.remove app model2.appDisplays
-                        |> SeqDict.insert app (mouseDisplay model2).name
-              }
-            , effects
-            )
+            -- If it is open already, on another display or left out of this one's layout
+            -- for want of room, it is only shown here, as the newest.
+            openApp app (mouseDisplay model) model
 
         DummyId ->
             ( model, [] )
 
         CloseApp app ->
-            ( { model
+            closeApp app model
+
+
+{-| Opens an app on a display, as the newest window there, and lets it know
+(`onAppOpen`). An app that is open already only moves.
+-}
+openApp : App -> Display -> Model -> ( Model, List Effect )
+openApp app display model =
+    let
+        moved : Model
+        moved =
+            { model
+                | appDisplays = SeqDict.remove app model.appDisplays |> SeqDict.insert app display.name
+            }
+    in
+    if appIsOpen app model then
+        ( moved, [] )
+
+    else
+        onAppOpen app moved
+
+
+{-| Closes an app, if it is open, and lets it know (`onAppClose`). Keys stop going to it.
+-}
+closeApp : App -> Model -> ( Model, List Effect )
+closeApp app model =
+    if appIsOpen app model then
+        onAppClose
+            app
+            { model
                 | appDisplays = SeqDict.remove app model.appDisplays
                 , uiState =
-                    case app of
-                        AboutApp ->
-                            model.uiState
+                    if Maybe.andThen appOf model.uiState.focus == Just app then
+                        Ui.setFocus Nothing model.uiState
 
-                        NewsApp ->
-                            case model.uiState.focus of
-                                Just (News _) ->
-                                    Ui.setFocus Nothing model.uiState
+                    else
+                        model.uiState
+            }
 
-                                _ ->
-                                    model.uiState
+    else
+        ( model, [] )
 
-                        HackerNewsApp ->
-                            case model.uiState.focus of
-                                Just (News _) ->
-                                    Ui.setFocus Nothing model.uiState
 
-                                _ ->
-                                    model.uiState
+{-| What an app does as it opens. It is in appDisplays already.
+-}
+onAppOpen : App -> Model -> ( Model, List Effect )
+onAppOpen app model =
+    case app of
+        AboutApp ->
+            ( model, [] )
 
-                        EmailApp ->
-                            case model.uiState.focus of
-                                Just (Email _) ->
-                                    Ui.setFocus Nothing model.uiState
+        NewsApp ->
+            case model.news of
+                LoadingNews _ ->
+                    ( model, [] )
 
-                                _ ->
-                                    model.uiState
+                LoadedNews days ->
+                    loadNews (Just days) model
 
-                        WebViewerApp ->
-                            case model.uiState.focus of
-                                Just (WebViewer _) ->
-                                    Ui.setFocus Nothing model.uiState
+                NewsNotRequested ->
+                    loadNews Nothing model
 
-                                _ ->
-                                    model.uiState
+                NewsFailed _ ->
+                    loadNews Nothing model
 
-                        AsciiCollabApp ->
-                            case model.uiState.focus of
-                                Just (AsciiCollab _) ->
-                                    Ui.setFocus Nothing model.uiState
+        HackerNewsApp ->
+            HackerNews.onAppOpen model.hackerNews
+                |> Tuple.mapBoth (\hackerNews -> { model | hackerNews = hackerNews }) (List.map hackerNewsEffect)
 
-                                _ ->
-                                    model.uiState
+        EmailApp ->
+            ( { model | email = Email.onAppOpen model.email }, [] )
 
-                        CalculatorApp ->
-                            case model.uiState.focus of
-                                Just (Calculator _) ->
-                                    Ui.setFocus Nothing model.uiState
+        WebViewerApp ->
+            ( { model | webViewer = WebViewer.onAppOpen model.webViewer }, [] )
 
-                                _ ->
-                                    model.uiState
+        AsciiCollabApp ->
+            AsciiCollab.onAppOpen model.asciiCollab
+                |> Tuple.mapFirst (\asciiCollab -> { model | asciiCollab = asciiCollab })
 
-                        TicTacToeApp ->
-                            case model.uiState.focus of
-                                Just (TicTacToe _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        PaintApp ->
-                            case model.uiState.focus of
-                                Just (Paint _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        VectorEditorApp ->
-                            case model.uiState.focus of
-                                Just (VectorEditor _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        EditorApp ->
-                            case model.uiState.focus of
-                                Just (Editor _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        CodeApp ->
-                            case model.uiState.focus of
-                                Just (Code _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        ScreenshotViewerApp ->
-                            case model.uiState.focus of
-                                Just (ScreenshotViewer _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        InstallApp ->
-                            case model.uiState.focus of
-                                Just (Install _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        HistoryApp ->
-                            case model.uiState.focus of
-                                Just (History _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        ModelViewerApp ->
-                            case model.uiState.focus of
-                                Just (ModelViewer _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        MidiViewerApp ->
-                            case model.uiState.focus of
-                                Just (MidiViewer _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        DebugApp ->
-                            case model.uiState.focus of
-                                Just (DebugInfo _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        NetworkApp ->
-                            case model.uiState.focus of
-                                Just (Network _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
-
-                        WeatherApp ->
-                            case model.uiState.focus of
-                                Just (Weather _) ->
-                                    Ui.setFocus Nothing model.uiState
-
-                                _ ->
-                                    model.uiState
+        CalculatorApp ->
+            ( { model
+                | calculator = Calculator.onAppOpen model.calculator
+                , uiState = Ui.setFocus (Just (Calculator Calculator.Types.Panel)) model.uiState
               }
             , []
             )
+
+        TicTacToeApp ->
+            ( { model
+                | ticTacToe = TicTacToe.onAppOpen model.ticTacToe
+                , uiState = Ui.setFocus (Just (TicTacToe TicTacToe.Types.Panel)) model.uiState
+              }
+            , []
+            )
+
+        PaintApp ->
+            ( { model | paint = Paint.onAppOpen model.paint }, [] )
+
+        VectorEditorApp ->
+            ( { model | vectorEditor = VectorEditor.onAppOpen model.vectorEditor }, [] )
+
+        EditorApp ->
+            ( { model | uiState = Ui.setFocus (Just (Editor Editor.Types.Input)) model.uiState }, [] )
+
+        CodeApp ->
+            let
+                ( code, uiState ) =
+                    Code.onAppOpen model.uiState model.code
+            in
+            ( { model | code = code, uiState = uiState }, [] )
+
+        ScreenshotViewerApp ->
+            ( { model | screenshotViewer = ScreenshotViewer.onAppOpen model.screenshotViewer }, [] )
+
+        InstallApp ->
+            Install.onAppOpen model.install |> Tuple.mapFirst (\install -> { model | install = install })
+
+        HistoryApp ->
+            History.onAppOpen (historyRequest model) model.history
+                |> Tuple.mapFirst (\history -> { model | history = history })
+
+        ModelViewerApp ->
+            ( { model | modelViewer = ModelViewer.onAppOpen model.modelViewer }, [] )
+
+        MidiViewerApp ->
+            ( { model | midiViewer = MidiViewer.onAppOpen model.midiViewer }, [] )
+
+        DebugApp ->
+            ( model, [] )
+
+        NetworkApp ->
+            ( { model | network = Network.onAppOpen model.network }, [] )
+
+        WeatherApp ->
+            ( model, [] )
+
+
+{-| Asks for the last two days' news, showing the `old` ones until they come.
+-}
+loadNews : Maybe (List News.Types.Day) -> Model -> ( Model, List Effect )
+loadNews old model =
+    ( { model | news = LoadingNews old }
+    , case model.time of
+        Just time ->
+            [ News.request
+                "news"
+                [ Date.fromPosix Time.utc time
+                , Date.fromPosix Time.utc time |> Date.add Date.Days -1
+                ]
+            ]
+
+        Nothing ->
+            []
+    )
+
+
+{-| What an app does as it closes. It is out of appDisplays already.
+-}
+onAppClose : App -> Model -> ( Model, List Effect )
+onAppClose app model =
+    case app of
+        AboutApp ->
+            ( model, [] )
+
+        NewsApp ->
+            ( model, [] )
+
+        HackerNewsApp ->
+            ( { model | hackerNews = HackerNews.onAppClose model.hackerNews }, [] )
+
+        EmailApp ->
+            ( { model | email = Email.onAppClose model.email }, [] )
+
+        WebViewerApp ->
+            ( { model | webViewer = WebViewer.onAppClose model.webViewer }, [] )
+
+        AsciiCollabApp ->
+            AsciiCollab.onAppClose model.asciiCollab
+                |> Tuple.mapFirst (\asciiCollab -> { model | asciiCollab = asciiCollab })
+
+        CalculatorApp ->
+            ( { model | calculator = Calculator.onAppClose model.calculator }, [] )
+
+        TicTacToeApp ->
+            ( { model | ticTacToe = TicTacToe.onAppClose model.ticTacToe }, [] )
+
+        PaintApp ->
+            ( { model | paint = Paint.onAppClose model.paint }, [] )
+
+        VectorEditorApp ->
+            ( { model | vectorEditor = VectorEditor.onAppClose model.vectorEditor }, [] )
+
+        EditorApp ->
+            ( model, [] )
+
+        CodeApp ->
+            ( { model | code = Code.onAppClose model.code }, [] )
+
+        ScreenshotViewerApp ->
+            ( { model | screenshotViewer = ScreenshotViewer.onAppClose model.screenshotViewer }, [] )
+
+        InstallApp ->
+            ( { model | install = Install.onAppClose model.install }, [] )
+
+        HistoryApp ->
+            ( { model | history = History.onAppClose model.history }, [] )
+
+        ModelViewerApp ->
+            ( { model | modelViewer = ModelViewer.onAppClose model.modelViewer }, [] )
+
+        MidiViewerApp ->
+            ( { model | midiViewer = MidiViewer.onAppClose model.time model.midiViewer }, [] )
+
+        DebugApp ->
+            ( model, [] )
+
+        NetworkApp ->
+            ( { model | network = Network.onAppClose model.network }, [] )
+
+        WeatherApp ->
+            ( model, [] )
+
+
+{-| The app an element belongs to, if any.
+-}
+appOf : UiId -> Maybe App
+appOf id =
+    case id of
+        DebugInfo _ ->
+            Just DebugApp
+
+        Editor _ ->
+            Just EditorApp
+
+        Weather _ ->
+            Just WeatherApp
+
+        PowerOffButton ->
+            Nothing
+
+        RestartButton ->
+            Nothing
+
+        ConfirmPowerButton ->
+            Nothing
+
+        CancelPowerButton ->
+            Nothing
+
+        RetryJobButton _ ->
+            Nothing
+
+        StopJobButton _ ->
+            Nothing
+
+        BrightnessDownButton ->
+            Nothing
+
+        BrightnessUpButton ->
+            Nothing
+
+        VolumeDownButton ->
+            Nothing
+
+        VolumeUpButton ->
+            Nothing
+
+        MuteButton ->
+            Nothing
+
+        TestSoundButton ->
+            Nothing
+
+        Network _ ->
+            Just NetworkApp
+
+        Calculator _ ->
+            Just CalculatorApp
+
+        TicTacToe _ ->
+            Just TicTacToeApp
+
+        Paint _ ->
+            Just PaintApp
+
+        Code _ ->
+            Just CodeApp
+
+        News _ ->
+            Just NewsApp
+
+        HackerNews _ ->
+            Just HackerNewsApp
+
+        AsciiCollab _ ->
+            Just AsciiCollabApp
+
+        Email _ ->
+            Just EmailApp
+
+        WebViewer _ ->
+            Just WebViewerApp
+
+        ScreenshotViewer _ ->
+            Just ScreenshotViewerApp
+
+        Install _ ->
+            Just InstallApp
+
+        History _ ->
+            Just HistoryApp
+
+        ModelViewer _ ->
+            Just ModelViewerApp
+
+        MidiViewer _ ->
+            Just MidiViewerApp
+
+        VectorEditor _ ->
+            Just VectorEditorApp
+
+        UiSourceMapLine _ ->
+            Nothing
+
+        Lazy _ ->
+            Nothing
+
+        AppListOverlay ->
+            Nothing
+
+        AppListStart _ ->
+            Nothing
+
+        DummyId ->
+            Nothing
+
+        CloseApp app ->
+            Just app
+
+
+{-| Opens an app on the display the mouse is on, unless it is open already (then it stays
+where it is).
+-}
+ensureOpen : App -> Model -> ( Model, List Effect )
+ensureOpen app model =
+    if appIsOpen app model then
+        ( model, [] )
+
+    else
+        openApp app (mouseDisplay model) model
 
 
 appIsOpen : App -> Model -> Bool
@@ -2515,13 +2674,8 @@ isn't already.
 openInWebViewer : String -> Model -> ( Model, List Effect )
 openInWebViewer url model =
     let
-        opened : Model
-        opened =
-            if appIsOpen WebViewerApp model then
-                model
-
-            else
-                click model (WebViewer WebViewer.Types.OpenButton) |> Tuple.first
+        ( opened, openEffects ) =
+            ensureOpen WebViewerApp model
 
         ( webViewer, request ) =
             WebViewer.go url opened.webViewer
@@ -2542,10 +2696,10 @@ openInWebViewer url model =
       }
     , case request of
         Just ( request2, url2 ) ->
-            [ httpGet (WebViewerRequest request2) url2 ]
+            openEffects ++ [ httpGet (WebViewerRequest request2) url2 ]
 
         Nothing ->
-            []
+            openEffects
     )
 
 
@@ -2553,19 +2707,15 @@ openInWebViewer url model =
 -}
 hackerNewsClick : HackerNews.Types.UiId -> Model -> ( Model, List Effect )
 hackerNewsClick uiId model =
-    let
-        ( hackerNews, effects ) =
-            HackerNews.onClick uiId model.hackerNews
-    in
-    List.foldl
-        (\effect ( model2, effects2 ) ->
-            case effect of
-                HackerNews.HttpRequest requestId url ->
-                    ( model2, httpGet (HackerNewsRequest requestId) url :: effects2 )
-        )
-        ( { model | hackerNews = hackerNews }, [] )
-        effects
-        |> Tuple.mapSecond List.reverse
+    HackerNews.onClick uiId model.hackerNews
+        |> Tuple.mapBoth (\hackerNews -> { model | hackerNews = hackerNews }) (List.map hackerNewsEffect)
+
+
+hackerNewsEffect : HackerNews.Effect -> Effect
+hackerNewsEffect effect =
+    case effect of
+        HackerNews.HttpRequest requestId url ->
+            httpGet (HackerNewsRequest requestId) url
 
 
 {-| A click on one of the website viewer's elements. The address box and Go button
@@ -2952,6 +3102,17 @@ historyContext model =
     }
 
 
+{-| What the History app needs to ask GitHub for the branches.
+-}
+historyRequest : Model -> History.Request
+historyRequest model =
+    { branches = historyBranches model
+    , token = Code.githubToken model.uiState
+    , base = Tuple.first (Code.GitHub.startingPoint model.code.git)
+    , uncommitted = Code.uncommittedModules model.code
+    }
+
+
 {-| The branches the History app lists besides the usual ones: the one the Code app pushed
 its edits to.
 -}
@@ -3139,7 +3300,7 @@ stringToHttpRequestId string =
 {-| Once the History app has all of a commit's modules (its "Go to this commit"), the Code
 app takes them as its edits, to build with Build and run.
 -}
-takeCheckout : Model -> Model
+takeCheckout : Model -> ( Model, List Effect )
 takeCheckout model =
     case History.checkedOut model.history of
         Just ( sha, files ) ->
@@ -3147,21 +3308,22 @@ takeCheckout model =
                 ( code, uiState ) =
                     Code.checkoutCommit sha files model.uiState model.code
             in
-            { model
-                | history = History.clearCheckout model.history
-                , code = code
-                , uiState = uiState
-            }
+            ensureOpen CodeApp
+                { model
+                    | history = History.clearCheckout model.history
+                    , code = code
+                    , uiState = uiState
+                }
 
         Nothing ->
-            model
+            ( model, [] )
 
 
 {-| The Tempo or Delay box of the MIDI app has the focus.
 -}
 midiInputFocused : Model -> Bool
 midiInputFocused model =
-    model.midiViewer.isOpen
+    appIsOpen MidiViewerApp model
         && (case model.uiState.focus of
                 Just (MidiViewer MidiViewer.Types.TempoInput) ->
                     True
@@ -3208,7 +3370,7 @@ midiInputKey key model =
 -}
 midiKeysGo : Model -> Bool
 midiKeysGo model =
-    model.midiViewer.isOpen
+    appIsOpen MidiViewerApp model
         && (case model.uiState.focus of
                 Just (MidiViewer _) ->
                     True
@@ -3226,7 +3388,7 @@ it or nothing has the focus.
 -}
 midiSpacebar : Model -> Bool
 midiSpacebar model =
-    model.midiViewer.isOpen
+    appIsOpen MidiViewerApp model
         && (model.midiViewer.song /= Nothing)
         && (case model.uiState.focus of
                 Just (MidiViewer _) ->
@@ -4070,11 +4232,7 @@ openSource : Ui.Source -> Model -> ( Model, List Effect )
 openSource source model =
     let
         ( opened, effects ) =
-            if appIsOpen CodeApp model then
-                ( model, [] )
-
-            else
-                click model (Code Code.Types.OpenButton)
+            ensureOpen CodeApp model
 
         ( code, uiState ) =
             Code.goToLine (appUiSize CodeApp opened) source.module_ source.line opened.uiState opened.code
@@ -4508,11 +4666,9 @@ sizeToString coord =
 {-| Opens the Debug app on the main display as the newest window, for something in
 `notices` or `outOfMemory`.
 -}
-showDebug : Model -> Model
+showDebug : Model -> ( Model, List Effect )
 showDebug model =
-    { model
-        | appDisplays = SeqDict.remove DebugApp model.appDisplays |> SeqDict.insert DebugApp (mainDisplay model).name
-    }
+    openApp DebugApp (mainDisplay model) model
 
 
 
@@ -4526,13 +4682,8 @@ all; they stay open, and their toolbar buttons bring them back.
 -}
 windows : Model -> Display -> List ( App, Bounds UiPixels )
 windows model display =
-    let
-        inOrder =
-            List.filter (\app -> not (SeqDict.member app model.appDisplays)) allApps
-                ++ SeqDict.keys model.appDisplays
-    in
-    inOrder
-        |> List.filter (\app -> appIsOpen app model && (displayOf app model).id == display.id)
+    SeqDict.keys model.appDisplays
+        |> List.filter (\app -> (displayOf app model).id == display.id)
         |> List.map (\app -> ( app, (appConfig app model).limits ))
         |> App.layout windowGap (Display.uiSize display)
         |> List.map (\( app, bounds ) -> ( app, { topLeft = bounds.topLeft, bottomRight = bounds.bottomRight } ))
@@ -4558,7 +4709,7 @@ size of its App.
 appConfig : App -> Model -> App.App
 appConfig app model =
     let
-        closeApp =
+        closeButton =
             CloseApp app
     in
     case app of
@@ -4567,7 +4718,7 @@ appConfig app model =
             , view =
                 \_ ->
                     About.view
-                        (CloseApp AboutApp)
+                        closeButton
                         { commit = Maybe.map .commit model.system
                         , kernel = Maybe.map .kernel model.system
                         , cpu = Maybe.map .cpu model.system
@@ -4595,13 +4746,13 @@ appConfig app model =
 
         EmailApp ->
             { name = "Email"
-            , view = \size -> Email.view size model.email
+            , view = \size -> Email.view closeButton size model.email
             , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 700, max = Coord.xy 1200 100000 }
             }
 
         WebViewerApp ->
             { name = "WebViewer"
-            , view = \size -> WebViewer.view size model.webViewer
+            , view = \size -> WebViewer.view closeButton size model.webViewer
             , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 900, max = Coord.xy 1400 100000 }
             }
 
@@ -4610,6 +4761,7 @@ appConfig app model =
             , view =
                 \size ->
                     AsciiCollab.view
+                        closeButton
                         size
                         (model.uiState.focus == Just (AsciiCollab AsciiCollab.Types.GridArea))
                         model.asciiCollab
@@ -4621,7 +4773,7 @@ appConfig app model =
             , view =
                 \_ ->
                     Calculator.view
-                        closeApp
+                        closeButton
                         (model.uiState.focus == Just (Calculator Calculator.Types.Panel))
                         model.calculator
             , limits = Calculator.appSize
@@ -4629,19 +4781,19 @@ appConfig app model =
 
         TicTacToeApp ->
             { name = "TicTacToe"
-            , view = \_ -> TicTacToe.view closeApp model.ticTacToe
+            , view = \_ -> TicTacToe.view closeButton model.ticTacToe
             , limits = TicTacToe.appSize
             }
 
         PaintApp ->
             { name = "Paint"
-            , view = \size -> Paint.view size model.paint
+            , view = \size -> Paint.view closeButton size model.paint
             , limits = Paint.limits
             }
 
         VectorEditorApp ->
             { name = "VectorEditor"
-            , view = \size -> VectorEditor.view size model.vectorEditor
+            , view = \size -> VectorEditor.view closeButton size model.vectorEditor
             , limits = VectorEditor.limits
             }
 
@@ -4649,7 +4801,7 @@ appConfig app model =
             { name = "Editor"
             , view =
                 \size ->
-                    Editor.view closeApp size (Ui.getTextInputMultiline (Editor Editor.Types.Input) model.uiState)
+                    Editor.view closeButton size (Ui.getTextInputMultiline (Editor Editor.Types.Input) model.uiState)
             , limits = Editor.limits
             }
 
@@ -4658,6 +4810,7 @@ appConfig app model =
             , view =
                 \size ->
                     Code.view
+                        closeButton
                         model.lazyCache
                         size
                         (Ui.getCodeEditor (Code Code.Types.Input) model.uiState)
@@ -4672,43 +4825,43 @@ appConfig app model =
 
         DebugApp ->
             { name = "Debug"
-            , view = DebugInfo.view closeApp model
+            , view = DebugInfo.view closeButton model
             , limits = DebugInfo.limits
             }
 
         NetworkApp ->
             { name = "Network"
-            , view = Network.view closeApp model.network
+            , view = Network.view closeButton model.network
             , limits = Network.limits
             }
 
         WeatherApp ->
             { name = "Weather"
-            , view = Weather.view closeApp (Network.isOnline model.network) model.weather
+            , view = Weather.view closeButton (Network.isOnline model.network) model.weather
             , limits = Weather.limits
             }
 
         InstallApp ->
             { name = "Install"
-            , view = Install.view model.install
+            , view = Install.view closeButton model.install
             , limits = Install.appSize
             }
 
         ModelViewerApp ->
             { name = "ModelViewer"
-            , view = ModelViewer.view (modelTree model) model.modelViewer
+            , view = ModelViewer.view closeButton (modelTree model) model.modelViewer
             , limits = ModelViewer.appSize
             }
 
         MidiViewerApp ->
             { name = "MidiViewer"
-            , view = \size -> MidiViewer.view size model.time model.midiViewer
+            , view = \size -> MidiViewer.view closeButton size model.time model.midiViewer
             , limits = MidiViewer.limits
             }
 
         HistoryApp ->
             { name = "History"
-            , view = History.view model.lazyCache (historyContext model) model.history
+            , view = History.view closeButton model.lazyCache (historyContext model) model.history
             , limits = History.appSize
             }
 
@@ -4717,6 +4870,7 @@ appConfig app model =
             , view =
                 \size ->
                     ScreenshotViewer.view
+                        closeButton
                         (Display.uiScale (displayOf ScreenshotViewerApp model))
                         size
                         model.screenshots
@@ -4761,6 +4915,7 @@ draw msg beforeDraw =
                     let
                         ( checked, jobs ) =
                             Code.typeCheckFrame
+                                (appIsOpen CodeApp beforeDraw)
                                 (List.head beforeDraw.frameIntervals |> Maybe.withDefault 0 |> clamp 0 1000)
                                 beforeDraw.typeCheckSaved
                                 beforeDraw.uiState
@@ -5380,12 +5535,6 @@ modelViewerClick id model =
             model.modelViewer
     in
     case id of
-        ModelViewer.Types.OpenButton ->
-            { model | modelViewer = { viewer | isOpen = not viewer.isOpen } }
-
-        ModelViewer.Types.CloseButton ->
-            { model | modelViewer = { viewer | isOpen = False, editing = Nothing } }
-
         ModelViewer.Types.Row path ->
             case ModelViewer.clickRow path (modelTree model) viewer of
                 ( viewer2, Just text ) ->

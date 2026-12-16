@@ -16,6 +16,8 @@ module Network exposing
     , isOnline
     , isWiredConnected
     , limits
+    , onAppClose
+    , onAppOpen
     , passwordStyle
     , reconnect
     , refresh
@@ -319,6 +321,20 @@ bodySize =
 limits : App.Limits
 limits =
     App.fixed ( em 28, Units.ui 400 )
+
+
+{-| The window opened.
+-}
+onAppOpen : Network -> Network
+onAppOpen model =
+    model
+
+
+{-| The window closed.
+-}
+onAppClose : Network -> Network
+onAppClose model =
+    model
 
 
 view : UiId -> Network -> Coord UiPixels -> Ui.Element UiId

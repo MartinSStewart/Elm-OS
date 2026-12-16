@@ -11,7 +11,6 @@ app keeps such types in `<App>/Types.elm`, not in `<App>.elm`.
 
 -}
 
-import About.Types
 import AsciiCollab.Types
 import Calculator.Types
 import Code.Types

@@ -10,6 +10,8 @@ module Email exposing
     , init
     , inputStyle
     , link
+    , onAppClose
+    , onAppOpen
     , onClick
     , passwordStyle
     , serverFor
@@ -50,8 +52,7 @@ import Units exposing (UiPixels)
 
 
 type alias Model =
-    { isOpen : Bool
-    , account : Maybe Account
+    { account : Maybe Account
     , inbox : List Summary
     , page : Page
     , session : Maybe Session
@@ -115,8 +116,7 @@ type Stage
 
 init : Model
 init =
-    { isOpen = False
-    , account = Nothing
+    { account = Nothing
     , inbox = []
     , page = InboxPage
     , session = Nothing
@@ -210,15 +210,23 @@ link account model =
     startSession ListInbox { model | account = Just account, inbox = [], page = InboxPage }
 
 
+{-| The window opened.
+-}
+onAppOpen : Model -> Model
+onAppOpen model =
+    model
+
+
+{-| The window closed.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    model
+
+
 onClick : Email.Types.UiId -> Model -> ( Model, List Effect )
 onClick uiId model =
     case uiId of
-        Email.Types.OpenButton ->
-            ( { model | isOpen = not model.isOpen }, [] )
-
-        Email.Types.CloseButton ->
-            ( { model | isOpen = False }, [] )
-
         Email.Types.RefreshButton ->
             startSession ListInbox { model | page = InboxPage }
 
@@ -622,8 +630,8 @@ passwordStyle =
     { inputStyle | masked = True }
 
 
-view : Coord UiPixels -> Model -> Element UiId
-view windowSize model =
+view : UiId -> Coord UiPixels -> Model -> Element UiId
+view closeApp windowSize model =
     let
         width : Int
         width =
@@ -633,12 +641,12 @@ view windowSize model =
         { pad = Ui.paddingXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (case model.account of
             Nothing ->
-                formView width model
+                formView closeApp width model
 
             Just account ->
                 case model.page of
                     InboxPage ->
-                        inboxView windowSize width account model
+                        inboxView closeApp windowSize width account model
 
                     MessagePage page ->
                         messageView windowSize width model page
@@ -658,8 +666,8 @@ wrapped width color text =
         [ { text = text, color = color, font = Sans Regular, decorations = [], link = Nothing } ]
 
 
-formView : Int -> Model -> Element UiId
-formView width model =
+formView : UiId -> Int -> Model -> Element UiId
+formView closeApp width model =
     let
         field : String -> Field -> TextInput.Style -> Element UiId
         field label field2 style =
@@ -671,7 +679,7 @@ formView width model =
     in
     Ui.column
         gap
-        [ closeRow width "Email" Nothing
+        [ closeRow closeApp width "Email" Nothing
         , wrapped width Color.textColor "Link an email account to read its messages. This app only reads: it can't send, delete or change anything."
         , field "Email address" AddressField inputStyle
         , field "App password" PasswordField passwordStyle
@@ -697,12 +705,12 @@ formView width model =
 
 {-| The title with the window's Close button at the right, and `extra` to the left of it.
 -}
-closeRow : Int -> String -> Maybe (Element UiId) -> Element UiId
-closeRow width title extra =
+closeRow : UiId -> Int -> String -> Maybe (Element UiId) -> Element UiId
+closeRow closeApp width title extra =
     let
         close : Element UiId
         close =
-            Ui.button { id = Email Email.Types.CloseButton, pad = Ui.paddingXY 6 0 } (Ui.text "Close")
+            Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "Close")
     in
     Ui.leftAndRight
         (Units.ui width)
@@ -710,8 +718,8 @@ closeRow width title extra =
         (Ui.right { width = Coord.x (Ui.size close) } close)
 
 
-inboxView : Coord UiPixels -> Int -> Account -> Model -> Element UiId
-inboxView windowSize width account model =
+inboxView : UiId -> Coord UiPixels -> Int -> Account -> Model -> Element UiId
+inboxView closeApp windowSize width account model =
     let
         refresh : Element UiId
         refresh =
@@ -725,7 +733,7 @@ inboxView windowSize width account model =
         header =
             Ui.column
                 gap
-                [ closeRow width "Email" (Just (Ui.colorText Color.dimTextColor account.address))
+                [ closeRow closeApp width "Email" (Just (Ui.colorText Color.dimTextColor account.address))
                 , Ui.row gap [ refresh, signOut, status model ]
                 ]
     in

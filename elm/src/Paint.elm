@@ -9,6 +9,8 @@ module Paint exposing
     , endStroke
     , init
     , limits
+    , onAppClose
+    , onAppOpen
     , onClick
     , panBy
     , pixelAt
@@ -64,8 +66,7 @@ import Units exposing (UiPixels)
 
 
 type alias Model =
-    { isOpen : Bool
-    , canvas : Canvas
+    { canvas : Canvas
     , color : Color
 
     -- The colour's channels in the space the sliders show (Paint.ColorSpace), 0 to 1. They
@@ -155,8 +156,7 @@ type alias Stroke =
 
 init : Model
 init =
-    { isOpen = False
-    , canvas = blank initialChunksAcross initialChunksDown
+    { canvas = blank initialChunksAcross initialChunksDown
     , color = Color.black
     , space = Rgb
     , channels = ColorSpace.toChannels Rgb Color.black
@@ -202,7 +202,7 @@ boxSize : Coord UiPixels -> Coord UiPixels
 boxSize windowSize =
     Coord.xy
         (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
-        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title init 1000)) - gap))
+        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title UiId.DummyId init 1000)) - gap))
 
 
 {-| The canvas sizes to pick from, in chunks across and down. The canvas takes 4 bytes a
@@ -1124,15 +1124,23 @@ openPicture windowSize width height pixels model =
 -- CLICKS
 
 
+{-| The window opened: no stroke or pan carries over from before it closed.
+-}
+onAppOpen : Model -> Model
+onAppOpen model =
+    { model | stroke = Nothing, panning = False }
+
+
+{-| The window closed: a stroke or pan in progress ends.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    { model | stroke = Nothing, panning = False }
+
+
 onClick : Coord UiPixels -> Paint.Types.UiId -> Model -> Model
 onClick windowSize id model =
     case id of
-        Paint.Types.OpenButton ->
-            { model | isOpen = not model.isOpen, stroke = Nothing, panning = False }
-
-        Paint.Types.CloseButton ->
-            { model | isOpen = False, stroke = Nothing, panning = False }
-
         Paint.Types.SaveButton ->
             save model
 
@@ -1286,8 +1294,8 @@ sliderHeight =
     18
 
 
-title : Model -> Int -> Element UiId
-title model width =
+title : UiId -> Model -> Int -> Element UiId
+title closeApp model width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Paint")
         (Ui.row 4
@@ -1299,7 +1307,7 @@ title model width =
             , Ui.button { id = Paint Paint.Types.UndoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = Paint Paint.Types.RedoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Redo")
             , Ui.button { id = Paint Paint.Types.ClearButton, pad = Ui.paddingXY 8 0 } (Ui.text "Clear")
-            , Ui.button { id = Paint Paint.Types.CloseButton, pad = Ui.paddingXY 6 0 } (Ui.text "×")
+            , Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "×")
             ]
         )
 
@@ -1307,8 +1315,8 @@ title model width =
 {-| The window: the title, and under it the sidebar and the canvas, which has all the
 space that's left.
 -}
-view : Coord UiPixels -> Model -> Element UiId
-view windowSize model =
+view : UiId -> Coord UiPixels -> Model -> Element UiId
+view closeApp windowSize model =
     let
         box =
             boxSize windowSize
@@ -1316,7 +1324,7 @@ view windowSize model =
     Ui.el
         { pad = Ui.paddingXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
-            [ title model (Coord.xRaw windowSize - 16)
+            [ title closeApp model (Coord.xRaw windowSize - 16)
             , Ui.row gap
                 [ sidebar model
                 , if model.picking then
@@ -1642,7 +1650,7 @@ limits =
             Coord.yRaw (Ui.size (sidebar init))
 
         titleHeight =
-            Coord.yRaw (Ui.size (title init 1000))
+            Coord.yRaw (Ui.size (title UiId.DummyId init 1000))
     in
     { min = Coord.xy (16 + sidebarWidth + gap + 200) (max 300 (16 + titleHeight + gap + sidebarHeight))
     , preferred = Coord.xy 1100 800

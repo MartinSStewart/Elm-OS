@@ -190,5 +190,4 @@ type alias LoadingData_ =
 {-| The ids of the app's elements (not one of ascii-collab's types).
 -}
 type UiId
-    = CloseButton
-    | GridArea
+    = GridArea

@@ -6,9 +6,7 @@ ScreenshotViewer.elm because UiId.elm holds them (see its note).
 
 
 type UiId
-    = OpenButton
-    | CloseButton
-    | PreviewList
+    = PreviewList
       -- The screenshot's place in the list of screenshots, newest first.
     | Preview Int
     | ImageArea

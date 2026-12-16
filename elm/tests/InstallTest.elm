@@ -41,7 +41,7 @@ stick =
 listed : Install.Model
 listed =
     Install.init
-        |> Install.onClick Install.Types.OpenButton
+        |> Install.onAppOpen
         |> Tuple.first
         |> Install.disksListed [ nvme, stick ]
 
@@ -55,17 +55,17 @@ suite : Test
 suite =
     Test.describe "Install"
         [ Test.test "it is there when Elm OS started from a USB stick"
-            (\_ -> Expect.equal ( True, True ) ( Install.fromUsbStick listed, listed.isOpen ))
-        , Test.test "it isn't there, and closes, when Elm OS started from a disk"
+            (\_ -> Expect.equal True (Install.fromUsbStick listed))
+        , Test.test "it isn't there when Elm OS started from a disk"
             (\_ ->
                 let
                     installed =
                         Install.disksListed [ { nvme | booted = True, installed = True }, { stick | booted = False } ] listed
                 in
-                Expect.equal ( False, False ) ( Install.fromUsbStick installed, installed.isOpen )
+                Expect.equal False (Install.fromUsbStick installed)
             )
         , Test.test "opening it lists the disks"
-            (\_ -> Install.onClick Install.Types.OpenButton Install.init |> Tuple.second |> Expect.equal [ Effect.ListDisks ])
+            (\_ -> Install.onAppOpen Install.init |> Tuple.second |> Expect.equal [ Effect.ListDisks ])
         , Test.test "installing in free space sends the disk's layout back"
             (\_ ->
                 listed

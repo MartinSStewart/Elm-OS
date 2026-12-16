@@ -6,6 +6,8 @@ module AsciiCollab exposing
     , gotRandomBytes
     , init
     , key
+    , onAppClose
+    , onAppOpen
     , onClick
     , randomBytesPath
     , scrollPixels
@@ -156,12 +158,23 @@ randomBytesPath =
 -- OPENING AND CLOSING
 
 
+{-| The window opened: connect to the server.
+-}
+onAppOpen : Model -> ( Model, List Effect )
+onAppOpen model =
+    connect model
+
+
+{-| The window closed: see `close`.
+-}
+onAppClose : Model -> ( Model, List Effect )
+onAppClose model =
+    close model
+
+
 onClick : AsciiCollab.Types.UiId -> Model -> ( Model, List Effect )
 onClick uiId model =
     case uiId of
-        AsciiCollab.Types.CloseButton ->
-            close model
-
         AsciiCollab.Types.GridArea ->
             ( model, [] )
 
@@ -808,8 +821,8 @@ localChange change model =
 -- VIEW
 
 
-view : Coord UiPixels -> Bool -> Model -> Ui.Element UiId
-view screen focused model =
+view : UiId -> Coord UiPixels -> Bool -> Model -> Ui.Element UiId
+view closeApp screen focused model =
     let
         ( cols, rows ) =
             gridSize screen
@@ -852,7 +865,7 @@ view screen focused model =
                             status
                     )
                 )
-                (Ui.button { id = AsciiCollab AsciiCollab.Types.CloseButton, pad = Ui.paddingXY 6 3 } (Ui.text "Close"))
+                (Ui.button { id = closeApp, pad = Ui.paddingXY 6 3 } (Ui.text "Close"))
             , Ui.elWithId
                 (AsciiCollab AsciiCollab.Types.GridArea)
                 { pad = Ui.noPadding, style = Ui.NoBorderOrFill }

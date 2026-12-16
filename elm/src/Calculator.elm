@@ -7,6 +7,8 @@ module Calculator exposing
     , format
     , fromKeyboard
     , init
+    , onAppClose
+    , onAppOpen
     , press
     , view
     )
@@ -588,6 +590,20 @@ width =
 appSize : App.Limits
 appSize =
     App.fixed (Ui.size (view UiId.DummyId False init))
+
+
+{-| The window opened.
+-}
+onAppOpen : Model -> Model
+onAppOpen model =
+    model
+
+
+{-| The window closed.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    model
 
 
 {-| The calculator's App. `focused` when keys go to it: then its display has the

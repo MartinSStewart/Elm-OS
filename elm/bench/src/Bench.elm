@@ -120,18 +120,13 @@ steps =
                     )
                 |> Task.andThen
                     (\loaded ->
-                        let
-                            open : HackerNews.Model
-                            open =
-                                { loaded | isOpen = True }
-                        in
-                        timed "snapshot of HackerNews.Model" (\() -> Wire.toBytes (HackerNews.w3_encode_Model open) |> Bytes.width)
+                        timed "snapshot of HackerNews.Model" (\() -> Wire.toBytes (HackerNews.w3_encode_Model loaded) |> Bytes.width)
                             |> Task.andThen (\_ -> timed "lay out 100,000 characters (Sprite.textSize)" (\() -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) (String.slice 1000000 1100000 Fixture.item)))
                             |> Task.andThen (\_ -> timed "lay out 2,000,000 characters (Sprite.textSize)" (\() -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) (String.slice 1000000 3000000 Fixture.item)))
-                            |> Task.andThen (\_ -> frame (Coord.xy 1280 800) open)
-                            |> Task.andThen (\_ -> frame (Coord.xy 2560 1600) open)
-                            |> Task.andThen (\_ -> screenshotViewer 1 open)
-                            |> Task.andThen (\_ -> screenshotViewer 5 open)
+                            |> Task.andThen (\_ -> frame (Coord.xy 1280 800) loaded)
+                            |> Task.andThen (\_ -> frame (Coord.xy 2560 1600) loaded)
+                            |> Task.andThen (\_ -> screenshotViewer 1 loaded)
+                            |> Task.andThen (\_ -> screenshotViewer 5 loaded)
                     )
                 |> Task.andThen (\_ -> webViewer "front page" Fixture.top)
                 |> Task.andThen (\_ -> webViewer "item page" Fixture.item)
@@ -270,7 +265,7 @@ screenshotViewer count model =
                 |> ScreenshotViewer.onClick scale (ScreenshotViewer.areaSize window) shots (ScreenshotViewer.Types.Preview 0)
 
         element () =
-            ScreenshotViewer.view scale window shots viewer
+            ScreenshotViewer.view UiId.DummyId scale window shots viewer
 
         named label =
             String.fromInt count ++ " screenshots: " ++ label
@@ -335,14 +330,13 @@ webViewer name html =
 
         model : WebViewer.Model
         model =
-            { isOpen = True
-            , mode = WebViewer.HtmlMode
+            { mode = WebViewer.HtmlMode
             , page = WebViewer.Loaded { url = "https://example.com", status = 200, html = html, text = "" }
             , requestCount = 1
             }
 
         element () =
-            WebViewer.view window model
+            WebViewer.view UiId.DummyId window model
 
         named label =
             "web viewer, " ++ name ++ " (" ++ String.fromInt (String.length html) ++ " chars): " ++ label

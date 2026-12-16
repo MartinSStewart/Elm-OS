@@ -5,6 +5,8 @@ module Install exposing
     , disksListed
     , fromUsbStick
     , init
+    , onAppClose
+    , onAppOpen
     , onClick
     , programStarted
     , sizeText
@@ -36,8 +38,7 @@ import Units exposing (UiPixels)
 
 
 type alias Model =
-    { isOpen : Bool
-    , -- Nothing until the host has listed them.
+    { -- Nothing until the host has listed them.
       disks : Maybe (List Disk)
     , chosen : Maybe Choice
     , keepData : Bool
@@ -54,8 +55,7 @@ type Choice
 
 init : Model
 init =
-    { isOpen = False
-    , disks = Nothing
+    { disks = Nothing
     , chosen = Nothing
     , keepData = True
     , confirming = False
@@ -76,19 +76,23 @@ minimumBytes =
     2304 * 1024 * 1024
 
 
+{-| The window opened: list the disks again.
+-}
+onAppOpen : Model -> ( Model, List Effect )
+onAppOpen model =
+    ( model, [ Effect.ListDisks ] )
+
+
+{-| The window closed: an install waiting to be confirmed is not.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    { model | confirming = False }
+
+
 onClick : Install.Types.UiId -> Model -> ( Model, List Effect )
 onClick id model =
     case id of
-        Install.Types.OpenButton ->
-            if model.isOpen then
-                ( { model | isOpen = False }, [] )
-
-            else
-                ( { model | isOpen = True }, [ Effect.ListDisks ] )
-
-        Install.Types.CloseButton ->
-            ( { model | isOpen = False, confirming = False }, [] )
-
         Install.Types.RefreshButton ->
             ( { model | confirming = False }, [ Effect.ListDisks ] )
 
@@ -184,7 +188,7 @@ fromUsbStick model =
 
 
 {-| The host listed the disks: a choice on a disk that changed (or went) is dropped, and
-the app closes unless Elm OS started from a USB stick.
+Main closes the app unless Elm OS started from a USB stick (`fromUsbStick`).
 -}
 disksListed : List Disk -> Model -> Model
 disksListed disks model =
@@ -207,7 +211,6 @@ disksListed disks model =
                 Nothing ->
                     Nothing
         , confirming = False
-        , isOpen = model.isOpen && fromUsbStick { model | disks = Just disks }
     }
 
 
@@ -270,10 +273,10 @@ appSize =
     App.fixed ( App.em 40, Units.ui 560 )
 
 
-view : Model -> Coord UiPixels -> Ui.Element UiId
-view model size =
+view : UiId -> Model -> Coord UiPixels -> Ui.Element UiId
+view closeApp model size =
     App.smallWindow2
-        { title = "Install Elm OS", close = uiId Install.Types.CloseButton }
+        { title = "Install Elm OS", close = closeApp }
         (body model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

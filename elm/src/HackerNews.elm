@@ -10,6 +10,8 @@ module HackerNews exposing
     , init
     , isExternalLink
     , maxWindowWidth
+    , onAppClose
+    , onAppOpen
     , onClick
     , postIdToString
     , stringToHttpRequestId
@@ -49,7 +51,6 @@ type alias Model =
     -- counts up from `openCount`), so the longest unopened can go when there are too many.
     , comments : SeqDict PostId { opened : Int, state : CommentsState }
     , openCount : Int
-    , isOpen : Bool
     }
 
 
@@ -85,7 +86,7 @@ type HttpRequestId
 
 init : Model
 init =
-    { data = NotLoading, page = PostsPage, comments = SeqDict.empty, openCount = 0, isOpen = False }
+    { data = NotLoading, page = PostsPage, comments = SeqDict.empty, openCount = 0 }
 
 
 {-| How many posts' comments are kept. Opening another drops those of the post opened
@@ -171,35 +172,40 @@ stringToHttpRequestId list =
             Nothing
 
 
+{-| The window opened: load the posts again, unless they are being loaded already.
+-}
+onAppOpen : Model -> ( Model, List Effect )
+onAppOpen model =
+    case model.data of
+        Loading _ ->
+            ( model, [] )
+
+        Loaded posts ->
+            ( { model | data = Loading (Just posts) }
+            , [ HttpRequest TopPostsRequest "https://news.ycombinator.com/" ]
+            )
+
+        NotLoading ->
+            ( { model | data = Loading Nothing }
+            , [ HttpRequest TopPostsRequest "https://news.ycombinator.com/" ]
+            )
+
+        LoadFailed _ ->
+            ( { model | data = Loading Nothing }
+            , [ HttpRequest TopPostsRequest "https://news.ycombinator.com/" ]
+            )
+
+
+{-| The window closed.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    model
+
+
 onClick : HackerNews.Types.UiId -> Model -> ( Model, List Effect )
 onClick uiId model =
     case uiId of
-        HackerNews.Types.OpenButton ->
-            let
-                isOpen =
-                    not model.isOpen
-            in
-            case ( isOpen, model.data ) of
-                ( _, Loading _ ) ->
-                    ( { model | isOpen = isOpen }, [] )
-
-                ( True, _ ) ->
-                    ( { model
-                        | isOpen = isOpen
-                        , data =
-                            case model.data of
-                                Loaded days ->
-                                    Loading (Just days)
-
-                                _ ->
-                                    Loading Nothing
-                      }
-                    , [ HttpRequest TopPostsRequest "https://news.ycombinator.com/" ]
-                    )
-
-                ( False, _ ) ->
-                    ( { model | isOpen = isOpen }, [] )
-
         HackerNews.Types.PostsViewport ->
             ( model, [] )
 

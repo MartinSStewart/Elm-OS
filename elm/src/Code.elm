@@ -30,6 +30,8 @@ module Code exposing
     , moveTargetKey
     , moveTargetText
     , moveTargetTyped
+    , onAppClose
+    , onAppOpen
     , onClick
     , openActions
     , openFind
@@ -102,10 +104,8 @@ import Workers
 
 
 type alias Model =
-    { isOpen : Bool
-
-    -- Elm OS runs a build made here (from the Code app's edits), as the host last said.
-    , local : Bool
+    { -- Elm OS runs a build made here (from the Code app's edits), as the host last said.
+      local : Bool
 
     -- The module being edited, by name.
     , module_ : Maybe String
@@ -161,8 +161,7 @@ type alias Model =
 
 init : Model
 init =
-    { isOpen = False
-    , local = False
+    { local = False
     , module_ = Nothing
     , saved = SeqDict.empty
     , build = Nothing
@@ -371,6 +370,25 @@ saveModule name text model =
         { model | saved = SeqDict.insert name text model.saved }
 
 
+{-| The window opened: keys go to the text box, if a module is shown.
+-}
+onAppOpen : Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId )
+onAppOpen uiState model =
+    case model.module_ of
+        Just _ ->
+            ( model, Ui.setFocus (Just (UiId.Code Input)) uiState )
+
+        Nothing ->
+            ( model, uiState )
+
+
+{-| The window closed.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    model
+
+
 {-| A click on one of the app's elements. Opening a module puts its text in the text
 box, so this takes and gives the UI's state too, and the text box's current text.
 -}
@@ -423,16 +441,6 @@ onClickHelp :
     -> ( Model, Ui.Model UiId.UiId, List Effect )
 onClickHelp id boxStyle typeCheck uiState model =
     case id of
-        OpenButton ->
-            ( { model | isOpen = not model.isOpen }
-            , if model.isOpen || model.module_ == Nothing then
-                uiState
-
-              else
-                Ui.setFocus (Just (UiId.Code Input)) uiState
-            , []
-            )
-
         Window ->
             -- A click around the text still types into it.
             if model.module_ == Nothing || model.showErrors || model.committing then
@@ -443,9 +451,6 @@ onClickHelp id boxStyle typeCheck uiState model =
 
         Input ->
             ( model, uiState, [] )
-
-        CloseButton ->
-            ( { model | isOpen = False }, uiState, [] )
 
         ModulesViewport ->
             ( model, uiState, [] )
@@ -1151,7 +1156,6 @@ migrationNeeded need model =
                     )
                 )
         , showErrors = True
-        , isOpen = True
     }
 
 
@@ -1342,7 +1346,6 @@ checkoutCommitHelp sha files model =
                         not (SeqDict.member name byName) && name /= "BuildInfo" && not (isLocalMigrationModule name)
                     )
         , checkedOut = Just sha
-        , isOpen = True
         , showErrors = True
         , build =
             Just
@@ -1468,7 +1471,7 @@ buildUpdate : BuildStatus -> Model -> Model
 buildUpdate status model =
     case status of
         BuildFailed _ _ ->
-            { model | build = Just status, showErrors = True, isOpen = True, saved = dropUnchangedGenerated model }
+            { model | build = Just status, showErrors = True, saved = dropUnchangedGenerated model }
 
         BuildRunning _ ->
             { model | build = Just status }
@@ -2562,7 +2565,8 @@ build went. `input` is the text box's model, and `moveTarget` what is typed in t
 menu's box for the module to move to.
 -}
 view :
-    Ui.LazyCache UiId.UiId
+    UiId.UiId
+    -> Ui.LazyCache UiId.UiId
     -> Coord UiPixels
     -> CodeEditor.Model
     -> String
@@ -2572,7 +2576,7 @@ view :
     -> TypeCheckCache
     -> Model
     -> Element UiId.UiId
-view lazyCache windowSize input moveTarget searchTyped running switchingTo typeCheck model =
+view closeApp lazyCache windowSize input moveTarget searchTyped running switchingTo typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -2583,6 +2587,9 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
 
         button id label =
             Ui.button { id = UiId.Code id, pad = Ui.paddingXY 6 3 } (Ui.text label)
+
+        closeButton =
+            Ui.button { id = closeApp, pad = Ui.paddingXY 6 3 } (Ui.text "Close")
 
         ( line, column ) =
             CodeEditor.cursorLineAndColumn input
@@ -2705,16 +2712,16 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
         buttons =
             case ( model.showErrors, editing ) of
                 ( True, _ ) ->
-                    [ button ErrorsCloseButton "Back to code", button CloseButton "Close" ]
+                    [ button ErrorsCloseButton "Back to code", closeButton ]
 
                 ( False, Nothing ) ->
                     if model.committing then
                         [ button CommitCloseButton "Back to code"
-                        , button CloseButton "Close"
+                        , closeButton
                         ]
 
                     else
-                        buildButton ++ [ button CloseButton "Close" ]
+                        buildButton ++ [ closeButton ]
 
                 ( False, Just name ) ->
                     (if unsaved then
@@ -2730,7 +2737,7 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
                                 []
                            )
                         ++ buildButton
-                        ++ [ button CloseButton "Close" ]
+                        ++ [ closeButton ]
 
         boxHeight =
             Units.ui (Coord.yRaw (CodeEditor.size boxStyle))
@@ -2919,17 +2926,18 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo typeC
 of the module shown goes further, once its text has stayed the same for a moment
 (TypeCheck.frame), starting from what was `saved` (TypeCheck.restore), and so does a look
 for a field's uses. Only while the Code app is open on a module's code. Gives the jobs
-for workers to start (Async.run), each with its id.
+for workers to start (Async.run), each with its id. `isOpen`: the Code app is open.
 -}
 typeCheckFrame :
-    Float
+    Bool
+    -> Float
     -> Bytes
     -> Ui.Model UiId.UiId
     -> Model
     -> TypeCheckCache
     -> ( TypeCheckCache, List ( String, Workers.Job ) )
-typeCheckFrame elapsed saved uiState model typeCheck =
-    case ( model.isOpen && problemsShown model, model.module_ ) of
+typeCheckFrame isOpen elapsed saved uiState model typeCheck =
+    case ( isOpen && problemsShown model, model.module_ ) of
         ( True, Just name ) ->
             let
                 editor : CodeEditor.Model

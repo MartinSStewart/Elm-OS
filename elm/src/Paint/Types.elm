@@ -25,9 +25,7 @@ type Space
 
 
 type UiId
-    = OpenButton
-    | CloseButton
-    | ClearButton
+    = ClearButton
     | UndoButton
     | RedoButton
     | Canvas
