@@ -6,9 +6,7 @@ UiId.elm holds them (see its note).
 
 
 type UiId
-    = OpenButton
-    | CloseButton
-    | Canvas
+    = Canvas
     | UndoButton
     | RedoButton
     | AddLayerButton

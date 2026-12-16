@@ -50,10 +50,8 @@ import VectorEditor.Types as T
 
 
 type alias Model =
-    { isOpen : Bool
-
-    -- The world point in the middle of the canvas, and UI pixels to a world unit.
-    , camera : Point
+    { -- The world point in the middle of the canvas, and UI pixels to a world unit.
+      camera : Point
     , zoom : Float
     , state : EditorState
     , undoable : List EditorState
@@ -156,8 +154,7 @@ zoomStep =
 
 init : Model
 init =
-    { isOpen = False
-    , camera = { x = 100, y = 0 }
+    { camera = { x = 100, y = 0 }
     , zoom = 0.4
     , state = initEditorState
     , undoable = []
@@ -1037,15 +1034,19 @@ mirror model =
             model
 
 
+onAppOpen : Model -> Model
+onAppOpen model =
+    { model | mouseDownAt = Nothing, placing = Nothing, panning = False }
+
+
+onAppClose : Model -> Model
+onAppClose model =
+    { model | mouseDownAt = Nothing, placing = Nothing, panning = False }
+
+
 onClick : T.UiId -> Model -> Model
 onClick id model =
     case id of
-        T.OpenButton ->
-            { model | isOpen = not model.isOpen, mouseDownAt = Nothing, placing = Nothing, panning = False }
-
-        T.CloseButton ->
-            { model | isOpen = False, mouseDownAt = Nothing, placing = Nothing, panning = False }
-
         T.Canvas ->
             model
 
@@ -1116,14 +1117,14 @@ onClick id model =
 -- VIEW
 
 
-title : Int -> Element UiId
-title width =
+title : UiId -> Int -> Element UiId
+title closeApp width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Vector editor")
         (Ui.row 4
             [ Ui.button { id = VectorEditor T.UndoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = VectorEditor T.RedoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Redo")
-            , Ui.button { id = VectorEditor T.CloseButton, pad = Ui.paddingXY 6 0 } (Ui.text "×")
+            , Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "×")
             ]
         )
 
@@ -1135,15 +1136,15 @@ boxSize : Coord UiPixels -> Coord UiPixels
 boxSize windowSize =
     Coord.xy
         (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
-        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title 1000)) - gap))
+        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title UiId.DummyId 1000)) - gap))
 
 
-view : Coord UiPixels -> Model -> Element UiId
-view windowSize model =
+view : UiId -> Coord UiPixels -> Model -> Element UiId
+view closeApp windowSize model =
     Ui.el
         { pad = Ui.paddingXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
-            [ title (Coord.xRaw windowSize - 16)
+            [ title closeApp (Coord.xRaw windowSize - 16)
             , Ui.row gap
                 [ sidebar windowSize model
                 , canvasView windowSize model
@@ -1625,7 +1626,7 @@ limits =
             Coord.yRaw (Ui.size (sidebar (Coord.xy 1100 800) init))
 
         titleHeight =
-            Coord.yRaw (Ui.size (title 1000))
+            Coord.yRaw (Ui.size (title UiId.DummyId 1000))
     in
     { min = Coord.xy (16 + sidebarWidth + gap + 200) (16 + titleHeight + gap + sidebarHeight)
     , preferred = Coord.xy 1100 800

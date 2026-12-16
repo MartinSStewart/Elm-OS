@@ -16,6 +16,7 @@ module MidiViewer exposing
     , listed
     , loadSong
     , onClick
+    , onCloseApp
     , positionAt
     , received
     , scrolled
@@ -69,8 +70,7 @@ import Units exposing (UiPixels)
 
 
 type alias Model =
-    { isOpen : Bool
-    , devices : List Device
+    { devices : List Device
     , -- Each device's messages read so far, by its id.
       parsers : List ( Int, Midi.Parser )
     , -- The keys down now.
@@ -139,8 +139,7 @@ type alias PlayedNote =
 
 init : Model
 init =
-    { isOpen = False
-    , devices = []
+    { devices = []
     , parsers = []
     , held = []
     , played = []
@@ -276,12 +275,6 @@ onClick now id model =
                 [] ->
                     ( model, [] )
 
-        OpenButton ->
-            ( onClickModel now id model, [] )
-
-        CloseButton ->
-            ( onClickModel now id model, [] )
-
         ClearButton ->
             ( onClickModel now id model, [] )
 
@@ -414,15 +407,14 @@ fileRead path data model =
             model
 
 
+onCloseApp : Maybe Time.Posix -> Model -> Model
+onCloseApp now model =
+    { model | song = Maybe.map (pause now) model.song }
+
+
 onClickModel : Maybe Time.Posix -> UiId -> Model -> Model
 onClickModel now id model =
     case id of
-        OpenButton ->
-            { model | isOpen = not model.isOpen }
-
-        CloseButton ->
-            { model | isOpen = False, song = Maybe.map (pause now) model.song }
-
         PlayButton ->
             { model
                 | song =
@@ -947,10 +939,10 @@ limits =
 
 {-| The window, `size` big, at wall-clock time `now` (the last frame's).
 -}
-view : Coord UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId.UiId
-view size now model =
+view : UiId.UiId -> Coord UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId.UiId
+view closeApp size now model =
     App.smallWindow
-        { title = "MIDI", close = UiId.MidiViewer CloseButton, size = size }
+        { title = "MIDI", close = closeApp, size = size }
         (rows now model)
 
 

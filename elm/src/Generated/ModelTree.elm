@@ -5391,7 +5391,7 @@ tree_MidiViewer_Model put value =
 field_MidiViewer_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
+            Debug.todo ""
 
         1 ->
             ModelTree.list
@@ -5766,22 +5766,6 @@ field_MidiViewer_Types_Device put value i =
 
 tree_MidiViewer_Types_UiId put value =
     case value of
-        MidiViewer.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
-
-        MidiViewer.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
-
         MidiViewer.Types.ClearButton ->
             ModelTree.variant
                 "ClearButton"
@@ -8378,6 +8362,9 @@ tree_UiId_UiId put value =
         UiId.DummyId ->
             Debug.todo ""
 
+        UiId.CloseApp _ ->
+            Debug.todo ""
+
 
 args_UiId_UiId put value i =
     case value of
@@ -8492,6 +8479,9 @@ args_UiId_UiId put value i =
             tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.AppListStart new))) a0
 
         UiId.DummyId ->
+            Debug.todo ""
+
+        UiId.CloseApp _ ->
             Debug.todo ""
 
 
