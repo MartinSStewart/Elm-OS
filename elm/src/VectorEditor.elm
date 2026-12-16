@@ -12,6 +12,8 @@ module VectorEditor exposing
     , mouseDown
     , mouseMoved
     , mouseUp
+    , onAppClose
+    , onAppOpen
     , onClick
     , redo
     , scrolledBy
@@ -1034,11 +1036,15 @@ mirror model =
             model
 
 
+{-| The window opened: no drag carries over from before it closed.
+-}
 onAppOpen : Model -> Model
 onAppOpen model =
     { model | mouseDownAt = Nothing, placing = Nothing, panning = False }
 
 
+{-| The window closed: a drag in progress ends.
+-}
 onAppClose : Model -> Model
 onAppClose model =
     { model | mouseDownAt = Nothing, placing = Nothing, panning = False }

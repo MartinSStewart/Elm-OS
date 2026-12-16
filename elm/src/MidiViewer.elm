@@ -15,8 +15,9 @@ module MidiViewer exposing
     , limits
     , listed
     , loadSong
+    , onAppClose
+    , onAppOpen
     , onClick
-    , onCloseApp
     , positionAt
     , received
     , scrolled
@@ -407,8 +408,17 @@ fileRead path data model =
             model
 
 
-onCloseApp : Maybe Time.Posix -> Model -> Model
-onCloseApp now model =
+{-| The window opened.
+-}
+onAppOpen : Model -> Model
+onAppOpen model =
+    model
+
+
+{-| The window closed: the song stops playing.
+-}
+onAppClose : Maybe Time.Posix -> Model -> Model
+onAppClose now model =
     { model | song = Maybe.map (pause now) model.song }
 
 

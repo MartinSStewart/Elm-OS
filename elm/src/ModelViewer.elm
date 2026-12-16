@@ -4,6 +4,8 @@ module ModelViewer exposing
     , choose
     , clickRow
     , init
+    , onAppClose
+    , onAppOpen
     , save
     , view
     )
@@ -39,10 +41,8 @@ import Units exposing (UiPixels)
 
 
 type alias Model =
-    { isOpen : Bool
-
-    -- The values shown open, by their paths (see ModelTree.at).
-    , expanded : Set (List Int)
+    { -- The values shown open, by their paths (see ModelTree.at).
+      expanded : Set (List Int)
 
     -- The value being edited, in the edit box (ModelViewer.Types.EditInput), and whether
     -- the text in it was refused.
@@ -52,8 +52,7 @@ type alias Model =
 
 init : Model
 init =
-    { isOpen = False
-    , expanded = Set.empty
+    { expanded = Set.empty
     , editing = Nothing
     }
 
@@ -153,10 +152,24 @@ small =
     Ui.paddingXY 6 3
 
 
-view : Node root -> Model -> Coord UiPixels -> Ui.Element UiId.UiId
-view root model size =
+{-| The window opened.
+-}
+onAppOpen : Model -> Model
+onAppOpen model =
+    model
+
+
+{-| The window closed: an edit in progress is dropped.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    { model | editing = Nothing }
+
+
+view : UiId.UiId -> Node root -> Model -> Coord UiPixels -> Ui.Element UiId.UiId
+view closeApp root model size =
     App.smallWindow2
-        { title = "Model", close = UiId.ModelViewer CloseButton }
+        { title = "Model", close = closeApp }
         (\target ->
             Ui.columnFromBottom 8
                 [ Ui.viewport2 (UiId.ModelViewer ListViewport) (Ui.fixed2 (Ui.column 0 (children model 0 [] root)))

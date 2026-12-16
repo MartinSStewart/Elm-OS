@@ -13,6 +13,8 @@ module WebViewer exposing
     , gotPicture
     , init
     , normaliseUrl
+    , onAppClose
+    , onAppOpen
     , onClick
     , pageText
     , requestIdToString
@@ -48,8 +50,7 @@ import WebViewer.Types as Types
 
 
 type alias Model =
-    { isOpen : Bool
-    , mode : Mode
+    { mode : Mode
     , page : Page
 
     -- How many pages have been asked for. A reply for an earlier one is ignored.
@@ -123,11 +124,25 @@ maxImages =
 
 init : Model
 init =
-    { isOpen = False, mode = TextMode, page = NoPage, requestCount = 0 }
+    { mode = TextMode, page = NoPage, requestCount = 0 }
 
 
 
 -- UPDATE
+
+
+{-| The window opened.
+-}
+onAppOpen : Model -> Model
+onAppOpen model =
+    model
+
+
+{-| The window closed.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    model
 
 
 {-| A click on one of the app's elements, other than the Go button (Main knows the
@@ -136,12 +151,6 @@ address typed).
 onClick : Types.UiId -> Model -> Model
 onClick uiId model =
     case uiId of
-        Types.OpenButton ->
-            { model | isOpen = not model.isOpen }
-
-        Types.CloseButton ->
-            { model | isOpen = False }
-
         Types.TextModeButton ->
             { model | mode = TextMode }
 
@@ -743,8 +752,8 @@ urlStyle windowSize =
     }
 
 
-view : Coord UiPixels -> Model -> Element UiId
-view windowSize model =
+view : UiId -> Coord UiPixels -> Model -> Element UiId
+view closeApp windowSize model =
     let
         width : Int
         width =
@@ -752,7 +761,7 @@ view windowSize model =
 
         close : Element UiId
         close =
-            Ui.button { id = WebViewer Types.CloseButton, pad = Ui.paddingXY 6 0 } (Ui.text "Close")
+            Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "Close")
 
         modeButton : Types.UiId -> Mode -> String -> Element UiId
         modeButton id mode label =

@@ -8,7 +8,6 @@ unless its module exposes a `modelTree<Type>` that says how to show it.
 
 -}
 
-import About.Types
 import AsciiCollab
 import AsciiCollab.Types
 import BootInfo
@@ -71,83 +70,28 @@ field_About_Types_SystemInfo put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | build = x })) value.build
 
         _ ->
-            ModelTree.list
-                (\put1 value1 ->
-                    ModelTree.fields
-                        [ ( "at"
-                          , \() ->
-                                ModelTree.int
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 }))
-                                    value1.at
-                          )
-                        , ( "why"
-                          , \() ->
-                                ModelTree.string
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | why = x1 }))
-                                    value1.why
-                          )
-                        ]
-                )
-                (ModelTree.Put (\x -> ModelTree.apply put { value | restarts = x }))
-                value.restarts
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "at", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ), ( "why", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | why = x1 })) value1.why ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | restarts = x })) value.restarts
 
 
 tree_AsciiCollab_Connection put value =
     case value of
         AsciiCollab.Disconnected _ ->
-            ModelTree.variant
-                "Disconnected"
-                1
-                (args_AsciiCollab_Connection put value)
-                names_AsciiCollab_Connection
-                (choose_AsciiCollab_Connection put)
+            ModelTree.variant "Disconnected" 1 (args_AsciiCollab_Connection put value) names_AsciiCollab_Connection (choose_AsciiCollab_Connection put)
 
         AsciiCollab.WaitingForId ->
-            ModelTree.variant
-                "WaitingForId"
-                0
-                (args_AsciiCollab_Connection put value)
-                names_AsciiCollab_Connection
-                (choose_AsciiCollab_Connection put)
+            ModelTree.variant "WaitingForId" 0 (args_AsciiCollab_Connection put value) names_AsciiCollab_Connection (choose_AsciiCollab_Connection put)
 
         AsciiCollab.Connecting ->
-            ModelTree.variant
-                "Connecting"
-                0
-                (args_AsciiCollab_Connection put value)
-                names_AsciiCollab_Connection
-                (choose_AsciiCollab_Connection put)
+            ModelTree.variant "Connecting" 0 (args_AsciiCollab_Connection put value) names_AsciiCollab_Connection (choose_AsciiCollab_Connection put)
 
         AsciiCollab.Connected ->
-            ModelTree.variant
-                "Connected"
-                0
-                (args_AsciiCollab_Connection put value)
-                names_AsciiCollab_Connection
-                (choose_AsciiCollab_Connection put)
+            ModelTree.variant "Connected" 0 (args_AsciiCollab_Connection put value) names_AsciiCollab_Connection (choose_AsciiCollab_Connection put)
 
 
 args_AsciiCollab_Connection put value i =
     case value of
         AsciiCollab.Disconnected a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "reason"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | reason = x1 }))
-                                value1.reason
-                      )
-                    , ( "retryAt"
-                      , \() ->
-                            ModelTree.int
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | retryAt = x1 }))
-                                value1.retryAt
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Disconnected new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "reason", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | reason = x1 })) value1.reason ), ( "retryAt", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | retryAt = x1 })) value1.retryAt ) ]) (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Disconnected new))) a0
 
         AsciiCollab.WaitingForId ->
             ModelTree.noChild i
@@ -179,103 +123,51 @@ choose_AsciiCollab_Connection put i =
 
 
 tree_AsciiCollab_Model put value =
-    ModelTree.record
-        [ "isOpen"
-        , "connection"
-        , "clientId"
-        , "sessionCookie"
-        , "appVersion"
-        , "nextSeq"
-        , "unacked"
-        , "state"
-        , "cursor"
-        , "lineStart"
-        , "viewPoint"
-        , "scrollRemainder"
-        , "pendingChanges"
-        , "now"
-        , "lastUndoPoint"
-        , "lastSent"
-        ]
-        (field_AsciiCollab_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "appVersion", "nextSeq", "unacked", "state", "cursor", "lineStart", "viewPoint", "scrollRemainder", "pendingChanges", "now", "lastUndoPoint", "lastSent" ] (field_AsciiCollab_Model put value)
 
 
 field_AsciiCollab_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
+            tree_AsciiCollab_Connection (ModelTree.Put (\x -> ModelTree.apply put { value | connection = x })) value.connection
 
         1 ->
-            tree_AsciiCollab_Connection
-                (ModelTree.Put (\x -> ModelTree.apply put { value | connection = x }))
-                value.connection
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | clientId = x })) value.clientId
 
         2 ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | clientId = x }))
-                value.clientId
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sessionCookie = x })) value.sessionCookie
 
         3 ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | sessionCookie = x }))
-                value.sessionCookie
-
-        4 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | appVersion = x })) value.appVersion
 
-        5 ->
+        4 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nextSeq = x })) value.nextSeq
 
-        6 ->
-            ModelTree.list
-                (\put1 value1 ->
-                    ModelTree.fields
-                        [ ( "seq"
-                          , \() ->
-                                ModelTree.int
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | seq = x1 }))
-                                    value1.seq
-                          )
-                        , ( "data"
-                          , \() ->
-                                ModelTree.bytes
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | data = x1 }))
-                                    value1.data
-                          )
-                        ]
-                )
-                (ModelTree.Put (\x -> ModelTree.apply put { value | unacked = x }))
-                value.unacked
+        5 ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "seq", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | seq = x1 })) value1.seq ), ( "data", \() -> ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | data = x1 })) value1.data ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | unacked = x })) value.unacked
 
-        7 ->
+        6 ->
             tree_AsciiCollab_State (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
 
-        8 ->
+        7 ->
             tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | cursor = x })) value.cursor
 
-        9 ->
+        8 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lineStart = x })) value.lineStart
 
-        10 ->
+        9 ->
             tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | viewPoint = x })) value.viewPoint
 
+        10 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollRemainder = x })) value.scrollRemainder
+
         11 ->
-            ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | scrollRemainder = x }))
-                value.scrollRemainder
+            ModelTree.list tree_AsciiCollab_Types_LocalChange (ModelTree.Put (\x -> ModelTree.apply put { value | pendingChanges = x })) value.pendingChanges
 
         12 ->
-            ModelTree.list
-                tree_AsciiCollab_Types_LocalChange
-                (ModelTree.Put (\x -> ModelTree.apply put { value | pendingChanges = x }))
-                value.pendingChanges
-
-        13 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | now = x })) value.now
 
-        14 ->
+        13 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastUndoPoint = x })) value.lastUndoPoint
 
         _ ->
@@ -285,20 +177,10 @@ field_AsciiCollab_Model put value i =
 tree_AsciiCollab_State put value =
     case value of
         AsciiCollab.NotLoaded ->
-            ModelTree.variant
-                "NotLoaded"
-                0
-                (args_AsciiCollab_State put value)
-                names_AsciiCollab_State
-                (choose_AsciiCollab_State put)
+            ModelTree.variant "NotLoaded" 0 (args_AsciiCollab_State put value) names_AsciiCollab_State (choose_AsciiCollab_State put)
 
         AsciiCollab.Loaded _ ->
-            ModelTree.variant
-                "Loaded"
-                1
-                (args_AsciiCollab_State put value)
-                names_AsciiCollab_State
-                (choose_AsciiCollab_State put)
+            ModelTree.variant "Loaded" 1 (args_AsciiCollab_State put value) names_AsciiCollab_State (choose_AsciiCollab_State put)
 
 
 args_AsciiCollab_State put value i =
@@ -307,9 +189,7 @@ args_AsciiCollab_State put value i =
             ModelTree.noChild i
 
         AsciiCollab.Loaded a0 ->
-            tree_AsciiCollab_LocalGrid_LocalModel
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Loaded new)))
-                a0
+            tree_AsciiCollab_LocalGrid_LocalModel (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Loaded new))) a0
 
 
 names_AsciiCollab_State =
@@ -322,9 +202,7 @@ choose_AsciiCollab_State put _ =
 
 
 tree_AsciiCollab_LocalGrid_LocalGrid put value =
-    ModelTree.record
-        [ "grid", "undoHistory", "redoHistory", "user", "hiddenUsers", "adminHiddenUsers", "viewBounds", "undoCurrent" ]
-        (field_AsciiCollab_LocalGrid_LocalGrid put value)
+    ModelTree.record [ "grid", "undoHistory", "redoHistory", "user", "hiddenUsers", "adminHiddenUsers", "viewBounds", "undoCurrent" ] (field_AsciiCollab_LocalGrid_LocalGrid put value)
 
 
 field_AsciiCollab_LocalGrid_LocalGrid put value i =
@@ -333,43 +211,25 @@ field_AsciiCollab_LocalGrid_LocalGrid put value i =
             tree_AsciiCollab_Types_Grid (ModelTree.Put (\x -> ModelTree.apply put { value | grid = x })) value.grid
 
         1 ->
-            ModelTree.list
-                (ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.int)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | undoHistory = x }))
-                value.undoHistory
+            ModelTree.list (ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | undoHistory = x })) value.undoHistory
 
         2 ->
-            ModelTree.list
-                (ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.int)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | redoHistory = x }))
-                value.redoHistory
+            ModelTree.list (ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | redoHistory = x })) value.redoHistory
 
         3 ->
             tree_AsciiCollab_Types_UserId (ModelTree.Put (\x -> ModelTree.apply put { value | user = x })) value.user
 
         4 ->
-            ModelTree.seqSet
-                tree_AsciiCollab_Types_UserId
-                (ModelTree.Put (\x -> ModelTree.apply put { value | hiddenUsers = x }))
-                value.hiddenUsers
+            ModelTree.seqSet tree_AsciiCollab_Types_UserId (ModelTree.Put (\x -> ModelTree.apply put { value | hiddenUsers = x })) value.hiddenUsers
 
         5 ->
-            ModelTree.seqSet
-                tree_AsciiCollab_Types_UserId
-                (ModelTree.Put (\x -> ModelTree.apply put { value | adminHiddenUsers = x }))
-                value.adminHiddenUsers
+            ModelTree.seqSet tree_AsciiCollab_Types_UserId (ModelTree.Put (\x -> ModelTree.apply put { value | adminHiddenUsers = x })) value.adminHiddenUsers
 
         6 ->
-            tree_AsciiCollab_Types_Bounds
-                (ModelTree.Put (\x -> ModelTree.apply put { value | viewBounds = x }))
-                value.viewBounds
+            tree_AsciiCollab_Types_Bounds (ModelTree.Put (\x -> ModelTree.apply put { value | viewBounds = x })) value.viewBounds
 
         _ ->
-            ModelTree.dict
-                (ModelTree.tuple2 ModelTree.int ModelTree.int)
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | undoCurrent = x }))
-                value.undoCurrent
+            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | undoCurrent = x })) value.undoCurrent
 
 
 tree_AsciiCollab_LocalGrid_LocalModel put value =
@@ -379,20 +239,13 @@ tree_AsciiCollab_LocalGrid_LocalModel put value =
 field_AsciiCollab_LocalGrid_LocalModel put value i =
     case i of
         0 ->
-            ModelTree.list
-                tree_AsciiCollab_Types_Change
-                (ModelTree.Put (\x -> ModelTree.apply put { value | localMsgs = x }))
-                value.localMsgs
+            ModelTree.list tree_AsciiCollab_Types_Change (ModelTree.Put (\x -> ModelTree.apply put { value | localMsgs = x })) value.localMsgs
 
         1 ->
-            tree_AsciiCollab_LocalGrid_LocalGrid
-                (ModelTree.Put (\x -> ModelTree.apply put { value | localModel = x }))
-                value.localModel
+            tree_AsciiCollab_LocalGrid_LocalGrid (ModelTree.Put (\x -> ModelTree.apply put { value | localModel = x })) value.localModel
 
         _ ->
-            tree_AsciiCollab_LocalGrid_LocalGrid
-                (ModelTree.Put (\x -> ModelTree.apply put { value | model = x }))
-                value.model
+            tree_AsciiCollab_LocalGrid_LocalGrid (ModelTree.Put (\x -> ModelTree.apply put { value | model = x })) value.model
 
 
 tree_AsciiCollab_Types_Ascii put value =
@@ -416,24 +269,7 @@ tree_AsciiCollab_Types_Bounds put value =
 args_AsciiCollab_Types_Bounds put value i =
     case value of
         AsciiCollab.Types.Bounds a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "min"
-                      , \() ->
-                            tree_Coord_Coord
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | min = x1 }))
-                                value1.min
-                      )
-                    , ( "max"
-                      , \() ->
-                            tree_Coord_Coord
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | max = x1 }))
-                                value1.max
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.Bounds new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "min", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | min = x1 })) value1.min ), ( "max", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | max = x1 })) value1.max ) ]) (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.Bounds new))) a0
 
 
 tree_AsciiCollab_Types_Cell put value =
@@ -445,109 +281,37 @@ tree_AsciiCollab_Types_Cell put value =
 args_AsciiCollab_Types_Cell put value i =
     case value of
         AsciiCollab.Types.Cell a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "history"
-                      , \() ->
-                            ModelTree.list
-                                (\put2 value2 ->
-                                    ModelTree.fields
-                                        [ ( "userId"
-                                          , \() ->
-                                                tree_AsciiCollab_Types_UserId
-                                                    (ModelTree.Put
-                                                        (\x2 -> ModelTree.apply put2 { value2 | userId = x2 })
-                                                    )
-                                                    value2.userId
-                                          )
-                                        , ( "position"
-                                          , \() ->
-                                                ModelTree.int
-                                                    (ModelTree.Put
-                                                        (\x2 -> ModelTree.apply put2 { value2 | position = x2 })
-                                                    )
-                                                    value2.position
-                                          )
-                                        , ( "line"
-                                          , \() ->
-                                                tree_AsciiCollab_Types_Nonempty
-                                                    tree_AsciiCollab_Types_Ascii
-                                                    (ModelTree.Put (\x2 -> ModelTree.apply put2 { value2 | line = x2 }))
-                                                    value2.line
-                                          )
-                                        ]
-                                )
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | history = x1 }))
-                                value1.history
-                      )
-                    , ( "undoPoint"
-                      , \() ->
-                            ModelTree.dict
-                                ModelTree.int
-                                ModelTree.int
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | undoPoint = x1 }))
-                                value1.undoPoint
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.Cell new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "history", \() -> ModelTree.list (\put2 value2 -> ModelTree.fields [ ( "userId", \() -> tree_AsciiCollab_Types_UserId (ModelTree.Put (\x2 -> ModelTree.apply put2 { value2 | userId = x2 })) value2.userId ), ( "position", \() -> ModelTree.int (ModelTree.Put (\x2 -> ModelTree.apply put2 { value2 | position = x2 })) value2.position ), ( "line", \() -> tree_AsciiCollab_Types_Nonempty tree_AsciiCollab_Types_Ascii (ModelTree.Put (\x2 -> ModelTree.apply put2 { value2 | line = x2 })) value2.line ) ]) (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | history = x1 })) value1.history ), ( "undoPoint", \() -> ModelTree.dict ModelTree.int ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | undoPoint = x1 })) value1.undoPoint ) ]) (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.Cell new))) a0
 
 
 tree_AsciiCollab_Types_Change put value =
     case value of
         AsciiCollab.Types.LocalChange _ ->
-            ModelTree.variant
-                "LocalChange"
-                1
-                (args_AsciiCollab_Types_Change put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "LocalChange" 1 (args_AsciiCollab_Types_Change put value) [] (ModelTree.unchanged put value)
 
         AsciiCollab.Types.ServerChange _ ->
-            ModelTree.variant
-                "ServerChange"
-                1
-                (args_AsciiCollab_Types_Change put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "ServerChange" 1 (args_AsciiCollab_Types_Change put value) [] (ModelTree.unchanged put value)
 
         AsciiCollab.Types.ClientChange _ ->
-            ModelTree.variant
-                "ClientChange"
-                1
-                (args_AsciiCollab_Types_Change put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "ClientChange" 1 (args_AsciiCollab_Types_Change put value) [] (ModelTree.unchanged put value)
 
 
 args_AsciiCollab_Types_Change put value i =
     case value of
         AsciiCollab.Types.LocalChange a0 ->
-            tree_AsciiCollab_Types_LocalChange
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalChange new)))
-                a0
+            tree_AsciiCollab_Types_LocalChange (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalChange new))) a0
 
         AsciiCollab.Types.ServerChange a0 ->
-            tree_AsciiCollab_Types_ServerChange
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ServerChange new)))
-                a0
+            tree_AsciiCollab_Types_ServerChange (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ServerChange new))) a0
 
         AsciiCollab.Types.ClientChange a0 ->
-            tree_AsciiCollab_Types_ClientChange
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ClientChange new)))
-                a0
+            tree_AsciiCollab_Types_ClientChange (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ClientChange new))) a0
 
 
 tree_AsciiCollab_Types_ClientChange put value =
     case value of
         AsciiCollab.Types.ViewBoundsChange _ _ ->
-            ModelTree.variant
-                "ViewBoundsChange"
-                2
-                (args_AsciiCollab_Types_ClientChange put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "ViewBoundsChange" 2 (args_AsciiCollab_Types_ClientChange put value) [] (ModelTree.unchanged put value)
 
 
 args_AsciiCollab_Types_ClientChange put value i =
@@ -555,15 +319,10 @@ args_AsciiCollab_Types_ClientChange put value i =
         AsciiCollab.Types.ViewBoundsChange a0 a1 ->
             case i of
                 0 ->
-                    tree_AsciiCollab_Types_Bounds
-                        (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ViewBoundsChange new a1)))
-                        a0
+                    tree_AsciiCollab_Types_Bounds (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ViewBoundsChange new a1))) a0
 
                 _ ->
-                    ModelTree.list
-                        (ModelTree.tuple2 tree_Coord_Coord tree_AsciiCollab_Types_Cell)
-                        (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ViewBoundsChange a0 new)))
-                        a1
+                    ModelTree.list (ModelTree.tuple2 tree_Coord_Coord tree_AsciiCollab_Types_Cell) (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ViewBoundsChange a0 new))) a1
 
 
 tree_AsciiCollab_Types_Grid put value =
@@ -575,17 +334,11 @@ tree_AsciiCollab_Types_Grid put value =
 args_AsciiCollab_Types_Grid put value i =
     case value of
         AsciiCollab.Types.Grid a0 ->
-            ModelTree.dict
-                (ModelTree.tuple2 ModelTree.int ModelTree.int)
-                tree_AsciiCollab_Types_Cell
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.Grid new)))
-                a0
+            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) tree_AsciiCollab_Types_Cell (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.Grid new))) a0
 
 
 tree_AsciiCollab_Types_GridChangeData put value =
-    ModelTree.record
-        [ "cellPosition", "localPosition", "change", "userId" ]
-        (field_AsciiCollab_Types_GridChangeData put value)
+    ModelTree.record [ "cellPosition", "localPosition", "change", "userId" ] (field_AsciiCollab_Types_GridChangeData put value)
 
 
 field_AsciiCollab_Types_GridChangeData put value i =
@@ -597,82 +350,40 @@ field_AsciiCollab_Types_GridChangeData put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | localPosition = x })) value.localPosition
 
         2 ->
-            tree_AsciiCollab_Types_Nonempty
-                tree_AsciiCollab_Types_Ascii
-                (ModelTree.Put (\x -> ModelTree.apply put { value | change = x }))
-                value.change
+            tree_AsciiCollab_Types_Nonempty tree_AsciiCollab_Types_Ascii (ModelTree.Put (\x -> ModelTree.apply put { value | change = x })) value.change
 
         _ ->
-            tree_AsciiCollab_Types_UserId
-                (ModelTree.Put (\x -> ModelTree.apply put { value | userId = x }))
-                value.userId
+            tree_AsciiCollab_Types_UserId (ModelTree.Put (\x -> ModelTree.apply put { value | userId = x })) value.userId
 
 
 tree_AsciiCollab_Types_LocalChange put value =
     case value of
         AsciiCollab.Types.LocalGridChange _ ->
-            ModelTree.variant
-                "LocalGridChange"
-                1
-                (args_AsciiCollab_Types_LocalChange put value)
-                names_AsciiCollab_Types_LocalChange
-                (choose_AsciiCollab_Types_LocalChange put)
+            ModelTree.variant "LocalGridChange" 1 (args_AsciiCollab_Types_LocalChange put value) names_AsciiCollab_Types_LocalChange (choose_AsciiCollab_Types_LocalChange put)
 
         AsciiCollab.Types.LocalUndo ->
-            ModelTree.variant
-                "LocalUndo"
-                0
-                (args_AsciiCollab_Types_LocalChange put value)
-                names_AsciiCollab_Types_LocalChange
-                (choose_AsciiCollab_Types_LocalChange put)
+            ModelTree.variant "LocalUndo" 0 (args_AsciiCollab_Types_LocalChange put value) names_AsciiCollab_Types_LocalChange (choose_AsciiCollab_Types_LocalChange put)
 
         AsciiCollab.Types.LocalRedo ->
-            ModelTree.variant
-                "LocalRedo"
-                0
-                (args_AsciiCollab_Types_LocalChange put value)
-                names_AsciiCollab_Types_LocalChange
-                (choose_AsciiCollab_Types_LocalChange put)
+            ModelTree.variant "LocalRedo" 0 (args_AsciiCollab_Types_LocalChange put value) names_AsciiCollab_Types_LocalChange (choose_AsciiCollab_Types_LocalChange put)
 
         AsciiCollab.Types.LocalAddUndo ->
-            ModelTree.variant
-                "LocalAddUndo"
-                0
-                (args_AsciiCollab_Types_LocalChange put value)
-                names_AsciiCollab_Types_LocalChange
-                (choose_AsciiCollab_Types_LocalChange put)
+            ModelTree.variant "LocalAddUndo" 0 (args_AsciiCollab_Types_LocalChange put value) names_AsciiCollab_Types_LocalChange (choose_AsciiCollab_Types_LocalChange put)
 
         AsciiCollab.Types.LocalHideUser _ _ ->
-            ModelTree.variant
-                "LocalHideUser"
-                2
-                (args_AsciiCollab_Types_LocalChange put value)
-                names_AsciiCollab_Types_LocalChange
-                (choose_AsciiCollab_Types_LocalChange put)
+            ModelTree.variant "LocalHideUser" 2 (args_AsciiCollab_Types_LocalChange put value) names_AsciiCollab_Types_LocalChange (choose_AsciiCollab_Types_LocalChange put)
 
         AsciiCollab.Types.LocalUnhideUser _ ->
-            ModelTree.variant
-                "LocalUnhideUser"
-                1
-                (args_AsciiCollab_Types_LocalChange put value)
-                names_AsciiCollab_Types_LocalChange
-                (choose_AsciiCollab_Types_LocalChange put)
+            ModelTree.variant "LocalUnhideUser" 1 (args_AsciiCollab_Types_LocalChange put value) names_AsciiCollab_Types_LocalChange (choose_AsciiCollab_Types_LocalChange put)
 
         AsciiCollab.Types.LocalToggleUserVisibilityForAll _ ->
-            ModelTree.variant
-                "LocalToggleUserVisibilityForAll"
-                1
-                (args_AsciiCollab_Types_LocalChange put value)
-                names_AsciiCollab_Types_LocalChange
-                (choose_AsciiCollab_Types_LocalChange put)
+            ModelTree.variant "LocalToggleUserVisibilityForAll" 1 (args_AsciiCollab_Types_LocalChange put value) names_AsciiCollab_Types_LocalChange (choose_AsciiCollab_Types_LocalChange put)
 
 
 args_AsciiCollab_Types_LocalChange put value i =
     case value of
         AsciiCollab.Types.LocalGridChange a0 ->
-            tree_AsciiCollab_Types_LocalGridChangeData
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalGridChange new)))
-                a0
+            tree_AsciiCollab_Types_LocalGridChangeData (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalGridChange new))) a0
 
         AsciiCollab.Types.LocalUndo ->
             ModelTree.noChild i
@@ -686,24 +397,16 @@ args_AsciiCollab_Types_LocalChange put value i =
         AsciiCollab.Types.LocalHideUser a0 a1 ->
             case i of
                 0 ->
-                    tree_AsciiCollab_Types_UserId
-                        (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalHideUser new a1)))
-                        a0
+                    tree_AsciiCollab_Types_UserId (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalHideUser new a1))) a0
 
                 _ ->
-                    tree_Coord_Coord
-                        (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalHideUser a0 new)))
-                        a1
+                    tree_Coord_Coord (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalHideUser a0 new))) a1
 
         AsciiCollab.Types.LocalUnhideUser a0 ->
-            tree_AsciiCollab_Types_UserId
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalUnhideUser new)))
-                a0
+            tree_AsciiCollab_Types_UserId (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalUnhideUser new))) a0
 
         AsciiCollab.Types.LocalToggleUserVisibilityForAll a0 ->
-            tree_AsciiCollab_Types_UserId
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalToggleUserVisibilityForAll new)))
-                a0
+            tree_AsciiCollab_Types_UserId (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.LocalToggleUserVisibilityForAll new))) a0
 
 
 names_AsciiCollab_Types_LocalChange =
@@ -726,9 +429,7 @@ choose_AsciiCollab_Types_LocalChange put i =
 
 
 tree_AsciiCollab_Types_LocalGridChangeData put value =
-    ModelTree.record
-        [ "cellPosition", "localPosition", "change" ]
-        (field_AsciiCollab_Types_LocalGridChangeData put value)
+    ModelTree.record [ "cellPosition", "localPosition", "change" ] (field_AsciiCollab_Types_LocalGridChangeData put value)
 
 
 field_AsciiCollab_Types_LocalGridChangeData put value i =
@@ -740,21 +441,13 @@ field_AsciiCollab_Types_LocalGridChangeData put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | localPosition = x })) value.localPosition
 
         _ ->
-            tree_AsciiCollab_Types_Nonempty
-                tree_AsciiCollab_Types_Ascii
-                (ModelTree.Put (\x -> ModelTree.apply put { value | change = x }))
-                value.change
+            tree_AsciiCollab_Types_Nonempty tree_AsciiCollab_Types_Ascii (ModelTree.Put (\x -> ModelTree.apply put { value | change = x })) value.change
 
 
 tree_AsciiCollab_Types_Nonempty tree_a put value =
     case value of
         AsciiCollab.Types.Nonempty _ _ ->
-            ModelTree.variant
-                "Nonempty"
-                2
-                (args_AsciiCollab_Types_Nonempty tree_a put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "Nonempty" 2 (args_AsciiCollab_Types_Nonempty tree_a put value) [] (ModelTree.unchanged put value)
 
 
 args_AsciiCollab_Types_Nonempty tree_a put value i =
@@ -765,107 +458,46 @@ args_AsciiCollab_Types_Nonempty tree_a put value i =
                     tree_a (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.Nonempty new a1))) a0
 
                 _ ->
-                    ModelTree.list
-                        tree_a
-                        (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.Nonempty a0 new)))
-                        a1
+                    ModelTree.list tree_a (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.Nonempty a0 new))) a1
 
 
 tree_AsciiCollab_Types_ServerChange put value =
     case value of
         AsciiCollab.Types.ServerGridChange _ ->
-            ModelTree.variant
-                "ServerGridChange"
-                1
-                (args_AsciiCollab_Types_ServerChange put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "ServerGridChange" 1 (args_AsciiCollab_Types_ServerChange put value) [] (ModelTree.unchanged put value)
 
         AsciiCollab.Types.ServerUndoPoint _ ->
-            ModelTree.variant
-                "ServerUndoPoint"
-                1
-                (args_AsciiCollab_Types_ServerChange put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "ServerUndoPoint" 1 (args_AsciiCollab_Types_ServerChange put value) [] (ModelTree.unchanged put value)
 
         AsciiCollab.Types.ServerToggleUserVisibilityForAll _ ->
-            ModelTree.variant
-                "ServerToggleUserVisibilityForAll"
-                1
-                (args_AsciiCollab_Types_ServerChange put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "ServerToggleUserVisibilityForAll" 1 (args_AsciiCollab_Types_ServerChange put value) [] (ModelTree.unchanged put value)
 
 
 args_AsciiCollab_Types_ServerChange put value i =
     case value of
         AsciiCollab.Types.ServerGridChange a0 ->
-            tree_AsciiCollab_Types_GridChangeData
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ServerGridChange new)))
-                a0
+            tree_AsciiCollab_Types_GridChangeData (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ServerGridChange new))) a0
 
         AsciiCollab.Types.ServerUndoPoint a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "userId"
-                      , \() ->
-                            tree_AsciiCollab_Types_UserId
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | userId = x1 }))
-                                value1.userId
-                      )
-                    , ( "undoPoints"
-                      , \() ->
-                            ModelTree.dict
-                                (ModelTree.tuple2 ModelTree.int ModelTree.int)
-                                ModelTree.int
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | undoPoints = x1 }))
-                                value1.undoPoints
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ServerUndoPoint new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "userId", \() -> tree_AsciiCollab_Types_UserId (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | userId = x1 })) value1.userId ), ( "undoPoints", \() -> ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | undoPoints = x1 })) value1.undoPoints ) ]) (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ServerUndoPoint new))) a0
 
         AsciiCollab.Types.ServerToggleUserVisibilityForAll a0 ->
-            tree_AsciiCollab_Types_UserId
-                (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ServerToggleUserVisibilityForAll new)))
-                a0
+            tree_AsciiCollab_Types_UserId (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ServerToggleUserVisibilityForAll new))) a0
 
 
 tree_AsciiCollab_Types_UiId put value =
     case value of
-        AsciiCollab.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                ModelTree.noChild
-                names_AsciiCollab_Types_UiId
-                (choose_AsciiCollab_Types_UiId put)
-
         AsciiCollab.Types.GridArea ->
-            ModelTree.variant
-                "GridArea"
-                0
-                ModelTree.noChild
-                names_AsciiCollab_Types_UiId
-                (choose_AsciiCollab_Types_UiId put)
+            ModelTree.variant "GridArea" 0 ModelTree.noChild names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
 
 
 names_AsciiCollab_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "GridArea"
+    [ "GridArea"
     ]
 
 
-choose_AsciiCollab_Types_UiId put i =
-    case i of
-        1 ->
-            ModelTree.apply put AsciiCollab.Types.CloseButton
-
-        _ ->
-            ModelTree.apply put AsciiCollab.Types.GridArea
+choose_AsciiCollab_Types_UiId put _ =
+    ModelTree.apply put AsciiCollab.Types.GridArea
 
 
 tree_AsciiCollab_Types_UserId put value =
@@ -890,10 +522,7 @@ field_BootInfo_Battery put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | batteries = x })) value.batteries
 
         1 ->
-            ModelTree.maybe
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | percent = x }))
-                value.percent
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | percent = x })) value.percent
 
         _ ->
             tree_BootInfo_BatteryStatus (ModelTree.Put (\x -> ModelTree.apply put { value | status = x })) value.status
@@ -902,54 +531,28 @@ field_BootInfo_Battery put value i =
 tree_BootInfo_BatteryStatus put value =
     case value of
         BootInfo.Charging _ ->
-            ModelTree.variant
-                "Charging"
-                1
-                (args_BootInfo_BatteryStatus put value)
-                names_BootInfo_BatteryStatus
-                (choose_BootInfo_BatteryStatus put)
+            ModelTree.variant "Charging" 1 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
 
         BootInfo.FullyCharged ->
-            ModelTree.variant
-                "FullyCharged"
-                0
-                (args_BootInfo_BatteryStatus put value)
-                names_BootInfo_BatteryStatus
-                (choose_BootInfo_BatteryStatus put)
+            ModelTree.variant "FullyCharged" 0 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
 
         BootInfo.Discharging _ ->
-            ModelTree.variant
-                "Discharging"
-                1
-                (args_BootInfo_BatteryStatus put value)
-                names_BootInfo_BatteryStatus
-                (choose_BootInfo_BatteryStatus put)
+            ModelTree.variant "Discharging" 1 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
 
         BootInfo.BatteryStatusUnknown ->
-            ModelTree.variant
-                "BatteryStatusUnknown"
-                0
-                (args_BootInfo_BatteryStatus put value)
-                names_BootInfo_BatteryStatus
-                (choose_BootInfo_BatteryStatus put)
+            ModelTree.variant "BatteryStatusUnknown" 0 (args_BootInfo_BatteryStatus put value) names_BootInfo_BatteryStatus (choose_BootInfo_BatteryStatus put)
 
 
 args_BootInfo_BatteryStatus put value i =
     case value of
         BootInfo.Charging a0 ->
-            ModelTree.maybe
-                (ModelTree.quantity ModelTree.float)
-                (ModelTree.Put (\new -> ModelTree.apply put (BootInfo.Charging new)))
-                a0
+            ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\new -> ModelTree.apply put (BootInfo.Charging new))) a0
 
         BootInfo.FullyCharged ->
             ModelTree.noChild i
 
         BootInfo.Discharging a0 ->
-            ModelTree.maybe
-                (ModelTree.quantity ModelTree.float)
-                (ModelTree.Put (\new -> ModelTree.apply put (BootInfo.Discharging new)))
-                a0
+            ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\new -> ModelTree.apply put (BootInfo.Discharging new))) a0
 
         BootInfo.BatteryStatusUnknown ->
             ModelTree.noChild i
@@ -1009,57 +612,34 @@ field_BootInfo_Clock put value i =
 
 
 tree_BootInfo_Model put value =
-    ModelTree.record
-        [ "image", "seconds", "gptDisks", "battery", "cpufreqPolicies", "clock", "boot", "firmwareMs" ]
-        (field_BootInfo_Model put value)
+    ModelTree.record [ "image", "seconds", "gptDisks", "battery", "cpufreqPolicies", "clock", "boot", "firmwareMs" ] (field_BootInfo_Model put value)
 
 
 field_BootInfo_Model put value i =
     case i of
         0 ->
-            ModelTree.opaqueTree
-                "BootInfo.Image"
-                (ModelTree.Put (\x -> ModelTree.apply put { value | image = x }))
-                value.image
+            ModelTree.opaqueTree "BootInfo.Image" (ModelTree.Put (\x -> ModelTree.apply put { value | image = x })) value.image
 
         1 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | seconds = x })) value.seconds
 
         2 ->
-            ModelTree.list
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | gptDisks = x }))
-                value.gptDisks
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | gptDisks = x })) value.gptDisks
 
         3 ->
-            ModelTree.maybe
-                tree_BootInfo_Battery
-                (ModelTree.Put (\x -> ModelTree.apply put { value | battery = x }))
-                value.battery
+            ModelTree.maybe tree_BootInfo_Battery (ModelTree.Put (\x -> ModelTree.apply put { value | battery = x })) value.battery
 
         4 ->
-            ModelTree.list
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | cpufreqPolicies = x }))
-                value.cpufreqPolicies
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | cpufreqPolicies = x })) value.cpufreqPolicies
 
         5 ->
-            ModelTree.maybe
-                tree_BootInfo_Clock
-                (ModelTree.Put (\x -> ModelTree.apply put { value | clock = x }))
-                value.clock
+            ModelTree.maybe tree_BootInfo_Clock (ModelTree.Put (\x -> ModelTree.apply put { value | clock = x })) value.clock
 
         6 ->
-            ModelTree.maybe
-                tree_BootInfo_BootTimes
-                (ModelTree.Put (\x -> ModelTree.apply put { value | boot = x }))
-                value.boot
+            ModelTree.maybe tree_BootInfo_BootTimes (ModelTree.Put (\x -> ModelTree.apply put { value | boot = x })) value.boot
 
         _ ->
-            ModelTree.maybe
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | firmwareMs = x }))
-                value.firmwareMs
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | firmwareMs = x })) value.firmwareMs
 
 
 tree_Bounds_Bounds put value =
@@ -1095,22 +675,13 @@ tree_Brightness_Model put value =
 field_Brightness_Model put value i =
     case i of
         0 ->
-            ModelTree.maybe
-                tree_Brightness_Backlight
-                (ModelTree.Put (\x -> ModelTree.apply put { value | backlight = x }))
-                value.backlight
+            ModelTree.maybe tree_Brightness_Backlight (ModelTree.Put (\x -> ModelTree.apply put { value | backlight = x })) value.backlight
 
         1 ->
-            ModelTree.maybe
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | level = x }))
-                value.level
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | level = x })) value.level
 
         _ ->
-            ModelTree.maybe
-                ModelTree.posix
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastAdjusted = x }))
-                value.lastAdjusted
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | lastAdjusted = x })) value.lastAdjusted
 
 
 tree_Button_Model put value =
@@ -1118,37 +689,19 @@ tree_Button_Model put value =
 
 
 field_Button_Model put value _ =
-    ModelTree.maybe
-        (ModelTree.tuple2 ModelTree.posix tree_Coord_Coord)
-        (ModelTree.Put (\x -> ModelTree.apply put { value | buttonDown = x }))
-        value.buttonDown
+    ModelTree.maybe (ModelTree.tuple2 ModelTree.posix tree_Coord_Coord) (ModelTree.Put (\x -> ModelTree.apply put { value | buttonDown = x })) value.buttonDown
 
 
 tree_Calculator_Entry put value =
     case value of
         Calculator.Typed _ ->
-            ModelTree.variant
-                "Typed"
-                1
-                (args_Calculator_Entry put value)
-                names_Calculator_Entry
-                (choose_Calculator_Entry put)
+            ModelTree.variant "Typed" 1 (args_Calculator_Entry put value) names_Calculator_Entry (choose_Calculator_Entry put)
 
         Calculator.Shown _ ->
-            ModelTree.variant
-                "Shown"
-                1
-                (args_Calculator_Entry put value)
-                names_Calculator_Entry
-                (choose_Calculator_Entry put)
+            ModelTree.variant "Shown" 1 (args_Calculator_Entry put value) names_Calculator_Entry (choose_Calculator_Entry put)
 
         Calculator.Error ->
-            ModelTree.variant
-                "Error"
-                0
-                (args_Calculator_Entry put value)
-                names_Calculator_Entry
-                (choose_Calculator_Entry put)
+            ModelTree.variant "Error" 0 (args_Calculator_Entry put value) names_Calculator_Entry (choose_Calculator_Entry put)
 
 
 args_Calculator_Entry put value i =
@@ -1182,75 +735,34 @@ field_Calculator_Model put value i =
             tree_Calculator_Entry (ModelTree.Put (\x -> ModelTree.apply put { value | entry = x })) value.entry
 
         1 ->
-            ModelTree.maybe
-                (ModelTree.tuple2 ModelTree.float tree_Calculator_Types_Operator)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | pending = x }))
-                value.pending
+            ModelTree.maybe (ModelTree.tuple2 ModelTree.float tree_Calculator_Types_Operator) (ModelTree.Put (\x -> ModelTree.apply put { value | pending = x })) value.pending
 
         _ ->
-            ModelTree.maybe
-                (ModelTree.tuple2 tree_Calculator_Types_Operator ModelTree.float)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | repeat = x }))
-                value.repeat
+            ModelTree.maybe (ModelTree.tuple2 tree_Calculator_Types_Operator ModelTree.float) (ModelTree.Put (\x -> ModelTree.apply put { value | repeat = x })) value.repeat
 
 
 tree_Calculator_Types_Key put value =
     case value of
         Calculator.Types.Digit _ ->
-            ModelTree.variant
-                "Digit"
-                1
-                (args_Calculator_Types_Key put value)
-                names_Calculator_Types_Key
-                (choose_Calculator_Types_Key put)
+            ModelTree.variant "Digit" 1 (args_Calculator_Types_Key put value) names_Calculator_Types_Key (choose_Calculator_Types_Key put)
 
         Calculator.Types.Point ->
-            ModelTree.variant
-                "Point"
-                0
-                (args_Calculator_Types_Key put value)
-                names_Calculator_Types_Key
-                (choose_Calculator_Types_Key put)
+            ModelTree.variant "Point" 0 (args_Calculator_Types_Key put value) names_Calculator_Types_Key (choose_Calculator_Types_Key put)
 
         Calculator.Types.Operator _ ->
-            ModelTree.variant
-                "Operator"
-                1
-                (args_Calculator_Types_Key put value)
-                names_Calculator_Types_Key
-                (choose_Calculator_Types_Key put)
+            ModelTree.variant "Operator" 1 (args_Calculator_Types_Key put value) names_Calculator_Types_Key (choose_Calculator_Types_Key put)
 
         Calculator.Types.Equals ->
-            ModelTree.variant
-                "Equals"
-                0
-                (args_Calculator_Types_Key put value)
-                names_Calculator_Types_Key
-                (choose_Calculator_Types_Key put)
+            ModelTree.variant "Equals" 0 (args_Calculator_Types_Key put value) names_Calculator_Types_Key (choose_Calculator_Types_Key put)
 
         Calculator.Types.Negate ->
-            ModelTree.variant
-                "Negate"
-                0
-                (args_Calculator_Types_Key put value)
-                names_Calculator_Types_Key
-                (choose_Calculator_Types_Key put)
+            ModelTree.variant "Negate" 0 (args_Calculator_Types_Key put value) names_Calculator_Types_Key (choose_Calculator_Types_Key put)
 
         Calculator.Types.Backspace ->
-            ModelTree.variant
-                "Backspace"
-                0
-                (args_Calculator_Types_Key put value)
-                names_Calculator_Types_Key
-                (choose_Calculator_Types_Key put)
+            ModelTree.variant "Backspace" 0 (args_Calculator_Types_Key put value) names_Calculator_Types_Key (choose_Calculator_Types_Key put)
 
         Calculator.Types.Clear ->
-            ModelTree.variant
-                "Clear"
-                0
-                (args_Calculator_Types_Key put value)
-                names_Calculator_Types_Key
-                (choose_Calculator_Types_Key put)
+            ModelTree.variant "Clear" 0 (args_Calculator_Types_Key put value) names_Calculator_Types_Key (choose_Calculator_Types_Key put)
 
 
 args_Calculator_Types_Key put value i =
@@ -1262,9 +774,7 @@ args_Calculator_Types_Key put value i =
             ModelTree.noChild i
 
         Calculator.Types.Operator a0 ->
-            tree_Calculator_Types_Operator
-                (ModelTree.Put (\new -> ModelTree.apply put (Calculator.Types.Operator new)))
-                a0
+            tree_Calculator_Types_Operator (ModelTree.Put (\new -> ModelTree.apply put (Calculator.Types.Operator new))) a0
 
         Calculator.Types.Equals ->
             ModelTree.noChild i
@@ -1309,36 +819,16 @@ choose_Calculator_Types_Key put i =
 tree_Calculator_Types_Operator put value =
     case value of
         Calculator.Types.Add ->
-            ModelTree.variant
-                "Add"
-                0
-                ModelTree.noChild
-                names_Calculator_Types_Operator
-                (choose_Calculator_Types_Operator put)
+            ModelTree.variant "Add" 0 ModelTree.noChild names_Calculator_Types_Operator (choose_Calculator_Types_Operator put)
 
         Calculator.Types.Subtract ->
-            ModelTree.variant
-                "Subtract"
-                0
-                ModelTree.noChild
-                names_Calculator_Types_Operator
-                (choose_Calculator_Types_Operator put)
+            ModelTree.variant "Subtract" 0 ModelTree.noChild names_Calculator_Types_Operator (choose_Calculator_Types_Operator put)
 
         Calculator.Types.Multiply ->
-            ModelTree.variant
-                "Multiply"
-                0
-                ModelTree.noChild
-                names_Calculator_Types_Operator
-                (choose_Calculator_Types_Operator put)
+            ModelTree.variant "Multiply" 0 ModelTree.noChild names_Calculator_Types_Operator (choose_Calculator_Types_Operator put)
 
         Calculator.Types.Divide ->
-            ModelTree.variant
-                "Divide"
-                0
-                ModelTree.noChild
-                names_Calculator_Types_Operator
-                (choose_Calculator_Types_Operator put)
+            ModelTree.variant "Divide" 0 ModelTree.noChild names_Calculator_Types_Operator (choose_Calculator_Types_Operator put)
 
 
 names_Calculator_Types_Operator =
@@ -1367,20 +857,10 @@ choose_Calculator_Types_Operator put i =
 tree_Calculator_Types_UiId put value =
     case value of
         Calculator.Types.KeyButton _ ->
-            ModelTree.variant
-                "KeyButton"
-                1
-                (args_Calculator_Types_UiId put value)
-                names_Calculator_Types_UiId
-                (choose_Calculator_Types_UiId put)
+            ModelTree.variant "KeyButton" 1 (args_Calculator_Types_UiId put value) names_Calculator_Types_UiId (choose_Calculator_Types_UiId put)
 
         Calculator.Types.Panel ->
-            ModelTree.variant
-                "Panel"
-                0
-                (args_Calculator_Types_UiId put value)
-                names_Calculator_Types_UiId
-                (choose_Calculator_Types_UiId put)
+            ModelTree.variant "Panel" 0 (args_Calculator_Types_UiId put value) names_Calculator_Types_UiId (choose_Calculator_Types_UiId put)
 
 
 args_Calculator_Types_UiId put value i =
@@ -1393,140 +873,73 @@ args_Calculator_Types_UiId put value i =
 
 
 names_Calculator_Types_UiId =
-    [ "CloseButton"
-    , "Panel"
+    [ "Panel"
     ]
 
 
-choose_Calculator_Types_UiId put i =
-    case i of
-        _ ->
-            ModelTree.apply put Calculator.Types.Panel
+choose_Calculator_Types_UiId put _ =
+    ModelTree.apply put Calculator.Types.Panel
 
 
 tree_Code_Model put value =
-    ModelTree.record
-        [ "isOpen"
-        , "local"
-        , "module_"
-        , "saved"
-        , "build"
-        , "showErrors"
-        , "committing"
-        , "git"
-        , "finding"
-        , "back"
-        , "forward"
-        , "lastPlace"
-        , "moduleSearch"
-        , "lastShift"
-        , "lastKey"
-        , "usages"
-        , "actions"
-        , "checkedOut"
-        , "removed"
-        ]
-        (field_Code_Model put value)
+    ModelTree.record [ "local", "module_", "saved", "build", "showErrors", "committing", "git", "finding", "back", "forward", "lastPlace", "moduleSearch", "lastShift", "lastKey", "usages", "actions", "checkedOut", "removed" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
-
-        1 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | local = x })) value.local
 
+        1 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | module_ = x })) value.module_
+
         2 ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | module_ = x }))
-                value.module_
+            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         3 ->
-            ModelTree.seqDict
-                ModelTree.string
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x }))
-                value.saved
+            ModelTree.maybe tree_Code_Types_BuildStatus (ModelTree.Put (\x -> ModelTree.apply put { value | build = x })) value.build
 
         4 ->
-            ModelTree.maybe
-                tree_Code_Types_BuildStatus
-                (ModelTree.Put (\x -> ModelTree.apply put { value | build = x }))
-                value.build
-
-        5 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showErrors = x })) value.showErrors
 
-        6 ->
+        5 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | committing = x })) value.committing
 
-        7 ->
+        6 ->
             tree_Code_Types_Git (ModelTree.Put (\x -> ModelTree.apply put { value | git = x })) value.git
 
-        8 ->
+        7 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | finding = x })) value.finding
 
+        8 ->
+            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
+
         9 ->
-            ModelTree.list
-                tree_Code_Types_Place
-                (ModelTree.Put (\x -> ModelTree.apply put { value | back = x }))
-                value.back
+            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
 
         10 ->
-            ModelTree.list
-                tree_Code_Types_Place
-                (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x }))
-                value.forward
+            ModelTree.maybe tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | lastPlace = x })) value.lastPlace
 
         11 ->
-            ModelTree.maybe
-                tree_Code_Types_Place
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastPlace = x }))
-                value.lastPlace
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | moduleSearch = x })) value.moduleSearch
 
         12 ->
-            ModelTree.maybe
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | moduleSearch = x }))
-                value.moduleSearch
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastShift = x })) value.lastShift
 
         13 ->
-            ModelTree.maybe
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastShift = x }))
-                value.lastShift
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastKey = x })) value.lastKey
 
         14 ->
-            ModelTree.maybe
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastKey = x }))
-                value.lastKey
+            ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
 
         15 ->
-            ModelTree.maybe
-                tree_Code_Types_UsageList
-                (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x }))
-                value.usages
+            ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
 
         16 ->
-            ModelTree.maybe
-                tree_Code_Types_Actions
-                (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x }))
-                value.actions
-
-        17 ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | checkedOut = x }))
-                value.checkedOut
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | checkedOut = x })) value.checkedOut
 
         _ ->
-            ModelTree.list
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x }))
-                value.removed
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
 
 
 tree_Code_Index_Usage put value =
@@ -1570,36 +983,16 @@ field_Code_Types_Actions put value i =
 tree_Code_Types_ActionsStep put value =
     case value of
         Code.Types.ChoosingAction _ ->
-            ModelTree.variant
-                "ChoosingAction"
-                1
-                (args_Code_Types_ActionsStep put value)
-                names_Code_Types_ActionsStep
-                (choose_Code_Types_ActionsStep put)
+            ModelTree.variant "ChoosingAction" 1 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
         Code.Types.ChoosingModule _ _ ->
-            ModelTree.variant
-                "ChoosingModule"
-                2
-                (args_Code_Types_ActionsStep put value)
-                names_Code_Types_ActionsStep
-                (choose_Code_Types_ActionsStep put)
+            ModelTree.variant "ChoosingModule" 2 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
         Code.Types.Renaming ->
-            ModelTree.variant
-                "Renaming"
-                0
-                (args_Code_Types_ActionsStep put value)
-                names_Code_Types_ActionsStep
-                (choose_Code_Types_ActionsStep put)
+            ModelTree.variant "Renaming" 0 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
         Code.Types.ActionMessage _ _ ->
-            ModelTree.variant
-                "ActionMessage"
-                2
-                (args_Code_Types_ActionsStep put value)
-                names_Code_Types_ActionsStep
-                (choose_Code_Types_ActionsStep put)
+            ModelTree.variant "ActionMessage" 2 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
 
 args_Code_Types_ActionsStep put value i =
@@ -1613,10 +1006,7 @@ args_Code_Types_ActionsStep put value i =
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ChoosingModule new a1))) a0
 
                 _ ->
-                    ModelTree.list
-                        ModelTree.string
-                        (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ChoosingModule a0 new)))
-                        a1
+                    ModelTree.list ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ChoosingModule a0 new))) a1
 
         Code.Types.Renaming ->
             ModelTree.noChild i
@@ -1642,12 +1032,7 @@ choose_Code_Types_ActionsStep put _ =
 tree_Code_Types_BuildStatus put value =
     case value of
         Code.Types.BuildRunning _ ->
-            ModelTree.variant
-                "BuildRunning"
-                1
-                (args_Code_Types_BuildStatus put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "BuildRunning" 1 (args_Code_Types_BuildStatus put value) [] (ModelTree.unchanged put value)
 
         Code.Types.BuildFailed _ _ ->
             ModelTree.variant "BuildFailed" 2 (args_Code_Types_BuildStatus put value) [] (ModelTree.unchanged put value)
@@ -1689,11 +1074,7 @@ field_Code_Types_Git put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | from = x })) value.from
 
         3 ->
-            ModelTree.seqDict
-                ModelTree.string
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | pushed = x }))
-                value.pushed
+            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | pushed = x })) value.pushed
 
         4 ->
             tree_Code_Types_GitStatus (ModelTree.Put (\x -> ModelTree.apply put { value | status = x })) value.status
@@ -1705,36 +1086,16 @@ field_Code_Types_Git put value i =
 tree_Code_Types_GitStatus put value =
     case value of
         Code.Types.GitIdle ->
-            ModelTree.variant
-                "GitIdle"
-                0
-                (args_Code_Types_GitStatus put value)
-                names_Code_Types_GitStatus
-                (choose_Code_Types_GitStatus put)
+            ModelTree.variant "GitIdle" 0 (args_Code_Types_GitStatus put value) names_Code_Types_GitStatus (choose_Code_Types_GitStatus put)
 
         Code.Types.GitWorking _ ->
-            ModelTree.variant
-                "GitWorking"
-                1
-                (args_Code_Types_GitStatus put value)
-                names_Code_Types_GitStatus
-                (choose_Code_Types_GitStatus put)
+            ModelTree.variant "GitWorking" 1 (args_Code_Types_GitStatus put value) names_Code_Types_GitStatus (choose_Code_Types_GitStatus put)
 
         Code.Types.GitPushed _ _ ->
-            ModelTree.variant
-                "GitPushed"
-                2
-                (args_Code_Types_GitStatus put value)
-                names_Code_Types_GitStatus
-                (choose_Code_Types_GitStatus put)
+            ModelTree.variant "GitPushed" 2 (args_Code_Types_GitStatus put value) names_Code_Types_GitStatus (choose_Code_Types_GitStatus put)
 
         Code.Types.GitFailed _ _ ->
-            ModelTree.variant
-                "GitFailed"
-                2
-                (args_Code_Types_GitStatus put value)
-                names_Code_Types_GitStatus
-                (choose_Code_Types_GitStatus put)
+            ModelTree.variant "GitFailed" 2 (args_Code_Types_GitStatus put value) names_Code_Types_GitStatus (choose_Code_Types_GitStatus put)
 
 
 args_Code_Types_GitStatus put value i =
@@ -1774,44 +1135,19 @@ choose_Code_Types_GitStatus put _ =
 tree_Code_Types_GitStep put value =
     case value of
         Code.Types.GettingBase ->
-            ModelTree.variant
-                "GettingBase"
-                0
-                (args_Code_Types_GitStep put value)
-                names_Code_Types_GitStep
-                (choose_Code_Types_GitStep put)
+            ModelTree.variant "GettingBase" 0 (args_Code_Types_GitStep put value) names_Code_Types_GitStep (choose_Code_Types_GitStep put)
 
         Code.Types.MakingTree ->
-            ModelTree.variant
-                "MakingTree"
-                0
-                (args_Code_Types_GitStep put value)
-                names_Code_Types_GitStep
-                (choose_Code_Types_GitStep put)
+            ModelTree.variant "MakingTree" 0 (args_Code_Types_GitStep put value) names_Code_Types_GitStep (choose_Code_Types_GitStep put)
 
         Code.Types.MakingCommit ->
-            ModelTree.variant
-                "MakingCommit"
-                0
-                (args_Code_Types_GitStep put value)
-                names_Code_Types_GitStep
-                (choose_Code_Types_GitStep put)
+            ModelTree.variant "MakingCommit" 0 (args_Code_Types_GitStep put value) names_Code_Types_GitStep (choose_Code_Types_GitStep put)
 
         Code.Types.Pushing _ ->
-            ModelTree.variant
-                "Pushing"
-                1
-                (args_Code_Types_GitStep put value)
-                names_Code_Types_GitStep
-                (choose_Code_Types_GitStep put)
+            ModelTree.variant "Pushing" 1 (args_Code_Types_GitStep put value) names_Code_Types_GitStep (choose_Code_Types_GitStep put)
 
         Code.Types.MakingBranch _ _ ->
-            ModelTree.variant
-                "MakingBranch"
-                2
-                (args_Code_Types_GitStep put value)
-                names_Code_Types_GitStep
-                (choose_Code_Types_GitStep put)
+            ModelTree.variant "MakingBranch" 2 (args_Code_Types_GitStep put value) names_Code_Types_GitStep (choose_Code_Types_GitStep put)
 
 
 args_Code_Types_GitStep put value i =
@@ -1857,9 +1193,7 @@ choose_Code_Types_GitStep put i =
 
 
 tree_Code_Types_GitWork put value =
-    ModelTree.record
-        [ "request", "step", "token", "message", "base", "branch", "modules" ]
-        (field_Code_Types_GitWork put value)
+    ModelTree.record [ "request", "step", "token", "message", "base", "branch", "modules" ] (field_Code_Types_GitWork put value)
 
 
 field_Code_Types_GitWork put value i =
@@ -1883,11 +1217,7 @@ field_Code_Types_GitWork put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
 
         _ ->
-            ModelTree.seqDict
-                ModelTree.string
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x }))
-                value.modules
+            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x })) value.modules
 
 
 tree_Code_Types_Place put value =
@@ -1908,291 +1238,109 @@ field_Code_Types_Place put value i =
 
 tree_Code_Types_UiId put value =
     case value of
-        Code.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
-
         Code.Types.Window ->
-            ModelTree.variant
-                "Window"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "Window" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.Input ->
-            ModelTree.variant
-                "Input"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
-
-        Code.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "Input" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.ModulesViewport ->
-            ModelTree.variant
-                "ModulesViewport"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "ModulesViewport" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.ModuleSearchInput ->
-            ModelTree.variant
-                "ModuleSearchInput"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "ModuleSearchInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.ModuleButton _ ->
-            ModelTree.variant
-                "ModuleButton"
-                1
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "ModuleButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.SaveButton ->
-            ModelTree.variant
-                "SaveButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "SaveButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.RevertButton ->
-            ModelTree.variant
-                "RevertButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "RevertButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.BuildButton ->
-            ModelTree.variant
-                "BuildButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "BuildButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.DeployedButton ->
-            ModelTree.variant
-                "DeployedButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "DeployedButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.ErrorsCloseButton ->
-            ModelTree.variant
-                "ErrorsCloseButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "ErrorsCloseButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.ErrorsViewport ->
-            ModelTree.variant
-                "ErrorsViewport"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "ErrorsViewport" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.CommitButton ->
-            ModelTree.variant
-                "CommitButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "CommitButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.CommitCloseButton ->
-            ModelTree.variant
-                "CommitCloseButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "CommitCloseButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.CommitViewport ->
-            ModelTree.variant
-                "CommitViewport"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "CommitViewport" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.TokenInput ->
-            ModelTree.variant
-                "TokenInput"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "TokenInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.MessageInput ->
-            ModelTree.variant
-                "MessageInput"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "MessageInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.PushButton ->
-            ModelTree.variant
-                "PushButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "PushButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.FindInput ->
-            ModelTree.variant
-                "FindInput"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "FindInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.ReplaceInput ->
-            ModelTree.variant
-                "ReplaceInput"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "ReplaceInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.FindPreviousButton ->
-            ModelTree.variant
-                "FindPreviousButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "FindPreviousButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.FindNextButton ->
-            ModelTree.variant
-                "FindNextButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "FindNextButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.ReplaceButton ->
-            ModelTree.variant
-                "ReplaceButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "ReplaceButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.ReplaceAllButton ->
-            ModelTree.variant
-                "ReplaceAllButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "ReplaceAllButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.FindCloseButton ->
-            ModelTree.variant
-                "FindCloseButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "FindCloseButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.UsagesViewport ->
-            ModelTree.variant
-                "UsagesViewport"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "UsagesViewport" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.UsageButton _ ->
-            ModelTree.variant
-                "UsageButton"
-                1
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "UsageButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.UsagesCloseButton ->
-            ModelTree.variant
-                "UsagesCloseButton"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "UsagesCloseButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.ProblemsViewport ->
-            ModelTree.variant
-                "ProblemsViewport"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "ProblemsViewport" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.ActionButton _ ->
-            ModelTree.variant
-                "ActionButton"
-                1
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "ActionButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.MoveTargetInput ->
-            ModelTree.variant
-                "MoveTargetInput"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "MoveTargetInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.MoveTargetButton _ ->
-            ModelTree.variant
-                "MoveTargetButton"
-                1
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "MoveTargetButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
         Code.Types.RenameInput ->
-            ModelTree.variant
-                "RenameInput"
-                0
-                (args_Code_Types_UiId put value)
-                names_Code_Types_UiId
-                (choose_Code_Types_UiId put)
+            ModelTree.variant "RenameInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
 
 args_Code_Types_UiId put value i =
     case value of
-        Code.Types.OpenButton ->
-            ModelTree.noChild i
-
         Code.Types.Window ->
             ModelTree.noChild i
 
         Code.Types.Input ->
-            ModelTree.noChild i
-
-        Code.Types.CloseButton ->
             ModelTree.noChild i
 
         Code.Types.ModulesViewport ->
@@ -2287,10 +1435,8 @@ args_Code_Types_UiId put value i =
 
 
 names_Code_Types_UiId =
-    [ "OpenButton"
-    , "Window"
+    [ "Window"
     , "Input"
-    , "CloseButton"
     , "ModulesViewport"
     , "ModuleSearchInput"
     , "SaveButton"
@@ -2323,90 +1469,84 @@ names_Code_Types_UiId =
 choose_Code_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put Code.Types.OpenButton
-
-        1 ->
             ModelTree.apply put Code.Types.Window
 
-        2 ->
+        1 ->
             ModelTree.apply put Code.Types.Input
 
-        3 ->
-            ModelTree.apply put Code.Types.CloseButton
-
-        4 ->
+        2 ->
             ModelTree.apply put Code.Types.ModulesViewport
 
-        5 ->
+        3 ->
             ModelTree.apply put Code.Types.ModuleSearchInput
 
-        6 ->
+        4 ->
             ModelTree.apply put Code.Types.SaveButton
 
-        7 ->
+        5 ->
             ModelTree.apply put Code.Types.RevertButton
 
-        8 ->
+        6 ->
             ModelTree.apply put Code.Types.BuildButton
 
-        9 ->
+        7 ->
             ModelTree.apply put Code.Types.DeployedButton
 
-        10 ->
+        8 ->
             ModelTree.apply put Code.Types.ErrorsCloseButton
 
-        11 ->
+        9 ->
             ModelTree.apply put Code.Types.ErrorsViewport
 
-        12 ->
+        10 ->
             ModelTree.apply put Code.Types.CommitButton
 
-        13 ->
+        11 ->
             ModelTree.apply put Code.Types.CommitCloseButton
 
-        14 ->
+        12 ->
             ModelTree.apply put Code.Types.CommitViewport
 
-        15 ->
+        13 ->
             ModelTree.apply put Code.Types.TokenInput
 
-        16 ->
+        14 ->
             ModelTree.apply put Code.Types.MessageInput
 
-        17 ->
+        15 ->
             ModelTree.apply put Code.Types.PushButton
 
-        18 ->
+        16 ->
             ModelTree.apply put Code.Types.FindInput
 
-        19 ->
+        17 ->
             ModelTree.apply put Code.Types.ReplaceInput
 
-        20 ->
+        18 ->
             ModelTree.apply put Code.Types.FindPreviousButton
 
-        21 ->
+        19 ->
             ModelTree.apply put Code.Types.FindNextButton
 
-        22 ->
+        20 ->
             ModelTree.apply put Code.Types.ReplaceButton
 
-        23 ->
+        21 ->
             ModelTree.apply put Code.Types.ReplaceAllButton
 
-        24 ->
+        22 ->
             ModelTree.apply put Code.Types.FindCloseButton
 
-        25 ->
+        23 ->
             ModelTree.apply put Code.Types.UsagesViewport
 
-        26 ->
+        24 ->
             ModelTree.apply put Code.Types.UsagesCloseButton
 
-        27 ->
+        25 ->
             ModelTree.apply put Code.Types.ProblemsViewport
 
-        28 ->
+        26 ->
             ModelTree.apply put Code.Types.MoveTargetInput
 
         _ ->
@@ -2426,10 +1566,7 @@ field_Code_Types_UsageList put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
 
         _ ->
-            ModelTree.list
-                tree_Code_Index_Usage
-                (ModelTree.Put (\x -> ModelTree.apply put { value | found = x }))
-                value.found
+            ModelTree.list tree_Code_Index_Usage (ModelTree.Put (\x -> ModelTree.apply put { value | found = x })) value.found
 
 
 tree_CodeEditor_Change put value =
@@ -2461,68 +1598,32 @@ field_CodeEditor_Changes put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | key = x })) value.key
 
         _ ->
-            ModelTree.list
-                (ModelTree.tuple2 ModelTree.int ModelTree.int)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | ranges = x }))
-                value.ranges
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | ranges = x })) value.ranges
 
 
 tree_CodeEditor_Model put value =
-    ModelTree.record
-        [ "document"
-        , "cursorPosition"
-        , "cursorSize"
-        , "undoHistory"
-        , "redoHistory"
-        , "lastClick"
-        , "revision"
-        , "nextRevision"
-        , "savedRevision"
-        , "offset"
-        , "target"
-        , "momentum"
-        , "bottom"
-        , "goalX"
-        , "grab"
-        , "scrollbarShown"
-        , "scrollbarWidened"
-        , "changes"
-        ]
-        (field_CodeEditor_Model put value)
+    ModelTree.record [ "document", "cursorPosition", "cursorSize", "undoHistory", "redoHistory", "lastClick", "revision", "nextRevision", "savedRevision", "offset", "target", "momentum", "bottom", "goalX", "grab", "scrollbarShown", "scrollbarWidened", "changes" ] (field_CodeEditor_Model put value)
 
 
 field_CodeEditor_Model put value i =
     case i of
         0 ->
-            tree_CodeEditor_Document_Document
-                (ModelTree.Put (\x -> ModelTree.apply put { value | document = x }))
-                value.document
+            tree_CodeEditor_Document_Document (ModelTree.Put (\x -> ModelTree.apply put { value | document = x })) value.document
 
         1 ->
-            ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | cursorPosition = x }))
-                value.cursorPosition
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cursorPosition = x })) value.cursorPosition
 
         2 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cursorSize = x })) value.cursorSize
 
         3 ->
-            ModelTree.list
-                tree_CodeEditor_Step
-                (ModelTree.Put (\x -> ModelTree.apply put { value | undoHistory = x }))
-                value.undoHistory
+            ModelTree.list tree_CodeEditor_Step (ModelTree.Put (\x -> ModelTree.apply put { value | undoHistory = x })) value.undoHistory
 
         4 ->
-            ModelTree.list
-                tree_CodeEditor_Step
-                (ModelTree.Put (\x -> ModelTree.apply put { value | redoHistory = x }))
-                value.redoHistory
+            ModelTree.list tree_CodeEditor_Step (ModelTree.Put (\x -> ModelTree.apply put { value | redoHistory = x })) value.redoHistory
 
         5 ->
-            ModelTree.maybe
-                tree_TextInput_Click
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastClick = x }))
-                value.lastClick
+            ModelTree.maybe tree_TextInput_Click (ModelTree.Put (\x -> ModelTree.apply put { value | lastClick = x })) value.lastClick
 
         6 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revision = x })) value.revision
@@ -2534,25 +1635,16 @@ field_CodeEditor_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | savedRevision = x })) value.savedRevision
 
         9 ->
-            ModelTree.quantity
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x }))
-                value.offset
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         10 ->
-            ModelTree.quantity
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | target = x }))
-                value.target
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | target = x })) value.target
 
         11 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | momentum = x })) value.momentum
 
         12 ->
-            ModelTree.quantity
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | bottom = x }))
-                value.bottom
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | bottom = x })) value.bottom
 
         13 ->
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | goalX = x })) value.goalX
@@ -2561,14 +1653,10 @@ field_CodeEditor_Model put value i =
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | grab = x })) value.grab
 
         15 ->
-            ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarShown = x }))
-                value.scrollbarShown
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarShown = x })) value.scrollbarShown
 
         16 ->
-            ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarWidened = x }))
-                value.scrollbarWidened
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarWidened = x })) value.scrollbarWidened
 
         _ ->
             tree_CodeEditor_Changes (ModelTree.Put (\x -> ModelTree.apply put { value | changes = x })) value.changes
@@ -2581,27 +1669,20 @@ tree_CodeEditor_Selection put value =
 field_CodeEditor_Selection put value i =
     case i of
         0 ->
-            ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | cursorPosition = x }))
-                value.cursorPosition
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cursorPosition = x })) value.cursorPosition
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cursorSize = x })) value.cursorSize
 
 
 tree_CodeEditor_Step put value =
-    ModelTree.record
-        [ "changes", "before", "after", "revisionBefore", "revisionAfter" ]
-        (field_CodeEditor_Step put value)
+    ModelTree.record [ "changes", "before", "after", "revisionBefore", "revisionAfter" ] (field_CodeEditor_Step put value)
 
 
 field_CodeEditor_Step put value i =
     case i of
         0 ->
-            ModelTree.list
-                tree_CodeEditor_Change
-                (ModelTree.Put (\x -> ModelTree.apply put { value | changes = x }))
-                value.changes
+            ModelTree.list tree_CodeEditor_Change (ModelTree.Put (\x -> ModelTree.apply put { value | changes = x })) value.changes
 
         1 ->
             tree_CodeEditor_Selection (ModelTree.Put (\x -> ModelTree.apply put { value | before = x })) value.before
@@ -2610,9 +1691,7 @@ field_CodeEditor_Step put value i =
             tree_CodeEditor_Selection (ModelTree.Put (\x -> ModelTree.apply put { value | after = x })) value.after
 
         3 ->
-            ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | revisionBefore = x }))
-                value.revisionBefore
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revisionBefore = x })) value.revisionBefore
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revisionAfter = x })) value.revisionAfter
@@ -2625,10 +1704,7 @@ tree_CodeEditor_Document_Chunk put value =
 field_CodeEditor_Document_Chunk put value i =
     case i of
         0 ->
-            ModelTree.array
-                tree_CodeEditor_Document_Line
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lines = x }))
-                value.lines
+            ModelTree.array tree_CodeEditor_Document_Line (ModelTree.Put (\x -> ModelTree.apply put { value | lines = x })) value.lines
 
         1 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | chars = x })) value.chars
@@ -2644,18 +1720,13 @@ field_CodeEditor_Document_Chunk put value i =
 
 
 tree_CodeEditor_Document_Document put value =
-    ModelTree.record
-        [ "chunks", "length", "lineCount", "needle", "columns" ]
-        (field_CodeEditor_Document_Document put value)
+    ModelTree.record [ "chunks", "length", "lineCount", "needle", "columns" ] (field_CodeEditor_Document_Document put value)
 
 
 field_CodeEditor_Document_Document put value i =
     case i of
         0 ->
-            ModelTree.array
-                tree_CodeEditor_Document_Chunk
-                (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x }))
-                value.chunks
+            ModelTree.array tree_CodeEditor_Document_Chunk (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x })) value.chunks
 
         1 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | length = x })) value.length
@@ -2686,10 +1757,7 @@ field_CodeEditor_Document_Line put value i =
             tree_ElmSyntax_State (ModelTree.Put (\x -> ModelTree.apply put { value | start = x })) value.start
 
         _ ->
-            ModelTree.list
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | matches = x }))
-                value.matches
+            ModelTree.list ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | matches = x })) value.matches
 
 
 tree_Coord_Coord put value =
@@ -2697,48 +1765,31 @@ tree_Coord_Coord put value =
 
 
 tree_DebugInfo_Types_FrameTiming put value =
-    ModelTree.record
-        [ "interval", "elm", "submit", "received", "queued", "gpu", "shown" ]
-        (field_DebugInfo_Types_FrameTiming put value)
+    ModelTree.record [ "interval", "elm", "submit", "received", "queued", "gpu", "shown" ] (field_DebugInfo_Types_FrameTiming put value)
 
 
 field_DebugInfo_Types_FrameTiming put value i =
     case i of
         0 ->
-            ModelTree.maybe
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | interval = x }))
-                value.interval
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | interval = x })) value.interval
 
         1 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | elm = x })) value.elm
 
         2 ->
-            ModelTree.maybe
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | submit = x }))
-                value.submit
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | submit = x })) value.submit
 
         3 ->
-            ModelTree.maybe
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | received = x }))
-                value.received
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | received = x })) value.received
 
         4 ->
-            ModelTree.maybe
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | queued = x }))
-                value.queued
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | queued = x })) value.queued
 
         5 ->
             ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | gpu = x })) value.gpu
 
         _ ->
-            ModelTree.maybe
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | shown = x }))
-                value.shown
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | shown = x })) value.shown
 
 
 tree_DebugInfo_Types_RendererInfo put value =
@@ -2754,15 +1805,11 @@ field_DebugInfo_Types_RendererInfo put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
 
         _ ->
-            ModelTree.bool
-                (ModelTree.Put (\x -> ModelTree.apply put { value | hardwareCursor = x }))
-                value.hardwareCursor
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | hardwareCursor = x })) value.hardwareCursor
 
 
 tree_DebugInfo_Types_SleepReport put value =
-    ModelTree.record
-        [ "at", "asleepS", "kind", "lowPowerS", "wokeBy", "error" ]
-        (field_DebugInfo_Types_SleepReport put value)
+    ModelTree.record [ "at", "asleepS", "kind", "lowPowerS", "wokeBy", "error" ] (field_DebugInfo_Types_SleepReport put value)
 
 
 field_DebugInfo_Types_SleepReport put value i =
@@ -2777,10 +1824,7 @@ field_DebugInfo_Types_SleepReport put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | kind = x })) value.kind
 
         3 ->
-            ModelTree.maybe
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lowPowerS = x }))
-                value.lowPowerS
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | lowPowerS = x })) value.lowPowerS
 
         4 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | wokeBy = x })) value.wokeBy
@@ -2796,22 +1840,14 @@ tree_DebugInfo_Types_Sleeps put value =
 field_DebugInfo_Types_Sleeps put value i =
     case i of
         0 ->
-            ModelTree.list
-                tree_DebugInfo_Types_SleepReport
-                (ModelTree.Put (\x -> ModelTree.apply put { value | reports = x }))
-                value.reports
+            ModelTree.list tree_DebugInfo_Types_SleepReport (ModelTree.Put (\x -> ModelTree.apply put { value | reports = x })) value.reports
 
         _ ->
-            ModelTree.list
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | noDriver = x }))
-                value.noDriver
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | noDriver = x })) value.noDriver
 
 
 tree_DebugInfo_Types_SystemStats put value =
-    ModelTree.record
-        [ "cores", "cpu", "cpuElm", "cpuHost", "cpuGpu", "memUsed", "memTotal" ]
-        (field_DebugInfo_Types_SystemStats put value)
+    ModelTree.record [ "cores", "cpu", "cpuElm", "cpuHost", "cpuGpu", "memUsed", "memTotal" ] (field_DebugInfo_Types_SystemStats put value)
 
 
 field_DebugInfo_Types_SystemStats put value i =
@@ -2841,12 +1877,7 @@ field_DebugInfo_Types_SystemStats put value i =
 tree_DebugInfo_Types_UiId put value =
     case value of
         DebugInfo.Types.RowsViewport ->
-            ModelTree.variant
-                "RowsViewport"
-                0
-                ModelTree.noChild
-                names_DebugInfo_Types_UiId
-                (choose_DebugInfo_Types_UiId put)
+            ModelTree.variant "RowsViewport" 0 ModelTree.noChild names_DebugInfo_Types_UiId (choose_DebugInfo_Types_UiId put)
 
 
 names_DebugInfo_Types_UiId =
@@ -2854,10 +1885,8 @@ names_DebugInfo_Types_UiId =
     ]
 
 
-choose_DebugInfo_Types_UiId put i =
-    case i of
-        _ ->
-            ModelTree.apply put DebugInfo.Types.RowsViewport
+choose_DebugInfo_Types_UiId put _ =
+    ModelTree.apply put DebugInfo.Types.RowsViewport
 
 
 tree_Display_Display put value =
@@ -2879,11 +1908,7 @@ field_Display_Display put value i =
             tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | size = x })) value.size
 
         _ ->
-            ModelTree.tuple2
-                ModelTree.int
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | sizeMm = x }))
-                value.sizeMm
+            ModelTree.tuple2 ModelTree.int ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sizeMm = x })) value.sizeMm
 
 
 tree_Editor_Types_UiId put value =
@@ -2896,16 +1921,14 @@ tree_Editor_Types_UiId put value =
 
 
 names_Editor_Types_UiId =
-    [ "OpenButton"
-    , "Input"
+    [ "Input"
     , "Window"
-    , "CloseButton"
     ]
 
 
 choose_Editor_Types_UiId put i =
     case i of
-        1 ->
+        0 ->
             ModelTree.apply put Editor.Types.Input
 
         _ ->
@@ -2915,52 +1938,22 @@ choose_Editor_Types_UiId put i =
 tree_Effect_HttpError put value =
     case value of
         Effect.BadUrl _ ->
-            ModelTree.variant
-                "BadUrl"
-                1
-                (args_Effect_HttpError put value)
-                names_Effect_HttpError
-                (choose_Effect_HttpError put)
+            ModelTree.variant "BadUrl" 1 (args_Effect_HttpError put value) names_Effect_HttpError (choose_Effect_HttpError put)
 
         Effect.Timeout ->
-            ModelTree.variant
-                "Timeout"
-                0
-                (args_Effect_HttpError put value)
-                names_Effect_HttpError
-                (choose_Effect_HttpError put)
+            ModelTree.variant "Timeout" 0 (args_Effect_HttpError put value) names_Effect_HttpError (choose_Effect_HttpError put)
 
         Effect.NetworkError _ ->
-            ModelTree.variant
-                "NetworkError"
-                1
-                (args_Effect_HttpError put value)
-                names_Effect_HttpError
-                (choose_Effect_HttpError put)
+            ModelTree.variant "NetworkError" 1 (args_Effect_HttpError put value) names_Effect_HttpError (choose_Effect_HttpError put)
 
         Effect.Interrupted ->
-            ModelTree.variant
-                "Interrupted"
-                0
-                (args_Effect_HttpError put value)
-                names_Effect_HttpError
-                (choose_Effect_HttpError put)
+            ModelTree.variant "Interrupted" 0 (args_Effect_HttpError put value) names_Effect_HttpError (choose_Effect_HttpError put)
 
         Effect.BadBody _ ->
-            ModelTree.variant
-                "BadBody"
-                1
-                (args_Effect_HttpError put value)
-                names_Effect_HttpError
-                (choose_Effect_HttpError put)
+            ModelTree.variant "BadBody" 1 (args_Effect_HttpError put value) names_Effect_HttpError (choose_Effect_HttpError put)
 
         Effect.FailedToDecodeBody _ ->
-            ModelTree.variant
-                "FailedToDecodeBody"
-                1
-                (args_Effect_HttpError put value)
-                names_Effect_HttpError
-                (choose_Effect_HttpError put)
+            ModelTree.variant "FailedToDecodeBody" 1 (args_Effect_HttpError put value) names_Effect_HttpError (choose_Effect_HttpError put)
 
 
 args_Effect_HttpError put value i =
@@ -2978,24 +1971,7 @@ args_Effect_HttpError put value i =
             ModelTree.noChild i
 
         Effect.BadBody a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "status"
-                      , \() ->
-                            ModelTree.int
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | status = x1 }))
-                                value1.status
-                      )
-                    , ( "body"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | body = x1 }))
-                                value1.body
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (Effect.BadBody new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "status", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | status = x1 })) value1.status ), ( "body", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | body = x1 })) value1.body ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Effect.BadBody new))) a0
 
         Effect.FailedToDecodeBody a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Effect.FailedToDecodeBody new))) a0
@@ -3019,28 +1995,13 @@ choose_Effect_HttpError put i =
 tree_ElmSyntax_State put value =
     case value of
         ElmSyntax.Normal ->
-            ModelTree.variant
-                "Normal"
-                0
-                (args_ElmSyntax_State put value)
-                names_ElmSyntax_State
-                (choose_ElmSyntax_State put)
+            ModelTree.variant "Normal" 0 (args_ElmSyntax_State put value) names_ElmSyntax_State (choose_ElmSyntax_State put)
 
         ElmSyntax.InComment _ ->
-            ModelTree.variant
-                "InComment"
-                1
-                (args_ElmSyntax_State put value)
-                names_ElmSyntax_State
-                (choose_ElmSyntax_State put)
+            ModelTree.variant "InComment" 1 (args_ElmSyntax_State put value) names_ElmSyntax_State (choose_ElmSyntax_State put)
 
         ElmSyntax.InMultilineString ->
-            ModelTree.variant
-                "InMultilineString"
-                0
-                (args_ElmSyntax_State put value)
-                names_ElmSyntax_State
-                (choose_ElmSyntax_State put)
+            ModelTree.variant "InMultilineString" 0 (args_ElmSyntax_State put value) names_ElmSyntax_State (choose_ElmSyntax_State put)
 
 
 args_ElmSyntax_State put value i =
@@ -3116,28 +2077,13 @@ choose_Email_Job put _ =
 tree_Email_MessageState put value =
     case value of
         Email.MessageLoading ->
-            ModelTree.variant
-                "MessageLoading"
-                0
-                (args_Email_MessageState put value)
-                names_Email_MessageState
-                (choose_Email_MessageState put)
+            ModelTree.variant "MessageLoading" 0 (args_Email_MessageState put value) names_Email_MessageState (choose_Email_MessageState put)
 
         Email.MessageLoaded _ ->
-            ModelTree.variant
-                "MessageLoaded"
-                1
-                (args_Email_MessageState put value)
-                names_Email_MessageState
-                (choose_Email_MessageState put)
+            ModelTree.variant "MessageLoaded" 1 (args_Email_MessageState put value) names_Email_MessageState (choose_Email_MessageState put)
 
         Email.MessageFailed _ ->
-            ModelTree.variant
-                "MessageFailed"
-                1
-                (args_Email_MessageState put value)
-                names_Email_MessageState
-                (choose_Email_MessageState put)
+            ModelTree.variant "MessageFailed" 1 (args_Email_MessageState put value) names_Email_MessageState (choose_Email_MessageState put)
 
 
 args_Email_MessageState put value i =
@@ -3162,45 +2108,28 @@ choose_Email_MessageState put _ =
 
 
 tree_Email_Model put value =
-    ModelTree.record
-        [ "isOpen", "account", "inbox", "page", "session", "sessionCount", "error" ]
-        (field_Email_Model put value)
+    ModelTree.record [ "account", "inbox", "page", "session", "sessionCount", "error" ] (field_Email_Model put value)
 
 
 field_Email_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
+            ModelTree.maybe tree_Email_Account (ModelTree.Put (\x -> ModelTree.apply put { value | account = x })) value.account
 
         1 ->
-            ModelTree.maybe
-                tree_Email_Account
-                (ModelTree.Put (\x -> ModelTree.apply put { value | account = x }))
-                value.account
+            ModelTree.list tree_Email_Summary (ModelTree.Put (\x -> ModelTree.apply put { value | inbox = x })) value.inbox
 
         2 ->
-            ModelTree.list
-                tree_Email_Summary
-                (ModelTree.Put (\x -> ModelTree.apply put { value | inbox = x }))
-                value.inbox
-
-        3 ->
             tree_Email_Page (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
 
-        4 ->
-            ModelTree.maybe
-                tree_Email_Session
-                (ModelTree.Put (\x -> ModelTree.apply put { value | session = x }))
-                value.session
+        3 ->
+            ModelTree.maybe tree_Email_Session (ModelTree.Put (\x -> ModelTree.apply put { value | session = x })) value.session
 
-        5 ->
+        4 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sessionCount = x })) value.sessionCount
 
         _ ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | error = x }))
-                value.error
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
 
 
 tree_Email_Page put value =
@@ -3218,22 +2147,7 @@ args_Email_Page put value i =
             ModelTree.noChild i
 
         Email.MessagePage a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "uid"
-                      , \() ->
-                            ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uid = x1 })) value1.uid
-                      )
-                    , ( "state"
-                      , \() ->
-                            tree_Email_MessageState
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 }))
-                                value1.state
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (Email.MessagePage new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "uid", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uid = x1 })) value1.uid ), ( "state", \() -> tree_Email_MessageState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Email.MessagePage new))) a0
 
 
 names_Email_Page =
@@ -3246,9 +2160,7 @@ choose_Email_Page put _ =
 
 
 tree_Email_Session put value =
-    ModelTree.record
-        [ "id", "job", "stage", "buffer", "exists", "results", "startedAt" ]
-        (field_Email_Session put value)
+    ModelTree.record [ "id", "job", "stage", "buffer", "exists", "results", "startedAt" ] (field_Email_Session put value)
 
 
 field_Email_Session put value i =
@@ -3269,16 +2181,10 @@ field_Email_Session put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | exists = x })) value.exists
 
         5 ->
-            ModelTree.list
-                tree_Email_Imap_Fetched
-                (ModelTree.Put (\x -> ModelTree.apply put { value | results = x }))
-                value.results
+            ModelTree.list tree_Email_Imap_Fetched (ModelTree.Put (\x -> ModelTree.apply put { value | results = x })) value.results
 
         _ ->
-            ModelTree.maybe
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | startedAt = x }))
-                value.startedAt
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startedAt = x })) value.startedAt
 
 
 tree_Email_Stage put value =
@@ -3400,95 +2306,33 @@ choose_Email_Types_Field put i =
 
 tree_Email_Types_UiId put value =
     case value of
-        Email.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_Email_Types_UiId put value)
-                names_Email_Types_UiId
-                (choose_Email_Types_UiId put)
-
-        Email.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_Email_Types_UiId put value)
-                names_Email_Types_UiId
-                (choose_Email_Types_UiId put)
-
         Email.Types.InputField _ ->
-            ModelTree.variant
-                "InputField"
-                1
-                (args_Email_Types_UiId put value)
-                names_Email_Types_UiId
-                (choose_Email_Types_UiId put)
+            ModelTree.variant "InputField" 1 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
         Email.Types.LinkButton ->
-            ModelTree.variant
-                "LinkButton"
-                0
-                (args_Email_Types_UiId put value)
-                names_Email_Types_UiId
-                (choose_Email_Types_UiId put)
+            ModelTree.variant "LinkButton" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
         Email.Types.RefreshButton ->
-            ModelTree.variant
-                "RefreshButton"
-                0
-                (args_Email_Types_UiId put value)
-                names_Email_Types_UiId
-                (choose_Email_Types_UiId put)
+            ModelTree.variant "RefreshButton" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
         Email.Types.SignOutButton ->
-            ModelTree.variant
-                "SignOutButton"
-                0
-                (args_Email_Types_UiId put value)
-                names_Email_Types_UiId
-                (choose_Email_Types_UiId put)
+            ModelTree.variant "SignOutButton" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
         Email.Types.BackButton ->
-            ModelTree.variant
-                "BackButton"
-                0
-                (args_Email_Types_UiId put value)
-                names_Email_Types_UiId
-                (choose_Email_Types_UiId put)
+            ModelTree.variant "BackButton" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
         Email.Types.MessageButton _ ->
-            ModelTree.variant
-                "MessageButton"
-                1
-                (args_Email_Types_UiId put value)
-                names_Email_Types_UiId
-                (choose_Email_Types_UiId put)
+            ModelTree.variant "MessageButton" 1 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
         Email.Types.ListViewport ->
-            ModelTree.variant
-                "ListViewport"
-                0
-                (args_Email_Types_UiId put value)
-                names_Email_Types_UiId
-                (choose_Email_Types_UiId put)
+            ModelTree.variant "ListViewport" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
         Email.Types.MessageViewport ->
-            ModelTree.variant
-                "MessageViewport"
-                0
-                (args_Email_Types_UiId put value)
-                names_Email_Types_UiId
-                (choose_Email_Types_UiId put)
+            ModelTree.variant "MessageViewport" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
 
 args_Email_Types_UiId put value i =
     case value of
-        Email.Types.OpenButton ->
-            ModelTree.noChild i
-
-        Email.Types.CloseButton ->
-            ModelTree.noChild i
-
         Email.Types.InputField a0 ->
             tree_Email_Types_Field (ModelTree.Put (\new -> ModelTree.apply put (Email.Types.InputField new))) a0
 
@@ -3515,9 +2359,7 @@ args_Email_Types_UiId put value i =
 
 
 names_Email_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "LinkButton"
+    [ "LinkButton"
     , "RefreshButton"
     , "SignOutButton"
     , "BackButton"
@@ -3529,24 +2371,18 @@ names_Email_Types_UiId =
 choose_Email_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put Email.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put Email.Types.CloseButton
-
-        2 ->
             ModelTree.apply put Email.Types.LinkButton
 
-        3 ->
+        1 ->
             ModelTree.apply put Email.Types.RefreshButton
 
-        4 ->
+        2 ->
             ModelTree.apply put Email.Types.SignOutButton
 
-        5 ->
+        3 ->
             ModelTree.apply put Email.Types.BackButton
 
-        6 ->
+        4 ->
             ModelTree.apply put Email.Types.ListViewport
 
         _ ->
@@ -3556,36 +2392,16 @@ choose_Email_Types_UiId put i =
 tree_HackerNews_HackerNewsState put value =
     case value of
         HackerNews.NotLoading ->
-            ModelTree.variant
-                "NotLoading"
-                0
-                (args_HackerNews_HackerNewsState put value)
-                names_HackerNews_HackerNewsState
-                (choose_HackerNews_HackerNewsState put)
+            ModelTree.variant "NotLoading" 0 (args_HackerNews_HackerNewsState put value) names_HackerNews_HackerNewsState (choose_HackerNews_HackerNewsState put)
 
         HackerNews.Loading _ ->
-            ModelTree.variant
-                "Loading"
-                1
-                (args_HackerNews_HackerNewsState put value)
-                names_HackerNews_HackerNewsState
-                (choose_HackerNews_HackerNewsState put)
+            ModelTree.variant "Loading" 1 (args_HackerNews_HackerNewsState put value) names_HackerNews_HackerNewsState (choose_HackerNews_HackerNewsState put)
 
         HackerNews.Loaded _ ->
-            ModelTree.variant
-                "Loaded"
-                1
-                (args_HackerNews_HackerNewsState put value)
-                names_HackerNews_HackerNewsState
-                (choose_HackerNews_HackerNewsState put)
+            ModelTree.variant "Loaded" 1 (args_HackerNews_HackerNewsState put value) names_HackerNews_HackerNewsState (choose_HackerNews_HackerNewsState put)
 
         HackerNews.LoadFailed _ ->
-            ModelTree.variant
-                "LoadFailed"
-                1
-                (args_HackerNews_HackerNewsState put value)
-                names_HackerNews_HackerNewsState
-                (choose_HackerNews_HackerNewsState put)
+            ModelTree.variant "LoadFailed" 1 (args_HackerNews_HackerNewsState put value) names_HackerNews_HackerNewsState (choose_HackerNews_HackerNewsState put)
 
 
 args_HackerNews_HackerNewsState put value i =
@@ -3594,16 +2410,10 @@ args_HackerNews_HackerNewsState put value i =
             ModelTree.noChild i
 
         HackerNews.Loading a0 ->
-            ModelTree.maybe
-                (ModelTree.list tree_HackerNews_Types_Post)
-                (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Loading new)))
-                a0
+            ModelTree.maybe (ModelTree.list tree_HackerNews_Types_Post) (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Loading new))) a0
 
         HackerNews.Loaded a0 ->
-            ModelTree.list
-                tree_HackerNews_Types_Post
-                (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Loaded new)))
-                a0
+            ModelTree.list tree_HackerNews_Types_Post (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Loaded new))) a0
 
         HackerNews.LoadFailed a0 ->
             tree_Effect_HttpError (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.LoadFailed new))) a0
@@ -3619,7 +2429,7 @@ choose_HackerNews_HackerNewsState put _ =
 
 
 tree_HackerNews_Model put value =
-    ModelTree.record [ "data", "page", "comments", "openCount", "isOpen" ] (field_HackerNews_Model put value)
+    ModelTree.record [ "data", "page", "comments", "openCount" ] (field_HackerNews_Model put value)
 
 
 field_HackerNews_Model put value i =
@@ -3628,39 +2438,13 @@ field_HackerNews_Model put value i =
             tree_HackerNews_HackerNewsState (ModelTree.Put (\x -> ModelTree.apply put { value | data = x })) value.data
 
         1 ->
-            ModelTree.opaqueTree
-                "HackerNews.Page"
-                (ModelTree.Put (\x -> ModelTree.apply put { value | page = x }))
-                value.page
+            ModelTree.opaqueTree "HackerNews.Page" (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
 
         2 ->
-            ModelTree.seqDict
-                tree_HackerNews_Types_PostId
-                (\put1 value1 ->
-                    ModelTree.fields
-                        [ ( "opened"
-                          , \() ->
-                                ModelTree.int
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | opened = x1 }))
-                                    value1.opened
-                          )
-                        , ( "state"
-                          , \() ->
-                                ModelTree.opaqueTree
-                                    "HackerNews.CommentsState"
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 }))
-                                    value1.state
-                          )
-                        ]
-                )
-                (ModelTree.Put (\x -> ModelTree.apply put { value | comments = x }))
-                value.comments
-
-        3 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | openCount = x })) value.openCount
+            ModelTree.seqDict tree_HackerNews_Types_PostId (\put1 value1 -> ModelTree.fields [ ( "opened", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | opened = x1 })) value1.opened ), ( "state", \() -> ModelTree.opaqueTree "HackerNews.CommentsState" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | comments = x })) value.comments
 
         _ ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | openCount = x })) value.openCount
 
 
 tree_HackerNews_Types_Post put value =
@@ -3694,79 +2478,34 @@ args_HackerNews_Types_PostId put value i =
 tree_HackerNews_Types_UiId put value =
     case value of
         HackerNews.Types.PostButton _ ->
-            ModelTree.variant
-                "PostButton"
-                1
-                (args_HackerNews_Types_UiId put value)
-                names_HackerNews_Types_UiId
-                (choose_HackerNews_Types_UiId put)
-
-        HackerNews.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_HackerNews_Types_UiId put value)
-                names_HackerNews_Types_UiId
-                (choose_HackerNews_Types_UiId put)
+            ModelTree.variant "PostButton" 1 (args_HackerNews_Types_UiId put value) names_HackerNews_Types_UiId (choose_HackerNews_Types_UiId put)
 
         HackerNews.Types.PostsViewport ->
-            ModelTree.variant
-                "PostsViewport"
-                0
-                (args_HackerNews_Types_UiId put value)
-                names_HackerNews_Types_UiId
-                (choose_HackerNews_Types_UiId put)
+            ModelTree.variant "PostsViewport" 0 (args_HackerNews_Types_UiId put value) names_HackerNews_Types_UiId (choose_HackerNews_Types_UiId put)
 
         HackerNews.Types.CommentsViewport _ ->
-            ModelTree.variant
-                "CommentsViewport"
-                1
-                (args_HackerNews_Types_UiId put value)
-                names_HackerNews_Types_UiId
-                (choose_HackerNews_Types_UiId put)
+            ModelTree.variant "CommentsViewport" 1 (args_HackerNews_Types_UiId put value) names_HackerNews_Types_UiId (choose_HackerNews_Types_UiId put)
 
         HackerNews.Types.BackButton ->
-            ModelTree.variant
-                "BackButton"
-                0
-                (args_HackerNews_Types_UiId put value)
-                names_HackerNews_Types_UiId
-                (choose_HackerNews_Types_UiId put)
+            ModelTree.variant "BackButton" 0 (args_HackerNews_Types_UiId put value) names_HackerNews_Types_UiId (choose_HackerNews_Types_UiId put)
 
         HackerNews.Types.CommentToggle _ ->
-            ModelTree.variant
-                "CommentToggle"
-                1
-                (args_HackerNews_Types_UiId put value)
-                names_HackerNews_Types_UiId
-                (choose_HackerNews_Types_UiId put)
+            ModelTree.variant "CommentToggle" 1 (args_HackerNews_Types_UiId put value) names_HackerNews_Types_UiId (choose_HackerNews_Types_UiId put)
 
         HackerNews.Types.CommentLink ->
-            ModelTree.variant
-                "CommentLink"
-                0
-                (args_HackerNews_Types_UiId put value)
-                names_HackerNews_Types_UiId
-                (choose_HackerNews_Types_UiId put)
+            ModelTree.variant "CommentLink" 0 (args_HackerNews_Types_UiId put value) names_HackerNews_Types_UiId (choose_HackerNews_Types_UiId put)
 
 
 args_HackerNews_Types_UiId put value i =
     case value of
         HackerNews.Types.PostButton a0 ->
-            tree_HackerNews_Types_PostId
-                (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Types.PostButton new)))
-                a0
-
-        HackerNews.Types.OpenButton ->
-            ModelTree.noChild i
+            tree_HackerNews_Types_PostId (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Types.PostButton new))) a0
 
         HackerNews.Types.PostsViewport ->
             ModelTree.noChild i
 
         HackerNews.Types.CommentsViewport a0 ->
-            tree_HackerNews_Types_PostId
-                (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Types.CommentsViewport new)))
-                a0
+            tree_HackerNews_Types_PostId (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Types.CommentsViewport new))) a0
 
         HackerNews.Types.BackButton ->
             ModelTree.noChild i
@@ -3779,8 +2518,7 @@ args_HackerNews_Types_UiId put value i =
 
 
 names_HackerNews_Types_UiId =
-    [ "OpenButton"
-    , "PostsViewport"
+    [ "PostsViewport"
     , "BackButton"
     , "CommentLink"
     ]
@@ -3789,12 +2527,9 @@ names_HackerNews_Types_UiId =
 choose_HackerNews_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put HackerNews.Types.OpenButton
-
-        1 ->
             ModelTree.apply put HackerNews.Types.PostsViewport
 
-        2 ->
+        1 ->
             ModelTree.apply put HackerNews.Types.BackButton
 
         _ ->
@@ -3802,9 +2537,7 @@ choose_HackerNews_Types_UiId put i =
 
 
 tree_History_Types_Checkout put value =
-    ModelTree.record
-        [ "sha", "generation", "todo", "waiting", "files", "error" ]
-        (field_History_Types_Checkout put value)
+    ModelTree.record [ "sha", "generation", "todo", "waiting", "files", "error" ] (field_History_Types_Checkout put value)
 
 
 field_History_Types_Checkout put value i =
@@ -3816,35 +2549,20 @@ field_History_Types_Checkout put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | generation = x })) value.generation
 
         2 ->
-            ModelTree.list
-                (ModelTree.tuple2 ModelTree.int ModelTree.string)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | todo = x }))
-                value.todo
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | todo = x })) value.todo
 
         3 ->
-            ModelTree.list
-                (ModelTree.tuple2 ModelTree.int ModelTree.string)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x }))
-                value.waiting
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x })) value.waiting
 
         4 ->
-            ModelTree.seqDict
-                ModelTree.string
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | files = x }))
-                value.files
+            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
 
         _ ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | error = x }))
-                value.error
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
 
 
 tree_History_Types_Commit put value =
-    ModelTree.record
-        [ "sha", "parents", "subject", "description", "author", "time" ]
-        (field_History_Types_Commit put value)
+    ModelTree.record [ "sha", "parents", "subject", "description", "author", "time" ] (field_History_Types_Commit put value)
 
 
 field_History_Types_Commit put value i =
@@ -3853,10 +2571,7 @@ field_History_Types_Commit put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sha = x })) value.sha
 
         1 ->
-            ModelTree.list
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | parents = x }))
-                value.parents
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | parents = x })) value.parents
 
         2 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | subject = x })) value.subject
@@ -3874,28 +2589,13 @@ field_History_Types_Commit put value i =
 tree_History_Types_Detail put value =
     case value of
         History.Types.DetailLoading ->
-            ModelTree.variant
-                "DetailLoading"
-                0
-                (args_History_Types_Detail put value)
-                names_History_Types_Detail
-                (choose_History_Types_Detail put)
+            ModelTree.variant "DetailLoading" 0 (args_History_Types_Detail put value) names_History_Types_Detail (choose_History_Types_Detail put)
 
         History.Types.DetailFailed _ ->
-            ModelTree.variant
-                "DetailFailed"
-                1
-                (args_History_Types_Detail put value)
-                names_History_Types_Detail
-                (choose_History_Types_Detail put)
+            ModelTree.variant "DetailFailed" 1 (args_History_Types_Detail put value) names_History_Types_Detail (choose_History_Types_Detail put)
 
         History.Types.DetailFiles _ ->
-            ModelTree.variant
-                "DetailFiles"
-                1
-                (args_History_Types_Detail put value)
-                names_History_Types_Detail
-                (choose_History_Types_Detail put)
+            ModelTree.variant "DetailFiles" 1 (args_History_Types_Detail put value) names_History_Types_Detail (choose_History_Types_Detail put)
 
 
 args_History_Types_Detail put value i =
@@ -3907,10 +2607,7 @@ args_History_Types_Detail put value i =
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (History.Types.DetailFailed new))) a0
 
         History.Types.DetailFiles a0 ->
-            ModelTree.list
-                tree_History_Types_FileChange
-                (ModelTree.Put (\new -> ModelTree.apply put (History.Types.DetailFiles new)))
-                a0
+            ModelTree.list tree_History_Types_FileChange (ModelTree.Put (\new -> ModelTree.apply put (History.Types.DetailFiles new))) a0
 
 
 names_History_Types_Detail =
@@ -3952,177 +2649,74 @@ field_History_Types_Head put value i =
 
 
 tree_History_Types_Model put value =
-    ModelTree.record
-        [ "isOpen"
-        , "generation"
-        , "waiting"
-        , "heads"
-        , "commits"
-        , "error"
-        , "selected"
-        , "details"
-        , "baseCommit"
-        , "bases"
-        , "baseGeneration"
-        , "baseWaiting"
-        , "asked"
-        , "checkout"
-        ]
-        (field_History_Types_Model put value)
+    ModelTree.record [ "generation", "waiting", "heads", "commits", "error", "selected", "details", "baseCommit", "bases", "baseGeneration", "baseWaiting", "asked", "checkout" ] (field_History_Types_Model put value)
 
 
 field_History_Types_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
-
-        1 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | generation = x })) value.generation
 
+        1 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x })) value.waiting
+
         2 ->
-            ModelTree.list
-                (ModelTree.tuple2 ModelTree.int ModelTree.string)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x }))
-                value.waiting
+            ModelTree.list tree_History_Types_Head (ModelTree.Put (\x -> ModelTree.apply put { value | heads = x })) value.heads
 
         3 ->
-            ModelTree.list
-                tree_History_Types_Head
-                (ModelTree.Put (\x -> ModelTree.apply put { value | heads = x }))
-                value.heads
+            ModelTree.seqDict ModelTree.string tree_History_Types_Commit (ModelTree.Put (\x -> ModelTree.apply put { value | commits = x })) value.commits
 
         4 ->
-            ModelTree.seqDict
-                ModelTree.string
-                tree_History_Types_Commit
-                (ModelTree.Put (\x -> ModelTree.apply put { value | commits = x }))
-                value.commits
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
 
         5 ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | error = x }))
-                value.error
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
 
         6 ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x }))
-                value.selected
+            ModelTree.seqDict ModelTree.string tree_History_Types_Detail (ModelTree.Put (\x -> ModelTree.apply put { value | details = x })) value.details
 
         7 ->
-            ModelTree.seqDict
-                ModelTree.string
-                tree_History_Types_Detail
-                (ModelTree.Put (\x -> ModelTree.apply put { value | details = x }))
-                value.details
-
-        8 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | baseCommit = x })) value.baseCommit
 
+        8 ->
+            ModelTree.seqDict ModelTree.string (ModelTree.maybe ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | bases = x })) value.bases
+
         9 ->
-            ModelTree.seqDict
-                ModelTree.string
-                (ModelTree.maybe ModelTree.string)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | bases = x }))
-                value.bases
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | baseGeneration = x })) value.baseGeneration
 
         10 ->
-            ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | baseGeneration = x }))
-                value.baseGeneration
+            ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | baseWaiting = x })) value.baseWaiting
 
         11 ->
-            ModelTree.list
-                (ModelTree.tuple2 ModelTree.int ModelTree.string)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | baseWaiting = x }))
-                value.baseWaiting
-
-        12 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | asked = x })) value.asked
 
         _ ->
-            ModelTree.maybe
-                tree_History_Types_Checkout
-                (ModelTree.Put (\x -> ModelTree.apply put { value | checkout = x }))
-                value.checkout
+            ModelTree.maybe tree_History_Types_Checkout (ModelTree.Put (\x -> ModelTree.apply put { value | checkout = x })) value.checkout
 
 
 tree_History_Types_UiId put value =
     case value of
-        History.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_History_Types_UiId put value)
-                names_History_Types_UiId
-                (choose_History_Types_UiId put)
-
-        History.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_History_Types_UiId put value)
-                names_History_Types_UiId
-                (choose_History_Types_UiId put)
-
         History.Types.RefreshButton ->
-            ModelTree.variant
-                "RefreshButton"
-                0
-                (args_History_Types_UiId put value)
-                names_History_Types_UiId
-                (choose_History_Types_UiId put)
+            ModelTree.variant "RefreshButton" 0 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
         History.Types.PullButton ->
-            ModelTree.variant
-                "PullButton"
-                0
-                (args_History_Types_UiId put value)
-                names_History_Types_UiId
-                (choose_History_Types_UiId put)
+            ModelTree.variant "PullButton" 0 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
         History.Types.ListViewport ->
-            ModelTree.variant
-                "ListViewport"
-                0
-                (args_History_Types_UiId put value)
-                names_History_Types_UiId
-                (choose_History_Types_UiId put)
+            ModelTree.variant "ListViewport" 0 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
         History.Types.RowButton _ ->
-            ModelTree.variant
-                "RowButton"
-                1
-                (args_History_Types_UiId put value)
-                names_History_Types_UiId
-                (choose_History_Types_UiId put)
+            ModelTree.variant "RowButton" 1 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
         History.Types.CheckoutButton _ ->
-            ModelTree.variant
-                "CheckoutButton"
-                1
-                (args_History_Types_UiId put value)
-                names_History_Types_UiId
-                (choose_History_Types_UiId put)
+            ModelTree.variant "CheckoutButton" 1 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
         History.Types.DetailViewport ->
-            ModelTree.variant
-                "DetailViewport"
-                0
-                (args_History_Types_UiId put value)
-                names_History_Types_UiId
-                (choose_History_Types_UiId put)
+            ModelTree.variant "DetailViewport" 0 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
 
 args_History_Types_UiId put value i =
     case value of
-        History.Types.OpenButton ->
-            ModelTree.noChild i
-
-        History.Types.CloseButton ->
-            ModelTree.noChild i
-
         History.Types.RefreshButton ->
             ModelTree.noChild i
 
@@ -4143,9 +2737,7 @@ args_History_Types_UiId put value i =
 
 
 names_History_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "RefreshButton"
+    [ "RefreshButton"
     , "PullButton"
     , "ListViewport"
     , "DetailViewport"
@@ -4155,18 +2747,12 @@ names_History_Types_UiId =
 choose_History_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put History.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put History.Types.CloseButton
-
-        2 ->
             ModelTree.apply put History.Types.RefreshButton
 
-        3 ->
+        1 ->
             ModelTree.apply put History.Types.PullButton
 
-        4 ->
+        2 ->
             ModelTree.apply put History.Types.ListViewport
 
         _ ->
@@ -4186,10 +2772,7 @@ field_HostMessage_StorageState put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | freeMiB = x })) value.freeMiB
 
         _ ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | notSaving = x }))
-                value.notSaving
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | notSaving = x })) value.notSaving
 
 
 tree_Image_Chunk put value =
@@ -4199,11 +2782,7 @@ tree_Image_Chunk put value =
 field_Image_Chunk put value i =
     case i of
         0 ->
-            ModelTree.tuple2
-                ModelTree.int
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | hash = x }))
-                value.hash
+            ModelTree.tuple2 ModelTree.int ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | hash = x })) value.hash
 
         _ ->
             ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
@@ -4219,10 +2798,7 @@ field_Image_Image put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | across = x })) value.across
 
         _ ->
-            ModelTree.array
-                tree_Image_Chunk
-                (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x }))
-                value.chunks
+            ModelTree.array tree_Image_Chunk (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x })) value.chunks
 
 
 tree_Install_Choice put value =
@@ -4242,156 +2818,77 @@ args_Install_Choice put value i =
                     ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Install.InstallOn new a1))) a0
 
                 _ ->
-                    tree_Install_Types_Target
-                        (ModelTree.Put (\new -> ModelTree.apply put (Install.InstallOn a0 new)))
-                        a1
+                    tree_Install_Types_Target (ModelTree.Put (\new -> ModelTree.apply put (Install.InstallOn a0 new))) a1
 
         Install.UpdateOn a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Install.UpdateOn new))) a0
 
 
 tree_Install_Model put value =
-    ModelTree.record [ "isOpen", "disks", "chosen", "keepData", "confirming", "status" ] (field_Install_Model put value)
+    ModelTree.record [ "disks", "chosen", "keepData", "confirming", "status" ] (field_Install_Model put value)
 
 
 field_Install_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
+            ModelTree.maybe (ModelTree.list tree_Install_Types_Disk) (ModelTree.Put (\x -> ModelTree.apply put { value | disks = x })) value.disks
 
         1 ->
-            ModelTree.maybe
-                (ModelTree.list tree_Install_Types_Disk)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | disks = x }))
-                value.disks
+            ModelTree.maybe tree_Install_Choice (ModelTree.Put (\x -> ModelTree.apply put { value | chosen = x })) value.chosen
 
         2 ->
-            ModelTree.maybe
-                tree_Install_Choice
-                (ModelTree.Put (\x -> ModelTree.apply put { value | chosen = x }))
-                value.chosen
-
-        3 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | keepData = x })) value.keepData
 
-        4 ->
+        3 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | confirming = x })) value.confirming
 
         _ ->
-            ModelTree.maybe
-                tree_Install_Types_Status
-                (ModelTree.Put (\x -> ModelTree.apply put { value | status = x }))
-                value.status
+            ModelTree.maybe tree_Install_Types_Status (ModelTree.Put (\x -> ModelTree.apply put { value | status = x })) value.status
 
 
 tree_Install_Types_Contents put value =
     case value of
         Install.Types.EfiSystem ->
-            ModelTree.variant
-                "EfiSystem"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "EfiSystem" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.Ntfs ->
-            ModelTree.variant
-                "Ntfs"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "Ntfs" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.BitLocker ->
-            ModelTree.variant
-                "BitLocker"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "BitLocker" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.Ext4 ->
-            ModelTree.variant
-                "Ext4"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "Ext4" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.Btrfs ->
-            ModelTree.variant
-                "Btrfs"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "Btrfs" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.Fat ->
             ModelTree.variant "Fat" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.Swap ->
-            ModelTree.variant
-                "Swap"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "Swap" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.Luks ->
-            ModelTree.variant
-                "Luks"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "Luks" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.MicrosoftReserved ->
-            ModelTree.variant
-                "MicrosoftReserved"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "MicrosoftReserved" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.WindowsRecovery ->
-            ModelTree.variant
-                "WindowsRecovery"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "WindowsRecovery" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.ElmOsData ->
-            ModelTree.variant
-                "ElmOsData"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "ElmOsData" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.ElmOsTools ->
-            ModelTree.variant
-                "ElmOsTools"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "ElmOsTools" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.Empty ->
-            ModelTree.variant
-                "Empty"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "Empty" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
         Install.Types.Other ->
-            ModelTree.variant
-                "Other"
-                0
-                ModelTree.noChild
-                names_Install_Types_Contents
-                (choose_Install_Types_Contents put)
+            ModelTree.variant "Other" 0 ModelTree.noChild names_Install_Types_Contents (choose_Install_Types_Contents put)
 
 
 names_Install_Types_Contents =
@@ -4458,9 +2955,7 @@ choose_Install_Types_Contents put i =
 
 
 tree_Install_Types_Disk put value =
-    ModelTree.record
-        [ "name", "model", "bytes", "usb", "booted", "busy", "installed", "layout", "table", "regions" ]
-        (field_Install_Types_Disk put value)
+    ModelTree.record [ "name", "model", "bytes", "usb", "booted", "busy", "installed", "layout", "table", "regions" ] (field_Install_Types_Disk put value)
 
 
 field_Install_Types_Disk put value i =
@@ -4493,10 +2988,7 @@ field_Install_Types_Disk put value i =
             tree_Install_Types_Table (ModelTree.Put (\x -> ModelTree.apply put { value | table = x })) value.table
 
         _ ->
-            ModelTree.list
-                tree_Install_Types_Region
-                (ModelTree.Put (\x -> ModelTree.apply put { value | regions = x }))
-                value.regions
+            ModelTree.list tree_Install_Types_Region (ModelTree.Put (\x -> ModelTree.apply put { value | regions = x })) value.regions
 
 
 tree_Install_Types_Partition put value =
@@ -4512,9 +3004,7 @@ field_Install_Types_Partition put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
 
         _ ->
-            tree_Install_Types_Contents
-                (ModelTree.Put (\x -> ModelTree.apply put { value | contents = x }))
-                value.contents
+            tree_Install_Types_Contents (ModelTree.Put (\x -> ModelTree.apply put { value | contents = x })) value.contents
 
 
 tree_Install_Types_Region put value =
@@ -4530,10 +3020,7 @@ field_Install_Types_Region put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | bytes = x })) value.bytes
 
         _ ->
-            ModelTree.maybe
-                tree_Install_Types_Partition
-                (ModelTree.Put (\x -> ModelTree.apply put { value | partition = x }))
-                value.partition
+            ModelTree.maybe tree_Install_Types_Partition (ModelTree.Put (\x -> ModelTree.apply put { value | partition = x })) value.partition
 
 
 tree_Install_Types_Status put value =
@@ -4551,64 +3038,13 @@ tree_Install_Types_Status put value =
 args_Install_Types_Status put value i =
     case value of
         Install.Types.Running a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "step"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | step = x1 }))
-                                value1.step
-                      )
-                    , ( "done"
-                      , \() ->
-                            ModelTree.float
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | done = x1 }))
-                                value1.done
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (Install.Types.Running new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "step", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | step = x1 })) value1.step ), ( "done", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | done = x1 })) value1.done ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Install.Types.Running new))) a0
 
         Install.Types.Failed a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "step"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | step = x1 }))
-                                value1.step
-                      )
-                    , ( "message"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | message = x1 }))
-                                value1.message
-                      )
-                    , ( "wrote"
-                      , \() ->
-                            ModelTree.bool
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | wrote = x1 }))
-                                value1.wrote
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (Install.Types.Failed new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "step", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | step = x1 })) value1.step ), ( "message", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | message = x1 })) value1.message ), ( "wrote", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | wrote = x1 })) value1.wrote ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Install.Types.Failed new))) a0
 
         Install.Types.Installed a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "grub"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | grub = x1 }))
-                                value1.grub
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (Install.Types.Installed new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "grub", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | grub = x1 })) value1.grub ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Install.Types.Installed new))) a0
 
 
 tree_Install_Types_Table put value =
@@ -4645,28 +3081,13 @@ choose_Install_Types_Table put i =
 tree_Install_Types_Target put value =
     case value of
         Install.Types.FreeSpace _ ->
-            ModelTree.variant
-                "FreeSpace"
-                1
-                (args_Install_Types_Target put value)
-                names_Install_Types_Target
-                (choose_Install_Types_Target put)
+            ModelTree.variant "FreeSpace" 1 (args_Install_Types_Target put value) names_Install_Types_Target (choose_Install_Types_Target put)
 
         Install.Types.InPartition _ ->
-            ModelTree.variant
-                "InPartition"
-                1
-                (args_Install_Types_Target put value)
-                names_Install_Types_Target
-                (choose_Install_Types_Target put)
+            ModelTree.variant "InPartition" 1 (args_Install_Types_Target put value) names_Install_Types_Target (choose_Install_Types_Target put)
 
         Install.Types.WholeDisk ->
-            ModelTree.variant
-                "WholeDisk"
-                0
-                (args_Install_Types_Target put value)
-                names_Install_Types_Target
-                (choose_Install_Types_Target put)
+            ModelTree.variant "WholeDisk" 0 (args_Install_Types_Target put value) names_Install_Types_Target (choose_Install_Types_Target put)
 
 
 args_Install_Types_Target put value i =
@@ -4692,120 +3113,46 @@ choose_Install_Types_Target put _ =
 
 tree_Install_Types_UiId put value =
     case value of
-        Install.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
-
-        Install.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
-
         Install.Types.RefreshButton ->
-            ModelTree.variant
-                "RefreshButton"
-                0
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
+            ModelTree.variant "RefreshButton" 0 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
         Install.Types.RegionButton _ _ ->
-            ModelTree.variant
-                "RegionButton"
-                2
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
+            ModelTree.variant "RegionButton" 2 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
         Install.Types.WholeDiskButton _ ->
-            ModelTree.variant
-                "WholeDiskButton"
-                1
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
+            ModelTree.variant "WholeDiskButton" 1 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
         Install.Types.UpdateButton _ ->
-            ModelTree.variant
-                "UpdateButton"
-                1
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
+            ModelTree.variant "UpdateButton" 1 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
         Install.Types.KeepDataButton ->
-            ModelTree.variant
-                "KeepDataButton"
-                0
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
+            ModelTree.variant "KeepDataButton" 0 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
         Install.Types.InstallButton ->
-            ModelTree.variant
-                "InstallButton"
-                0
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
+            ModelTree.variant "InstallButton" 0 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
         Install.Types.ConfirmButton ->
-            ModelTree.variant
-                "ConfirmButton"
-                0
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
+            ModelTree.variant "ConfirmButton" 0 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
         Install.Types.CancelButton ->
-            ModelTree.variant
-                "CancelButton"
-                0
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
+            ModelTree.variant "CancelButton" 0 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
         Install.Types.DoneButton ->
-            ModelTree.variant
-                "DoneButton"
-                0
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
+            ModelTree.variant "DoneButton" 0 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
         Install.Types.ListViewport ->
-            ModelTree.variant
-                "ListViewport"
-                0
-                (args_Install_Types_UiId put value)
-                names_Install_Types_UiId
-                (choose_Install_Types_UiId put)
+            ModelTree.variant "ListViewport" 0 (args_Install_Types_UiId put value) names_Install_Types_UiId (choose_Install_Types_UiId put)
 
 
 args_Install_Types_UiId put value i =
     case value of
-        Install.Types.OpenButton ->
-            ModelTree.noChild i
-
-        Install.Types.CloseButton ->
-            ModelTree.noChild i
-
         Install.Types.RefreshButton ->
             ModelTree.noChild i
 
         Install.Types.RegionButton a0 a1 ->
             case i of
                 0 ->
-                    ModelTree.string
-                        (ModelTree.Put (\new -> ModelTree.apply put (Install.Types.RegionButton new a1)))
-                        a0
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Install.Types.RegionButton new a1))) a0
 
                 _ ->
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Install.Types.RegionButton a0 new))) a1
@@ -4836,9 +3183,7 @@ args_Install_Types_UiId put value i =
 
 
 names_Install_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "RefreshButton"
+    [ "RefreshButton"
     , "KeepDataButton"
     , "InstallButton"
     , "ConfirmButton"
@@ -4851,27 +3196,21 @@ names_Install_Types_UiId =
 choose_Install_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put Install.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put Install.Types.CloseButton
-
-        2 ->
             ModelTree.apply put Install.Types.RefreshButton
 
-        3 ->
+        1 ->
             ModelTree.apply put Install.Types.KeepDataButton
 
-        4 ->
+        2 ->
             ModelTree.apply put Install.Types.InstallButton
 
-        5 ->
+        3 ->
             ModelTree.apply put Install.Types.ConfirmButton
 
-        6 ->
+        4 ->
             ModelTree.apply put Install.Types.CancelButton
 
-        7 ->
+        5 ->
             ModelTree.apply put Install.Types.DoneButton
 
         _ ->
@@ -4879,97 +3218,16 @@ choose_Install_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record
-        [ "displays"
-        , "appDisplays"
-        , "mouse"
-        , "colorIndex"
-        , "pressed"
-        , "renderer"
-        , "stats"
-        , "lastFrame"
-        , "frameIntervals"
-        , "frames"
-        , "frameTimings"
-        , "lazyCache"
-        , "imageCache"
-        , "typeCheck"
-        , "typeCheckSaved"
-        , "shift"
-        , "ctrl"
-        , "alt"
-        , "capsLock"
-        , "lastPressedKeys"
-        , "clipboard"
-        , "selectingText"
-        , "network"
-        , "weather"
-        , "lastSnapshot"
-        , "time"
-        , "utcOffsetMinutes"
-        , "geoUrl"
-        , "weatherUrl"
-        , "system"
-        , "sleeps"
-        , "bootInfo"
-        , "brightness"
-        , "volume"
-        , "aboutOpen"
-        , "newsOpen"
-        , "news"
-        , "hackerNews"
-        , "email"
-        , "webViewer"
-        , "asciiCollab"
-        , "calculator"
-        , "calculatorOpen"
-        , "ticTacToe"
-        , "ticTacToeOpen"
-        , "paint"
-        , "vectorEditor"
-        , "confirmPower"
-        , "editorOpen"
-        , "code"
-        , "debugOpen"
-        , "networkOpen"
-        , "weatherOpen"
-        , "upgradingTo"
-        , "reflashNeeded"
-        , "uiState"
-        , "showUiBorders"
-        , "uiSourceMap"
-        , "screenshotViewer"
-        , "install"
-        , "history"
-        , "modelViewer"
-        , "midiViewer"
-        , "takingScreenshot"
-        , "screenshots"
-        , "testFacts"
-        , "testSoundAt"
-        , "asyncJobs"
-        , "outOfMemory"
-        , "memoryLow"
-        , "storage"
-        , "showAppList"
-        ]
-        (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
     case i of
         0 ->
-            ModelTree.list
-                tree_Display_Display
-                (ModelTree.Put (\x -> ModelTree.apply put { value | displays = x }))
-                value.displays
+            ModelTree.list tree_Display_Display (ModelTree.Put (\x -> ModelTree.apply put { value | displays = x })) value.displays
 
         1 ->
-            ModelTree.seqDict
-                tree_UiId_App
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | appDisplays = x }))
-                value.appDisplays
+            ModelTree.seqDict tree_UiId_App ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | appDisplays = x })) value.appDisplays
 
         2 ->
             tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | mouse = x })) value.mouse
@@ -4981,60 +3239,34 @@ field_Main_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | pressed = x })) value.pressed
 
         5 ->
-            ModelTree.maybe
-                tree_DebugInfo_Types_RendererInfo
-                (ModelTree.Put (\x -> ModelTree.apply put { value | renderer = x }))
-                value.renderer
+            ModelTree.maybe tree_DebugInfo_Types_RendererInfo (ModelTree.Put (\x -> ModelTree.apply put { value | renderer = x })) value.renderer
 
         6 ->
-            ModelTree.maybe
-                tree_DebugInfo_Types_SystemStats
-                (ModelTree.Put (\x -> ModelTree.apply put { value | stats = x }))
-                value.stats
+            ModelTree.maybe tree_DebugInfo_Types_SystemStats (ModelTree.Put (\x -> ModelTree.apply put { value | stats = x })) value.stats
 
         7 ->
-            ModelTree.maybe
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastFrame = x }))
-                value.lastFrame
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | lastFrame = x })) value.lastFrame
 
         8 ->
-            ModelTree.list
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | frameIntervals = x }))
-                value.frameIntervals
+            ModelTree.list ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | frameIntervals = x })) value.frameIntervals
 
         9 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | frames = x })) value.frames
 
         10 ->
-            ModelTree.list
-                tree_DebugInfo_Types_FrameTiming
-                (ModelTree.Put (\x -> ModelTree.apply put { value | frameTimings = x }))
-                value.frameTimings
+            ModelTree.list tree_DebugInfo_Types_FrameTiming (ModelTree.Put (\x -> ModelTree.apply put { value | frameTimings = x })) value.frameTimings
 
         11 ->
-            ModelTree.opaqueTree
-                "Ui.LazyCache (not saved)"
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lazyCache = x }))
-                value.lazyCache
+            ModelTree.opaqueTree "Ui.LazyCache (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | lazyCache = x })) value.lazyCache
 
         12 ->
-            ModelTree.opaqueTree
-                "ImageCache.ImageCache (not saved)"
-                (ModelTree.Put (\x -> ModelTree.apply put { value | imageCache = x }))
-                value.imageCache
+            ModelTree.opaqueTree "ImageCache.ImageCache (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | imageCache = x })) value.imageCache
 
         13 ->
-            ModelTree.opaqueTree
-                "TypeCheck.TypeCheckCache (not saved)"
-                (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheck = x }))
-                value.typeCheck
+            ModelTree.opaqueTree "TypeCheck.TypeCheckCache (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheck = x })) value.typeCheck
 
         14 ->
-            ModelTree.bytes
-                (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheckSaved = x }))
-                value.typeCheckSaved
+            ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheckSaved = x })) value.typeCheckSaved
 
         15 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | shift = x })) value.shift
@@ -5049,10 +3281,7 @@ field_Main_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | capsLock = x })) value.capsLock
 
         19 ->
-            ModelTree.list
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastPressedKeys = x }))
-                value.lastPressedKeys
+            ModelTree.list ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastPressedKeys = x })) value.lastPressedKeys
 
         20 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | clipboard = x })) value.clipboard
@@ -5067,35 +3296,13 @@ field_Main_Model put value i =
             tree_Weather_WeatherState (ModelTree.Put (\x -> ModelTree.apply put { value | weather = x })) value.weather
 
         24 ->
-            ModelTree.maybe
-                (\put1 value1 ->
-                    ModelTree.fields
-                        [ ( "bytes"
-                          , \() ->
-                                ModelTree.int
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | bytes = x1 }))
-                                    value1.bytes
-                          )
-                        , ( "time"
-                          , \() ->
-                                ModelTree.maybe
-                                    ModelTree.posix
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | time = x1 }))
-                                    value1.time
-                          )
-                        ]
-                )
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastSnapshot = x }))
-                value.lastSnapshot
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "bytes", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | bytes = x1 })) value1.bytes ), ( "time", \() -> ModelTree.maybe ModelTree.posix (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | time = x1 })) value1.time ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | lastSnapshot = x })) value.lastSnapshot
 
         25 ->
             ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | time = x })) value.time
 
         26 ->
-            ModelTree.maybe
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | utcOffsetMinutes = x }))
-                value.utcOffsetMinutes
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | utcOffsetMinutes = x })) value.utcOffsetMinutes
 
         27 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | geoUrl = x })) value.geoUrl
@@ -5104,10 +3311,7 @@ field_Main_Model put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | weatherUrl = x })) value.weatherUrl
 
         29 ->
-            ModelTree.maybe
-                tree_About_Types_SystemInfo
-                (ModelTree.Put (\x -> ModelTree.apply put { value | system = x }))
-                value.system
+            ModelTree.maybe tree_About_Types_SystemInfo (ModelTree.Put (\x -> ModelTree.apply put { value | system = x })) value.system
 
         30 ->
             tree_DebugInfo_Types_Sleeps (ModelTree.Put (\x -> ModelTree.apply put { value | sleeps = x })) value.sleeps
@@ -5116,191 +3320,97 @@ field_Main_Model put value i =
             tree_BootInfo_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bootInfo = x })) value.bootInfo
 
         32 ->
-            tree_Brightness_Model
-                (ModelTree.Put (\x -> ModelTree.apply put { value | brightness = x }))
-                value.brightness
+            tree_Brightness_Model (ModelTree.Put (\x -> ModelTree.apply put { value | brightness = x })) value.brightness
 
         33 ->
             tree_SoundVolume_Model (ModelTree.Put (\x -> ModelTree.apply put { value | volume = x })) value.volume
 
         34 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | aboutOpen = x })) value.aboutOpen
-
-        35 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | newsOpen = x })) value.newsOpen
-
-        36 ->
             tree_News_Types_NewsState (ModelTree.Put (\x -> ModelTree.apply put { value | news = x })) value.news
 
-        37 ->
-            tree_HackerNews_Model
-                (ModelTree.Put (\x -> ModelTree.apply put { value | hackerNews = x }))
-                value.hackerNews
+        35 ->
+            tree_HackerNews_Model (ModelTree.Put (\x -> ModelTree.apply put { value | hackerNews = x })) value.hackerNews
 
-        38 ->
+        36 ->
             tree_Email_Model (ModelTree.Put (\x -> ModelTree.apply put { value | email = x })) value.email
 
-        39 ->
+        37 ->
             tree_WebViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | webViewer = x })) value.webViewer
 
+        38 ->
+            tree_AsciiCollab_Model (ModelTree.Put (\x -> ModelTree.apply put { value | asciiCollab = x })) value.asciiCollab
+
+        39 ->
+            tree_Calculator_Model (ModelTree.Put (\x -> ModelTree.apply put { value | calculator = x })) value.calculator
+
         40 ->
-            tree_AsciiCollab_Model
-                (ModelTree.Put (\x -> ModelTree.apply put { value | asciiCollab = x }))
-                value.asciiCollab
-
-        41 ->
-            tree_Calculator_Model
-                (ModelTree.Put (\x -> ModelTree.apply put { value | calculator = x }))
-                value.calculator
-
-        42 ->
-            ModelTree.bool
-                (ModelTree.Put (\x -> ModelTree.apply put { value | calculatorOpen = x }))
-                value.calculatorOpen
-
-        43 ->
             tree_TicTacToe_Model (ModelTree.Put (\x -> ModelTree.apply put { value | ticTacToe = x })) value.ticTacToe
 
-        44 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | ticTacToeOpen = x })) value.ticTacToeOpen
-
-        45 ->
+        41 ->
             tree_Paint_Model (ModelTree.Put (\x -> ModelTree.apply put { value | paint = x })) value.paint
 
-        46 ->
-            tree_VectorEditor_Model
-                (ModelTree.Put (\x -> ModelTree.apply put { value | vectorEditor = x }))
-                value.vectorEditor
+        42 ->
+            tree_VectorEditor_Model (ModelTree.Put (\x -> ModelTree.apply put { value | vectorEditor = x })) value.vectorEditor
 
-        47 ->
-            ModelTree.maybe
-                (ModelTree.opaqueTree "Main.PowerAction")
-                (ModelTree.Put (\x -> ModelTree.apply put { value | confirmPower = x }))
-                value.confirmPower
+        43 ->
+            ModelTree.maybe (ModelTree.opaqueTree "Main.PowerAction") (ModelTree.Put (\x -> ModelTree.apply put { value | confirmPower = x })) value.confirmPower
 
-        48 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | editorOpen = x })) value.editorOpen
-
-        49 ->
+        44 ->
             tree_Code_Model (ModelTree.Put (\x -> ModelTree.apply put { value | code = x })) value.code
 
-        50 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | debugOpen = x })) value.debugOpen
+        45 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | upgradingTo = x })) value.upgradingTo
 
-        51 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | networkOpen = x })) value.networkOpen
+        46 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | reflashNeeded = x })) value.reflashNeeded
 
-        52 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | weatherOpen = x })) value.weatherOpen
+        47 ->
+            tree_Ui_Model tree_UiId_UiId (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x })) value.uiState
 
-        53 ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | upgradingTo = x }))
-                value.upgradingTo
-
-        54 ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | reflashNeeded = x }))
-                value.reflashNeeded
-
-        55 ->
-            tree_Ui_Model
-                tree_UiId_UiId
-                (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x }))
-                value.uiState
-
-        56 ->
+        48 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showUiBorders = x })) value.showUiBorders
 
-        57 ->
-            ModelTree.maybe
-                (\put1 value1 ->
-                    ModelTree.fields
-                        [ ( "display"
-                          , \() ->
-                                ModelTree.int
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | display = x1 }))
-                                    value1.display
-                          )
-                        , ( "sources"
-                          , \() ->
-                                ModelTree.list
-                                    tree_Ui_Source
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sources = x1 }))
-                                    value1.sources
-                          )
-                        ]
-                )
-                (ModelTree.Put (\x -> ModelTree.apply put { value | uiSourceMap = x }))
-                value.uiSourceMap
+        49 ->
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "display", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | display = x1 })) value1.display ), ( "sources", \() -> ModelTree.list tree_Ui_Source (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sources = x1 })) value1.sources ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | uiSourceMap = x })) value.uiSourceMap
 
-        58 ->
-            tree_ScreenshotViewer_Model
-                (ModelTree.Put (\x -> ModelTree.apply put { value | screenshotViewer = x }))
-                value.screenshotViewer
+        50 ->
+            tree_ScreenshotViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | screenshotViewer = x })) value.screenshotViewer
 
-        59 ->
+        51 ->
             tree_Install_Model (ModelTree.Put (\x -> ModelTree.apply put { value | install = x })) value.install
 
-        60 ->
+        52 ->
             tree_History_Types_Model (ModelTree.Put (\x -> ModelTree.apply put { value | history = x })) value.history
 
+        53 ->
+            tree_ModelViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | modelViewer = x })) value.modelViewer
+
+        54 ->
+            tree_MidiViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | midiViewer = x })) value.midiViewer
+
+        55 ->
+            ModelTree.maybe tree_Main_ScreenshotPreview (ModelTree.Put (\x -> ModelTree.apply put { value | takingScreenshot = x })) value.takingScreenshot
+
+        56 ->
+            ModelTree.list (ModelTree.largeData tree_Ui_Screenshot) (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
+
+        57 ->
+            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
+
+        58 ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
+
+        59 ->
+            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
+
+        60 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
+
         61 ->
-            tree_ModelViewer_Model
-                (ModelTree.Put (\x -> ModelTree.apply put { value | modelViewer = x }))
-                value.modelViewer
-
-        62 ->
-            tree_MidiViewer_Model
-                (ModelTree.Put (\x -> ModelTree.apply put { value | midiViewer = x }))
-                value.midiViewer
-
-        63 ->
-            ModelTree.maybe
-                tree_Main_ScreenshotPreview
-                (ModelTree.Put (\x -> ModelTree.apply put { value | takingScreenshot = x }))
-                value.takingScreenshot
-
-        64 ->
-            ModelTree.list
-                (ModelTree.largeData tree_Ui_Screenshot)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x }))
-                value.screenshots
-
-        65 ->
-            ModelTree.maybe
-                (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string))
-                (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x }))
-                value.testFacts
-
-        66 ->
-            ModelTree.maybe
-                ModelTree.posix
-                (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x }))
-                value.testSoundAt
-
-        67 ->
-            ModelTree.seqDict
-                ModelTree.string
-                tree_Workers_Job
-                (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x }))
-                value.asyncJobs
-
-        68 ->
-            ModelTree.list
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x }))
-                value.outOfMemory
-
-        69 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
 
-        70 ->
-            tree_HostMessage_StorageState
-                (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x }))
-                value.storage
+        62 ->
+            tree_HostMessage_StorageState (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x })) value.storage
 
         _ ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showAppList = x })) value.showAppList
@@ -5332,16 +3442,10 @@ field_MidiViewer_Browser put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | path = x })) value.path
 
         1 ->
-            ModelTree.maybe
-                (ModelTree.list ModelTree.string)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | entries = x }))
-                value.entries
+            ModelTree.maybe (ModelTree.list ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | entries = x })) value.entries
 
         _ ->
-            ModelTree.maybe
-                ModelTree.string
-                (ModelTree.Put (\x -> ModelTree.apply put { value | problem = x }))
-                value.problem
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | problem = x })) value.problem
 
 
 tree_MidiViewer_HeldNote put value =
@@ -5354,101 +3458,56 @@ field_MidiViewer_HeldNote put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | device = x })) value.device
 
         1 ->
-            tree_MidiViewer_Midi_Channel
-                (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x }))
-                value.channel
+            tree_MidiViewer_Midi_Channel (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x })) value.channel
 
         2 ->
             tree_MidiViewer_Midi_Note (ModelTree.Put (\x -> ModelTree.apply put { value | note = x })) value.note
 
         3 ->
-            tree_MidiViewer_Midi_Velocity
-                (ModelTree.Put (\x -> ModelTree.apply put { value | velocity = x }))
-                value.velocity
+            tree_MidiViewer_Midi_Velocity (ModelTree.Put (\x -> ModelTree.apply put { value | velocity = x })) value.velocity
 
         _ ->
             ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | start = x })) value.start
 
 
 tree_MidiViewer_Model put value =
-    ModelTree.record
-        [ "isOpen"
-        , "devices"
-        , "parsers"
-        , "held"
-        , "played"
-        , "lastEvent"
-        , "lastBytes"
-        , "song"
-        , "muted"
-        , "tempoPercent"
-        , "delayMs"
-        , "browser"
-        ]
-        (field_MidiViewer_Model put value)
+    ModelTree.record [ "devices", "parsers", "held", "played", "lastEvent", "lastBytes", "song", "muted", "tempoPercent", "delayMs", "browser" ] (field_MidiViewer_Model put value)
 
 
 field_MidiViewer_Model put value i =
     case i of
         0 ->
-            Debug.todo ""
+            ModelTree.list tree_MidiViewer_Types_Device (ModelTree.Put (\x -> ModelTree.apply put { value | devices = x })) value.devices
 
         1 ->
-            ModelTree.list
-                tree_MidiViewer_Types_Device
-                (ModelTree.Put (\x -> ModelTree.apply put { value | devices = x }))
-                value.devices
+            ModelTree.list (ModelTree.tuple2 ModelTree.int tree_MidiViewer_Midi_Parser) (ModelTree.Put (\x -> ModelTree.apply put { value | parsers = x })) value.parsers
 
         2 ->
-            ModelTree.list
-                (ModelTree.tuple2 ModelTree.int tree_MidiViewer_Midi_Parser)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | parsers = x }))
-                value.parsers
+            ModelTree.list tree_MidiViewer_HeldNote (ModelTree.Put (\x -> ModelTree.apply put { value | held = x })) value.held
 
         3 ->
-            ModelTree.list
-                tree_MidiViewer_HeldNote
-                (ModelTree.Put (\x -> ModelTree.apply put { value | held = x }))
-                value.held
+            ModelTree.list tree_MidiViewer_PlayedNote (ModelTree.Put (\x -> ModelTree.apply put { value | played = x })) value.played
 
         4 ->
-            ModelTree.list
-                tree_MidiViewer_PlayedNote
-                (ModelTree.Put (\x -> ModelTree.apply put { value | played = x }))
-                value.played
+            ModelTree.maybe tree_MidiViewer_Midi_MidiEvent (ModelTree.Put (\x -> ModelTree.apply put { value | lastEvent = x })) value.lastEvent
 
         5 ->
-            ModelTree.maybe
-                tree_MidiViewer_Midi_MidiEvent
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastEvent = x }))
-                value.lastEvent
+            ModelTree.list ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastBytes = x })) value.lastBytes
 
         6 ->
-            ModelTree.list
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastBytes = x }))
-                value.lastBytes
+            ModelTree.maybe tree_MidiViewer_Song (ModelTree.Put (\x -> ModelTree.apply put { value | song = x })) value.song
 
         7 ->
-            ModelTree.maybe
-                tree_MidiViewer_Song
-                (ModelTree.Put (\x -> ModelTree.apply put { value | song = x }))
-                value.song
-
-        8 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | muted = x })) value.muted
 
-        9 ->
+        8 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | tempoPercent = x })) value.tempoPercent
 
-        10 ->
+        9 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | delayMs = x })) value.delayMs
 
         _ ->
-            ModelTree.maybe
-                tree_MidiViewer_Browser
-                (ModelTree.Put (\x -> ModelTree.apply put { value | browser = x }))
-                value.browser
+            ModelTree.maybe tree_MidiViewer_Browser (ModelTree.Put (\x -> ModelTree.apply put { value | browser = x })) value.browser
 
 
 tree_MidiViewer_PlayedNote put value =
@@ -5458,17 +3517,13 @@ tree_MidiViewer_PlayedNote put value =
 field_MidiViewer_PlayedNote put value i =
     case i of
         0 ->
-            tree_MidiViewer_Midi_Channel
-                (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x }))
-                value.channel
+            tree_MidiViewer_Midi_Channel (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x })) value.channel
 
         1 ->
             tree_MidiViewer_Midi_Note (ModelTree.Put (\x -> ModelTree.apply put { value | note = x })) value.note
 
         2 ->
-            tree_MidiViewer_Midi_Velocity
-                (ModelTree.Put (\x -> ModelTree.apply put { value | velocity = x }))
-                value.velocity
+            tree_MidiViewer_Midi_Velocity (ModelTree.Put (\x -> ModelTree.apply put { value | velocity = x })) value.velocity
 
         3 ->
             ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | start = x })) value.start
@@ -5478,9 +3533,7 @@ field_MidiViewer_PlayedNote put value i =
 
 
 tree_MidiViewer_Song put value =
-    ModelTree.record
-        [ "name", "song", "position", "playingSince", "tempoPercent", "startPoint" ]
-        (field_MidiViewer_Song put value)
+    ModelTree.record [ "name", "song", "position", "playingSince", "tempoPercent", "startPoint" ] (field_MidiViewer_Song put value)
 
 
 field_MidiViewer_Song put value i =
@@ -5495,10 +3548,7 @@ field_MidiViewer_Song put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
 
         3 ->
-            ModelTree.maybe
-                ModelTree.posix
-                (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x }))
-                value.playingSince
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
 
         4 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | tempoPercent = x })) value.tempoPercent
@@ -5520,44 +3570,19 @@ tree_MidiViewer_Midi_MidiEvent put value =
             ModelTree.variant "NoteOff" 3 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
 
         MidiViewer.Midi.NoteAfterTouch _ _ _ ->
-            ModelTree.variant
-                "NoteAfterTouch"
-                3
-                (args_MidiViewer_Midi_MidiEvent put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "NoteAfterTouch" 3 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
 
         MidiViewer.Midi.ControlChange _ _ _ ->
-            ModelTree.variant
-                "ControlChange"
-                3
-                (args_MidiViewer_Midi_MidiEvent put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "ControlChange" 3 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
 
         MidiViewer.Midi.ProgramChange _ _ ->
-            ModelTree.variant
-                "ProgramChange"
-                2
-                (args_MidiViewer_Midi_MidiEvent put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "ProgramChange" 2 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
 
         MidiViewer.Midi.ChannelAfterTouch _ _ ->
-            ModelTree.variant
-                "ChannelAfterTouch"
-                2
-                (args_MidiViewer_Midi_MidiEvent put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "ChannelAfterTouch" 2 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
 
         MidiViewer.Midi.PitchBend _ _ ->
-            ModelTree.variant
-                "PitchBend"
-                2
-                (args_MidiViewer_Midi_MidiEvent put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "PitchBend" 2 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
 
         MidiViewer.Midi.SysEx _ ->
             ModelTree.variant "SysEx" 1 (args_MidiViewer_Midi_MidiEvent put value) [] (ModelTree.unchanged put value)
@@ -5568,101 +3593,67 @@ args_MidiViewer_Midi_MidiEvent put value i =
         MidiViewer.Midi.NoteOn a0 a1 a2 ->
             case i of
                 0 ->
-                    tree_MidiViewer_Midi_Channel
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOn new a1 a2)))
-                        a0
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOn new a1 a2))) a0
 
                 1 ->
-                    tree_MidiViewer_Midi_Note
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOn a0 new a2)))
-                        a1
+                    tree_MidiViewer_Midi_Note (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOn a0 new a2))) a1
 
                 _ ->
-                    tree_MidiViewer_Midi_Velocity
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOn a0 a1 new)))
-                        a2
+                    tree_MidiViewer_Midi_Velocity (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOn a0 a1 new))) a2
 
         MidiViewer.Midi.NoteOff a0 a1 a2 ->
             case i of
                 0 ->
-                    tree_MidiViewer_Midi_Channel
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOff new a1 a2)))
-                        a0
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOff new a1 a2))) a0
 
                 1 ->
-                    tree_MidiViewer_Midi_Note
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOff a0 new a2)))
-                        a1
+                    tree_MidiViewer_Midi_Note (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOff a0 new a2))) a1
 
                 _ ->
-                    tree_MidiViewer_Midi_Velocity
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOff a0 a1 new)))
-                        a2
+                    tree_MidiViewer_Midi_Velocity (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteOff a0 a1 new))) a2
 
         MidiViewer.Midi.NoteAfterTouch a0 a1 a2 ->
             case i of
                 0 ->
-                    tree_MidiViewer_Midi_Channel
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteAfterTouch new a1 a2)))
-                        a0
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteAfterTouch new a1 a2))) a0
 
                 1 ->
-                    tree_MidiViewer_Midi_Note
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteAfterTouch a0 new a2)))
-                        a1
+                    tree_MidiViewer_Midi_Note (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteAfterTouch a0 new a2))) a1
 
                 _ ->
-                    tree_MidiViewer_Midi_Velocity
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteAfterTouch a0 a1 new)))
-                        a2
+                    tree_MidiViewer_Midi_Velocity (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.NoteAfterTouch a0 a1 new))) a2
 
         MidiViewer.Midi.ControlChange a0 a1 a2 ->
             case i of
                 0 ->
-                    tree_MidiViewer_Midi_Channel
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ControlChange new a1 a2)))
-                        a0
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ControlChange new a1 a2))) a0
 
                 1 ->
-                    ModelTree.int
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ControlChange a0 new a2)))
-                        a1
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ControlChange a0 new a2))) a1
 
                 _ ->
-                    ModelTree.int
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ControlChange a0 a1 new)))
-                        a2
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ControlChange a0 a1 new))) a2
 
         MidiViewer.Midi.ProgramChange a0 a1 ->
             case i of
                 0 ->
-                    tree_MidiViewer_Midi_Channel
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ProgramChange new a1)))
-                        a0
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ProgramChange new a1))) a0
 
                 _ ->
-                    ModelTree.int
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ProgramChange a0 new)))
-                        a1
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ProgramChange a0 new))) a1
 
         MidiViewer.Midi.ChannelAfterTouch a0 a1 ->
             case i of
                 0 ->
-                    tree_MidiViewer_Midi_Channel
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ChannelAfterTouch new a1)))
-                        a0
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ChannelAfterTouch new a1))) a0
 
                 _ ->
-                    tree_MidiViewer_Midi_Velocity
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ChannelAfterTouch a0 new)))
-                        a1
+                    tree_MidiViewer_Midi_Velocity (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.ChannelAfterTouch a0 new))) a1
 
         MidiViewer.Midi.PitchBend a0 a1 ->
             case i of
                 0 ->
-                    tree_MidiViewer_Midi_Channel
-                        (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.PitchBend new a1)))
-                        a0
+                    tree_MidiViewer_Midi_Channel (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.PitchBend new a1))) a0
 
                 _ ->
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MidiViewer.Midi.PitchBend a0 new))) a1
@@ -5682,25 +3673,16 @@ tree_MidiViewer_Midi_Parser put value =
 field_MidiViewer_Midi_Parser put value i =
     case i of
         0 ->
-            ModelTree.maybe
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | status = x }))
-                value.status
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | status = x })) value.status
 
         1 ->
             ModelTree.list ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | data = x })) value.data
 
         2 ->
-            ModelTree.maybe
-                (ModelTree.list ModelTree.int)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | sysEx = x }))
-                value.sysEx
+            ModelTree.maybe (ModelTree.list ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | sysEx = x })) value.sysEx
 
         _ ->
-            ModelTree.maybe
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | maybeData = x }))
-                value.maybeData
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | maybeData = x })) value.maybeData
 
 
 tree_MidiViewer_Midi_Velocity put value =
@@ -5714,35 +3696,26 @@ tree_MidiViewer_MidiFile_Song put value =
 field_MidiViewer_MidiFile_Song put value i =
     case i of
         0 ->
-            ModelTree.list
-                tree_MidiViewer_MidiFile_SongNote
-                (ModelTree.Put (\x -> ModelTree.apply put { value | notes = x }))
-                value.notes
+            ModelTree.list tree_MidiViewer_MidiFile_SongNote (ModelTree.Put (\x -> ModelTree.apply put { value | notes = x })) value.notes
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | durationMs = x })) value.durationMs
 
 
 tree_MidiViewer_MidiFile_SongNote put value =
-    ModelTree.record
-        [ "channel", "note", "velocity", "startMs", "endMs" ]
-        (field_MidiViewer_MidiFile_SongNote put value)
+    ModelTree.record [ "channel", "note", "velocity", "startMs", "endMs" ] (field_MidiViewer_MidiFile_SongNote put value)
 
 
 field_MidiViewer_MidiFile_SongNote put value i =
     case i of
         0 ->
-            tree_MidiViewer_Midi_Channel
-                (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x }))
-                value.channel
+            tree_MidiViewer_Midi_Channel (ModelTree.Put (\x -> ModelTree.apply put { value | channel = x })) value.channel
 
         1 ->
             tree_MidiViewer_Midi_Note (ModelTree.Put (\x -> ModelTree.apply put { value | note = x })) value.note
 
         2 ->
-            tree_MidiViewer_Midi_Velocity
-                (ModelTree.Put (\x -> ModelTree.apply put { value | velocity = x }))
-                value.velocity
+            tree_MidiViewer_Midi_Velocity (ModelTree.Put (\x -> ModelTree.apply put { value | velocity = x })) value.velocity
 
         3 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startMs = x })) value.startMs
@@ -5767,142 +3740,56 @@ field_MidiViewer_Types_Device put value i =
 tree_MidiViewer_Types_UiId put value =
     case value of
         MidiViewer.Types.ClearButton ->
-            ModelTree.variant
-                "ClearButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "ClearButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.PlayButton ->
-            ModelTree.variant
-                "PlayButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "PlayButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.ToStartButton ->
-            ModelTree.variant
-                "ToStartButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "ToStartButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.SetStartButton ->
-            ModelTree.variant
-                "SetStartButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "SetStartButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.BackButton ->
-            ModelTree.variant
-                "BackButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "BackButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.ForwardButton ->
-            ModelTree.variant
-                "ForwardButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "ForwardButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.MuteButton ->
-            ModelTree.variant
-                "MuteButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "MuteButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.OpenFileButton ->
-            ModelTree.variant
-                "OpenFileButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "OpenFileButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.UpButton ->
-            ModelTree.variant
-                "UpButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "UpButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.CancelButton ->
-            ModelTree.variant
-                "CancelButton"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "CancelButton" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.FileEntry _ ->
-            ModelTree.variant
-                "FileEntry"
-                1
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "FileEntry" 1 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.BuiltInSong _ ->
-            ModelTree.variant
-                "BuiltInSong"
-                1
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "BuiltInSong" 1 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.FilesViewport ->
-            ModelTree.variant
-                "FilesViewport"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "FilesViewport" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.RollArea ->
-            ModelTree.variant
-                "RollArea"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "RollArea" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.TempoInput ->
-            ModelTree.variant
-                "TempoInput"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "TempoInput" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
         MidiViewer.Types.DelayInput ->
-            ModelTree.variant
-                "DelayInput"
-                0
-                (args_MidiViewer_Types_UiId put value)
-                names_MidiViewer_Types_UiId
-                (choose_MidiViewer_Types_UiId put)
+            ModelTree.variant "DelayInput" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
 
 args_MidiViewer_Types_UiId put value i =
     case value of
-        MidiViewer.Types.OpenButton ->
-            ModelTree.noChild i
-
-        MidiViewer.Types.CloseButton ->
-            ModelTree.noChild i
-
         MidiViewer.Types.ClearButton ->
             ModelTree.noChild i
 
@@ -5953,9 +3840,7 @@ args_MidiViewer_Types_UiId put value i =
 
 
 names_MidiViewer_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "ClearButton"
+    [ "ClearButton"
     , "PlayButton"
     , "ToStartButton"
     , "SetStartButton"
@@ -5975,48 +3860,42 @@ names_MidiViewer_Types_UiId =
 choose_MidiViewer_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put MidiViewer.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put MidiViewer.Types.CloseButton
-
-        2 ->
             ModelTree.apply put MidiViewer.Types.ClearButton
 
-        3 ->
+        1 ->
             ModelTree.apply put MidiViewer.Types.PlayButton
 
-        4 ->
+        2 ->
             ModelTree.apply put MidiViewer.Types.ToStartButton
 
-        5 ->
+        3 ->
             ModelTree.apply put MidiViewer.Types.SetStartButton
 
-        6 ->
+        4 ->
             ModelTree.apply put MidiViewer.Types.BackButton
 
-        7 ->
+        5 ->
             ModelTree.apply put MidiViewer.Types.ForwardButton
 
-        8 ->
+        6 ->
             ModelTree.apply put MidiViewer.Types.MuteButton
 
-        9 ->
+        7 ->
             ModelTree.apply put MidiViewer.Types.OpenFileButton
 
-        10 ->
+        8 ->
             ModelTree.apply put MidiViewer.Types.UpButton
 
-        11 ->
+        9 ->
             ModelTree.apply put MidiViewer.Types.CancelButton
 
-        12 ->
+        10 ->
             ModelTree.apply put MidiViewer.Types.FilesViewport
 
-        13 ->
+        11 ->
             ModelTree.apply put MidiViewer.Types.RollArea
 
-        14 ->
+        12 ->
             ModelTree.apply put MidiViewer.Types.TempoInput
 
         _ ->
@@ -6024,118 +3903,41 @@ choose_MidiViewer_Types_UiId put i =
 
 
 tree_ModelViewer_Model put value =
-    ModelTree.record [ "isOpen", "expanded", "editing" ] (field_ModelViewer_Model put value)
+    ModelTree.record [ "expanded", "editing" ] (field_ModelViewer_Model put value)
 
 
 field_ModelViewer_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
-
-        1 ->
-            ModelTree.set
-                (ModelTree.list ModelTree.int)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | expanded = x }))
-                value.expanded
+            ModelTree.set (ModelTree.list ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | expanded = x })) value.expanded
 
         _ ->
-            ModelTree.maybe
-                (\put1 value1 ->
-                    ModelTree.fields
-                        [ ( "path"
-                          , \() ->
-                                ModelTree.list
-                                    ModelTree.int
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | path = x1 }))
-                                    value1.path
-                          )
-                        , ( "refused"
-                          , \() ->
-                                ModelTree.bool
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | refused = x1 }))
-                                    value1.refused
-                          )
-                        ]
-                )
-                (ModelTree.Put (\x -> ModelTree.apply put { value | editing = x }))
-                value.editing
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "path", \() -> ModelTree.list ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | path = x1 })) value1.path ), ( "refused", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | refused = x1 })) value1.refused ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | editing = x })) value.editing
 
 
 tree_ModelViewer_Types_UiId put value =
     case value of
-        ModelViewer.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_ModelViewer_Types_UiId put value)
-                names_ModelViewer_Types_UiId
-                (choose_ModelViewer_Types_UiId put)
-
-        ModelViewer.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_ModelViewer_Types_UiId put value)
-                names_ModelViewer_Types_UiId
-                (choose_ModelViewer_Types_UiId put)
-
         ModelViewer.Types.ListViewport ->
-            ModelTree.variant
-                "ListViewport"
-                0
-                (args_ModelViewer_Types_UiId put value)
-                names_ModelViewer_Types_UiId
-                (choose_ModelViewer_Types_UiId put)
+            ModelTree.variant "ListViewport" 0 (args_ModelViewer_Types_UiId put value) names_ModelViewer_Types_UiId (choose_ModelViewer_Types_UiId put)
 
         ModelViewer.Types.Row _ ->
-            ModelTree.variant
-                "Row"
-                1
-                (args_ModelViewer_Types_UiId put value)
-                names_ModelViewer_Types_UiId
-                (choose_ModelViewer_Types_UiId put)
+            ModelTree.variant "Row" 1 (args_ModelViewer_Types_UiId put value) names_ModelViewer_Types_UiId (choose_ModelViewer_Types_UiId put)
 
         ModelViewer.Types.Choice _ _ ->
-            ModelTree.variant
-                "Choice"
-                2
-                (args_ModelViewer_Types_UiId put value)
-                names_ModelViewer_Types_UiId
-                (choose_ModelViewer_Types_UiId put)
+            ModelTree.variant "Choice" 2 (args_ModelViewer_Types_UiId put value) names_ModelViewer_Types_UiId (choose_ModelViewer_Types_UiId put)
 
         ModelViewer.Types.EditInput ->
-            ModelTree.variant
-                "EditInput"
-                0
-                (args_ModelViewer_Types_UiId put value)
-                names_ModelViewer_Types_UiId
-                (choose_ModelViewer_Types_UiId put)
+            ModelTree.variant "EditInput" 0 (args_ModelViewer_Types_UiId put value) names_ModelViewer_Types_UiId (choose_ModelViewer_Types_UiId put)
 
         ModelViewer.Types.SaveButton ->
-            ModelTree.variant
-                "SaveButton"
-                0
-                (args_ModelViewer_Types_UiId put value)
-                names_ModelViewer_Types_UiId
-                (choose_ModelViewer_Types_UiId put)
+            ModelTree.variant "SaveButton" 0 (args_ModelViewer_Types_UiId put value) names_ModelViewer_Types_UiId (choose_ModelViewer_Types_UiId put)
 
         ModelViewer.Types.CancelButton ->
-            ModelTree.variant
-                "CancelButton"
-                0
-                (args_ModelViewer_Types_UiId put value)
-                names_ModelViewer_Types_UiId
-                (choose_ModelViewer_Types_UiId put)
+            ModelTree.variant "CancelButton" 0 (args_ModelViewer_Types_UiId put value) names_ModelViewer_Types_UiId (choose_ModelViewer_Types_UiId put)
 
 
 args_ModelViewer_Types_UiId put value i =
     case value of
-        ModelViewer.Types.OpenButton ->
-            ModelTree.noChild i
-
-        ModelViewer.Types.CloseButton ->
-            ModelTree.noChild i
-
         ModelViewer.Types.ListViewport ->
             ModelTree.noChild i
 
@@ -6145,10 +3947,7 @@ args_ModelViewer_Types_UiId put value i =
         ModelViewer.Types.Choice a0 a1 ->
             case i of
                 0 ->
-                    ModelTree.list
-                        ModelTree.int
-                        (ModelTree.Put (\new -> ModelTree.apply put (ModelViewer.Types.Choice new a1)))
-                        a0
+                    ModelTree.list ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (ModelViewer.Types.Choice new a1))) a0
 
                 _ ->
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (ModelViewer.Types.Choice a0 new))) a1
@@ -6164,9 +3963,7 @@ args_ModelViewer_Types_UiId put value i =
 
 
 names_ModelViewer_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "ListViewport"
+    [ "ListViewport"
     , "EditInput"
     , "SaveButton"
     , "CancelButton"
@@ -6176,18 +3973,12 @@ names_ModelViewer_Types_UiId =
 choose_ModelViewer_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put ModelViewer.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put ModelViewer.Types.CloseButton
-
-        2 ->
             ModelTree.apply put ModelViewer.Types.ListViewport
 
-        3 ->
+        1 ->
             ModelTree.apply put ModelViewer.Types.EditInput
 
-        4 ->
+        2 ->
             ModelTree.apply put ModelViewer.Types.SaveButton
 
         _ ->
@@ -6195,58 +3986,31 @@ choose_ModelViewer_Types_UiId put i =
 
 
 tree_Network_Network put value =
-    ModelTree.record
-        [ "wifiDevice"
-        , "networks"
-        , "scanning"
-        , "wifiStatus"
-        , "wired"
-        , "selected"
-        , "savedWifiPasswords"
-        , "showPassword"
-        ]
-        (field_Network_Network put value)
+    ModelTree.record [ "wifiDevice", "networks", "scanning", "wifiStatus", "wired", "selected", "savedWifiPasswords", "showPassword" ] (field_Network_Network put value)
 
 
 field_Network_Network put value i =
     case i of
         0 ->
-            tree_Network_WifiDevice
-                (ModelTree.Put (\x -> ModelTree.apply put { value | wifiDevice = x }))
-                value.wifiDevice
+            tree_Network_WifiDevice (ModelTree.Put (\x -> ModelTree.apply put { value | wifiDevice = x })) value.wifiDevice
 
         1 ->
-            ModelTree.list
-                tree_Network_WifiNetwork
-                (ModelTree.Put (\x -> ModelTree.apply put { value | networks = x }))
-                value.networks
+            ModelTree.list tree_Network_WifiNetwork (ModelTree.Put (\x -> ModelTree.apply put { value | networks = x })) value.networks
 
         2 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | scanning = x })) value.scanning
 
         3 ->
-            tree_Network_WifiStatus
-                (ModelTree.Put (\x -> ModelTree.apply put { value | wifiStatus = x }))
-                value.wifiStatus
+            tree_Network_WifiStatus (ModelTree.Put (\x -> ModelTree.apply put { value | wifiStatus = x })) value.wifiStatus
 
         4 ->
-            ModelTree.list
-                tree_Network_WiredLink
-                (ModelTree.Put (\x -> ModelTree.apply put { value | wired = x }))
-                value.wired
+            ModelTree.list tree_Network_WiredLink (ModelTree.Put (\x -> ModelTree.apply put { value | wired = x })) value.wired
 
         5 ->
-            ModelTree.maybe
-                tree_Network_WifiNetwork
-                (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x }))
-                value.selected
+            ModelTree.maybe tree_Network_WifiNetwork (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
 
         6 ->
-            ModelTree.seqDict
-                (ModelTree.opaqueTree "Network.Types.Ssid")
-                (ModelTree.opaqueTree "Network.Wpa2Password.Wpa2Password")
-                (ModelTree.Put (\x -> ModelTree.apply put { value | savedWifiPasswords = x }))
-                value.savedWifiPasswords
+            ModelTree.seqDict (ModelTree.opaqueTree "Network.Types.Ssid") (ModelTree.opaqueTree "Network.Wpa2Password.Wpa2Password") (ModelTree.Put (\x -> ModelTree.apply put { value | savedWifiPasswords = x })) value.savedWifiPasswords
 
         _ ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showPassword = x })) value.showPassword
@@ -6255,28 +4019,13 @@ field_Network_Network put value i =
 tree_Network_WifiDevice put value =
     case value of
         Network.Unknown ->
-            ModelTree.variant
-                "Unknown"
-                0
-                (args_Network_WifiDevice put value)
-                names_Network_WifiDevice
-                (choose_Network_WifiDevice put)
+            ModelTree.variant "Unknown" 0 (args_Network_WifiDevice put value) names_Network_WifiDevice (choose_Network_WifiDevice put)
 
         Network.NoCard ->
-            ModelTree.variant
-                "NoCard"
-                0
-                (args_Network_WifiDevice put value)
-                names_Network_WifiDevice
-                (choose_Network_WifiDevice put)
+            ModelTree.variant "NoCard" 0 (args_Network_WifiDevice put value) names_Network_WifiDevice (choose_Network_WifiDevice put)
 
         Network.Card _ ->
-            ModelTree.variant
-                "Card"
-                1
-                (args_Network_WifiDevice put value)
-                names_Network_WifiDevice
-                (choose_Network_WifiDevice put)
+            ModelTree.variant "Card" 1 (args_Network_WifiDevice put value) names_Network_WifiDevice (choose_Network_WifiDevice put)
 
 
 args_Network_WifiDevice put value i =
@@ -6313,18 +4062,13 @@ tree_Network_WifiNetwork put value =
 field_Network_WifiNetwork put value i =
     case i of
         0 ->
-            ModelTree.opaqueTree
-                "Network.Types.Ssid"
-                (ModelTree.Put (\x -> ModelTree.apply put { value | ssid = x }))
-                value.ssid
+            ModelTree.opaqueTree "Network.Types.Ssid" (ModelTree.Put (\x -> ModelTree.apply put { value | ssid = x })) value.ssid
 
         1 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | signal = x })) value.signal
 
         _ ->
-            tree_Network_WifiSecurity
-                (ModelTree.Put (\x -> ModelTree.apply put { value | security = x }))
-                value.security
+            tree_Network_WifiSecurity (ModelTree.Put (\x -> ModelTree.apply put { value | security = x })) value.security
 
 
 tree_Network_WifiSecurity put value =
@@ -6336,12 +4080,7 @@ tree_Network_WifiSecurity put value =
             ModelTree.variant "Wpa" 0 ModelTree.noChild names_Network_WifiSecurity (choose_Network_WifiSecurity put)
 
         Network.Enterprise ->
-            ModelTree.variant
-                "Enterprise"
-                0
-                ModelTree.noChild
-                names_Network_WifiSecurity
-                (choose_Network_WifiSecurity put)
+            ModelTree.variant "Enterprise" 0 ModelTree.noChild names_Network_WifiSecurity (choose_Network_WifiSecurity put)
 
         Network.Wep ->
             ModelTree.variant "Wep" 0 ModelTree.noChild names_Network_WifiSecurity (choose_Network_WifiSecurity put)
@@ -6432,16 +4171,10 @@ field_Network_WifiStatus put value i =
             tree_Network_WifiState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
 
         1 ->
-            ModelTree.opaqueTree
-                "Network.Types.Ssid"
-                (ModelTree.Put (\x -> ModelTree.apply put { value | ssid = x }))
-                value.ssid
+            ModelTree.opaqueTree "Network.Types.Ssid" (ModelTree.Put (\x -> ModelTree.apply put { value | ssid = x })) value.ssid
 
         2 ->
-            ModelTree.maybe
-                (ModelTree.opaqueTree "Network.Ipv4.Ipv4")
-                (ModelTree.Put (\x -> ModelTree.apply put { value | ip = x }))
-                value.ip
+            ModelTree.maybe (ModelTree.opaqueTree "Network.Ipv4.Ipv4") (ModelTree.Put (\x -> ModelTree.apply put { value | ip = x })) value.ip
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
@@ -6460,32 +4193,19 @@ field_Network_WiredLink put value i =
             tree_Network_WiredState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
 
         _ ->
-            ModelTree.maybe
-                (ModelTree.opaqueTree "Network.Ipv4.Ipv4")
-                (ModelTree.Put (\x -> ModelTree.apply put { value | ip = x }))
-                value.ip
+            ModelTree.maybe (ModelTree.opaqueTree "Network.Ipv4.Ipv4") (ModelTree.Put (\x -> ModelTree.apply put { value | ip = x })) value.ip
 
 
 tree_Network_WiredState put value =
     case value of
         Network.WiredNoCable ->
-            ModelTree.variant
-                "WiredNoCable"
-                0
-                ModelTree.noChild
-                names_Network_WiredState
-                (choose_Network_WiredState put)
+            ModelTree.variant "WiredNoCable" 0 ModelTree.noChild names_Network_WiredState (choose_Network_WiredState put)
 
         Network.WiredDhcp ->
             ModelTree.variant "WiredDhcp" 0 ModelTree.noChild names_Network_WiredState (choose_Network_WiredState put)
 
         Network.WiredConnected ->
-            ModelTree.variant
-                "WiredConnected"
-                0
-                ModelTree.noChild
-                names_Network_WiredState
-                (choose_Network_WiredState put)
+            ModelTree.variant "WiredConnected" 0 ModelTree.noChild names_Network_WiredState (choose_Network_WiredState put)
 
         Network.WiredFailed ->
             ModelTree.variant "WiredFailed" 0 ModelTree.noChild names_Network_WiredState (choose_Network_WiredState put)
@@ -6517,60 +4237,25 @@ choose_Network_WiredState put i =
 tree_Network_Types_UiId put value =
     case value of
         Network.Types.RefreshButton ->
-            ModelTree.variant
-                "RefreshButton"
-                0
-                (args_Network_Types_UiId put value)
-                names_Network_Types_UiId
-                (choose_Network_Types_UiId put)
+            ModelTree.variant "RefreshButton" 0 (args_Network_Types_UiId put value) names_Network_Types_UiId (choose_Network_Types_UiId put)
 
         Network.Types.NetworkButton _ ->
-            ModelTree.variant
-                "NetworkButton"
-                1
-                (args_Network_Types_UiId put value)
-                names_Network_Types_UiId
-                (choose_Network_Types_UiId put)
+            ModelTree.variant "NetworkButton" 1 (args_Network_Types_UiId put value) names_Network_Types_UiId (choose_Network_Types_UiId put)
 
         Network.Types.PasswordInput ->
-            ModelTree.variant
-                "PasswordInput"
-                0
-                (args_Network_Types_UiId put value)
-                names_Network_Types_UiId
-                (choose_Network_Types_UiId put)
+            ModelTree.variant "PasswordInput" 0 (args_Network_Types_UiId put value) names_Network_Types_UiId (choose_Network_Types_UiId put)
 
         Network.Types.ShowPasswordButton ->
-            ModelTree.variant
-                "ShowPasswordButton"
-                0
-                (args_Network_Types_UiId put value)
-                names_Network_Types_UiId
-                (choose_Network_Types_UiId put)
+            ModelTree.variant "ShowPasswordButton" 0 (args_Network_Types_UiId put value) names_Network_Types_UiId (choose_Network_Types_UiId put)
 
         Network.Types.ConnectButton ->
-            ModelTree.variant
-                "ConnectButton"
-                0
-                (args_Network_Types_UiId put value)
-                names_Network_Types_UiId
-                (choose_Network_Types_UiId put)
+            ModelTree.variant "ConnectButton" 0 (args_Network_Types_UiId put value) names_Network_Types_UiId (choose_Network_Types_UiId put)
 
         Network.Types.DisconnectButton ->
-            ModelTree.variant
-                "DisconnectButton"
-                0
-                (args_Network_Types_UiId put value)
-                names_Network_Types_UiId
-                (choose_Network_Types_UiId put)
+            ModelTree.variant "DisconnectButton" 0 (args_Network_Types_UiId put value) names_Network_Types_UiId (choose_Network_Types_UiId put)
 
         Network.Types.NetworkListViewport ->
-            ModelTree.variant
-                "NetworkListViewport"
-                0
-                (args_Network_Types_UiId put value)
-                names_Network_Types_UiId
-                (choose_Network_Types_UiId put)
+            ModelTree.variant "NetworkListViewport" 0 (args_Network_Types_UiId put value) names_Network_Types_UiId (choose_Network_Types_UiId put)
 
 
 args_Network_Types_UiId put value i =
@@ -6579,10 +4264,7 @@ args_Network_Types_UiId put value i =
             ModelTree.noChild i
 
         Network.Types.NetworkButton a0 ->
-            ModelTree.opaqueTree
-                "Network.Types.Ssid"
-                (ModelTree.Put (\new -> ModelTree.apply put (Network.Types.NetworkButton new)))
-                a0
+            ModelTree.opaqueTree "Network.Types.Ssid" (ModelTree.Put (\new -> ModelTree.apply put (Network.Types.NetworkButton new))) a0
 
         Network.Types.PasswordInput ->
             ModelTree.noChild i
@@ -6612,19 +4294,19 @@ names_Network_Types_UiId =
 
 choose_Network_Types_UiId put i =
     case i of
-        2 ->
+        0 ->
             ModelTree.apply put Network.Types.RefreshButton
 
-        3 ->
+        1 ->
             ModelTree.apply put Network.Types.PasswordInput
 
-        4 ->
+        2 ->
             ModelTree.apply put Network.Types.ShowPasswordButton
 
-        5 ->
+        3 ->
             ModelTree.apply put Network.Types.ConnectButton
 
-        6 ->
+        4 ->
             ModelTree.apply put Network.Types.DisconnectButton
 
         _ ->
@@ -6641,37 +4323,19 @@ field_News_Types_Day put value i =
             ModelTree.date (ModelTree.Put (\x -> ModelTree.apply put { value | date = x })) value.date
 
         _ ->
-            ModelTree.list
-                tree_News_Types_Topic
-                (ModelTree.Put (\x -> ModelTree.apply put { value | topics = x }))
-                value.topics
+            ModelTree.list tree_News_Types_Topic (ModelTree.Put (\x -> ModelTree.apply put { value | topics = x })) value.topics
 
 
 tree_News_Types_Emphasis put value =
     case value of
         News.Types.ToggleItalic ->
-            ModelTree.variant
-                "ToggleItalic"
-                0
-                ModelTree.noChild
-                names_News_Types_Emphasis
-                (choose_News_Types_Emphasis put)
+            ModelTree.variant "ToggleItalic" 0 ModelTree.noChild names_News_Types_Emphasis (choose_News_Types_Emphasis put)
 
         News.Types.ToggleBold ->
-            ModelTree.variant
-                "ToggleBold"
-                0
-                ModelTree.noChild
-                names_News_Types_Emphasis
-                (choose_News_Types_Emphasis put)
+            ModelTree.variant "ToggleBold" 0 ModelTree.noChild names_News_Types_Emphasis (choose_News_Types_Emphasis put)
 
         News.Types.ToggleBoldItalic ->
-            ModelTree.variant
-                "ToggleBoldItalic"
-                0
-                ModelTree.noChild
-                names_News_Types_Emphasis
-                (choose_News_Types_Emphasis put)
+            ModelTree.variant "ToggleBoldItalic" 0 ModelTree.noChild names_News_Types_Emphasis (choose_News_Types_Emphasis put)
 
 
 names_News_Types_Emphasis =
@@ -6714,44 +4378,10 @@ args_News_Types_Inline put value i =
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (News.Types.Text new))) a0
 
         News.Types.WikiLink a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "article"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | article = x1 }))
-                                value1.article
-                      )
-                    , ( "label"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | label = x1 }))
-                                value1.label
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (News.Types.WikiLink new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "article", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | article = x1 })) value1.article ), ( "label", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | label = x1 })) value1.label ) ]) (ModelTree.Put (\new -> ModelTree.apply put (News.Types.WikiLink new))) a0
 
         News.Types.ExternalLink a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "url"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 }))
-                                value1.url
-                      )
-                    , ( "label"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | label = x1 }))
-                                value1.label
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (News.Types.ExternalLink new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "label", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | label = x1 })) value1.label ) ]) (ModelTree.Put (\new -> ModelTree.apply put (News.Types.ExternalLink new))) a0
 
         News.Types.Toggle a0 ->
             tree_News_Types_Emphasis (ModelTree.Put (\new -> ModelTree.apply put (News.Types.Toggle new))) a0
@@ -6766,61 +4396,22 @@ tree_News_Types_Item put value =
 args_News_Types_Item put value i =
     case value of
         News.Types.Item a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "content"
-                      , \() ->
-                            ModelTree.list
-                                tree_News_Types_Inline
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | content = x1 }))
-                                value1.content
-                      )
-                    , ( "children"
-                      , \() ->
-                            ModelTree.list
-                                tree_News_Types_Item
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | children = x1 }))
-                                value1.children
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (News.Types.Item new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "content", \() -> ModelTree.list tree_News_Types_Inline (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | content = x1 })) value1.content ), ( "children", \() -> ModelTree.list tree_News_Types_Item (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | children = x1 })) value1.children ) ]) (ModelTree.Put (\new -> ModelTree.apply put (News.Types.Item new))) a0
 
 
 tree_News_Types_NewsState put value =
     case value of
         News.Types.NewsNotRequested ->
-            ModelTree.variant
-                "NewsNotRequested"
-                0
-                (args_News_Types_NewsState put value)
-                names_News_Types_NewsState
-                (choose_News_Types_NewsState put)
+            ModelTree.variant "NewsNotRequested" 0 (args_News_Types_NewsState put value) names_News_Types_NewsState (choose_News_Types_NewsState put)
 
         News.Types.LoadingNews _ ->
-            ModelTree.variant
-                "LoadingNews"
-                1
-                (args_News_Types_NewsState put value)
-                names_News_Types_NewsState
-                (choose_News_Types_NewsState put)
+            ModelTree.variant "LoadingNews" 1 (args_News_Types_NewsState put value) names_News_Types_NewsState (choose_News_Types_NewsState put)
 
         News.Types.LoadedNews _ ->
-            ModelTree.variant
-                "LoadedNews"
-                1
-                (args_News_Types_NewsState put value)
-                names_News_Types_NewsState
-                (choose_News_Types_NewsState put)
+            ModelTree.variant "LoadedNews" 1 (args_News_Types_NewsState put value) names_News_Types_NewsState (choose_News_Types_NewsState put)
 
         News.Types.NewsFailed _ ->
-            ModelTree.variant
-                "NewsFailed"
-                1
-                (args_News_Types_NewsState put value)
-                names_News_Types_NewsState
-                (choose_News_Types_NewsState put)
+            ModelTree.variant "NewsFailed" 1 (args_News_Types_NewsState put value) names_News_Types_NewsState (choose_News_Types_NewsState put)
 
 
 args_News_Types_NewsState put value i =
@@ -6829,16 +4420,10 @@ args_News_Types_NewsState put value i =
             ModelTree.noChild i
 
         News.Types.LoadingNews a0 ->
-            ModelTree.maybe
-                (ModelTree.list tree_News_Types_Day)
-                (ModelTree.Put (\new -> ModelTree.apply put (News.Types.LoadingNews new)))
-                a0
+            ModelTree.maybe (ModelTree.list tree_News_Types_Day) (ModelTree.Put (\new -> ModelTree.apply put (News.Types.LoadingNews new))) a0
 
         News.Types.LoadedNews a0 ->
-            ModelTree.list
-                tree_News_Types_Day
-                (ModelTree.Put (\new -> ModelTree.apply put (News.Types.LoadedNews new)))
-                a0
+            ModelTree.list tree_News_Types_Day (ModelTree.Put (\new -> ModelTree.apply put (News.Types.LoadedNews new))) a0
 
         News.Types.NewsFailed a0 ->
             tree_Effect_HttpError (ModelTree.Put (\new -> ModelTree.apply put (News.Types.NewsFailed new))) a0
@@ -6863,10 +4448,7 @@ field_News_Types_Topic put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | heading = x })) value.heading
 
         _ ->
-            ModelTree.list
-                tree_News_Types_Item
-                (ModelTree.Put (\x -> ModelTree.apply put { value | items = x }))
-                value.items
+            ModelTree.list tree_News_Types_Item (ModelTree.Put (\x -> ModelTree.apply put { value | items = x })) value.items
 
 
 tree_News_Types_UiId put value =
@@ -6894,119 +4476,62 @@ field_Paint_Canvas put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | across = x })) value.across
 
         _ ->
-            ModelTree.array
-                (ModelTree.tuple2 ModelTree.int ModelTree.int)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x }))
-                value.chunks
+            ModelTree.array (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | chunks = x })) value.chunks
 
 
 tree_Paint_Model put value =
-    ModelTree.record
-        [ "isOpen"
-        , "canvas"
-        , "color"
-        , "space"
-        , "channels"
-        , "slider"
-        , "pickingColor"
-        , "brush"
-        , "tool"
-        , "undoable"
-        , "redoable"
-        , "saved"
-        , "picking"
-        , "pixels"
-        , "stroke"
-        , "zoom"
-        , "offset"
-        , "panning"
-        ]
-        (field_Paint_Model put value)
+    ModelTree.record [ "canvas", "color", "space", "channels", "slider", "pickingColor", "brush", "tool", "undoable", "redoable", "saved", "picking", "pixels", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
 
 
 field_Paint_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
-
-        1 ->
             tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | canvas = x })) value.canvas
 
-        2 ->
-            ModelTree.opaqueTree
-                "Color.Color"
-                (ModelTree.Put (\x -> ModelTree.apply put { value | color = x }))
-                value.color
+        1 ->
+            ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x -> ModelTree.apply put { value | color = x })) value.color
 
-        3 ->
+        2 ->
             tree_Paint_Types_Space (ModelTree.Put (\x -> ModelTree.apply put { value | space = x })) value.space
 
+        3 ->
+            ModelTree.tuple3 ModelTree.float ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | channels = x })) value.channels
+
         4 ->
-            ModelTree.tuple3
-                ModelTree.float
-                ModelTree.float
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | channels = x }))
-                value.channels
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | slider = x })) value.slider
 
         5 ->
-            ModelTree.maybe
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | slider = x }))
-                value.slider
-
-        6 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | pickingColor = x })) value.pickingColor
 
-        7 ->
+        6 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | brush = x })) value.brush
 
-        8 ->
+        7 ->
             tree_Paint_Types_Tool (ModelTree.Put (\x -> ModelTree.apply put { value | tool = x })) value.tool
 
+        8 ->
+            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
+
         9 ->
-            ModelTree.list
-                tree_Paint_Canvas
-                (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x }))
-                value.undoable
+            ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
 
         10 ->
-            ModelTree.list
-                tree_Paint_Canvas
-                (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x }))
-                value.redoable
+            ModelTree.list tree_Paint_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         11 ->
-            ModelTree.list
-                tree_Paint_Saved
-                (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x }))
-                value.saved
-
-        12 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | picking = x })) value.picking
 
+        12 ->
+            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
+
         13 ->
-            ModelTree.dict
-                (ModelTree.tuple2 ModelTree.int ModelTree.int)
-                ModelTree.bytes
-                (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x }))
-                value.pixels
+            ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
 
         14 ->
-            ModelTree.maybe
-                tree_Paint_Stroke
-                (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x }))
-                value.stroke
-
-        15 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
 
-        16 ->
-            ModelTree.tuple2
-                ModelTree.float
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x }))
-                value.offset
+        15 ->
+            ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         _ ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | panning = x })) value.panning
@@ -7022,11 +4547,7 @@ field_Paint_Picture put value i =
             tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | canvas = x })) value.canvas
 
         _ ->
-            ModelTree.dict
-                (ModelTree.tuple2 ModelTree.int ModelTree.int)
-                ModelTree.bytes
-                (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x }))
-                value.pixels
+            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
 
 
 tree_Paint_Saved put value =
@@ -7039,10 +4560,7 @@ field_Paint_Saved put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
 
         _ ->
-            ModelTree.largeData
-                tree_Paint_Picture
-                (ModelTree.Put (\x -> ModelTree.apply put { value | picture = x }))
-                value.picture
+            ModelTree.largeData tree_Paint_Picture (ModelTree.Put (\x -> ModelTree.apply put { value | picture = x })) value.picture
 
 
 tree_Paint_Stroke put value =
@@ -7052,18 +4570,10 @@ tree_Paint_Stroke put value =
 field_Paint_Stroke put value i =
     case i of
         0 ->
-            ModelTree.tuple2
-                ModelTree.int
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | at = x }))
-                value.at
+            ModelTree.tuple2 ModelTree.int ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | at = x })) value.at
 
         1 ->
-            ModelTree.tuple2
-                ModelTree.float
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | exact = x }))
-                value.exact
+            ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | exact = x })) value.exact
 
         2 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | target = x })) value.target
@@ -7136,167 +4646,60 @@ choose_Paint_Types_Tool put i =
 
 tree_Paint_Types_UiId put value =
     case value of
-        Paint.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
-
-        Paint.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
-
         Paint.Types.ClearButton ->
-            ModelTree.variant
-                "ClearButton"
-                0
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "ClearButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.UndoButton ->
-            ModelTree.variant
-                "UndoButton"
-                0
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "UndoButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.RedoButton ->
-            ModelTree.variant
-                "RedoButton"
-                0
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "RedoButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.Canvas ->
-            ModelTree.variant
-                "Canvas"
-                0
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "Canvas" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.ColorButton _ ->
-            ModelTree.variant
-                "ColorButton"
-                1
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "ColorButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.BrushButton _ ->
-            ModelTree.variant
-                "BrushButton"
-                1
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "BrushButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.ToolButton _ ->
-            ModelTree.variant
-                "ToolButton"
-                1
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "ToolButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.SizeButton _ _ ->
-            ModelTree.variant
-                "SizeButton"
-                2
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "SizeButton" 2 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.SaveButton ->
-            ModelTree.variant
-                "SaveButton"
-                0
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "SaveButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.LoadButton ->
-            ModelTree.variant
-                "LoadButton"
-                0
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "LoadButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.PicturesViewport ->
-            ModelTree.variant
-                "PicturesViewport"
-                0
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "PicturesViewport" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.SavedButton _ ->
-            ModelTree.variant
-                "SavedButton"
-                1
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "SavedButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.DeleteButton _ ->
-            ModelTree.variant
-                "DeleteButton"
-                1
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "DeleteButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.SpriteButton _ _ ->
-            ModelTree.variant
-                "SpriteButton"
-                2
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "SpriteButton" 2 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.ColorSlider _ ->
-            ModelTree.variant
-                "ColorSlider"
-                1
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "ColorSlider" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.SpaceButton _ ->
-            ModelTree.variant
-                "SpaceButton"
-                1
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "SpaceButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
         Paint.Types.PickButton ->
-            ModelTree.variant
-                "PickButton"
-                0
-                (args_Paint_Types_UiId put value)
-                names_Paint_Types_UiId
-                (choose_Paint_Types_UiId put)
+            ModelTree.variant "PickButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
 
 args_Paint_Types_UiId put value i =
     case value of
-        Paint.Types.OpenButton ->
-            ModelTree.noChild i
-
-        Paint.Types.CloseButton ->
-            ModelTree.noChild i
-
         Paint.Types.ClearButton ->
             ModelTree.noChild i
 
@@ -7360,9 +4763,7 @@ args_Paint_Types_UiId put value i =
 
 
 names_Paint_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "ClearButton"
+    [ "ClearButton"
     , "UndoButton"
     , "RedoButton"
     , "Canvas"
@@ -7376,30 +4777,24 @@ names_Paint_Types_UiId =
 choose_Paint_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put Paint.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put Paint.Types.CloseButton
-
-        2 ->
             ModelTree.apply put Paint.Types.ClearButton
 
-        3 ->
+        1 ->
             ModelTree.apply put Paint.Types.UndoButton
 
-        4 ->
+        2 ->
             ModelTree.apply put Paint.Types.RedoButton
 
-        5 ->
+        3 ->
             ModelTree.apply put Paint.Types.Canvas
 
-        6 ->
+        4 ->
             ModelTree.apply put Paint.Types.SaveButton
 
-        7 ->
+        5 ->
             ModelTree.apply put Paint.Types.LoadButton
 
-        8 ->
+        6 ->
             ModelTree.apply put Paint.Types.PicturesViewport
 
         _ ->
@@ -7407,29 +4802,19 @@ choose_Paint_Types_UiId put i =
 
 
 tree_ScreenshotViewer_Model put value =
-    ModelTree.record [ "isOpen", "selected", "zoom", "offset", "dragging" ] (field_ScreenshotViewer_Model put value)
+    ModelTree.record [ "selected", "zoom", "offset", "dragging" ] (field_ScreenshotViewer_Model put value)
 
 
 field_ScreenshotViewer_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
 
         1 ->
-            ModelTree.maybe
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x }))
-                value.selected
-
-        2 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
 
-        3 ->
-            ModelTree.tuple2
-                ModelTree.float
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x }))
-                value.offset
+        2 ->
+            ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         _ ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dragging = x })) value.dragging
@@ -7437,87 +4822,30 @@ field_ScreenshotViewer_Model put value i =
 
 tree_ScreenshotViewer_Types_UiId put value =
     case value of
-        ScreenshotViewer.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_ScreenshotViewer_Types_UiId put value)
-                names_ScreenshotViewer_Types_UiId
-                (choose_ScreenshotViewer_Types_UiId put)
-
-        ScreenshotViewer.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_ScreenshotViewer_Types_UiId put value)
-                names_ScreenshotViewer_Types_UiId
-                (choose_ScreenshotViewer_Types_UiId put)
-
         ScreenshotViewer.Types.PreviewList ->
-            ModelTree.variant
-                "PreviewList"
-                0
-                (args_ScreenshotViewer_Types_UiId put value)
-                names_ScreenshotViewer_Types_UiId
-                (choose_ScreenshotViewer_Types_UiId put)
+            ModelTree.variant "PreviewList" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
 
         ScreenshotViewer.Types.Preview _ ->
-            ModelTree.variant
-                "Preview"
-                1
-                (args_ScreenshotViewer_Types_UiId put value)
-                names_ScreenshotViewer_Types_UiId
-                (choose_ScreenshotViewer_Types_UiId put)
+            ModelTree.variant "Preview" 1 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
 
         ScreenshotViewer.Types.ImageArea ->
-            ModelTree.variant
-                "ImageArea"
-                0
-                (args_ScreenshotViewer_Types_UiId put value)
-                names_ScreenshotViewer_Types_UiId
-                (choose_ScreenshotViewer_Types_UiId put)
+            ModelTree.variant "ImageArea" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
 
         ScreenshotViewer.Types.ZoomInButton ->
-            ModelTree.variant
-                "ZoomInButton"
-                0
-                (args_ScreenshotViewer_Types_UiId put value)
-                names_ScreenshotViewer_Types_UiId
-                (choose_ScreenshotViewer_Types_UiId put)
+            ModelTree.variant "ZoomInButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
 
         ScreenshotViewer.Types.ZoomOutButton ->
-            ModelTree.variant
-                "ZoomOutButton"
-                0
-                (args_ScreenshotViewer_Types_UiId put value)
-                names_ScreenshotViewer_Types_UiId
-                (choose_ScreenshotViewer_Types_UiId put)
+            ModelTree.variant "ZoomOutButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
 
         ScreenshotViewer.Types.ActualSizeButton ->
-            ModelTree.variant
-                "ActualSizeButton"
-                0
-                (args_ScreenshotViewer_Types_UiId put value)
-                names_ScreenshotViewer_Types_UiId
-                (choose_ScreenshotViewer_Types_UiId put)
+            ModelTree.variant "ActualSizeButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
 
         ScreenshotViewer.Types.FitButton ->
-            ModelTree.variant
-                "FitButton"
-                0
-                (args_ScreenshotViewer_Types_UiId put value)
-                names_ScreenshotViewer_Types_UiId
-                (choose_ScreenshotViewer_Types_UiId put)
+            ModelTree.variant "FitButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
 
 
 args_ScreenshotViewer_Types_UiId put value i =
     case value of
-        ScreenshotViewer.Types.OpenButton ->
-            ModelTree.noChild i
-
-        ScreenshotViewer.Types.CloseButton ->
-            ModelTree.noChild i
-
         ScreenshotViewer.Types.PreviewList ->
             ModelTree.noChild i
 
@@ -7541,9 +4869,7 @@ args_ScreenshotViewer_Types_UiId put value i =
 
 
 names_ScreenshotViewer_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "PreviewList"
+    [ "PreviewList"
     , "ImageArea"
     , "ZoomInButton"
     , "ZoomOutButton"
@@ -7555,24 +4881,18 @@ names_ScreenshotViewer_Types_UiId =
 choose_ScreenshotViewer_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put ScreenshotViewer.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put ScreenshotViewer.Types.CloseButton
-
-        2 ->
             ModelTree.apply put ScreenshotViewer.Types.PreviewList
 
-        3 ->
+        1 ->
             ModelTree.apply put ScreenshotViewer.Types.ImageArea
 
-        4 ->
+        2 ->
             ModelTree.apply put ScreenshotViewer.Types.ZoomInButton
 
-        5 ->
+        3 ->
             ModelTree.apply put ScreenshotViewer.Types.ZoomOutButton
 
-        6 ->
+        4 ->
             ModelTree.apply put ScreenshotViewer.Types.ActualSizeButton
 
         _ ->
@@ -7592,10 +4912,7 @@ field_SoundVolume_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | muted = x })) value.muted
 
         2 ->
-            ModelTree.maybe
-                ModelTree.posix
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastAdjusted = x }))
-                value.lastAdjusted
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | lastAdjusted = x })) value.lastAdjusted
 
         _ ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | gainBefore = x })) value.gainBefore
@@ -7625,20 +4942,10 @@ tree_Sprites_Name put value =
             ModelTree.variant "CursorResizeNorthSouth" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
 
         Sprites.CursorResizeNortheastSouthwest ->
-            ModelTree.variant
-                "CursorResizeNortheastSouthwest"
-                0
-                ModelTree.noChild
-                names_Sprites_Name
-                (choose_Sprites_Name put)
+            ModelTree.variant "CursorResizeNortheastSouthwest" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
 
         Sprites.CursorResizeNorthwestSoutheast ->
-            ModelTree.variant
-                "CursorResizeNorthwestSoutheast"
-                0
-                ModelTree.noChild
-                names_Sprites_Name
-                (choose_Sprites_Name put)
+            ModelTree.variant "CursorResizeNorthwestSoutheast" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
 
         Sprites.CursorText ->
             ModelTree.variant "CursorText" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
@@ -7738,22 +5045,13 @@ field_TextInput_Model put value i =
             tree_TextInput_State (ModelTree.Put (\x -> ModelTree.apply put { value | current = x })) value.current
 
         1 ->
-            ModelTree.list
-                tree_TextInput_State
-                (ModelTree.Put (\x -> ModelTree.apply put { value | undoHistory = x }))
-                value.undoHistory
+            ModelTree.list tree_TextInput_State (ModelTree.Put (\x -> ModelTree.apply put { value | undoHistory = x })) value.undoHistory
 
         2 ->
-            ModelTree.list
-                tree_TextInput_State
-                (ModelTree.Put (\x -> ModelTree.apply put { value | redoHistory = x }))
-                value.redoHistory
+            ModelTree.list tree_TextInput_State (ModelTree.Put (\x -> ModelTree.apply put { value | redoHistory = x })) value.redoHistory
 
         _ ->
-            ModelTree.maybe
-                tree_TextInput_Click
-                (ModelTree.Put (\x -> ModelTree.apply put { value | lastClick = x }))
-                value.lastClick
+            ModelTree.maybe tree_TextInput_Click (ModelTree.Put (\x -> ModelTree.apply put { value | lastClick = x })) value.lastClick
 
 
 tree_TextInput_State put value =
@@ -7763,9 +5061,7 @@ tree_TextInput_State put value =
 field_TextInput_State put value i =
     case i of
         0 ->
-            ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | cursorPosition = x }))
-                value.cursorPosition
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cursorPosition = x })) value.cursorPosition
 
         1 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cursorSize = x })) value.cursorSize
@@ -7775,9 +5071,7 @@ field_TextInput_State put value i =
 
 
 tree_TextInputMultiline_Model put value =
-    ModelTree.record
-        [ "input", "offset", "target", "momentum", "bottom", "goalX", "grab", "scrollbarShown", "scrollbarWidened" ]
-        (field_TextInputMultiline_Model put value)
+    ModelTree.record [ "input", "offset", "target", "momentum", "bottom", "goalX", "grab", "scrollbarShown", "scrollbarWidened" ] (field_TextInputMultiline_Model put value)
 
 
 field_TextInputMultiline_Model put value i =
@@ -7786,25 +5080,16 @@ field_TextInputMultiline_Model put value i =
             tree_TextInput_Model (ModelTree.Put (\x -> ModelTree.apply put { value | input = x })) value.input
 
         1 ->
-            ModelTree.quantity
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x }))
-                value.offset
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         2 ->
-            ModelTree.quantity
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | target = x }))
-                value.target
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | target = x })) value.target
 
         3 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | momentum = x })) value.momentum
 
         4 ->
-            ModelTree.quantity
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | bottom = x }))
-                value.bottom
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | bottom = x })) value.bottom
 
         5 ->
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | goalX = x })) value.goalX
@@ -7813,14 +5098,10 @@ field_TextInputMultiline_Model put value i =
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | grab = x })) value.grab
 
         7 ->
-            ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarShown = x }))
-                value.scrollbarShown
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarShown = x })) value.scrollbarShown
 
         _ ->
-            ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarWidened = x }))
-                value.scrollbarWidened
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarWidened = x })) value.scrollbarWidened
 
 
 tree_TicTacToe_Mark put value =
@@ -7854,10 +5135,7 @@ tree_TicTacToe_Model put value =
 field_TicTacToe_Model put value i =
     case i of
         0 ->
-            ModelTree.list
-                (ModelTree.maybe tree_TicTacToe_Mark)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | squares = x }))
-                value.squares
+            ModelTree.list (ModelTree.maybe tree_TicTacToe_Mark) (ModelTree.Put (\x -> ModelTree.apply put { value | squares = x })) value.squares
 
         _ ->
             tree_TicTacToe_Mark (ModelTree.Put (\x -> ModelTree.apply put { value | next = x })) value.next
@@ -7866,28 +5144,13 @@ field_TicTacToe_Model put value i =
 tree_TicTacToe_Types_UiId put value =
     case value of
         TicTacToe.Types.Square _ ->
-            ModelTree.variant
-                "Square"
-                1
-                (args_TicTacToe_Types_UiId put value)
-                names_TicTacToe_Types_UiId
-                (choose_TicTacToe_Types_UiId put)
+            ModelTree.variant "Square" 1 (args_TicTacToe_Types_UiId put value) names_TicTacToe_Types_UiId (choose_TicTacToe_Types_UiId put)
 
         TicTacToe.Types.NewGameButton ->
-            ModelTree.variant
-                "NewGameButton"
-                0
-                (args_TicTacToe_Types_UiId put value)
-                names_TicTacToe_Types_UiId
-                (choose_TicTacToe_Types_UiId put)
+            ModelTree.variant "NewGameButton" 0 (args_TicTacToe_Types_UiId put value) names_TicTacToe_Types_UiId (choose_TicTacToe_Types_UiId put)
 
         TicTacToe.Types.Panel ->
-            ModelTree.variant
-                "Panel"
-                0
-                (args_TicTacToe_Types_UiId put value)
-                names_TicTacToe_Types_UiId
-                (choose_TicTacToe_Types_UiId put)
+            ModelTree.variant "Panel" 0 (args_TicTacToe_Types_UiId put value) names_TicTacToe_Types_UiId (choose_TicTacToe_Types_UiId put)
 
 
 args_TicTacToe_Types_UiId put value i =
@@ -7904,7 +5167,6 @@ args_TicTacToe_Types_UiId put value i =
 
 names_TicTacToe_Types_UiId =
     [ "NewGameButton"
-    , "CloseButton"
     , "Panel"
     ]
 
@@ -7928,10 +5190,7 @@ field_TypeCheck_Run_Job put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
 
         1 ->
-            ModelTree.list
-                (ModelTree.tuple2 ModelTree.string ModelTree.bytes)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x }))
-                value.imports
+            ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.bytes) (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
 
         _ ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fields = x })) value.fields
@@ -7943,12 +5202,7 @@ tree_Ui_ElementState put value =
             ModelTree.variant "TextInputState" 1 (args_Ui_ElementState put value) [] (ModelTree.unchanged put value)
 
         Ui.TextInputMultilineState _ ->
-            ModelTree.variant
-                "TextInputMultilineState"
-                1
-                (args_Ui_ElementState put value)
-                []
-                (ModelTree.unchanged put value)
+            ModelTree.variant "TextInputMultilineState" 1 (args_Ui_ElementState put value) [] (ModelTree.unchanged put value)
 
         Ui.CodeEditorState _ ->
             ModelTree.variant "CodeEditorState" 1 (args_Ui_ElementState put value) [] (ModelTree.unchanged put value)
@@ -7966,9 +5220,7 @@ args_Ui_ElementState put value i =
             tree_TextInput_Model (ModelTree.Put (\new -> ModelTree.apply put (Ui.TextInputState new))) a0
 
         Ui.TextInputMultilineState a0 ->
-            tree_TextInputMultiline_Model
-                (ModelTree.Put (\new -> ModelTree.apply put (Ui.TextInputMultilineState new)))
-                a0
+            tree_TextInputMultiline_Model (ModelTree.Put (\new -> ModelTree.apply put (Ui.TextInputMultilineState new))) a0
 
         Ui.CodeEditorState a0 ->
             tree_CodeEditor_Model (ModelTree.Put (\new -> ModelTree.apply put (Ui.CodeEditorState new))) a0
@@ -7990,32 +5242,10 @@ field_Ui_Model tree_id put value i =
             ModelTree.maybe tree_id (ModelTree.Put (\x -> ModelTree.apply put { value | focus = x })) value.focus
 
         1 ->
-            ModelTree.seqDict
-                tree_id
-                tree_Ui_ElementState
-                (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x }))
-                value.uiState
+            ModelTree.seqDict tree_id tree_Ui_ElementState (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x })) value.uiState
 
         _ ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "at"
-                      , \() ->
-                            tree_Coord_Coord
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 }))
-                                value1.at
-                      )
-                    , ( "seconds"
-                      , \() ->
-                            ModelTree.quantity
-                                ModelTree.float
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | seconds = x1 }))
-                                value1.seconds
-                      )
-                    ]
-            )
-                (ModelTree.Put (\x -> ModelTree.apply put { value | mouseStill = x }))
-                value.mouseStill
+            (\put1 value1 -> ModelTree.fields [ ( "at", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ), ( "seconds", \() -> ModelTree.quantity ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | seconds = x1 })) value1.seconds ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | mouseStill = x })) value.mouseStill
 
 
 tree_Ui_Screenshot put value =
@@ -8028,19 +5258,13 @@ field_Ui_Screenshot put value i =
             ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | time = x })) value.time
 
         1 ->
-            tree_Ui_Model
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x }))
-                value.uiState
+            tree_Ui_Model ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x })) value.uiState
 
         2 ->
             tree_Units_UiScale (ModelTree.Put (\x -> ModelTree.apply put { value | uiScale = x })) value.uiScale
 
         _ ->
-            ModelTree.opaqueTree
-                "Ui.ElementFull"
-                (ModelTree.Put (\x -> ModelTree.apply put { value | screenshot = x }))
-                value.screenshot
+            ModelTree.opaqueTree "Ui.ElementFull" (ModelTree.Put (\x -> ModelTree.apply put { value | screenshot = x })) value.screenshot
 
 
 tree_Ui_Source put value =
@@ -8060,46 +5284,31 @@ field_Ui_Source put value i =
 
 
 tree_Ui_ViewportModel put value =
-    ModelTree.record
-        [ "offset", "target", "momentum", "bottom", "grab", "scrollbarShown", "scrollbarWidened" ]
-        (field_Ui_ViewportModel put value)
+    ModelTree.record [ "offset", "target", "momentum", "bottom", "grab", "scrollbarShown", "scrollbarWidened" ] (field_Ui_ViewportModel put value)
 
 
 field_Ui_ViewportModel put value i =
     case i of
         0 ->
-            ModelTree.quantity
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x }))
-                value.offset
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         1 ->
-            ModelTree.quantity
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | target = x }))
-                value.target
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | target = x })) value.target
 
         2 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | momentum = x })) value.momentum
 
         3 ->
-            ModelTree.quantity
-                ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | bottom = x }))
-                value.bottom
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | bottom = x })) value.bottom
 
         4 ->
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | grab = x })) value.grab
 
         5 ->
-            ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarShown = x }))
-                value.scrollbarShown
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarShown = x })) value.scrollbarShown
 
         _ ->
-            ModelTree.float
-                (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarWidened = x }))
-                value.scrollbarWidened
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarWidened = x })) value.scrollbarWidened
 
 
 tree_UiId_App put value =
@@ -8360,10 +5569,10 @@ tree_UiId_UiId put value =
             ModelTree.variant "AppListStart" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.DummyId ->
-            Debug.todo ""
+            ModelTree.variant "DummyId" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.CloseApp _ ->
-            Debug.todo ""
+            ModelTree.variant "CloseApp" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
 
 args_UiId_UiId put value i =
@@ -8444,9 +5653,7 @@ args_UiId_UiId put value i =
             tree_WebViewer_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.WebViewer new))) a0
 
         UiId.ScreenshotViewer a0 ->
-            tree_ScreenshotViewer_Types_UiId
-                (ModelTree.Put (\new -> ModelTree.apply put (UiId.ScreenshotViewer new)))
-                a0
+            tree_ScreenshotViewer_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.ScreenshotViewer new))) a0
 
         UiId.Install a0 ->
             tree_Install_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Install new))) a0
@@ -8467,10 +5674,7 @@ args_UiId_UiId put value i =
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
 
         UiId.Lazy a0 ->
-            ModelTree.opaqueTree
-                "UiId.LazyKey (not saved)"
-                (ModelTree.Put (\new -> ModelTree.apply put (UiId.Lazy new)))
-                a0
+            ModelTree.opaqueTree "UiId.LazyKey (not saved)" (ModelTree.Put (\new -> ModelTree.apply put (UiId.Lazy new))) a0
 
         UiId.AppListOverlay ->
             ModelTree.noChild i
@@ -8479,17 +5683,14 @@ args_UiId_UiId put value i =
             tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.AppListStart new))) a0
 
         UiId.DummyId ->
-            Debug.todo ""
+            ModelTree.noChild i
 
-        UiId.CloseApp _ ->
-            Debug.todo ""
+        UiId.CloseApp a0 ->
+            tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.CloseApp new))) a0
 
 
 names_UiId_UiId =
-    [ "NewsButton"
-    , "CalculatorButton"
-    , "TicTacToeButton"
-    , "PowerOffButton"
+    [ "PowerOffButton"
     , "RestartButton"
     , "ConfirmPowerButton"
     , "CancelPowerButton"
@@ -8500,43 +5701,47 @@ names_UiId_UiId =
     , "MuteButton"
     , "TestSoundButton"
     , "AppListOverlay"
+    , "DummyId"
     ]
 
 
 choose_UiId_UiId put i =
     case i of
-        3 ->
+        0 ->
             ModelTree.apply put UiId.PowerOffButton
 
-        4 ->
+        1 ->
             ModelTree.apply put UiId.RestartButton
 
-        5 ->
+        2 ->
             ModelTree.apply put UiId.ConfirmPowerButton
 
-        6 ->
+        3 ->
             ModelTree.apply put UiId.CancelPowerButton
 
-        7 ->
+        4 ->
             ModelTree.apply put UiId.BrightnessDownButton
 
-        8 ->
+        5 ->
             ModelTree.apply put UiId.BrightnessUpButton
 
-        9 ->
+        6 ->
             ModelTree.apply put UiId.VolumeDownButton
 
-        10 ->
+        7 ->
             ModelTree.apply put UiId.VolumeUpButton
 
-        11 ->
+        8 ->
             ModelTree.apply put UiId.MuteButton
 
-        12 ->
+        9 ->
             ModelTree.apply put UiId.TestSoundButton
 
-        _ ->
+        10 ->
             ModelTree.apply put UiId.AppListOverlay
+
+        _ ->
+            ModelTree.apply put UiId.DummyId
 
 
 tree_Units_UiScale put value =
@@ -8550,19 +5755,13 @@ tree_VectorEditor_EditorState put value =
 field_VectorEditor_EditorState put value i =
     case i of
         0 ->
-            ModelTree.list
-                (ModelTree.tuple2 ModelTree.int tree_VectorEditor_Layer)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | layers = x }))
-                value.layers
+            ModelTree.list (ModelTree.tuple2 ModelTree.int tree_VectorEditor_Layer) (ModelTree.Put (\x -> ModelTree.apply put { value | layers = x })) value.layers
 
         1 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | currentLayer = x })) value.currentLayer
 
         _ ->
-            ModelTree.list
-                tree_VectorEditor_NodeId
-                (ModelTree.Put (\x -> ModelTree.apply put { value | selectedNodes = x }))
-                value.selectedNodes
+            ModelTree.list tree_VectorEditor_NodeId (ModelTree.Put (\x -> ModelTree.apply put { value | selectedNodes = x })) value.selectedNodes
 
 
 tree_VectorEditor_Layer put value =
@@ -8572,99 +5771,46 @@ tree_VectorEditor_Layer put value =
 field_VectorEditor_Layer put value i =
     case i of
         0 ->
-            ModelTree.list
-                (ModelTree.list tree_VectorEditor_Node)
-                (ModelTree.Put (\x -> ModelTree.apply put { value | paths = x }))
-                value.paths
+            ModelTree.list (ModelTree.list tree_VectorEditor_Node) (ModelTree.Put (\x -> ModelTree.apply put { value | paths = x })) value.paths
 
         _ ->
-            ModelTree.opaqueTree
-                "Color.Color"
-                (ModelTree.Put (\x -> ModelTree.apply put { value | color = x }))
-                value.color
+            ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x -> ModelTree.apply put { value | color = x })) value.color
 
 
 tree_VectorEditor_Model put value =
-    ModelTree.record
-        [ "isOpen"
-        , "camera"
-        , "zoom"
-        , "state"
-        , "undoable"
-        , "redoable"
-        , "mouse"
-        , "mouseDownAt"
-        , "panning"
-        , "placing"
-        , "ctrl"
-        , "iconSize"
-        ]
-        (field_VectorEditor_Model put value)
+    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize" ] (field_VectorEditor_Model put value)
 
 
 field_VectorEditor_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
-
-        1 ->
             tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | camera = x })) value.camera
 
-        2 ->
+        1 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
 
-        3 ->
+        2 ->
             tree_VectorEditor_EditorState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
 
+        3 ->
+            ModelTree.list tree_VectorEditor_EditorState (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
+
         4 ->
-            ModelTree.list
-                tree_VectorEditor_EditorState
-                (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x }))
-                value.undoable
+            ModelTree.list tree_VectorEditor_EditorState (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
 
         5 ->
-            ModelTree.list
-                tree_VectorEditor_EditorState
-                (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x }))
-                value.redoable
+            ModelTree.maybe tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | mouse = x })) value.mouse
 
         6 ->
-            ModelTree.maybe
-                tree_VectorEditor_Fill_Point
-                (ModelTree.Put (\x -> ModelTree.apply put { value | mouse = x }))
-                value.mouse
+            ModelTree.maybe tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | mouseDownAt = x })) value.mouseDownAt
 
         7 ->
-            ModelTree.maybe
-                tree_VectorEditor_Fill_Point
-                (ModelTree.Put (\x -> ModelTree.apply put { value | mouseDownAt = x }))
-                value.mouseDownAt
-
-        8 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | panning = x })) value.panning
 
-        9 ->
-            ModelTree.maybe
-                (\put1 value1 ->
-                    ModelTree.fields
-                        [ ( "index"
-                          , \() ->
-                                tree_VectorEditor_NodeId
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | index = x1 }))
-                                    value1.index
-                          )
-                        , ( "position"
-                          , \() ->
-                                tree_VectorEditor_Fill_Point
-                                    (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | position = x1 }))
-                                    value1.position
-                          )
-                        ]
-                )
-                (ModelTree.Put (\x -> ModelTree.apply put { value | placing = x }))
-                value.placing
+        8 ->
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "index", \() -> tree_VectorEditor_NodeId (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | index = x1 })) value1.index ), ( "position", \() -> tree_VectorEditor_Fill_Point (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | position = x1 })) value1.position ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | placing = x })) value.placing
 
-        10 ->
+        9 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | ctrl = x })) value.ctrl
 
         _ ->
@@ -8678,19 +5824,13 @@ tree_VectorEditor_Node put value =
 field_VectorEditor_Node put value i =
     case i of
         0 ->
-            tree_VectorEditor_Fill_Point
-                (ModelTree.Put (\x -> ModelTree.apply put { value | position = x }))
-                value.position
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
 
         1 ->
-            tree_VectorEditor_Fill_Point
-                (ModelTree.Put (\x -> ModelTree.apply put { value | handlePrevious = x }))
-                value.handlePrevious
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | handlePrevious = x })) value.handlePrevious
 
         _ ->
-            tree_VectorEditor_Fill_Point
-                (ModelTree.Put (\x -> ModelTree.apply put { value | handleNext = x }))
-                value.handleNext
+            tree_VectorEditor_Fill_Point (ModelTree.Put (\x -> ModelTree.apply put { value | handleNext = x })) value.handleNext
 
 
 tree_VectorEditor_NodeId put value =
@@ -8721,135 +5861,48 @@ field_VectorEditor_Fill_Point put value i =
 
 tree_VectorEditor_Types_UiId put value =
     case value of
-        VectorEditor.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
-
-        VectorEditor.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
-
         VectorEditor.Types.Canvas ->
-            ModelTree.variant
-                "Canvas"
-                0
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "Canvas" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.UndoButton ->
-            ModelTree.variant
-                "UndoButton"
-                0
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "UndoButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.RedoButton ->
-            ModelTree.variant
-                "RedoButton"
-                0
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "RedoButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.AddLayerButton ->
-            ModelTree.variant
-                "AddLayerButton"
-                0
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "AddLayerButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.DuplicateButton ->
-            ModelTree.variant
-                "DuplicateButton"
-                0
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "DuplicateButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.MirrorButton ->
-            ModelTree.variant
-                "MirrorButton"
-                0
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "MirrorButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.LayersViewport ->
-            ModelTree.variant
-                "LayersViewport"
-                0
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "LayersViewport" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.IconSizeButton _ ->
-            ModelTree.variant
-                "IconSizeButton"
-                1
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "IconSizeButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.LayerButton _ ->
-            ModelTree.variant
-                "LayerButton"
-                1
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "LayerButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.MoveLayerUpButton _ ->
-            ModelTree.variant
-                "MoveLayerUpButton"
-                1
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "MoveLayerUpButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.MoveLayerDownButton _ ->
-            ModelTree.variant
-                "MoveLayerDownButton"
-                1
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "MoveLayerDownButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.RemoveLayerButton _ ->
-            ModelTree.variant
-                "RemoveLayerButton"
-                1
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "RemoveLayerButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
         VectorEditor.Types.ColorButton _ ->
-            ModelTree.variant
-                "ColorButton"
-                1
-                (args_VectorEditor_Types_UiId put value)
-                names_VectorEditor_Types_UiId
-                (choose_VectorEditor_Types_UiId put)
+            ModelTree.variant "ColorButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
 
 args_VectorEditor_Types_UiId put value i =
     case value of
-        VectorEditor.Types.OpenButton ->
-            ModelTree.noChild i
-
-        VectorEditor.Types.CloseButton ->
-            ModelTree.noChild i
-
         VectorEditor.Types.Canvas ->
             ModelTree.noChild i
 
@@ -8891,9 +5944,7 @@ args_VectorEditor_Types_UiId put value i =
 
 
 names_VectorEditor_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "Canvas"
+    [ "Canvas"
     , "UndoButton"
     , "RedoButton"
     , "AddLayerButton"
@@ -8906,27 +5957,21 @@ names_VectorEditor_Types_UiId =
 choose_VectorEditor_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put VectorEditor.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put VectorEditor.Types.CloseButton
-
-        2 ->
             ModelTree.apply put VectorEditor.Types.Canvas
 
-        3 ->
+        1 ->
             ModelTree.apply put VectorEditor.Types.UndoButton
 
-        4 ->
+        2 ->
             ModelTree.apply put VectorEditor.Types.RedoButton
 
-        5 ->
+        3 ->
             ModelTree.apply put VectorEditor.Types.AddLayerButton
 
-        6 ->
+        4 ->
             ModelTree.apply put VectorEditor.Types.DuplicateButton
 
-        7 ->
+        5 ->
             ModelTree.apply put VectorEditor.Types.MirrorButton
 
         _ ->
@@ -8953,9 +5998,7 @@ field_Weather_Day put value i =
 
 
 tree_Weather_Forecast put value =
-    ModelTree.record
-        [ "temperature", "humidity", "wind", "code", "time", "days", "utcOffsetSeconds" ]
-        (field_Weather_Forecast put value)
+    ModelTree.record [ "temperature", "humidity", "wind", "code", "time", "days", "utcOffsetSeconds" ] (field_Weather_Forecast put value)
 
 
 field_Weather_Forecast put value i =
@@ -8979,10 +6022,7 @@ field_Weather_Forecast put value i =
             ModelTree.list tree_Weather_Day (ModelTree.Put (\x -> ModelTree.apply put { value | days = x })) value.days
 
         _ ->
-            ModelTree.maybe
-                ModelTree.int
-                (ModelTree.Put (\x -> ModelTree.apply put { value | utcOffsetSeconds = x }))
-                value.utcOffsetSeconds
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | utcOffsetSeconds = x })) value.utcOffsetSeconds
 
 
 tree_Weather_Place put value =
@@ -9004,44 +6044,19 @@ field_Weather_Place put value i =
 tree_Weather_WeatherState put value =
     case value of
         Weather.NoWeather ->
-            ModelTree.variant
-                "NoWeather"
-                0
-                (args_Weather_WeatherState put value)
-                names_Weather_WeatherState
-                (choose_Weather_WeatherState put)
+            ModelTree.variant "NoWeather" 0 (args_Weather_WeatherState put value) names_Weather_WeatherState (choose_Weather_WeatherState put)
 
         Weather.FindingPlace ->
-            ModelTree.variant
-                "FindingPlace"
-                0
-                (args_Weather_WeatherState put value)
-                names_Weather_WeatherState
-                (choose_Weather_WeatherState put)
+            ModelTree.variant "FindingPlace" 0 (args_Weather_WeatherState put value) names_Weather_WeatherState (choose_Weather_WeatherState put)
 
         Weather.LoadingForecast _ ->
-            ModelTree.variant
-                "LoadingForecast"
-                1
-                (args_Weather_WeatherState put value)
-                names_Weather_WeatherState
-                (choose_Weather_WeatherState put)
+            ModelTree.variant "LoadingForecast" 1 (args_Weather_WeatherState put value) names_Weather_WeatherState (choose_Weather_WeatherState put)
 
         Weather.GotWeather _ _ ->
-            ModelTree.variant
-                "GotWeather"
-                2
-                (args_Weather_WeatherState put value)
-                names_Weather_WeatherState
-                (choose_Weather_WeatherState put)
+            ModelTree.variant "GotWeather" 2 (args_Weather_WeatherState put value) names_Weather_WeatherState (choose_Weather_WeatherState put)
 
         Weather.WeatherFailed _ ->
-            ModelTree.variant
-                "WeatherFailed"
-                1
-                (args_Weather_WeatherState put value)
-                names_Weather_WeatherState
-                (choose_Weather_WeatherState put)
+            ModelTree.variant "WeatherFailed" 1 (args_Weather_WeatherState put value) names_Weather_WeatherState (choose_Weather_WeatherState put)
 
 
 args_Weather_WeatherState put value i =
@@ -9085,12 +6100,7 @@ choose_Weather_WeatherState put i =
 tree_Weather_Types_UiId put value =
     case value of
         Weather.Types.RefreshButton ->
-            ModelTree.variant
-                "RefreshButton"
-                0
-                ModelTree.noChild
-                names_Weather_Types_UiId
-                (choose_Weather_Types_UiId put)
+            ModelTree.variant "RefreshButton" 0 ModelTree.noChild names_Weather_Types_UiId (choose_Weather_Types_UiId put)
 
 
 names_Weather_Types_UiId =
@@ -9098,10 +6108,8 @@ names_Weather_Types_UiId =
     ]
 
 
-choose_Weather_Types_UiId put i =
-    case i of
-        _ ->
-            ModelTree.apply put Weather.Types.RefreshButton
+choose_Weather_Types_UiId put _ =
+    ModelTree.apply put Weather.Types.RefreshButton
 
 
 tree_WebViewer_Block put value =
@@ -9125,28 +6133,13 @@ args_WebViewer_Block put value i =
 tree_WebViewer_ImageState put value =
     case value of
         WebViewer.ImageLoading ->
-            ModelTree.variant
-                "ImageLoading"
-                0
-                (args_WebViewer_ImageState put value)
-                names_WebViewer_ImageState
-                (choose_WebViewer_ImageState put)
+            ModelTree.variant "ImageLoading" 0 (args_WebViewer_ImageState put value) names_WebViewer_ImageState (choose_WebViewer_ImageState put)
 
         WebViewer.ImageLoaded _ ->
-            ModelTree.variant
-                "ImageLoaded"
-                1
-                (args_WebViewer_ImageState put value)
-                names_WebViewer_ImageState
-                (choose_WebViewer_ImageState put)
+            ModelTree.variant "ImageLoaded" 1 (args_WebViewer_ImageState put value) names_WebViewer_ImageState (choose_WebViewer_ImageState put)
 
         WebViewer.ImageFailed _ ->
-            ModelTree.variant
-                "ImageFailed"
-                1
-                (args_WebViewer_ImageState put value)
-                names_WebViewer_ImageState
-                (choose_WebViewer_ImageState put)
+            ModelTree.variant "ImageFailed" 1 (args_WebViewer_ImageState put value) names_WebViewer_ImageState (choose_WebViewer_ImageState put)
 
 
 args_WebViewer_ImageState put value i =
@@ -9155,10 +6148,7 @@ args_WebViewer_ImageState put value i =
             ModelTree.noChild i
 
         WebViewer.ImageLoaded a0 ->
-            ModelTree.largeData
-                tree_WebViewer_Picture
-                (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageLoaded new)))
-                a0
+            ModelTree.largeData tree_WebViewer_Picture (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageLoaded new))) a0
 
         WebViewer.ImageFailed a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageFailed new))) a0
@@ -9198,18 +6188,15 @@ choose_WebViewer_Mode put i =
 
 
 tree_WebViewer_Model put value =
-    ModelTree.record [ "isOpen", "mode", "page", "requestCount" ] (field_WebViewer_Model put value)
+    ModelTree.record [ "mode", "page", "requestCount" ] (field_WebViewer_Model put value)
 
 
 field_WebViewer_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
-
-        1 ->
             tree_WebViewer_Mode (ModelTree.Put (\x -> ModelTree.apply put { value | mode = x })) value.mode
 
-        2 ->
+        1 ->
             tree_WebViewer_Page (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
 
         _ ->
@@ -9219,36 +6206,16 @@ field_WebViewer_Model put value i =
 tree_WebViewer_Page put value =
     case value of
         WebViewer.NoPage ->
-            ModelTree.variant
-                "NoPage"
-                0
-                (args_WebViewer_Page put value)
-                names_WebViewer_Page
-                (choose_WebViewer_Page put)
+            ModelTree.variant "NoPage" 0 (args_WebViewer_Page put value) names_WebViewer_Page (choose_WebViewer_Page put)
 
         WebViewer.Loading _ ->
-            ModelTree.variant
-                "Loading"
-                1
-                (args_WebViewer_Page put value)
-                names_WebViewer_Page
-                (choose_WebViewer_Page put)
+            ModelTree.variant "Loading" 1 (args_WebViewer_Page put value) names_WebViewer_Page (choose_WebViewer_Page put)
 
         WebViewer.Loaded _ ->
-            ModelTree.variant
-                "Loaded"
-                1
-                (args_WebViewer_Page put value)
-                names_WebViewer_Page
-                (choose_WebViewer_Page put)
+            ModelTree.variant "Loaded" 1 (args_WebViewer_Page put value) names_WebViewer_Page (choose_WebViewer_Page put)
 
         WebViewer.Failed _ ->
-            ModelTree.variant
-                "Failed"
-                1
-                (args_WebViewer_Page put value)
-                names_WebViewer_Page
-                (choose_WebViewer_Page put)
+            ModelTree.variant "Failed" 1 (args_WebViewer_Page put value) names_WebViewer_Page (choose_WebViewer_Page put)
 
 
 args_WebViewer_Page put value i =
@@ -9260,64 +6227,10 @@ args_WebViewer_Page put value i =
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Loading new))) a0
 
         WebViewer.Loaded a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "url"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 }))
-                                value1.url
-                      )
-                    , ( "status"
-                      , \() ->
-                            ModelTree.int
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | status = x1 }))
-                                value1.status
-                      )
-                    , ( "html"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | html = x1 }))
-                                value1.html
-                      )
-                    , ( "blocks"
-                      , \() ->
-                            ModelTree.list
-                                tree_WebViewer_Block
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | blocks = x1 }))
-                                value1.blocks
-                      )
-                    , ( "images"
-                      , \() ->
-                            ModelTree.array
-                                tree_WebViewer_PageImage
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | images = x1 }))
-                                value1.images
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Loaded new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "status", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | status = x1 })) value1.status ), ( "html", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | html = x1 })) value1.html ), ( "blocks", \() -> ModelTree.list tree_WebViewer_Block (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | blocks = x1 })) value1.blocks ), ( "images", \() -> ModelTree.array tree_WebViewer_PageImage (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | images = x1 })) value1.images ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Loaded new))) a0
 
         WebViewer.Failed a0 ->
-            (\put1 value1 ->
-                ModelTree.fields
-                    [ ( "url"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 }))
-                                value1.url
-                      )
-                    , ( "error"
-                      , \() ->
-                            ModelTree.string
-                                (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | error = x1 }))
-                                value1.error
-                      )
-                    ]
-            )
-                (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Failed new)))
-                a0
+            (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "error", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | error = x1 })) value1.error ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Failed new))) a0
 
 
 names_WebViewer_Page =
@@ -9367,75 +6280,27 @@ field_WebViewer_Picture_Picture put value i =
 
 tree_WebViewer_Types_UiId put value =
     case value of
-        WebViewer.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                ModelTree.noChild
-                names_WebViewer_Types_UiId
-                (choose_WebViewer_Types_UiId put)
-
-        WebViewer.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                ModelTree.noChild
-                names_WebViewer_Types_UiId
-                (choose_WebViewer_Types_UiId put)
-
         WebViewer.Types.UrlInput ->
-            ModelTree.variant
-                "UrlInput"
-                0
-                ModelTree.noChild
-                names_WebViewer_Types_UiId
-                (choose_WebViewer_Types_UiId put)
+            ModelTree.variant "UrlInput" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
         WebViewer.Types.GoButton ->
-            ModelTree.variant
-                "GoButton"
-                0
-                ModelTree.noChild
-                names_WebViewer_Types_UiId
-                (choose_WebViewer_Types_UiId put)
+            ModelTree.variant "GoButton" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
         WebViewer.Types.TextModeButton ->
-            ModelTree.variant
-                "TextModeButton"
-                0
-                ModelTree.noChild
-                names_WebViewer_Types_UiId
-                (choose_WebViewer_Types_UiId put)
+            ModelTree.variant "TextModeButton" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
         WebViewer.Types.HtmlModeButton ->
-            ModelTree.variant
-                "HtmlModeButton"
-                0
-                ModelTree.noChild
-                names_WebViewer_Types_UiId
-                (choose_WebViewer_Types_UiId put)
+            ModelTree.variant "HtmlModeButton" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
         WebViewer.Types.TextViewport ->
-            ModelTree.variant
-                "TextViewport"
-                0
-                ModelTree.noChild
-                names_WebViewer_Types_UiId
-                (choose_WebViewer_Types_UiId put)
+            ModelTree.variant "TextViewport" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
         WebViewer.Types.HtmlViewport ->
-            ModelTree.variant
-                "HtmlViewport"
-                0
-                ModelTree.noChild
-                names_WebViewer_Types_UiId
-                (choose_WebViewer_Types_UiId put)
+            ModelTree.variant "HtmlViewport" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
 
 names_WebViewer_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "UrlInput"
+    [ "UrlInput"
     , "GoButton"
     , "TextModeButton"
     , "HtmlModeButton"
@@ -9447,24 +6312,18 @@ names_WebViewer_Types_UiId =
 choose_WebViewer_Types_UiId put i =
     case i of
         0 ->
-            ModelTree.apply put WebViewer.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put WebViewer.Types.CloseButton
-
-        2 ->
             ModelTree.apply put WebViewer.Types.UrlInput
 
-        3 ->
+        1 ->
             ModelTree.apply put WebViewer.Types.GoButton
 
-        4 ->
+        2 ->
             ModelTree.apply put WebViewer.Types.TextModeButton
 
-        5 ->
+        3 ->
             ModelTree.apply put WebViewer.Types.HtmlModeButton
 
-        6 ->
+        4 ->
             ModelTree.apply put WebViewer.Types.TextViewport
 
         _ ->
@@ -9492,7 +6351,4 @@ args_Workers_Job put value i =
             tree_TypeCheck_Run_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheck new))) a0
 
         Workers.DecodePicture a0 ->
-            ModelTree.largeData
-                ModelTree.bytes
-                (ModelTree.Put (\new -> ModelTree.apply put (Workers.DecodePicture new)))
-                a0
+            ModelTree.largeData ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.DecodePicture new))) a0

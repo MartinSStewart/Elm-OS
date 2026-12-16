@@ -34,9 +34,7 @@ type alias FileChange =
 
 
 type UiId
-    = OpenButton
-    | CloseButton
-    | RefreshButton
+    = RefreshButton
       -- Checks for a newer deployed build now, and switches to it.
     | PullButton
     | ListViewport
@@ -49,10 +47,8 @@ type UiId
 
 
 type alias Model =
-    { isOpen : Bool
-
-    -- Which refresh the answers being waited for belong to.
-    , generation : Int
+    { -- Which refresh the answers being waited for belong to.
+      generation : Int
 
     -- The branches of the refresh that haven't answered yet, by their place in the list.
     , waiting : List ( Int, String )
@@ -115,8 +111,7 @@ type alias Head =
 
 init : Model
 init =
-    { isOpen = False
-    , generation = 0
+    { generation = 0
     , waiting = []
     , heads = []
     , commits = SeqDict.empty

@@ -14,9 +14,7 @@ type Field
 
 
 type UiId
-    = OpenButton
-    | CloseButton
-    | InputField Field
+    = InputField Field
     | LinkButton
     | RefreshButton
     | SignOutButton

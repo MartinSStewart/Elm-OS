@@ -30,7 +30,7 @@ suite =
             Code.init
 
         sizeOf m =
-            Ui.size (Code.view Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing TypeCheck.emptyCache m)
+            Ui.size (Code.view UiId.DummyId Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing TypeCheck.emptyCache m)
 
         failed =
             Just (BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))
@@ -413,7 +413,7 @@ localNavigation =
             "module Counter exposing (Model, bump, total)\n\n\ntype alias Model =\n    { count : Int, name : String }\n\n\nbump : Model -> Model\nbump model =\n    let\n        step n =\n            n + 1\n    in\n    { model | count = step model.count }\n\n\ntotal : List Model -> Int\ntotal models =\n    List.sum (List.map .count models)\n"
 
         start =
-            Code.init |> (\init -> { init | saved = SeqDict.fromList [ ( "Counter", counter ) ], isOpen = True })
+            Code.init |> (\init -> { init | saved = SeqDict.fromList [ ( "Counter", counter ) ] })
 
         boxStyle model =
             Code.style window model
@@ -559,7 +559,6 @@ annotating =
                         { init
                             | saved = SeqDict.fromList [ ( "A", "module A exposing (scale)\n\n\nscale : number -> number -> number\nscale a b =\n    a * b\n" ), ( "B", textB ) ]
                             , module_ = Just "B"
-                            , isOpen = True
                         }
                    )
 
@@ -570,7 +569,7 @@ annotating =
         checked =
             List.foldl
                 (\_ cache ->
-                    Code.typeCheckFrame 1000 (Bytes.Encode.encode (Bytes.Encode.sequence [])) uiState start cache
+                    Code.typeCheckFrame True 1000 (Bytes.Encode.encode (Bytes.Encode.sequence [])) uiState start cache
                         |> TypeCheckWorker.answerAll (\name -> SeqDict.get name start.saved)
                 )
                 TypeCheck.emptyCache
@@ -636,7 +635,7 @@ checkingOut =
             builtColor ++ "\n\nadded : Int\nadded =\n    1\n"
 
         start =
-            Code.init |> (\init -> { init | module_ = Just "Color", isOpen = True })
+            Code.init |> (\init -> { init | module_ = Just "Color" })
 
         boxBefore =
             Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText builtColor)) Ui.init

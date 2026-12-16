@@ -3,7 +3,6 @@ module About exposing (Info, limits, view)
 {-| The About app: what Elm OS is, and what it is running on.
 -}
 
-import About.Types
 import App
 import Sprite
 import Ui

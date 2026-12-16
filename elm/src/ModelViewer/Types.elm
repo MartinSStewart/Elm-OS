@@ -6,9 +6,7 @@ them and can't import a module that imports it.
 
 
 type UiId
-    = OpenButton
-    | CloseButton
-    | ListViewport
+    = ListViewport
       -- The row of the value the path leads to (see ModelTree.at): opens or closes it,
       -- or starts editing it.
     | Row (List Int)

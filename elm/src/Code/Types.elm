@@ -8,10 +8,8 @@ import SeqDict exposing (SeqDict)
 UiId.elm holds them (see its note).
 -}
 type UiId
-    = OpenButton
-    | Window
+    = Window
     | Input
-    | CloseButton
     | ModulesViewport
       -- The box under the list of modules that searches them (double Shift).
     | ModuleSearchInput

@@ -3,6 +3,8 @@ module ScreenshotViewer exposing
     , areaSize
     , dragged
     , init
+    , onAppClose
+    , onAppOpen
     , onClick
     , screenshotAdded
     , scrolledBy
@@ -35,10 +37,8 @@ import Units exposing (UiPixels, UiScale)
 
 
 type alias Model =
-    { isOpen : Bool
-
-    -- The picture shown: its place in Main's screenshots, newest first.
-    , selected : Maybe Int
+    { -- The picture shown: its place in Main's screenshots, newest first.
+      selected : Maybe Int
 
     -- Pixels of the screen showing it for each pixel of the picture: 1 is its actual size.
     , zoom : Float
@@ -53,7 +53,7 @@ type alias Model =
 
 init : Model
 init =
-    { isOpen = False, selected = Nothing, zoom = 1, offset = ( 0, 0 ), dragging = False }
+    { selected = Nothing, zoom = 1, offset = ( 0, 0 ), dragging = False }
 
 
 minZoom : Float
@@ -108,7 +108,7 @@ listWidth =
 
 headerHeight : Int
 headerHeight =
-    Coord.yRaw (Ui.size (headerButton Types.CloseButton "Close"))
+    Coord.yRaw (Ui.size (closeButton UiId.DummyId))
 
 
 {-| The size of the area the screenshot is shown in, in a window of the given size
@@ -132,18 +132,26 @@ screenshotAdded model =
     { model | selected = Maybe.map ((+) 1) model.selected }
 
 
+{-| The window opened: a drag doesn't carry over from before it closed.
+-}
+onAppOpen : Model -> Model
+onAppOpen model =
+    { model | dragging = False }
+
+
+{-| The window closed: a drag in progress ends.
+-}
+onAppClose : Model -> Model
+onAppClose model =
+    { model | dragging = False }
+
+
 {-| A click on one of the viewer's buttons. Takes the UI scale of the screen the viewer is
 on, the area the picture is in, and the screenshots.
 -}
 onClick : UiScale -> Coord UiPixels -> List (LargeData Ui.Screenshot) -> Types.UiId -> Model -> Model
 onClick scale area screenshots id model =
     case id of
-        Types.OpenButton ->
-            { model | isOpen = not model.isOpen, dragging = False }
-
-        Types.CloseButton ->
-            { model | isOpen = False, dragging = False }
-
         Types.PreviewList ->
             model
 
@@ -298,8 +306,8 @@ nth index list =
 
 {-| The viewer's window, filling a window of the given size (UI pixels).
 -}
-view : UiScale -> Coord UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Element UiId
-view scale window screenshots model =
+view : UiId -> UiScale -> Coord UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Element UiId
+view closeApp scale window screenshots model =
     let
         area =
             areaSize window
@@ -326,7 +334,7 @@ view scale window screenshots model =
                         )
                     ]
                 )
-                (headerButton Types.CloseButton "Close")
+                (closeButton closeApp)
     in
     Ui.el
         { pad = Ui.paddingXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
@@ -343,6 +351,11 @@ view scale window screenshots model =
 headerButton : Types.UiId -> String -> Element UiId
 headerButton id label =
     Ui.button { id = ScreenshotViewer id, pad = Ui.paddingXY 6 3 } (text label)
+
+
+closeButton : UiId -> Element UiId
+closeButton closeApp =
+    Ui.button { id = closeApp, pad = Ui.paddingXY 6 3 } (text "Close")
 
 
 text : String -> Element UiId
