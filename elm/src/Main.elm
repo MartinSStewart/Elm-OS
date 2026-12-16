@@ -651,7 +651,7 @@ init =
     , outOfMemory = []
     , memoryLow = False
     , storage = { low = False, freeMiB = 0, notSaving = Nothing }
-    , showAppList = False
+    , showAppList = True
     }
 
 
