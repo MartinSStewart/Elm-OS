@@ -20,9 +20,7 @@ ssidToString (Ssid ssid) =
 
 
 type UiId
-    = OpenButton
-    | CloseButton
-    | RefreshButton
+    = RefreshButton
     | NetworkButton Ssid
     | PasswordInput
     | ShowPasswordButton

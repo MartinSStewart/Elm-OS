@@ -21,7 +21,10 @@ import Units exposing (UiPixels)
 limits : App.Limits
 limits =
     { min = Coord.xy (Quantity.unwrap (App.em 32) + 16) 250
-    , preferred = Coord.xy (Quantity.unwrap (App.em 40) + 16) (chrome + 24 * Quantity.unwrap (Sprite.lineHeight App.bodySize))
+    , preferred =
+        Coord.xy
+            (Quantity.unwrap (App.em 40) + 16)
+            (chrome + 24 * Quantity.unwrap (Sprite.lineHeight App.bodySize))
     , max = Coord.xy (Quantity.unwrap (App.em 60) + 16) 100000
     }
 
@@ -46,13 +49,17 @@ status line, the gap between them and the text box's own pad.
 -}
 chrome : Int
 chrome =
-    2 * 8 + Quantity.unwrap (Sprite.lineHeight App.headingSize) + Quantity.unwrap (Sprite.lineHeight App.bodySize) + 2 * 6 + 2 * 4
+    (2 * 8)
+        + Quantity.unwrap (Sprite.lineHeight App.headingSize)
+        + Quantity.unwrap (Sprite.lineHeight App.bodySize)
+        + (2 * 6)
+        + (2 * 4)
 
 
 {-| The window, in a window this big, with the text box's state.
 -}
-view : Coord UiPixels -> TextInputMultiline.Model -> Ui.Element UiId
-view windowSize textInput =
+view : UiId -> Coord UiPixels -> TextInputMultiline.Model -> Ui.Element UiId
+view closeApp windowSize textInput =
     let
         textStyle =
             style windowSize
@@ -87,7 +94,7 @@ view windowSize textInput =
             6
             [ Ui.leftAndRight textStyle.width
                 (App.heading "Text editor")
-                (Ui.button { id = UiId.Editor Editor.Types.CloseButton, pad = Ui.paddingXY 6 3 } (Ui.text "Close"))
+                (Ui.button { id = closeApp, pad = Ui.paddingXY 6 3 } (Ui.text "Close"))
             , Ui.textInputMultiline
                 { id = UiId.Editor Editor.Types.Input
                 , style = textStyle
@@ -95,9 +102,24 @@ view windowSize textInput =
             , Ui.leftAndRight textStyle.width
                 (Ui.text status)
                 (Ui.customText App.bodySize
-                    [ { text = "Ctrl+Z", color = Color.outlineColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing }
-                    , { text = " undo, ", color = Color.outlineColor, font = App.sans, decorations = [], link = Nothing }
-                    , { text = "Ctrl+Y", color = Color.outlineColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing }
+                    [ { text = "Ctrl+Z"
+                      , color = Color.outlineColor
+                      , font = Sprite.Sans Sprite.Bold
+                      , decorations = []
+                      , link = Nothing
+                      }
+                    , { text = " undo, "
+                      , color = Color.outlineColor
+                      , font = App.sans
+                      , decorations = []
+                      , link = Nothing
+                      }
+                    , { text = "Ctrl+Y"
+                      , color = Color.outlineColor
+                      , font = Sprite.Sans Sprite.Bold
+                      , decorations = []
+                      , link = Nothing
+                      }
                     , { text = " redo", color = Color.outlineColor, font = App.sans, decorations = [], link = Nothing }
                     ]
                 )

@@ -353,7 +353,9 @@ encode effect =
                 [ Postcard.string request.id
                 , Postcard.string request.method
                 , Postcard.string request.url
-                , Postcard.list (\( name, value ) -> BE.sequence [ Postcard.string name, Postcard.string value ]) request.headers
+                , Postcard.list
+                    (\( name, value ) -> BE.sequence [ Postcard.string name, Postcard.string value ])
+                    request.headers
                 , Postcard.bytes request.body
                 , Postcard.maybe (\a -> Duration.inMilliseconds a |> Postcard.float64) request.timeoutMs
                 ]
@@ -398,7 +400,9 @@ encode effect =
             Postcard.variant 19
                 [ Postcard.string id
                 , Postcard.string url
-                , Postcard.list (\( name, value ) -> BE.sequence [ Postcard.string name, Postcard.string value ]) headers
+                , Postcard.list
+                    (\( name, value ) -> BE.sequence [ Postcard.string name, Postcard.string value ])
+                    headers
                 ]
 
         WebSocketSend { id, data } ->
@@ -417,7 +421,9 @@ encode effect =
             Postcard.variant 24 [ Postcard.string id ]
 
         WriteImage { left, top, width, pixels } ->
-            Postcard.variant 25 [ Postcard.unsigned left, Postcard.unsigned top, Postcard.unsigned width, Postcard.bytes pixels ]
+            Postcard.variant
+                25
+                [ Postcard.unsigned left, Postcard.unsigned top, Postcard.unsigned width, Postcard.bytes pixels ]
 
         Build { modules, running } ->
             let

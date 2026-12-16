@@ -50,10 +50,8 @@ import VectorEditor.Types as T
 
 
 type alias Model =
-    { isOpen : Bool
-
-    -- The world point in the middle of the canvas, and UI pixels to a world unit.
-    , camera : Point
+    { -- The world point in the middle of the canvas, and UI pixels to a world unit.
+      camera : Point
     , zoom : Float
     , state : EditorState
     , undoable : List EditorState
@@ -156,8 +154,7 @@ zoomStep =
 
 init : Model
 init =
-    { isOpen = False
-    , camera = { x = 100, y = 0 }
+    { camera = { x = 100, y = 0 }
     , zoom = 0.4
     , state = initEditorState
     , undoable = []
@@ -374,8 +371,44 @@ curvePoints zoom a b =
                 s =
                     1 - t
             in
-            { x = s * s * s * start.x + 3 * s * s * t * firstControl.x + 3 * s * t * t * secondControl.x + t * t * t * end.x
-            , y = s * s * s * start.y + 3 * s * s * t * firstControl.y + 3 * s * t * t * secondControl.y + t * t * t * end.y
+            { x =
+                s
+                    * s
+                    * s
+                    * start.x
+                    + 3
+                    * s
+                    * s
+                    * t
+                    * firstControl.x
+                    + 3
+                    * s
+                    * t
+                    * t
+                    * secondControl.x
+                    + t
+                    * t
+                    * t
+                    * end.x
+            , y =
+                s
+                    * s
+                    * s
+                    * start.y
+                    + 3
+                    * s
+                    * s
+                    * t
+                    * firstControl.y
+                    + 3
+                    * s
+                    * t
+                    * t
+                    * secondControl.y
+                    + t
+                    * t
+                    * t
+                    * end.y
             }
     in
     List.range 0 (steps - 1)
@@ -897,7 +930,11 @@ deleteSelected model =
                                 List.indexedMap Tuple.pair path
                                     |> List.filter
                                         (\( nodeIndex, _ ) ->
-                                            not (isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
+                                            not
+                                                (isSelected
+                                                    model.state
+                                                    { pathIndex = pathIndex, nodeIndex = nodeIndex }
+                                                )
                                         )
                                     |> List.map Tuple.second
                             )
@@ -952,7 +989,10 @@ mirror model =
             List.indexedMap
                 (\pathIndex path ->
                     List.indexedMap Tuple.pair path
-                        |> List.filter (\( nodeIndex, _ ) -> isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex })
+                        |> List.filter
+                            (\( nodeIndex, _ ) ->
+                                isSelected model.state { pathIndex = pathIndex, nodeIndex = nodeIndex }
+                            )
                         |> List.map Tuple.second
                 )
                 layer.paths
@@ -994,15 +1034,19 @@ mirror model =
             model
 
 
+onAppOpen : Model -> Model
+onAppOpen model =
+    { model | mouseDownAt = Nothing, placing = Nothing, panning = False }
+
+
+onAppClose : Model -> Model
+onAppClose model =
+    { model | mouseDownAt = Nothing, placing = Nothing, panning = False }
+
+
 onClick : T.UiId -> Model -> Model
 onClick id model =
     case id of
-        T.OpenButton ->
-            { model | isOpen = not model.isOpen, mouseDownAt = Nothing, placing = Nothing, panning = False }
-
-        T.CloseButton ->
-            { model | isOpen = False, mouseDownAt = Nothing, placing = Nothing, panning = False }
-
         T.Canvas ->
             model
 
@@ -1073,14 +1117,14 @@ onClick id model =
 -- VIEW
 
 
-title : Int -> Element UiId
-title width =
+title : UiId -> Int -> Element UiId
+title closeApp width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Vector editor")
         (Ui.row 4
             [ Ui.button { id = VectorEditor T.UndoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = VectorEditor T.RedoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Redo")
-            , Ui.button { id = VectorEditor T.CloseButton, pad = Ui.paddingXY 6 0 } (Ui.text "×")
+            , Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "×")
             ]
         )
 
@@ -1092,15 +1136,15 @@ boxSize : Coord UiPixels -> Coord UiPixels
 boxSize windowSize =
     Coord.xy
         (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
-        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title 1000)) - gap))
+        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title UiId.DummyId 1000)) - gap))
 
 
-view : Coord UiPixels -> Model -> Element UiId
-view windowSize model =
+view : UiId -> Coord UiPixels -> Model -> Element UiId
+view closeApp windowSize model =
     Ui.el
         { pad = Ui.paddingXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
-            [ title (Coord.xRaw windowSize - 16)
+            [ title closeApp (Coord.xRaw windowSize - 16)
             , Ui.row gap
                 [ sidebar windowSize model
                 , canvasView windowSize model
@@ -1138,7 +1182,7 @@ sidebar windowSize model =
             Ui.selectableButton
                 { id = VectorEditor (T.ColorButton index), pad = Ui.paddingXY 3 3 }
                 (color == currentLayer.color)
-                (Ui.quads
+                (Ui.triangles
                     { size = Coord.xy 20 20
                     , triangles = rectangle color 20 20
                     }
@@ -1150,8 +1194,10 @@ sidebar windowSize model =
                 |> chunksOf 7
                 |> List.map (Ui.row 4)
     in
-    Ui.left (Units.ui sidebarWidth)
-        (Ui.column gap
+    Ui.left
+        (Units.ui sidebarWidth)
+        (Ui.column
+            gap
             ([ Ui.text "Layers"
              , Ui.viewport
                 { id = VectorEditor T.LayersViewport, viewportHeight = Units.ui layersHeight }
@@ -1166,13 +1212,9 @@ sidebar windowSize model =
                 ++ [ Ui.text "Icon preview (3x)"
                    , Ui.row 4 (List.map (iconSizeButton model) iconSizes)
                    , preview windowSize model
-                   , Ui.button { id = VectorEditor T.MirrorButton, pad = Ui.paddingXY 8 3 } (Ui.text "Mirror selected points")
-                   , Ui.colorText Color.dimTextColor "Click: add a point (drag to"
-                   , Ui.colorText Color.dimTextColor "pull out its handles)"
-                   , Ui.colorText Color.dimTextColor "Click a point: select it (Shift adds)"
-                   , Ui.colorText Color.dimTextColor "Delete: remove selected points"
-                   , Ui.colorText Color.dimTextColor "Ctrl + drag a handle: mirror the other"
-                   , Ui.colorText Color.dimTextColor "Wheel: zoom. Middle button: move"
+                   , Ui.button
+                        { id = VectorEditor T.MirrorButton, pad = Ui.paddingXY 8 3 }
+                        (Ui.text "Mirror selected points")
                    ]
             )
         )
@@ -1256,7 +1298,7 @@ preview windowSize model =
         shown =
             previewScale * model.iconSize
     in
-    Ui.quads
+    Ui.triangles
         { size = Coord.xy biggest biggest
         , triangles =
             rectangle Color.fillColor3 (toFloat biggest) (toFloat biggest)
@@ -1285,7 +1327,7 @@ canvasView windowSize model =
     in
     Ui.elWithId (VectorEditor T.Canvas)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.quads
+        (Ui.triangles
             { size = box
             , triangles =
                 rectangle Color.fillColor3 (toFloat (Coord.xRaw box)) (toFloat (Coord.yRaw box))
@@ -1336,6 +1378,24 @@ shownPaths windowSize model layer =
             dragged
 
 
+layerTriangles : a -> Coord UiPixels -> Model -> ( a, Layer ) -> List (Sprite.Triangle units)
+layerTriangles currentId windowSize model ( id, layer ) =
+    let
+        size =
+            canvasWidthAndHeight windowSize
+
+        drawn =
+            if id == currentId then
+                shownPaths windowSize model layer
+
+            else
+                layer.paths
+    in
+    List.map (\path -> flattenPath model.zoom path |> List.map (worldToScreen size model)) drawn
+        |> Fill.fill
+        |> List.map (\( a, b, c ) -> Sprite.triangle layer.color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y ))
+
+
 canvasTriangles : Coord UiPixels -> Model -> List (Sprite.Triangle UiPixels)
 canvasTriangles windowSize model =
     let
@@ -1347,22 +1407,6 @@ canvasTriangles windowSize model =
 
         ( currentId, currentLayer ) =
             getLayer model.state
-
-        layerTriangles ( id, layer ) =
-            let
-                drawn =
-                    if id == currentId then
-                        shownPaths windowSize model layer
-
-                    else
-                        layer.paths
-            in
-            List.map (\path -> flattenPath model.zoom path |> List.map toScreen) drawn
-                |> Fill.fill
-                |> List.map
-                    (\( a, b, c ) ->
-                        Sprite.triangle layer.color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y )
-                    )
 
         paths =
             shownPaths windowSize model currentLayer
@@ -1378,7 +1422,7 @@ canvasTriangles windowSize model =
                     []
     in
     grid size model
-        ++ List.concatMap layerTriangles model.state.layers
+        ++ List.concatMap (layerTriangles currentId windowSize model) model.state.layers
         ++ frameOutline toScreen
         ++ List.concatMap (outline model.zoom toScreen) paths
         ++ List.concat
@@ -1582,7 +1626,7 @@ limits =
             Coord.yRaw (Ui.size (sidebar (Coord.xy 1100 800) init))
 
         titleHeight =
-            Coord.yRaw (Ui.size (title 1000))
+            Coord.yRaw (Ui.size (title UiId.DummyId 1000))
     in
     { min = Coord.xy (16 + sidebarWidth + gap + 200) (16 + titleHeight + gap + sidebarHeight)
     , preferred = Coord.xy 1100 800

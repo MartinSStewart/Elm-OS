@@ -70,10 +70,10 @@ line label value size2 =
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings.
 -}
-view : Info a -> Coord UiPixels -> Ui.Element UiId
-view model size =
+view : UiId -> Info a -> Coord UiPixels -> Ui.Element UiId
+view closeApp model size =
     App.smallWindow
-        { title = "Elm OS debug", close = UiId.DebugInfo DebugInfo.Types.CloseButton, size = size }
+        { title = "Elm OS debug", close = closeApp, size = size }
         (\size2 ->
             let
                 rendererLine =
@@ -305,7 +305,7 @@ badge fontSize gpu =
         size =
             ( side, side )
     in
-    Ui.quads
+    Ui.triangles
         { size = size
         , triangles =
             Sprite.rectangle

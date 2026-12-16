@@ -1,4 +1,4 @@
-module Main exposing (App, Model, Msg, PowerAction, ScreenshotPreview, persistConfig)
+module Main exposing (Model, Msg, PowerAction, ScreenshotPreview, persistConfig)
 
 {-| Elm OS: a mouse cursor, a toolbar with a clock, and apps that open from the toolbar,
 drawn by the UI framework (Ui.elm, from town-collab). Each open app gets a window, laid
@@ -89,7 +89,7 @@ import TicTacToe.Types
 import Time
 import TypeCheck exposing (TypeCheckCache)
 import Ui exposing (ElementState(..))
-import UiId exposing (UiId(..))
+import UiId exposing (App(..), UiId(..))
 import Units exposing (DevicePixels, UiPixels, UiScale)
 import VectorEditor
 import VectorEditor.Types
@@ -479,25 +479,17 @@ type alias Model =
     , bootInfo : BootInfo.Model
     , brightness : Brightness.Model
     , volume : SoundVolume.Model
-    , aboutOpen : Bool
-    , newsOpen : Bool
     , news : NewsState
     , hackerNews : HackerNews.Model
     , email : Email.Model
     , webViewer : WebViewer.Model
     , asciiCollab : AsciiCollab.Model
     , calculator : Calculator.Model
-    , calculatorOpen : Bool
     , ticTacToe : TicTacToe.Model
-    , ticTacToeOpen : Bool
     , paint : Paint.Model
     , vectorEditor : VectorEditor.Model
     , confirmPower : Maybe PowerAction
-    , editorOpen : Bool
     , code : Code.Model
-    , debugOpen : Bool
-    , networkOpen : Bool
-    , weatherOpen : Bool
     , upgradingTo : Maybe String -- the build the host is switching to, from "switching"
     , reflashNeeded : Maybe String -- the deployed build this computer can't switch to
     , uiState : Ui.Model UiId
@@ -547,32 +539,6 @@ type alias ScreenshotPreview =
 type PowerAction
     = PowerOff
     | Restart
-
-
-{-| The apps the toolbar opens. Each shows on one display: the one whose toolbar opened
-it, or moved it there.
--}
-type App
-    = AboutApp
-    | NewsApp
-    | HackerNewsApp
-    | EmailApp
-    | WebViewerApp
-    | AsciiCollabApp
-    | CalculatorApp
-    | TicTacToeApp
-    | PaintApp
-    | VectorEditorApp
-    | EditorApp
-    | CodeApp
-    | ScreenshotViewerApp
-    | InstallApp
-    | HistoryApp
-    | ModelViewerApp
-    | MidiViewerApp
-    | DebugApp
-    | NetworkApp
-    | WeatherApp
 
 
 {-| Every app, in the order the ones open at start are laid out.
@@ -648,25 +614,17 @@ init =
     , bootInfo = BootInfo.init
     , brightness = Brightness.init
     , volume = SoundVolume.init
-    , aboutOpen = False
-    , newsOpen = False
     , news = NewsNotRequested
     , hackerNews = HackerNews.init
     , email = Email.init
     , webViewer = WebViewer.init
     , asciiCollab = AsciiCollab.init
     , calculator = Calculator.init
-    , calculatorOpen = False
     , ticTacToe = TicTacToe.init
     , paint = Paint.init
     , vectorEditor = VectorEditor.init
-    , ticTacToeOpen = False
     , confirmPower = Nothing
-    , editorOpen = False
     , code = Code.init
-    , debugOpen = True
-    , networkOpen = True
-    , weatherOpen = True
     , upgradingTo = Nothing
     , reflashNeeded = Nothing
     , uiState =
@@ -783,7 +741,7 @@ updateHelp msg model =
                     BootInfo.tick model.bootInfo
 
                 ( asciiCollab, asciiEffects ) =
-                    AsciiCollab.tick time model.asciiCollab
+                    AsciiCollab.tick (appIsOpen AsciiCollabApp model) time model.asciiCollab
 
                 ( email, emailEffects ) =
                     Email.tick (Time.posixToMillis time) model.email
@@ -1544,7 +1502,11 @@ step event unnoted =
                                 Just mouse ->
                                     ( { model
                                         | vectorEditor =
-                                            VectorEditor.wheel (appUiSize VectorEditorApp model) mouse clicks model.vectorEditor
+                                            VectorEditor.wheel
+                                                (appUiSize VectorEditorApp model)
+                                                mouse
+                                                clicks
+                                                model.vectorEditor
                                       }
                                     , []
                                     )
@@ -1795,7 +1757,7 @@ step event unnoted =
             else if
                 model2.uiState.focus
                     == Just (AsciiCollab AsciiCollab.Types.GridArea)
-                    && model2.asciiCollab.isOpen
+                    && appIsOpen AsciiCollabApp model2
             then
                 AsciiCollab.key (appUiSize AsciiCollabApp model2) model2.ctrl key model2.asciiCollab
                     |> Tuple.mapFirst (\a -> { model2 | asciiCollab = a })
@@ -1822,7 +1784,7 @@ step event unnoted =
                     Nothing ->
                         ( model2, [] )
 
-            else if calculatorFocused model2 then
+            else if model2.uiState.focus == Just (Calculator Calculator.Types.Panel) then
                 case ( model2.ctrl, Calculator.fromKeyboard key ) of
                     ( False, Just key2 ) ->
                         if repeat && key2 /= Calculator.Types.Backspace then
@@ -2074,315 +2036,6 @@ it there if it is open on another one.
 -}
 click : Model -> UiId -> ( Model, List Effect )
 click model id =
-    case appButton id of
-        Just app ->
-            let
-                here =
-                    mouseDisplay model
-
-                -- Last in appDisplays: laid out after the apps already open there.
-                moved =
-                    { model | appDisplays = SeqDict.remove app model.appDisplays |> SeqDict.insert app here.name }
-            in
-            if appIsOpen app model && not (shownOn here app model) then
-                -- On another display, or left out of this one's layout for want of room:
-                -- shown here, as the newest.
-                ( moved, [] )
-
-            else if appIsOpen app model then
-                -- closing it
-                clickElement model id
-
-            else
-                clickElement moved id
-
-        Nothing ->
-            clickElement model id
-
-
-{-| The app a toolbar button opens.
--}
-appButton : UiId -> Maybe App
-appButton id =
-    case id of
-        About aboutId ->
-            case aboutId of
-                About.Types.OpenButton ->
-                    Just AboutApp
-
-                About.Types.CloseButton ->
-                    Nothing
-
-        NewsButton ->
-            Just NewsApp
-
-        CalculatorButton ->
-            Just CalculatorApp
-
-        TicTacToeButton ->
-            Just TicTacToeApp
-
-        Paint id2 ->
-            case id2 of
-                Paint.Types.OpenButton ->
-                    Just PaintApp
-
-                _ ->
-                    Nothing
-
-        VectorEditor id2 ->
-            case id2 of
-                VectorEditor.Types.OpenButton ->
-                    Just VectorEditorApp
-
-                _ ->
-                    Nothing
-
-        Editor editorId ->
-            case editorId of
-                Editor.Types.OpenButton ->
-                    Just EditorApp
-
-                _ ->
-                    Nothing
-
-        Code codeId ->
-            case codeId of
-                Code.Types.OpenButton ->
-                    Just CodeApp
-
-                _ ->
-                    Nothing
-
-        ScreenshotViewer id2 ->
-            case id2 of
-                ScreenshotViewer.Types.OpenButton ->
-                    Just ScreenshotViewerApp
-
-                _ ->
-                    Nothing
-
-        Install id2 ->
-            if id2 == Install.Types.OpenButton then
-                Just InstallApp
-
-            else
-                Nothing
-
-        History id2 ->
-            if id2 == History.Types.OpenButton then
-                Just HistoryApp
-
-            else
-                Nothing
-
-        ModelViewer id2 ->
-            if id2 == ModelViewer.Types.OpenButton then
-                Just ModelViewerApp
-
-            else
-                Nothing
-
-        MidiViewer id2 ->
-            if id2 == MidiViewer.Types.OpenButton then
-                Just MidiViewerApp
-
-            else
-                Nothing
-
-        DebugInfo debugId ->
-            case debugId of
-                DebugInfo.Types.OpenButton ->
-                    Just DebugApp
-
-                DebugInfo.Types.CloseButton ->
-                    Nothing
-
-                DebugInfo.Types.RowsViewport ->
-                    Nothing
-
-        Weather weatherId ->
-            case weatherId of
-                Weather.Types.OpenButton ->
-                    Just WeatherApp
-
-                Weather.Types.RefreshButton ->
-                    Nothing
-
-                Weather.Types.CloseButton ->
-                    Nothing
-
-        HackerNews id2 ->
-            case id2 of
-                HackerNews.Types.OpenButton ->
-                    Just HackerNewsApp
-
-                _ ->
-                    Nothing
-
-        Email id2 ->
-            case id2 of
-                Email.Types.OpenButton ->
-                    Just EmailApp
-
-                _ ->
-                    Nothing
-
-        WebViewer id2 ->
-            case id2 of
-                WebViewer.Types.OpenButton ->
-                    Just WebViewerApp
-
-                _ ->
-                    Nothing
-
-        AsciiCollab id2 ->
-            case id2 of
-                AsciiCollab.Types.OpenButton ->
-                    Just AsciiCollabApp
-
-                _ ->
-                    Nothing
-
-        Lazy _ ->
-            Nothing
-
-        Network networkId ->
-            case networkId of
-                Network.Types.OpenButton ->
-                    Just NetworkApp
-
-                _ ->
-                    Nothing
-
-        PowerOffButton ->
-            Nothing
-
-        RestartButton ->
-            Nothing
-
-        ConfirmPowerButton ->
-            Nothing
-
-        CancelPowerButton ->
-            Nothing
-
-        RetryJobButton _ ->
-            Nothing
-
-        StopJobButton _ ->
-            Nothing
-
-        BrightnessDownButton ->
-            Nothing
-
-        BrightnessUpButton ->
-            Nothing
-
-        VolumeDownButton ->
-            Nothing
-
-        VolumeUpButton ->
-            Nothing
-
-        MuteButton ->
-            Nothing
-
-        TestSoundButton ->
-            Nothing
-
-        Calculator _ ->
-            Nothing
-
-        TicTacToe _ ->
-            Nothing
-
-        News _ ->
-            Nothing
-
-        UiSourceMapLine _ ->
-            Nothing
-
-        AppListOverlay ->
-            Nothing
-
-
-appIsOpen : App -> Model -> Bool
-appIsOpen app model =
-    case app of
-        AboutApp ->
-            model.aboutOpen
-
-        NewsApp ->
-            model.newsOpen
-
-        HackerNewsApp ->
-            model.hackerNews.isOpen
-
-        EmailApp ->
-            model.email.isOpen
-
-        WebViewerApp ->
-            model.webViewer.isOpen
-
-        AsciiCollabApp ->
-            model.asciiCollab.isOpen
-
-        CalculatorApp ->
-            model.calculatorOpen
-
-        TicTacToeApp ->
-            model.ticTacToeOpen
-
-        PaintApp ->
-            model.paint.isOpen
-
-        VectorEditorApp ->
-            model.vectorEditor.isOpen
-
-        EditorApp ->
-            model.editorOpen
-
-        CodeApp ->
-            model.code.isOpen
-
-        ScreenshotViewerApp ->
-            model.screenshotViewer.isOpen
-
-        InstallApp ->
-            model.install.isOpen
-
-        HistoryApp ->
-            model.history.isOpen
-
-        ModelViewerApp ->
-            model.modelViewer.isOpen
-
-        MidiViewerApp ->
-            model.midiViewer.isOpen
-
-        DebugApp ->
-            model.debugOpen
-
-        NetworkApp ->
-            model.networkOpen
-
-        WeatherApp ->
-            model.weatherOpen
-
-
-emailFieldFocused : Model -> Maybe Email.Types.Field
-emailFieldFocused model =
-    case model.uiState.focus of
-        Just (Email (Email.Types.InputField field)) ->
-            Just field
-
-        _ ->
-            Nothing
-
-
-clickElement : Model -> UiId -> ( Model, List Effect )
-clickElement model id =
     case id of
         Network networkId ->
             clickNetwork model networkId
@@ -2392,83 +2045,14 @@ clickElement model id =
                 Weather.Types.RefreshButton ->
                     fetchWeather model
 
-                Weather.Types.OpenButton ->
-                    ( { model | weatherOpen = not model.weatherOpen }, [] )
-
-                Weather.Types.CloseButton ->
-                    ( { model | weatherOpen = False }, [] )
-
-        About aboutId ->
-            case aboutId of
-                About.Types.OpenButton ->
-                    ( { model | aboutOpen = not model.aboutOpen }, [] )
-
-                About.Types.CloseButton ->
-                    ( { model | aboutOpen = False }, [] )
-
-        NewsButton ->
-            let
-                isOpen =
-                    not model.newsOpen
-            in
-            case ( isOpen, model.news ) of
-                ( _, LoadingNews _ ) ->
-                    ( { model | newsOpen = isOpen }, [] )
-
-                ( True, _ ) ->
-                    ( { model
-                        | newsOpen = isOpen
-                        , news =
-                            case model.news of
-                                LoadedNews days ->
-                                    LoadingNews (Just days)
-
-                                _ ->
-                                    LoadingNews Nothing
-                      }
-                    , case model.time of
-                        Just time ->
-                            [ News.request
-                                "news"
-                                [ Date.fromPosix Time.utc time
-                                , Date.fromPosix Time.utc time |> Date.add Date.Days -1
-                                ]
-                            ]
-
-                        Nothing ->
-                            []
-                    )
-
-                ( False, _ ) ->
-                    ( { model | newsOpen = isOpen }, [] )
-
         Editor editorId ->
             case editorId of
-                Editor.Types.OpenButton ->
-                    ( { model
-                        | editorOpen = not model.editorOpen
-                        , uiState =
-                            Ui.setFocus
-                                (if model.editorOpen then
-                                    Nothing
-
-                                 else
-                                    Just (Editor Editor.Types.Input)
-                                )
-                                model.uiState
-                      }
-                    , []
-                    )
-
                 Editor.Types.Input ->
                     ( model, [] )
 
                 Editor.Types.Window ->
                     -- A click on the window around the text still types into it.
                     ( { model | uiState = Ui.setFocus (Just (Editor Editor.Types.Input)) model.uiState }, [] )
-
-                Editor.Types.CloseButton ->
-                    ( { model | editorOpen = False }, [] )
 
         Code codeId ->
             let
@@ -2479,38 +2063,8 @@ clickElement model id =
 
         DebugInfo debugId ->
             case debugId of
-                DebugInfo.Types.OpenButton ->
-                    ( { model | debugOpen = not model.debugOpen }, [] )
-
-                DebugInfo.Types.CloseButton ->
-                    ( { model | debugOpen = False }, [] )
-
                 DebugInfo.Types.RowsViewport ->
                     ( model, [] )
-
-        CalculatorButton ->
-            if model.calculatorOpen then
-                ( closeCalculator model, [] )
-
-            else
-                ( { model
-                    | calculatorOpen = True
-                    , uiState = Ui.setFocus (Just (Calculator Calculator.Types.Panel)) model.uiState
-                  }
-                , []
-                )
-
-        TicTacToeButton ->
-            if model.ticTacToeOpen then
-                ( { model | ticTacToeOpen = False }, [] )
-
-            else
-                ( { model
-                    | ticTacToeOpen = True
-                    , uiState = Ui.setFocus (Just (TicTacToe TicTacToe.Types.Panel)) model.uiState
-                  }
-                , []
-                )
 
         PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
@@ -2581,9 +2135,6 @@ clickElement model id =
 
         Calculator calculatorId ->
             case calculatorId of
-                Calculator.Types.CloseButton ->
-                    ( closeCalculator model, [] )
-
                 Calculator.Types.KeyButton key ->
                     ( { model
                         | calculator = Calculator.press key model.calculator
@@ -2597,9 +2148,6 @@ clickElement model id =
 
         TicTacToe ticTacToeId ->
             case ticTacToeId of
-                TicTacToe.Types.CloseButton ->
-                    ( { model | ticTacToeOpen = False }, [] )
-
                 TicTacToe.Types.NewGameButton ->
                     ( { model
                         | ticTacToe = TicTacToe.init
@@ -2698,6 +2246,247 @@ clickElement model id =
         AppListOverlay ->
             ( { model | showAppList = False }, [] )
 
+        AppListStart app ->
+            let
+                isOpen =
+                    appIsOpen app model
+
+                ( model2, effects ) =
+                    case app of
+                        NewsApp ->
+                            case ( isOpen, model.news ) of
+                                ( _, LoadingNews _ ) ->
+                                    ( model, [] )
+
+                                ( True, _ ) ->
+                                    ( { model
+                                        | news =
+                                            case model.news of
+                                                LoadedNews days ->
+                                                    LoadingNews (Just days)
+
+                                                _ ->
+                                                    LoadingNews Nothing
+                                      }
+                                    , case model.time of
+                                        Just time ->
+                                            [ News.request
+                                                "news"
+                                                [ Date.fromPosix Time.utc time
+                                                , Date.fromPosix Time.utc time |> Date.add Date.Days -1
+                                                ]
+                                            ]
+
+                                        Nothing ->
+                                            []
+                                    )
+
+                                ( False, _ ) ->
+                                    ( model, [] )
+
+                        TicTacToeApp ->
+                            if isOpen then
+                                ( model, [] )
+
+                            else
+                                ( { model
+                                    | uiState = Ui.setFocus (Just (TicTacToe TicTacToe.Types.Panel)) model.uiState
+                                  }
+                                , []
+                                )
+
+                        _ ->
+                            ( model, [] )
+            in
+            ( { model2
+                | appDisplays =
+                    SeqDict.remove app model2.appDisplays
+                        |> SeqDict.insert app (mouseDisplay model2).name
+              }
+            , effects
+            )
+
+        DummyId ->
+            ( model, [] )
+
+        CloseApp app ->
+            ( { model
+                | appDisplays = SeqDict.remove app model.appDisplays
+                , uiState =
+                    case app of
+                        AboutApp ->
+                            model.uiState
+
+                        NewsApp ->
+                            case model.uiState.focus of
+                                Just (News _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        HackerNewsApp ->
+                            case model.uiState.focus of
+                                Just (News _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        EmailApp ->
+                            case model.uiState.focus of
+                                Just (Email _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        WebViewerApp ->
+                            case model.uiState.focus of
+                                Just (WebViewer _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        AsciiCollabApp ->
+                            case model.uiState.focus of
+                                Just (AsciiCollab _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        CalculatorApp ->
+                            case model.uiState.focus of
+                                Just (Calculator _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        TicTacToeApp ->
+                            case model.uiState.focus of
+                                Just (TicTacToe _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        PaintApp ->
+                            case model.uiState.focus of
+                                Just (Paint _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        VectorEditorApp ->
+                            case model.uiState.focus of
+                                Just (VectorEditor _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        EditorApp ->
+                            case model.uiState.focus of
+                                Just (Editor _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        CodeApp ->
+                            case model.uiState.focus of
+                                Just (Code _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        ScreenshotViewerApp ->
+                            case model.uiState.focus of
+                                Just (ScreenshotViewer _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        InstallApp ->
+                            case model.uiState.focus of
+                                Just (Install _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        HistoryApp ->
+                            case model.uiState.focus of
+                                Just (History _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        ModelViewerApp ->
+                            case model.uiState.focus of
+                                Just (ModelViewer _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        MidiViewerApp ->
+                            case model.uiState.focus of
+                                Just (MidiViewer _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        DebugApp ->
+                            case model.uiState.focus of
+                                Just (DebugInfo _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        NetworkApp ->
+                            case model.uiState.focus of
+                                Just (Network _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+
+                        WeatherApp ->
+                            case model.uiState.focus of
+                                Just (Weather _) ->
+                                    Ui.setFocus Nothing model.uiState
+
+                                _ ->
+                                    model.uiState
+              }
+            , []
+            )
+
+
+appIsOpen : App -> Model -> Bool
+appIsOpen app model =
+    SeqDict.member app model.appDisplays
+
+
+emailFieldFocused : Model -> Maybe Email.Types.Field
+emailFieldFocused model =
+    case model.uiState.focus of
+        Just (Email (Email.Types.InputField field)) ->
+            Just field
+
+        _ ->
+            Nothing
+
 
 {-| A click on one of the ASCII collab app's elements.
 -}
@@ -2710,7 +2499,7 @@ asciiCollabClick uiId model uiState =
     ( { model
         | asciiCollab = asciiCollab
         , uiState =
-            if asciiCollab.isOpen then
+            if appIsOpen AsciiCollabApp model then
                 Ui.setFocus (Just (AsciiCollab AsciiCollab.Types.GridArea)) uiState
 
             else
@@ -3451,25 +3240,6 @@ midiSpacebar model =
            )
 
 
-{-| Keys go to the calculator after a click on it, until a click somewhere else.
--}
-calculatorFocused : Model -> Bool
-calculatorFocused model =
-    case model.uiState.focus of
-        Just (Calculator _) ->
-            model.calculatorOpen
-
-        _ ->
-            False
-
-
-closeCalculator : Model -> Model
-closeCalculator model =
-    { model
-        | calculatorOpen = False
-    }
-
-
 {-| What is typed in the password box, if anything has been.
 -}
 passwordText : Model -> Maybe String
@@ -3490,12 +3260,6 @@ passwordId =
 clickNetwork : Model -> Network.Types.UiId -> ( Model, List Effect )
 clickNetwork model id =
     case id of
-        Network.Types.OpenButton ->
-            ( { model | networkOpen = not model.networkOpen }, [] )
-
-        Network.Types.CloseButton ->
-            ( { model | networkOpen = False }, [] )
-
         Network.Types.RefreshButton ->
             ( { model | network = Network.refresh model.network }, [ Effect.WifiScan ] )
 
@@ -3710,24 +3474,6 @@ dragSelect focus mouse position model =
         Network Network.Types.NetworkListViewport ->
             model
 
-        Network Network.Types.OpenButton ->
-            model
-
-        Network Network.Types.CloseButton ->
-            model
-
-        About _ ->
-            model
-
-        NewsButton ->
-            model
-
-        CalculatorButton ->
-            model
-
-        TicTacToeButton ->
-            model
-
         PowerOffButton ->
             model
 
@@ -3770,13 +3516,7 @@ dragSelect focus mouse position model =
         TicTacToe _ ->
             model
 
-        Editor Editor.Types.OpenButton ->
-            model
-
         Editor Editor.Types.Window ->
-            model
-
-        Editor Editor.Types.CloseButton ->
             model
 
         DebugInfo _ ->
@@ -3840,6 +3580,15 @@ dragSelect focus mouse position model =
             model
 
         AppListOverlay ->
+            model
+
+        AppListStart _ ->
+            model
+
+        DummyId ->
+            model
+
+        CloseApp _ ->
             model
 
 
@@ -4762,8 +4511,7 @@ sizeToString coord =
 showDebug : Model -> Model
 showDebug model =
     { model
-        | debugOpen = True
-        , appDisplays = SeqDict.remove DebugApp model.appDisplays |> SeqDict.insert DebugApp (mainDisplay model).name
+        | appDisplays = SeqDict.remove DebugApp model.appDisplays |> SeqDict.insert DebugApp (mainDisplay model).name
     }
 
 
@@ -4809,12 +4557,17 @@ size of its App.
 -}
 appConfig : App -> Model -> App.App
 appConfig app model =
+    let
+        closeApp =
+            CloseApp app
+    in
     case app of
         AboutApp ->
             { name = "About"
             , view =
                 \_ ->
                     About.view
+                        (CloseApp AboutApp)
                         { commit = Maybe.map .commit model.system
                         , kernel = Maybe.map .kernel model.system
                         , cpu = Maybe.map .cpu model.system
@@ -4865,13 +4618,18 @@ appConfig app model =
 
         CalculatorApp ->
             { name = "Calculator"
-            , view = \_ -> Calculator.view (calculatorFocused model) model.calculator
+            , view =
+                \_ ->
+                    Calculator.view
+                        closeApp
+                        (model.uiState.focus == Just (Calculator Calculator.Types.Panel))
+                        model.calculator
             , limits = Calculator.appSize
             }
 
         TicTacToeApp ->
             { name = "TicTacToe"
-            , view = \_ -> TicTacToe.view model.ticTacToe
+            , view = \_ -> TicTacToe.view closeApp model.ticTacToe
             , limits = TicTacToe.appSize
             }
 
@@ -4889,7 +4647,9 @@ appConfig app model =
 
         EditorApp ->
             { name = "Editor"
-            , view = \size -> Editor.view size (Ui.getTextInputMultiline (Editor Editor.Types.Input) model.uiState)
+            , view =
+                \size ->
+                    Editor.view closeApp size (Ui.getTextInputMultiline (Editor Editor.Types.Input) model.uiState)
             , limits = Editor.limits
             }
 
@@ -4912,19 +4672,19 @@ appConfig app model =
 
         DebugApp ->
             { name = "Debug"
-            , view = DebugInfo.view model
+            , view = DebugInfo.view closeApp model
             , limits = DebugInfo.limits
             }
 
         NetworkApp ->
             { name = "Network"
-            , view = Network.view model.network
+            , view = Network.view closeApp model.network
             , limits = Network.limits
             }
 
         WeatherApp ->
             { name = "Weather"
-            , view = Weather.view (Network.isOnline model.network) model.weather
+            , view = Weather.view closeApp (Network.isOnline model.network) model.weather
             , limits = Weather.limits
             }
 
@@ -5396,6 +5156,7 @@ clock room model =
 appOpenList : Display -> Model -> Quantity Int UiPixels -> Ui.Element UiId
 appOpenList display model width =
     let
+        openHere : App -> Bool
         openHere app =
             shownOn display app model
 
@@ -5405,88 +5166,19 @@ appOpenList display model width =
         row items =
             Ui.centerX width (Ui.row 4 (List.reverse items))
     in
-    [ Ui.selectableButton
-        { id = About About.Types.OpenButton, pad = small }
-        (openHere AboutApp)
-        (Ui.bigText "About")
-    , Ui.selectableButton
-        { id = AsciiCollab AsciiCollab.Types.OpenButton, pad = small }
-        (openHere AsciiCollabApp)
-        (Ui.bigText "ASCII collab")
-    , Ui.selectableButton
-        { id = CalculatorButton, pad = small }
-        (openHere CalculatorApp)
-        (Ui.bigText "Calculator")
-    , Ui.selectableButton
-        { id = Code Code.Types.OpenButton, pad = small }
-        (openHere CodeApp)
-        (Ui.bigText "Code")
-    , Ui.selectableButton
-        { id = DebugInfo DebugInfo.Types.OpenButton, pad = small }
-        (openHere DebugApp)
-        (Ui.bigText "Debug")
-    , Ui.selectableButton
-        { id = Email Email.Types.OpenButton, pad = small }
-        (openHere EmailApp)
-        (Ui.bigText "Email")
-    , Ui.selectableButton
-        { id = History History.Types.OpenButton, pad = small }
-        (openHere HistoryApp)
-        (Ui.bigText "Git")
-    , Ui.selectableButton
-        { id = HackerNews HackerNews.Types.OpenButton, pad = small }
-        (openHere HackerNewsApp)
-        (Ui.bigText "Hacker news")
-    , Ui.selectableButton
-        { id = MidiViewer MidiViewer.Types.OpenButton, pad = small }
-        (openHere MidiViewerApp)
-        (Ui.bigText "MIDI")
-    , Ui.selectableButton
-        { id = ModelViewer ModelViewer.Types.OpenButton, pad = small }
-        (openHere ModelViewerApp)
-        (Ui.bigText "Model")
-    , Ui.selectableButton
-        { id = Network Network.Types.OpenButton, pad = small }
-        (openHere NetworkApp)
-        (Ui.bigText "Network")
-    , Ui.selectableButton
-        { id = Paint Paint.Types.OpenButton, pad = small }
-        (openHere PaintApp)
-        (Ui.bigText "Paint")
-    , Ui.selectableButton
-        { id = VectorEditor VectorEditor.Types.OpenButton, pad = small }
-        (openHere VectorEditorApp)
-        (Ui.bigText "Vector editor")
-    , Ui.selectableButton
-        { id = ScreenshotViewer ScreenshotViewer.Types.OpenButton, pad = small }
-        (openHere ScreenshotViewerApp)
-        (Ui.bigText "Screenshots")
-    , Ui.selectableButton
-        { id = Editor Editor.Types.OpenButton, pad = small }
-        (openHere EditorApp)
-        (Ui.bigText "Text editor")
-    , Ui.selectableButton
-        { id = TicTacToeButton, pad = small }
-        (openHere TicTacToeApp)
-        (Ui.bigText "Tic Tac Toe")
-    , Ui.selectableButton
-        { id = Weather Weather.Types.OpenButton, pad = small }
-        (openHere WeatherApp)
-        (Ui.bigText "Weather")
-    , Ui.selectableButton
-        { id = WebViewer WebViewer.Types.OpenButton, pad = small }
-        (openHere WebViewerApp)
-        (Ui.bigText "Web viewer")
-    , Ui.selectableButton { id = NewsButton, pad = small } (openHere NewsApp) (Ui.bigText "Wikipedia")
-    , if Install.fromUsbStick model.install then
-        Ui.selectableButton
-            { id = Install Install.Types.OpenButton, pad = small }
-            (openHere InstallApp)
-            (Ui.bigText "Install")
+    List.filterMap
+        (\app ->
+            if app /= InstallApp || Install.fromUsbStick model.install then
+                appConfig app model
+                    |> .name
+                    |> Ui.bigText
+                    |> Ui.selectableButton { id = AppListStart app, pad = small } (openHere app)
+                    |> Just
 
-      else
-        Ui.empty
-    ]
+            else
+                Nothing
+        )
+        allApps
         |> List.foldl
             (\item state ->
                 let

@@ -587,14 +587,14 @@ width =
 
 appSize : App.Limits
 appSize =
-    App.fixed (Ui.size (view False init))
+    App.fixed (Ui.size (view UiId.DummyId False init))
 
 
 {-| The calculator's App. `focused` when keys go to it: then its display has the
 focus colour around it.
 -}
-view : Bool -> Model -> Element UiId
-view focused model =
+view : UiId -> Bool -> Model -> Element UiId
+view closeApp focused model =
     let
         displayPadding =
             6
@@ -639,7 +639,7 @@ view focused model =
         title =
             Ui.leftAndRight (Units.ui width)
                 (Ui.text "Calculator")
-                (Ui.button { id = Calculator Calculator.Types.CloseButton, pad = Ui.paddingXY 6 0 } (Ui.text "×"))
+                (Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "×"))
     in
     Ui.elWithId (Calculator Calculator.Types.Panel)
         { pad = Ui.paddingXY 8 8

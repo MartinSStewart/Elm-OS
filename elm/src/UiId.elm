@@ -1,4 +1,4 @@
-module UiId exposing (LazyKey, UiId(..))
+module UiId exposing (App(..), LazyKey, UiId(..))
 
 {-| Every id the UI's elements have, for every app: one type, so that an app's Element
 is a Main Element as it is, with no `Ui.map`, and one `Ui.LazyCache` serves every app
@@ -34,13 +34,9 @@ import WebViewer.Types
 
 
 type UiId
-    = About About.Types.UiId
-    | DebugInfo DebugInfo.Types.UiId
+    = DebugInfo DebugInfo.Types.UiId
     | Editor Editor.Types.UiId
     | Weather Weather.Types.UiId
-    | NewsButton
-    | CalculatorButton
-    | TicTacToeButton
     | PowerOffButton
     | RestartButton
     | ConfirmPowerButton
@@ -75,6 +71,32 @@ type UiId
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
     | Lazy LazyKey
     | AppListOverlay
+    | AppListStart App
+    | DummyId
+    | CloseApp App
+
+
+type App
+    = AboutApp
+    | NewsApp
+    | HackerNewsApp
+    | EmailApp
+    | WebViewerApp
+    | AsciiCollabApp
+    | CalculatorApp
+    | TicTacToeApp
+    | PaintApp
+    | VectorEditorApp
+    | EditorApp
+    | CodeApp
+    | ScreenshotViewerApp
+    | InstallApp
+    | HistoryApp
+    | ModelViewerApp
+    | MidiViewerApp
+    | DebugApp
+    | NetworkApp
+    | WeatherApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

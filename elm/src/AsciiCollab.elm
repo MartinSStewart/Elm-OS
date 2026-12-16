@@ -72,8 +72,7 @@ import WireCodecs
 
 
 type alias Model =
-    { isOpen : Bool
-    , connection : Connection
+    { connection : Connection
 
     -- 16 random bytes in hex, from /dev/urandom: who this computer is to the server.
     , clientId : Maybe String
@@ -113,8 +112,7 @@ type State
 
 init : Model
 init =
-    { isOpen = False
-    , connection = Disconnected { reason = "", retryAt = 0 }
+    { connection = Disconnected { reason = "", retryAt = 0 }
     , clientId = Nothing
     , sessionCookie = Nothing
     , appVersion = 85
@@ -161,13 +159,6 @@ randomBytesPath =
 onClick : AsciiCollab.Types.UiId -> Model -> ( Model, List Effect )
 onClick uiId model =
     case uiId of
-        AsciiCollab.Types.OpenButton ->
-            if model.isOpen then
-                close model
-
-            else
-                connect { model | isOpen = True }
-
         AsciiCollab.Types.CloseButton ->
             close model
 
@@ -184,7 +175,7 @@ close model =
         ( flushed, effects ) =
             flush model
     in
-    ( { flushed | isOpen = False, state = NotLoaded }
+    ( { flushed | state = NotLoaded }
     , effects
         ++ (case model.connection of
                 Disconnected _ ->
@@ -488,8 +479,8 @@ flush model =
 
 {-| Every second (the host's Tick): send what was typed, ping, or connect again.
 -}
-tick : Time.Posix -> Model -> ( Model, List Effect )
-tick time model =
+tick : Bool -> Time.Posix -> Model -> ( Model, List Effect )
+tick isOpen time model =
     let
         model2 =
             { model | now = Time.posixToMillis time }
@@ -510,7 +501,7 @@ tick time model =
                         ( model2, [] )
 
         Disconnected { retryAt } ->
-            if model2.isOpen && model2.now >= retryAt then
+            if isOpen && model2.now >= retryAt then
                 connect model2
 
             else
@@ -911,7 +902,7 @@ gridView focused cols rows model =
                 NotLoaded ->
                     []
     in
-    Ui.quads
+    Ui.triangles
         { size = size
         , triangles = Sprite.rectangle Color.white clip Coord.origin size ++ characters ++ cursor
         }

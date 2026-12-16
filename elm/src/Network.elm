@@ -321,10 +321,10 @@ limits =
     App.fixed ( em 28, Units.ui 400 )
 
 
-view : Network -> Coord UiPixels -> Ui.Element UiId
-view network size =
+view : UiId -> Network -> Coord UiPixels -> Ui.Element UiId
+view closeApp network size =
     App.smallWindow2
-        { title = "Network", close = UiId.Network Network.Types.CloseButton }
+        { title = "Network", close = closeApp }
         (rows network)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
@@ -567,7 +567,7 @@ wiredRows model =
                 width =
                     Units.ui (Maybe.withDefault 0 target.width)
             in
-            Ui.quads
+            Ui.triangles
                 { size = ( width, Units.ui 6 )
                 , triangles =
                     Sprite.rectangle
@@ -685,4 +685,4 @@ signalBars dbm =
                 (Coord.xy (i * 4) (18 - h))
                 (Coord.xy 3 h)
     in
-    Ui.quads { size = Coord.xy 16 18, triangles = List.concatMap bar (List.range 0 3) }
+    Ui.triangles { size = Coord.xy 16 18, triangles = List.concatMap bar (List.range 0 3) }
