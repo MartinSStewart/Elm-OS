@@ -176,13 +176,13 @@ sans =
 
 {-| The game's window: its title, what to do next, the board and a button to start again.
 -}
-view : Model -> Element UiId
-view model =
+view : UiId -> Model -> Element UiId
+view closeApp model =
     let
         title =
             Ui.leftAndRight (Units.ui width)
                 (Ui.text "Tic Tac Toe")
-                (Ui.button { id = TicTacToe TicTacToe.Types.CloseButton, pad = Ui.paddingXY 6 0 } (Ui.text "×"))
+                (Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "×"))
 
         board =
             Ui.column gap (List.map (boardRow model) [ [ 0, 1, 2 ], [ 3, 4, 5 ], [ 6, 7, 8 ] ])
@@ -264,4 +264,4 @@ squareView model i =
 -}
 appSize : App.Limits
 appSize =
-    App.fixed (Ui.size (view init))
+    App.fixed (Ui.size (view UiId.DummyId init))

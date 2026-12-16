@@ -7,5 +7,3 @@ can't import a module that imports it.
 
 type UiId
     = RefreshButton
-    | OpenButton
-    | CloseButton

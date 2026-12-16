@@ -34,13 +34,9 @@ import WebViewer.Types
 
 
 type UiId
-    = About About.Types.UiId
-    | DebugInfo DebugInfo.Types.UiId
+    = DebugInfo DebugInfo.Types.UiId
     | Editor Editor.Types.UiId
     | Weather Weather.Types.UiId
-    | NewsButton
-    | CalculatorButton
-    | TicTacToeButton
     | PowerOffButton
     | RestartButton
     | ConfirmPowerButton
@@ -76,6 +72,8 @@ type UiId
     | Lazy LazyKey
     | AppListOverlay
     | AppListStart App
+    | DummyId
+    | CloseApp App
 
 
 type App

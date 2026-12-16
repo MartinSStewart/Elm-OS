@@ -92,30 +92,6 @@ field_About_Types_SystemInfo put value i =
                 value.restarts
 
 
-tree_About_Types_UiId put value =
-    case value of
-        About.Types.OpenButton ->
-            ModelTree.variant "OpenButton" 0 ModelTree.noChild names_About_Types_UiId (choose_About_Types_UiId put)
-
-        About.Types.CloseButton ->
-            ModelTree.variant "CloseButton" 0 ModelTree.noChild names_About_Types_UiId (choose_About_Types_UiId put)
-
-
-names_About_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    ]
-
-
-choose_About_Types_UiId put i =
-    case i of
-        0 ->
-            ModelTree.apply put About.Types.OpenButton
-
-        _ ->
-            ModelTree.apply put About.Types.CloseButton
-
-
 tree_AsciiCollab_Connection put value =
     case value of
         AsciiCollab.Disconnected _ ->
@@ -1398,14 +1374,6 @@ tree_Calculator_Types_UiId put value =
                 names_Calculator_Types_UiId
                 (choose_Calculator_Types_UiId put)
 
-        Calculator.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_Calculator_Types_UiId put value)
-                names_Calculator_Types_UiId
-                (choose_Calculator_Types_UiId put)
-
         Calculator.Types.Panel ->
             ModelTree.variant
                 "Panel"
@@ -1420,9 +1388,6 @@ args_Calculator_Types_UiId put value i =
         Calculator.Types.KeyButton a0 ->
             tree_Calculator_Types_Key (ModelTree.Put (\new -> ModelTree.apply put (Calculator.Types.KeyButton new))) a0
 
-        Calculator.Types.CloseButton ->
-            ModelTree.noChild i
-
         Calculator.Types.Panel ->
             ModelTree.noChild i
 
@@ -1435,9 +1400,6 @@ names_Calculator_Types_UiId =
 
 choose_Calculator_Types_UiId put i =
     case i of
-        0 ->
-            ModelTree.apply put Calculator.Types.CloseButton
-
         _ ->
             ModelTree.apply put Calculator.Types.Panel
 
@@ -2878,22 +2840,6 @@ field_DebugInfo_Types_SystemStats put value i =
 
 tree_DebugInfo_Types_UiId put value =
     case value of
-        DebugInfo.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                ModelTree.noChild
-                names_DebugInfo_Types_UiId
-                (choose_DebugInfo_Types_UiId put)
-
-        DebugInfo.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                ModelTree.noChild
-                names_DebugInfo_Types_UiId
-                (choose_DebugInfo_Types_UiId put)
-
         DebugInfo.Types.RowsViewport ->
             ModelTree.variant
                 "RowsViewport"
@@ -2904,20 +2850,12 @@ tree_DebugInfo_Types_UiId put value =
 
 
 names_DebugInfo_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "RowsViewport"
+    [ "RowsViewport"
     ]
 
 
 choose_DebugInfo_Types_UiId put i =
     case i of
-        0 ->
-            ModelTree.apply put DebugInfo.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put DebugInfo.Types.CloseButton
-
         _ ->
             ModelTree.apply put DebugInfo.Types.RowsViewport
 
@@ -2950,17 +2888,11 @@ field_Display_Display put value i =
 
 tree_Editor_Types_UiId put value =
     case value of
-        Editor.Types.OpenButton ->
-            ModelTree.variant "OpenButton" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
-
         Editor.Types.Input ->
             ModelTree.variant "Input" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
 
         Editor.Types.Window ->
             ModelTree.variant "Window" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
-
-        Editor.Types.CloseButton ->
-            ModelTree.variant "CloseButton" 0 ModelTree.noChild names_Editor_Types_UiId (choose_Editor_Types_UiId put)
 
 
 names_Editor_Types_UiId =
@@ -2973,17 +2905,11 @@ names_Editor_Types_UiId =
 
 choose_Editor_Types_UiId put i =
     case i of
-        0 ->
-            ModelTree.apply put Editor.Types.OpenButton
-
         1 ->
             ModelTree.apply put Editor.Types.Input
 
-        2 ->
-            ModelTree.apply put Editor.Types.Window
-
         _ ->
-            ModelTree.apply put Editor.Types.CloseButton
+            ModelTree.apply put Editor.Types.Window
 
 
 tree_Effect_HttpError put value =
@@ -6606,22 +6532,6 @@ choose_Network_WiredState put i =
 
 tree_Network_Types_UiId put value =
     case value of
-        Network.Types.OpenButton ->
-            ModelTree.variant
-                "OpenButton"
-                0
-                (args_Network_Types_UiId put value)
-                names_Network_Types_UiId
-                (choose_Network_Types_UiId put)
-
-        Network.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_Network_Types_UiId put value)
-                names_Network_Types_UiId
-                (choose_Network_Types_UiId put)
-
         Network.Types.RefreshButton ->
             ModelTree.variant
                 "RefreshButton"
@@ -6681,12 +6591,6 @@ tree_Network_Types_UiId put value =
 
 args_Network_Types_UiId put value i =
     case value of
-        Network.Types.OpenButton ->
-            ModelTree.noChild i
-
-        Network.Types.CloseButton ->
-            ModelTree.noChild i
-
         Network.Types.RefreshButton ->
             ModelTree.noChild i
 
@@ -6713,9 +6617,7 @@ args_Network_Types_UiId put value i =
 
 
 names_Network_Types_UiId =
-    [ "OpenButton"
-    , "CloseButton"
-    , "RefreshButton"
+    [ "RefreshButton"
     , "PasswordInput"
     , "ShowPasswordButton"
     , "ConnectButton"
@@ -6726,12 +6628,6 @@ names_Network_Types_UiId =
 
 choose_Network_Types_UiId put i =
     case i of
-        0 ->
-            ModelTree.apply put Network.Types.OpenButton
-
-        1 ->
-            ModelTree.apply put Network.Types.CloseButton
-
         2 ->
             ModelTree.apply put Network.Types.RefreshButton
 
@@ -8001,14 +7897,6 @@ tree_TicTacToe_Types_UiId put value =
                 names_TicTacToe_Types_UiId
                 (choose_TicTacToe_Types_UiId put)
 
-        TicTacToe.Types.CloseButton ->
-            ModelTree.variant
-                "CloseButton"
-                0
-                (args_TicTacToe_Types_UiId put value)
-                names_TicTacToe_Types_UiId
-                (choose_TicTacToe_Types_UiId put)
-
         TicTacToe.Types.Panel ->
             ModelTree.variant
                 "Panel"
@@ -8026,9 +7914,6 @@ args_TicTacToe_Types_UiId put value i =
         TicTacToe.Types.NewGameButton ->
             ModelTree.noChild i
 
-        TicTacToe.Types.CloseButton ->
-            ModelTree.noChild i
-
         TicTacToe.Types.Panel ->
             ModelTree.noChild i
 
@@ -8044,9 +7929,6 @@ choose_TicTacToe_Types_UiId put i =
     case i of
         0 ->
             ModelTree.apply put TicTacToe.Types.NewGameButton
-
-        1 ->
-            ModelTree.apply put TicTacToe.Types.CloseButton
 
         _ ->
             ModelTree.apply put TicTacToe.Types.Panel
@@ -8388,9 +8270,6 @@ choose_UiId_App put i =
 
 tree_UiId_UiId put value =
     case value of
-        UiId.About _ ->
-            ModelTree.variant "About" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
-
         UiId.DebugInfo _ ->
             ModelTree.variant "DebugInfo" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -8399,15 +8278,6 @@ tree_UiId_UiId put value =
 
         UiId.Weather _ ->
             ModelTree.variant "Weather" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
-
-        UiId.NewsButton ->
-            ModelTree.variant "NewsButton" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
-
-        UiId.CalculatorButton ->
-            ModelTree.variant "CalculatorButton" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
-
-        UiId.TicTacToeButton ->
-            ModelTree.variant "TicTacToeButton" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.PowerOffButton ->
             ModelTree.variant "PowerOffButton" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -8505,12 +8375,12 @@ tree_UiId_UiId put value =
         UiId.AppListStart _ ->
             ModelTree.variant "AppListStart" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.DummyId ->
+            Debug.todo ""
+
 
 args_UiId_UiId put value i =
     case value of
-        UiId.About a0 ->
-            tree_About_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.About new))) a0
-
         UiId.DebugInfo a0 ->
             tree_DebugInfo_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.DebugInfo new))) a0
 
@@ -8519,15 +8389,6 @@ args_UiId_UiId put value i =
 
         UiId.Weather a0 ->
             tree_Weather_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Weather new))) a0
-
-        UiId.NewsButton ->
-            ModelTree.noChild i
-
-        UiId.CalculatorButton ->
-            ModelTree.noChild i
-
-        UiId.TicTacToeButton ->
-            ModelTree.noChild i
 
         UiId.PowerOffButton ->
             ModelTree.noChild i
@@ -8630,6 +8491,9 @@ args_UiId_UiId put value i =
         UiId.AppListStart a0 ->
             tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.AppListStart new))) a0
 
+        UiId.DummyId ->
+            Debug.todo ""
+
 
 names_UiId_UiId =
     [ "NewsButton"
@@ -8651,15 +8515,6 @@ names_UiId_UiId =
 
 choose_UiId_UiId put i =
     case i of
-        0 ->
-            ModelTree.apply put UiId.NewsButton
-
-        1 ->
-            ModelTree.apply put UiId.CalculatorButton
-
-        2 ->
-            ModelTree.apply put UiId.TicTacToeButton
-
         3 ->
             ModelTree.apply put UiId.PowerOffButton
 
@@ -9247,30 +9102,16 @@ tree_Weather_Types_UiId put value =
                 names_Weather_Types_UiId
                 (choose_Weather_Types_UiId put)
 
-        Weather.Types.OpenButton ->
-            ModelTree.variant "OpenButton" 0 ModelTree.noChild names_Weather_Types_UiId (choose_Weather_Types_UiId put)
-
-        Weather.Types.CloseButton ->
-            ModelTree.variant "CloseButton" 0 ModelTree.noChild names_Weather_Types_UiId (choose_Weather_Types_UiId put)
-
 
 names_Weather_Types_UiId =
     [ "RefreshButton"
-    , "OpenButton"
-    , "CloseButton"
     ]
 
 
 choose_Weather_Types_UiId put i =
     case i of
-        0 ->
-            ModelTree.apply put Weather.Types.RefreshButton
-
-        1 ->
-            ModelTree.apply put Weather.Types.OpenButton
-
         _ ->
-            ModelTree.apply put Weather.Types.CloseButton
+            ModelTree.apply put Weather.Types.RefreshButton
 
 
 tree_WebViewer_Block put value =

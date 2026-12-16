@@ -49,10 +49,10 @@ limits =
 
 {-| The weather app's App. It offers to get the weather only when `online`.
 -}
-view : Bool -> WeatherState -> Coord UiPixels -> Ui.Element UiId
-view online weather size =
+view : UiId -> Bool -> WeatherState -> Coord UiPixels -> Ui.Element UiId
+view closeApp online weather size =
     App.smallWindow
-        { title = "Weather", close = UiId.Weather Weather.Types.CloseButton, size = size }
+        { title = "Weather", close = closeApp, size = size }
         (rows online weather)
 
 

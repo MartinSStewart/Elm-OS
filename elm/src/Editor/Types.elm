@@ -6,7 +6,5 @@ can't import a module that imports it.
 
 
 type UiId
-    = OpenButton
-    | Input
+    = Input
     | Window
-    | CloseButton

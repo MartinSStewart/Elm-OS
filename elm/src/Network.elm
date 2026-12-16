@@ -321,10 +321,10 @@ limits =
     App.fixed ( em 28, Units.ui 400 )
 
 
-view : Network -> Coord UiPixels -> Ui.Element UiId
-view network size =
+view : UiId -> Network -> Coord UiPixels -> Ui.Element UiId
+view closeApp network size =
     App.smallWindow2
-        { title = "Network", close = UiId.Network Network.Types.CloseButton }
+        { title = "Network", close = closeApp }
         (rows network)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

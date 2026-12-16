@@ -25,11 +25,17 @@ type alias Info =
 -}
 limits : App.Limits
 limits =
-    App.fixed (Ui.size (view { commit = Nothing, kernel = Nothing, cpu = Nothing, memTotalMb = Nothing, graphics = Nothing }))
+    App.fixed
+        (Ui.size
+            (view
+                UiId.DummyId
+                { commit = Nothing, kernel = Nothing, cpu = Nothing, memTotalMb = Nothing, graphics = Nothing }
+            )
+        )
 
 
-view : Info -> Ui.Element UiId
-view info =
+view : UiId -> Info -> Ui.Element UiId
+view closeApp info =
     let
         valueWidth =
             App.em 26
@@ -76,6 +82,6 @@ view info =
                     )
                 )
             , Ui.text ""
-            , Ui.button { id = UiId.About About.Types.CloseButton, pad = Ui.paddingXY 6 3 } (Ui.text "Close")
+            , Ui.button { id = closeApp, pad = Ui.paddingXY 6 3 } (Ui.text "Close")
             ]
         )

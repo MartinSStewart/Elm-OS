@@ -24,5 +24,4 @@ type Key
 
 type UiId
     = KeyButton Key
-    | CloseButton
     | Panel
