@@ -2288,18 +2288,12 @@ click model id =
 -}
 openApp : App -> Display -> Model -> ( Model, List Effect )
 openApp app display model =
-    let
-        moved : Model
-        moved =
-            { model
-                | appDisplays = SeqDict.remove app model.appDisplays |> SeqDict.insert app display.name
-            }
-    in
-    if appIsOpen app model then
-        ( moved, [] )
+    case SeqDict.get app model.appDisplays of
+        Just _ ->
+            closeApp app model
 
-    else
-        onAppOpen app moved
+        Nothing ->
+            onAppOpen app { model | appDisplays = SeqDict.insert app display.name model.appDisplays }
 
 
 {-| Closes an app, if it is open, and lets it know (`onAppClose`). Keys stop going to it.
