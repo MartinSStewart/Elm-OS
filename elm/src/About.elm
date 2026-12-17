@@ -48,7 +48,7 @@ view closeApp info =
             Maybe.withDefault "?"
     in
     Ui.el
-        { pad = Ui.paddingXY 12 10
+        { pad = Ui.padXY 12 10
         , style = Ui.windowBorderAndFill
         }
         (Ui.column
@@ -81,6 +81,6 @@ view closeApp info =
                     )
                 )
             , Ui.text ""
-            , Ui.button { id = closeApp, pad = Ui.paddingXY 6 3 } (Ui.text "Close")
+            , Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close")
             ]
         )

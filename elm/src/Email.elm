@@ -638,7 +638,7 @@ view closeApp windowSize model =
             Coord.xRaw windowSize - 2 * windowPadding
     in
     Ui.el
-        { pad = Ui.paddingXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (case model.account of
             Nothing ->
                 formView closeApp width model
@@ -684,7 +684,7 @@ formView closeApp width model =
         , field "Email address" AddressField inputStyle
         , field "App password" PasswordField passwordStyle
         , field "IMAP server (leave empty to guess from the address)" ServerField inputStyle
-        , Ui.button { id = Email Email.Types.LinkButton, pad = Ui.paddingXY 6 0 } (Ui.text "Link account")
+        , Ui.button { id = Email Email.Types.LinkButton, pad = Ui.padXY 6 0 } (Ui.text "Link account")
         , case model.session of
             Just _ ->
                 Ui.colorText Color.dimTextColor "Connecting..."
@@ -710,7 +710,7 @@ closeRow closeApp width title extra =
     let
         close : Element UiId
         close =
-            Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "Close")
+            Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "Close")
     in
     Ui.leftAndRight
         (Units.ui width)
@@ -723,11 +723,11 @@ inboxView closeApp windowSize width account model =
     let
         refresh : Element UiId
         refresh =
-            Ui.button { id = Email Email.Types.RefreshButton, pad = Ui.paddingXY 6 0 } (Ui.text "Refresh")
+            Ui.button { id = Email Email.Types.RefreshButton, pad = Ui.padXY 6 0 } (Ui.text "Refresh")
 
         signOut : Element UiId
         signOut =
-            Ui.button { id = Email Email.Types.SignOutButton, pad = Ui.paddingXY 6 0 } (Ui.text "Unlink")
+            Ui.button { id = Email Email.Types.SignOutButton, pad = Ui.padXY 6 0 } (Ui.text "Unlink")
 
         header : Element UiId
         header =
@@ -816,7 +816,7 @@ summaryView width summary2 =
         (Ui.right { width = dateWidth } (Ui.colorText Color.dimTextColor summary2.date))
         |> Ui.customButton
             { id = Email (Email.Types.MessageButton summary2.uid)
-            , pad = Ui.paddingXY 0 2
+            , pad = Ui.padXY 0 2
             , inFront = []
             , style = Ui.NoBorderOrFill
             , borderAndFillFocus = Ui.BorderOnly { borderWidth = 2, borderColor = Color.highlightColor }
@@ -832,7 +832,7 @@ messageView windowSize width model page =
 
         back : Element UiId
         back =
-            Ui.button { id = Email Email.Types.BackButton, pad = Ui.paddingXY 6 0 } (Ui.text "< Inbox")
+            Ui.button { id = Email Email.Types.BackButton, pad = Ui.padXY 6 0 } (Ui.text "< Inbox")
 
         header : Element UiId
         header =

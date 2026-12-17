@@ -763,7 +763,7 @@ toggleSpacing =
 view : Ui.LazyCache UiId -> Coord UiPixels -> Model -> Element UiId
 view lazyCache windowSize model =
     Ui.el2
-        { pad = Ui.paddingXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (case model.page of
             PostsPage ->
                 case model.data of
@@ -812,7 +812,7 @@ postView : Int -> Post -> Ui.TargetSize -> Element UiId
 postView index { id, title, comments } =
     Ui.customButton2
         { id = HackerNews (HackerNews.Types.PostButton id)
-        , pad = Ui.paddingXY 0 postPadding
+        , pad = Ui.padXY 0 postPadding
         , inFront = []
         , style = Ui.NoBorderOrFill
         , borderAndFillFocus = Ui.BorderOnly { borderWidth = 2, borderColor = Color.highlightColor }
@@ -847,7 +847,7 @@ commentsView lazyCache postId title comments =
         titleSpacing
         [ Ui.rowFromLeft
             8
-            [ Ui.button2 { id = HackerNews HackerNews.Types.BackButton, pad = Ui.paddingXY 6 0 } (Ui.text2 "< Posts")
+            [ Ui.button2 { id = HackerNews HackerNews.Types.BackButton, pad = Ui.padXY 6 0 } (Ui.text2 "< Posts")
             , Ui.ellipsisText2 { color = Color.textColor, font = Sans Bold } title
             ]
         , Ui.viewport2

@@ -66,7 +66,7 @@ rows online model size =
             Coord.x size
 
         small =
-            Ui.paddingXY 6 3
+            Ui.padXY 6 3
 
         degrees value =
             String.fromInt (round value) ++ "°"

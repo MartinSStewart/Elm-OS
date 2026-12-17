@@ -973,7 +973,7 @@ view closeApp lazyCache context model size =
 
 small : Ui.Padding
 small =
-    Ui.paddingXY 6 3
+    Ui.padXY 6 3
 
 
 body : Ui.LazyCache UiId.UiId -> Context -> Model -> Ui.TargetSize -> Ui.Element UiId.UiId
@@ -1186,7 +1186,7 @@ tags context model row =
         tag : Color -> String -> Ui.Element UiId.UiId
         tag color name =
             Ui.el
-                { pad = Ui.paddingXY 4 0
+                { pad = Ui.padXY 4 0
                 , style = Ui.BorderAndFill { borderWidth = 1, borderColor = color, fillColor = Color.fillColor }
                 }
                 (Ui.colorText color (Sprite.ellipsis Sprite.Small App.sans (Units.ui 90) name))

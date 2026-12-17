@@ -283,7 +283,7 @@ view closeApp model size =
 
 small : Ui.Padding
 small =
-    Ui.paddingXY 6 3
+    Ui.padXY 6 3
 
 
 button : Install.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId

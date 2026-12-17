@@ -8,11 +8,13 @@ module Ui exposing
     , Model
     , Padding
     , Screenshot
+    , ScreenshotOrRecording
     , Source
     , Style(..)
     , TargetSize
     , ViewportData
     , ViewportModel
+    , addFrame
     , bigText
     , bottomRight
     , button
@@ -57,6 +59,7 @@ module Ui exposing
     , inFront
     , init
     , insertElement
+    , isRecording
     , lazy2
     , lazy3
     , lazy6
@@ -74,7 +77,7 @@ module Ui exposing
     , onMouseDown
     , onMouseUp
     , onWheel
-    , paddingXY
+    , padXY
     , right
     , row
     , row2
@@ -89,6 +92,7 @@ module Ui exposing
     , size
     , sourced
     , sourcesAt
+    , startRecording
     , stopMomentum
     , text
     , text2
@@ -122,6 +126,7 @@ for now: underlined text and sprites from town-collab's texture.
 
 -}
 
+import Array exposing (Array)
 import Bounds exposing (Bounds)
 import Button
 import CodeEditor
@@ -130,10 +135,13 @@ import Coord exposing (Coord)
 import Cursor exposing (Cursor)
 import Duration exposing (Duration, Seconds)
 import Image exposing (Image)
+import Kv exposing (Kv)
+import NonemptyArray exposing (NonemptyArray)
 import Quantity exposing (Quantity, Rate)
 import Scroll
 import Scrollbar
 import SeqDict exposing (SeqDict)
+import SeqSet exposing (SeqSet)
 import Sprite exposing (Triangle)
 import TextInput
 import TextInputMultiline
@@ -163,7 +171,197 @@ type Element id
 
 
 type alias Screenshot =
-    { time : Time.Posix, uiState : Model Int, uiScale : UiScale, screenshot : ElementFull Int () }
+    { time : Time.Posix, uiState : Model Int, uiScale : UiScale, screenshot : ElementFull Int Never }
+
+
+type alias ScreenshotOrRecording =
+    { set : Kv (ElementFull Int Never) (ElementFull Int Never)
+    , frames : NonemptyArray Screenshot
+    }
+
+
+startRecording : Screenshot -> ScreenshotOrRecording
+startRecording first =
+    let
+        screenshot =
+            first.screenshot
+
+        ( ui, set ) =
+            deduplicate screenshot Kv.empty
+    in
+    { set = set, frames = NonemptyArray.singleton { first | screenshot = ui } }
+
+
+addFrame : Screenshot -> ScreenshotOrRecording -> ScreenshotOrRecording
+addFrame screenshot recording =
+    let
+        ( ui, set ) =
+            deduplicate screenshot.screenshot recording.set
+    in
+    { set = set, frames = NonemptyArray.push { screenshot | screenshot = ui } recording.frames }
+
+
+isRecording : Time.Posix -> ScreenshotOrRecording -> Bool
+isRecording now screenshotOrRecording =
+    Duration.from (NonemptyArray.head screenshotOrRecording.frames).time now |> Quantity.greaterThan Duration.second
+
+
+deduplicateHelper : v -> Kv v v -> ( v, Kv v v )
+deduplicateHelper ui set =
+    case Kv.get ui set of
+        Just ui2 ->
+            ( ui2, set )
+
+        Nothing ->
+            ( ui, Kv.insert ui ui set )
+
+
+deduplicate :
+    ElementFull Int Never
+    -> Kv (ElementFull Int Never) (ElementFull Int Never)
+    -> ( ElementFull Int Never, Kv (ElementFull Int Never) (ElementFull Int Never) )
+deduplicate ui set =
+    case ui of
+        TextInput _ ->
+            deduplicateHelper ui set
+
+        TextInputMultiline record ->
+            deduplicateHelper ui set
+
+        CodeEditor record ->
+            deduplicateHelper ui set
+
+        Text record ->
+            deduplicateHelper ui set
+
+        Button data elementFull ->
+            case Kv.get ui set of
+                Just ui2 ->
+                    ( ui2, set )
+
+                Nothing ->
+                    let
+                        ( item, set2 ) =
+                            deduplicate elementFull set
+
+                        ui2 =
+                            Button data item
+                    in
+                    ( ui2, Kv.insert ui2 ui2 set2 )
+
+        Row data children ->
+            case Kv.get ui set of
+                Just ui2 ->
+                    ( ui2, set )
+
+                Nothing ->
+                    let
+                        ( children3, set4 ) =
+                            List.foldr
+                                (\child ( children2, set2 ) ->
+                                    let
+                                        ( child2, set3 ) =
+                                            deduplicate child set2
+                                    in
+                                    ( child2 :: children2, set3 )
+                                )
+                                ( [], set )
+                                children
+
+                        ui3 =
+                            Row data children3
+                    in
+                    ( ui3, Kv.insert ui3 ui3 set4 )
+
+        Column data children ->
+            case Kv.get ui set of
+                Just ui2 ->
+                    ( ui2, set )
+
+                Nothing ->
+                    let
+                        ( children3, set4 ) =
+                            List.foldr
+                                (\child ( children2, set2 ) ->
+                                    let
+                                        ( child2, set3 ) =
+                                            deduplicate child set2
+                                    in
+                                    ( child2 :: children2, set3 )
+                                )
+                                ( [], set )
+                                children
+
+                        ui3 =
+                            Column data children3
+                    in
+                    ( ui3, Kv.insert ui3 ui3 set4 )
+
+        Single data elementFull ->
+            case Kv.get ui set of
+                Just ui2 ->
+                    ( ui2, set )
+
+                Nothing ->
+                    let
+                        ( item, set2 ) =
+                            deduplicate elementFull set
+                    in
+                    deduplicateHelper (Single data item) set2
+
+        InFront data children ->
+            case Kv.get ui set of
+                Just ui2 ->
+                    ( ui2, set )
+
+                Nothing ->
+                    let
+                        ( children3, set4 ) =
+                            List.foldr
+                                (\( pos, child ) ( children2, set2 ) ->
+                                    let
+                                        ( child2, set3 ) =
+                                            deduplicate child set2
+                                    in
+                                    ( ( pos, child2 ) :: children2, set3 )
+                                )
+                                ( [], set )
+                                children
+
+                        ui3 =
+                            InFront data children3
+                    in
+                    ( ui3, Kv.insert ui3 ui3 set4 )
+
+        Quads record ->
+            deduplicateHelper ui set
+
+        Picture record ->
+            deduplicateHelper ui set
+
+        Empty ->
+            ( Empty, set )
+
+        Viewport data elementFull ->
+            case Kv.get ui set of
+                Just ui2 ->
+                    ( ui2, set )
+
+                Nothing ->
+                    let
+                        ( item, set2 ) =
+                            deduplicate elementFull set
+
+                        ui2 =
+                            Viewport data item
+                    in
+                    ( ui2, Kv.insert ui2 ui2 set2 )
+
+        Lazy id lazy elementFull ->
+            never lazy
+
+        Sourced source elementFull ->
+            deduplicate elementFull set
 
 
 type ElementFull id lazy
@@ -296,7 +494,7 @@ screenshotId maybeState acc =
     )
 
 
-screenshotList : Model id -> List (ElementFull id lazy) -> ScreenshotIds -> ( ScreenshotIds, List (ElementFull Int ()) )
+screenshotList : Model id -> List (ElementFull id lazy) -> ScreenshotIds -> ( ScreenshotIds, List (ElementFull Int Never) )
 screenshotList model elements acc =
     List.foldl
         (\element ( acc2, done ) ->
@@ -311,7 +509,7 @@ screenshotList model elements acc =
         |> Tuple.mapSecond List.reverse
 
 
-elementToScreenshotHelper : Model id -> ElementFull id lazy -> ScreenshotIds -> ( ScreenshotIds, ElementFull Int () )
+elementToScreenshotHelper : Model id -> ElementFull id lazy -> ScreenshotIds -> ( ScreenshotIds, ElementFull Int Never )
 elementToScreenshotHelper model element acc =
     case element of
         TextInput data ->
@@ -435,7 +633,7 @@ elementToScreenshotHelper model element acc =
 
 {-| How big a screenshot is, in UI pixels.
 -}
-screenshotSize : ElementFull Int () -> Coord UiPixels
+screenshotSize : ElementFull Int Never -> Coord UiPixels
 screenshotSize screenshot =
     sizeHelper screenshot
 
@@ -1187,8 +1385,8 @@ noPadding =
 
 {-| `x` on the left and right, `y` on the top and bottom.
 -}
-paddingXY : Int -> Int -> Padding
-paddingXY x y =
+padXY : Int -> Int -> Padding
+padXY x y =
     { top = y, bottom = y, left = x, right = x }
 
 

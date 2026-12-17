@@ -347,7 +347,7 @@ view closeApp network size =
 
 small : Ui.Padding
 small =
-    Ui.paddingXY 6 3
+    Ui.padXY 6 3
 
 
 rows : Network -> Ui.TargetSize -> Ui.Element UiId
@@ -502,7 +502,7 @@ joinRows model =
                         Ui.row
                             6
                             [ -- lined up with the text in the box, which is inset by its pad
-                              Ui.el { pad = Ui.paddingXY 0 4, style = Ui.NoBorderOrFill } (Ui.text "Password")
+                              Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.text "Password")
                             , passwordInput model
                             , Ui.button { id = uiId Network.Types.ShowPasswordButton, pad = small }
                                 (Ui.text
@@ -641,7 +641,7 @@ networkRow model network =
     in
     Ui.column2
         0
-        [ Ui.selectableButton2 { id = uiId (Network.Types.NetworkButton network.ssid), pad = Ui.paddingXY 4 2 }
+        [ Ui.selectableButton2 { id = uiId (Network.Types.NetworkButton network.ssid), pad = Ui.padXY 4 2 }
             (Maybe.map .ssid model.selected == Just network.ssid)
             (Ui.rowFromLeft
                 6
@@ -657,7 +657,7 @@ networkRow model network =
         , case model.selected of
             Just selected ->
                 if selected.ssid == network.ssid then
-                    Ui.el2 { pad = Ui.paddingXY 8 4, style = Ui.NoBorderOrFill } (joinRows model)
+                    Ui.el2 { pad = Ui.padXY 8 4, style = Ui.NoBorderOrFill } (joinRows model)
 
                 else
                     Ui.fixed2 Ui.empty

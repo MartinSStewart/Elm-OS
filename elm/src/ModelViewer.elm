@@ -149,7 +149,7 @@ editStyle size =
 
 small : Ui.Padding
 small =
-    Ui.paddingXY 6 3
+    Ui.padXY 6 3
 
 
 {-| The window opened.

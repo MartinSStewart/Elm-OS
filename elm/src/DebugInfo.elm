@@ -159,8 +159,8 @@ view closeApp model size =
                     Ui.row
                         8
                         [ Ui.text (id ++ " ran out of memory.")
-                        , Ui.button { id = UiId.RetryJobButton id, pad = Ui.paddingXY 6 0 } (Ui.text "Retry")
-                        , Ui.button { id = UiId.StopJobButton id, pad = Ui.paddingXY 6 0 } (Ui.text "Stop")
+                        , Ui.button { id = UiId.RetryJobButton id, pad = Ui.padXY 6 0 } (Ui.text "Retry")
+                        , Ui.button { id = UiId.StopJobButton id, pad = Ui.padXY 6 0 } (Ui.text "Stop")
                         ]
             in
             -- Scrolls when the rows are taller than the window.
@@ -218,7 +218,7 @@ view closeApp model size =
                                     8
                                     [ Ui.monoText (String.padRight 10 ' ' "Sound")
                                     , Ui.button
-                                        { id = UiId.TestSoundButton, pad = Ui.paddingXY 6 0 }
+                                        { id = UiId.TestSoundButton, pad = Ui.padXY 6 0 }
                                         (Ui.monoText "Play a test sound")
                                     ]
                                 :: List.map
@@ -273,8 +273,8 @@ brightnessLine brightness =
             Ui.row
                 8
                 [ Ui.monoText (String.padRight 10 ' ' "Backlight" ++ String.padRight 5 ' ' percent)
-                , Ui.button { id = UiId.BrightnessDownButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "-")
-                , Ui.button { id = UiId.BrightnessUpButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "+")
+                , Ui.button { id = UiId.BrightnessDownButton, pad = Ui.padXY 6 0 } (Ui.monoText "-")
+                , Ui.button { id = UiId.BrightnessUpButton, pad = Ui.padXY 6 0 } (Ui.monoText "+")
                 ]
 
         Nothing ->
@@ -288,9 +288,9 @@ volumeLine volume =
     Ui.row
         8
         [ Ui.monoText (String.padRight 10 ' ' "Volume" ++ String.padRight 6 ' ' (SoundVolume.percentText volume))
-        , Ui.button { id = UiId.VolumeDownButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "-")
-        , Ui.button { id = UiId.VolumeUpButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "+")
-        , Ui.button { id = UiId.MuteButton, pad = Ui.paddingXY 6 0 } (Ui.monoText "Mute")
+        , Ui.button { id = UiId.VolumeDownButton, pad = Ui.padXY 6 0 } (Ui.monoText "-")
+        , Ui.button { id = UiId.VolumeUpButton, pad = Ui.padXY 6 0 } (Ui.monoText "+")
+        , Ui.button { id = UiId.MuteButton, pad = Ui.padXY 6 0 } (Ui.monoText "Mute")
         ]
 
 

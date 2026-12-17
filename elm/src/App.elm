@@ -306,7 +306,7 @@ smallWindow2 { title, close } rows =
                 [ Ui.fixed2 (heading title)
                 , Ui.el2
                     { pad = { left = 0, right = 0, bottom = 0, top = 4 }, style = Ui.NoBorderOrFill }
-                    (Ui.button2 { id = close, pad = Ui.paddingXY 6 3 } (Ui.text2 "Close"))
+                    (Ui.button2 { id = close, pad = Ui.padXY 6 3 } (Ui.text2 "Close"))
                 ]
 
             -- A lambda, not `rows` itself: eco 0.2.0-rc3 then calls every function in

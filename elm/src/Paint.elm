@@ -1299,15 +1299,15 @@ title closeApp model width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Paint")
         (Ui.row 4
-            [ Ui.button { id = Paint Paint.Types.SaveButton, pad = Ui.paddingXY 8 0 } (Ui.text "Save")
+            [ Ui.button { id = Paint Paint.Types.SaveButton, pad = Ui.padXY 8 0 } (Ui.text "Save")
             , Ui.selectableButton
-                { id = Paint Paint.Types.LoadButton, pad = Ui.paddingXY 8 0 }
+                { id = Paint Paint.Types.LoadButton, pad = Ui.padXY 8 0 }
                 model.picking
                 (Ui.text "Load")
-            , Ui.button { id = Paint Paint.Types.UndoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Undo")
-            , Ui.button { id = Paint Paint.Types.RedoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Redo")
-            , Ui.button { id = Paint Paint.Types.ClearButton, pad = Ui.paddingXY 8 0 } (Ui.text "Clear")
-            , Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "×")
+            , Ui.button { id = Paint Paint.Types.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
+            , Ui.button { id = Paint Paint.Types.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
+            , Ui.button { id = Paint Paint.Types.ClearButton, pad = Ui.padXY 8 0 } (Ui.text "Clear")
+            , Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "×")
             ]
         )
 
@@ -1322,7 +1322,7 @@ view closeApp windowSize model =
             boxSize windowSize
     in
     Ui.el
-        { pad = Ui.paddingXY 8 8, style = Ui.windowBorderAndFill }
+        { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
             [ title closeApp model (Coord.xRaw windowSize - 16)
             , Ui.row gap
@@ -1388,7 +1388,7 @@ sidebar model =
              , Ui.row 4
                 (List.map (spaceButton model) [ ( Rgb, "RGB" ), ( Hsl, "HSL" ), ( Hsv, "HSV" ), ( Lab, "Lab" ) ]
                     ++ [ Ui.selectableButton
-                            { id = Paint Paint.Types.PickButton, pad = Ui.paddingXY 6 3 }
+                            { id = Paint Paint.Types.PickButton, pad = Ui.padXY 6 3 }
                             model.pickingColor
                             (Ui.text "Pick")
                        ]
@@ -1444,7 +1444,7 @@ rectangle color w h =
 
 spaceButton : Model -> ( Space, String ) -> Element UiId
 spaceButton model ( space, name ) =
-    Ui.selectableButton { id = Paint (Paint.Types.SpaceButton space), pad = Ui.paddingXY 6 3 }
+    Ui.selectableButton { id = Paint (Paint.Types.SpaceButton space), pad = Ui.padXY 6 3 }
         (space == model.space)
         (Ui.text name)
 
@@ -1563,11 +1563,11 @@ picker box model =
                     (\picture ->
                         Ui.leftAndRight width
                             (Ui.button
-                                { id = Paint (Paint.Types.SavedButton picture.name), pad = Ui.paddingXY 8 3 }
+                                { id = Paint (Paint.Types.SavedButton picture.name), pad = Ui.padXY 8 3 }
                                 (Ui.text picture.name)
                             )
                             (Ui.button
-                                { id = Paint (Paint.Types.DeleteButton picture.name), pad = Ui.paddingXY 8 3 }
+                                { id = Paint (Paint.Types.DeleteButton picture.name), pad = Ui.padXY 8 3 }
                                 (Ui.text "Delete")
                             )
                     )
@@ -1577,8 +1577,8 @@ picker box model =
             Ui.leftAndRight width
                 (Ui.text spriteTitle)
                 (Ui.row 4
-                    [ Ui.button { id = Paint (Paint.Types.SpriteButton name 1), pad = Ui.paddingXY 8 3 } (Ui.text "1x")
-                    , Ui.button { id = Paint (Paint.Types.SpriteButton name 2), pad = Ui.paddingXY 8 3 } (Ui.text "2x")
+                    [ Ui.button { id = Paint (Paint.Types.SpriteButton name 1), pad = Ui.padXY 8 3 } (Ui.text "1x")
+                    , Ui.button { id = Paint (Paint.Types.SpriteButton name 2), pad = Ui.padXY 8 3 } (Ui.text "2x")
                     ]
                 )
     in
@@ -1595,14 +1595,14 @@ picker box model =
 
 sizeButton : Model -> ( Int, Int ) -> Element UiId
 sizeButton model ( across, down ) =
-    Ui.selectableButton { id = Paint (Paint.Types.SizeButton across down), pad = Ui.paddingXY 6 3 }
+    Ui.selectableButton { id = Paint (Paint.Types.SizeButton across down), pad = Ui.padXY 6 3 }
         (across == model.canvas.across && down == chunksDown model.canvas)
         (Ui.text (String.fromInt (across * chunkSize) ++ " × " ++ String.fromInt (down * chunkSize)))
 
 
 toolButton : Model -> ( Paint.Types.Tool, String ) -> Element UiId
 toolButton model ( tool, name ) =
-    Ui.selectableButton { id = Paint (Paint.Types.ToolButton tool), pad = Ui.paddingXY 6 3 }
+    Ui.selectableButton { id = Paint (Paint.Types.ToolButton tool), pad = Ui.padXY 6 3 }
         (tool == model.tool)
         (Ui.text name)
 
@@ -1614,7 +1614,7 @@ swatchSize =
 
 colorButton : Model -> Int -> Color -> Element UiId
 colorButton model index color =
-    Ui.selectableButton { id = Paint (Paint.Types.ColorButton index), pad = Ui.paddingXY 3 3 }
+    Ui.selectableButton { id = Paint (Paint.Types.ColorButton index), pad = Ui.padXY 3 3 }
         (color == model.color)
         (Ui.triangles
             { size = Coord.xy swatchSize swatchSize
@@ -1631,7 +1631,7 @@ brushButton model radius =
         s =
             toFloat swatchSize
     in
-    Ui.selectableButton { id = Paint (Paint.Types.BrushButton radius), pad = Ui.paddingXY 3 3 }
+    Ui.selectableButton { id = Paint (Paint.Types.BrushButton radius), pad = Ui.padXY 3 3 }
         (radius == model.brush)
         (Ui.triangles
             { size = Coord.xy swatchSize swatchSize
