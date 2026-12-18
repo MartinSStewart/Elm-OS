@@ -1,4 +1,4 @@
-//! Code the host's programs share: the texture atlas, the image texture, the CPU rasteriser, and the
+//! Code the host's programs share: the texture atlas and the image texture as Elm writes them, the CPU rasteriser, and the
 //! kernel's display (KMS) interface.
 pub mod atlas;
 pub mod cursor;
@@ -7,4 +7,3 @@ pub mod images;
 pub mod msglog;
 mod font;
 pub mod raster;
-pub mod sprites;

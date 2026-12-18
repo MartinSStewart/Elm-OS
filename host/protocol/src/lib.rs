@@ -333,6 +333,17 @@ pub enum Effect {
     MountRemovable,
     /// Reads a whole file (at most 16 MiB). Answered with `ToElm::File`.
     ReadFile { path: String },
+    /// Writes coverage (one byte a pixel, 0 to 255) into the texture atlas
+    /// (common/src/atlas.rs), `width` to a row, as many rows as `pixels` holds, with the
+    /// top left one at left, top. What falls outside the atlas is dropped. Elm makes the
+    /// atlas (elm/src/Atlas.elm) and sends all of it as each program starts. No answer.
+    WriteAtlas {
+        left: u32,
+        top: u32,
+        width: u32,
+        #[serde(with = "serde_bytes")]
+        pixels: Vec<u8>,
+    },
 }
 
 /// A sound for the audio process: 16-bit little-endian samples, `channels` (1 or 2) of
@@ -944,6 +955,7 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::AudioSamples { .. } => "AudioSamples",
         Effect::MountRemovable => "MountRemovable",
         Effect::ReadFile { .. } => "ReadFile",
+        Effect::WriteAtlas { .. } => "WriteAtlas",
     }
 }
 
@@ -1025,9 +1037,10 @@ mod tests {
             Effect::AudioSamples { .. } => "audioSamples",
             Effect::MountRemovable => "mountRemovable",
             Effect::ReadFile { .. } => "readFile",
+            Effect::WriteAtlas { .. } => "writeAtlas",
         }
     }
-    const EFFECT_TAGS: usize = 38;
+    const EFFECT_TAGS: usize = 39;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {

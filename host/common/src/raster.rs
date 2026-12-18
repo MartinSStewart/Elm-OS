@@ -182,15 +182,15 @@ pub fn fill_triangle_rows(back: &mut [u32], stride: usize, w: u32, y0: u32, y1: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{atlas, sprites};
 
     /// A 64 x 40 rectangle showing the dot grid tile repeated: a dot every 16 pixels,
     /// nothing else, whether sampled by the nearest pixel or bilinearly.
     #[test]
     fn a_tile_repeats() {
-        let a = atlas::build();
-        let dots = sprites::find("dot-grid", 1);
-        let [tx, ty, tw, th] = [dots.fill[0], dots.fill[1], dots.width, dots.height].map(|n| n as u16);
+        // A 16 x 16 tile at 100, 3600 with one dot in it, at 8, 8.
+        let mut a = vec![0u8; ATLAS_W * ATLAS_H];
+        a[3608 * ATLAS_W + 108] = 255;
+        let [tx, ty, tw, th] = [100u16, 3600, 16, 16];
         let (u0, v0) = (tx as f32, ty as f32);
         let (w, h) = (64u32, 40u32);
         for linear in [0, 1] {
@@ -225,7 +225,7 @@ mod tests {
                 images[at..at + 4].copy_from_slice(p);
             }
         }
-        let a = atlas::build();
+        let a = vec![0u8; ATLAS_W * ATLAS_H];
         let textures = Textures { atlas: &a, images: &images };
         let corner = |x: f32, y: f32| [x, y, 10.0 + x, 20.0 + y];
         let (tl, tr, bl, br) = (corner(0.0, 0.0), corner(4.0, 0.0), corner(0.0, 2.0), corner(4.0, 2.0));

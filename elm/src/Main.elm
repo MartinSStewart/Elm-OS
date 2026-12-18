@@ -19,6 +19,7 @@ import App
 import AsciiCollab
 import AsciiCollab.Types
 import Async
+import Atlas
 import Audio exposing (Audio)
 import BootInfo
 import Bounds exposing (Bounds)
@@ -1825,7 +1826,10 @@ step event unnoted =
                 , install = Install.programStarted model.install
               }
             , -- Also to know whether Elm OS started from the USB stick (Install.fromUsbStick).
-              [ Effect.ListDisks ]
+              Effect.ListDisks
+                -- The host's texture atlas is the last program's, or empty: this one's
+                -- own, made from elm/assets.
+                :: List.map Effect.WriteAtlas (Atlas.writes ())
             )
 
         BootInfo bootInput ->

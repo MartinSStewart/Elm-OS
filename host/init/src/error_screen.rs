@@ -8,7 +8,8 @@
 //!   - /init panicked just now, on a thread other than the host thread: the message.
 //!     Enter restarts the computer, since the rest of the host may not work now.
 //!
-//! Text is in town-collab's pixel font (font.rs), which the atlas always has.
+//! Text is in town-collab's pixel font (font.rs), from the host's own atlas
+//! (atlas::for_error_screen), which the renderers sample in place of Elm's meanwhile.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;

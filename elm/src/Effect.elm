@@ -169,6 +169,11 @@ type Effect
     | MountRemovable
       -- A whole file (at most 16 MiB), answered with HostMessage.File.
     | ReadFile String
+      -- Coverage (one byte a pixel, 0 to 255) into the texture atlas (2048 x 4096, see
+      -- Atlas.elm), `width` to a row, as many rows as `pixels` holds, with the top left
+      -- one at left, top. The host keeps what it is sent; Main sends the whole atlas as
+      -- each program starts.
+    | WriteAtlas { left : Int, top : Int, width : Int, pixels : Bytes }
 
 
 type PowerAction
@@ -501,3 +506,8 @@ encode effect =
 
         ReadFile path ->
             Postcard.variant 37 [ Postcard.string path ]
+
+        WriteAtlas { left, top, width, pixels } ->
+            Postcard.variant
+                38
+                [ Postcard.unsigned left, Postcard.unsigned top, Postcard.unsigned width, Postcard.bytes pixels ]

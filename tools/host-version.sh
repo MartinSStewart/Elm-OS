@@ -8,8 +8,8 @@
 # The Elm program is one static binary that talks to the host only over its socket, so
 # what it needs from the host is that socket's protocol: the messages (Effect, ToElm)
 # and how they are framed, all in host/protocol (src/lib.rs, src/link.rs; host/link
-# includes link.rs), and the texture atlas Elm draws from (its size and Noto Sans's
-# glyphs, and its sprites). So this is a SHA-256 of those, without comments, blank lines or tests: a
+# includes link.rs), and the sizes of the textures Elm writes into (the atlas and the
+# image texture). So this is a SHA-256 of those, without comments, blank lines or tests: a
 # change to the rest of the host, the kernel or wpa_supplicant (or to a comment) keeps it, and devices keep taking new builds; they keep their own host
 # until the stick is flashed again.
 #
@@ -26,14 +26,10 @@ for f in host/protocol/src/lib.rs host/protocol/src/link.rs; do
   # Up to the tests; without // comments (doc comments too) and blank lines.
   sed -e '/^#\[cfg(test)\]/,$d' -e 's://.*$::' -e 's/[[:space:]]*$//' -e '/^$/d' "$f"
 done
-# The texture atlas too: Elm has where each glyph is in it compiled in (NotoSans.elm,
-# Sprite.elm), so a build for another atlas draws the wrong glyphs. atlas.rs places
-# the pixel font and cursor, make-noto-sans.py (noto_sans.rle) the rest.
-sed -e 's://.*$::' -e 's/[[:space:]]*$//' -e '/^$/d' host/common/src/atlas.rs
-# And the image texture's size, which Elm places its pictures in.
-sed -e '/^#\[cfg(test)\]/,$d' -e 's://.*$::' -e 's/[[:space:]]*$//' -e '/^$/d' host/common/src/images.rs
-sha256sum < host/common/src/noto_sans.rle
-# The sprites, which Elm draws from where the host packs them (elm/src/Sprites.elm,
-# made by host/common/src/sprites.rs).
-cat host/common/src/sprites.rs sprites/*.webp sprites/hot-spots.txt | sha256sum
+# The textures' sizes, which Elm places its glyphs, sprites and pictures in. What is in
+# the atlas is Elm's (elm/src/Atlas.elm, from elm/assets), so a new font or sprite needs
+# no flash.
+for f in host/common/src/atlas.rs host/common/src/images.rs; do
+  sed -e '/^#\[cfg(test)\]/,$d' -e 's://.*$::' -e 's/[[:space:]]*$//' -e '/^$/d' "$f"
+done
 } | sha256sum | cut -d' ' -f1

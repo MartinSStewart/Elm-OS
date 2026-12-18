@@ -90,6 +90,7 @@ effects =
     , Effect.AudioSamples { startMs = 1796342400010.5, samples = byteList [ 0, 0, 1, 0 ], more = True }
     , Effect.MountRemovable
     , Effect.ReadFile "/media/sdb1/Songs/Für Elise.mid"
+    , Effect.WriteAtlas { left = 5, top = 3600, width = 3, pixels = byteList [ 0, 128, 255, 255, 64, 0 ] }
     , Effect.Render
         (\() ->
             [ { display = 33, triangles = Sprite.atlasRectangle Color.white (Coord.xy 0 0) (Coord.xy 10 10) ( 4, 3588 ) }

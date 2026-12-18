@@ -22,7 +22,7 @@
 //!   {"t":"boot","initMs":I,"elmMs":E,"frameMs":F}   once, when the first frame is on screen
 
 use common::atlas::{self, Tri};
-use common::images;
+use common::images::{self, Texture};
 use common::cursor::Picture;
 use protocol::{Display, FrameTiming, PowerAction, ToElm};
 
@@ -57,7 +57,7 @@ const FRAME_TIMEOUT: f64 = 1.0;
 
 enum Renderer {
     Gpu(Gpu),
-    Cpu(CpuDisplay, &'static [u8]), // and the atlas
+    Cpu(CpuDisplay),
     Nothing,
 }
 
@@ -98,8 +98,13 @@ struct Host {
     /// The image texture (common/src/images.rs), as Elm wrote it: the CPU renderer
     /// draws from it, and a GPU renderer that starts gets all of it.
     images: Vec<u8>,
-    /// What Elm wrote into it that the GPU renderer hasn't been sent yet.
-    image_writes: Vec<images::Write>,
+    /// The texture atlas (common/src/atlas.rs), the same way.
+    atlas: Vec<u8>,
+    /// The GPU renderer's atlas is the error screen's (atlas::for_error_screen), not
+    /// Elm's, since it last drew one.
+    gpu_has_error_atlas: bool,
+    /// What was written into either texture that the GPU renderer hasn't been sent yet.
+    texture_writes: Vec<images::Write>,
     /// The last few sleeps (`PowerAction::Sleep`), for the Debug app.
     sleeps: std::collections::VecDeque<protocol::SleepReport>,
     /// When to tell Elm again that the lid is still closed, after a sleep that ended
@@ -132,7 +137,7 @@ impl Host {
             .iter()
             .map(|o| display(&o.out))
             .collect();
-        self.renderer = Renderer::Cpu(d, atlas::shared());
+        self.renderer = Renderer::Cpu(d);
         true
     }
 
@@ -168,7 +173,7 @@ impl Host {
         let (id, lx, ly) = (d.id, x - d.x - self.cursor_hot.0, y - d.y - self.cursor_hot.1);
         match &mut self.renderer {
             Renderer::Gpu(g) => g.cursor_move(id, lx, ly),
-            Renderer::Cpu(d, _) => d.cursor_move(i, lx, ly),
+            Renderer::Cpu(d) => d.cursor_move(i, lx, ly),
             Renderer::Nothing => {}
         }
     }
@@ -180,7 +185,7 @@ impl Host {
         let fill = self.cursor_fill;
         match &mut self.renderer {
             Renderer::Gpu(g) => self.cursor_stale = !g.cursor_redraw(fill, &self.cursor_picture),
-            Renderer::Cpu(d, _) => {
+            Renderer::Cpu(d) => {
                 if !d.cursor_draw(&self.cursor_picture.plane_image(fill), self.cursor_picture.hot) {
                     self.hw_cursor = false;
                 }
@@ -201,13 +206,24 @@ impl Host {
         self.cpu_next_at = None;
     }
 
-    fn draw(&mut self, scenes: &Scenes) {
+    /// Draws the scenes, sampling Elm's atlas, or the error screen's.
+    fn draw(&mut self, scenes: &Scenes, error_screen: bool) {
         if let Renderer::Gpu(g) = &mut self.renderer {
-            if g.send_frame(&self.image_writes, scenes) {
-                self.image_writes.clear();
+            // Its one atlas texture gets all of the other atlas when that one is needed.
+            if error_screen != self.gpu_has_error_atlas {
+                let atlas: &[u8] = if error_screen { atlas::for_error_screen() } else { &self.atlas };
+                self.texture_writes.retain(|w| w.texture != Texture::Atlas);
+                self.texture_writes.push(images::Write::everything(Texture::Atlas, atlas));
+                self.gpu_has_error_atlas = error_screen;
+            } else if error_screen {
+                // Elm's writes wait in `atlas` until the error screen is gone.
+                self.texture_writes.retain(|w| w.texture != Texture::Atlas);
+            }
+            if g.send_frame(&self.texture_writes, scenes) {
+                self.texture_writes.clear();
                 return;
             }
-            self.image_writes.clear();
+            self.texture_writes.clear();
             log!("host", "GPU renderer stopped; drawing on the CPU");
             self.renderer = Renderer::Nothing; // stops it, so we can take the display
             let before = self.displays.clone();
@@ -219,7 +235,8 @@ impl Host {
                 self.send_displays();
             }
         }
-        if let Renderer::Cpu(d, atlas) = &mut self.renderer {
+        if let Renderer::Cpu(d) = &mut self.renderer {
+            let atlas: &[u8] = if error_screen { atlas::for_error_screen() } else { &self.atlas };
             let textures = raster::Textures { atlas, images: &self.images };
             for i in 0..d.outputs.len() {
                 let o = &mut d.outputs[i];
@@ -232,6 +249,18 @@ impl Host {
                 }
                 d.present(i);
             }
+        }
+    }
+
+    /// Keeps what Elm wrote into a texture, and passes it on to the GPU renderer.
+    fn write_texture(&mut self, write: images::Write) {
+        let Some(write) = write.clipped() else { return };
+        write.apply(match write.texture {
+            Texture::Atlas => &mut self.atlas,
+            Texture::Images => &mut self.images,
+        });
+        if matches!(self.renderer, Renderer::Gpu(_)) {
+            self.texture_writes.push(write);
         }
     }
 
@@ -255,11 +284,16 @@ impl Host {
     fn open_renderer(&mut self) {
         self.displays.clear();
         if let Some(g) = Gpu::start(self.software_cursor) {
-            // A new renderer has an empty image texture: it gets all of ours with its
-            // first frame (just what was written, if nothing was before).
+            // A new renderer has empty textures: it gets all of ours with its first
+            // frame (just what was written, if nothing was before).
+            self.texture_writes.clear();
             if self.images.iter().any(|&b| b != 0) {
-                self.image_writes = vec![images::Write::everything(&self.images)];
+                self.texture_writes.push(images::Write::everything(Texture::Images, &self.images));
             }
+            if self.atlas.iter().any(|&b| b != 0) {
+                self.texture_writes.push(images::Write::everything(Texture::Atlas, &self.atlas));
+            }
+            self.gpu_has_error_atlas = false;
             self.displays = g.displays.clone();
             self.hw_cursor = g.cursor_plane;
             self.renderer = Renderer::Gpu(g);
@@ -451,7 +485,7 @@ impl Host {
                     let scale = scale.clamp(1, 4) as usize;
                     let spot = |[x, y]: [u32; 2]| [x as usize, y as usize];
                     let picture = Picture::from_atlas(
-                        atlas::shared(),
+                        &self.atlas,
                         image.width as usize,
                         image.height as usize,
                         spot([image.hot_x, image.hot_y]),
@@ -520,12 +554,10 @@ impl Host {
                 Effect::TlsSend { id, data } => tls_socket::send(&id, data),
                 Effect::TlsClose { id } => tls_socket::close(&id),
                 Effect::WriteImage { left, top, width, pixels } => {
-                    if let Some(write) = (images::Write { left, top, width, pixels }).clipped() {
-                        write.apply(&mut self.images);
-                        if matches!(self.renderer, Renderer::Gpu(_)) {
-                            self.image_writes.push(write);
-                        }
-                    }
+                    self.write_texture(images::Write { texture: Texture::Images, left, top, width, pixels })
+                }
+                Effect::WriteAtlas { left, top, width, pixels } => {
+                    self.write_texture(images::Write { texture: Texture::Atlas, left, top, width, pixels })
                 }
                 Effect::Build { modules, running } => crate::build::request(modules, running),
                 Effect::ListDisks => crate::install::list(),
@@ -557,12 +589,14 @@ impl Host {
         }
         if let Some(mut scenes) = scene {
             // An error screen (error_screen.rs) is drawn in place of Elm's frames.
-            if let Some(error) = self.error_scenes() {
+            let error = self.error_scenes();
+            let error_screen = error.is_some();
+            if let Some(error) = error {
                 scenes = error;
             }
             let start = now();
             let asked = self.awaiting_render.then_some(self.asked_at);
-            self.draw(&scenes);
+            self.draw(&scenes, error_screen);
             if let Some(asked) = asked {
                 let done = now();
                 let ms = |s: f64| (s * 1000.0) as f32;
@@ -681,8 +715,10 @@ pub fn run() -> ! {
         inputs: Inputs::new(&Area::single(640, 480)),
         elm_started_at: None,
         program: 0,
-        images: images::empty(),
-        image_writes: Vec::new(),
+        images: Texture::Images.empty(),
+        atlas: Texture::Atlas.empty(),
+        gpu_has_error_atlas: false,
+        texture_writes: Vec::new(),
         sleeps: std::collections::VecDeque::new(),
         sleep_retry: sleep::Retry::new(),
         sleep_again_at: None,
@@ -785,7 +821,7 @@ pub fn run() -> ! {
         // by Elm's next frame).
         if error_screen::changed() == Some(true) {
             if let Some(scenes) = host.error_scenes() {
-                host.draw(&scenes);
+                host.draw(&scenes, true);
             }
         }
         if fds[2].revents != 0 && hotplug.as_ref().is_some_and(|h| h.read()) {

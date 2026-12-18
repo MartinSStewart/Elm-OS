@@ -3,8 +3,6 @@ module Wire exposing
     , Value
     , andMap
     , asset
-    , assetFile
-    , assetKey
     , decodeArray
     , decodeBool
     , decodeBytes
@@ -526,29 +524,13 @@ decodeLargeData typeName format older dec =
             )
 
 
-{-| An asset (an exposed value of a module in elm/assets, see tools/wire's Generate.elm):
-the value its build stored under `key` (`assetKey`), read with `dec` when it is first used.
+{-| A file of elm/assets (tools/assets/gen.js writes the Assets modules, made of these):
+`key` names its copy in the build's assets, saved as `encodeBytes` writes it, read with
+`dec` when it is first used.
 -}
 asset : String -> Decoder a -> String -> LargeData a
 asset typeName dec key =
     LargeData.asset typeName (BD.decode dec) key
-
-
-{-| A file of elm/assets/files, for asset modules (AssetFiles.elm, which
-tools/assets/run.js writes when the program is built, is made of these): `key` names
-its copy in the build's assets, saved as `encodeBytes` writes it.
--}
-assetFile : String -> Bytes
-assetFile key =
-    LargeData.get (asset "Bytes.Bytes" decodeBytes key)
-
-
-{-| Stores an asset's value when the program is built (AssetGen.elm, which tools/wire
-writes): its key, which `asset` reads it back with.
--}
-assetKey : String -> Int -> (a -> Value) -> Decoder a -> a -> String
-assetKey typeName format enc dec value =
-    LargeData.store typeName format (\v -> BE.encode (enc v)) dec (LargeData.set value)
 
 
 decodeBool : Decoder Bool

@@ -181,7 +181,7 @@ boots it as a desktop with wired Ethernet and no wifi. Extra kernel options can 
 | `host/init/src/net/` | Networking thread: `wpa_supplicant`, DHCP, `/etc/resolv.conf` |
 | `host/init/src/persist.rs` | Mounts the "Elm OS data" partition and writes Elm's files on it |
 | `host/gpu/` | GPU renderer (`/usr/bin/elmos-gpu`): EGL + OpenGL ES 2 on GBM/KMS |
-| `host/common/` | Shared: the texture atlas (pixel font, Noto Sans glyphs), the CPU rasteriser, DRM/KMS ioctls |
+| `host/common/` | Shared: the texture atlas and image texture as Elm writes them, the CPU rasteriser, DRM/KMS ioctls |
 | `host/dev/` | `make dev`: stands in for `/init` on your desktop, to run the Elm program in a window |
 | `host/protocol/` | Every message between Elm and the host as Rust types, with an example of each (`examples.json`) that both sides are tested against |
 | `hostap/` | Build configs for `wpa_supplicant` and `hostapd` (internal crypto, no OpenSSL) |
@@ -234,7 +234,8 @@ boots it as a desktop with wired Ethernet and no wifi. Extra kernel options can 
 - Elm draws only when the host sends a `frame` message, which follows the display's refresh.
   Each frame is 56 bytes per triangle (three corners of screen and atlas coordinates as
   32-bit floats, plus a colour and whether the atlas is sampled bilinearly or by the nearest
-  pixel), all sampling one texture atlas (`host/common/src/atlas.rs`).
+  pixel), all sampling one texture atlas (`host/common/src/atlas.rs`), which Elm makes
+  (`elm/src/Atlas.elm`) and sends as it starts.
   They go out on a bytes port, which eco lends to the host without encoding or copying, and
   the host hands them to the renderer nearly as they are. With JSON, encoding and parsing
   them took most of Elm's time per frame: `make measure-frames` measured 88 ms per frame
@@ -339,36 +340,30 @@ and that freezing shares what didn't change (`tools/wire/test/freeze`).
 Version 2 of Elm OS's own Model added `upgradingTo` (below); a Model saved by a version 1 build
 was checked to come back in a version 2 one, migrated.
 
-### Assets: data made when the program is built
+### Assets: files the program reads from disk
 
-A module in `elm/assets` is an *asset module*: each value it exposes (with a type annotation, no
-type variables and no LargeData in it) is made when the program is built, not when it runs, and
-kept on disk. The program uses it as a `LargeData` from `Assets.<Module>`, which tools/wire writes:
+Every file under `elm/assets` is an *asset*: the program has it as `LargeData Bytes`, read
+from disk the first time it is used and dropped from memory like any LargeData, so neither
+its bytes nor any code for them are in the program. A file's module is its folder's and its
+name is its file name's: `elm/assets/Sprites/cursor-arrow.1x.webp` is
+`Assets.Sprites.cursor_arrow_1x_webp` (a file directly in `elm/assets` is in `Assets`):
 
 ```elm
--- elm/assets/Levels.elm
-levels : List Level
-levels =
-    Level.decode AssetFiles.levels_bin
-
--- in the program
-LargeData.get Assets.Levels.levels
+LargeData.get Assets.Midi.cave_story_piano_mid
 ```
 
-The files in `elm/assets/files` are `AssetFiles.<name>` (`levels.bin` is `levels_bin`), as `Bytes`,
-for asset modules only. `make` runs the asset modules in Node (tools/wire writes `AssetGen.elm`,
-`tools/assets/run.js` runs it), so neither their code nor the files nor the values are in the
-program: each value is a file of the build's (`build/assets/assets`, `/usr/lib/elmos/assets`, or a
-build's `assets` beside its program on the data disk), read the first time it is used and dropped
-from memory like any LargeData. A snapshot that reaches one copies its file to `/data/large`, so a
-later build without it still reads the Model. They are made again whenever the Elm code or the
-files change. `Assets/*.elm` and `AssetKeys.elm` (the files' keys) are checked in, like
-`Generated/ModelTree.elm`; elm/src's `Assets/*.elm` read with `Wire.fail` (the types' decoders are
-only in what tools/wire writes, which always writes the program's copy from them). The MIDI app's
-songs (`elm/assets/MidiSongs.elm`) and the paint program's sprite pixels (`SpritePixels.elm`,
-written by `make` from sprites/) are assets. A build on the computer (Code app) keeps the running build's assets: it
-can't make them again yet, so tools/wire stops it when an asset's type has changed.
-`make test-wire` and `make test-largedata` test them.
+`make` (`tools/assets/gen.js`) writes those modules into `elm/src/Assets` (checked in, like
+`Generated/ModelTree.elm`, so the Code app and elm-review see them) and the files, named by
+their SHA-256, into `build/assets/assets`. Each build has its own copy (`/usr/lib/elmos/assets`,
+or a build's `assets` beside its program on the data disk). A snapshot that reaches one
+copies its file to `/data/large`, so a later build without it still reads the Model. A build
+on the computer (Code app) keeps the running build's assets.
+
+The assets are the MIDI app's songs (`elm/assets/Midi`) and everything in the texture atlas:
+Noto Sans and the pixel font (`elm/assets/Fonts`) and the sprites (`elm/assets/Sprites`, see
+`elm/src/Sprites.elm`). Elm makes the atlas from them (`elm/src/Atlas.elm`, with a lossless
+WebP decoder in `elm/src/WebP.elm`) and sends it to the host as each program starts, so a new
+font or sprite needs no flash. `make atlas` writes it as `build/atlas.png`.
 
 ### Switching builds without restarting
 
