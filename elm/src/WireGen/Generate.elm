@@ -126,6 +126,7 @@ builtins =
         , ( ( "Dict", "Dict" ), Builtin "Wire.encodeDict" "Wire.decodeDict" [ 0, 1 ] )
         , ( ( "SeqSet", "SeqSet" ), Builtin "Wire.encodeSeqSet" "Wire.decodeSeqSet" [ 0 ] )
         , ( ( "SeqDict", "SeqDict" ), Builtin "Wire.encodeSeqDict" "Wire.decodeSeqDict" [ 0, 1 ] )
+        , ( ( "Kv", "Kv" ), Builtin "Wire.encodeKv" "Wire.decodeKv" [ 0, 1 ] )
         , ( ( "Maybe", "Maybe" ), Builtin "Wire.encodeMaybe" "Wire.decodeMaybe" [ 0 ] )
         , ( ( "Result", "Result" ), Builtin "Wire.encodeResult" "Wire.decodeResult" [ 0, 1 ] )
         , ( ( "Quantity", "Quantity" ), Builtin "Wire.encodeQuantity" "Wire.decodeQuantity" [ 0 ] )
@@ -1907,6 +1908,29 @@ fuzzFile ctx modules snapshotReached versions modelKey =
                , "    Fuzz.map (Wire.encodeList identity) (upTo depth most item)"
                , ""
                , ""
+               , "{-| A type argument's fuzzer: Nothing when the type is used with Never there, so"
+               , "nothing can be made of it."
+               , "-}"
+               , "present : Maybe (Fuzzer Bytes.Encode.Encoder) -> Fuzzer Bytes.Encode.Encoder"
+               , "present fuzzer ="
+               , "    Maybe.withDefault (Fuzz.invalid \"a value of type Never\") fuzzer"
+               , ""
+               , ""
+               , "{-| `fuzzer`, unless one of `needs` is Nothing (a Never)."
+               , "-}"
+               , "when : List (Maybe (Fuzzer Bytes.Encode.Encoder)) -> Fuzzer Bytes.Encode.Encoder -> Maybe (Fuzzer Bytes.Encode.Encoder)"
+               , "when needs fuzzer ="
+               , "    case needs of"
+               , "        [] ->"
+               , "            Just fuzzer"
+               , ""
+               , "        (Just _) :: rest ->"
+               , "            when rest fuzzer"
+               , ""
+               , "        Nothing :: _ ->"
+               , "            Nothing"
+               , ""
+               , ""
                , "maybe : Int -> Fuzzer Bytes.Encode.Encoder -> Fuzzer Bytes.Encode.Encoder"
                , "maybe depth item ="
                , "    if depth >= fuzzDepth then"
@@ -2318,6 +2342,9 @@ projTy ctx old new =
                 ( "SeqDict", "SeqDict" ) ->
                     copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
 
+                ( "Kv", "Kv" ) ->
+                    copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
+
                 ( "Maybe", "Maybe" ) ->
                     copy ("(Wire.decodeMaybe " ++ one ++ ")") "(Wire.encodeMaybe identity)"
 
@@ -2353,7 +2380,7 @@ fuzzDef ctx modules def =
         signature =
             fuzzName key
                 ++ " : Int -> "
-                ++ String.concat (List.map (\_ -> "Fuzzer Bytes.Encode.Encoder -> ") params)
+                ++ String.concat (List.map (\_ -> "Maybe (Fuzzer Bytes.Encode.Encoder) -> ") params)
                 ++ "Fuzzer Bytes.Encode.Encoder"
 
         unsaved =
@@ -2374,25 +2401,48 @@ fuzzDef ctx modules def =
 
                     else
                         let
-                            variant ( ctor, tys ) =
+                            fuzzer ( ctor, tys ) =
                                 if List.isEmpty tys then
                                     "Fuzz.constant (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ " [])"
 
                                 else
                                     "Fuzz.map (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ ") (Fuzz.sequence [ " ++ String.join ", " (List.map (fuzzTy ctx) tys) ++ " ])"
 
+                            -- A variant that holds a Never (such as `Lazy lazy` in an
+                            -- `ElementFull Int Never`) has no values, so it is left out.
+                            anyNeeds =
+                                List.any (\( _, tys ) -> not (List.isEmpty (List.concatMap fuzzNeeds tys))) variants
+
+                            variant ( ctor, tys ) =
+                                if anyNeeds then
+                                    case List.concatMap fuzzNeeds tys of
+                                        [] ->
+                                            "Just (" ++ fuzzer ( ctor, tys ) ++ ")"
+
+                                        needs ->
+                                            "when [ " ++ String.join ", " needs ++ " ] (" ++ fuzzer ( ctor, tys ) ++ ")"
+
+                                else
+                                    fuzzer ( ctor, tys )
+
+                            oneOf list =
+                                if anyNeeds then
+                                    "Fuzz.oneOf (List.filterMap identity [ " ++ String.join ", " (List.map variant list) ++ " ])"
+
+                                else
+                                    "Fuzz.oneOf [ " ++ String.join ", " (List.map variant list) ++ " ]"
+
                             base =
                                 List.filter (\( _, tys ) -> not (List.any leadsBack tys)) variants
                         in
                         if List.isEmpty base || List.length base == List.length variants then
-                            "Fuzz.oneOf [ " ++ String.join ", " (List.map variant variants) ++ " ]"
+                            oneOf variants
 
                         else
-                            "if depth >= fuzzDepth then\n        Fuzz.oneOf [ "
-                                ++ String.join ", " (List.map variant base)
-                                ++ " ]\n\n    else\n        Fuzz.oneOf [ "
-                                ++ String.join ", " (List.map variant variants)
-                                ++ " ]"
+                            "if depth >= fuzzDepth then\n        "
+                                ++ oneOf base
+                                ++ "\n\n    else\n        "
+                                ++ oneOf variants
 
                 Alias ty ->
                     fuzzTy ctx ty
@@ -2427,7 +2477,7 @@ directRefs ty =
 
 emptyable : List Key
 emptyable =
-    [ ( "List", "List" ), ( "Array", "Array" ), ( "Set", "Set" ), ( "Dict", "Dict" ), ( "SeqSet", "SeqSet" ), ( "SeqDict", "SeqDict" ), ( "Maybe", "Maybe" ) ]
+    [ ( "List", "List" ), ( "Array", "Array" ), ( "Set", "Set" ), ( "Dict", "Dict" ), ( "SeqSet", "SeqSet" ), ( "SeqDict", "SeqDict" ), ( "Kv", "Kv" ), ( "Maybe", "Maybe" ) ]
 
 
 reachableFrom : Dict Key (Set Key) -> Key -> Set Key
@@ -2448,6 +2498,56 @@ reachableFrom graph start =
     go (Set.toList (Dict.get start graph |> Maybe.withDefault Set.empty)) Set.empty
 
 
+{-| What a value of `ty` can't be made without, as expressions of type
+`Maybe (Fuzzer Bytes.Encode.Encoder)`: `Nothing` for a Never, and the fuzzer of each type
+variable it holds (Nothing when the type is used with Never there). A List, a Maybe and
+the like can be empty, and the program's own types are taken to have a variant without
+it, so what they hold isn't counted.
+-}
+fuzzNeeds : Ty -> List String
+fuzzNeeds ty =
+    case ty of
+        TVar v ->
+            [ "fz_p_" ++ v ]
+
+        TTuple items ->
+            List.concatMap fuzzNeeds items
+
+        TRecord fields ->
+            List.concatMap (Tuple.second >> fuzzNeeds) fields
+
+        TNamed ( "Basics", "Never" ) _ ->
+            [ "Nothing" ]
+
+        TNamed key args ->
+            if List.member key emptyable then
+                []
+
+            else if Dict.member key builtins then
+                List.concatMap fuzzNeeds args
+
+            else
+                []
+
+        _ ->
+            []
+
+
+{-| A type argument passed on to a type's fuzzer: Nothing for a Never.
+-}
+fuzzArg : Ctx -> Ty -> String
+fuzzArg ctx ty =
+    case ty of
+        TVar v ->
+            "fz_p_" ++ v
+
+        TNamed ( "Basics", "Never" ) _ ->
+            "Nothing"
+
+        _ ->
+            "(Just " ++ fuzzTy ctx ty ++ ")"
+
+
 {-| A fuzzer of what the codecs write for a `ty`, as an expression (with `depth` in scope).
 -}
 fuzzTy : Ctx -> Ty -> String
@@ -2458,10 +2558,25 @@ fuzzTy ctx ty =
 
         args key list =
             dataArgs ctx.used key list
+
+        -- A List, Maybe... of something that has no values is always empty.
+        orEmpty items empty fuzzer =
+            case List.concatMap fuzzNeeds items of
+                [] ->
+                    fuzzer
+
+                needs ->
+                    "(Maybe.withDefault (Fuzz.constant " ++ empty ++ ") (when [ " ++ String.join ", " needs ++ " ] " ++ fuzzer ++ "))"
+
+        emptyList =
+            "(Wire.encodeList identity [])"
     in
     case ty of
         TVar v ->
-            "fz_p_" ++ v
+            "(present fz_p_" ++ v ++ ")"
+
+        TNamed ( "Basics", "Never" ) _ ->
+            "(present Nothing)"
 
         TUnit ->
             "(Fuzz.constant (Wire.encodeUnit ()))"
@@ -2517,32 +2632,35 @@ fuzzTy ctx ty =
                     "(Fuzz.map (Quantity.unsafe >> Wire.encodeQuantity Wire.encodeFloat) Fuzz.niceFloat)"
 
                 ( ( "List", "List" ), [ item ] ) ->
-                    "(items depth 2 " ++ fuzzTy ctx item ++ ")"
+                    orEmpty [ item ] emptyList ("(items depth 2 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "Array", "Array" ), [ item ] ) ->
-                    "(items depth 2 " ++ fuzzTy ctx item ++ ")"
+                    orEmpty [ item ] emptyList ("(items depth 2 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "Set", "Set" ), [ item ] ) ->
-                    "(items depth 1 " ++ fuzzTy ctx item ++ ")"
+                    orEmpty [ item ] emptyList ("(items depth 1 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "SeqSet", "SeqSet" ), [ item ] ) ->
-                    "(items depth 1 " ++ fuzzTy ctx item ++ ")"
+                    orEmpty [ item ] emptyList ("(items depth 1 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "Dict", "Dict" ), [ k, v ] ) ->
-                    "(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))"
+                    orEmpty [ k, v ] emptyList ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))")
 
                 ( ( "SeqDict", "SeqDict" ), [ k, v ] ) ->
-                    "(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))"
+                    orEmpty [ k, v ] emptyList ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))")
+
+                ( ( "Kv", "Kv" ), [ k, v ] ) ->
+                    orEmpty [ k, v ] emptyList ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))")
 
                 ( ( "Maybe", "Maybe" ), [ item ] ) ->
-                    "(maybe depth " ++ fuzzTy ctx item ++ ")"
+                    orEmpty [ item ] "(Wire.encodeMaybe identity Nothing)" ("(maybe depth " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "Result", "Result" ), [ e, a ] ) ->
                     "(result " ++ fuzzTy ctx e ++ " " ++ fuzzTy ctx a ++ ")"
 
                 ( _, dataTys ) ->
                     if Dict.member key ctx.defs then
-                        "(Fuzz.lazy (\\() -> " ++ fuzzName key ++ " (depth + 1)" ++ String.concat (List.map (\t -> " " ++ fuzzTy ctx t) dataTys) ++ "))"
+                        "(Fuzz.lazy (\\() -> " ++ fuzzName key ++ " (depth + 1)" ++ String.concat (List.map (\t -> " " ++ fuzzArg ctx t) dataTys) ++ "))"
 
                     else
                         "(Fuzz.invalid " ++ stringLiteral ("no fuzzer for " ++ keyName key) ++ ")"
@@ -5833,6 +5951,30 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
                     Just
                         (changedConv
                             ("SeqDict.fromList (List.map (\\( " ++ pair ++ "_k, " ++ pair ++ "_v ) -> ( " ++ applyFn fk (pair ++ "_k") ++ ", " ++ applyFn f (pair ++ "_v") ++ " )) (SeqDict.toList " ++ value ++ "))")
+                            (Set.union needsK needs)
+                        )
+
+            ( ( "Kv", "Kv" ), [ oldK, oldV ], [ newK, newV ] ) ->
+                let
+                    ( fk, sameK, needsK ) =
+                        convFn env depth oldK newK
+
+                    ( f, isSame, needs ) =
+                        convFn env depth oldV newV
+
+                    pair =
+                        "w3_p" ++ String.fromInt depth
+                in
+                if sameK && isSame then
+                    Just (sameConv value)
+
+                else if sameK then
+                    Just (changedConv ("Kv.map (\\_ -> " ++ f ++ ") " ++ value) needs)
+
+                else
+                    Just
+                        (changedConv
+                            ("Kv.fromList (Kv.foldl (\\" ++ pair ++ "_k " ++ pair ++ "_v " ++ pair ++ "_acc -> ( " ++ applyFn fk (pair ++ "_k") ++ ", " ++ applyFn f (pair ++ "_v") ++ " ) :: " ++ pair ++ "_acc) [] " ++ value ++ ")")
                             (Set.union needsK needs)
                         )
 

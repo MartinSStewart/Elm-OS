@@ -5,6 +5,7 @@ import Bytes.Decode as BD
 import Bytes.Encode as BE
 import ElmOs
 import Expect
+import Kv
 import SeqDict
 import SeqSet
 import Test exposing (Test, describe, test)
@@ -72,6 +73,20 @@ suite =
 
                     Nothing ->
                         Expect.fail "couldn't decode it"
+            )
+        , test "a Kv reads back, keys that aren't comparable too"
+            (\_ ->
+                let
+                    kv =
+                        Kv.fromList [ ( Just { a = 1 }, "one" ), ( Nothing, "none" ), ( Just { a = 2 }, "two" ) ]
+
+                    decoded =
+                        Wire.fromBytes
+                            (Wire.decodeKv (Wire.decodeMaybe (BD.map (\a -> { a = a }) Wire.decodeInt)) Wire.decodeString)
+                            (Wire.toBytes (Wire.encodeKv (Wire.encodeMaybe (\r -> Wire.encodeInt r.a)) Wire.encodeString kv))
+                in
+                Maybe.map (\k -> List.map (\key -> Kv.get key k) [ Just { a = 1 }, Nothing, Just { a = 2 }, Just { a = 3 } ]) decoded
+                    |> Expect.equal (Just [ Just "one", Just "none", Just "two", Nothing ])
             )
         , test "a record's fields go in alphabetical order (array [\"a\", \"b\"], then bool True)"
             (\_ -> encode (ElmOs.codecs.encodeModel WireApp.sample) |> List.take 6 |> Expect.equal [ 4, 2, 97, 2, 98, 1 ])

@@ -642,19 +642,6 @@ field_BootInfo_Model put value i =
             ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | firmwareMs = x })) value.firmwareMs
 
 
-tree_Bounds_Bounds put value =
-    ModelTree.record [ "topLeft", "bottomRight" ] (field_Bounds_Bounds put value)
-
-
-field_Bounds_Bounds put value i =
-    case i of
-        0 ->
-            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | topLeft = x })) value.topLeft
-
-        _ ->
-            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | bottomRight = x })) value.bottomRight
-
-
 tree_Brightness_Backlight put value =
     ModelTree.record [ "path", "max" ] (field_Brightness_Backlight put value)
 
@@ -3417,19 +3404,16 @@ field_Main_Model put value i =
 
 
 tree_Main_ScreenshotPreview put value =
-    ModelTree.record [ "mouse", "bounds", "depth" ] (field_Main_ScreenshotPreview put value)
+    ModelTree.record [ "display", "recording" ] (field_Main_ScreenshotPreview put value)
 
 
 field_Main_ScreenshotPreview put value i =
     case i of
         0 ->
-            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | mouse = x })) value.mouse
-
-        1 ->
-            tree_Bounds_Bounds (ModelTree.Put (\x -> ModelTree.apply put { value | bounds = x })) value.bounds
+            tree_Display_Display (ModelTree.Put (\x -> ModelTree.apply put { value | display = x })) value.display
 
         _ ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | depth = x })) value.depth
+            tree_Ui_ScreenshotOrRecording (ModelTree.Put (\x -> ModelTree.apply put { value | recording = x })) value.recording
 
 
 tree_MidiViewer_Browser put value =
@@ -5265,6 +5249,19 @@ field_Ui_Screenshot put value i =
 
         _ ->
             ModelTree.opaqueTree "Ui.ElementFull" (ModelTree.Put (\x -> ModelTree.apply put { value | screenshot = x })) value.screenshot
+
+
+tree_Ui_ScreenshotOrRecording put value =
+    ModelTree.record [ "set", "frames" ] (field_Ui_ScreenshotOrRecording put value)
+
+
+field_Ui_ScreenshotOrRecording put value i =
+    case i of
+        0 ->
+            ModelTree.kv (ModelTree.opaqueTree "Ui.ElementFull") (ModelTree.opaqueTree "Ui.ElementFull") (ModelTree.Put (\x -> ModelTree.apply put { value | set = x })) value.set
+
+        _ ->
+            ModelTree.opaqueTree "NonemptyArray.NonemptyArray" (ModelTree.Put (\x -> ModelTree.apply put { value | frames = x })) value.frames
 
 
 tree_Ui_Source put value =

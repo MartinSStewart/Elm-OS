@@ -15,6 +15,7 @@ module Wire exposing
     , decodeFloat
     , decodeInt
     , decodeJson
+    , decodeKv
     , decodeLargeData
     , decodeList
     , decodeMaybe
@@ -42,6 +43,7 @@ module Wire exposing
     , encodeFloat
     , encodeInt
     , encodeJson
+    , encodeKv
     , encodeLargeData
     , encodeList
     , encodeMaybe
@@ -85,8 +87,8 @@ transcription of it) writes each kind of value:
     code point, as an Int
   - Bytes are their length, as an Int, then themselves
   - a List, an Array, a Set (ascending) and a SeqSet (in insertion order) are their
-    length, as an Int, then each item; a Dict and a SeqDict the same, with each key
-    and then its value
+    length, as an Int, then each item; a Dict, a SeqDict and a Kv (in no particular
+    order) the same, with each key and then its value
   - Maybe is a byte, 0 for Nothing or 1 and the value; Result is 0 and the Ok value,
     or 1 and the Err value
   - a tuple is its items one after the other, and () is nothing
@@ -120,6 +122,7 @@ import Date exposing (Date)
 import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
+import Kv exposing (Kv)
 import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
@@ -305,6 +308,14 @@ encodeDict encKey encValue dict =
 encodeSeqDict : (k -> Value) -> (v -> Value) -> SeqDict k v -> Value
 encodeSeqDict encKey encValue dict =
     encodeList (encodeTuple2 encKey encValue) (SeqDict.toList dict)
+
+
+{-| In the order Kv.foldl visits the entries, which differs between the native and the
+JavaScript build: the bytes may differ, but each decodes to the same Kv.
+-}
+encodeKv : (k -> Value) -> (v -> Value) -> Kv k v -> Value
+encodeKv encKey encValue kv =
+    encodeList (encodeTuple2 encKey encValue) (Kv.foldl (\k v acc -> ( k, v ) :: acc) [] kv)
 
 
 encodeMaybe : (a -> Value) -> Maybe a -> Value
@@ -629,6 +640,11 @@ decodeDict decKey decValue =
 decodeSeqDict : Decoder k -> Decoder v -> Decoder (SeqDict k v)
 decodeSeqDict decKey decValue =
     BD.map SeqDict.fromList (decodeList (decodeTuple2 decKey decValue))
+
+
+decodeKv : Decoder k -> Decoder v -> Decoder (Kv k v)
+decodeKv decKey decValue =
+    BD.map Kv.fromList (decodeList (decodeTuple2 decKey decValue))
 
 
 decodeMaybe : Decoder a -> Decoder (Maybe a)

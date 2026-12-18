@@ -17,6 +17,7 @@ module ModelTree exposing
     , float
     , int
     , json
+    , kv
     , largeData
     , list
     , maybe
@@ -79,6 +80,7 @@ import Date exposing (Date)
 import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
+import Kv exposing (Kv)
 import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
@@ -580,6 +582,24 @@ seqDict keyTree valueTree put values =
                 ( key, value ) :: _ ->
                     ( preview (keyTree (Put (\_ -> apply put values)) key)
                     , \() -> valueTree (Put (\new -> apply put (SeqDict.updateIfExists key (\_ -> new) values))) value
+                    )
+
+                [] ->
+                    ( "?", \() -> OpaqueNode "?" )
+        )
+
+
+{-| A Kv's values, each under its key, in the order Kv.foldl gives. Keys can't be changed here.
+-}
+kv : Tree k root -> Tree v root -> Tree (Kv k v) root
+kv keyTree valueTree put values =
+    EntriesNode "Kv"
+        (Kv.size values)
+        (\i ->
+            case List.drop i (Kv.foldl (\k v acc -> ( k, v ) :: acc) [] values) of
+                ( key, value ) :: _ ->
+                    ( preview (keyTree (Put (\_ -> apply put values)) key)
+                    , \() -> valueTree (Put (\new -> apply put (Kv.insert key new values))) value
                     )
 
                 [] ->
