@@ -3,7 +3,7 @@ module Atlas exposing (Write, height, width, writes)
 {-| The texture atlas that every triangle samples (see Sprite.elm): 2048 x 4096 pixels,
 one byte each, how much of the pixel is covered, 0 to 255. A triangle's colour is
 multiplied by it, so the atlas only holds shapes. Elm makes it, from the files in
-elm/assets, and sends it to the host (Effect.WriteAtlas) each time a program starts; the
+elm/assets, and sends it to the host (Effect.WriteTexture) each time a program starts; the
 host only keeps it, as it does the image texture.
 
     x 0-300, y 0-200     town-collab's 10 x 18 pixel font (elm/assets/Fonts/pixel-font.webp),

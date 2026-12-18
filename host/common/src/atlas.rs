@@ -4,7 +4,7 @@
 //! shapes.
 //!
 //! Elm makes it (elm/src/Atlas.elm, from the files in elm/assets: Noto Sans, a pixel
-//! font, the sprites) and sends it as each program starts (`Effect::WriteAtlas`); the
+//! font, the sprites) and sends it as each program starts (`Effect::WriteTexture`); the
 //! host only keeps it, as it does the image texture (images.rs). So nothing about the
 //! atlas is part of the host version: a new font or sprite needs no reflash.
 //!

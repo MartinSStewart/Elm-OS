@@ -111,7 +111,7 @@ type UvSpace
     = AtlasPixels
     | InSprite Sprites.Name
       -- Pixels of the image texture rather than the atlas: 2048 x 2048 colour pixels
-      -- that apps write into (Effect.WriteImage), such as a paint program's canvas. The
+      -- that apps write into (Effect.WriteTexture), such as a paint program's canvas. The
       -- triangle's colour multiplies the image's (white shows it as it is).
     | InImage
       -- Pixels of an image chunk (Image.elm), 0 to 32 across and down, before it has a

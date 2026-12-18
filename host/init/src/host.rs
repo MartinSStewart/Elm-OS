@@ -553,11 +553,12 @@ impl Host {
                 Effect::TlsOpen { id, host, port } => tls_socket::open(id, host, port),
                 Effect::TlsSend { id, data } => tls_socket::send(&id, data),
                 Effect::TlsClose { id } => tls_socket::close(&id),
-                Effect::WriteImage { left, top, width, pixels } => {
-                    self.write_texture(images::Write { texture: Texture::Images, left, top, width, pixels })
-                }
-                Effect::WriteAtlas { left, top, width, pixels } => {
-                    self.write_texture(images::Write { texture: Texture::Atlas, left, top, width, pixels })
+                Effect::WriteTexture { texture, left, top, width, pixels } => {
+                    let texture = match texture {
+                        protocol::Texture::Atlas => Texture::Atlas,
+                        protocol::Texture::Images => Texture::Images,
+                    };
+                    self.write_texture(images::Write { texture, left, top, width, pixels });
                 }
                 Effect::Build { modules, running } => crate::build::request(modules, running),
                 Effect::ListDisks => crate::install::list(),

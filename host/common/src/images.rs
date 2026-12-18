@@ -1,12 +1,12 @@
 //! The image texture: 2048 x 2048 RGBA pixels (4 bytes each, red first, not
 //! premultiplied) that triangles can sample instead of the atlas (`Tri::IMAGE`), for
 //! pictures in colour such as a paint program's canvas. It starts transparent black
-//! at every boot. Elm writes into it (`protocol::Effect::WriteImage`) and decides what
+//! at every boot. Elm writes into it (`protocol::Effect::WriteTexture`) and decides what
 //! goes where; the host only keeps it, in /init (for the CPU rasteriser and to hand a
 //! restarted GPU renderer) and in elmos-gpu as a texture.
 //!
-//! The texture atlas (atlas.rs) is written the same way (`Effect::WriteAtlas`), one byte
-//! a pixel: `Write` says which of the two it goes into.
+//! The texture atlas (atlas.rs) is written the same way, one byte a pixel: `Write` says
+//! which of the two it goes into (`protocol::Texture` in the Effect).
 
 use crate::atlas::{ATLAS_H, ATLAS_W};
 

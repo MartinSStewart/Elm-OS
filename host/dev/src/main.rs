@@ -491,13 +491,16 @@ impl Runner {
             Effect::TlsOpen { id, host, port } => tls_socket::open(id, host, port),
             Effect::TlsSend { id, data } => tls_socket::send(&id, data),
             Effect::TlsClose { id } => tls_socket::close(&id),
-            Effect::WriteImage { left, top, width, pixels } => {
-                self.write_texture(images::Write { texture: Texture::Images, left, top, width, pixels })
-            }
-            Effect::WriteAtlas { left, top, width, pixels } => {
-                self.write_texture(images::Write { texture: Texture::Atlas, left, top, width, pixels });
-                // The cursor's picture is in it.
-                self.cursor_shown = false;
+            Effect::WriteTexture { texture, left, top, width, pixels } => {
+                let texture = match texture {
+                    protocol::Texture::Atlas => Texture::Atlas,
+                    protocol::Texture::Images => Texture::Images,
+                };
+                if texture == Texture::Atlas {
+                    // The cursor's picture is in it.
+                    self.cursor_shown = false;
+                }
+                self.write_texture(images::Write { texture, left, top, width, pixels });
             }
             Effect::ListDir { path } => files::request(elm::program(), files::Request::ListDir { path }),
             Effect::ReadFiles { id, paths } => files::request(elm::program(), files::Request::ReadFiles { id, paths }),

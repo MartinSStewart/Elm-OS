@@ -37,7 +37,7 @@ pub struct RenderTriangle {
     /// atlas pixels: u, v outside it wrap round into it, so the triangle shows the
     /// rectangle tiled (a pattern). Width 0 for none: u, v are used as they are.
     pub tile: [u16; 4],
-    /// 1 to sample the image texture (common/src/images.rs, `Effect::WriteImage`)
+    /// 1 to sample the image texture (common/src/images.rs, `Effect::WriteTexture`)
     /// instead of the atlas: then u, v and the tile are in its pixels, and its colour
     /// multiplies the triangle's.
     pub image: u32,
@@ -246,12 +246,13 @@ pub enum Effect {
     },
     /// Closes a TLS connection; `ToElm::TlsClosed` follows.
     TlsClose { id: String },
-    /// Writes RGBA pixels (4 bytes each, red first, not premultiplied) into the image
-    /// texture (common/src/images.rs), `width` to a row, as many rows as `pixels` holds,
-    /// with the top left one at left, top. What falls outside the texture is dropped.
-    /// The texture starts transparent at every boot, so Elm writes its pictures again
-    /// each time it starts. No answer.
-    WriteImage {
+    /// Writes pixels into one of the textures (`Texture`; common/src/images.rs), `width`
+    /// to a row, as many rows as `pixels` holds, with the top left one at left, top.
+    /// What falls outside the texture is dropped. The host keeps a copy (for the CPU
+    /// rasteriser and a restarted GPU process); Elm writes everything again each time a
+    /// program starts. No answer.
+    WriteTexture {
+        texture: Texture,
         left: u32,
         top: u32,
         width: u32,
@@ -333,17 +334,6 @@ pub enum Effect {
     MountRemovable,
     /// Reads a whole file (at most 16 MiB). Answered with `ToElm::File`.
     ReadFile { path: String },
-    /// Writes coverage (one byte a pixel, 0 to 255) into the texture atlas
-    /// (common/src/atlas.rs), `width` to a row, as many rows as `pixels` holds, with the
-    /// top left one at left, top. What falls outside the atlas is dropped. Elm makes the
-    /// atlas (elm/src/Atlas.elm) and sends all of it as each program starts. No answer.
-    WriteAtlas {
-        left: u32,
-        top: u32,
-        width: u32,
-        #[serde(with = "serde_bytes")]
-        pixels: Vec<u8>,
-    },
 }
 
 /// A sound for the audio process: 16-bit little-endian samples, `channels` (1 or 2) of
@@ -476,6 +466,18 @@ pub struct CursorImage {
     pub hot_y: u32,
     pub fill: [u32; 2],
     pub outline: Option<[u32; 2]>,
+}
+
+/// The textures triangles sample, which Elm fills with `Effect::WriteTexture`.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Texture {
+    /// 2048 x 4096 coverage, one byte a pixel (0 to 255): glyphs and sprites. Elm makes
+    /// it (elm/src/Atlas.elm) and writes all of it as each program starts.
+    Atlas,
+    /// 2048 x 2048 RGBA, four bytes a pixel (red first, not premultiplied): pictures,
+    /// placed by Elm (elm/src/ImageCache.elm).
+    Images,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -942,7 +944,7 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::TlsOpen { .. } => "TlsOpen",
         Effect::TlsSend { .. } => "TlsSend",
         Effect::TlsClose { .. } => "TlsClose",
-        Effect::WriteImage { .. } => "WriteImage",
+        Effect::WriteTexture { .. } => "WriteTexture",
         Effect::Build { .. } => "Build",
         Effect::ListDisks => "ListDisks",
         Effect::Install { .. } => "Install",
@@ -955,7 +957,6 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::AudioSamples { .. } => "AudioSamples",
         Effect::MountRemovable => "MountRemovable",
         Effect::ReadFile { .. } => "ReadFile",
-        Effect::WriteAtlas { .. } => "WriteAtlas",
     }
 }
 
@@ -1024,7 +1025,7 @@ mod tests {
             Effect::TlsOpen { .. } => "tlsOpen",
             Effect::TlsSend { .. } => "tlsSend",
             Effect::TlsClose { .. } => "tlsClose",
-            Effect::WriteImage { .. } => "writeImage",
+            Effect::WriteTexture { .. } => "writeTexture",
             Effect::Build { .. } => "build",
             Effect::ListDisks => "listDisks",
             Effect::Install { .. } => "install",
@@ -1037,10 +1038,9 @@ mod tests {
             Effect::AudioSamples { .. } => "audioSamples",
             Effect::MountRemovable => "mountRemovable",
             Effect::ReadFile { .. } => "readFile",
-            Effect::WriteAtlas { .. } => "writeAtlas",
         }
     }
-    const EFFECT_TAGS: usize = 39;
+    const EFFECT_TAGS: usize = 38;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {

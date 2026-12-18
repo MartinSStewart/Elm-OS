@@ -1829,7 +1829,9 @@ step event unnoted =
               Effect.ListDisks
                 -- The host's texture atlas is the last program's, or empty: this one's
                 -- own, made from elm/assets.
-                :: List.map Effect.WriteAtlas (Atlas.writes ())
+                :: List.map
+                    (\w -> Effect.WriteTexture { texture = Effect.AtlasTexture, left = w.left, top = w.top, width = w.width, pixels = w.pixels })
+                    (Atlas.writes ())
             )
 
         BootInfo bootInput ->
