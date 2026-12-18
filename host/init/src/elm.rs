@@ -78,6 +78,10 @@ const SWITCH_READY_WITHIN: Duration = Duration::from_secs(10);
 /// The most messages kept as suspects for a hang or crash (see `SentSince`): if frames
 /// stopped being answered one for one, the oldest are forgotten rather than skipped.
 const MAX_SUSPECTS: usize = 200;
+/// How long a frame can go unanswered before what the program got since its last frame
+/// is kept on the disk as suspects (persist::note_suspects), in case the computer goes
+/// off before the watchdog stops it.
+const SUSPECT_AFTER: Duration = Duration::from_secs(5);
 /// Quick exits in a row (each within RAN_WELL, or before drawing a frame) that make a
 /// crash loop.
 const CRASH_LOOP: u32 = 5;
@@ -259,6 +263,8 @@ struct State {
     unanswered_since: Option<Instant>,
     /// The program (its number) the watchdog stopped for hanging.
     hung: Option<u64>,
+    /// Whether the messages it got since its last frame are in /data/suspects now.
+    suspects_noted: bool,
     /// Since when a frame has gone to the program running now without it drawing
     /// one: pointer motion and scrolling wait meanwhile (`coalesces`).
     frame_out: Option<Instant>,
@@ -521,7 +527,20 @@ fn watchdog() {
         std::thread::sleep(Duration::from_secs(1));
         let mut s = state();
         let Some(since) = s.unanswered_since else { continue };
-        if s.switch.is_some() || s.to_elm.is_none() || since.elapsed() < hang_after() {
+        if s.switch.is_some() || s.to_elm.is_none() {
+            continue;
+        }
+        if !s.suspects_noted && s.drawn && since.elapsed() >= SUSPECT_AFTER.min(hang_after()) {
+            // As skip_suspects would leave out if it hangs; if the computer goes off
+            // first, the next boot does (persist.rs).
+            let seqs: Vec<u64> = s.sent_since.iter().filter_map(|m| m.seq).collect();
+            if !seqs.is_empty() {
+                log!("host", "the Elm program hasn't answered a frame for {} s; keeping the {} logged messages it got since its last frame as suspects", since.elapsed().as_secs(), seqs.len());
+                s.suspects_noted = true;
+                crate::persist::note_suspects(seqs);
+            }
+        }
+        if since.elapsed() < hang_after() {
             continue;
         }
         log!("host", "the Elm program hasn't answered a frame for {} s; stopping it", hang_after().as_secs());
@@ -648,6 +667,7 @@ fn supervise() {
         let started = Instant::now();
         let mut drawn = false;
         output().clear();
+        let oom_kills = crate::memory::elm_oom_kills();
         let ended = match spawn(&build) {
             Ok((mut child, stream)) => {
                 let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -668,7 +688,15 @@ fn supervise() {
                     let mut s = state();
                     s.hung.take() == Some(program)
                 };
-                let how = describe_exit(&status, hung);
+                let out_of_memory = !hung
+                    && status.as_ref().is_ok_and(|s| s.signal() == Some(libc::SIGKILL))
+                    && crate::memory::elm_oom_kills() > oom_kills;
+                let how = if out_of_memory {
+                    let limit = crate::memory::elm_limit_mib().map_or(String::new(), |m| format!(" of {m} MiB"));
+                    format!("ran out of memory (its limit{limit}), so the kernel stopped it")
+                } else {
+                    describe_exit(&status, hung)
+                };
                 log!("host", "the Elm program exited ({how}) after {ran:.1} s");
                 note_restart(&how, ran, hung || !status.as_ref().is_ok_and(|s| s.success()));
                 skip_suspects(drawn, hung || !status.as_ref().is_ok_and(|s| s.success()));
@@ -755,19 +783,25 @@ fn note_restart(how: &str, ran: f64, failed: bool) {
 }
 
 fn skip_suspects(drawn: bool, failed: bool) {
-    let seqs: Vec<u64> = {
+    let (seqs, noted): (Vec<u64>, bool) = {
         let mut s = state();
+        let noted = std::mem::take(&mut s.suspects_noted);
         let sent = std::mem::take(&mut s.sent_since);
         if !drawn || !failed || s.switch.is_some() {
-            return;
+            (Vec::new(), noted)
+        } else {
+            (sent.into_iter().filter_map(|m| m.seq).collect(), noted)
         }
-        sent.into_iter().filter_map(|m| m.seq).collect()
     };
-    if seqs.is_empty() {
-        return;
+    if !seqs.is_empty() {
+        log!("host", "leaving the {} logged messages it got since its last frame out of replays: {:?}", seqs.len(), seqs);
+        crate::persist::skip(seqs);
     }
-    log!("host", "leaving the {} logged messages it got since its last frame out of replays: {:?}", seqs.len(), seqs);
-    crate::persist::skip(seqs);
+    // After `skip` (persist does these in order): they are in /data/skipped by then, or
+    // weren't what it stopped on.
+    if noted {
+        crate::persist::clear_suspects();
+    }
 }
 
 /// After a program of `build` exited: true if that was part of a switch, and the
@@ -1037,9 +1071,21 @@ fn spawn_with(build: &Build, kind: Kind) -> std::io::Result<(std::process::Child
     if kind == Kind::Program {
         command.stderr(Stdio::piped()); // forward_stderr
     }
+    // Into the Elm cgroup, with its memory limit (memory.rs), if there is one.
+    let cgroup_procs = std::ffi::CString::new(format!("{}/cgroup.procs", crate::memory::ELM_CGROUP))
+        .ok()
+        .filter(|p| std::path::Path::new(p.to_str().unwrap_or("")).exists());
     // SAFETY: only async-signal-safe calls between fork and exec.
     unsafe {
         command.pre_exec(move || {
+            if let Some(procs) = &cgroup_procs {
+                // "0" is the process writing it.
+                let f = libc::open(procs.as_ptr(), libc::O_WRONLY);
+                if f >= 0 {
+                    libc::write(f, b"0".as_ptr().cast(), 1);
+                    libc::close(f);
+                }
+            }
             let ok = if fd == 3 {
                 libc::fcntl(3, libc::F_SETFD, 0) // keep it across exec
             } else {
@@ -1079,6 +1125,7 @@ fn connect(stream: &UnixStream, pid: u32) -> u64 {
     s.unanswered_since = None;
     s.frame_out = None;
     s.hung = None;
+    s.suspects_noted = false;
     s.sent_since.clear();
     // Messages an earlier program got (logged) come again in the replay instead.
     s.queue.retain(|m| !only_now(&m.msg) && (m.fresh || m.seq.is_none()));
@@ -1158,6 +1205,11 @@ fn heard(program: u64) {
     let mut s = state();
     if s.program == program {
         s.unanswered_since = None;
+        if std::mem::take(&mut s.suspects_noted) {
+            drop(s);
+            log!("host", "the Elm program answered after all");
+            crate::persist::clear_suspects();
+        }
     }
 }
 

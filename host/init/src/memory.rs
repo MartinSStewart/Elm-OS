@@ -5,6 +5,13 @@
 //! computer running out. No swap on a disk: a USB stick or SSD would wear, and paging
 //! to one thrashes.
 //!
+//! The Elm program, its workers and its audio process run in a memory cgroup of their
+//! own (`ELM_CGROUP`), limited to most of the RAM and some of the swap. A loop that
+//! keeps allocating (eco's native code can take over a gigabyte a second) is then
+//! stopped by the kernel within seconds, as if it crashed (elm.rs restarts it and leaves
+//! out the messages it was on). Without the limit it filled the RAM and the swap, and
+//! the whole computer stalled, /init's hang watchdog included, until it was turned off.
+//!
 //! Then, every second, it reads /proc/meminfo, and tells the Elm program
 //! (`ToElm::Memory`) when memory runs low and again when it no longer is: Elm shows a
 //! warning. Running low also stops a native compile (build.rs), the biggest thing
@@ -19,6 +26,15 @@ use crate::elm;
 
 /// How much of the RAM the zram swap can hold, uncompressed.
 const ZRAM_SHARE: u64 = 2;
+
+/// The cgroup (v2) the Elm program and the processes it asks for run in (elm.rs puts
+/// them there): memory.max and memory.swap.max are set at start (`elm_cgroup`).
+pub const ELM_CGROUP: &str = "/sys/fs/cgroup/elm";
+/// The share of the RAM the Elm cgroup may have in memory: the rest is the kernel's,
+/// /init's (Mesa included), the native compile's, and the compressed swap's.
+const ELM_RAM: (u64, u64) = (5, 8);
+/// The share of the RAM's size the Elm cgroup may have in the swap (uncompressed).
+const ELM_SWAP: (u64, u64) = (1, 4);
 
 /// /proc/meminfo's numbers, in kB.
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
@@ -78,8 +94,13 @@ pub fn large_data_ram() -> u64 {
 pub fn start() {
     if !crate::sys::is_pid1() {
         // Not the computer's /init (a test run): its swap isn't ours to set up.
-    } else if let Err(e) = zram_swap() {
-        log!("memory", "no zram swap: {e}");
+    } else {
+        if let Err(e) = zram_swap() {
+            log!("memory", "no zram swap: {e}");
+        }
+        if let Err(e) = elm_cgroup() {
+            log!("memory", "no memory limit for the Elm program: {e}");
+        }
     }
     let spawned = std::thread::Builder::new().name("memory".into()).spawn(|| {
         let mut low = false;
@@ -109,6 +130,55 @@ pub fn start() {
     if let Err(e) = spawned {
         log!("memory", "couldn't start watching memory: {e}");
     }
+}
+
+/// The cgroup v2 hierarchy at /sys/fs/cgroup with the memory controller on, and in it
+/// `ELM_CGROUP`, with its limits.
+fn elm_cgroup() -> Result<(), String> {
+    let root = std::path::Path::new("/sys/fs/cgroup");
+    if !root.join("cgroup.controllers").exists() {
+        let _ = std::fs::create_dir_all(root);
+        // SAFETY: plain C strings.
+        let r = unsafe {
+            libc::mount(c"cgroup2".as_ptr(), c"/sys/fs/cgroup".as_ptr(), c"cgroup2".as_ptr(), 0, std::ptr::null())
+        };
+        if r != 0 {
+            return Err(format!("mounting cgroup2: {}", std::io::Error::last_os_error()));
+        }
+    }
+    std::fs::write(root.join("cgroup.subtree_control"), "+memory").map_err(|e| format!("turning on the memory controller: {e}"))?;
+    let dir = std::path::Path::new(ELM_CGROUP);
+    if !dir.exists() {
+        std::fs::create_dir(dir).map_err(|e| format!("making {ELM_CGROUP}: {e}"))?;
+    }
+    let total = read_meminfo().map_or(0, |i| i.total) * 1024;
+    if total == 0 {
+        return Err("couldn't read the RAM's size".into());
+    }
+    let (ram, swap) = elm_limits(total);
+    std::fs::write(dir.join("memory.max"), ram.to_string()).map_err(|e| format!("memory.max: {e}"))?;
+    // Not there without swap support; the limit above holds anyway.
+    let _ = std::fs::write(dir.join("memory.swap.max"), swap.to_string());
+    log!("memory", "the Elm program may use {} MiB of the RAM and {} MiB of swap", ram >> 20, swap >> 20);
+    Ok(())
+}
+
+/// The Elm cgroup's memory.max and memory.swap.max for `total` bytes of RAM.
+fn elm_limits(total: u64) -> (u64, u64) {
+    (total / ELM_RAM.1 * ELM_RAM.0, total / ELM_SWAP.1 * ELM_SWAP.0)
+}
+
+/// How often the kernel has stopped a process of the Elm cgroup for going over its limit
+/// (memory.events' oom_kill); None without the cgroup.
+pub fn elm_oom_kills() -> Option<u64> {
+    let text = std::fs::read_to_string(std::path::Path::new(ELM_CGROUP).join("memory.events")).ok()?;
+    text.lines().find_map(|line| line.strip_prefix("oom_kill ")?.trim().parse().ok())
+}
+
+/// The Elm cgroup's memory limit in MiB, for saying why a program was stopped.
+pub fn elm_limit_mib() -> Option<u64> {
+    let text = std::fs::read_to_string(std::path::Path::new(ELM_CGROUP).join("memory.max")).ok()?;
+    Some(text.trim().parse::<u64>().ok()? >> 20)
 }
 
 /// zram0, half the RAM's size, made swap and turned on.
@@ -180,6 +250,12 @@ mod tests {
         assert!(!is_low(info(250, 50), true));
         // No swap: RAM alone decides.
         assert!(is_low(MemInfo { total: 1000, available: 50, swap_total: 0, swap_free: 0 }, false));
+    }
+
+    #[test]
+    fn the_elm_program_gets_most_of_the_ram() {
+        let gib = 1u64 << 30;
+        assert_eq!(elm_limits(8 * gib), (5 * gib, 2 * gib));
     }
 
     #[test]
