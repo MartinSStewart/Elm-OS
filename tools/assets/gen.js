@@ -3,7 +3,7 @@
 //
 //   node tools/assets/gen.js <elm/assets> <elm/src> <out>
 //
-// Writes, for each directory of <elm/assets> with files in it, the module Assets.<Path> into <elm/src>
+// Writes, for each directory of <elm/assets> with files in it (but Drawings, see below), the module Assets.<Path> into <elm/src>
 // (elm/assets/Sprites/cursor-arrow.1x.webp is Assets.Sprites.cursor_arrow_1x_webp; a file directly in
 // elm/assets is in the module Assets). They are checked in, like Generated/ModelTree.elm, so the Code app
 // and elm-review see them, and a build on the computer (which can't run this) uses them as they are.
@@ -83,6 +83,10 @@ for (const rel of walk(assetsDir, '')) {
   const sha = crypto.createHash('sha256').update(data).digest('hex');
   fs.writeFileSync(path.join(fresh, sha), data);
   list += rel + ' ' + sha + '\n';
+  // elm/assets/Drawings has the pictures saved in Paint and the Vector editor, which the
+  // module Drawings (elm/src/Drawings.elm, written by Elm OS itself: Drawing.elm) reads by
+  // these same keys, so they have no Assets module.
+  if (moduleName === 'Assets.Drawings') continue;
   const values = modules.get(moduleName) || [];
   const name = elmName(file);
   const clash = values.find((v) => v.name === name);

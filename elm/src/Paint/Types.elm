@@ -37,8 +37,9 @@ type UiId
     | ToolButton Tool
       -- A canvas size, by its chunks across and down.
     | SizeButton Int Int
-      -- Keeps the canvas as a picture, and shows the pictures.
+      -- Keeps the canvas as a picture under the name typed in NameInput, and shows the pictures.
     | SaveButton
+    | NameInput
       -- Shows the saved pictures and the sprites to open, instead of the canvas.
     | LoadButton
     | PicturesViewport

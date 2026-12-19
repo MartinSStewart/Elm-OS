@@ -1,0 +1,157 @@
+module DrawingTest exposing (suite)
+
+import Array
+import Bytes
+import Bytes.Encode as BE
+import Color
+import Drawing exposing (Kind(..))
+import Expect
+import Png
+import PngEncode
+import Sha256
+import Test exposing (Test)
+import VectorEditor.Shape as Shape
+
+
+suite : Test
+suite =
+    Test.describe "Pictures for code"
+        [ Test.test "SHA-256 gives the standard answers"
+            (\_ ->
+                Expect.equal
+                    (List.map (\text -> Sha256.hex (BE.encode (BE.string text)))
+                        [ "", "abc", "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", String.repeat 1000 "a" ]
+                    )
+                    [ "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                    , "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+                    , "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+                    , "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
+                    ]
+            )
+        , Test.test "a key is the SHA-256 of the file as Wire writes Bytes, as tools/assets/gen.js names it"
+            (\_ ->
+                -- printf '\006abcdef' | sha256sum (gen.js puts the length, 3 * 2 = 6, first)
+                (Drawing.save "x" { width = 1, height = 1 } (BE.encode (BE.string "abc"))).key
+                    |> Expect.equal (Sha256.hex (BE.encode (BE.sequence [ BE.unsignedInt8 6, BE.string "abc" ])) ++ "-u-0")
+            )
+        , Test.describe "PNG files read back as they were written"
+            (List.map
+                (\( name, picture ) ->
+                    Test.test name
+                        (\_ ->
+                            Png.decode 100000 (PngEncode.encode picture)
+                                |> Expect.equal (Ok picture)
+                        )
+                )
+                [ ( "flat", { width = 70, height = 5, pixels = Array.repeat 350 0xFFFFFFFF } )
+                , ( "every pixel different", { width = 13, height = 11, pixels = Array.initialize 143 (\i -> i * 2654435 |> modBy 4294967296) } )
+                , ( "stripes down", { width = 40, height = 30, pixels = Array.initialize 1200 (\i -> modBy 40 i * 99991 + 255) } )
+                , ( "a drawing"
+                  , { width = 100
+                    , height = 80
+                    , pixels =
+                        Array.initialize 8000
+                            (\i ->
+                                if (modBy 100 i - 50) ^ 2 + (i // 100 - 40) ^ 2 < 600 then
+                                    0xFF0000FF
+
+                                else if modBy 7 (i // 100) == 0 then
+                                    0x00000080
+
+                                else
+                                    0
+                            )
+                    }
+                  )
+                ]
+            )
+        , Test.test "a drawing's PNG is small"
+            (\_ ->
+                let
+                    pixels =
+                        Array.initialize (640 * 384)
+                            (\i ->
+                                if modBy 640 i < 100 && i // 640 < 100 then
+                                    0x000000FF
+
+                                else
+                                    0xFFFFFFFF
+                            )
+                in
+                PngEncode.encode { width = 640, height = 384, pixels = pixels }
+                    |> Bytes.width
+                    -- 983,040 bytes of pixels; deflate's fixed codes take 13 bits at the least for each 258.
+                    |> Expect.atMost 10000
+            )
+        , Test.test "function names: spaces become underscores, other characters go, sprite_ goes first"
+            (\_ ->
+                Expect.equal
+                    (List.map Drawing.identifier [ "My cat", "9 lives!", "Ünïcode ok", "" ])
+                    [ "sprite_My_cat", "sprite_9_lives", "sprite_ncode_ok", "sprite_" ]
+            )
+        , Test.test "Drawings with no pictures is the checked-in one"
+            (\_ ->
+                Drawing.drawingsModule []
+                    |> Expect.equal emptyDrawings
+            )
+        , Test.test "Drawings' text gives back its pictures, the first of those with the same name"
+            (\_ ->
+                let
+                    entries =
+                        [ { kind = Painted, name = "Big \"cat\" \\o/", key = "aa-u-0", width = 640, height = 384 }
+                        , { kind = Vector, name = "a tree", key = "bb-u-0", width = 256, height = 256 }
+                        , { kind = Vector, name = "a_tree", key = "cc-u-0", width = 256, height = 256 }
+                        ]
+                in
+                Drawing.drawingsModule entries
+                    |> Drawing.entriesOf
+                    |> Expect.equal (List.take 2 entries)
+            )
+        , Test.test "a picture saved again replaces its function; deleting one only takes it away if it's that picture"
+            (\_ ->
+                let
+                    old =
+                        { kind = Painted, name = "cat", key = "old", width = 1, height = 1 }
+
+                    new =
+                        { old | key = "new" }
+                in
+                Expect.equal
+                    ( Drawing.withSaved new [ old ], Drawing.without old [ new ], Drawing.without new [ new ] )
+                    ( [ new ], [ new ], [] )
+            )
+        , Test.test "a vector drawing's file reads back"
+            (\_ ->
+                let
+                    layers =
+                        [ { paths =
+                                [ [ { position = { x = 1.5, y = -2 }, handlePrevious = { x = 0, y = 3 }, handleNext = { x = -4.25, y = 0 } }
+                                  , { position = { x = 10, y = 20 }, handlePrevious = { x = 1, y = 1 }, handleNext = { x = 2, y = 2 } }
+                                  ]
+                                ]
+                          , color = Color.rgba255 255 128 0 200
+                          }
+                        ]
+                in
+                Shape.decode (Shape.encode layers) |> Expect.equal (Just layers)
+            )
+        ]
+
+
+emptyDrawings : String
+emptyDrawings =
+    """module Drawings exposing (all)
+
+{-| The pictures saved in Paint and the Vector editor, to draw with Drawing.view.
+GENERATED by Elm OS when a picture is saved (Drawing.drawingsModule): don't edit this.
+-}
+
+import Drawing exposing (Drawing)
+
+
+{-| Every picture here, by its name.
+-}
+all : List ( String, Drawing )
+all =
+    []
+"""

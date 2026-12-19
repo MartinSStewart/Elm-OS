@@ -1125,6 +1125,9 @@ tree_Code_Types_GitStep put value =
         Code.Types.GettingBase ->
             ModelTree.variant "GettingBase" 0 (args_Code_Types_GitStep put value) names_Code_Types_GitStep (choose_Code_Types_GitStep put)
 
+        Code.Types.SendingFile _ ->
+            ModelTree.variant "SendingFile" 1 (args_Code_Types_GitStep put value) names_Code_Types_GitStep (choose_Code_Types_GitStep put)
+
         Code.Types.MakingTree ->
             ModelTree.variant "MakingTree" 0 (args_Code_Types_GitStep put value) names_Code_Types_GitStep (choose_Code_Types_GitStep put)
 
@@ -1142,6 +1145,9 @@ args_Code_Types_GitStep put value i =
     case value of
         Code.Types.GettingBase ->
             ModelTree.noChild i
+
+        Code.Types.SendingFile a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "baseTree", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | baseTree = x1 })) value1.baseTree ), ( "path", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | path = x1 })) value1.path ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.SendingFile new))) a0
 
         Code.Types.MakingTree ->
             ModelTree.noChild i
@@ -1181,7 +1187,7 @@ choose_Code_Types_GitStep put i =
 
 
 tree_Code_Types_GitWork put value =
-    ModelTree.record [ "request", "step", "token", "message", "base", "branch", "modules" ] (field_Code_Types_GitWork put value)
+    ModelTree.record [ "request", "step", "token", "message", "base", "branch", "modules", "files", "blobs" ] (field_Code_Types_GitWork put value)
 
 
 field_Code_Types_GitWork put value i =
@@ -1204,8 +1210,14 @@ field_Code_Types_GitWork put value i =
         5 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
 
-        _ ->
+        6 ->
             ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x })) value.modules
+
+        7 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.string (ModelTree.largeData ModelTree.bytes)) (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
+
+        _ ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | blobs = x })) value.blobs
 
 
 tree_Code_Types_Place put value =
@@ -1926,6 +1938,28 @@ field_Display_Display put value i =
 
         _ ->
             ModelTree.tuple2 ModelTree.int ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sizeMm = x })) value.sizeMm
+
+
+tree_Drawing_Saved put value =
+    ModelTree.record [ "name", "file", "key", "width", "height" ] (field_Drawing_Saved put value)
+
+
+field_Drawing_Saved put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        1 ->
+            ModelTree.largeData ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | file = x })) value.file
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | key = x })) value.key
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | height = x })) value.height
 
 
 tree_Editor_Types_UiId put value =
@@ -4551,30 +4585,8 @@ field_Paint_Model put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | panning = x })) value.panning
 
 
-tree_Paint_Picture put value =
-    ModelTree.record [ "canvas", "pixels" ] (field_Paint_Picture put value)
-
-
-field_Paint_Picture put value i =
-    case i of
-        0 ->
-            tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | canvas = x })) value.canvas
-
-        _ ->
-            ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
-
-
 tree_Paint_Saved put value =
-    ModelTree.record [ "name", "picture" ] (field_Paint_Saved put value)
-
-
-field_Paint_Saved put value i =
-    case i of
-        0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
-
-        _ ->
-            ModelTree.largeData tree_Paint_Picture (ModelTree.Put (\x -> ModelTree.apply put { value | picture = x })) value.picture
+    tree_Drawing_Saved put value
 
 
 tree_Paint_Stroke put value =
@@ -4687,6 +4699,9 @@ tree_Paint_Types_UiId put value =
         Paint.Types.SaveButton ->
             ModelTree.variant "SaveButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
+        Paint.Types.NameInput ->
+            ModelTree.variant "NameInput" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
         Paint.Types.LoadButton ->
             ModelTree.variant "LoadButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
@@ -4746,6 +4761,9 @@ args_Paint_Types_UiId put value i =
         Paint.Types.SaveButton ->
             ModelTree.noChild i
 
+        Paint.Types.NameInput ->
+            ModelTree.noChild i
+
         Paint.Types.LoadButton ->
             ModelTree.noChild i
 
@@ -4782,6 +4800,7 @@ names_Paint_Types_UiId =
     , "RedoButton"
     , "Canvas"
     , "SaveButton"
+    , "NameInput"
     , "LoadButton"
     , "PicturesViewport"
     , "PickButton"
@@ -4806,9 +4825,12 @@ choose_Paint_Types_UiId put i =
             ModelTree.apply put Paint.Types.SaveButton
 
         5 ->
-            ModelTree.apply put Paint.Types.LoadButton
+            ModelTree.apply put Paint.Types.NameInput
 
         6 ->
+            ModelTree.apply put Paint.Types.LoadButton
+
+        7 ->
             ModelTree.apply put Paint.Types.PicturesViewport
 
         _ ->
@@ -6216,7 +6238,7 @@ field_VectorEditor_Layer put value i =
 
 
 tree_VectorEditor_Model put value =
-    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize" ] (field_VectorEditor_Model put value)
+    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize", "saved" ] (field_VectorEditor_Model put value)
 
 
 field_VectorEditor_Model put value i =
@@ -6251,8 +6273,11 @@ field_VectorEditor_Model put value i =
         9 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | ctrl = x })) value.ctrl
 
-        _ ->
+        10 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | iconSize = x })) value.iconSize
+
+        _ ->
+            ModelTree.list tree_Drawing_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
 
 tree_VectorEditor_Node put value =
@@ -6338,6 +6363,21 @@ tree_VectorEditor_Types_UiId put value =
         VectorEditor.Types.ColorButton _ ->
             ModelTree.variant "ColorButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
+        VectorEditor.Types.SaveButton ->
+            ModelTree.variant "SaveButton" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.NameInput ->
+            ModelTree.variant "NameInput" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.SavedViewport ->
+            ModelTree.variant "SavedViewport" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.SavedButton _ ->
+            ModelTree.variant "SavedButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
+        VectorEditor.Types.DeleteSavedButton _ ->
+            ModelTree.variant "DeleteSavedButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
 
 args_VectorEditor_Types_UiId put value i =
     case value of
@@ -6380,6 +6420,21 @@ args_VectorEditor_Types_UiId put value i =
         VectorEditor.Types.ColorButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.ColorButton new))) a0
 
+        VectorEditor.Types.SaveButton ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.NameInput ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.SavedViewport ->
+            ModelTree.noChild i
+
+        VectorEditor.Types.SavedButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.SavedButton new))) a0
+
+        VectorEditor.Types.DeleteSavedButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.DeleteSavedButton new))) a0
+
 
 names_VectorEditor_Types_UiId =
     [ "Canvas"
@@ -6389,6 +6444,9 @@ names_VectorEditor_Types_UiId =
     , "DuplicateButton"
     , "MirrorButton"
     , "LayersViewport"
+    , "SaveButton"
+    , "NameInput"
+    , "SavedViewport"
     ]
 
 
@@ -6412,8 +6470,17 @@ choose_VectorEditor_Types_UiId put i =
         5 ->
             ModelTree.apply put VectorEditor.Types.MirrorButton
 
-        _ ->
+        6 ->
             ModelTree.apply put VectorEditor.Types.LayersViewport
+
+        7 ->
+            ModelTree.apply put VectorEditor.Types.SaveButton
+
+        8 ->
+            ModelTree.apply put VectorEditor.Types.NameInput
+
+        _ ->
+            ModelTree.apply put VectorEditor.Types.SavedViewport
 
 
 tree_Weather_Day put value =

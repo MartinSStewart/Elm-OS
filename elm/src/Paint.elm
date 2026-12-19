@@ -1,7 +1,6 @@
 module Paint exposing
     ( Canvas
     , Model
-    , Picture
     , Saved
     , Stroke
     , chooseColor
@@ -9,12 +8,14 @@ module Paint exposing
     , endStroke
     , init
     , limits
+    , nameStyle
     , onAppClose
     , onAppOpen
     , onClick
     , panBy
     , pixelAt
     , redo
+    , save
     , scrolledBy
     , slideBy
     , startPan
@@ -51,15 +52,19 @@ import Bytes exposing (Bytes)
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
+import Drawing
 import Hex
 import Image exposing (Image)
-import LargeData exposing (LargeData)
+import LargeData
 import Paint.ColorSpace as ColorSpace
 import Paint.Types exposing (Space(..))
+import Png
+import PngEncode
 import Set exposing (Set)
-import Sprite
+import Sprite exposing (Font(..), FontSize(..), Style(..))
 import SpritePictures
 import Sprites
+import TextInput
 import Ui exposing (Element)
 import UiId exposing (UiId(..))
 import Units exposing (UiPixels)
@@ -112,21 +117,11 @@ type alias Model =
     }
 
 
-{-| A picture kept with Save: the canvas as it was, under a name. Its pixels are LargeData,
-so they needn't stay in memory while it isn't open.
+{-| A picture kept with Save: the canvas as it was, as a PNG file, under a name. The file
+is LargeData, so it needn't stay in memory, and code can draw it (Drawing.elm).
 -}
 type alias Saved =
-    { name : String
-    , picture : LargeData Picture
-    }
-
-
-{-| A canvas with the pixels of its chunks (each distinct one once), by hash.
--}
-type alias Picture =
-    { canvas : Canvas
-    , pixels : Dict ( Int, Int ) Bytes
-    }
+    Drawing.Saved
 
 
 {-| `across` chunks to a row, row by row, each as its hash: its pixels are in the Model's
@@ -977,26 +972,78 @@ nextName saved =
     find 1
 
 
-{-| Keeps the canvas as a picture, with the pixels of its chunks.
+{-| Keeps the canvas as a picture under a name (or "Picture 1" and so on with none),
+in place of the picture with that name if there is one.
 -}
-save : Model -> Model
-save model =
+save : String -> Model -> Model
+save typedName model =
     let
-        used : Set ( Int, Int )
-        used =
-            Array.foldl Set.insert Set.empty model.canvas.chunks
+        name : String
+        name =
+            if String.isEmpty (String.trim typedName) then
+                nextName model.saved
 
-        picture : Picture
-        picture =
-            { canvas = model.canvas
-            , pixels = Dict.filter (\hash _ -> Set.member hash used) model.pixels
-            }
+            else
+                String.trim typedName
+
+        pixels : Image.Pixels
+        pixels =
+            canvasPixels model
+
+        saved : Saved
+        saved =
+            Drawing.save name { width = pixels.width, height = pixels.height } (PngEncode.encode pixels)
     in
     { model
-        | saved = { name = nextName model.saved, picture = LargeData.set picture } :: model.saved
+        | saved = saved :: List.filter (\other -> other.name /= name) model.saved
         , picking = True
         , stroke = Nothing
         , panning = False
+    }
+
+
+{-| The canvas' pixels, row by row.
+-}
+canvasPixels : Model -> Image.Pixels
+canvasPixels model =
+    let
+        across : Int
+        across =
+            model.canvas.across
+
+        width : Int
+        width =
+            across * chunkSize
+
+        chunks : Array (Array Int)
+        chunks =
+            Array.map
+                (\hash ->
+                    case Dict.get hash model.pixels of
+                        Just pixels ->
+                            Image.chunkPixels { hash = hash, pixels = pixels }
+
+                        Nothing ->
+                            Image.chunkPixels blankChunk
+                )
+                model.canvas.chunks
+    in
+    { width = width
+    , height = chunksDown model.canvas * chunkSize
+    , pixels =
+        Array.initialize (width * chunksDown model.canvas * chunkSize)
+            (\i ->
+                let
+                    x =
+                        modBy width i
+
+                    y =
+                        i // width
+                in
+                Array.get (chunkIndexOf across x y) chunks
+                    |> Maybe.andThen (Array.get (inChunk x y))
+                    |> Maybe.withDefault 0
+            )
     }
 
 
@@ -1006,25 +1053,12 @@ openSaved : Coord UiPixels -> String -> Model -> Model
 openSaved windowSize name model =
     case List.filter (\saved -> saved.name == name) model.saved of
         saved :: _ ->
-            let
-                remembered =
-                    remember model
+            case Png.decode 100000 (LargeData.get saved.file) of
+                Ok picture ->
+                    openPicture windowSize picture.width picture.height picture.pixels model
 
-                picture : Picture
-                picture =
-                    LargeData.get saved.picture
-            in
-            panBy
-                windowSize
-                ( 0, 0 )
-                { remembered
-                    | canvas = picture.canvas
-                    , pixels = Dict.union remembered.pixels picture.pixels
-                    , picking = False
-                    , stroke = Nothing
-                    , panning = False
-                }
-                |> prune
+                Err _ ->
+                    model
 
         [] ->
             model
@@ -1142,7 +1176,11 @@ onClick : Coord UiPixels -> Paint.Types.UiId -> Model -> Model
 onClick windowSize id model =
     case id of
         Paint.Types.SaveButton ->
-            save model
+            -- Main saves, with the name typed in NameInput.
+            model
+
+        Paint.Types.NameInput ->
+            model
 
         Paint.Types.LoadButton ->
             { model | picking = not model.picking, stroke = Nothing, panning = False }
@@ -1294,12 +1332,20 @@ sliderHeight =
     18
 
 
+{-| The box for the name to Save under (Main reads it to handle typing and the mouse).
+-}
+nameStyle : TextInput.Style
+nameStyle =
+    { font = Sans Regular, fontSize = Small, width = Units.ui 160, masked = False }
+
+
 title : UiId -> Model -> Int -> Element UiId
 title closeApp model width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Paint")
         (Ui.row 4
-            [ Ui.button { id = Paint Paint.Types.SaveButton, pad = Ui.padXY 8 0 } (Ui.text "Save")
+            [ Ui.textInput { id = Paint Paint.Types.NameInput, style = nameStyle, isValid = True }
+            , Ui.button { id = Paint Paint.Types.SaveButton, pad = Ui.padXY 8 0 } (Ui.text "Save")
             , Ui.selectableButton
                 { id = Paint Paint.Types.LoadButton, pad = Ui.padXY 8 0 }
                 model.picking
@@ -1556,7 +1602,7 @@ picker box model =
 
         saved =
             if List.isEmpty model.saved then
-                [ Ui.text "None yet: Save keeps the canvas here" ]
+                [ Ui.text "None yet: Save keeps the canvas here, and code can draw it (Drawings.elm)" ]
 
             else
                 List.map

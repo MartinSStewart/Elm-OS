@@ -1,6 +1,8 @@
 module Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Git, GitStatus(..), GitStep(..), GitWork, Place, UiId(..), UsageList)
 
+import Bytes exposing (Bytes)
 import Code.Index
+import LargeData exposing (LargeData)
 import SeqDict exposing (SeqDict)
 
 
@@ -149,11 +151,18 @@ type alias GitWork =
 
     -- The modules, by name, with their text.
     , modules : SeqDict String String
+
+    -- Files to send before the tree (pictures for elm/assets/Drawings), by path, and the
+    -- blobs GitHub made of those sent.
+    , files : List ( String, LargeData Bytes )
+    , blobs : List ( String, String )
     }
 
 
 type GitStep
     = GettingBase
+      -- Sending a file (its path) as a blob, to go in the tree that goes on top of the base commit's tree.
+    | SendingFile { baseTree : String, path : String }
     | MakingTree
     | MakingCommit
       -- Moving the branch on to the new commit.

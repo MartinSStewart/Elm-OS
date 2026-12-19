@@ -12,10 +12,12 @@ module VectorEditor exposing
     , mouseDown
     , mouseMoved
     , mouseUp
+    , nameStyle
     , onAppClose
     , onAppOpen
     , onClick
     , redo
+    , save
     , scrolledBy
     , startPan
     , undoOrRedo
@@ -39,15 +41,22 @@ drawing are in its own units, "world" coordinates, with y down like the screen.
 -}
 
 import App
+import Bytes
+import Bytes.Decode as BD
+import Bytes.Encode as BE
 import Color exposing (Color)
 import Coord exposing (Coord)
+import Drawing
 import Image
-import Sprite
+import LargeData
+import Sprite exposing (Font(..), FontSize(..), Style(..))
+import TextInput
 import Ui exposing (Element)
 import UiId exposing (UiId(..))
 import Units exposing (UiPixels)
 import VectorEditor.Fill as Fill exposing (Point)
 import VectorEditor.Raster as Raster
+import VectorEditor.Shape as Shape
 import VectorEditor.Types as T
 
 
@@ -73,6 +82,10 @@ type alias Model =
 
     -- The icon preview's size, in pixels across.
     , iconSize : Int
+
+    -- The drawings kept with Save (newest first), as files (VectorEditor.Shape), which code
+    -- can draw (Drawing.elm).
+    , saved : List Drawing.Saved
     }
 
 
@@ -167,6 +180,7 @@ init =
     , placing = Nothing
     , ctrl = False
     , iconSize = 32
+    , saved = []
     }
 
 
@@ -300,6 +314,70 @@ addState state model =
     }
 
 
+{-| Keeps the drawing under a name (or "Drawing 1" and so on with none), in place of the
+drawing with that name if there is one.
+-}
+save : String -> Model -> Model
+save typedName model =
+    let
+        name : String
+        name =
+            if String.isEmpty (String.trim typedName) then
+                nextName 1 model.saved
+
+            else
+                String.trim typedName
+
+        saved : Drawing.Saved
+        saved =
+            Drawing.save name
+                { width = round Shape.frame.size, height = round Shape.frame.size }
+                (BE.encode (BE.string (Shape.encode (List.map Tuple.second model.state.layers))))
+    in
+    { model | saved = saved :: List.filter (\other -> other.name /= name) model.saved }
+
+
+nextName : Int -> List Drawing.Saved -> String
+nextName n saved =
+    if List.any (\other -> other.name == "Drawing " ++ String.fromInt n) saved then
+        nextName (n + 1) saved
+
+    else
+        "Drawing " ++ String.fromInt n
+
+
+{-| Makes a saved drawing the one being edited, which can be undone.
+-}
+openSaved : String -> Model -> Model
+openSaved name model =
+    let
+        layers : Maybe (List Layer)
+        layers =
+            List.filter (\saved -> saved.name == name) model.saved
+                |> List.head
+                |> Maybe.andThen
+                    (\saved ->
+                        let
+                            bytes =
+                                LargeData.get saved.file
+                        in
+                        BD.decode (BD.string (Bytes.width bytes)) bytes
+                    )
+                |> Maybe.andThen Shape.decode
+    in
+    case layers of
+        Just (first :: rest) ->
+            addState
+                { layers = List.indexedMap Tuple.pair (first :: rest)
+                , currentLayer = 0
+                , selectedNodes = []
+                }
+                model
+
+        _ ->
+            model
+
+
 addLayer : Layer -> Model -> Model
 addLayer layer model =
     let
@@ -344,92 +422,6 @@ moveLayer up id model =
 -- CURVES
 
 
-{-| The points along the curve from a node to the next, from its position up to (leaving
-out) the next position. As many as it takes to look smooth at this zoom.
--}
-curvePoints : Float -> Node -> Node -> List Point
-curvePoints zoom a b =
-    let
-        start =
-            a.position
-
-        firstControl =
-            add a.position a.handleNext
-
-        secondControl =
-            add b.position b.handlePrevious
-
-        end =
-            b.position
-
-        length =
-            distance start firstControl + distance firstControl secondControl + distance secondControl end
-
-        steps =
-            clamp 2 64 (ceiling (sqrt (length * zoom) * 1.5))
-
-        at t =
-            let
-                s =
-                    1 - t
-            in
-            { x =
-                s
-                    * s
-                    * s
-                    * start.x
-                    + 3
-                    * s
-                    * s
-                    * t
-                    * firstControl.x
-                    + 3
-                    * s
-                    * t
-                    * t
-                    * secondControl.x
-                    + t
-                    * t
-                    * t
-                    * end.x
-            , y =
-                s
-                    * s
-                    * s
-                    * start.y
-                    + 3
-                    * s
-                    * s
-                    * t
-                    * firstControl.y
-                    + 3
-                    * s
-                    * t
-                    * t
-                    * secondControl.y
-                    + t
-                    * t
-                    * t
-                    * end.y
-            }
-    in
-    List.range 0 (steps - 1)
-        |> List.map (\i -> at (toFloat i / toFloat steps))
-
-
-{-| The closed outline of a path.
--}
-flattenPath : Float -> List Node -> List Point
-flattenPath zoom nodes =
-    case nodes of
-        first :: rest ->
-            List.map2 (curvePoints zoom) nodes (rest ++ [ first ])
-                |> List.concat
-
-        [] ->
-            []
-
-
 {-| The pieces of the outline, one for each curve, with the end of each.
 -}
 curves : Float -> List Node -> List (List Point)
@@ -437,7 +429,7 @@ curves zoom nodes =
     case nodes of
         first :: rest ->
             List.map2
-                (\a b -> curvePoints zoom a b ++ [ b.position ])
+                (\a b -> Shape.curvePoints zoom a b ++ [ b.position ])
                 nodes
                 (rest ++ [ first ])
 
@@ -1077,6 +1069,22 @@ onClick id model =
         T.IconSizeButton size ->
             { model | iconSize = size }
 
+        T.NameInput ->
+            model
+
+        T.SaveButton ->
+            -- Main saves, with the name typed in NameInput.
+            model
+
+        T.SavedViewport ->
+            model
+
+        T.SavedButton name ->
+            openSaved name model
+
+        T.DeleteSavedButton name ->
+            { model | saved = List.filter (\saved -> saved.name /= name) model.saved }
+
         T.LayerButton layerId ->
             let
                 state =
@@ -1123,12 +1131,21 @@ onClick id model =
 -- VIEW
 
 
+{-| The box for the name to Save under (Main reads it to handle typing and the mouse).
+-}
+nameStyle : TextInput.Style
+nameStyle =
+    { font = Sans Regular, fontSize = Small, width = Units.ui 160, masked = False }
+
+
 title : UiId -> Int -> Element UiId
 title closeApp width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Vector editor")
         (Ui.row 4
-            [ Ui.button { id = VectorEditor T.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
+            [ Ui.textInput { id = VectorEditor T.NameInput, style = nameStyle, isValid = True }
+            , Ui.button { id = VectorEditor T.SaveButton, pad = Ui.padXY 8 0 } (Ui.text "Save")
+            , Ui.button { id = VectorEditor T.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = VectorEditor T.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
             , Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "×")
             ]
@@ -1161,7 +1178,7 @@ view closeApp windowSize model =
 
 layersHeight : Int
 layersHeight =
-    190
+    120
 
 
 sidebar : Coord UiPixels -> Model -> Element UiId
@@ -1221,7 +1238,37 @@ sidebar windowSize model =
                    , Ui.button
                         { id = VectorEditor T.MirrorButton, pad = Ui.padXY 8 3 }
                         (Ui.text "Mirror selected points")
+                   , Ui.text "Saved drawings"
+                   , savedList model
                    ]
+            )
+        )
+
+
+savedHeight : Int
+savedHeight =
+    90
+
+
+{-| The saved drawings: a click opens one.
+-}
+savedList : Model -> Element UiId
+savedList model =
+    Ui.viewport
+        { id = VectorEditor T.SavedViewport, viewportHeight = Units.ui savedHeight }
+        (Ui.column 4
+            (if List.isEmpty model.saved then
+                [ Ui.colorText Color.dimTextColor "None saved yet" ]
+
+             else
+                List.map
+                    (\saved ->
+                        Ui.row 4
+                            [ Ui.button { id = VectorEditor (T.SavedButton saved.name), pad = Ui.padXY 8 3 } (Ui.text (Sprite.ellipsis Small (Sans Regular) (Units.ui (sidebarWidth - 60)) saved.name))
+                            , Ui.button { id = VectorEditor (T.DeleteSavedButton saved.name), pad = Ui.padXY 6 3 } (Ui.text "×")
+                            ]
+                    )
+                    model.saved
             )
         )
 
@@ -1243,7 +1290,7 @@ iconSizeButton model size =
 -}
 iconFrame : { left : Float, top : Float, size : Float }
 iconFrame =
-    { left = -28, top = -128, size = 256 }
+    Shape.frame
 
 
 {-| How much bigger than a pixel the preview draws the icon's pixels.
@@ -1285,7 +1332,7 @@ iconImage windowSize model =
             , green = modBy 256 (value // 65536)
             , blue = modBy 256 (value // 256)
             , alpha = modBy 256 value
-            , polygons = List.map (\path -> flattenPath (pixelsPerUnit * 4) path |> List.map toPixels) drawn
+            , polygons = List.map (\path -> Shape.flattenPath (pixelsPerUnit * 4) path |> List.map toPixels) drawn
             }
     in
     Image.fromPixels
@@ -1397,7 +1444,7 @@ layerTriangles currentId windowSize model ( id, layer ) =
             else
                 layer.paths
     in
-    List.map (\path -> flattenPath model.zoom path |> List.map (worldToScreen size model)) drawn
+    List.map (\path -> Shape.flattenPath model.zoom path |> List.map (worldToScreen size model)) drawn
         |> Fill.fill
         |> List.map (\( a, b, c ) -> Sprite.triangle layer.color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y ))
 
@@ -1480,7 +1527,7 @@ outline : Float -> (Point -> Point) -> List Node -> List (Sprite.Triangle UiPixe
 outline zoom toScreen path =
     let
         points =
-            flattenPath zoom path |> List.map toScreen
+            Shape.flattenPath zoom path |> List.map toScreen
     in
     case points of
         first :: rest ->
