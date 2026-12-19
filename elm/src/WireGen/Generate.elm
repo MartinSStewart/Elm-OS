@@ -1856,8 +1856,8 @@ fuzzDef ctx modules def =
                                 else
                                     "Fuzz.map (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ ") (Fuzz.sequence [ " ++ String.join ", " (List.map (fuzzTy ctx) tys) ++ " ])"
 
-                            -- A variant that holds a Never (such as `Lazy lazy` in an
-                            -- `ElementFull Int Never`) has no values, so it is left out.
+                            -- A variant that holds a Never (such as one whose type
+                            -- argument is Never) has no values, so it is left out.
                             anyNeeds =
                                 List.any (\( _, tys ) -> not (List.isEmpty (List.concatMap fuzzNeeds tys))) variants
 
