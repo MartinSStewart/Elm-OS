@@ -57,28 +57,59 @@ layout gap area windows =
             []
 
         first :: rest ->
-            let
-                candidates =
-                    columnSplits first rest
-                        |> List.map (place gap area)
-
-                best =
-                    List.foldl
-                        (\candidate soFar ->
-                            if candidate.score < soFar.score then
-                                candidate
-
-                            else
-                                soFar
-                        )
-                        { score = 1 / 0, fits = False, bounds = [] }
-                        candidates
-            in
-            if best.fits || List.isEmpty rest then
-                best.bounds
+            if not (List.isEmpty rest) && (List.length windows > maxWindows || not (minimumsFit area windows)) then
+                -- The search below tries every split into columns, 2^(n-1) of them, so the
+                -- oldest windows go first when they can't all fit anyway, or are too many
+                -- to search (16 windows took seconds a frame).
+                layout gap area rest
 
             else
-                layout gap area rest
+                layoutAll gap area first rest
+
+
+{-| The most windows `layout` searches the layouts of. More don't fit on a screen anyway.
+-}
+maxWindows : Int
+maxWindows =
+    8
+
+
+{-| Whether the windows' smallest sizes add up to no more than the area: they can't all
+fit otherwise.
+-}
+minimumsFit : Coord UiPixels -> List ( a, Limits ) -> Bool
+minimumsFit area windows =
+    let
+        needed =
+            List.foldl (\( _, limits ) sum -> sum + Coord.xRaw limits.min * Coord.yRaw limits.min) 0 windows
+    in
+    needed <= Coord.xRaw area * Coord.yRaw area
+
+
+layoutAll : Int -> Coord UiPixels -> ( a, Limits ) -> List ( a, Limits ) -> List ( a, Bounds UiPixels )
+layoutAll gap area first rest =
+    let
+        candidates =
+            columnSplits first rest
+                |> List.map (place gap area)
+
+        best =
+            List.foldl
+                (\candidate soFar ->
+                    if candidate.score < soFar.score then
+                        candidate
+
+                    else
+                        soFar
+                )
+                { score = 1 / 0, fits = False, bounds = [] }
+                candidates
+    in
+    if best.fits || List.isEmpty rest then
+        best.bounds
+
+    else
+        layout gap area rest
 
 
 {-| Every way of splitting the windows, in order, into columns. Fewer columns first, so
