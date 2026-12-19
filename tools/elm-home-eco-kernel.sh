@@ -10,7 +10,7 @@
 # build-patched-eco.sh, whose text is part of eco's cache key.
 set -euo pipefail
 dir=$1
-src=$dir/share/eco/kernel/eco-kernel-cpp
+src=$dir/share/eco/kernel/eco-kernel
 elm_pkg=${ELM_HOME:-$HOME/.elm}/0.19.1/packages/eco/kernel/1.0.0
 stamp="$(cat "$dir/.eco-built" 2>/dev/null) $elm_pkg"
 [ "$(cat "$dir/.elm-home-kernel" 2>/dev/null)" != "$stamp" ] || [ ! -f "$elm_pkg/docs.json" ] || exit 0

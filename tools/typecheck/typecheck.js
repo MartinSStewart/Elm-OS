@@ -12,7 +12,7 @@
 //       timing it; with MODULE, print that module's
 //
 // ELMJS is the compiled tools/typecheck/cli/TypeCheckCli.elm. PACKAGES is eco's package
-// cache (ECO_DIR/home/.eco/0.2.0/packages).
+// cache (ECO_DIR/home/.eco/0.3.0/packages).
 'use strict';
 const fs = require('fs');
 const path = require('path');

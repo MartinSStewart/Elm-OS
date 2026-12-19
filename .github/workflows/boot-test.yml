@@ -90,7 +90,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           # The pinned eco's own package cache (see tools/build-patched-eco.sh).
-          path: ~/.cache/elm-os/eco-*/home/.eco/0.2.0/packages
+          path: ~/.cache/elm-os/eco-*/home/.eco/0.3.0/packages
           key: eco-packages-${{ hashFiles('elm/elm.json', 'elm/review/elm.json', 'tools/wire/elm.json') }}
           restore-keys: eco-packages-
 
@@ -148,7 +148,7 @@ jobs:
         if: always() && steps.packages-cache.outputs.cache-hit != 'true' && steps.build.outcome == 'success'
         uses: actions/cache/save@v4
         with:
-          path: ~/.cache/elm-os/eco-*/home/.eco/0.2.0/packages
+          path: ~/.cache/elm-os/eco-*/home/.eco/0.3.0/packages
           key: eco-packages-${{ hashFiles('elm/elm.json', 'elm/review/elm.json', 'tools/wire/elm.json') }}
 
       - name: If elm-review's configuration didn't compile, say why

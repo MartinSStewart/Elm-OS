@@ -313,12 +313,12 @@ encodeSeqDict encKey encValue dict =
     encodeList (encodeTuple2 encKey encValue) (SeqDict.toList dict)
 
 
-{-| In the order Kv.foldl visits the entries, which differs between the native and the
+{-| In the order Kv.foldUnordered visits the entries, which differs between the native and the
 JavaScript build: the bytes may differ, but each decodes to the same Kv.
 -}
 encodeKv : (k -> Value) -> (v -> Value) -> Kv k v -> Value
 encodeKv encKey encValue kv =
-    encodeList (encodeTuple2 encKey encValue) (Kv.foldl (\k v acc -> ( k, v ) :: acc) [] kv)
+    encodeList (encodeTuple2 encKey encValue) (Kv.foldUnordered (\k v acc -> ( k, v ) :: acc) [] kv)
 
 
 encodeMaybe : (a -> Value) -> Maybe a -> Value

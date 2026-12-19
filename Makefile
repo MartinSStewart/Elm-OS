@@ -89,7 +89,7 @@ export ECO_SPLIT_CODEGEN := 16
 export ECO_PARALLEL_OPT := dev
 export ECO_OPT_LEVEL := 1
 # elmos-bin/eco runs bin/eco with a package cache of its own (ECO_DIR/home/.eco), not
-# ~/.eco, which every other 0.2.0 eco shares and fills with files this one can't read.
+# ~/.eco, which every other eco of the same version shares and fills with files this one can't read.
 ECO        := $(ECO_DIR)/elmos-bin/eco
 export PATH := $(ECO_DIR)/elmos-bin:$(PATH)
 # Not for the goals that don't need eco (usb-write does: it builds the image first).
@@ -1048,7 +1048,7 @@ test-format: $(BUILD)/format.js
 # test-typecheck checks every module in elm/src, which eco compiles, so it must find no
 # problem, and that PackageInterfaces.elm is up to date.
 
-ECO_PACKAGES := $(ECO_DIR)/home/.eco/0.2.0/packages
+ECO_PACKAGES := $(ECO_DIR)/home/.eco/0.3.0/packages
 TYPECHECK = node tools/typecheck/typecheck.js $(BUILD)/typecheck.js $(ECO_PACKAGES)
 TYPECHECK_SRC := tools/typecheck/elm.json $(shell find elm/src tools/typecheck/cli -name "*.elm")
 

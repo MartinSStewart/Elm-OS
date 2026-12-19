@@ -5425,7 +5425,7 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
                 else
                     Just
                         (changedConv
-                            ("Kv.fromList (Kv.foldl (\\" ++ pair ++ "_k " ++ pair ++ "_v " ++ pair ++ "_acc -> ( " ++ applyFn fk (pair ++ "_k") ++ ", " ++ applyFn f (pair ++ "_v") ++ " ) :: " ++ pair ++ "_acc) [] " ++ value ++ ")")
+                            ("Kv.fromList (Kv.foldUnordered (\\" ++ pair ++ "_k " ++ pair ++ "_v " ++ pair ++ "_acc -> ( " ++ applyFn fk (pair ++ "_k") ++ ", " ++ applyFn f (pair ++ "_v") ++ " ) :: " ++ pair ++ "_acc) [] " ++ value ++ ")")
                             (Set.union needsK needs)
                         )
 

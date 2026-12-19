@@ -608,14 +608,14 @@ seqDict keyTree valueTree put values =
         )
 
 
-{-| A Kv's values, each under its key, in the order Kv.foldl gives. Keys can't be changed here.
+{-| A Kv's values, each under its key, in the order Kv.foldUnordered gives. Keys can't be changed here.
 -}
 kv : Tree k root -> Tree v root -> Tree (Kv k v) root
 kv keyTree valueTree put values =
     EntriesNode "Kv"
         (Kv.size values)
         (\i ->
-            case List.drop i (Kv.foldl (\k v acc -> ( k, v ) :: acc) [] values) of
+            case List.drop i (Kv.foldUnordered (\k v acc -> ( k, v ) :: acc) [] values) of
                 ( key, value ) :: _ ->
                     ( preview (keyTree (Put (\_ -> apply put values)) key)
                     , \() -> valueTree (Put (\new -> apply put (Kv.insert key new values))) value

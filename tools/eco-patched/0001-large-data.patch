@@ -1,8 +1,8 @@
-From 84ed3d2e45ed5fc6c610a1416c97e56ef85860d9 Mon Sep 17 00:00:00 2001
+From 8b76027ddf2456d6499d9d4f1955e896fa7f14cb Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 11 Dec 2026 22:02:55 +0000
-Subject: [PATCH] Add eco/system's LargeData, values kept out of the heap and
- on disk
+Subject: [PATCH 1/2] Add eco/system's LargeData, values kept out of the heap
+ and on disk
 
 `LargeData a` keeps a value in a kernel table, and the handle is the entry's id. `set` interns: an
 entry holding an equal value (found by the value hash, settled with `==`) is reused, so `==` on two
@@ -27,22 +27,22 @@ $ECO_LARGE_DATA_DIR.
 short.
 ---
  runtime/src/codegen/CMakeLists.txt            |   2 +-
- system-kernel-cpp/CMakeLists.txt              |   6 +-
- system-kernel-cpp/elm.json                    |   3 +-
- system-kernel-cpp/src/Eco/Kernel/LargeData.js | 295 ++++++++
- system-kernel-cpp/src/LargeData.elm           | 174 +++++
+ system-kernel/CMakeLists.txt                  |   6 +-
+ system-kernel/elm.json                        |   3 +-
+ system-kernel/src/Eco/Kernel/LargeData.js     | 295 ++++++++
+ system-kernel/src/LargeData.elm               | 174 +++++
  .../eco-system/LargeData/LargeDataExports.cpp | 691 ++++++++++++++++++
  6 files changed, 1168 insertions(+), 3 deletions(-)
- create mode 100644 system-kernel-cpp/src/Eco/Kernel/LargeData.js
- create mode 100644 system-kernel-cpp/src/LargeData.elm
- create mode 100644 system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
+ create mode 100644 system-kernel/src/Eco/Kernel/LargeData.js
+ create mode 100644 system-kernel/src/LargeData.elm
+ create mode 100644 system-kernel/src/eco-system/LargeData/LargeDataExports.cpp
 
 diff --git a/runtime/src/codegen/CMakeLists.txt b/runtime/src/codegen/CMakeLists.txt
-index 2544f989..d38757a1 100644
+index 2ddca9e4..e7f2e360 100644
 --- a/runtime/src/codegen/CMakeLists.txt
 +++ b/runtime/src/codegen/CMakeLists.txt
-@@ -870,7 +870,7 @@ set(ECO_KERNEL_MODS MVar Hash NativeDriver GC Crash
- # Kernel modules of the public eco/system package (system-kernel-cpp/). Each
+@@ -924,7 +924,7 @@ set(ECO_KERNEL_MODS MVar Hash NativeDriver GC Crash
+ # Kernel modules of the public eco/system package (system-kernel/). Each
  # names a static lib EcoSystem_<mod>.
  set(ECO_SYSTEM_MODS Core System Stream FileSystem ChildProcess Terminal HttpServer HttpStream
 -    Socket Tls WebSocket Dom FNV Bitmap SeqDictTrie
@@ -50,27 +50,27 @@ index 2544f989..d38757a1 100644
      CACHE INTERNAL "Eco system module names — drives static lib targets and bundle install"
  )
  
-diff --git a/system-kernel-cpp/CMakeLists.txt b/system-kernel-cpp/CMakeLists.txt
-index 28313c33..d72dacee 100644
---- a/system-kernel-cpp/CMakeLists.txt
-+++ b/system-kernel-cpp/CMakeLists.txt
-@@ -333,7 +333,11 @@ eco_system_module(SeqDictTrie  POSIX
+diff --git a/system-kernel/CMakeLists.txt b/system-kernel/CMakeLists.txt
+index 7ab55b15..885b5cdc 100644
+--- a/system-kernel/CMakeLists.txt
++++ b/system-kernel/CMakeLists.txt
+@@ -345,7 +345,11 @@ eco_system_module(SeqDictTrie  POSIX
      src/eco-system/SeqDictTrie/SeqDictTrieExports.cpp)
- # Dynamic's and Json.Auto's kernels moved to eco/experimental (experimental-kernel-cpp/,
+ # Dynamic's and Json.Auto's kernels moved to eco/experimental (experimental-kernel/,
  # plans/eco-experimental-package.md).
 -foreach(mod FNV SeqDictTrie)
 +# LargeData keeps values out of the heap, on the disk once stored (LargeDataExports.cpp); it decodes them
-+# with elm/bytes's kernel and compares them with elm/core's `==`, so it builds against elm-kernel-cpp's headers.
++# with elm/bytes's kernel and compares them with elm/core's `==`, so it builds against elm-kernel's headers.
 +eco_system_module(LargeData    POSIX
 +    src/eco-system/LargeData/LargeDataExports.cpp)
 +foreach(mod FNV SeqDictTrie LargeData)
-     target_include_directories(EcoSystem_${mod} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../elm-kernel-cpp/src)
+     target_include_directories(EcoSystem_${mod} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../elm-kernel/src)
  endforeach()
  
-diff --git a/system-kernel-cpp/elm.json b/system-kernel-cpp/elm.json
+diff --git a/system-kernel/elm.json b/system-kernel/elm.json
 index 29ac48b5..086b40b4 100644
---- a/system-kernel-cpp/elm.json
-+++ b/system-kernel-cpp/elm.json
+--- a/system-kernel/elm.json
++++ b/system-kernel/elm.json
 @@ -31,7 +31,8 @@
          "Hash",
          "HashedDict",
@@ -81,11 +81,11 @@ index 29ac48b5..086b40b4 100644
      ],
      "elm-version": "0.19.0 <= v < 0.20.0",
      "dependencies": {
-diff --git a/system-kernel-cpp/src/Eco/Kernel/LargeData.js b/system-kernel-cpp/src/Eco/Kernel/LargeData.js
+diff --git a/system-kernel/src/Eco/Kernel/LargeData.js b/system-kernel/src/Eco/Kernel/LargeData.js
 new file mode 100644
 index 00000000..c409b18a
 --- /dev/null
-+++ b/system-kernel-cpp/src/Eco/Kernel/LargeData.js
++++ b/system-kernel/src/Eco/Kernel/LargeData.js
 @@ -0,0 +1,295 @@
 +/*
 +import Elm.Kernel.Utils exposing (eq)
@@ -382,11 +382,11 @@ index 00000000..c409b18a
 +	_LargeData_snapshots++;
 +	return refs;
 +}
-diff --git a/system-kernel-cpp/src/LargeData.elm b/system-kernel-cpp/src/LargeData.elm
+diff --git a/system-kernel/src/LargeData.elm b/system-kernel/src/LargeData.elm
 new file mode 100644
 index 00000000..f9d2fdbc
 --- /dev/null
-+++ b/system-kernel-cpp/src/LargeData.elm
++++ b/system-kernel/src/LargeData.elm
 @@ -0,0 +1,174 @@
 +module LargeData exposing
 +    ( LargeData, set, get, decodeBytes, migrate
@@ -562,15 +562,15 @@ index 00000000..f9d2fdbc
 +    Eco.Kernel.LargeData.afterSnapshot snapshot
 +        |> String.lines
 +        |> List.filter (\line -> line /= "")
-diff --git a/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp b/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
+diff --git a/system-kernel/src/eco-system/LargeData/LargeDataExports.cpp b/system-kernel/src/eco-system/LargeData/LargeDataExports.cpp
 new file mode 100644
-index 00000000..1c7b6298
+index 00000000..ce36421c
 --- /dev/null
-+++ b/system-kernel-cpp/src/eco-system/LargeData/LargeDataExports.cpp
++++ b/system-kernel/src/eco-system/LargeData/LargeDataExports.cpp
 @@ -0,0 +1,691 @@
 +//===- LargeDataExports.cpp - C-linkage exports for eco/system's LargeData kernel --------------------===//
 +//
-+// `LargeData a` (system-kernel-cpp/src/LargeData.elm) is a value kept in this kernel's table rather than in
++// `LargeData a` (system-kernel/src/LargeData.elm) is a value kept in this kernel's table rather than in
 +// the value that holds it: the handle is the entry's id. The table is a GC root (one scanner, as MVar's), so a
 +// value lives as long as its entry.
 +//

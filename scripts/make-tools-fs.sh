@@ -7,7 +7,7 @@
 #   sysroot/   the shared libraries eco loads, if it isn't static (tools/build-patched-eco.sh
 #              builds a static one): it finds them there itself, by its interpreter and
 #              RUNPATH (patchelf). Empty for a static eco.
-#   home/.eco/0.2.0/packages   the Elm packages elm/elm.json names, already compiled,
+#   home/.eco/0.3.0/packages   the Elm packages elm/elm.json names, already compiled,
 #              and eco's registry, so a build never goes to the network
 #   wire-tool, elm.json (with no test dependencies), libelmos_link.a, link-args
 #              (see build.rs)
@@ -23,7 +23,7 @@ set -eu
 eco=$1 elm_json=$2 wire=$3 link_lib=$4 link_args=$5 node=$6 alpine=$7 out=$8
 root=$(cd "$(dirname "$out")" && pwd)/$(basename "$out").root
 rm -rf "$root" "$out"
-mkdir -p "$root/eco/bin" "$root/eco/lib" "$root/sysroot" "$root/home/.eco/0.2.0/packages"
+mkdir -p "$root/eco/bin" "$root/eco/lib" "$root/sysroot" "$root/home/.eco/0.3.0/packages"
 
 cp "$eco/bin/eco" "$root/eco/bin/eco"
 cp -a "$eco/lib/eco-runtime" "$root/eco/lib/"
@@ -43,8 +43,8 @@ if ldd "$eco/bin/eco" >/dev/null 2>&1; then
 fi
 
 # The packages elm.json names (not its test dependencies), as eco left them compiled.
-pkgs=$eco/home/.eco/0.2.0/packages
-cp "$pkgs/registry.dat" "$root/home/.eco/0.2.0/packages/"
+pkgs=$eco/home/.eco/0.3.0/packages
+cp "$pkgs/registry.dat" "$root/home/.eco/0.3.0/packages/"
 python3 -I -c '
 import json, sys
 deps = json.load(open(sys.argv[1]))["dependencies"]
@@ -56,8 +56,8 @@ for group in deps.values():
         echo "make-tools-fs: $pkgs/$p is missing (build Elm OS once first)" >&2
         exit 1
     fi
-    mkdir -p "$root/home/.eco/0.2.0/packages/$p"
-    (cd "$pkgs/$p" && tar --exclude=.git -cf - .) | (cd "$root/home/.eco/0.2.0/packages/$p" && tar -xf -)
+    mkdir -p "$root/home/.eco/0.3.0/packages/$p"
+    (cd "$pkgs/$p" && tar --exclude=.git -cf - .) | (cd "$root/home/.eco/0.3.0/packages/$p" && tar -xf -)
 done
 # eco's own packages (eco/kernel, eco/system) are in eco/share.
 
