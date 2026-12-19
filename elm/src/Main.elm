@@ -41,6 +41,7 @@ import Date
 import DebugInfo
 import DebugInfo.Types
 import Display exposing (Display)
+import Drawing
 import Duration exposing (Duration)
 import Editor
 import Editor.Types
@@ -1718,6 +1719,9 @@ step event unnoted =
             else if midiInputFocused model2 then
                 ( midiInputKey key model2, [] )
 
+            else if drawingNameFocused model2 then
+                ( drawingNameKey key model2, [] )
+
             else if key == Keyboard.Spacebar && midiSpacebar model2 then
                 ( { model2 | midiViewer = MidiViewer.spacebar model2.time model2.midiViewer }, [] )
 
@@ -1993,7 +1997,7 @@ click model id =
         Code codeId ->
             let
                 ( code, uiState, effects ) =
-                    Code.onClick codeId (codeStyle model) model.typeCheck model.uiState model.code
+                    Code.onClick (model.paint.saved ++ model.vectorEditor.saved) codeId (codeStyle model) model.typeCheck model.uiState model.code
             in
             ( { model | code = code, uiState = uiState }, effects )
 
@@ -2122,10 +2126,10 @@ click model id =
             webViewerClick uiId2 model
 
         Paint uiId2 ->
-            ( { model | paint = Paint.onClick (appUiSize PaintApp model) uiId2 model.paint }, [] )
+            ( paintClick uiId2 model, [] )
 
         VectorEditor uiId2 ->
-            ( { model | vectorEditor = VectorEditor.onClick uiId2 model.vectorEditor }, [] )
+            ( vectorEditorClick uiId2 model, [] )
 
         Install uiId2 ->
             Install.onClick uiId2 model.install |> Tuple.mapFirst (\install -> { model | install = install })
@@ -3230,6 +3234,165 @@ takeCheckout model =
             ( model, [] )
 
 
+{-| A click in Paint. Save keeps the canvas under the name typed (and opening a saved
+picture puts its name there), and Drawings follows the saved pictures.
+-}
+paintClick : Paint.Types.UiId -> Model -> Model
+paintClick uiId model =
+    let
+        nameId : UiId
+        nameId =
+            Paint Paint.Types.NameInput
+
+        paint : Paint.Model
+        paint =
+            case uiId of
+                Paint.Types.SaveButton ->
+                    Paint.save (Ui.getTextInput nameId model.uiState |> .current |> .text) model.paint
+
+                _ ->
+                    Paint.onClick (appUiSize PaintApp model) uiId model.paint
+
+        uiState : Ui.Model UiId
+        uiState =
+            case uiId of
+                Paint.Types.NameInput ->
+                    Ui.setFocus (Just nameId) model.uiState
+
+                Paint.Types.SavedButton name ->
+                    Ui.insertElement nameId (TextInputState (TextInput.withText name)) model.uiState
+
+                _ ->
+                    model.uiState
+    in
+    drawingsChanged Drawing.Painted model.paint.saved paint.saved { model | paint = paint, uiState = uiState }
+
+
+{-| A click in the Vector editor, like `paintClick`.
+-}
+vectorEditorClick : VectorEditor.Types.UiId -> Model -> Model
+vectorEditorClick uiId model =
+    let
+        nameId : UiId
+        nameId =
+            VectorEditor VectorEditor.Types.NameInput
+
+        vectorEditor : VectorEditor.Model
+        vectorEditor =
+            case uiId of
+                VectorEditor.Types.SaveButton ->
+                    VectorEditor.save (Ui.getTextInput nameId model.uiState |> .current |> .text) model.vectorEditor
+
+                _ ->
+                    VectorEditor.onClick uiId model.vectorEditor
+
+        uiState : Ui.Model UiId
+        uiState =
+            case uiId of
+                VectorEditor.Types.NameInput ->
+                    Ui.setFocus (Just nameId) model.uiState
+
+                VectorEditor.Types.SavedButton name ->
+                    Ui.insertElement nameId (TextInputState (TextInput.withText name)) model.uiState
+
+                _ ->
+                    model.uiState
+    in
+    drawingsChanged Drawing.Vector model.vectorEditor.saved vectorEditor.saved { model | vectorEditor = vectorEditor, uiState = uiState }
+
+
+{-| After Paint or the Vector editor saved or deleted pictures (`before` to `after`): the
+module Drawings has a function for each saved one (Code.changeDrawings), and the Code app
+shows it again if it is open on it.
+-}
+drawingsChanged : Drawing.Kind -> List Drawing.Saved -> List Drawing.Saved -> Model -> Model
+drawingsChanged kind before after model =
+    if before == after then
+        model
+
+    else
+        let
+            removed : List Drawing.Saved
+            removed =
+                List.filter (\old -> not (List.any (\new -> new.name == old.name) after)) before
+
+            added : List Drawing.Saved
+            added =
+                List.filter (\new -> not (List.member new before)) after
+
+            change : List Drawing.Entry -> List Drawing.Entry
+            change entries =
+                List.foldr (\saved -> Drawing.withSaved (Drawing.entryOf kind saved))
+                    (List.foldl Drawing.without entries removed)
+                    added
+
+            code : Code.Model
+            code =
+                Code.changeDrawings change model.code
+        in
+        { model | code = code, uiState = Code.reloadShown model.uiState code }
+
+
+{-| The name box of Paint or the Vector editor has the focus.
+-}
+drawingNameFocused : Model -> Bool
+drawingNameFocused model =
+    case model.uiState.focus of
+        Just (Paint Paint.Types.NameInput) ->
+            appIsOpen PaintApp model
+
+        Just (VectorEditor VectorEditor.Types.NameInput) ->
+            appIsOpen VectorEditorApp model
+
+        _ ->
+            False
+
+
+{-| A key typed in the name box of Paint or the Vector editor: Enter saves.
+-}
+drawingNameKey : Key -> Model -> Model
+drawingNameKey key model =
+    case ( model.uiState.focus, key ) of
+        ( Just (Paint Paint.Types.NameInput), Keyboard.Enter ) ->
+            paintClick Paint.Types.SaveButton { model | uiState = Ui.setFocus Nothing model.uiState }
+
+        ( Just (VectorEditor VectorEditor.Types.NameInput), Keyboard.Enter ) ->
+            vectorEditorClick VectorEditor.Types.SaveButton { model | uiState = Ui.setFocus Nothing model.uiState }
+
+        ( Just focus, _ ) ->
+            singleLineKey focus False key model
+
+        ( Nothing, _ ) ->
+            model
+
+
+{-| The mouse dragging in a one-line text box with this style: it selects.
+-}
+dragSelectSingleLine : TextInput.Style -> UiId -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+dragSelectSingleLine style focus mouse position model =
+    { model
+        | uiState =
+            Ui.updateElement
+                focus
+                (\maybe ->
+                    TextInput.mouseDownMove
+                        style
+                        mouse
+                        position
+                        (case maybe of
+                            Just (TextInputState state) ->
+                                state
+
+                            _ ->
+                                TextInput.init
+                        )
+                        |> TextInputState
+                        |> Just
+                )
+                model.uiState
+    }
+
+
 {-| The Tempo or Delay box of the MIDI app has the focus.
 -}
 midiInputFocused : Model -> Bool
@@ -3622,8 +3785,14 @@ dragSelect focus mouse position model =
         ScreenshotViewer _ ->
             model
 
+        Paint Paint.Types.NameInput ->
+            dragSelectSingleLine Paint.nameStyle focus mouse position model
+
         Paint _ ->
             model
+
+        VectorEditor VectorEditor.Types.NameInput ->
+            dragSelectSingleLine VectorEditor.nameStyle focus mouse position model
 
         VectorEditor _ ->
             model

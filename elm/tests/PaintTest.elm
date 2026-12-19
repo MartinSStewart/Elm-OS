@@ -56,7 +56,7 @@ suite =
                             |> Paint.endStroke
 
                     saved =
-                        Paint.onClick window Paint.Types.SaveButton drawn
+                        Paint.save "" drawn
 
                     cleared =
                         Paint.onClick window Paint.Types.ClearButton saved

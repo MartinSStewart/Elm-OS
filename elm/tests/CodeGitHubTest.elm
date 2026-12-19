@@ -3,11 +3,13 @@ module CodeGitHubTest exposing (suite)
 import BuildInfo
 import Bytes
 import Bytes.Decode
+import Bytes.Encode as BE
 import Code.GitHub exposing (Answer(..))
 import Code.Types exposing (Git, GitStatus(..))
 import Effect exposing (HttpRequest)
 import Expect
 import Json.Decode as D
+import LargeData
 import SeqDict
 import Test exposing (Test)
 
@@ -31,7 +33,7 @@ suite =
             )
         , Test.test "without a commit to build on, it doesn't start"
             (\_ ->
-                Code.GitHub.start { token = "secret", message = "m", modules = modules } { git | base = "", from = "not this build" }
+                Code.GitHub.start { token = "secret", message = "m", modules = modules, files = [] } { git | base = "", from = "not this build" }
                     |> Maybe.map Tuple.second
                     |> (if BuildInfo.commit == "" then
                             Expect.equal Nothing
@@ -52,6 +54,52 @@ suite =
 
                     _ ->
                         Expect.fail "no request"
+            )
+        , Test.test "files go first, as blobs in base64, and then in the tree beside the modules"
+            (\_ ->
+                let
+                    withFile =
+                        Code.GitHub.start
+                            { token = "secret"
+                            , message = "Change it"
+                            , modules = modules
+                            , files = [ ( "elm/assets/Drawings/sprite_a.png", LargeData.set (BE.encode (BE.string "Man")) ) ]
+                            }
+                            git
+
+                    go answered =
+                        Maybe.andThen
+                            (\( waiting, _ ) ->
+                                case Code.GitHub.respond waiting.requests (Ok answered) waiting of
+                                    Next next request ->
+                                        Just ( next, request )
+
+                                    Finished _ ->
+                                        Nothing
+                            )
+
+                    blob =
+                        withFile |> go (ok baseAnswer)
+
+                    tree =
+                        blob |> go (ok """{"sha":"blob1"}""")
+                in
+                Expect.equal
+                    ( Maybe.map (\( _, request ) -> ( request.url, bodyOf request )) blob
+                    , Maybe.map (\( _, request ) -> ( request.url, bodyOf request )) tree
+                    )
+                    ( Just ( api ++ "/git/blobs", Just """{"content":"TWFu","encoding":"base64"}""" )
+                    , Just
+                        ( api ++ "/git/trees"
+                        , Just """{"base_tree":"tree1","tree":[{"path":"elm/src/Code/Types.elm","mode":"100644","type":"blob","content":"module Code.Types\\n"},{"path":"elm/assets/Drawings/sprite_a.png","mode":"100644","type":"blob","sha":"blob1"}]}"""
+                        )
+                    )
+            )
+        , Test.test "base64"
+            (\_ ->
+                Expect.equal
+                    (List.map (\text -> Code.GitHub.base64 (BE.encode (BE.string text))) [ "Man", "Ma", "M", "", "hello world!!" ])
+                    [ "TWFu", "TWE=", "TQ==", "", "aGVsbG8gd29ybGQhIQ==" ]
             )
         , Test.test "the commit is on top of the base, with the message"
             (\_ ->
@@ -147,7 +195,7 @@ git =
 
 started : Maybe ( Git, HttpRequest )
 started =
-    Code.GitHub.start { token = "secret", message = "Change it", modules = modules } git
+    Code.GitHub.start { token = "secret", message = "Change it", modules = modules, files = [] } git
 
 
 ok : String -> { status : Int, body : String }

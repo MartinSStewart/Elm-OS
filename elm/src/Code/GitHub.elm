@@ -1,5 +1,6 @@
 module Code.GitHub exposing
     ( Answer(..)
+    , base64
     , containsCheck
     , containsCheckId
     , init
@@ -13,23 +14,27 @@ module Code.GitHub exposing
 them, with GitHub's REST API (its "Git database" part), so no git is needed here:
 
 1.  GET the commit to build on, for its tree;
-2.  POST a tree: that tree with the modules' new text in it;
-3.  POST a commit of the new tree, on top of that commit;
-4.  PATCH the branch to the new commit, as a fast-forward only. If the branch has moved
+2.  POST each file that isn't text (the pictures for elm/assets/Drawings) as a blob, base64;
+3.  POST a tree: that tree with the modules' new text and the blobs in it;
+4.  POST a commit of the new tree, on top of that commit;
+5.  PATCH the branch to the new commit, as a fast-forward only. If the branch has moved
     on meanwhile, GitHub refuses, and
-5.  POST a new branch, elmos-edits-<commit>, for the commit instead.
+6.  POST a new branch, elmos-edits-<commit>, for the commit instead.
 
 Each step is one request with the token in it; its answer gives the next.
 
 -}
 
 import BuildInfo
+import Bytes exposing (Bytes)
+import Bytes.Decode as BD
 import Bytes.Encode as BE
 import Code.Types exposing (Git, GitStatus(..), GitStep(..), GitWork)
 import Duration
 import Effect exposing (HttpRequest)
 import Json.Decode as D
 import Json.Encode as E
+import LargeData exposing (LargeData)
 import SeqDict exposing (SeqDict)
 
 
@@ -94,11 +99,11 @@ requestId n =
     "code_" ++ String.fromInt n
 
 
-{-| Starts committing `modules` (names and texts) with this message and token: the first
-request. Nothing if there's no commit to start from.
+{-| Starts committing `modules` (names and texts) and `files` (paths and contents) with this
+message and token: the first request. Nothing if there's no commit to start from.
 -}
-start : { token : String, message : String, modules : SeqDict String String } -> Git -> Maybe ( Git, HttpRequest )
-start { token, message, modules } git =
+start : { token : String, message : String, modules : SeqDict String String, files : List ( String, LargeData Bytes ) } -> Git -> Maybe ( Git, HttpRequest )
+start { token, message, modules, files } git =
     case startingPoint git of
         ( "", _ ) ->
             Nothing
@@ -114,6 +119,8 @@ start { token, message, modules } git =
                     , base = base
                     , branch = branch
                     , modules = modules
+                    , files = files
+                    , blobs = []
                     }
             in
             Just
@@ -217,22 +224,52 @@ answer work response git =
                 "POST"
                 "/git/refs"
                 (Just (E.object [ ( "ref", E.string ("refs/heads/" ++ name) ), ( "sha", E.string commit ) ]))
+
+        -- The next file to send, or the tree once all are.
+        sendNext : String -> List ( String, String ) -> Answer
+        sendNext baseTree blobs =
+            case List.drop (List.length blobs) work.files of
+                ( path, file ) :: _ ->
+                    let
+                        sending : GitWork
+                        sending =
+                            { work | request = git.requests + 1, step = SendingFile { baseTree = baseTree, path = path }, blobs = blobs }
+                    in
+                    Next { git | status = GitWorking sending, requests = sending.request }
+                        (request sending
+                            "POST"
+                            "/git/blobs"
+                            (Just (E.object [ ( "content", E.string (base64 (LargeData.get file)) ), ( "encoding", E.string "base64" ) ]))
+                        )
+
+                [] ->
+                    let
+                        making : GitWork
+                        making =
+                            { work | request = git.requests + 1, step = MakingTree, blobs = blobs }
+                    in
+                    Next { git | status = GitWorking making, requests = making.request }
+                        (request making
+                            "POST"
+                            "/git/trees"
+                            (Just
+                                (E.object
+                                    [ ( "base_tree", E.string baseTree )
+                                    , ( "tree"
+                                      , E.list identity
+                                            (List.map treeEntry (SeqDict.toList work.modules) ++ List.map blobEntry blobs)
+                                      )
+                                    ]
+                                )
+                            )
+                        )
     in
     case work.step of
         GettingBase ->
-            decoded (D.at [ "tree", "sha" ] D.string)
-                (\tree ->
-                    next MakingTree
-                        "POST"
-                        "/git/trees"
-                        (Just
-                            (E.object
-                                [ ( "base_tree", E.string tree )
-                                , ( "tree", E.list treeEntry (SeqDict.toList work.modules) )
-                                ]
-                            )
-                        )
-                )
+            decoded (D.at [ "tree", "sha" ] D.string) (\tree -> sendNext tree [])
+
+        SendingFile { baseTree, path } ->
+            decoded sha (\blob -> sendNext baseTree (work.blobs ++ [ ( path, blob ) ]))
 
         MakingTree ->
             decoded sha
@@ -292,6 +329,83 @@ treeEntry ( name, text ) =
         , ( "type", E.string "blob" )
         , ( "content", E.string text )
         ]
+
+
+{-| A file in the new tree: a blob sent before.
+-}
+blobEntry : ( String, String ) -> E.Value
+blobEntry ( path, blob ) =
+    E.object
+        [ ( "path", E.string path )
+        , ( "mode", E.string "100644" )
+        , ( "type", E.string "blob" )
+        , ( "sha", E.string blob )
+        ]
+
+
+{-| The bytes in base64, which is how GitHub takes a blob that isn't text.
+-}
+base64 : Bytes -> String
+base64 bytes =
+    let
+        digit : Int -> Char
+        digit n =
+            String.slice n (n + 1) "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+                |> String.toList
+                |> List.head
+                |> Maybe.withDefault '='
+
+        group : List Int -> List Char
+        group three =
+            case three of
+                [ a, b, c ] ->
+                    let
+                        n =
+                            a * 65536 + b * 256 + c
+                    in
+                    [ digit (n // 262144), digit (modBy 64 (n // 4096)), digit (modBy 64 (n // 64)), digit (modBy 64 n) ]
+
+                [ a, b ] ->
+                    let
+                        n =
+                            a * 65536 + b * 256
+                    in
+                    [ digit (n // 262144), digit (modBy 64 (n // 4096)), digit (modBy 64 (n // 64)), '=' ]
+
+                [ a ] ->
+                    let
+                        n =
+                            a * 65536
+                    in
+                    [ digit (n // 262144), digit (modBy 64 (n // 4096)), '=', '=' ]
+
+                _ ->
+                    []
+
+        groups : List Int -> List (List Char) -> List (List Char)
+        groups left done =
+            case left of
+                a :: b :: c :: rest ->
+                    groups rest (group [ a, b, c ] :: done)
+
+                _ ->
+                    List.reverse (group left :: done)
+    in
+    BD.decode
+        (BD.loop ( Bytes.width bytes, [] )
+            (\( n, out ) ->
+                if n <= 0 then
+                    BD.succeed (BD.Done (List.reverse out))
+
+                else
+                    BD.map (\byte -> BD.Loop ( n - 1, byte :: out )) BD.unsignedInt8
+            )
+        )
+        bytes
+        |> Maybe.withDefault []
+        |> (\all -> groups all [])
+        |> List.concat
+        |> String.fromList
 
 
 request : GitWork -> String -> String -> Maybe E.Value -> HttpRequest
@@ -361,6 +475,9 @@ stepName step =
     case step of
         GettingBase ->
             "Getting the commit to build on"
+
+        SendingFile { path } ->
+            "Sending " ++ path
 
         MakingTree ->
             "Sending the modules"

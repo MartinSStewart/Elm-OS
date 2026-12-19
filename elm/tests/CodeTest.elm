@@ -225,7 +225,7 @@ history =
         click name ( model, uiState ) =
             let
                 ( model2, uiState2, _ ) =
-                    Code.onClick (ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
+                    Code.onClick [] (ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
             in
             ( Code.afterEvent uiState2 model2, uiState2 )
 
@@ -327,7 +327,7 @@ navigation =
         open name ( model, uiState ) =
             let
                 ( model2, uiState2, _ ) =
-                    Code.onClick (ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
+                    Code.onClick [] (ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
             in
             ( Code.afterEvent uiState2 model2, uiState2 )
 
@@ -419,7 +419,7 @@ localNavigation =
             Code.style window model
 
         opened =
-            Code.onClick (ModuleButton "Counter") (boxStyle start) TypeCheck.emptyCache Ui.init start
+            Code.onClick [] (ModuleButton "Counter") (boxStyle start) TypeCheck.emptyCache Ui.init start
                 |> (\( model, uiState, _ ) -> ( Code.afterEvent uiState model, uiState ))
 
         at needle =
@@ -519,7 +519,7 @@ reopening =
             (\_ ->
                 let
                     ( model, _, _ ) =
-                        Code.onClick (ModuleButton "B") (Code.style window start) TypeCheck.emptyCache emptied start
+                        Code.onClick [] (ModuleButton "B") (Code.style window start) TypeCheck.emptyCache emptied start
                 in
                 SeqDict.get "A" model.saved |> Expect.equal (Just "module A exposing (a)\n")
             )
@@ -532,7 +532,7 @@ reopening =
                             Ui.init
 
                     ( model, _, _ ) =
-                        Code.onClick (ModuleButton "B") (Code.style window start) TypeCheck.emptyCache edited start
+                        Code.onClick [] (ModuleButton "B") (Code.style window start) TypeCheck.emptyCache edited start
                 in
                 SeqDict.get "A" model.saved |> Maybe.map (String.contains "exposing (a, b)") |> Expect.equal (Just True)
             )
@@ -671,7 +671,7 @@ checkingOut =
             (\_ ->
                 let
                     ( _, _, effects ) =
-                        Code.onClick BuildButton (Code.style window checkedOut) TypeCheck.emptyCache uiState checkedOut
+                        Code.onClick [] BuildButton (Code.style window checkedOut) TypeCheck.emptyCache uiState checkedOut
                 in
                 builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )
@@ -679,7 +679,7 @@ checkingOut =
             (\_ ->
                 let
                     ( _, _, effects ) =
-                        Code.onClick BuildButton (Code.style window checkedOut) TypeCheck.emptyCache boxBefore checkedOut
+                        Code.onClick [] BuildButton (Code.style window checkedOut) TypeCheck.emptyCache boxBefore checkedOut
                 in
                 builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )

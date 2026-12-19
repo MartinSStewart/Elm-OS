@@ -5,6 +5,7 @@ module Code exposing
     , appSize
     , awaitedCommit
     , buildUpdate
+    , changeDrawings
     , checkoutCommit
     , closeActions
     , ctrlClick
@@ -86,10 +87,12 @@ import Compiler.IR.Source as Src
 import Compiler.Parse.Module as Parse
 import Coord exposing (Coord)
 import Dict
+import Drawing
 import Effect exposing (Effect)
 import Formatter
 import Json.Encode as E
 import Keyboard
+import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import SourceCode
@@ -393,13 +396,14 @@ onAppClose model =
 box, so this takes and gives the UI's state too, and the text box's current text.
 -}
 onClick :
-    UiId
+    List Drawing.Saved
+    -> UiId
     -> CodeEditor.Style
     -> TypeCheckCache
     -> Ui.Model UiId.UiId
     -> Model
     -> ( Model, Ui.Model UiId.UiId, List Effect )
-onClick id boxStyle typeCheck uiState model =
+onClick pictures id boxStyle typeCheck uiState model =
     let
         -- A click anywhere but in the Alt+Enter menu closes it.
         inMenu : Bool
@@ -420,7 +424,8 @@ onClick id boxStyle typeCheck uiState model =
                 _ ->
                     False
     in
-    onClickHelp id
+    onClickHelp pictures
+        id
         boxStyle
         typeCheck
         uiState
@@ -433,13 +438,14 @@ onClick id boxStyle typeCheck uiState model =
 
 
 onClickHelp :
-    UiId
+    List Drawing.Saved
+    -> UiId
     -> CodeEditor.Style
     -> TypeCheckCache
     -> Ui.Model UiId.UiId
     -> Model
     -> ( Model, Ui.Model UiId.UiId, List Effect )
-onClickHelp id boxStyle typeCheck uiState model =
+onClickHelp pictures id boxStyle typeCheck uiState model =
     case id of
         Window ->
             -- A click around the text still types into it.
@@ -549,7 +555,7 @@ onClickHelp id boxStyle typeCheck uiState model =
             ( model, Ui.setFocus (Just (UiId.Code MessageInput)) uiState, [] )
 
         PushButton ->
-            push uiState model
+            push pictures uiState model
 
         FindInput ->
             ( model, Ui.setFocus (Just (UiId.Code FindInput)) uiState, [] )
@@ -881,10 +887,10 @@ replaceAll boxStyle uiState =
 
 
 {-| Starts committing and pushing the saved modules (`modulesToCommit`), with the token
-and message typed.
+and message typed, and the files of the pictures in Drawings (`pictureFiles`).
 -}
-push : Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
-push uiState model =
+push : List Drawing.Saved -> Ui.Model UiId.UiId -> Model -> ( Model, Ui.Model UiId.UiId, List Effect )
+push pictures uiState model =
     let
         git =
             model.git
@@ -914,12 +920,68 @@ push uiState model =
         refuse "Type a commit message first."
 
     else
-        case Code.GitHub.start { token = token, message = message, modules = modules } model.git of
+        case Code.GitHub.start { token = token, message = message, modules = modules, files = pictureFiles pictures modules } model.git of
             Just ( git2, request ) ->
                 ( { model | git = git2 }, uiState, [ Effect.Http request ] )
 
             Nothing ->
                 refuse noCommitToStartFrom
+
+
+{-| The files for elm/assets/Drawings of the pictures in the Drawings a commit has (if it
+has it): those saved in Paint and the Vector editor, found by their keys. A picture saved
+elsewhere is in elm/assets already. Sending one that is there already changes nothing.
+-}
+pictureFiles : List Drawing.Saved -> SeqDict String String -> List ( String, LargeData Bytes )
+pictureFiles pictures modules =
+    case SeqDict.get drawingsModuleName modules of
+        Just text ->
+            Drawing.entriesOf text
+                |> List.filterMap
+                    (\entry ->
+                        List.filter (\picture -> picture.key == entry.key) pictures
+                            |> List.head
+                            |> Maybe.map (\picture -> ( Drawing.assetPath entry, picture.file ))
+                    )
+
+        Nothing ->
+            []
+
+
+{-| The files of the pictures the saved Drawings has that the running build's hasn't, for the
+commit view.
+-}
+newPictures : Model -> List String
+newPictures model =
+    case SeqDict.get drawingsModuleName model.saved of
+        Just text ->
+            let
+                built : List Drawing.Entry
+                built =
+                    Drawing.entriesOf (SeqDict.get drawingsModuleName builtFrom |> Maybe.withDefault "")
+            in
+            Drawing.entriesOf text
+                |> List.filter (\entry -> not (List.member entry built))
+                |> List.map Drawing.assetPath
+
+        Nothing ->
+            []
+
+
+drawingsModuleName : String
+drawingsModuleName =
+    "Drawings"
+
+
+{-| Changes the module Drawings, as saved here or as built, to have the pictures `change`
+says (Drawing.withSaved, Drawing.without): Paint and the Vector editor call this as they
+save or delete one.
+-}
+changeDrawings : (List Drawing.Entry -> List Drawing.Entry) -> Model -> Model
+changeDrawings change model =
+    saveModule drawingsModuleName
+        (Drawing.drawingsModule (change (Drawing.entriesOf (moduleText drawingsModuleName model |> Maybe.withDefault ""))))
+        model
 
 
 {-| The saved modules a commit has: all but a build's own migration from other Model types
@@ -3568,6 +3630,12 @@ commitView width model =
                         ""
                    )
             )
+         , case newPictures model of
+            [] ->
+                Ui.empty
+
+            paths ->
+                line Color.textColor ("Pictures added to assets: " ++ String.join ", " paths)
          , where_
          , line Color.dimTextColor "GitHub token (a fine-grained one that can only write the contents of Elm-OS)"
          , input TokenInput False

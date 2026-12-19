@@ -22,3 +22,10 @@ type UiId
     | RemoveLayerButton Int
       -- A colour of the palette, by its place in Color.paintPalette.
     | ColorButton Int
+      -- Keeps the drawing under the name typed in NameInput.
+    | SaveButton
+    | NameInput
+    | SavedViewport
+      -- A saved drawing, by its name: opens it.
+    | SavedButton String
+    | DeleteSavedButton String

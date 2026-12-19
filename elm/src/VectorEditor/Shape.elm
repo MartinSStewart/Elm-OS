@@ -1,0 +1,187 @@
+module VectorEditor.Shape exposing
+    ( Layer
+    , Node
+    , curvePoints
+    , decode
+    , encode
+    , flattenPath
+    , frame
+    , triangles
+    )
+
+{-| A vector drawing's layers, how their curves become points and triangles, and the file
+a saved one is (for elm/assets, see Drawing.elm): JSON text, so a commit's diff can be
+read.
+
+    { "layers":
+        [ { "color": "ff8000ff"
+          , "paths": [ [ [ x, y, previousX, previousY, nextX, nextY ], ... ], ... ]
+          }
+        ]
+    }
+
+`color` is 0xRRGGBBAA in hex; each node is its position and its two handles (from the
+position), in the drawing's own units.
+
+-}
+
+import Color exposing (Color)
+import Hex
+import Json.Decode as D
+import Json.Encode as E
+import VectorEditor.Fill as Fill exposing (Point)
+
+
+type alias Layer =
+    { paths : List (List Node)
+    , color : Color
+    }
+
+
+type alias Node =
+    { position : Point
+
+    -- The handles are where the curve leaves and arrives, from the position.
+    , handlePrevious : Point
+    , handleNext : Point
+    }
+
+
+{-| The part of the drawing that is the picture (and the editor's icon), in its own units.
+-}
+frame : { left : Float, top : Float, size : Float }
+frame =
+    { left = -28, top = -128, size = 256 }
+
+
+add : Point -> Point -> Point
+add a b =
+    { x = a.x + b.x, y = a.y + b.y }
+
+
+distance : Point -> Point -> Float
+distance a b =
+    sqrt ((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+
+
+{-| The points along the curve from a node to the next, from its position up to (leaving
+out) the next position. As many as it takes to look smooth at this zoom.
+-}
+curvePoints : Float -> Node -> Node -> List Point
+curvePoints zoom a b =
+    let
+        start =
+            a.position
+
+        firstControl =
+            add a.position a.handleNext
+
+        secondControl =
+            add b.position b.handlePrevious
+
+        end =
+            b.position
+
+        length =
+            distance start firstControl + distance firstControl secondControl + distance secondControl end
+
+        steps =
+            clamp 2 64 (ceiling (sqrt (length * zoom) * 1.5))
+
+        at t =
+            let
+                s =
+                    1 - t
+
+                bezier p0 p1 p2 p3 =
+                    s * s * s * p0 + 3 * s * s * t * p1 + 3 * s * t * t * p2 + t * t * t * p3
+            in
+            { x = bezier start.x firstControl.x secondControl.x end.x
+            , y = bezier start.y firstControl.y secondControl.y end.y
+            }
+    in
+    List.range 0 (steps - 1)
+        |> List.map (\i -> at (toFloat i / toFloat steps))
+
+
+{-| The closed outline of a path.
+-}
+flattenPath : Float -> List Node -> List Point
+flattenPath zoom nodes =
+    case nodes of
+        first :: rest ->
+            List.map2 (curvePoints zoom) nodes (rest ++ [ first ])
+                |> List.concat
+
+        [] ->
+            []
+
+
+{-| The layers filled, in order, as triangles (corners and colour) with the frame's top
+left corner at (0, 0) and `scale` pixels to a unit, the curves smooth enough for that size.
+-}
+triangles : Float -> List Layer -> List ( Color, ( Point, Point, Point ) )
+triangles scale layers =
+    let
+        toPixels point =
+            { x = (point.x - frame.left) * scale, y = (point.y - frame.top) * scale }
+    in
+    List.concatMap
+        (\layer ->
+            List.map (\path -> flattenPath (scale * 4) path |> List.map toPixels) layer.paths
+                |> Fill.fill
+                |> List.map (Tuple.pair layer.color)
+        )
+        layers
+
+
+
+-- FILE
+
+
+encode : List Layer -> String
+encode layers =
+    let
+        node n =
+            E.list E.float [ n.position.x, n.position.y, n.handlePrevious.x, n.handlePrevious.y, n.handleNext.x, n.handleNext.y ]
+
+        layer l =
+            E.object
+                [ ( "color", E.string (String.padLeft 8 '0' (Hex.toString (Color.toInt l.color))) )
+                , ( "paths", E.list (E.list node) l.paths )
+                ]
+    in
+    E.encode 0 (E.object [ ( "layers", E.list layer layers ) ]) ++ "\n"
+
+
+decode : String -> Maybe (List Layer)
+decode text =
+    let
+        node =
+            D.list D.float
+                |> D.andThen
+                    (\numbers ->
+                        case numbers of
+                            [ x, y, px, py, nx, ny ] ->
+                                D.succeed { position = { x = x, y = y }, handlePrevious = { x = px, y = py }, handleNext = { x = nx, y = ny } }
+
+                            _ ->
+                                D.fail "a node is 6 numbers"
+                    )
+
+        color =
+            D.string
+                |> D.andThen
+                    (\hex ->
+                        case Hex.fromString (String.toLower hex) of
+                            Ok n ->
+                                D.succeed (Color.rgba255 (n // 16777216) (modBy 256 (n // 65536)) (modBy 256 (n // 256)) (modBy 256 n))
+
+                            Err _ ->
+                                D.fail "not a colour"
+                    )
+
+        layer =
+            D.map2 Layer (D.field "paths" (D.list (D.list node))) (D.field "color" color)
+    in
+    D.decodeString (D.field "layers" (D.list layer)) text |> Result.toMaybe
