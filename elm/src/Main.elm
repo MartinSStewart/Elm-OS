@@ -4459,7 +4459,13 @@ vectorEditorMoved before after =
         | vectorEditor =
             VectorEditor.mouseMoved
                 { ctrl = after.ctrl, shift = after.shift }
-                { over = vectorCanvasUnderMouse after
+                { over =
+                    -- Not while it's closed: this lays out every window, on each mouse move.
+                    if SeqDict.member VectorEditorApp after.appDisplays then
+                        vectorCanvasUnderMouse after
+
+                    else
+                        Nothing
                 , by = Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)
                 }
                 after.vectorEditor
@@ -5371,9 +5377,13 @@ clock room model =
 appOpenList : Display -> Model -> Quantity Int UiPixels -> Ui.Element UiId
 appOpenList display model width =
     let
+        shown : List ( App, Bounds UiPixels )
+        shown =
+            windows model display
+
         openHere : App -> Bool
         openHere app =
-            shownOn display app model
+            List.any (\( windowApp, _ ) -> windowApp == app) shown
 
         small =
             Ui.padXY 12 6
