@@ -12,6 +12,7 @@ module Wire exposing
     , decodeDict
     , decodeFloat
     , decodeInt
+    , decodeInterner
     , decodeJson
     , decodeKv
     , decodeLargeData
@@ -40,6 +41,7 @@ module Wire exposing
     , encodeDict
     , encodeFloat
     , encodeInt
+    , encodeInterner
     , encodeJson
     , encodeKv
     , encodeLargeData
@@ -86,7 +88,9 @@ transcription of it) writes each kind of value:
   - Bytes are their length, as an Int, then themselves
   - a List, an Array, a Set (ascending) and a SeqSet (in insertion order) are their
     length, as an Int, then each item; a Dict, a SeqDict and a Kv (in no particular
-    order) the same, with each key and then its value
+    order) the same, with each key and then its value; an Interner the same as a List
+    of its values in id order, which interning them again in that order gives the
+    same ids
   - Maybe is a byte, 0 for Nothing or 1 and the value; Result is 0 and the Ok value,
     or 1 and the Err value
   - a tuple is its items one after the other, and () is nothing
@@ -118,6 +122,7 @@ import Bytes.Decode as BD
 import Bytes.Encode as BE
 import Date exposing (Date)
 import Dict exposing (Dict)
+import Interned exposing (Interner)
 import Json.Decode as D
 import Json.Encode as E
 import Kv exposing (Kv)
@@ -622,6 +627,22 @@ decodeDict decKey decValue =
 decodeSeqDict : Decoder k -> Decoder v -> Decoder (SeqDict k v)
 decodeSeqDict decKey decValue =
     BD.map SeqDict.fromList (decodeList (decodeTuple2 decKey decValue))
+
+
+encodeInterner : (a -> Value) -> Interner a -> Value
+encodeInterner enc interner =
+    encodeList enc
+        (List.filterMap
+            (\i -> Interned.byId i interner |> Maybe.map Interned.value)
+            (List.range 0 (Interned.size interner - 1))
+        )
+
+
+{-| A list of distinct values, interned in order, so that each gets back its id.
+-}
+decodeInterner : Decoder a -> Decoder (Interner a)
+decodeInterner dec =
+    BD.map (List.foldl (\a interner -> Tuple.second (Interned.intern a interner)) Interned.empty) (decodeList dec)
 
 
 decodeKv : Decoder k -> Decoder v -> Decoder (Kv k v)

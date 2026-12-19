@@ -122,6 +122,7 @@ builtins =
         , ( ( "SeqSet", "SeqSet" ), Builtin "Wire.encodeSeqSet" "Wire.decodeSeqSet" [ 0 ] )
         , ( ( "SeqDict", "SeqDict" ), Builtin "Wire.encodeSeqDict" "Wire.decodeSeqDict" [ 0, 1 ] )
         , ( ( "Kv", "Kv" ), Builtin "Wire.encodeKv" "Wire.decodeKv" [ 0, 1 ] )
+        , ( ( "Interned", "Interner" ), Builtin "Wire.encodeInterner" "Wire.decodeInterner" [ 0 ] )
         , ( ( "Maybe", "Maybe" ), Builtin "Wire.encodeMaybe" "Wire.decodeMaybe" [ 0 ] )
         , ( ( "Result", "Result" ), Builtin "Wire.encodeResult" "Wire.decodeResult" [ 0, 1 ] )
         , ( ( "Quantity", "Quantity" ), Builtin "Wire.encodeQuantity" "Wire.decodeQuantity" [ 0 ] )
@@ -1780,6 +1781,9 @@ projTy ctx old new =
                 ( "SeqSet", "SeqSet" ) ->
                     copy ("(Wire.decodeList " ++ one ++ ")") "(Wire.encodeList identity)"
 
+                ( "Interned", "Interner" ) ->
+                    copy ("(Wire.decodeList " ++ one ++ ")") "(Wire.encodeList identity)"
+
                 ( "Dict", "Dict" ) ->
                     copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
 
@@ -1921,7 +1925,7 @@ directRefs ty =
 
 emptyable : List Key
 emptyable =
-    [ ( "List", "List" ), ( "Array", "Array" ), ( "Set", "Set" ), ( "Dict", "Dict" ), ( "SeqSet", "SeqSet" ), ( "SeqDict", "SeqDict" ), ( "Kv", "Kv" ), ( "Maybe", "Maybe" ) ]
+    [ ( "List", "List" ), ( "Array", "Array" ), ( "Set", "Set" ), ( "Dict", "Dict" ), ( "SeqSet", "SeqSet" ), ( "SeqDict", "SeqDict" ), ( "Kv", "Kv" ), ( "Interned", "Interner" ), ( "Maybe", "Maybe" ) ]
 
 
 reachableFrom : Dict Key (Set Key) -> Key -> Set Key
@@ -2085,6 +2089,9 @@ fuzzTy ctx ty =
                     orEmpty [ item ] emptyList ("(items depth 1 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "SeqSet", "SeqSet" ), [ item ] ) ->
+                    orEmpty [ item ] emptyList ("(items depth 1 " ++ fuzzTy ctx item ++ ")")
+
+                ( ( "Interned", "Interner" ), [ item ] ) ->
                     orEmpty [ item ] emptyList ("(items depth 1 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "Dict", "Dict" ), [ k, v ] ) ->
@@ -5422,6 +5429,20 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
                             (Set.union needsK needs)
                         )
 
+            ( ( "Interned", "Interner" ), [ o ], [ n ] ) ->
+                let
+                    ( _, isSame, _ ) =
+                        convFn env depth o n
+                in
+                if isSame then
+                    Just (sameConv value)
+
+                else
+                    -- Converted values can turn out equal, and then interning them
+                    -- again would renumber the rest: the ids kept elsewhere would point
+                    -- at the wrong values. Left to the migration's author.
+                    Nothing
+
             ( ( "SeqSet", "SeqSet" ), [ o ], [ n ] ) ->
                 let
                     ( f, isSame, needs ) =
@@ -6095,6 +6116,9 @@ builtinTree ( moduleName, name ) =
 
         ( "Json.Decode", "Value" ) ->
             "json"
+
+        ( "Interned", "Interner" ) ->
+            "interner"
 
         _ ->
             -- Int -> int, SeqDict -> seqDict

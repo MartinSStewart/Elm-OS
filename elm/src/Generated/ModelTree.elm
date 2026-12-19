@@ -34,6 +34,7 @@ import Network.Types
 import News.Types
 import Paint.Types
 import ScreenshotViewer.Types
+import Sprite
 import Sprites
 import TicTacToe
 import TicTacToe.Types
@@ -1682,6 +1683,35 @@ field_CodeEditor_Step put value i =
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revisionAfter = x })) value.revisionAfter
+
+
+tree_CodeEditor_Style put value =
+    ModelTree.record [ "fontSize", "width", "lines" ] (field_CodeEditor_Style put value)
+
+
+field_CodeEditor_Style put value i =
+    case i of
+        0 ->
+            tree_Sprite_FontSize (ModelTree.Put (\x -> ModelTree.apply put { value | fontSize = x })) value.fontSize
+
+        1 ->
+            ModelTree.quantity ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lines = x })) value.lines
+
+
+tree_CodeEditor_Underlines put value =
+    ModelTree.record [ "revision", "regions" ] (field_CodeEditor_Underlines put value)
+
+
+field_CodeEditor_Underlines put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revision = x })) value.revision
+
+        _ ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "startLine", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | startLine = x1 })) value1.startLine ), ( "startColumn", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | startColumn = x1 })) value1.startColumn ), ( "endLine", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | endLine = x1 })) value1.endLine ), ( "endColumn", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | endColumn = x1 })) value1.endColumn ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | regions = x })) value.regions
 
 
 tree_CodeEditor_Document_Chunk put value =
@@ -3413,7 +3443,7 @@ field_Main_ScreenshotPreview put value i =
             tree_Display_Display (ModelTree.Put (\x -> ModelTree.apply put { value | display = x })) value.display
 
         _ ->
-            tree_Ui_ScreenshotOrRecording (ModelTree.Put (\x -> ModelTree.apply put { value | recording = x })) value.recording
+            tree_Ui_ScreenRecording (ModelTree.Put (\x -> ModelTree.apply put { value | recording = x })) value.recording
 
 
 tree_MidiViewer_Browser put value =
@@ -4902,6 +4932,165 @@ field_SoundVolume_Model put value i =
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | gainBefore = x })) value.gainBefore
 
 
+tree_Sprite_Decoration put value =
+    case value of
+        Sprite.Underline ->
+            ModelTree.variant "Underline" 0 ModelTree.noChild names_Sprite_Decoration (choose_Sprite_Decoration put)
+
+        Sprite.Strikethrough ->
+            ModelTree.variant "Strikethrough" 0 ModelTree.noChild names_Sprite_Decoration (choose_Sprite_Decoration put)
+
+
+names_Sprite_Decoration =
+    [ "Underline"
+    , "Strikethrough"
+    ]
+
+
+choose_Sprite_Decoration put i =
+    case i of
+        0 ->
+            ModelTree.apply put Sprite.Underline
+
+        _ ->
+            ModelTree.apply put Sprite.Strikethrough
+
+
+tree_Sprite_Font put value =
+    case value of
+        Sprite.Sans _ ->
+            ModelTree.variant "Sans" 1 (args_Sprite_Font put value) names_Sprite_Font (choose_Sprite_Font put)
+
+        Sprite.Mono ->
+            ModelTree.variant "Mono" 0 (args_Sprite_Font put value) names_Sprite_Font (choose_Sprite_Font put)
+
+
+args_Sprite_Font put value i =
+    case value of
+        Sprite.Sans a0 ->
+            tree_Sprite_Style (ModelTree.Put (\new -> ModelTree.apply put (Sprite.Sans new))) a0
+
+        Sprite.Mono ->
+            ModelTree.noChild i
+
+
+names_Sprite_Font =
+    [ "Mono"
+    ]
+
+
+choose_Sprite_Font put _ =
+    ModelTree.apply put Sprite.Mono
+
+
+tree_Sprite_FontSize put value =
+    case value of
+        Sprite.Small ->
+            ModelTree.variant "Small" 0 ModelTree.noChild names_Sprite_FontSize (choose_Sprite_FontSize put)
+
+        Sprite.Big ->
+            ModelTree.variant "Big" 0 ModelTree.noChild names_Sprite_FontSize (choose_Sprite_FontSize put)
+
+
+names_Sprite_FontSize =
+    [ "Small"
+    , "Big"
+    ]
+
+
+choose_Sprite_FontSize put i =
+    case i of
+        0 ->
+            ModelTree.apply put Sprite.Small
+
+        _ ->
+            ModelTree.apply put Sprite.Big
+
+
+tree_Sprite_Sampling put value =
+    case value of
+        Sprite.Nearest ->
+            ModelTree.variant "Nearest" 0 ModelTree.noChild names_Sprite_Sampling (choose_Sprite_Sampling put)
+
+        Sprite.Linear ->
+            ModelTree.variant "Linear" 0 ModelTree.noChild names_Sprite_Sampling (choose_Sprite_Sampling put)
+
+
+names_Sprite_Sampling =
+    [ "Nearest"
+    , "Linear"
+    ]
+
+
+choose_Sprite_Sampling put i =
+    case i of
+        0 ->
+            ModelTree.apply put Sprite.Nearest
+
+        _ ->
+            ModelTree.apply put Sprite.Linear
+
+
+tree_Sprite_Segment put value =
+    ModelTree.record [ "text", "color", "font", "decorations", "link" ] (field_Sprite_Segment put value)
+
+
+field_Sprite_Segment put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        1 ->
+            ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x -> ModelTree.apply put { value | color = x })) value.color
+
+        2 ->
+            tree_Sprite_Font (ModelTree.Put (\x -> ModelTree.apply put { value | font = x })) value.font
+
+        3 ->
+            ModelTree.list tree_Sprite_Decoration (ModelTree.Put (\x -> ModelTree.apply put { value | decorations = x })) value.decorations
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | link = x })) value.link
+
+
+tree_Sprite_Style put value =
+    case value of
+        Sprite.Regular ->
+            ModelTree.variant "Regular" 0 ModelTree.noChild names_Sprite_Style (choose_Sprite_Style put)
+
+        Sprite.Bold ->
+            ModelTree.variant "Bold" 0 ModelTree.noChild names_Sprite_Style (choose_Sprite_Style put)
+
+        Sprite.Italic ->
+            ModelTree.variant "Italic" 0 ModelTree.noChild names_Sprite_Style (choose_Sprite_Style put)
+
+        Sprite.BoldItalic ->
+            ModelTree.variant "BoldItalic" 0 ModelTree.noChild names_Sprite_Style (choose_Sprite_Style put)
+
+
+names_Sprite_Style =
+    [ "Regular"
+    , "Bold"
+    , "Italic"
+    , "BoldItalic"
+    ]
+
+
+choose_Sprite_Style put i =
+    case i of
+        0 ->
+            ModelTree.apply put Sprite.Regular
+
+        1 ->
+            ModelTree.apply put Sprite.Bold
+
+        2 ->
+            ModelTree.apply put Sprite.Italic
+
+        _ ->
+            ModelTree.apply put Sprite.BoldItalic
+
+
 tree_Sprites_Name put value =
     case value of
         Sprites.CursorArrow ->
@@ -5054,6 +5243,25 @@ field_TextInput_State put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
 
 
+tree_TextInput_Style put value =
+    ModelTree.record [ "font", "fontSize", "width", "masked" ] (field_TextInput_Style put value)
+
+
+field_TextInput_Style put value i =
+    case i of
+        0 ->
+            tree_Sprite_Font (ModelTree.Put (\x -> ModelTree.apply put { value | font = x })) value.font
+
+        1 ->
+            tree_Sprite_FontSize (ModelTree.Put (\x -> ModelTree.apply put { value | fontSize = x })) value.fontSize
+
+        2 ->
+            ModelTree.quantity ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | masked = x })) value.masked
+
+
 tree_TextInputMultiline_Model put value =
     ModelTree.record [ "input", "offset", "target", "momentum", "bottom", "goalX", "grab", "scrollbarShown", "scrollbarWidened" ] (field_TextInputMultiline_Model put value)
 
@@ -5086,6 +5294,25 @@ field_TextInputMultiline_Model put value i =
 
         _ ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollbarWidened = x })) value.scrollbarWidened
+
+
+tree_TextInputMultiline_Style put value =
+    ModelTree.record [ "font", "fontSize", "width", "lines" ] (field_TextInputMultiline_Style put value)
+
+
+field_TextInputMultiline_Style put value i =
+    case i of
+        0 ->
+            tree_Sprite_Font (ModelTree.Put (\x -> ModelTree.apply put { value | font = x })) value.font
+
+        1 ->
+            tree_Sprite_FontSize (ModelTree.Put (\x -> ModelTree.apply put { value | fontSize = x })) value.fontSize
+
+        2 ->
+            ModelTree.quantity ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lines = x })) value.lines
 
 
 tree_TicTacToe_Mark put value =
@@ -5180,6 +5407,129 @@ field_TypeCheck_Run_Job put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fields = x })) value.fields
 
 
+tree_Ui_ElementCompact put value =
+    case value of
+        Ui.CompactTextInput _ ->
+            ModelTree.variant "CompactTextInput" 1 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactTextInputMultiline _ ->
+            ModelTree.variant "CompactTextInputMultiline" 1 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactCodeEditor _ ->
+            ModelTree.variant "CompactCodeEditor" 1 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactText _ ->
+            ModelTree.variant "CompactText" 1 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactButton _ _ ->
+            ModelTree.variant "CompactButton" 2 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactRow _ _ ->
+            ModelTree.variant "CompactRow" 2 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactColumn _ _ ->
+            ModelTree.variant "CompactColumn" 2 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactSingle _ _ ->
+            ModelTree.variant "CompactSingle" 2 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactInFront _ _ ->
+            ModelTree.variant "CompactInFront" 2 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactQuads _ ->
+            ModelTree.variant "CompactQuads" 1 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactPicture _ ->
+            ModelTree.variant "CompactPicture" 1 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactEmpty ->
+            ModelTree.variant "CompactEmpty" 0 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+        Ui.CompactViewport _ _ ->
+            ModelTree.variant "CompactViewport" 2 (args_Ui_ElementCompact put value) names_Ui_ElementCompact (choose_Ui_ElementCompact put)
+
+
+args_Ui_ElementCompact put value i =
+    case value of
+        Ui.CompactTextInput a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "state", \() -> tree_TextInput_Model (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "style", \() -> tree_TextInput_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | style = x1 })) value1.style ), ( "isValid", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | isValid = x1 })) value1.isValid ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactTextInput new))) a0
+
+        Ui.CompactTextInputMultiline a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "state", \() -> tree_TextInputMultiline_Model (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "style", \() -> tree_TextInputMultiline_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | style = x1 })) value1.style ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactTextInputMultiline new))) a0
+
+        Ui.CompactCodeEditor a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "state", \() -> tree_CodeEditor_Model (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "style", \() -> tree_CodeEditor_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | style = x1 })) value1.style ), ( "underlines", \() -> tree_CodeEditor_Underlines (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | underlines = x1 })) value1.underlines ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactCodeEditor new))) a0
+
+        Ui.CompactText a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "fontSize", \() -> tree_Sprite_FontSize (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | fontSize = x1 })) value1.fontSize ), ( "segments", \() -> ModelTree.list tree_Sprite_Segment (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | segments = x1 })) value1.segments ), ( "cachedSize", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | cachedSize = x1 })) value1.cachedSize ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactText new))) a0
+
+        Ui.CompactButton a0 a1 ->
+            case i of
+                0 ->
+                    (\put1 value1 -> ModelTree.fields [ ( "state", \() -> tree_Button_Model (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "pad", \() -> tree_Ui_Padding (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | pad = x1 })) value1.pad ), ( "style", \() -> tree_Ui_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | style = x1 })) value1.style ), ( "borderAndFillFocus", \() -> tree_Ui_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderAndFillFocus = x1 })) value1.borderAndFillFocus ), ( "borderAndFillHover", \() -> tree_Ui_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderAndFillHover = x1 })) value1.borderAndFillHover ), ( "cachedSize", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | cachedSize = x1 })) value1.cachedSize ), ( "inFront", \() -> ModelTree.list tree_Ui_NodeId (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | inFront = x1 })) value1.inFront ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactButton new a1))) a0
+
+                _ ->
+                    tree_Ui_NodeId (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactButton a0 new))) a1
+
+        Ui.CompactRow a0 a1 ->
+            case i of
+                0 ->
+                    tree_Ui_RowColumn (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactRow new a1))) a0
+
+                _ ->
+                    ModelTree.list tree_Ui_NodeId (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactRow a0 new))) a1
+
+        Ui.CompactColumn a0 a1 ->
+            case i of
+                0 ->
+                    tree_Ui_RowColumn (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactColumn new a1))) a0
+
+                _ ->
+                    ModelTree.list tree_Ui_NodeId (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactColumn a0 new))) a1
+
+        Ui.CompactSingle a0 a1 ->
+            case i of
+                0 ->
+                    (\put1 value1 -> ModelTree.fields [ ( "pad", \() -> tree_Ui_Padding (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | pad = x1 })) value1.pad ), ( "style", \() -> tree_Ui_Style (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | style = x1 })) value1.style ), ( "cachedSize", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | cachedSize = x1 })) value1.cachedSize ), ( "hasId", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | hasId = x1 })) value1.hasId ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactSingle new a1))) a0
+
+                _ ->
+                    tree_Ui_NodeId (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactSingle a0 new))) a1
+
+        Ui.CompactInFront a0 a1 ->
+            case i of
+                0 ->
+                    (\put1 value1 -> ModelTree.fields [ ( "cachedSize", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | cachedSize = x1 })) value1.cachedSize ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactInFront new a1))) a0
+
+                _ ->
+                    ModelTree.list (ModelTree.tuple2 tree_Coord_Coord tree_Ui_NodeId) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactInFront a0 new))) a1
+
+        Ui.CompactQuads a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "size", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | size = x1 })) value1.size ), ( "triangles", \() -> ModelTree.list (ModelTree.opaqueTree "Sprite.Triangle") (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | triangles = x1 })) value1.triangles ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactQuads new))) a0
+
+        Ui.CompactPicture a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "size", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | size = x1 })) value1.size ), ( "scale", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | scale = x1 })) value1.scale ), ( "image", \() -> tree_Image_Image (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | image = x1 })) value1.image ), ( "sampling", \() -> tree_Sprite_Sampling (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sampling = x1 })) value1.sampling ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactPicture new))) a0
+
+        Ui.CompactEmpty ->
+            ModelTree.noChild i
+
+        Ui.CompactViewport a0 a1 ->
+            case i of
+                0 ->
+                    (\put1 value1 -> ModelTree.fields [ ( "state", \() -> tree_Ui_ViewportModel (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ), ( "viewportHeight", \() -> ModelTree.quantity ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | viewportHeight = x1 })) value1.viewportHeight ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactViewport new a1))) a0
+
+                _ ->
+                    tree_Ui_NodeId (ModelTree.Put (\new -> ModelTree.apply put (Ui.CompactViewport a0 new))) a1
+
+
+names_Ui_ElementCompact =
+    [ "CompactEmpty"
+    ]
+
+
+choose_Ui_ElementCompact put _ =
+    ModelTree.apply put Ui.CompactEmpty
+
+
 tree_Ui_ElementState put value =
     case value of
         Ui.TextInputState _ ->
@@ -5216,6 +5566,22 @@ args_Ui_ElementState put value i =
             tree_Button_Model (ModelTree.Put (\new -> ModelTree.apply put (Ui.ButtonState new))) a0
 
 
+tree_Ui_Frame put value =
+    ModelTree.record [ "time", "uiScale", "root" ] (field_Ui_Frame put value)
+
+
+field_Ui_Frame put value i =
+    case i of
+        0 ->
+            ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | time = x })) value.time
+
+        1 ->
+            tree_Units_UiScale (ModelTree.Put (\x -> ModelTree.apply put { value | uiScale = x })) value.uiScale
+
+        _ ->
+            tree_Ui_NodeId (ModelTree.Put (\x -> ModelTree.apply put { value | root = x })) value.root
+
+
 tree_Ui_Model tree_id put value =
     ModelTree.record [ "focus", "uiState", "mouseStill" ] (field_Ui_Model tree_id put value)
 
@@ -5232,36 +5598,66 @@ field_Ui_Model tree_id put value i =
             (\put1 value1 -> ModelTree.fields [ ( "at", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ), ( "seconds", \() -> ModelTree.quantity ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | seconds = x1 })) value1.seconds ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | mouseStill = x })) value.mouseStill
 
 
+tree_Ui_NodeId put value =
+    ModelTree.int put value
+
+
+tree_Ui_Padding put value =
+    ModelTree.record [ "top", "bottom", "left", "right" ] (field_Ui_Padding put value)
+
+
+field_Ui_Padding put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | top = x })) value.top
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | bottom = x })) value.bottom
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | left = x })) value.left
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | right = x })) value.right
+
+
+tree_Ui_RowColumn put value =
+    ModelTree.record [ "gap", "cachedSize" ] (field_Ui_RowColumn put value)
+
+
+field_Ui_RowColumn put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | gap = x })) value.gap
+
+        _ ->
+            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | cachedSize = x })) value.cachedSize
+
+
+tree_Ui_ScreenRecording put value =
+    ModelTree.record [ "nodes", "frames" ] (field_Ui_ScreenRecording put value)
+
+
+field_Ui_ScreenRecording put value i =
+    case i of
+        0 ->
+            ModelTree.interner tree_Ui_ElementCompact (ModelTree.Put (\x -> ModelTree.apply put { value | nodes = x })) value.nodes
+
+        _ ->
+            ModelTree.opaqueTree "NonemptyArray.NonemptyArray" (ModelTree.Put (\x -> ModelTree.apply put { value | frames = x })) value.frames
+
+
 tree_Ui_Screenshot put value =
-    ModelTree.record [ "time", "uiState", "uiScale", "screenshot" ] (field_Ui_Screenshot put value)
+    ModelTree.record [ "nodes", "frame" ] (field_Ui_Screenshot put value)
 
 
 field_Ui_Screenshot put value i =
     case i of
         0 ->
-            ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | time = x })) value.time
-
-        1 ->
-            tree_Ui_Model ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | uiState = x })) value.uiState
-
-        2 ->
-            tree_Units_UiScale (ModelTree.Put (\x -> ModelTree.apply put { value | uiScale = x })) value.uiScale
+            ModelTree.interner tree_Ui_ElementCompact (ModelTree.Put (\x -> ModelTree.apply put { value | nodes = x })) value.nodes
 
         _ ->
-            ModelTree.opaqueTree "Ui.ElementFull" (ModelTree.Put (\x -> ModelTree.apply put { value | screenshot = x })) value.screenshot
-
-
-tree_Ui_ScreenshotOrRecording put value =
-    ModelTree.record [ "set", "frames" ] (field_Ui_ScreenshotOrRecording put value)
-
-
-field_Ui_ScreenshotOrRecording put value i =
-    case i of
-        0 ->
-            ModelTree.kv (ModelTree.opaqueTree "Ui.ElementFull") (ModelTree.opaqueTree "Ui.ElementFull") (ModelTree.Put (\x -> ModelTree.apply put { value | set = x })) value.set
-
-        _ ->
-            ModelTree.opaqueTree "NonemptyArray.NonemptyArray" (ModelTree.Put (\x -> ModelTree.apply put { value | frames = x })) value.frames
+            tree_Ui_Frame (ModelTree.Put (\x -> ModelTree.apply put { value | frame = x })) value.frame
 
 
 tree_Ui_Source put value =
@@ -5278,6 +5674,51 @@ field_Ui_Source put value i =
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | function = x })) value.function
+
+
+tree_Ui_Style put value =
+    case value of
+        Ui.NoBorderOrFill ->
+            ModelTree.variant "NoBorderOrFill" 0 (args_Ui_Style put value) names_Ui_Style (choose_Ui_Style put)
+
+        Ui.BorderOnly _ ->
+            ModelTree.variant "BorderOnly" 1 (args_Ui_Style put value) names_Ui_Style (choose_Ui_Style put)
+
+        Ui.FillOnly _ ->
+            ModelTree.variant "FillOnly" 1 (args_Ui_Style put value) names_Ui_Style (choose_Ui_Style put)
+
+        Ui.BorderAndFill _ ->
+            ModelTree.variant "BorderAndFill" 1 (args_Ui_Style put value) names_Ui_Style (choose_Ui_Style put)
+
+        Ui.BorderFillAndDots _ ->
+            ModelTree.variant "BorderFillAndDots" 1 (args_Ui_Style put value) names_Ui_Style (choose_Ui_Style put)
+
+
+args_Ui_Style put value i =
+    case value of
+        Ui.NoBorderOrFill ->
+            ModelTree.noChild i
+
+        Ui.BorderOnly a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "borderWidth", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderWidth = x1 })) value1.borderWidth ), ( "borderColor", \() -> ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderColor = x1 })) value1.borderColor ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.BorderOnly new))) a0
+
+        Ui.FillOnly a0 ->
+            ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\new -> ModelTree.apply put (Ui.FillOnly new))) a0
+
+        Ui.BorderAndFill a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "borderWidth", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderWidth = x1 })) value1.borderWidth ), ( "borderColor", \() -> ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderColor = x1 })) value1.borderColor ), ( "fillColor", \() -> ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | fillColor = x1 })) value1.fillColor ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.BorderAndFill new))) a0
+
+        Ui.BorderFillAndDots a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "borderWidth", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderWidth = x1 })) value1.borderWidth ), ( "borderColor", \() -> ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | borderColor = x1 })) value1.borderColor ), ( "fillColor", \() -> ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | fillColor = x1 })) value1.fillColor ), ( "dotColor", \() -> ModelTree.opaqueTree "Color.Color" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | dotColor = x1 })) value1.dotColor ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Ui.BorderFillAndDots new))) a0
+
+
+names_Ui_Style =
+    [ "NoBorderOrFill"
+    ]
+
+
+choose_Ui_Style put _ =
+    ModelTree.apply put Ui.NoBorderOrFill
 
 
 tree_Ui_ViewportModel put value =

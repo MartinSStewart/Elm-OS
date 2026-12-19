@@ -259,10 +259,10 @@ fit scale area screenshot model =
 -}
 pictureSize : Ui.Screenshot -> ( Float, Float )
 pictureSize screenshot =
-    Coord.toTuple (Ui.screenshotSize screenshot.screenshot)
+    Coord.toTuple (Ui.screenshotSize screenshot)
         |> Tuple.mapBoth
-            (\w -> toFloat (w * Units.scaleInt screenshot.uiScale))
-            (\h -> toFloat (h * Units.scaleInt screenshot.uiScale))
+            (\w -> toFloat (w * Units.scaleInt screenshot.frame.uiScale))
+            (\h -> toFloat (h * Units.scaleInt screenshot.frame.uiScale))
 
 
 uiPerScreenPixel : UiScale -> Float

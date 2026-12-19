@@ -536,7 +536,7 @@ type alias Model =
 
 
 type alias ScreenshotPreview =
-    { display : Display, recording : Ui.ScreenshotOrRecording }
+    { display : Display, recording : Ui.ScreenRecording }
 
 
 type PowerAction
@@ -1536,12 +1536,10 @@ step event unnoted =
                                     { display = mouseDisplay model2
                                     , recording =
                                         Ui.startRecording
-                                            (Ui.elementToScreenshot
-                                                time
-                                                (uiScale model2)
-                                                model2.uiState
-                                                (displayUi model display)
-                                            )
+                                            time
+                                            (uiScale model2)
+                                            model2.uiState
+                                            (displayUi model display)
                                     }
                           }
                         , []
@@ -5017,7 +5015,7 @@ testFacts model uis =
     , json "calculator" (E.string (Calculator.display model.calculator))
     , -- Each screenshot's time, read through LargeData: a screenshot whose file is gone
       -- stops the program (scripts/test-persist.py).
-      json "screenshots" (E.list (\shot -> E.int (Time.posixToMillis (LargeData.get shot).time)) model.screenshots)
+      json "screenshots" (E.list (\shot -> E.int (Time.posixToMillis (LargeData.get shot).frame.time)) model.screenshots)
     , -- The assets' sizes, read from their files: the MIDI app's songs (bytes) and the first
       -- sprite's 2x picture (pixels) (scripts/test-persist.py).
       json "assets"

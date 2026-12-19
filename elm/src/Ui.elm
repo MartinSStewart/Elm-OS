@@ -1,14 +1,18 @@
 module Ui exposing
     ( Clickable
     , Element
+    , ElementCompact(..)
     , ElementFull
     , ElementState(..)
+    , Frame
     , InputType(..)
     , LazyCache
     , Model
+    , NodeId
     , Padding
+    , RowColumn
+    , ScreenRecording
     , Screenshot
-    , ScreenshotOrRecording
     , Source
     , Style(..)
     , TargetSize
@@ -126,7 +130,6 @@ for now: underlined text and sprites from town-collab's texture.
 
 -}
 
-import Array exposing (Array)
 import Bounds exposing (Bounds)
 import Button
 import CodeEditor
@@ -135,13 +138,12 @@ import Coord exposing (Coord)
 import Cursor exposing (Cursor)
 import Duration exposing (Duration, Seconds)
 import Image exposing (Image)
-import Kv exposing (Kv)
+import Interned exposing (Interner)
 import NonemptyArray exposing (NonemptyArray)
 import Quantity exposing (Quantity, Rate)
 import Scroll
 import Scrollbar
 import SeqDict exposing (SeqDict)
-import SeqSet exposing (SeqSet)
 import Sprite exposing (Triangle)
 import TextInput
 import TextInputMultiline
@@ -170,198 +172,88 @@ type Element id
     = Element (ElementFull id (SeqDict id (Element id)))
 
 
+{-| A screenshot: one frame and the nodes it is made of.
+-}
 type alias Screenshot =
-    { time : Time.Posix, uiState : Model Int, uiScale : UiScale, screenshot : ElementFull Int Never }
+    { nodes : Interner ElementCompact, frame : Frame }
 
 
-type alias ScreenshotOrRecording =
-    { set : Kv (ElementFull Int Never) (ElementFull Int Never)
-    , frames : NonemptyArray Screenshot
-    }
+{-| A screen recording: its frames share one table of nodes, so a part of the screen
+that didn't change between frames is kept once.
+-}
+type alias ScreenRecording =
+    { nodes : Interner ElementCompact, frames : NonemptyArray Frame }
 
 
-startRecording : Screenshot -> ScreenshotOrRecording
-startRecording first =
+{-| When a frame was taken, the UI scale of the screen it was taken on, and the id of its
+top node.
+-}
+type alias Frame =
+    { time : Time.Posix, uiScale : UiScale, root : NodeId }
+
+
+{-| A node's id in a `Screenshot`'s or `ScreenRecording`'s `nodes`.
+-}
+type alias NodeId =
+    Int
+
+
+{-| An element as a screenshot keeps it: like `ElementFull`, but each child is the id of a
+node in an `Interner`, which holds every distinct node once (so equal parts of a picture,
+or of the frames of a recording, are one node), and each element with state (text inputs,
+viewports, buttons) holds its state itself instead of an id. Nothing in it is hovered or
+focused, and a `Lazy` or `Sourced` is left out, keeping only what it holds.
+-}
+type ElementCompact
+    = CompactTextInput { state : TextInput.Model, style : TextInput.Style, isValid : Bool }
+    | CompactTextInputMultiline { state : TextInputMultiline.Model, style : TextInputMultiline.Style }
+    | CompactCodeEditor { state : CodeEditor.Model, style : CodeEditor.Style, underlines : CodeEditor.Underlines }
+    | CompactText { fontSize : Sprite.FontSize, segments : List Sprite.Segment, cachedSize : Coord UiPixels }
+    | CompactButton
+        { state : Button.Model
+        , pad : Padding
+        , style : Style
+        , borderAndFillFocus : Style
+        , borderAndFillHover : Style
+        , cachedSize : Coord UiPixels
+        , inFront : List NodeId
+        }
+        NodeId
+    | CompactRow RowColumn (List NodeId)
+    | CompactColumn RowColumn (List NodeId)
+    | CompactSingle { pad : Padding, style : Style, cachedSize : Coord UiPixels, hasId : Bool } NodeId
+    | CompactInFront { cachedSize : Coord UiPixels } (List ( Coord UiPixels, NodeId ))
+    | CompactQuads { size : Coord UiPixels, triangles : List (Triangle UiPixels) }
+    | CompactPicture { size : Coord UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling }
+    | CompactEmpty
+    | CompactViewport { state : ViewportModel, viewportHeight : Quantity Int UiPixels } NodeId
+
+
+{-| A recording whose first frame is a screenshot of `element`.
+-}
+startRecording : Time.Posix -> UiScale -> Model id -> Element id -> ScreenRecording
+startRecording time uiScale model element =
     let
         screenshot =
-            first.screenshot
-
-        ( ui, set ) =
-            deduplicate screenshot Kv.empty
+            elementToScreenshot time uiScale model element
     in
-    { set = set, frames = NonemptyArray.singleton { first | screenshot = ui } }
+    { nodes = screenshot.nodes, frames = NonemptyArray.singleton screenshot.frame }
 
 
-addFrame : Screenshot -> ScreenshotOrRecording -> ScreenshotOrRecording
-addFrame screenshot recording =
+{-| The recording with a screenshot of `element` added as its last frame.
+-}
+addFrame : Time.Posix -> UiScale -> Model id -> Element id -> ScreenRecording -> ScreenRecording
+addFrame time uiScale model (Element element) recording =
     let
-        ( ui, set ) =
-            deduplicate screenshot.screenshot recording.set
+        ( root, nodes ) =
+            compact model element recording.nodes
     in
-    { set = set, frames = NonemptyArray.push { screenshot | screenshot = ui } recording.frames }
+    { nodes = nodes, frames = NonemptyArray.push { time = time, uiScale = uiScale, root = root } recording.frames }
 
 
-isRecording : Time.Posix -> ScreenshotOrRecording -> Bool
-isRecording now screenshotOrRecording =
-    Duration.from (NonemptyArray.head screenshotOrRecording.frames).time now |> Quantity.greaterThan Duration.second
-
-
-deduplicateHelper : v -> Kv v v -> ( v, Kv v v )
-deduplicateHelper ui set =
-    case Kv.get ui set of
-        Just ui2 ->
-            ( ui2, set )
-
-        Nothing ->
-            ( ui, Kv.insert ui ui set )
-
-
-deduplicate :
-    ElementFull Int Never
-    -> Kv (ElementFull Int Never) (ElementFull Int Never)
-    -> ( ElementFull Int Never, Kv (ElementFull Int Never) (ElementFull Int Never) )
-deduplicate ui set =
-    case ui of
-        TextInput _ ->
-            deduplicateHelper ui set
-
-        TextInputMultiline record ->
-            deduplicateHelper ui set
-
-        CodeEditor record ->
-            deduplicateHelper ui set
-
-        Text record ->
-            deduplicateHelper ui set
-
-        Button data elementFull ->
-            case Kv.get ui set of
-                Just ui2 ->
-                    ( ui2, set )
-
-                Nothing ->
-                    let
-                        ( item, set2 ) =
-                            deduplicate elementFull set
-
-                        ui2 =
-                            Button data item
-                    in
-                    ( ui2, Kv.insert ui2 ui2 set2 )
-
-        Row data children ->
-            case Kv.get ui set of
-                Just ui2 ->
-                    ( ui2, set )
-
-                Nothing ->
-                    let
-                        ( children3, set4 ) =
-                            List.foldr
-                                (\child ( children2, set2 ) ->
-                                    let
-                                        ( child2, set3 ) =
-                                            deduplicate child set2
-                                    in
-                                    ( child2 :: children2, set3 )
-                                )
-                                ( [], set )
-                                children
-
-                        ui3 =
-                            Row data children3
-                    in
-                    ( ui3, Kv.insert ui3 ui3 set4 )
-
-        Column data children ->
-            case Kv.get ui set of
-                Just ui2 ->
-                    ( ui2, set )
-
-                Nothing ->
-                    let
-                        ( children3, set4 ) =
-                            List.foldr
-                                (\child ( children2, set2 ) ->
-                                    let
-                                        ( child2, set3 ) =
-                                            deduplicate child set2
-                                    in
-                                    ( child2 :: children2, set3 )
-                                )
-                                ( [], set )
-                                children
-
-                        ui3 =
-                            Column data children3
-                    in
-                    ( ui3, Kv.insert ui3 ui3 set4 )
-
-        Single data elementFull ->
-            case Kv.get ui set of
-                Just ui2 ->
-                    ( ui2, set )
-
-                Nothing ->
-                    let
-                        ( item, set2 ) =
-                            deduplicate elementFull set
-                    in
-                    deduplicateHelper (Single data item) set2
-
-        InFront data children ->
-            case Kv.get ui set of
-                Just ui2 ->
-                    ( ui2, set )
-
-                Nothing ->
-                    let
-                        ( children3, set4 ) =
-                            List.foldr
-                                (\( pos, child ) ( children2, set2 ) ->
-                                    let
-                                        ( child2, set3 ) =
-                                            deduplicate child set2
-                                    in
-                                    ( ( pos, child2 ) :: children2, set3 )
-                                )
-                                ( [], set )
-                                children
-
-                        ui3 =
-                            InFront data children3
-                    in
-                    ( ui3, Kv.insert ui3 ui3 set4 )
-
-        Quads record ->
-            deduplicateHelper ui set
-
-        Picture record ->
-            deduplicateHelper ui set
-
-        Empty ->
-            ( Empty, set )
-
-        Viewport data elementFull ->
-            case Kv.get ui set of
-                Just ui2 ->
-                    ( ui2, set )
-
-                Nothing ->
-                    let
-                        ( item, set2 ) =
-                            deduplicate elementFull set
-
-                        ui2 =
-                            Viewport data item
-                    in
-                    ( ui2, Kv.insert ui2 ui2 set2 )
-
-        Lazy id lazy elementFull ->
-            never lazy
-
-        Sourced source elementFull ->
-            deduplicate elementFull set
+isRecording : Time.Posix -> ScreenRecording -> Bool
+isRecording now recording =
+    Duration.from (NonemptyArray.head recording.frames).time now |> Quantity.greaterThan Duration.second
 
 
 type ElementFull id lazy
@@ -452,23 +344,140 @@ type alias ViewportModel =
     }
 
 
-{-| A screenshot of an element, taken on a screen with the given UI scale. Its ids become
-Ints, counted from 0 in the order they come in the tree, and the state of each element with
-state (text inputs, viewports, buttons) is copied from `model` to its Int, so that a
-screenshot doesn't hold the app's id types: those can change in a migration, and the
-screenshot would have to change with them. Nothing in it is hovered or focused.
+{-| A screenshot of an element, taken on a screen with the given UI scale, with the state of
+each element with state (text inputs, viewports, buttons) copied from `model` into its
+node, so that a screenshot doesn't hold the app's id types: those can change in a
+migration, and the screenshot would have to change with them.
 -}
 elementToScreenshot : Time.Posix -> UiScale -> Model id -> Element id -> Screenshot
 elementToScreenshot time uiScale model (Element element) =
     let
-        ( acc, screenshot ) =
-            elementToScreenshotHelper model element { next = 0, uiState = SeqDict.empty }
+        ( root, nodes ) =
+            compact model element Interned.empty
     in
-    { time = time
-    , uiState = { init | uiState = acc.uiState }
-    , uiScale = uiScale
-    , screenshot = screenshot
-    }
+    { nodes = nodes, frame = { time = time, uiScale = uiScale, root = root } }
+
+
+{-| The id of `element`'s node in `nodes`, adding it and the nodes it is made of to `nodes`
+where they aren't in it yet.
+-}
+compact : Model id -> ElementFull id lazy -> Interner ElementCompact -> ( NodeId, Interner ElementCompact )
+compact model element nodes =
+    case element of
+        TextInput data ->
+            intern (CompactTextInput { state = getTextInput data.id model, style = data.style, isValid = data.isValid }) nodes
+
+        TextInputMultiline data ->
+            intern (CompactTextInputMultiline { state = getTextInputMultiline data.id model, style = data.style }) nodes
+
+        CodeEditor data ->
+            intern (CompactCodeEditor { state = getCodeEditor data.id model, style = data.style, underlines = data.underlines }) nodes
+
+        Text data ->
+            intern (CompactText { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize }) nodes
+
+        Button data child ->
+            let
+                ( inFrontIds, nodes2 ) =
+                    compactList model data.inFront nodes
+
+                ( childId, nodes3 ) =
+                    compact model child nodes2
+            in
+            intern
+                (CompactButton
+                    { state = getButton data.id model
+                    , pad = data.pad
+                    , style = data.style
+                    , borderAndFillFocus = data.borderAndFillFocus
+                    , borderAndFillHover = data.borderAndFillHover
+                    , cachedSize = data.cachedSize
+                    , inFront = inFrontIds
+                    }
+                    childId
+                )
+                nodes3
+
+        Row data children ->
+            let
+                ( ids, nodes2 ) =
+                    compactList model children nodes
+            in
+            intern (CompactRow data ids) nodes2
+
+        Column data children ->
+            let
+                ( ids, nodes2 ) =
+                    compactList model children nodes
+            in
+            intern (CompactColumn data ids) nodes2
+
+        Single data child ->
+            let
+                ( childId, nodes2 ) =
+                    compact model child nodes
+            in
+            intern
+                (CompactSingle { pad = data.pad, style = data.style, cachedSize = data.cachedSize, hasId = data.id /= Nothing } childId)
+                nodes2
+
+        InFront data children ->
+            let
+                ( ids, nodes2 ) =
+                    List.foldl
+                        (\( position, child ) ( done, nodesSoFar ) ->
+                            let
+                                ( childId, nodesSoFar2 ) =
+                                    compact model child nodesSoFar
+                            in
+                            ( ( position, childId ) :: done, nodesSoFar2 )
+                        )
+                        ( [], nodes )
+                        children
+            in
+            intern (CompactInFront data (List.reverse ids)) nodes2
+
+        Quads data ->
+            intern (CompactQuads data) nodes
+
+        Picture data ->
+            intern (CompactPicture data) nodes
+
+        Empty ->
+            intern CompactEmpty nodes
+
+        Viewport data child ->
+            let
+                ( childId, nodes2 ) =
+                    compact model child nodes
+            in
+            intern (CompactViewport { state = getViewport data.id model, viewportHeight = data.viewportHeight } childId) nodes2
+
+        Lazy _ _ child ->
+            compact model child nodes
+
+        Sourced _ child ->
+            compact model child nodes
+
+
+compactList : Model id -> List (ElementFull id lazy) -> Interner ElementCompact -> ( List NodeId, Interner ElementCompact )
+compactList model elements nodes =
+    List.foldl
+        (\element ( done, nodesSoFar ) ->
+            let
+                ( id, nodesSoFar2 ) =
+                    compact model element nodesSoFar
+            in
+            ( id :: done, nodesSoFar2 )
+        )
+        ( [], nodes )
+        elements
+        |> Tuple.mapFirst List.reverse
+
+
+intern : ElementCompact -> Interner ElementCompact -> ( NodeId, Interner ElementCompact )
+intern node nodes =
+    Interned.intern node nodes |> Tuple.mapFirst Interned.id
 
 
 {-| The next Int id, and the state of the elements given ids so far.
@@ -494,61 +503,37 @@ screenshotId maybeState acc =
     )
 
 
-screenshotList : Model id -> List (ElementFull id lazy) -> ScreenshotIds -> ( ScreenshotIds, List (ElementFull Int Never) )
-screenshotList model elements acc =
-    List.foldl
-        (\element ( acc2, done ) ->
-            let
-                ( acc3, element2 ) =
-                    elementToScreenshotHelper model element acc2
-            in
-            ( acc3, element2 :: done )
-        )
-        ( acc, [] )
-        elements
-        |> Tuple.mapSecond List.reverse
+{-| A screenshot as an element that `viewList` can draw: its Ints ids are counted from 0 in
+the order they come in the tree, with the state of each element with state under its id.
+-}
+expand : Interner ElementCompact -> NodeId -> ScreenshotIds -> ( ScreenshotIds, ElementFull Int Never )
+expand nodes nodeId acc =
+    case Interned.byId nodeId nodes |> Maybe.map Interned.value of
+        Just (CompactTextInput data) ->
+            screenshotId (Just (TextInputState data.state)) acc
+                |> Tuple.mapSecond (\id -> TextInput { id = id, style = data.style, isValid = data.isValid })
 
+        Just (CompactTextInputMultiline data) ->
+            screenshotId (Just (TextInputMultilineState data.state)) acc
+                |> Tuple.mapSecond (\id -> TextInputMultiline { id = id, style = data.style })
 
-elementToScreenshotHelper : Model id -> ElementFull id lazy -> ScreenshotIds -> ( ScreenshotIds, ElementFull Int Never )
-elementToScreenshotHelper model element acc =
-    case element of
-        TextInput data ->
-            let
-                ( acc2, id ) =
-                    screenshotId (Just (TextInputState (getTextInput data.id model))) acc
-            in
-            ( acc2, TextInput { id = id, style = data.style, isValid = data.isValid } )
+        Just (CompactCodeEditor data) ->
+            screenshotId (Just (CodeEditorState data.state)) acc
+                |> Tuple.mapSecond (\id -> CodeEditor { id = id, style = data.style, underlines = data.underlines })
 
-        TextInputMultiline data ->
+        Just (CompactText data) ->
+            ( acc, Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
+
+        Just (CompactButton data child) ->
             let
                 ( acc2, id ) =
-                    screenshotId (Just (TextInputMultilineState (getTextInputMultiline data.id model))) acc
-            in
-            ( acc2, TextInputMultiline { id = id, style = data.style } )
+                    screenshotId (Just (ButtonState data.state)) acc
 
-        CodeEditor data ->
-            let
-                ( acc2, id ) =
-                    screenshotId (Just (CodeEditorState (getCodeEditor data.id model))) acc
-            in
-            ( acc2, CodeEditor { id = id, style = data.style, underlines = data.underlines } )
-
-        Text data ->
-            ( acc
-            , Text
-                { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing }
-            )
-
-        Button data child ->
-            let
-                ( acc2, id ) =
-                    screenshotId (Just (ButtonState (getButton data.id model))) acc
-
-                ( acc3, inFront2 ) =
-                    screenshotList model data.inFront acc2
+                ( acc3, inFrontElements ) =
+                    expandList nodes data.inFront acc2
 
                 ( acc4, child2 ) =
-                    elementToScreenshotHelper model child acc3
+                    expand nodes child acc3
             in
             ( acc4
             , Button
@@ -558,100 +543,118 @@ elementToScreenshotHelper model element acc =
                 , borderAndFillFocus = data.borderAndFillFocus
                 , borderAndFillHover = data.borderAndFillHover
                 , cachedSize = data.cachedSize
-                , inFront = inFront2
+                , inFront = inFrontElements
                 }
                 child2
             )
 
-        Row data children ->
-            screenshotList model children acc |> Tuple.mapSecond (Row data)
+        Just (CompactRow data children) ->
+            expandList nodes children acc |> Tuple.mapSecond (Row data)
 
-        Column data children ->
-            screenshotList model children acc |> Tuple.mapSecond (Column data)
+        Just (CompactColumn data children) ->
+            expandList nodes children acc |> Tuple.mapSecond (Column data)
 
-        Single data child ->
+        Just (CompactSingle data child) ->
             let
                 ( acc2, maybeId ) =
-                    case data.id of
-                        Just _ ->
-                            screenshotId Nothing acc |> Tuple.mapSecond Just
+                    if data.hasId then
+                        screenshotId Nothing acc |> Tuple.mapSecond Just
 
-                        Nothing ->
-                            ( acc, Nothing )
+                    else
+                        ( acc, Nothing )
 
                 ( acc3, child2 ) =
-                    elementToScreenshotHelper model child acc2
+                    expand nodes child acc2
             in
-            ( acc3
-            , Single
-                { pad = data.pad
-                , style = data.style
-                , cachedSize = data.cachedSize
-                , id = maybeId
-                }
-                child2
-            )
+            ( acc3, Single { pad = data.pad, style = data.style, cachedSize = data.cachedSize, id = maybeId } child2 )
 
-        InFront data children ->
+        Just (CompactInFront data children) ->
             List.foldl
-                (\( position, element2 ) ( acc2, done ) ->
+                (\( position, child ) ( acc2, done ) ->
                     let
-                        ( acc3, element3 ) =
-                            elementToScreenshotHelper model element2 acc2
+                        ( acc3, child2 ) =
+                            expand nodes child acc2
                     in
-                    ( acc3, ( position, element3 ) :: done )
+                    ( acc3, ( position, child2 ) :: done )
                 )
                 ( acc, [] )
                 children
-                |> Tuple.mapSecond (\a -> List.reverse a |> InFront data)
+                |> Tuple.mapSecond (\done -> InFront data (List.reverse done))
 
-        Quads data ->
+        Just (CompactQuads data) ->
             ( acc, Quads data )
 
-        Picture data ->
+        Just (CompactPicture data) ->
             ( acc, Picture data )
 
-        Empty ->
+        Just CompactEmpty ->
             ( acc, Empty )
 
-        Viewport data child ->
+        Just (CompactViewport data child) ->
             let
                 ( acc2, id ) =
-                    screenshotId (Just (ViewportState (getViewport data.id model))) acc
+                    screenshotId (Just (ViewportState data.state)) acc
 
                 ( acc3, child2 ) =
-                    elementToScreenshotHelper model child acc2
+                    expand nodes child acc2
             in
             ( acc3, Viewport { id = id, viewportHeight = data.viewportHeight } child2 )
 
-        Lazy _ _ child ->
-            elementToScreenshotHelper model child acc
+        Nothing ->
+            ( acc, Empty )
 
-        Sourced _ child ->
-            elementToScreenshotHelper model child acc
+
+expandList : Interner ElementCompact -> List NodeId -> ScreenshotIds -> ( ScreenshotIds, List (ElementFull Int Never) )
+expandList nodes ids acc =
+    List.foldl
+        (\id ( acc2, done ) ->
+            let
+                ( acc3, element ) =
+                    expand nodes id acc2
+            in
+            ( acc3, element :: done )
+        )
+        ( acc, [] )
+        ids
+        |> Tuple.mapSecond List.reverse
+
+
+{-| A screenshot as an element with Int ids, and the state of its elements under them.
+-}
+screenshotElement : Screenshot -> ( Model Int, ElementFull Int Never )
+screenshotElement screenshot =
+    let
+        ( acc, element ) =
+            expand screenshot.nodes screenshot.frame.root { next = 0, uiState = SeqDict.empty }
+    in
+    ( { init | uiState = acc.uiState }, element )
 
 
 {-| How big a screenshot is, in UI pixels.
 -}
-screenshotSize : ElementFull Int Never -> Coord UiPixels
+screenshotSize : Screenshot -> Coord UiPixels
 screenshotSize screenshot =
-    sizeHelper screenshot
+    sizeHelper (Tuple.second (screenshotElement screenshot))
 
 
 {-| What a screenshot looked like, as triangles for a screen with the given UI scale (the
 same ones `view` makes), with its top left corner at 0, 0. Nothing is hovered or focused.
 -}
 screenshotView : Screenshot -> List (Triangle DevicePixels)
-screenshotView { time, uiState, uiScale, screenshot } =
+screenshotView screenshot =
+    let
+        ( uiState, element ) =
+            screenshotElement screenshot
+    in
     viewList
         uiState
-        time
-        uiScale
+        screenshot.frame.time
+        screenshot.frame.uiScale
         False
         Nothing
-        { topLeft = Coord.origin, bottomRight = sizeHelper screenshot }
+        { topLeft = Coord.origin, bottomRight = sizeHelper element }
         Coord.origin
-        screenshot
+        element
 
 
 {-| Stop every glide (a finger touched the touchpad).
