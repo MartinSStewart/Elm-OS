@@ -6,13 +6,13 @@ protocol`) is tested against too. ProtocolExamples has each example with the byt
 host's own encoder gives it; it is written when the tests run (make elm-tests).
 -}
 
-import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes
+import Bytes.Decode
+import Bytes.Encode
 import Color
 import Coord
 import Duration
-import Effect exposing (Effect)
+import Effect
 import Expect
 import HostMessage
 import Install.Types
@@ -23,21 +23,21 @@ import Postcard
 import ProtocolExamples
 import Quantity
 import Sprite
-import Test exposing (Test)
+import Test
 import Time
 import Units
 import Unsafe
 import Workers
 
 
-byteList : List Int -> Bytes
+byteList : List Int -> Bytes.Bytes
 byteList list =
-    BE.encode (BE.sequence (List.map BE.unsignedInt8 list))
+    Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list))
 
 
 {-| Each Effect, in the order of examples.json's toHost.
 -}
-effects : List Effect
+effects : List Effect.Effect
 effects =
     [ Effect.SetCursor { image = { width = 24, height = 38, hotSpot = ( 1, 2 ), fill = ( 1, 3585 ), outline = Just ( 27, 3585 ) }, color = Color.rgb255 255 0 0, scale = Units.scaleFor (Quantity.Quantity 2560) }
     , Effect.WifiScan
@@ -54,7 +54,7 @@ effects =
         , body = Effect.noBody
         , timeoutMs = Just (Duration.seconds 30)
         }
-    , Effect.Http { id = "post", method = "POST", url = "https://example.com/", headers = [], body = BE.encode (BE.sequence (List.map BE.unsignedInt8 [ 123, 125, 0, 255 ])), timeoutMs = Nothing }
+    , Effect.Http { id = "post", method = "POST", url = "https://example.com/", headers = [], body = Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 [ 123, 125, 0, 255 ])), timeoutMs = Nothing }
     , Effect.ListDir "/sys/block"
     , Effect.ReadFiles { id = "persist", paths = [ "/data/snapshot", "/data/log" ] }
     , Effect.ReadBytes { path = "/dev/sda", offset = 512, length = 512 }
@@ -144,19 +144,19 @@ logs msg =
 
 {-| Bytes as lower-case hex.
 -}
-hex : Bytes -> Maybe String
+hex : Bytes.Bytes -> Maybe String
 hex bytes =
-    BD.decode
-        (BD.loop ( Bytes.width bytes, [] )
+    Bytes.Decode.decode
+        (Bytes.Decode.loop ( Bytes.width bytes, [] )
             (\( left, digits ) ->
                 if left == 0 then
-                    BD.succeed (BD.Done (String.concat (List.reverse digits)))
+                    Bytes.Decode.succeed (Bytes.Decode.Done (String.concat (List.reverse digits)))
 
                 else
-                    BD.unsignedInt8
-                        |> BD.map
+                    Bytes.Decode.unsignedInt8
+                        |> Bytes.Decode.map
                             (\byte ->
-                                BD.Loop
+                                Bytes.Decode.Loop
                                     ( left - 1
                                     , (String.slice (byte // 16) (byte // 16 + 1) hexDigits
                                         ++ String.slice (modBy 16 byte) (modBy 16 byte + 1) hexDigits
@@ -169,7 +169,7 @@ hex bytes =
         bytes
 
 
-fromHex : String -> Maybe Bytes
+fromHex : String -> Maybe Bytes.Bytes
 fromHex text =
     let
         digit : Char -> Maybe Int
@@ -188,7 +188,7 @@ fromHex text =
                 [ _ ] ->
                     Nothing
     in
-    bytes (String.toList text) |> Maybe.map (\list -> BE.encode (BE.sequence (List.map BE.unsignedInt8 list)))
+    bytes (String.toList text) |> Maybe.map (\list -> Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list)))
 
 
 hexDigits : String
@@ -196,12 +196,12 @@ hexDigits =
     "0123456789abcdef"
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "The messages between Elm and the host (host/protocol/examples.json)"
         [ Test.test "every Effect is encoded as the host encodes the examples"
             (\_ ->
-                List.map (\effect -> hex (BE.encode (Effect.encode effect))) effects
+                List.map (\effect -> hex (Bytes.Encode.encode (Effect.encode effect))) effects
                     |> Expect.equal (List.map (\( _, bytes ) -> Just bytes) ProtocolExamples.toHost)
             )
         , Test.test "a message is the number of Effects, then each"
@@ -213,8 +213,8 @@ suite =
         , Test.test "varints: 7 bits a byte, low first; signed ones zigzagged"
             (\_ ->
                 [ Postcard.unsigned 0, Postcard.unsigned 127, Postcard.unsigned 128, Postcard.unsigned 300, Postcard.unsigned (2 ^ 53 - 1), Postcard.int -1, Postcard.int 1, Postcard.int -150 ]
-                    |> List.map (\encoder -> BE.encode encoder)
-                    |> List.map (\bytes -> ( hex bytes, BD.decode Postcard.decodeUnsigned bytes ))
+                    |> List.map (\encoder -> Bytes.Encode.encode encoder)
+                    |> List.map (\bytes -> ( hex bytes, Bytes.Decode.decode Postcard.decodeUnsigned bytes ))
                     |> Expect.equal
                         [ ( Just "00", Just 0 )
                         , ( Just "7f", Just 127 )
@@ -229,7 +229,7 @@ suite =
         , Test.test "signed varints come back"
             (\_ ->
                 [ 0, -1, 1, -150, 1000000, -(2 ^ 52) ]
-                    |> List.map (\n -> BD.decode Postcard.decodeInt (BE.encode (Postcard.int n)))
+                    |> List.map (\n -> Bytes.Decode.decode Postcard.decodeInt (Bytes.Encode.encode (Postcard.int n)))
                     |> Expect.equal (List.map Just [ 0, -1, 1, -150, 1000000, -(2 ^ 52) ])
             )
         , Test.describe "every message the host sends is read"

@@ -8,9 +8,9 @@ faster or slower (`Audio.playbackRateAt`), an octave or two away at most.
 
 -}
 
-import Audio exposing (Audio)
+import Audio
 import Duration
-import MidiViewer.Midi exposing (Note, Velocity)
+import MidiViewer.Midi
 import Time
 
 
@@ -41,12 +41,12 @@ c6 =
     tone 84
 
 
-frequency : Note -> Float
+frequency : MidiViewer.Midi.Note -> Float
 frequency key =
     440 * 2 ^ (toFloat (key - 69) / 12)
 
 
-tone : Note -> Audio.Source
+tone : MidiViewer.Midi.Note -> Audio.Source
 tone key =
     let
         f =
@@ -91,7 +91,7 @@ tone key =
 {-| A key played from `start` to `end` (wall clock), at a velocity: it fades out in
 a fifth of a second after it ends, like a damper coming down.
 -}
-note : Note -> Velocity -> Time.Posix -> Time.Posix -> Audio
+note : MidiViewer.Midi.Note -> MidiViewer.Midi.Velocity -> Time.Posix -> Time.Posix -> Audio.Audio
 note key velocity start end =
     let
         ( source, base ) =

@@ -7,7 +7,7 @@ import Interned
 import Quantity
 import Scroll
 import SeqDict
-import Test exposing (Test)
+import Test
 import Time
 import Ui
 import Units
@@ -49,7 +49,7 @@ frames n model =
     List.foldl (\_ m -> Ui.onAnimationFrame (Duration.milliseconds 16) Coord.origin m) model (List.range 1 n)
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Ui scrolling"
         [ Test.test "touchpad pixels move the content at once"

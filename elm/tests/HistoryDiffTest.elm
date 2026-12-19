@@ -1,8 +1,8 @@
 module HistoryDiffTest exposing (suite)
 
 import Expect
-import History.Diff as Diff
-import Test exposing (Test)
+import History.Diff
+import Test
 
 
 lines : List String -> String
@@ -10,19 +10,19 @@ lines list =
     String.join "\n" list
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "History.Diff"
         [ Test.test "equal texts have no changes"
-            (\_ -> Diff.diff "a\nb" "a\nb" |> Expect.equal [])
+            (\_ -> History.Diff.diff "a\nb" "a\nb" |> Expect.equal [])
         , Test.test "a changed line is removed then added, with its neighbours around"
             (\_ ->
-                Diff.diff (lines [ "a", "b", "c" ]) (lines [ "a", "x", "c" ])
+                History.Diff.diff (lines [ "a", "b", "c" ]) (lines [ "a", "x", "c" ])
                     |> Expect.equal [ " a", "-b", "+x", " c" ]
             )
         , Test.test "an added line"
             (\_ ->
-                Diff.diff (lines [ "a", "c" ]) (lines [ "a", "b", "c" ])
+                History.Diff.diff (lines [ "a", "c" ]) (lines [ "a", "b", "c" ])
                     |> Expect.equal [ " a", "+b", " c" ]
             )
         , Test.test "far-away changes are separated by @@ and the lines between are left out"
@@ -44,10 +44,10 @@ suite =
                             )
                             before
                 in
-                Diff.diff (lines before) (lines after)
+                History.Diff.diff (lines before) (lines after)
                     |> Expect.equal
                         [ " 1", "-2", "+2!", " 3", " 4", " 5", "@@", " 16", " 17", " 18", "-19", "+19!", " 20" ]
             )
         , Test.test "a new file is all added"
-            (\_ -> Diff.diff "" "a\nb" |> List.filter (String.startsWith "+") |> Expect.equal [ "+a", "+b" ])
+            (\_ -> History.Diff.diff "" "a\nb" |> List.filter (String.startsWith "+") |> Expect.equal [ "+a", "+b" ])
         ]

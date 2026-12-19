@@ -33,7 +33,7 @@ ones are left as they are.
 
 -}
 
-import Dict exposing (Dict)
+import Dict
 import Hex
 
 
@@ -729,7 +729,7 @@ codePoint code =
         Nothing
 
 
-namedCharRefs : Dict String Char
+namedCharRefs : Dict.Dict String Char
 namedCharRefs =
     Dict.fromList
         [ ( "amp", '&' )

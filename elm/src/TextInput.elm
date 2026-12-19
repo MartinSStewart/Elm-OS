@@ -34,14 +34,14 @@ the ends, text wider than the box scrolls to keep the cursor in view, and a pass
 shows dots.
 -}
 
-import Bounds exposing (Bounds)
+import Bounds
 import Color
-import Coord exposing (Coord)
+import Coord
 import Keyboard
-import Quantity exposing (Quantity)
-import Sprite exposing (Triangle)
+import Quantity
+import Sprite
 import Time
-import Units exposing (DevicePixels, UiPixels, UiScale)
+import Units
 
 
 type alias Model =
@@ -408,7 +408,7 @@ deleteSelection state =
 character instead of the text (for passwords).
 -}
 type alias Style =
-    { font : Sprite.Font, fontSize : Sprite.FontSize, width : Quantity Int UiPixels, masked : Bool }
+    { font : Sprite.Font, fontSize : Sprite.FontSize, width : Quantity.Quantity Int Units.UiPixels, masked : Bool }
 
 
 shownText : Style -> String -> String
@@ -460,7 +460,7 @@ click puts the cursor there, two in a row select the word there (or the nearest 
 it is on a space), three select everything. With Shift (`shift`) it instead selects from
 where the selection started (the old cursor, if nothing was selected) to there.
 -}
-mouseDown : Time.Posix -> Bool -> Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+mouseDown : Time.Posix -> Bool -> Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
 mouseDown time shift style mousePosition position model =
     let
         index : Int
@@ -758,7 +758,7 @@ wordAt text index =
 
 {-| The caret nearest the mouse.
 -}
-cursorPosition : Style -> Coord UiPixels -> Coord UiPixels -> State -> Int
+cursorPosition : Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> State -> Int
 cursorPosition style mousePosition position state =
     let
         x =
@@ -778,7 +778,7 @@ cursorPosition style mousePosition position state =
         |> Tuple.first
 
 
-mouseDownMove : Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+mouseDownMove : Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
 mouseDownMove style mousePosition position model =
     replaceState
         (\state ->
@@ -799,7 +799,7 @@ pad =
     3
 
 
-size : Style -> Coord UiPixels
+size : Style -> Coord.Coord Units.UiPixels
 size style =
     Coord.xy (width style) (lineHeight style + pad * 2)
 
@@ -820,7 +820,7 @@ scroll style state =
     max 0 (caretX (carets style state) state.cursorPosition - innerWidth style)
 
 
-view : UiScale -> Bounds UiPixels -> Style -> Coord UiPixels -> Bool -> Bool -> State -> List (Triangle DevicePixels)
+view : Units.UiScale -> Bounds.Bounds Units.UiPixels -> Style -> Coord.Coord Units.UiPixels -> Bool -> Bool -> State -> List (Sprite.Triangle Units.DevicePixels)
 view scale viewport style offset hasFocus isValid current =
     let
         positions =

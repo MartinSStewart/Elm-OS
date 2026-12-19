@@ -4,7 +4,7 @@ module News.Types exposing (Day, Emphasis(..), Inline(..), Item(..), NewsState(.
 UiId.elm can't import a module that imports it.
 -}
 
-import Date exposing (Date)
+import Date
 import Effect
 
 
@@ -13,7 +13,7 @@ type UiId
 
 
 type alias Day =
-    { date : Date, topics : List Topic }
+    { date : Date.Date, topics : List Topic }
 
 
 {-| A section of a day, like "Armed conflicts and attacks" or "Sports".

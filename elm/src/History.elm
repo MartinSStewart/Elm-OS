@@ -38,24 +38,24 @@ History.Graph lays the commits out in lanes.
 -}
 
 import App
-import Color exposing (Color)
+import Color
 import Coord
 import Date
 import Duration
-import Effect exposing (Effect)
+import Effect
 import History.Diff
-import History.Graph as Graph exposing (Row)
-import History.Types exposing (Checkout, Commit, Context, Detail(..), FileChange, Head, Model, UiId(..))
-import Json.Decode as D
-import Json.Encode as E
+import History.Graph
+import History.Types
+import Json.Decode
+import Json.Encode
 import Quantity
-import SeqDict exposing (SeqDict)
-import Set exposing (Set)
-import Sprite exposing (Triangle)
+import SeqDict
+import Set
+import Sprite
 import Time
 import Ui
 import UiId
-import Units exposing (UiPixels)
+import Units
 
 
 repository : String
@@ -80,41 +80,41 @@ requestId generation i =
 
 {-| The window opened: ask for the branches again.
 -}
-onAppOpen : Request -> Model -> ( Model, List Effect )
+onAppOpen : Request -> History.Types.Model -> ( History.Types.Model, List Effect.Effect )
 onAppOpen request model =
     refresh request model
 
 
 {-| The window closed.
 -}
-onAppClose : Model -> Model
+onAppClose : History.Types.Model -> History.Types.Model
 onAppClose model =
     model
 
 
-onClick : UiId -> Request -> Model -> ( Model, List Effect )
+onClick : History.Types.UiId -> Request -> History.Types.Model -> ( History.Types.Model, List Effect.Effect )
 onClick id request model =
     case id of
-        PullButton ->
+        History.Types.PullButton ->
             let
                 ( model2, effects ) =
                     refresh request model
             in
             ( { model2 | asked = True }, Effect.FollowDeployed :: effects )
 
-        RefreshButton ->
+        History.Types.RefreshButton ->
             refresh request model
 
-        ListViewport ->
+        History.Types.ListViewport ->
             ( model, [] )
 
-        DetailViewport ->
+        History.Types.DetailViewport ->
             ( model, [] )
 
-        CheckoutButton sha ->
+        History.Types.CheckoutButton sha ->
             startCheckout request.token sha model
 
-        RowButton sha ->
+        History.Types.RowButton sha ->
             if model.selected == Just sha then
                 ( { model | selected = Nothing }, [] )
 
@@ -123,13 +123,13 @@ onClick id request model =
 
             else
                 case SeqDict.get sha model.details of
-                    Just (DetailFiles _) ->
+                    Just (History.Types.DetailFiles _) ->
                         ( { model | selected = Just sha }, [] )
 
-                    Just DetailLoading ->
+                    Just History.Types.DetailLoading ->
                         ( { model | selected = Just sha }, [] )
 
-                    Just (DetailFailed _) ->
+                    Just (History.Types.DetailFailed _) ->
                         fetchDetail request.token sha { model | selected = Just sha }
 
                     Nothing ->
@@ -153,12 +153,12 @@ type alias Request =
 {-| Asks GitHub for the newest commits of each branch. What is shown stays until the
 answers come.
 -}
-refresh : Request -> Model -> ( Model, List Effect )
+refresh : Request -> History.Types.Model -> ( History.Types.Model, List Effect.Effect )
 refresh request model =
     refreshWith request.branches request.token model
 
 
-refreshWith : List String -> String -> Model -> ( Model, List Effect )
+refreshWith : List String -> String -> History.Types.Model -> ( History.Types.Model, List Effect.Effect )
 refreshWith branches token model =
     let
         allBranches : List String
@@ -223,9 +223,9 @@ detailRequestId sha =
     "historydetail_" ++ sha
 
 
-fetchDetail : String -> String -> Model -> ( Model, List Effect )
+fetchDetail : String -> String -> History.Types.Model -> ( History.Types.Model, List Effect.Effect )
 fetchDetail token sha model =
-    ( { model | details = SeqDict.insert sha DetailLoading model.details }
+    ( { model | details = SeqDict.insert sha History.Types.DetailLoading model.details }
     , [ Effect.Http
             { id = detailRequestId sha
             , method = "GET"
@@ -240,30 +240,30 @@ fetchDetail token sha model =
 
 {-| GitHub's answer for what commit `sha` changed.
 -}
-gotDetail : String -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
+gotDetail : String -> Result Effect.HttpError Effect.HttpResponse -> History.Types.Model -> History.Types.Model
 gotDetail sha result model =
     { model
         | details =
             SeqDict.insert sha
                 (case answerWith decodeFiles result of
                     Ok files ->
-                        DetailFiles files
+                        History.Types.DetailFiles files
 
                     Err why ->
-                        DetailFailed why
+                        History.Types.DetailFailed why
                 )
                 model.details
     }
 
 
-decodeFiles : D.Decoder (List FileChange)
+decodeFiles : Json.Decode.Decoder (List History.Types.FileChange)
 decodeFiles =
-    D.field "files"
-        (D.list
-            (D.map3 FileChange
-                (D.field "filename" D.string)
-                (D.field "status" D.string)
-                (D.oneOf [ D.field "patch" D.string, D.succeed "" ])
+    Json.Decode.field "files"
+        (Json.Decode.list
+            (Json.Decode.map3 History.Types.FileChange
+                (Json.Decode.field "filename" Json.Decode.string)
+                (Json.Decode.field "status" Json.Decode.string)
+                (Json.Decode.oneOf [ Json.Decode.field "patch" Json.Decode.string, Json.Decode.succeed "" ])
             )
         )
 
@@ -285,7 +285,7 @@ baseRequestId generation i =
 
 {-| Asks GitHub's file server for the changed modules as the base commit has them.
 -}
-fetchBases : Request -> Model -> ( Model, List Effect )
+fetchBases : Request -> History.Types.Model -> ( History.Types.Model, List Effect.Effect )
 fetchBases request model =
     let
         generation : Int
@@ -330,7 +330,7 @@ fetchBases request model =
 
 {-| The file server's answer for the module in place `i` of round `generation`.
 -}
-gotBase : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
+gotBase : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> History.Types.Model -> History.Types.Model
 gotBase generation i result model =
     if generation /= model.baseGeneration then
         model
@@ -339,7 +339,7 @@ gotBase generation i result model =
         case List.filter (\( j, _ ) -> j == i) model.baseWaiting of
             ( _, name ) :: _ ->
                 let
-                    model2 : Model
+                    model2 : History.Types.Model
                     model2 =
                         { model | baseWaiting = List.filter (\( j, _ ) -> j /= i) model.baseWaiting }
                 in
@@ -389,7 +389,7 @@ checkoutFileRequestId generation i =
 
 {-| Asks GitHub for the list of commit `sha`'s files, to fetch its modules.
 -}
-startCheckout : String -> String -> Model -> ( Model, List Effect )
+startCheckout : String -> String -> History.Types.Model -> ( History.Types.Model, List Effect.Effect )
 startCheckout token sha model =
     let
         generation : Int
@@ -415,7 +415,7 @@ startCheckout token sha model =
 
 {-| GitHub's list of the commit's files: its modules are asked for, a few at a time.
 -}
-gotCheckoutTree : Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotCheckoutTree : Int -> Result Effect.HttpError Effect.HttpResponse -> History.Types.Model -> ( History.Types.Model, List Effect.Effect )
 gotCheckoutTree generation result model =
     case model.checkout of
         Just checkout ->
@@ -425,9 +425,9 @@ gotCheckoutTree generation result model =
             else
                 case
                     answerWith
-                        (D.field
+                        (Json.Decode.field
                             "tree"
-                            (D.list (D.map2 Tuple.pair (D.field "path" D.string) (D.field "type" D.string)))
+                            (Json.Decode.list (Json.Decode.map2 Tuple.pair (Json.Decode.field "path" Json.Decode.string) (Json.Decode.field "type" Json.Decode.string)))
                         )
                         result
                 of
@@ -471,7 +471,7 @@ gotCheckoutTree generation result model =
             ( model, [] )
 
 
-askFiles : Checkout -> Model -> ( Model, List Effect )
+askFiles : History.Types.Checkout -> History.Types.Model -> ( History.Types.Model, List Effect.Effect )
 askFiles checkout model =
     let
         room : Int
@@ -502,7 +502,7 @@ askFiles checkout model =
 
 {-| The file server's answer for file `i` of the commit being fetched.
 -}
-gotCheckoutFile : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
+gotCheckoutFile : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> History.Types.Model -> ( History.Types.Model, List Effect.Effect )
 gotCheckoutFile generation i result model =
     case model.checkout of
         Just checkout ->
@@ -513,11 +513,11 @@ gotCheckoutFile generation i result model =
             of
                 ( True, ( _, path ) :: _ ) ->
                     let
-                        rest : Checkout
+                        rest : History.Types.Checkout
                         rest =
                             { checkout | waiting = List.filter (\( j, _ ) -> j /= i) checkout.waiting }
 
-                        failed : String -> ( Model, List Effect )
+                        failed : String -> ( History.Types.Model, List Effect.Effect )
                         failed why =
                             ( { model
                                 | checkout = Just { rest | error = Just ("Couldn't fetch " ++ path ++ ": " ++ why) }
@@ -551,7 +551,7 @@ gotCheckoutFile generation i result model =
 {-| A commit's modules, once all have come: its hash, and each module's path under
 elm/src and its text.
 -}
-checkedOut : Model -> Maybe ( String, SeqDict String String )
+checkedOut : History.Types.Model -> Maybe ( String, SeqDict.SeqDict String String )
 checkedOut model =
     case model.checkout of
         Just checkout ->
@@ -571,7 +571,7 @@ checkedOut model =
             Nothing
 
 
-clearCheckout : Model -> Model
+clearCheckout : History.Types.Model -> History.Types.Model
 clearCheckout model =
     { model | checkout = Nothing }
 
@@ -579,7 +579,7 @@ clearCheckout model =
 {-| GitHub's answer to request `i` of refresh `generation`. Answers to an older refresh
 change nothing.
 -}
-gotResponse : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> Model
+gotResponse : Int -> Int -> Result Effect.HttpError Effect.HttpResponse -> History.Types.Model -> History.Types.Model
 gotResponse generation i result model =
     if generation /= model.generation then
         model
@@ -588,7 +588,7 @@ gotResponse generation i result model =
         case List.filter (\( j, _ ) -> j == i) model.waiting of
             ( _, branch ) :: _ ->
                 let
-                    model2 : Model
+                    model2 : History.Types.Model
                     model2 =
                         { model | waiting = List.filter (\( j, _ ) -> j /= i) model.waiting }
                 in
@@ -622,19 +622,19 @@ gotResponse generation i result model =
                 model
 
 
-answer : Result Effect.HttpError Effect.HttpResponse -> Result String (List Commit)
+answer : Result Effect.HttpError Effect.HttpResponse -> Result String (List History.Types.Commit)
 answer =
     answerWith decodeCommits
 
 
-answerWith : D.Decoder a -> Result Effect.HttpError Effect.HttpResponse -> Result String a
+answerWith : Json.Decode.Decoder a -> Result Effect.HttpError Effect.HttpResponse -> Result String a
 answerWith decoder result =
     case result of
         Ok response ->
             if response.status >= 200 && response.status < 300 then
                 case Effect.bodyToString response.body of
                     Just text ->
-                        D.decodeString decoder text |> Result.mapError D.errorToString
+                        Json.Decode.decodeString decoder text |> Result.mapError Json.Decode.errorToString
 
                     Nothing ->
                         Err "the answer isn't text"
@@ -654,10 +654,10 @@ answerWith decoder result =
             Err (Effect.httpErrorToString error)
 
 
-decodeCommits : D.Decoder (List Commit)
+decodeCommits : Json.Decode.Decoder (List History.Types.Commit)
 decodeCommits =
-    D.list
-        (D.map5
+    Json.Decode.list
+        (Json.Decode.map5
             (\sha parents message author date ->
                 let
                     ( subject, description ) =
@@ -671,11 +671,11 @@ decodeCommits =
                 , time = Maybe.withDefault 0 (parseTime date)
                 }
             )
-            (D.field "sha" D.string)
-            (D.field "parents" (D.list (D.field "sha" D.string)))
-            (D.at [ "commit", "message" ] D.string)
-            (D.at [ "commit", "author", "name" ] D.string)
-            (D.at [ "commit", "committer", "date" ] D.string)
+            (Json.Decode.field "sha" Json.Decode.string)
+            (Json.Decode.field "parents" (Json.Decode.list (Json.Decode.field "sha" Json.Decode.string)))
+            (Json.Decode.at [ "commit", "message" ] Json.Decode.string)
+            (Json.Decode.at [ "commit", "author", "name" ] Json.Decode.string)
+            (Json.Decode.at [ "commit", "committer", "date" ] Json.Decode.string)
         )
 
 
@@ -762,12 +762,12 @@ relativeTime now then_ =
 
 {-| The hashes of a commit and everything before it, among the commits known.
 -}
-ancestors : SeqDict String Commit -> String -> Set String
+ancestors : SeqDict.SeqDict String History.Types.Commit -> String -> Set.Set String
 ancestors commits start =
     collect commits [ start ] Set.empty
 
 
-collect : SeqDict String Commit -> List String -> Set String -> Set String
+collect : SeqDict.SeqDict String History.Types.Commit -> List String -> Set.Set String -> Set.Set String
 collect commits todo seen =
     case todo of
         [] ->
@@ -788,14 +788,14 @@ collect commits todo seen =
 
 {-| Where the running version stands against a branch.
 -}
-standing : SeqDict String Commit -> String -> Head -> String
+standing : SeqDict.SeqDict String History.Types.Commit -> String -> History.Types.Head -> String
 standing commits running head =
     let
-        fromHead : Set String
+        fromHead : Set.Set String
         fromHead =
             ancestors commits head.sha
 
-        fromRunning : Set String
+        fromRunning : Set.Set String
         fromRunning =
             ancestors commits running
     in
@@ -831,14 +831,14 @@ short sha =
     String.left 7 sha
 
 
-summary : Context -> Model -> List ( String, Color )
+summary : History.Types.Context -> History.Types.Model -> List ( String, Color.Color )
 summary context model =
     let
         nowSeconds : Maybe Int
         nowSeconds =
             Maybe.map (\now -> Time.posixToMillis now // 1000) context.now
 
-        running : List ( String, Color )
+        running : List ( String, Color.Color )
         running =
             if context.running == "" then
                 [ ( "This build was made from code that isn't committed, so its version isn't known."
@@ -893,7 +893,7 @@ summary context model =
                           )
                         ]
 
-        status : List ( String, Color )
+        status : List ( String, Color.Color )
         status =
             case model.error of
                 Just error ->
@@ -912,7 +912,7 @@ summary context model =
                     else
                         [ ( "Loading from GitHub…", Color.dimTextColor ) ]
 
-        checkoutStatus : List ( String, Color )
+        checkoutStatus : List ( String, Color.Color )
         checkoutStatus =
             case model.checkout of
                 Just checkout ->
@@ -963,7 +963,7 @@ appSize =
     }
 
 
-view : UiId.UiId -> Ui.LazyCache UiId.UiId -> Context -> Model -> Coord.Coord UiPixels -> Ui.Element UiId.UiId
+view : UiId.UiId -> Ui.LazyCache UiId.UiId -> History.Types.Context -> History.Types.Model -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
 view closeApp lazyCache context model size =
     App.smallWindow2
         { title = "Git History", close = closeApp }
@@ -976,7 +976,7 @@ small =
     Ui.padXY 6 3
 
 
-body : Ui.LazyCache UiId.UiId -> Context -> Model -> Ui.TargetSize -> Ui.Element UiId.UiId
+body : Ui.LazyCache UiId.UiId -> History.Types.Context -> History.Types.Model -> Ui.TargetSize -> Ui.Element UiId.UiId
 body lazyCache context model =
     let
         list : Ui.TargetSize -> Ui.Element UiId.UiId
@@ -985,7 +985,7 @@ body lazyCache context model =
                 Ui.text2 "No commits yet."
 
             else
-                Ui.viewport2 (UiId.History ListViewport) (graph context model)
+                Ui.viewport2 (UiId.History History.Types.ListViewport) (graph context model)
     in
     Ui.columnFromTop
         8
@@ -997,7 +997,7 @@ body lazyCache context model =
                     (\( text, color ) -> Ui.ellipsisText2 { color = color, font = App.sans } text)
                     (summary context model)
                 )
-             , Ui.button2 { id = UiId.History PullButton, pad = small } (Ui.text2 "Pull latest")
+             , Ui.button2 { id = UiId.History History.Types.PullButton, pad = small } (Ui.text2 "Pull latest")
              ]
                 ++ (case model.selected of
                         Just sha ->
@@ -1006,14 +1006,14 @@ body lazyCache context model =
 
                             else
                                 [ Ui.button2
-                                    { id = UiId.History (CheckoutButton sha), pad = small }
+                                    { id = UiId.History (History.Types.CheckoutButton sha), pad = small }
                                     (Ui.text2 "Go to this commit")
                                 ]
 
                         Nothing ->
                             []
                    )
-                ++ [ Ui.button2 { id = UiId.History RefreshButton, pad = small } (Ui.text2 "Refresh") ]
+                ++ [ Ui.button2 { id = UiId.History History.Types.RefreshButton, pad = small } (Ui.text2 "Refresh") ]
             )
         , case model.selected of
             Just sha ->
@@ -1024,7 +1024,7 @@ body lazyCache context model =
                         [ \listTarget ->
                             list { listTarget | height = Maybe.map (\height -> (height - 8) // 2) target.height }
                         , Ui.viewport2
-                            (UiId.History DetailViewport)
+                            (UiId.History History.Types.DetailViewport)
                             (\targetSize ->
                                 Ui.lazy6
                                     lazyCache
@@ -1052,10 +1052,10 @@ uncommittedSha =
     "uncommitted"
 
 
-graph : Context -> Model -> Ui.TargetSize -> Ui.Element UiId.UiId
+graph : History.Types.Context -> History.Types.Model -> Ui.TargetSize -> Ui.Element UiId.UiId
 graph context model target =
     let
-        uncommitted : List Commit
+        uncommitted : List History.Types.Commit
         uncommitted =
             if List.isEmpty context.uncommitted then
                 []
@@ -1078,13 +1078,13 @@ graph context model target =
                   }
                 ]
 
-        rows : List Row
+        rows : List History.Graph.Row
         rows =
-            Graph.layout (uncommitted ++ SeqDict.values model.commits)
+            History.Graph.layout (uncommitted ++ SeqDict.values model.commits)
 
         lanes : Int
         lanes =
-            Graph.laneCount rows
+            History.Graph.laneCount rows
 
         nowSeconds : Maybe Int
         nowSeconds =
@@ -1115,10 +1115,10 @@ timeWidth =
     96
 
 
-rowView : Context -> Model -> Maybe Int -> Int -> Row -> Ui.TargetSize -> Ui.Element UiId.UiId
+rowView : History.Types.Context -> History.Types.Model -> Maybe Int -> Int -> History.Graph.Row -> Ui.TargetSize -> Ui.Element UiId.UiId
 rowView context model nowSeconds lanes row =
     let
-        commit : Commit
+        commit : History.Types.Commit
         commit =
             row.commit
 
@@ -1135,7 +1135,7 @@ rowView context model nowSeconds lanes row =
             Ui.el { pad = { top = textTop, bottom = 0, left = 0, right = 0 }, style = Ui.NoBorderOrFill }
     in
     \rowTarget ->
-        Ui.elWithId (UiId.History (RowButton commit.sha))
+        Ui.elWithId (UiId.History (History.Types.RowButton commit.sha))
             { pad = Ui.noPadding
             , style =
                 if model.selected == Just commit.sha then
@@ -1172,18 +1172,18 @@ rowView context model nowSeconds lanes row =
 
 {-| The branch names at a commit, and "running" and "uncommitted".
 -}
-tags : Context -> Model -> Row -> Ui.Element UiId.UiId
+tags : History.Types.Context -> History.Types.Model -> History.Graph.Row -> Ui.Element UiId.UiId
 tags context model row =
     let
         sha : String
         sha =
             row.commit.sha
 
-        laneColor : Color
+        laneColor : Color.Color
         laneColor =
             Color.historyLaneColor row.lane
 
-        tag : Color -> String -> Ui.Element UiId.UiId
+        tag : Color.Color -> String -> Ui.Element UiId.UiId
         tag color name =
             Ui.el
                 { pad = Ui.padXY 4 0
@@ -1218,7 +1218,7 @@ tags context model row =
 
 {-| The subject, and the rest of the message dimmer after it, cut to fit.
 -}
-messageCell : Commit -> Ui.TargetSize -> Ui.Element UiId.UiId
+messageCell : History.Types.Commit -> Ui.TargetSize -> Ui.Element UiId.UiId
 messageCell commit target =
     let
         width : Int
@@ -1250,7 +1250,7 @@ messageCell commit target =
 
 {-| This row's piece of the graph: lines through, into and out of the commit, and its dot.
 -}
-graphCell : Int -> Row -> Ui.Element UiId.UiId
+graphCell : Int -> History.Graph.Row -> Ui.Element UiId.UiId
 graphCell lanes row =
     let
         x : Int -> Float
@@ -1269,7 +1269,7 @@ graphCell lanes row =
         isUncommitted =
             row.commit.sha == uncommittedSha
 
-        dot : List (Triangle UiPixels)
+        dot : List (Sprite.Triangle Units.UiPixels)
         dot =
             Sprite.circle (Color.historyLaneColor row.lane) 1 ( x row.lane, middle ) 5
                 ++ (if isUncommitted || List.length row.commit.parents > 1 then
@@ -1298,7 +1298,7 @@ graphCell lanes row =
 
 {-| A line two pixels thick, as two triangles.
 -}
-segment : Color -> ( Float, Float ) -> ( Float, Float ) -> List (Triangle UiPixels)
+segment : Color.Color -> ( Float, Float ) -> ( Float, Float ) -> List (Sprite.Triangle Units.UiPixels)
 segment color ( startX, startY ) ( endX, endY ) =
     let
         dx : Float
@@ -1331,13 +1331,13 @@ segment color ( startX, startY ) ( endX, endY ) =
         ]
 
 
-testFact : Model -> E.Value
+testFact : History.Types.Model -> Json.Encode.Value
 testFact model =
-    E.object
-        [ ( "commits", E.int (SeqDict.size model.commits) )
-        , ( "heads", E.list (\head -> E.string (head.name ++ " " ++ head.sha)) model.heads )
-        , ( "loading", E.bool (not (List.isEmpty model.waiting)) )
-        , ( "error", E.string (Maybe.withDefault "" model.error) )
+    Json.Encode.object
+        [ ( "commits", Json.Encode.int (SeqDict.size model.commits) )
+        , ( "heads", Json.Encode.list (\head -> Json.Encode.string (head.name ++ " " ++ head.sha)) model.heads )
+        , ( "loading", Json.Encode.bool (not (List.isEmpty model.waiting)) )
+        , ( "error", Json.Encode.string (Maybe.withDefault "" model.error) )
         ]
 
 
@@ -1346,10 +1346,10 @@ testFact model =
 
 
 detailView :
-    Context
-    -> SeqDict String (Maybe String)
-    -> SeqDict String Commit
-    -> SeqDict String Detail
+    History.Types.Context
+    -> SeqDict.SeqDict String (Maybe String)
+    -> SeqDict.SeqDict String History.Types.Commit
+    -> SeqDict.SeqDict String History.Types.Detail
     -> String
     -> Ui.TargetSize
     -> Ui.Element UiId.UiId
@@ -1359,7 +1359,7 @@ detailView context bases commits details sha target =
         heading text =
             Ui.ellipsisText2 { color = Color.textColor, font = App.sans } text
 
-        row : ( Color, String ) -> (Ui.TargetSize -> Ui.Element UiId.UiId)
+        row : ( Color.Color, String ) -> (Ui.TargetSize -> Ui.Element UiId.UiId)
         row ( color, text ) =
             Ui.ellipsisText2 { color = color, font = Sprite.Mono } (String.replace "\t" "    " text)
 
@@ -1417,7 +1417,7 @@ detailView context bases commits details sha target =
 
          else
             case ( SeqDict.get sha commits, SeqDict.get sha details ) of
-                ( Just commit, Just (DetailFiles files) ) ->
+                ( Just commit, Just (History.Types.DetailFiles files) ) ->
                     heading (short sha ++ " " ++ commit.subject)
                         :: (if List.isEmpty files then
                                 [ row ( Color.dimTextColor, "No file changed." ) ]
@@ -1440,13 +1440,13 @@ detailView context bases commits details sha target =
                                     files
                            )
 
-                ( _, Just (DetailFailed why) ) ->
+                ( _, Just (History.Types.DetailFailed why) ) ->
                     [ row ( Color.errorColor, "Couldn't load the changes: " ++ why ) ]
 
-                ( _, Just DetailLoading ) ->
+                ( _, Just History.Types.DetailLoading ) ->
                     [ row ( Color.dimTextColor, "Loading the changes…" ) ]
 
-                ( _, Just (DetailFiles _) ) ->
+                ( _, Just (History.Types.DetailFiles _) ) ->
                     []
 
                 ( _, Nothing ) ->
@@ -1462,7 +1462,7 @@ maxDiffLines =
     400
 
 
-diffColor : String -> Color
+diffColor : String -> Color.Color
 diffColor text =
     if String.startsWith "+" text then
         Color.successColor

@@ -26,17 +26,17 @@ and replies are hidden at first under a comment with more than 8 of them.
 -}
 
 import Color
-import Coord exposing (Coord)
-import Dict exposing (Dict)
+import Coord
+import Dict
 import Effect
-import HackerNews.Types exposing (Comment(..), Post, PostId(..), Span)
+import HackerNews.Types
 import Hex
 import HtmlParser
-import SeqDict exposing (SeqDict)
-import Sprite exposing (Font(..), FontSize(..), Style(..))
-import Ui exposing (Element)
-import UiId exposing (UiId(..))
-import Units exposing (UiPixels)
+import SeqDict
+import Sprite
+import Ui
+import UiId
+import Units
 
 
 type Effect
@@ -49,20 +49,20 @@ type alias Model =
 
     -- The comments of the last few posts opened, by post id. `opened` says when (it
     -- counts up from `openCount`), so the longest unopened can go when there are too many.
-    , comments : SeqDict PostId { opened : Int, state : CommentsState }
+    , comments : SeqDict.SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState }
     , openCount : Int
     }
 
 
 type HackerNewsState
     = NotLoading
-    | Loading (Maybe (List Post))
-    | Loaded (List Post)
+    | Loading (Maybe (List HackerNews.Types.Post))
+    | Loaded (List HackerNews.Types.Post)
     | LoadFailed Effect.HttpError
 
 
-postIdToString : PostId -> String
-postIdToString (PostId postId) =
+postIdToString : HackerNews.Types.PostId -> String
+postIdToString (HackerNews.Types.PostId postId) =
     postId
 
 
@@ -70,18 +70,18 @@ postIdToString (PostId postId) =
 -}
 type Page
     = PostsPage
-    | CommentsPage PostId String
+    | CommentsPage HackerNews.Types.PostId String
 
 
 type CommentsState
     = CommentsLoading
-    | CommentsLoaded (List Comment)
+    | CommentsLoaded (List HackerNews.Types.Comment)
     | CommentsLoadFailed Effect.HttpError
 
 
 type HttpRequestId
     = TopPostsRequest
-    | GetPostRequest PostId
+    | GetPostRequest HackerNews.Types.PostId
 
 
 init : Model
@@ -155,7 +155,7 @@ httpRequestIdToString id =
         TopPostsRequest ->
             "TopPostsRequest"
 
-        GetPostRequest (PostId postId) ->
+        GetPostRequest (HackerNews.Types.PostId postId) ->
             "GetPostRequest_" ++ postId
 
 
@@ -166,7 +166,7 @@ stringToHttpRequestId list =
             Just TopPostsRequest
 
         [ "GetPostRequest", postId ] ->
-            Just (GetPostRequest (PostId postId))
+            Just (GetPostRequest (HackerNews.Types.PostId postId))
 
         _ ->
             Nothing
@@ -303,7 +303,7 @@ onClick uiId model =
 
 {-| Drops the comments opened longest ago while more than `maxKeptComments` are kept.
 -}
-dropOldest : SeqDict PostId { opened : Int, state : CommentsState } -> SeqDict PostId { opened : Int, state : CommentsState }
+dropOldest : SeqDict.SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState } -> SeqDict.SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState }
 dropOldest comments =
     if SeqDict.size comments > maxKeptComments then
         SeqDict.foldl
@@ -328,10 +328,10 @@ dropOldest comments =
         comments
 
 
-postTitle : PostId -> HackerNewsState -> String
+postTitle : HackerNews.Types.PostId -> HackerNewsState -> String
 postTitle postId data =
     let
-        find : List Post -> String
+        find : List HackerNews.Types.Post -> String
         find posts =
             List.filter (\post -> post.id == postId) posts
                 |> List.head
@@ -358,16 +358,16 @@ postTitle postId data =
 {-| Shows or hides the replies of the comment with this index. Indexes go up through
 the tree in order, so only one branch is gone down.
 -}
-toggle : Int -> Comment -> Comment
-toggle index (Comment comment) =
+toggle : Int -> HackerNews.Types.Comment -> HackerNews.Types.Comment
+toggle index (HackerNews.Types.Comment comment) =
     if comment.index == index then
-        Comment { comment | isExpanded = not comment.isExpanded }
+        HackerNews.Types.Comment { comment | isExpanded = not comment.isExpanded }
 
     else if index > comment.index && index <= comment.index + comment.descendants then
-        Comment { comment | children = List.map (toggle index) comment.children }
+        HackerNews.Types.Comment { comment | children = List.map (toggle index) comment.children }
 
     else
-        Comment comment
+        HackerNews.Types.Comment comment
 
 
 {-| Whether a link in a comment points away from Hacker News: it has a scheme and
@@ -388,14 +388,14 @@ with the title in the link in its `<span class="titleline">`. The number of comm
 in a link in a `<td class="subtext">`, in the row after (`16&nbsp;comments`, or `discuss`
 for none, and no link for a job), which is matched to the post by the id in its address.
 -}
-parsePosts : String -> List Post
+parsePosts : String -> List HackerNews.Types.Post
 parsePosts html =
     let
         tree : List HtmlParser.Node
         tree =
             HtmlParser.parse html
 
-        commentCounts : Dict String Int
+        commentCounts : Dict.Dict String Int
         commentCounts =
             HtmlParser.findAll (isElement "td" "subtext") tree
                 |> HtmlParser.findAll (isElement "a" "")
@@ -426,7 +426,7 @@ parsePosts html =
             (\row ->
                 Maybe.map2
                     (\id title ->
-                        { id = PostId id
+                        { id = HackerNews.Types.PostId id
                         , title = title
                         , comments = Dict.get id commentCounts |> Maybe.withDefault 0
                         }
@@ -449,7 +449,7 @@ text inside is only "1 hour ago"), its grey level in a class like `c5A` of the
 link. A flagged or deleted comment has no text but "[flagged]" or "[deleted]"; it is
 kept, so the comments under it stay under it.
 -}
-parseComments : String -> List Comment
+parseComments : String -> List HackerNews.Types.Comment
 parseComments html =
     HtmlParser.parse html
         |> HtmlParser.findAll (isElement "tr" "comtr")
@@ -564,12 +564,12 @@ nodeChildren node =
 {-| A comment's text: a paragraph starts after an empty line, links (`<a>`) and italics
 (`<i>`) are marked, and the reply link is left out.
 -}
-commentText : List HtmlParser.Node -> List Span
+commentText : List HtmlParser.Node -> List HackerNews.Types.Span
 commentText nodes =
     commentSpans Nothing False nodes |> mergeSpans
 
 
-commentSpans : Maybe String -> Bool -> List HtmlParser.Node -> List Span
+commentSpans : Maybe String -> Bool -> List HtmlParser.Node -> List HackerNews.Types.Span
 commentSpans link isItalic nodes =
     List.concatMap
         (\node ->
@@ -611,10 +611,10 @@ commentSpans link isItalic nodes =
 {-| Neighbouring spans in the same style become one, empty ones go, and the text is
 trimmed at both ends.
 -}
-mergeSpans : List Span -> List Span
+mergeSpans : List HackerNews.Types.Span -> List HackerNews.Types.Span
 mergeSpans spans =
     let
-        merged : List Span
+        merged : List HackerNews.Types.Span
         merged =
             List.foldr
                 (\span result ->
@@ -641,7 +641,7 @@ mergeSpans spans =
             { text = String.trimLeft first.text, link = first.link, isItalic = first.isItalic } :: trimLast rest
 
 
-trimLast : List Span -> List Span
+trimLast : List HackerNews.Types.Span -> List HackerNews.Types.Span
 trimLast spans =
     case spans of
         [] ->
@@ -658,7 +658,7 @@ trimLast spans =
 children being the deeper ones that follow it, numbering them in order from `index`.
 Also gives the index after the last.
 -}
-buildTree : Int -> Int -> List { indent : Int, author : String, date : Maybe String, grey : Int, content : List Span } -> ( List Comment, Int )
+buildTree : Int -> Int -> List { indent : Int, author : String, date : Maybe String, grey : Int, content : List HackerNews.Types.Span } -> ( List HackerNews.Types.Comment, Int )
 buildTree indentation index rows =
     case rows of
         [] ->
@@ -675,7 +675,7 @@ buildTree indentation index rows =
                 ( siblings, afterSiblings ) =
                     buildTree indentation afterChildren siblingRows
             in
-            ( Comment
+            ( HackerNews.Types.Comment
                 { index = index
                 , author = row.author
                 , date = row.date
@@ -750,7 +750,7 @@ replyIndent =
 -}
 toggleWidth : Int
 toggleWidth =
-    Sprite.textSize Small Mono "[+000]" |> Coord.xRaw
+    Sprite.textSize Sprite.Small Sprite.Mono "[+000]" |> Coord.xRaw
 
 
 toggleSpacing : Int
@@ -760,7 +760,7 @@ toggleSpacing =
 
 {-| The window, filling a window this big (UI pixels).
 -}
-view : Ui.LazyCache UiId -> Coord UiPixels -> Model -> Element UiId
+view : Ui.LazyCache UiId.UiId -> Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
 view lazyCache windowSize model =
     Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
@@ -794,13 +794,13 @@ view lazyCache windowSize model =
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
 
 
-postsView : Ui.LazyCache UiId -> List Post -> Ui.TargetSize -> Element UiId
+postsView : Ui.LazyCache UiId.UiId -> List HackerNews.Types.Post -> Ui.TargetSize -> Ui.Element UiId.UiId
 postsView lazyCache data =
     Ui.columnFromTop
         titleSpacing
-        [ Ui.customText2 Small [ { text = "Hacker News", color = Color.textColor, font = Sans Bold, decorations = [], link = Nothing } ]
+        [ Ui.customText2 Sprite.Small [ { text = "Hacker News", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
         , Ui.viewport2
-            (HackerNews HackerNews.Types.PostsViewport)
+            (UiId.HackerNews HackerNews.Types.PostsViewport)
             (Ui.column2
                 0
                 (List.indexedMap (\index post -> Ui.lazy3 lazyCache postView index post) data)
@@ -808,10 +808,10 @@ postsView lazyCache data =
         ]
 
 
-postView : Int -> Post -> Ui.TargetSize -> Element UiId
+postView : Int -> HackerNews.Types.Post -> Ui.TargetSize -> Ui.Element UiId.UiId
 postView index { id, title, comments } =
     Ui.customButton2
-        { id = HackerNews (HackerNews.Types.PostButton id)
+        { id = UiId.HackerNews (HackerNews.Types.PostButton id)
         , pad = Ui.padXY 0 postPadding
         , inFront = []
         , style = Ui.NoBorderOrFill
@@ -820,10 +820,10 @@ postView index { id, title, comments } =
         (Ui.rowFromLeft
             8
             [ Ui.colorText Color.dimTextColor (String.fromInt (index + 1) ++ ".")
-                |> Ui.right { width = Sprite.textSize Small (Sans Regular) "00." |> Coord.x }
+                |> Ui.right { width = Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) "00." |> Coord.x }
                 |> Ui.fixed2
             , Ui.rowFromRight 8
-                [ Ui.ellipsisText2 { color = Color.textColor, font = Sans Regular } title
+                [ Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Regular } title
                 , Ui.colorText
                     Color.dimTextColor
                     (String.fromInt comments
@@ -834,24 +834,24 @@ postView index { id, title, comments } =
                                 " comments"
                            )
                     )
-                    |> Ui.right { width = Sprite.textSize Small (Sans Regular) "0000 comments" |> Coord.x }
+                    |> Ui.right { width = Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) "0000 comments" |> Coord.x }
                     |> Ui.fixed2
                 ]
             ]
         )
 
 
-commentsView : Ui.LazyCache UiId -> PostId -> String -> CommentsState -> Ui.TargetSize -> Element UiId
+commentsView : Ui.LazyCache UiId.UiId -> HackerNews.Types.PostId -> String -> CommentsState -> Ui.TargetSize -> Ui.Element UiId.UiId
 commentsView lazyCache postId title comments =
     Ui.columnFromTop
         titleSpacing
         [ Ui.rowFromLeft
             8
-            [ Ui.button2 { id = HackerNews HackerNews.Types.BackButton, pad = Ui.padXY 6 0 } (Ui.text2 "< Posts")
-            , Ui.ellipsisText2 { color = Color.textColor, font = Sans Bold } title
+            [ Ui.button2 { id = UiId.HackerNews HackerNews.Types.BackButton, pad = Ui.padXY 6 0 } (Ui.text2 "< Posts")
+            , Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Bold } title
             ]
         , Ui.viewport2
-            (HackerNews (HackerNews.Types.CommentsViewport postId))
+            (UiId.HackerNews (HackerNews.Types.CommentsViewport postId))
             (case comments of
                 CommentsLoading ->
                     Ui.text2 "Loading comments..."
@@ -868,7 +868,7 @@ commentsView lazyCache postId title comments =
         ]
 
 
-commentsColumn : Ui.LazyCache UiId -> List Comment -> Ui.TargetSize -> Element UiId
+commentsColumn : Ui.LazyCache UiId.UiId -> List HackerNews.Types.Comment -> Ui.TargetSize -> Ui.Element UiId.UiId
 commentsColumn lazyCache comments =
     Ui.column2
         commentSpacing
@@ -877,10 +877,10 @@ commentsColumn lazyCache comments =
 
 {-| A comment, and under it its replies if they are shown.
 -}
-commentView : Ui.LazyCache UiId -> Comment -> Ui.TargetSize -> Element UiId
-commentView lazyCache (Comment comment) =
+commentView : Ui.LazyCache UiId.UiId -> HackerNews.Types.Comment -> Ui.TargetSize -> Ui.Element UiId.UiId
+commentView lazyCache (HackerNews.Types.Comment comment) =
     let
-        repliesButton : Ui.TargetSize -> Element UiId
+        repliesButton : Ui.TargetSize -> Ui.Element UiId.UiId
         repliesButton =
             (if comment.isExpanded then
                 toggleButton comment.index "[-]"
@@ -899,12 +899,12 @@ commentView lazyCache (Comment comment) =
                 [ repliesButton
                 , \target ->
                     Ui.customText2
-                        Small
+                        Sprite.Small
                         (commentHeader comment.author comment.date
                             ++ List.map (spanSegment (greyColor comment.grey)) comment.content
                         )
                         target
-                        |> Ui.links (HackerNews HackerNews.Types.CommentLink)
+                        |> Ui.links (UiId.HackerNews HackerNews.Types.CommentLink)
                 ]
             , Ui.rowFromLeft
                 0
@@ -917,13 +917,13 @@ commentView lazyCache (Comment comment) =
         Ui.rowFromLeft
             toggleSpacing
             [ repliesButton
-            , Ui.customText2 Small (commentHeader comment.author comment.date)
+            , Ui.customText2 Sprite.Small (commentHeader comment.author comment.date)
             ]
 
 
 {-| A link is in the link color and underlined, italics in italic.
 -}
-spanSegment : Color.Color -> Span -> Sprite.Segment
+spanSegment : Color.Color -> HackerNews.Types.Span -> Sprite.Segment
 spanSegment color span =
     { text = span.text
     , color =
@@ -935,10 +935,10 @@ spanSegment color span =
                 color
     , font =
         if span.isItalic then
-            Sans Italic
+            Sprite.Sans Sprite.Italic
 
         else
-            Sans Regular
+            Sprite.Sans Sprite.Regular
     , decorations =
         case span.link of
             Just _ ->
@@ -954,10 +954,10 @@ spanSegment color span =
 -}
 commentHeader : String -> Maybe String -> List Sprite.Segment
 commentHeader author date =
-    { text = author ++ "  ", color = Color.textColor, font = Sans Bold, decorations = [], link = Nothing }
+    { text = author ++ "  ", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing }
         :: (case date of
                 Just text ->
-                    [ { text = text ++ "  ", color = Color.dimTextColor, font = Sans Regular, decorations = [], link = Nothing } ]
+                    [ { text = text ++ "  ", color = Color.dimTextColor, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
 
                 Nothing ->
                     []
@@ -993,11 +993,11 @@ greyColor grey =
     Color.rgb255 (channel 16777216) (channel 65536) (channel 256)
 
 
-toggleButton : Int -> String -> Element UiId
+toggleButton : Int -> String -> Ui.Element UiId.UiId
 toggleButton index label =
     Ui.monoColorText Color.dimTextColor label
         |> Ui.customButton
-            { id = HackerNews (HackerNews.Types.CommentToggle index)
+            { id = UiId.HackerNews (HackerNews.Types.CommentToggle index)
             , pad = Ui.noPadding
             , inFront = []
             , style = Ui.NoBorderOrFill

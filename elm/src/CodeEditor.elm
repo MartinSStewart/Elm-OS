@@ -60,22 +60,22 @@ Ctrl+A, C, X, Z, Y and Shift+Z. Shift with any move selects.
 
 -}
 
-import Bounds exposing (Bounds)
-import CodeEditor.Document as Document exposing (Document, Row)
+import Bounds
+import CodeEditor.Document
 import Color
-import Coord exposing (Coord)
+import Coord
 import ElmSyntax
 import Formatter
-import History.Diff as Diff
+import History.Diff
 import Keyboard
-import Quantity exposing (Quantity)
+import Quantity
 import Scroll
 import Scrollbar
-import Sprite exposing (Triangle)
+import Sprite
 import TextInput
 import TextInputMultiline
 import Time
-import Units exposing (DevicePixels, UiPixels, UiScale)
+import Units
 
 
 {-| The text and its cursor (`cursorPosition`, and the selection running `cursorSize` from
@@ -85,7 +85,7 @@ the box stops scrolling and where it is on the way there, and the column Up and 
 for.
 -}
 type alias Model =
-    { document : Document
+    { document : CodeEditor.Document.Document
     , cursorPosition : Int
     , cursorSize : Int
     , undoHistory : List Step
@@ -94,10 +94,10 @@ type alias Model =
     , revision : Int
     , nextRevision : Int
     , savedRevision : Int
-    , offset : Quantity Float UiPixels
-    , target : Quantity Float UiPixels
+    , offset : Quantity.Quantity Float Units.UiPixels
+    , target : Quantity.Quantity Float Units.UiPixels
     , momentum : Float
-    , bottom : Quantity Float UiPixels
+    , bottom : Quantity.Quantity Float Units.UiPixels
     , goalX : Maybe Int
     , grab : Maybe Int
     , scrollbarShown : Float
@@ -128,10 +128,10 @@ syncChanges key baseline model =
         let
             lines : List Int
             lines =
-                Diff.changedLines
+                History.Diff.changedLines
                     (String.lines baseline)
                     (String.lines (Formatter.flat (text model)))
-                    |> List.filter (\n -> n < Document.lineCount model.document)
+                    |> List.filter (\n -> n < CodeEditor.Document.lineCount model.document)
         in
         { model | changes = { revision = model.revision, key = key, ranges = toRanges lines } }
 
@@ -208,7 +208,7 @@ type alias Selection =
 -}
 type alias Style =
     { fontSize : Sprite.FontSize
-    , width : Quantity Int UiPixels
+    , width : Quantity.Quantity Int Units.UiPixels
     , lines : Int
     }
 
@@ -222,7 +222,7 @@ init =
 -}
 withText : String -> Model
 withText string =
-    { document = Document.fromString string
+    { document = CodeEditor.Document.fromString string
     , cursorPosition = 0
     , cursorSize = 0
     , undoHistory = []
@@ -245,12 +245,12 @@ withText string =
 
 text : Model -> String
 text model =
-    Document.toString model.document
+    CodeEditor.Document.toString model.document
 
 
 selectedText : Model -> String
 selectedText model =
-    Document.slice (selectionMin model) (selectionMax model) model.document
+    CodeEditor.Document.slice (selectionMin model) (selectionMax model) model.document
 
 
 {-| The text of the cursor's line before the cursor ("" when there is a selection).
@@ -263,9 +263,9 @@ textBeforeCursor model =
     else
         let
             ( line, column ) =
-                Document.position model.cursorPosition model.document
+                CodeEditor.Document.position model.cursorPosition model.document
         in
-        String.left column (Document.line line model.document).text
+        String.left column (CodeEditor.Document.line line model.document).text
 
 
 {-| The first lines of the text, up to the last `import` among them: the module's imports.
@@ -275,8 +275,8 @@ header model =
     let
         lines : List String
         lines =
-            List.range 0 (min 199 (Document.lineCount model.document - 1))
-                |> List.map (\n -> (Document.line n model.document).text)
+            List.range 0 (min 199 (CodeEditor.Document.lineCount model.document - 1))
+                |> List.map (\n -> (CodeEditor.Document.line n model.document).text)
 
         lastImport : Int
         lastImport =
@@ -302,7 +302,7 @@ completeBeforeCursor style length replacement model =
 -}
 cursorLineAndColumn : Model -> ( Int, Int )
 cursorLineAndColumn model =
-    Document.position model.cursorPosition model.document
+    CodeEditor.Document.position model.cursorPosition model.document
 
 
 {-| Whether the text is as it was when the box was made or `markSaved` was last called
@@ -346,7 +346,7 @@ will be).
 change : List ( Int, Int, String ) -> Selection -> Model -> Model
 change ranges after model =
     if List.all (\( from, to, inserted ) -> from == to && inserted == "") ranges then
-        { model | cursorPosition = clamp 0 (Document.length model.document) after.cursorPosition, cursorSize = after.cursorSize }
+        { model | cursorPosition = clamp 0 (CodeEditor.Document.length model.document) after.cursorPosition, cursorSize = after.cursorSize }
 
     else
         changeHelper ranges after model
@@ -361,13 +361,13 @@ changeHelper ranges after model =
                 (\( from, to, inserted ) ( doc, acc ) ->
                     let
                         a =
-                            clamp 0 (Document.length doc) (min from to)
+                            clamp 0 (CodeEditor.Document.length doc) (min from to)
 
                         b =
-                            clamp 0 (Document.length doc) (max from to)
+                            clamp 0 (CodeEditor.Document.length doc) (max from to)
                     in
-                    ( Document.replace a b inserted doc
-                    , { at = a, removed = Document.slice a b doc, inserted = inserted } :: acc
+                    ( CodeEditor.Document.replace a b inserted doc
+                    , { at = a, removed = CodeEditor.Document.slice a b doc, inserted = inserted } :: acc
                     )
                 )
                 ( model.document, [] )
@@ -384,7 +384,7 @@ changeHelper ranges after model =
     in
     { model
         | document = document
-        , cursorPosition = clamp 0 (Document.length document) after.cursorPosition
+        , cursorPosition = clamp 0 (CodeEditor.Document.length document) after.cursorPosition
         , cursorSize = after.cursorSize
         , undoHistory = List.take historyLimit (step :: model.undoHistory)
         , redoHistory = []
@@ -396,16 +396,16 @@ changeHelper ranges after model =
 
 {-| The changes of a step made again (`redo`), in the order they were made.
 -}
-apply : List Change -> Document -> Document
+apply : List Change -> CodeEditor.Document.Document -> CodeEditor.Document.Document
 apply changes document =
-    List.foldl (\c doc -> Document.replace c.at (c.at + String.length c.removed) c.inserted doc) document changes
+    List.foldl (\c doc -> CodeEditor.Document.replace c.at (c.at + String.length c.removed) c.inserted doc) document changes
 
 
 {-| The changes of a step undone, last first.
 -}
-unapply : List Change -> Document -> Document
+unapply : List Change -> CodeEditor.Document.Document -> CodeEditor.Document.Document
 unapply changes document =
-    List.foldr (\c doc -> Document.replace c.at (c.at + String.length c.inserted) c.removed doc) document changes
+    List.foldr (\c doc -> CodeEditor.Document.replace c.at (c.at + String.length c.inserted) c.removed doc) document changes
 
 
 undo : Model -> Model
@@ -469,7 +469,7 @@ moveTo extend index model =
     let
         clamped : Int
         clamped =
-            clamp 0 (Document.length model.document) index
+            clamp 0 (CodeEditor.Document.length model.document) index
     in
     if extend then
         { model | cursorPosition = clamped, cursorSize = model.cursorPosition + model.cursorSize - clamped }
@@ -494,7 +494,7 @@ select : Style -> Int -> Int -> Model -> Model
 select style start end model =
     let
         length =
-            Document.length model.document
+            CodeEditor.Document.length model.document
 
         a =
             clamp 0 length start
@@ -564,9 +564,9 @@ replaceMatches style replacement model =
     let
         size_ : Int
         size_ =
-            Document.matchLength model.document
+            CodeEditor.Document.matchLength model.document
     in
-    replaceRanges style replacement (List.map (\m -> ( m.index, m.index + size_ )) (Document.allMatches model.document)) model
+    replaceRanges style replacement (List.map (\m -> ( m.index, m.index + size_ )) (CodeEditor.Document.allMatches model.document)) model
 
 
 {-| Inserts each text at the start of its line (from 0; in order), as one change to undo.
@@ -582,7 +582,7 @@ insertAtLines style insertions model =
                     let
                         at : Int
                         at =
-                            Document.lineStart (clamp 0 (Document.lineCount model.document - 1) line) model.document
+                            CodeEditor.Document.lineStart (clamp 0 (CodeEditor.Document.lineCount model.document - 1) line) model.document
                     in
                     ( at, at, inserted )
                 )
@@ -623,21 +623,21 @@ replaceAll style string model =
             ( line, column ) =
                 cursorLineAndColumn model
 
-            replaced : Document
+            replaced : CodeEditor.Document.Document
             replaced =
-                Document.replace 0 (Document.length model.document) string model.document
+                CodeEditor.Document.replace 0 (CodeEditor.Document.length model.document) string model.document
 
             newLine : Int
             newLine =
-                min line (Document.lineCount replaced - 1)
+                min line (CodeEditor.Document.lineCount replaced - 1)
 
             cursor : Int
             cursor =
-                Document.lineStart newLine replaced + min column (Document.line newLine replaced).length
+                CodeEditor.Document.lineStart newLine replaced + min column (CodeEditor.Document.line newLine replaced).length
 
             changed : Model
             changed =
-                change [ ( 0, Document.length model.document, string ) ] { cursorPosition = cursor, cursorSize = 0 } model
+                change [ ( 0, CodeEditor.Document.length model.document, string ) ] { cursorPosition = cursor, cursorSize = 0 } model
         in
         scrollToCursor style changed
 
@@ -651,26 +651,26 @@ too. "" marks nothing.
 -}
 search : String -> Model -> Model
 search needle model =
-    { model | document = Document.search needle model.document }
+    { model | document = CodeEditor.Document.search needle model.document }
 
 
 {-| Whether the box searches for something (see `search`).
 -}
 isSearching : Model -> Bool
 isSearching model =
-    Document.needle model.document /= ""
+    CodeEditor.Document.needle model.document /= ""
 
 
 {-| Whether the two boxes search for the same text.
 -}
 sameSearch : Model -> Model -> Bool
 sameSearch a b =
-    Document.needle a.document == Document.needle b.document
+    CodeEditor.Document.needle a.document == CodeEditor.Document.needle b.document
 
 
 matchCount : Model -> Int
 matchCount model =
-    Document.matchCount model.document
+    CodeEditor.Document.matchCount model.document
 
 
 {-| Which match (from 1) the selection is, if it is one.
@@ -685,13 +685,13 @@ matchNumber model =
     if
         selectionMax model
             - start
-            == Document.matchLength model.document
-            && Document.matchLength model.document
+            == CodeEditor.Document.matchLength model.document
+            && CodeEditor.Document.matchLength model.document
             > 0
-            && Document.matchesBefore (start + 1) model.document
-            > Document.matchesBefore start model.document
+            && CodeEditor.Document.matchesBefore (start + 1) model.document
+            > CodeEditor.Document.matchesBefore start model.document
     then
-        Just (Document.matchesBefore start model.document + 1)
+        Just (CodeEditor.Document.matchesBefore start model.document + 1)
 
     else
         Nothing
@@ -705,11 +705,11 @@ nextMatch index model =
     let
         found : List Int
         found =
-            List.map .index (Document.allMatches model.document)
+            List.map .index (CodeEditor.Document.allMatches model.document)
 
         size_ : Int
         size_ =
-            Document.matchLength model.document
+            CodeEditor.Document.matchLength model.document
     in
     (case List.filter (\start -> start >= index) found of
         first :: _ ->
@@ -728,11 +728,11 @@ previousMatch index model =
     let
         found : List Int
         found =
-            List.map .index (Document.allMatches model.document) |> List.reverse
+            List.map .index (CodeEditor.Document.allMatches model.document) |> List.reverse
 
         size_ : Int
         size_ =
-            Document.matchLength model.document
+            CodeEditor.Document.matchLength model.document
     in
     (case List.filter (\start -> start < index) found of
         last :: _ ->
@@ -750,7 +750,7 @@ previousMatch index model =
 
 {-| How many characters fit on a row.
 -}
-columns : Style -> Document -> Int
+columns : Style -> CodeEditor.Document.Document -> Int
 columns style document =
     max 2 (innerWidth style document // max 1 (markerWidth style))
 
@@ -764,17 +764,17 @@ markerWidth style =
 -}
 fitted : Style -> Model -> Model
 fitted style model =
-    { model | document = Document.withColumns (columns style model.document) model.document }
+    { model | document = CodeEditor.Document.withColumns (columns style model.document) model.document }
 
 
 rowCount : Style -> Model -> Int
 rowCount style model =
-    Document.rowCount (columns style model.document) model.document
+    CodeEditor.Document.rowCount (columns style model.document) model.document
 
 
 {-| The row (from 0) caret `index` is on: where a line wraps, the start of the next row.
 -}
-rowOfIndex : Style -> Document -> Int -> Int
+rowOfIndex : Style -> CodeEditor.Document.Document -> Int -> Int
 rowOfIndex style document index =
     let
         c : Int
@@ -782,15 +782,15 @@ rowOfIndex style document index =
             columns style document
 
         ( line, column ) =
-            Document.position index document
+            CodeEditor.Document.position index document
     in
-    Document.firstRowOf c line document + Document.rowInLine c (Document.line line document).length column
+    CodeEditor.Document.firstRowOf c line document + CodeEditor.Document.rowInLine c (CodeEditor.Document.line line document).length column
 
 
 {-| Where the cursor shows in the box, as it is scrolled now, in UI pixels from the box's
 top left: the left of the caret and the bottom of its row. For a menu by the cursor.
 -}
-caretPosition : Style -> Model -> Coord UiPixels
+caretPosition : Style -> Model -> Coord.Coord Units.UiPixels
 caretPosition style model =
     let
         row : Int
@@ -809,9 +809,9 @@ cursorRow style model =
 
 {-| Row `n`, or an empty one if there is no such row.
 -}
-rowAt : Style -> Document -> Int -> Row
+rowAt : Style -> CodeEditor.Document.Document -> Int -> CodeEditor.Document.Row
 rowAt style document n =
-    Document.rows (columns style document) n 1 document
+    CodeEditor.Document.rows (columns style document) n 1 document
         |> List.head
         |> Maybe.withDefault
             { line = 0
@@ -820,16 +820,16 @@ rowAt style document n =
             , text = ""
             , first = True
             , last = True
-            , lineData = Document.line 0 document
+            , lineData = CodeEditor.Document.line 0 document
             }
 
 
-rowEnd : Row -> Int
+rowEnd : CodeEditor.Document.Row -> Int
 rowEnd row =
     row.index + String.length row.text
 
 
-indent : Style -> Row -> Int
+indent : Style -> CodeEditor.Document.Row -> Int
 indent style row =
     if row.first then
         0
@@ -840,7 +840,7 @@ indent style row =
 
 {-| How far caret `index` (on `row`) is from the left of the text, in UI pixels.
 -}
-rowX : Style -> Row -> Int -> Int
+rowX : Style -> CodeEditor.Document.Row -> Int -> Int
 rowX style row index =
     indent style row + caretX (carets style row.text) (index - row.index)
 
@@ -848,7 +848,7 @@ rowX style row index =
 {-| The caret on `row` nearest `x` UI pixels from the left of the text. Not the end of a
 row that wraps on, which is where the next row starts.
 -}
-indexAtX : Style -> Row -> Int -> Int
+indexAtX : Style -> CodeEditor.Document.Row -> Int -> Int
 indexAtX style row x =
     let
         positions : List Int
@@ -895,11 +895,11 @@ nearestCaret positions x =
 {-| Where Ctrl+Left goes from caret `index` (see `TextInput.wordStart`): within its line,
 or from the start of a line back over the one line break.
 -}
-wordStart : Document -> Int -> Int
+wordStart : CodeEditor.Document.Document -> Int -> Int
 wordStart document index =
     let
         ( line, column ) =
-            Document.position index document
+            CodeEditor.Document.position index document
     in
     if column == 0 then
         if line > 0 then
@@ -909,23 +909,23 @@ wordStart document index =
             index
 
     else
-        index - column + TextInput.wordStart (Document.line line document).text column
+        index - column + TextInput.wordStart (CodeEditor.Document.line line document).text column
 
 
 {-| Where Ctrl+Right goes from caret `index`, the same way forwards.
 -}
-wordEnd : Document -> Int -> Int
+wordEnd : CodeEditor.Document.Document -> Int -> Int
 wordEnd document index =
     let
         ( line, column ) =
-            Document.position index document
+            CodeEditor.Document.position index document
 
         lineText : String
         lineText =
-            (Document.line line document).text
+            (CodeEditor.Document.line line document).text
     in
     if column >= String.length lineText then
-        if line < Document.lineCount document - 1 then
+        if line < CodeEditor.Document.lineCount document - 1 then
             index + 1
 
         else
@@ -942,15 +942,15 @@ the selection on the same text. `Nothing` if the selection is within one line.
 indentLines : Model -> Maybe Model
 indentLines model =
     let
-        document : Document
+        document : CodeEditor.Document.Document
         document =
             model.document
 
         ( first, _ ) =
-            Document.position (selectionMin model) document
+            CodeEditor.Document.position (selectionMin model) document
 
         ( last, lastColumn ) =
-            Document.position (selectionMax model) document
+            CodeEditor.Document.position (selectionMax model) document
 
         lastIncluded : Int
         lastIncluded =
@@ -963,7 +963,7 @@ indentLines model =
         starts : List Int
         starts =
             List.range first lastIncluded
-                |> List.map (\n -> Document.lineStart n document)
+                |> List.map (\n -> CodeEditor.Document.lineStart n document)
 
         shiftBy : (Int -> Int -> Bool) -> Int -> Int
         shiftBy before position =
@@ -1012,26 +1012,26 @@ starts with whitespace.
 outdent : Model -> Maybe Model
 outdent model =
     let
-        document : Document
+        document : CodeEditor.Document.Document
         document =
             model.document
 
         ( first, _ ) =
-            Document.position (selectionMin model) document
+            CodeEditor.Document.position (selectionMin model) document
 
         ( last, _ ) =
-            Document.position (selectionMax model) document
+            CodeEditor.Document.position (selectionMax model) document
 
         -- Each line's start and the whitespace to remove from it.
         removals : List ( Int, Int )
         removals =
-            Document.lines first (last - first + 1) document
+            CodeEditor.Document.lines first (last - first + 1) document
                 |> List.filterMap
                     (\( n, l ) ->
                         let
                             start : Int
                             start =
-                                Document.lineStart n document
+                                CodeEditor.Document.lineStart n document
 
                             spaces : Int
                             spaces =
@@ -1117,19 +1117,19 @@ where the first join happened.
 joinLines : Model -> Model
 joinLines model =
     let
-        document : Document
+        document : CodeEditor.Document.Document
         document =
             model.document
 
         ( first, _ ) =
-            Document.position (selectionMin model) document
+            CodeEditor.Document.position (selectionMin model) document
 
         ( last, _ ) =
-            Document.position (selectionMax model) document
+            CodeEditor.Document.position (selectionMax model) document
 
         group : List String
         group =
-            Document.lines first (max 1 (last - first) + 1) document |> List.map (\( _, l ) -> l.text)
+            CodeEditor.Document.lines first (max 1 (last - first) + 1) document |> List.map (\( _, l ) -> l.text)
 
         joinTwo next acc =
             let
@@ -1151,7 +1151,7 @@ joinLines model =
                 let
                     start : Int
                     start =
-                        Document.lineStart first document
+                        CodeEditor.Document.lineStart first document
 
                     end : Int
                     end =
@@ -1180,7 +1180,7 @@ keyMsg style ctrl shift key model0 =
             model.document
 
         length =
-            Document.length document
+            CodeEditor.Document.length document
 
         lastRow =
             rowCount style model - 1
@@ -1198,7 +1198,7 @@ keyMsg style ctrl shift key model0 =
             cursorLineAndColumn model
 
         lineStart =
-            Document.lineStart line document
+            CodeEditor.Document.lineStart line document
 
         move index =
             ( moveTo shift index model, TextInput.NoOutMsg )
@@ -1295,7 +1295,7 @@ keyMsg style ctrl shift key model0 =
                     -- as is before the cursor).
                     lineText : String
                     lineText =
-                        (Document.line line document).text
+                        (CodeEditor.Document.line line document).text
 
                     indentation : String
                     indentation =
@@ -1338,7 +1338,7 @@ keyMsg style ctrl shift key model0 =
                 move lineStart
 
             Keyboard.End ->
-                move (lineStart + (Document.line line document).length)
+                move (lineStart + (CodeEditor.Document.line line document).length)
 
             Keyboard.ArrowLeft ->
                 if shift then
@@ -1449,7 +1449,7 @@ scrollToCursor style model0 =
 
 {-| How far the text can scroll, in UI pixels.
 -}
-maxScroll : Style -> Model -> Quantity Float UiPixels
+maxScroll : Style -> Model -> Quantity.Quantity Float Units.UiPixels
 maxScroll style model =
     Units.ui (toFloat (lineHeight style * (rowCount style model - style.lines)))
 
@@ -1471,7 +1471,7 @@ scroll style scrollBy model0 =
 
 {-| The position in the text under the mouse, with the box at `position`.
 -}
-indexAt : Style -> Coord UiPixels -> Coord UiPixels -> Model -> Int
+indexAt : Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Int
 indexAt style mousePosition position model =
     let
         ( mx, my ) =
@@ -1485,7 +1485,7 @@ indexAt style mousePosition position model =
         0
 
     else if row >= rowCount style model then
-        Document.length model.document
+        CodeEditor.Document.length model.document
 
     else
         indexAtX style (rowAt style model.document row) (mx - pad - gutter style model.document - caretWidth style)
@@ -1495,13 +1495,13 @@ indexAt style mousePosition position model =
 it grabs it, else it moves the cursor there (two clicks in a row select the word there,
 three select the line; with Shift it extends the selection).
 -}
-mouseDown : Time.Posix -> Bool -> Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+mouseDown : Time.Posix -> Bool -> Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
 mouseDown time shift style mousePosition position model0 =
     let
         model =
             fitted style model0
 
-        onTrack : Coord UiPixels
+        onTrack : Coord.Coord Units.UiPixels
         onTrack =
             Coord.minus (Coord.plus (scrollbarPosition style) position) mousePosition
 
@@ -1532,15 +1532,15 @@ mouseDown time shift style mousePosition position model0 =
         else
             let
                 ( line, column ) =
-                    Document.position index model.document
+                    CodeEditor.Document.position index model.document
 
                 start : Int
                 start =
-                    Document.lineStart line model.document
+                    CodeEditor.Document.lineStart line model.document
 
                 lineText : String
                 lineText =
-                    (Document.line line model.document).text
+                    (CodeEditor.Document.line line model.document).text
             in
             if clicks >= 3 then
                 { clicked | cursorPosition = start + String.length lineText, cursorSize = negate (String.length lineText), goalX = Nothing }
@@ -1566,7 +1566,7 @@ registerClick time index model =
 {-| The mouse moved with its button down: drag the scroll bar if it went down on it, else
 select from where it went down to here, scrolling if it is above or below the box.
 -}
-mouseDownMove : Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+mouseDownMove : Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
 mouseDownMove style mousePosition position model0 =
     let
         model =
@@ -1592,7 +1592,7 @@ mouseUp =
 
 {-| Whether a point (from the box's top left) is on the scroll bar.
 -}
-overScrollbar : Style -> Coord UiPixels -> Model -> Bool
+overScrollbar : Style -> Coord.Coord Units.UiPixels -> Model -> Bool
 overScrollbar style point model =
     Scrollbar.isOver (scrollbarGeometry style model) (Coord.minus (scrollbarPosition style) point)
 
@@ -1604,7 +1604,7 @@ scrollbarGeometry style model =
     }
 
 
-scrollbarPosition : Style -> Coord UiPixels
+scrollbarPosition : Style -> Coord.Coord Units.UiPixels
 scrollbarPosition style =
     Coord.xy (width style - pad - Scrollbar.width) pad
 
@@ -1652,14 +1652,14 @@ width style =
     Quantity.unwrap style.width
 
 
-size : Style -> Coord UiPixels
+size : Style -> Coord.Coord Units.UiPixels
 size style =
     Coord.xy (width style) (lineHeight style * style.lines + 2 * pad)
 
 
 {-| The pixels between the box's pad that text shows in (the scroll bar lies over it).
 -}
-innerWidth : Style -> Document -> Int
+innerWidth : Style -> CodeEditor.Document.Document -> Int
 innerWidth style document =
     width style - 2 * pad - 2 * caretWidth style - gutter style document
 
@@ -1667,15 +1667,15 @@ innerWidth style document =
 {-| The width of the margin line numbers are drawn in: wide enough for the last line's
 number and a gap.
 -}
-gutter : Style -> Document -> Int
+gutter : Style -> CodeEditor.Document.Document -> Int
 gutter style document =
-    String.length (String.fromInt (Document.lineCount document))
+    String.length (String.fromInt (CodeEditor.Document.lineCount document))
         * Coord.xRaw (Sprite.textSize style.fontSize Sprite.Mono "0")
         + 2
         * pad
 
 
-view : UiScale -> Bounds UiPixels -> Style -> Coord UiPixels -> Bool -> Underlines -> Model -> List (Triangle DevicePixels)
+view : Units.UiScale -> Bounds.Bounds Units.UiPixels -> Style -> Coord.Coord Units.UiPixels -> Bool -> Underlines -> Model -> List (Sprite.Triangle Units.DevicePixels)
 view scale viewport style offset hasFocus underlines model =
     let
         document =
@@ -1700,7 +1700,7 @@ view scale viewport style offset hasFocus underlines model =
             { left = x + pad + margin, right = x + width style - pad }
 
         -- The text area, where rows partly scrolled out of it are cut off.
-        textArea : Bounds UiPixels
+        textArea : Bounds.Bounds Units.UiPixels
         textArea =
             Bounds.fromTopLeftAndSize
                 (Coord.xy (x + pad + margin) (y + pad))
@@ -1711,9 +1711,9 @@ view scale viewport style offset hasFocus underlines model =
         first =
             floor (scrolledPixels style model / toFloat height)
 
-        visible : List ( Int, Row )
+        visible : List ( Int, CodeEditor.Document.Row )
         visible =
-            Document.rows c first (style.lines + 1) document
+            CodeEditor.Document.rows c first (style.lines + 1) document
                 |> List.indexedMap (\n row -> ( first + n, row ))
 
         top n =
@@ -1747,7 +1747,7 @@ view scale viewport style offset hasFocus underlines model =
 
         -- The cursor's line, every row of it, across the whole text area: shown whether or
         -- not the box has the focus, so it still marks the place when something else has.
-        cursorLine : List (Triangle UiPixels)
+        cursorLine : List (Sprite.Triangle Units.UiPixels)
         cursorLine =
             let
                 line : Int
@@ -1825,7 +1825,7 @@ view scale viewport style offset hasFocus underlines model =
                     visible
 
         matchSize =
-            Document.matchLength document
+            CodeEditor.Document.matchLength document
 
         -- A thin band along the bottom of the row.
         underline n row from to =
@@ -1849,7 +1849,7 @@ view scale viewport style offset hasFocus underlines model =
                 (Coord.xy (max 0 (min clip.right right - max clip.left left)) thickness)
 
         place line column =
-            Document.lineStart (line - 1) document + column - 1
+            CodeEditor.Document.lineStart (line - 1) document + column - 1
 
         problems : List ( Int, Int )
         problems =
@@ -1932,7 +1932,7 @@ view scale viewport style offset hasFocus underlines model =
             { text = Sprite.wrapMarker, color = Color.wrapMarkerColor, font = Sprite.Mono, decorations = [], link = Nothing }
 
         -- Each line in view coloured once, for all of its rows.
-        coloredRows : List ( Int, Row, List Sprite.Segment )
+        coloredRows : List ( Int, CodeEditor.Document.Row, List Sprite.Segment )
         coloredRows =
             List.foldl
                 (\( n, row ) ( acc, last ) ->
@@ -1969,7 +1969,7 @@ view scale viewport style offset hasFocus underlines model =
         -- Each line's number, right-aligned in the margin, on the first row of the line.
         numbers =
             let
-                marginArea : Bounds UiPixels
+                marginArea : Bounds.Bounds Units.UiPixels
                 marginArea =
                     Bounds.fromTopLeftAndSize
                         (Coord.xy (x + pad) (y + pad))
@@ -2014,7 +2014,7 @@ view scale viewport style offset hasFocus underlines model =
                             viewport
                             (Coord.plus (scrollbarPosition style) offset)
                             geometry
-                            (List.map (\row -> row * height) (Document.matchRows c document))
+                            (List.map (\row -> row * height) (CodeEditor.Document.matchRows c document))
 
                     else
                         []
@@ -2052,12 +2052,12 @@ view scale viewport style offset hasFocus underlines model =
 
         -- The row (from 0) a line starts on.
         lineRow n =
-            Document.firstRowOf c n document
+            CodeEditor.Document.firstRowOf c n document
 
         -- The row (from 0) a problem starts on.
         problemRow region =
-            Document.firstRowOf c (region.startLine - 1) document
-                + Document.rowInLine c (Document.line (region.startLine - 1) document).length (region.startColumn - 1)
+            CodeEditor.Document.firstRowOf c (region.startLine - 1) document
+                + CodeEditor.Document.rowInLine c (CodeEditor.Document.line (region.startLine - 1) document).length (region.startColumn - 1)
     in
     Sprite.toDevice scale (box ++ cursorLine ++ marks ++ selection ++ problemMarks)
         ++ List.concatMap
@@ -2071,7 +2071,7 @@ view scale viewport style offset hasFocus underlines model =
 
 {-| A line in pieces of one colour.
 -}
-colored : Document.Line -> List Sprite.Segment
+colored : CodeEditor.Document.Line -> List Sprite.Segment
 colored line =
     ElmSyntax.highlightLine line.start line.text
         |> Tuple.first

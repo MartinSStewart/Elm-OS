@@ -11,14 +11,14 @@ module doesn't import yet needs that import too.
 
 -}
 
-import Compiler.Core.Annotation as A
-import Compiler.Core.Name exposing (Name)
-import Compiler.Elm.ModuleName as ModuleName
-import Compiler.IR.Canonical as Can
-import Compiler.IR.Source as Src
-import Compiler.Reporting.Render.Type.Localizer as Localizer exposing (Localizer)
-import Dict exposing (Dict)
-import Set exposing (Set)
+import Compiler.Core.Annotation
+import Compiler.Core.Name
+import Compiler.Elm.ModuleName
+import Compiler.IR.Canonical
+import Compiler.IR.Source
+import Compiler.Reporting.Render.Type.Localizer
+import Dict
+import Set
 
 
 {-| The annotation a declaration without one gets: the line (from 0) of the module's text
@@ -38,21 +38,21 @@ type alias Inferred =
 {-| The annotations the top level values of `modul` without one get, by name, from what the
 type check worked out (`annotations`, every top level value's type).
 -}
-inferred : Src.Module -> Dict Name (Can.Annotation Name) -> Dict String Inferred
-inferred ((Src.Module data) as modul) annotations =
+inferred : Compiler.IR.Source.Module -> Dict.Dict Compiler.Core.Name.Name (Compiler.IR.Canonical.Annotation Compiler.Core.Name.Name) -> Dict.Dict String Inferred
+inferred ((Compiler.IR.Source.Module data) as modul) annotations =
     let
-        localizer : Localizer
+        localizer : Compiler.Reporting.Render.Type.Localizer.Localizer
         localizer =
-            Localizer.fromModule modul
+            Compiler.Reporting.Render.Type.Localizer.fromModule modul
 
-        imported : Set String
+        imported : Set.Set String
         imported =
-            Set.fromList (Src.getName modul :: List.map Src.getImportName data.imports)
+            Set.fromList (Compiler.IR.Source.getName modul :: List.map Compiler.IR.Source.getImportName data.imports)
 
         written : List Int
         written =
             List.filterMap
-                (\(Src.Import ( _, A.At (A.Region (A.Position row _) _) _ ) _ _) ->
+                (\(Compiler.IR.Source.Import ( _, Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row _) _) _ ) _ _) ->
                     -- The default imports have no place in the text.
                     if row > 0 then
                         Just (row - 1)
@@ -63,20 +63,20 @@ inferred ((Src.Module data) as modul) annotations =
                 data.imports
     in
     List.filterMap
-        (\(A.At (A.Region (A.Position row _) _) (Src.Value value)) ->
+        (\(Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row _) _) (Compiler.IR.Source.Value value)) ->
             case value.tipe of
                 Just _ ->
                     Nothing
 
                 Nothing ->
                     let
-                        name : Name
+                        name : Compiler.Core.Name.Name
                         name =
-                            A.toValue (Tuple.second value.name)
+                            Compiler.Core.Annotation.toValue (Tuple.second value.name)
                     in
                     Dict.get name annotations
                         |> Maybe.map
-                            (\(Can.Forall _ tipe) ->
+                            (\(Compiler.IR.Canonical.Forall _ tipe) ->
                                 ( name
                                 , { line = row - 1
                                   , annotation = name ++ " : " ++ toString localizer Top tipe
@@ -117,29 +117,29 @@ type Context
     | TypeArgument
 
 
-toString : Localizer -> Context -> Can.Type Name -> String
+toString : Compiler.Reporting.Render.Type.Localizer.Localizer -> Context -> Compiler.IR.Canonical.Type Compiler.Core.Name.Name -> String
 toString localizer context tipe =
     case tipe of
-        Can.TLambda _ argument result ->
+        Compiler.IR.Canonical.TLambda _ argument result ->
             parensIf (context /= Top)
                 (toString localizer FunctionArgument argument ++ " -> " ++ toString localizer Top result)
 
-        Can.TVar name ->
+        Compiler.IR.Canonical.TVar name ->
             name
 
-        Can.TType home name arguments ->
-            applied localizer context (Localizer.toChars localizer home name) arguments
+        Compiler.IR.Canonical.TType home name arguments ->
+            applied localizer context (Compiler.Reporting.Render.Type.Localizer.toChars localizer home name) arguments
 
-        Can.TAlias home name arguments _ ->
-            applied localizer context (Localizer.toChars localizer home name) (List.map Tuple.second arguments)
+        Compiler.IR.Canonical.TAlias home name arguments _ ->
+            applied localizer context (Compiler.Reporting.Render.Type.Localizer.toChars localizer home name) (List.map Tuple.second arguments)
 
-        Can.TRecord fields extension ->
+        Compiler.IR.Canonical.TRecord fields extension ->
             let
                 written : List String
                 written =
                     List.map
                         (\( field, fieldType ) -> field ++ " : " ++ toString localizer Top fieldType)
-                        (Can.fieldsToList fields)
+                        (Compiler.IR.Canonical.fieldsToList fields)
             in
             case ( extension, written ) of
                 ( Nothing, [] ) ->
@@ -155,10 +155,10 @@ toString localizer context tipe =
                 ( Just name, _ ) ->
                     "{ " ++ name ++ " | " ++ String.join ", " written ++ " }"
 
-        Can.TUnit ->
+        Compiler.IR.Canonical.TUnit ->
             "()"
 
-        Can.TTuple first second third ->
+        Compiler.IR.Canonical.TTuple first second third ->
             "( "
                 ++ String.join
                     ", "
@@ -169,7 +169,7 @@ toString localizer context tipe =
                 ++ " )"
 
 
-applied : Localizer -> Context -> String -> List (Can.Type Name) -> String
+applied : Compiler.Reporting.Render.Type.Localizer.Localizer -> Context -> String -> List (Compiler.IR.Canonical.Type Compiler.Core.Name.Name) -> String
 applied localizer context name arguments =
     case arguments of
         [] ->
@@ -191,26 +191,26 @@ parensIf needed text =
 
 {-| The modules the types named in a type come from.
 -}
-homes : Can.Type Name -> Set String -> Set String
+homes : Compiler.IR.Canonical.Type Compiler.Core.Name.Name -> Set.Set String -> Set.Set String
 homes tipe found =
     case tipe of
-        Can.TLambda _ argument result ->
+        Compiler.IR.Canonical.TLambda _ argument result ->
             homes result (homes argument found)
 
-        Can.TVar _ ->
+        Compiler.IR.Canonical.TVar _ ->
             found
 
-        Can.TType (ModuleName.Canonical _ home) _ arguments ->
+        Compiler.IR.Canonical.TType (Compiler.Elm.ModuleName.Canonical _ home) _ arguments ->
             List.foldl homes (Set.insert home found) arguments
 
-        Can.TAlias (ModuleName.Canonical _ home) _ arguments _ ->
+        Compiler.IR.Canonical.TAlias (Compiler.Elm.ModuleName.Canonical _ home) _ arguments _ ->
             List.foldl homes (Set.insert home found) (List.map Tuple.second arguments)
 
-        Can.TRecord fields _ ->
-            List.foldl homes found (List.map Tuple.second (Can.fieldsToList fields))
+        Compiler.IR.Canonical.TRecord fields _ ->
+            List.foldl homes found (List.map Tuple.second (Compiler.IR.Canonical.fieldsToList fields))
 
-        Can.TUnit ->
+        Compiler.IR.Canonical.TUnit ->
             found
 
-        Can.TTuple first second third ->
+        Compiler.IR.Canonical.TTuple first second third ->
             List.foldl homes found (first :: second :: Maybe.withDefault [] (Maybe.map List.singleton third))

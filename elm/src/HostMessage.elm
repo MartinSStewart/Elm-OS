@@ -10,27 +10,27 @@ program (Main.persistConfig.fromHost).
 
 -}
 
-import Audio exposing (SourceData)
+import Audio
 import AudioMix
-import Bytes exposing (Bytes)
-import Bytes.Decode as BD
+import Bytes
+import Bytes.Decode
 import Code.Types
 import DebugInfo.Types
-import Display exposing (Display)
+import Display
 import Install.Types
-import LargeData exposing (LargeData)
+import LargeData
 import MidiViewer.Types
 import Network
-import Network.Ipv4 as Ipv4 exposing (Ipv4)
+import Network.Ipv4
 import Network.Types
-import Postcard as P
+import Postcard
 import Time
 import Wire
 
 
 type ToElm
     = -- First, to each program: the connected displays, the built-in one (if any) first.
-      Displays (List Display)
+      Displays (List Display.Display)
       -- Draw a frame now: the host's monotonic clock, in milliseconds (for how long
       -- since the last frame), and the wall clock (it can jump when NTP sets the clock).
     | Frame Float Time.Posix
@@ -70,7 +70,7 @@ type ToElm
       -- ids of the WebSockets open now (any other is closed).
     | DataDisk (Maybe String) (List String) (List String)
       -- id, status (404 included), body (Effect.bodyToString reads text)
-    | HttpResponse String Int (LargeData Bytes)
+    | HttpResponse String Int (LargeData.LargeData Bytes.Bytes)
       -- id, what went wrong, the host's message
     | HttpError String HttpFailure String
       -- Sorted; Nothing if the directory can't be listed.
@@ -90,25 +90,25 @@ type ToElm
     | Tick Time.Posix
       -- What the last snapshot written holds, which the host checked against its length
       -- and CRC-32 (Persist.elm). `damaged`: the file is cut short or isn't its CRC-32.
-    | Snapshot { data : Maybe Bytes, damaged : Bool }
+    | Snapshot { data : Maybe Bytes.Bytes, damaged : Bool }
       -- After the logged messages Persist asked for again: the number of the last one
       -- an earlier program got.
     | ReplayDone Int
       -- id, the server's response headers (a cookie it sets, say)
     | WebSocketOpened String (List ( String, String ))
       -- id, a message from the server (binary, or text as UTF-8)
-    | WebSocketMessage String Bytes
+    | WebSocketMessage String Bytes.Bytes
       -- id, why: it closed, or couldn't open. The id can be used again.
     | WebSocketClosed String String
       -- id: the TLS connection is open (Effect.TlsOpen).
     | TlsOpened String
       -- id, bytes from the server as they came: a chunk can end anywhere.
-    | TlsData String Bytes
+    | TlsData String Bytes.Bytes
       -- id, why: it closed, or couldn't open. The id can be used again.
     | TlsClosed String String
       -- A display was plugged in or out: the displays now. Unlike Displays, not the
       -- start of a program.
-    | DisplaysChanged (List Display)
+    | DisplaysChanged (List Display.Display)
       -- Two fingers on a touchpad moved (older logs only; see Gesture): UI pixels the content under the pointer
       -- follows them, positive is down (as for a Wheel click up).
     | Scroll Float
@@ -142,15 +142,15 @@ type ToElm
       -- driver (the Debug app).
     | Sleeps DebugInfo.Types.Sleeps
       -- To a worker process only (Persist.elm): id, the job to run (Effect.Async's).
-    | AsyncJob String Bytes
+    | AsyncJob String Bytes.Bytes
       -- id, a worker's answer to Effect.Async (Async.elm reads it): kept in a file by
       -- the host when it is big, like an HTTP body.
-    | AsyncAnswer String (LargeData Bytes)
+    | AsyncAnswer String (LargeData.LargeData Bytes.Bytes)
       -- id, why no answer came: the worker crashed, or couldn't be started.
     | AsyncFailed String String
       -- To the audio process only (Persist.elm, AudioMix.elm): what should be playing,
       -- and sources it doesn't have yet (Effect.Audio's).
-    | AudioGraph Bytes (List SourceData)
+    | AudioGraph Bytes.Bytes (List Audio.SourceData)
       -- To the audio process only: work out these samples.
     | AudioNeed { startMs : Float, frames : Int, sampleRate : Int }
       -- The audio process started again (it crashed, say), without what it was sent:
@@ -159,9 +159,9 @@ type ToElm
       -- The MIDI inputs (USB piano keyboards), at start and when one comes or goes.
     | MidiDevices (List MidiViewer.Types.Device)
       -- Bytes from a MIDI input (its id), as they came, and the wall clock then.
-    | Midi Int Time.Posix Bytes
+    | Midi Int Time.Posix Bytes.Bytes
       -- A file Effect.ReadFile asked for, or Nothing if it couldn't be read.
-    | File String (Maybe Bytes)
+    | File String (Maybe Bytes.Bytes)
       -- id: Effect.Async got no answer because the computer ran out of memory and its
       -- worker was killed. Main asks whether to run it again.
     | AsyncOutOfMemory String
@@ -179,17 +179,17 @@ type alias StorageState =
     { low : Bool, freeMiB : Int, notSaving : Maybe String }
 
 
-sleepReport : BD.Decoder DebugInfo.Types.SleepReport
+sleepReport : Bytes.Decode.Decoder DebugInfo.Types.SleepReport
 sleepReport =
-    BD.map5
+    Bytes.Decode.map5
         (\at asleepS kind lowPowerS ( wokeBy, error ) ->
             { at = round at, asleepS = asleepS, kind = kind, lowPowerS = lowPowerS, wokeBy = wokeBy, error = error }
         )
-        P.decodeFloat64
-        P.decodeFloat64
-        P.decodeString
-        (P.decodeMaybe P.decodeFloat64)
-        (P.decodeTuple P.decodeString P.decodeString)
+        Postcard.decodeFloat64
+        Postcard.decodeFloat64
+        Postcard.decodeString
+        (Postcard.decodeMaybe Postcard.decodeFloat64)
+        (Postcard.decodeTuple Postcard.decodeString Postcard.decodeString)
 
 
 type HttpFailure
@@ -200,76 +200,76 @@ type HttpFailure
 
 {-| Nothing if the bytes aren't a message.
 -}
-decode : Bytes -> Maybe ToElm
+decode : Bytes.Bytes -> Maybe ToElm
 decode =
-    BD.decode decoder
+    Bytes.Decode.decode decoder
 
 
 {-| What comes on `fromHost`: the message's number in the host's message log (if the
 host logged it), then the message (protocol::from\_host\_payload).
 -}
-decodeNumbered : Bytes -> Maybe ( Maybe Int, ToElm )
+decodeNumbered : Bytes.Bytes -> Maybe ( Maybe Int, ToElm )
 decodeNumbered =
-    BD.decode (BD.map2 Tuple.pair (P.decodeMaybe P.decodeUnsigned) decoder)
+    Bytes.Decode.decode (Bytes.Decode.map2 Tuple.pair (Postcard.decodeMaybe Postcard.decodeUnsigned) decoder)
 
 
-decoder : BD.Decoder ToElm
+decoder : Bytes.Decode.Decoder ToElm
 decoder =
-    P.decodeUnsigned
-        |> BD.andThen
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
             (\index ->
                 case index of
                     0 ->
-                        BD.map Displays (P.decodeList Display.decoder)
+                        Bytes.Decode.map Displays (Postcard.decodeList Display.decoder)
 
                     1 ->
-                        BD.map2 (\ms posix -> Frame ms (Time.millisToPosix (round posix))) P.decodeFloat64 P.decodeFloat64
+                        Bytes.Decode.map2 (\ms posix -> Frame ms (Time.millisToPosix (round posix))) Postcard.decodeFloat64 Postcard.decodeFloat64
 
                     2 ->
-                        BD.map2 Mouse P.decodeInt P.decodeInt
+                        Bytes.Decode.map2 Mouse Postcard.decodeInt Postcard.decodeInt
 
                     3 ->
-                        BD.map2 Button P.decodeInt P.decodeBool
+                        Bytes.Decode.map2 Button Postcard.decodeInt Postcard.decodeBool
 
                     4 ->
-                        BD.map Wheel P.decodeInt
+                        Bytes.Decode.map Wheel Postcard.decodeInt
 
                     5 ->
-                        BD.map3 Key P.decodeUnsigned P.decodeBool P.decodeBool
+                        Bytes.Decode.map3 Key Postcard.decodeUnsigned Postcard.decodeBool Postcard.decodeBool
 
                     6 ->
-                        BD.map3 (\gpu name cursor -> Renderer { gpu = gpu, name = name, hardwareCursor = cursor })
-                            P.decodeBool
-                            P.decodeString
-                            P.decodeBool
+                        Bytes.Decode.map3 (\gpu name cursor -> Renderer { gpu = gpu, name = name, hardwareCursor = cursor })
+                            Postcard.decodeBool
+                            Postcard.decodeString
+                            Postcard.decodeBool
 
                     7 ->
-                        BD.map5 (\kernel cpu commit build restarts -> System { kernel = kernel, cpu = cpu, commit = commit, build = build, restarts = restarts })
-                            P.decodeString
-                            P.decodeString
-                            P.decodeString
-                            P.decodeString
-                            (P.decodeList (BD.map2 (\at why -> { at = round at, why = why }) P.decodeFloat64 P.decodeString))
+                        Bytes.Decode.map5 (\kernel cpu commit build restarts -> System { kernel = kernel, cpu = cpu, commit = commit, build = build, restarts = restarts })
+                            Postcard.decodeString
+                            Postcard.decodeString
+                            Postcard.decodeString
+                            Postcard.decodeString
+                            (Postcard.decodeList (Bytes.Decode.map2 (\at why -> { at = round at, why = why }) Postcard.decodeFloat64 Postcard.decodeString))
 
                     8 ->
-                        BD.map3 (\initMs elmMs frameMs -> Boot { initMs = initMs, elmMs = elmMs, frameMs = frameMs })
-                            P.decodeFloat64
-                            P.decodeFloat64
-                            P.decodeFloat64
+                        Bytes.Decode.map3 (\initMs elmMs frameMs -> Boot { initMs = initMs, elmMs = elmMs, frameMs = frameMs })
+                            Postcard.decodeFloat64
+                            Postcard.decodeFloat64
+                            Postcard.decodeFloat64
 
                     9 ->
                         stats
 
                     10 ->
-                        BD.map WifiDevice (P.decodeMaybe P.decodeString)
+                        Bytes.Decode.map WifiDevice (Postcard.decodeMaybe Postcard.decodeString)
 
                     11 ->
-                        BD.map WifiScan (P.decodeList network)
+                        Bytes.Decode.map WifiScan (Postcard.decodeList network)
 
                     12 ->
-                        BD.map4
+                        Bytes.Decode.map4
                             (\state ssid ip error ->
-                                BD.map
+                                Bytes.Decode.map
                                     (\ip2 ->
                                         WifiStatus
                                             { state = state
@@ -281,167 +281,167 @@ decoder =
                                     (maybeIpv4 ip)
                             )
                             wifiState
-                            P.decodeString
-                            P.decodeString
-                            P.decodeString
-                            |> BD.andThen identity
+                            Postcard.decodeString
+                            Postcard.decodeString
+                            Postcard.decodeString
+                            |> Bytes.Decode.andThen identity
 
                     13 ->
-                        BD.map Wired (P.decodeList wiredLink)
+                        Bytes.Decode.map Wired (Postcard.decodeList wiredLink)
 
                     14 ->
-                        BD.map2 (\geo weather -> NetConfig { geoUrl = geo, weatherUrl = weather })
-                            P.decodeString
-                            P.decodeString
+                        Bytes.Decode.map2 (\geo weather -> NetConfig { geoUrl = geo, weatherUrl = weather })
+                            Postcard.decodeString
+                            Postcard.decodeString
 
                     15 ->
-                        BD.map3 DataDisk
-                            (P.decodeMaybe P.decodeString)
-                            (P.decodeList P.decodeString)
-                            (P.decodeList P.decodeString)
+                        Bytes.Decode.map3 DataDisk
+                            (Postcard.decodeMaybe Postcard.decodeString)
+                            (Postcard.decodeList Postcard.decodeString)
+                            (Postcard.decodeList Postcard.decodeString)
 
                     16 ->
-                        BD.map3 httpResponse P.decodeString P.decodeUnsigned largeBody
+                        Bytes.Decode.map3 httpResponse Postcard.decodeString Postcard.decodeUnsigned largeBody
 
                     17 ->
-                        BD.map3 HttpError P.decodeString httpFailure P.decodeString
+                        Bytes.Decode.map3 HttpError Postcard.decodeString httpFailure Postcard.decodeString
 
                     18 ->
-                        BD.map2 Dir P.decodeString (P.decodeMaybe (P.decodeList P.decodeString))
+                        Bytes.Decode.map2 Dir Postcard.decodeString (Postcard.decodeMaybe (Postcard.decodeList Postcard.decodeString))
 
                     19 ->
-                        BD.map2 Files
-                            P.decodeString
-                            (P.decodeList (P.decodeTuple P.decodeString (P.decodeMaybe P.decodeString)))
+                        Bytes.Decode.map2 Files
+                            Postcard.decodeString
+                            (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeString (Postcard.decodeMaybe Postcard.decodeString)))
 
                     20 ->
-                        BD.map3 Bytes P.decodeString P.decodeUnsigned (P.decodeMaybe P.decodeString)
+                        Bytes.Decode.map3 Bytes Postcard.decodeString Postcard.decodeUnsigned (Postcard.decodeMaybe Postcard.decodeString)
 
                     21 ->
-                        BD.map2 Sha256 P.decodeString (P.decodeMaybe P.decodeString)
+                        Bytes.Decode.map2 Sha256 Postcard.decodeString (Postcard.decodeMaybe Postcard.decodeString)
 
                     22 ->
-                        BD.map Switching P.decodeString
+                        Bytes.Decode.map Switching Postcard.decodeString
 
                     23 ->
-                        BD.map ReflashNeeded P.decodeString
+                        Bytes.Decode.map ReflashNeeded Postcard.decodeString
 
                     24 ->
-                        BD.map (\ms -> Tick (Time.millisToPosix (round ms))) P.decodeFloat64
+                        Bytes.Decode.map (\ms -> Tick (Time.millisToPosix (round ms))) Postcard.decodeFloat64
 
                     25 ->
-                        BD.map2 (\data damaged -> Snapshot { data = data, damaged = damaged })
-                            (P.decodeMaybe P.decodeBytes)
-                            P.decodeBool
+                        Bytes.Decode.map2 (\data damaged -> Snapshot { data = data, damaged = damaged })
+                            (Postcard.decodeMaybe Postcard.decodeBytes)
+                            Postcard.decodeBool
 
                     26 ->
-                        BD.map ReplayDone P.decodeUnsigned
+                        Bytes.Decode.map ReplayDone Postcard.decodeUnsigned
 
                     27 ->
-                        BD.map2 WebSocketOpened
-                            P.decodeString
-                            (P.decodeList (P.decodeTuple P.decodeString P.decodeString))
+                        Bytes.Decode.map2 WebSocketOpened
+                            Postcard.decodeString
+                            (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeString Postcard.decodeString))
 
                     28 ->
-                        BD.map2 WebSocketMessage P.decodeString P.decodeBytes
+                        Bytes.Decode.map2 WebSocketMessage Postcard.decodeString Postcard.decodeBytes
 
                     29 ->
-                        BD.map2 WebSocketClosed P.decodeString P.decodeString
+                        Bytes.Decode.map2 WebSocketClosed Postcard.decodeString Postcard.decodeString
 
                     30 ->
-                        BD.map DisplaysChanged (P.decodeList Display.decoder)
+                        Bytes.Decode.map DisplaysChanged (Postcard.decodeList Display.decoder)
 
                     31 ->
-                        BD.map Scroll P.decodeFloat64
+                        Bytes.Decode.map Scroll Postcard.decodeFloat64
 
                     32 ->
-                        BD.map ScrollMomentum P.decodeFloat64
+                        Bytes.Decode.map ScrollMomentum Postcard.decodeFloat64
 
                     33 ->
-                        BD.map TlsOpened P.decodeString
+                        Bytes.Decode.map TlsOpened Postcard.decodeString
 
                     34 ->
-                        BD.map2 TlsData P.decodeString P.decodeBytes
+                        Bytes.Decode.map2 TlsData Postcard.decodeString Postcard.decodeBytes
 
                     35 ->
-                        BD.map2 TlsClosed P.decodeString P.decodeString
+                        Bytes.Decode.map2 TlsClosed Postcard.decodeString Postcard.decodeString
 
                     36 ->
                         buildMessage
 
                     37 ->
-                        BD.map3 Gesture P.decodeFloat64 P.decodeFloat64 P.decodeFloat64
+                        Bytes.Decode.map3 Gesture Postcard.decodeFloat64 Postcard.decodeFloat64 Postcard.decodeFloat64
 
                     38 ->
-                        BD.map Disks (P.decodeList disk)
+                        Bytes.Decode.map Disks (Postcard.decodeList disk)
 
                     39 ->
-                        BD.map Install installStatus
+                        Bytes.Decode.map Install installStatus
 
                     40 ->
-                        BD.map Lid P.decodeBool
+                        Bytes.Decode.map Lid Postcard.decodeBool
 
                     41 ->
-                        BD.map2 (\reports noDriver -> Sleeps { reports = reports, noDriver = noDriver })
-                            (P.decodeList sleepReport)
-                            (P.decodeList P.decodeString)
+                        Bytes.Decode.map2 (\reports noDriver -> Sleeps { reports = reports, noDriver = noDriver })
+                            (Postcard.decodeList sleepReport)
+                            (Postcard.decodeList Postcard.decodeString)
 
                     42 ->
-                        BD.map2 AsyncJob P.decodeString P.decodeBytes
+                        Bytes.Decode.map2 AsyncJob Postcard.decodeString Postcard.decodeBytes
 
                     43 ->
-                        BD.map2 asyncAnswer P.decodeString largeBody
+                        Bytes.Decode.map2 asyncAnswer Postcard.decodeString largeBody
 
                     44 ->
-                        BD.map2 AsyncFailed P.decodeString P.decodeString
+                        Bytes.Decode.map2 AsyncFailed Postcard.decodeString Postcard.decodeString
 
                     45 ->
-                        BD.map2 AudioGraph P.decodeBytes (P.decodeList AudioMix.decodeSource)
+                        Bytes.Decode.map2 AudioGraph Postcard.decodeBytes (Postcard.decodeList AudioMix.decodeSource)
 
                     46 ->
-                        BD.map3 (\startMs frames sampleRate -> AudioNeed { startMs = startMs, frames = frames, sampleRate = sampleRate })
-                            P.decodeFloat64
-                            P.decodeUnsigned
-                            P.decodeUnsigned
+                        Bytes.Decode.map3 (\startMs frames sampleRate -> AudioNeed { startMs = startMs, frames = frames, sampleRate = sampleRate })
+                            Postcard.decodeFloat64
+                            Postcard.decodeUnsigned
+                            Postcard.decodeUnsigned
 
                     47 ->
-                        BD.succeed AudioRestarted
+                        Bytes.Decode.succeed AudioRestarted
 
                     48 ->
-                        BD.map MidiDevices
-                            (P.decodeList (BD.map2 (\id name -> { id = id, name = name }) P.decodeUnsigned P.decodeString))
+                        Bytes.Decode.map MidiDevices
+                            (Postcard.decodeList (Bytes.Decode.map2 (\id name -> { id = id, name = name }) Postcard.decodeUnsigned Postcard.decodeString))
 
                     49 ->
-                        BD.map3 (\device time data -> Midi device (Time.millisToPosix (round time)) data)
-                            P.decodeUnsigned
-                            P.decodeFloat64
-                            P.decodeBytes
+                        Bytes.Decode.map3 (\device time data -> Midi device (Time.millisToPosix (round time)) data)
+                            Postcard.decodeUnsigned
+                            Postcard.decodeFloat64
+                            Postcard.decodeBytes
 
                     50 ->
-                        BD.map2 File P.decodeString (P.decodeMaybe P.decodeBytes)
+                        Bytes.Decode.map2 File Postcard.decodeString (Postcard.decodeMaybe Postcard.decodeBytes)
 
                     51 ->
-                        BD.map AsyncOutOfMemory P.decodeString
+                        Bytes.Decode.map AsyncOutOfMemory Postcard.decodeString
 
                     52 ->
-                        BD.map Memory P.decodeBool
+                        Bytes.Decode.map Memory Postcard.decodeBool
 
                     53 ->
-                        BD.map3 (\low freeMiB notSaving -> Storage { low = low, freeMiB = freeMiB, notSaving = notSaving })
-                            P.decodeBool
-                            P.decodeUnsigned
-                            (P.decodeMaybe P.decodeString)
+                        Bytes.Decode.map3 (\low freeMiB notSaving -> Storage { low = low, freeMiB = freeMiB, notSaving = notSaving })
+                            Postcard.decodeBool
+                            Postcard.decodeUnsigned
+                            (Postcard.decodeMaybe Postcard.decodeString)
 
                     _ ->
-                        BD.fail
+                        Bytes.Decode.fail
             )
 
 
-disk : BD.Decoder Install.Types.Disk
+disk : Bytes.Decode.Decoder Install.Types.Disk
 disk =
-    BD.map5
+    Bytes.Decode.map5
         (\name model bytes usb booted ->
-            BD.map5
+            Bytes.Decode.map5
                 (\busy installed layout table regions ->
                     { name = name
                     , model = model
@@ -455,49 +455,49 @@ disk =
                     , regions = regions
                     }
                 )
-                P.decodeBool
-                P.decodeBool
-                P.decodeString
+                Postcard.decodeBool
+                Postcard.decodeBool
+                Postcard.decodeString
                 diskTable
-                (P.decodeList region)
+                (Postcard.decodeList region)
         )
-        P.decodeString
-        P.decodeString
-        P.decodeUnsigned
-        P.decodeBool
-        P.decodeBool
-        |> BD.andThen identity
+        Postcard.decodeString
+        Postcard.decodeString
+        Postcard.decodeUnsigned
+        Postcard.decodeBool
+        Postcard.decodeBool
+        |> Bytes.Decode.andThen identity
 
 
-diskTable : BD.Decoder Install.Types.Table
+diskTable : Bytes.Decode.Decoder Install.Types.Table
 diskTable =
-    P.decodeUnsigned
-        |> BD.andThen
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
             (\index ->
                 case index of
                     0 ->
-                        BD.succeed Install.Types.Gpt
+                        Bytes.Decode.succeed Install.Types.Gpt
 
                     1 ->
-                        BD.succeed Install.Types.Mbr
+                        Bytes.Decode.succeed Install.Types.Mbr
 
                     2 ->
-                        BD.succeed Install.Types.NoTable
+                        Bytes.Decode.succeed Install.Types.NoTable
 
                     _ ->
-                        BD.fail
+                        Bytes.Decode.fail
             )
 
 
-region : BD.Decoder Install.Types.Region
+region : Bytes.Decode.Decoder Install.Types.Region
 region =
-    BD.map3 (\start bytes partition -> { start = start, bytes = bytes, partition = partition })
-        P.decodeUnsigned
-        P.decodeUnsigned
-        (P.decodeMaybe
-            (BD.map3 (\number name contents -> { number = number, name = name, contents = contents })
-                P.decodeUnsigned
-                P.decodeString
+    Bytes.Decode.map3 (\start bytes partition -> { start = start, bytes = bytes, partition = partition })
+        Postcard.decodeUnsigned
+        Postcard.decodeUnsigned
+        (Postcard.decodeMaybe
+            (Bytes.Decode.map3 (\number name contents -> { number = number, name = name, contents = contents })
+                Postcard.decodeUnsigned
+                Postcard.decodeString
                 partitionContents
             )
         )
@@ -505,10 +505,10 @@ region =
 
 {-| In the order of host/protocol's `Contents`.
 -}
-partitionContents : BD.Decoder Install.Types.Contents
+partitionContents : Bytes.Decode.Decoder Install.Types.Contents
 partitionContents =
-    P.decodeUnsigned
-        |> BD.andThen
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
             (\index ->
                 case
                     List.drop index
@@ -529,67 +529,67 @@ partitionContents =
                         ]
                 of
                     contents :: _ ->
-                        BD.succeed contents
+                        Bytes.Decode.succeed contents
 
                     [] ->
-                        BD.fail
+                        Bytes.Decode.fail
             )
 
 
-installStatus : BD.Decoder Install.Types.Status
+installStatus : Bytes.Decode.Decoder Install.Types.Status
 installStatus =
-    P.decodeUnsigned
-        |> BD.andThen
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
             (\index ->
                 case index of
                     0 ->
-                        BD.map2 (\step done -> Install.Types.Running { step = step, done = done }) P.decodeString P.decodeFloat64
+                        Bytes.Decode.map2 (\step done -> Install.Types.Running { step = step, done = done }) Postcard.decodeString Postcard.decodeFloat64
 
                     1 ->
-                        BD.map3 (\step message wrote -> Install.Types.Failed { step = step, message = message, wrote = wrote })
-                            P.decodeString
-                            P.decodeString
-                            P.decodeBool
+                        Bytes.Decode.map3 (\step message wrote -> Install.Types.Failed { step = step, message = message, wrote = wrote })
+                            Postcard.decodeString
+                            Postcard.decodeString
+                            Postcard.decodeBool
 
                     2 ->
-                        BD.map (\grub -> Install.Types.Installed { grub = grub }) P.decodeString
+                        Bytes.Decode.map (\grub -> Install.Types.Installed { grub = grub }) Postcard.decodeString
 
                     _ ->
-                        BD.fail
+                        Bytes.Decode.fail
             )
 
 
-buildMessage : BD.Decoder ToElm
+buildMessage : Bytes.Decode.Decoder ToElm
 buildMessage =
-    P.decodeUnsigned
-        |> BD.andThen
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
             (\index ->
                 case index of
                     0 ->
-                        BD.map (\step -> Build (Code.Types.BuildRunning step)) P.decodeString
+                        Bytes.Decode.map (\step -> Build (Code.Types.BuildRunning step)) Postcard.decodeString
 
                     1 ->
-                        BD.map2 (\step output -> Build (Code.Types.BuildFailed step output)) P.decodeString P.decodeString
+                        Bytes.Decode.map2 (\step output -> Build (Code.Types.BuildFailed step output)) Postcard.decodeString Postcard.decodeString
 
                     2 ->
-                        BD.map (\build -> Build (Code.Types.Built build)) P.decodeString
+                        Bytes.Decode.map (\build -> Build (Code.Types.Built build)) Postcard.decodeString
 
                     3 ->
-                        BD.map3 (\path text changes -> MigrationNeeded { path = path, text = text, changes = changes }) P.decodeString P.decodeString P.decodeString
+                        Bytes.Decode.map3 (\path text changes -> MigrationNeeded { path = path, text = text, changes = changes }) Postcard.decodeString Postcard.decodeString Postcard.decodeString
 
                     4 ->
-                        BD.map LocalTypes (P.decodeList (P.decodeTuple P.decodeString P.decodeString))
+                        Bytes.Decode.map LocalTypes (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeString Postcard.decodeString))
 
                     _ ->
-                        BD.fail
+                        Bytes.Decode.fail
             )
 
 
-stats : BD.Decoder ToElm
+stats : Bytes.Decode.Decoder ToElm
 stats =
-    BD.map5
+    Bytes.Decode.map5
         (\cores cpu cpuElm cpuHost cpuGpu ->
-            BD.map3
+            Bytes.Decode.map3
                 (\memUsed memTotal frames ->
                     Stats
                         { cores = cores
@@ -602,102 +602,102 @@ stats =
                         , frames = frames
                         }
                 )
-                P.decodeInt
-                P.decodeInt
-                (P.decodeList frameTiming)
+                Postcard.decodeInt
+                Postcard.decodeInt
+                (Postcard.decodeList frameTiming)
         )
-        P.decodeInt
-        P.decodeFloat64
-        P.decodeFloat64
-        P.decodeFloat64
-        P.decodeFloat64
-        |> BD.andThen identity
+        Postcard.decodeInt
+        Postcard.decodeFloat64
+        Postcard.decodeFloat64
+        Postcard.decodeFloat64
+        Postcard.decodeFloat64
+        |> Bytes.Decode.andThen identity
 
 
-frameTiming : BD.Decoder { interval : Float, elm : Float, submit : Float, received : Float, queued : Float, gpu : Float, shown : Float }
+frameTiming : Bytes.Decode.Decoder { interval : Float, elm : Float, submit : Float, received : Float, queued : Float, gpu : Float, shown : Float }
 frameTiming =
-    BD.map5
+    Bytes.Decode.map5
         (\interval elm submit received queued ->
-            BD.map2
+            Bytes.Decode.map2
                 (\gpu shown ->
                     { interval = interval, elm = elm, submit = submit, received = received, queued = queued, gpu = gpu, shown = shown }
                 )
-                P.decodeFloat32
-                P.decodeFloat32
+                Postcard.decodeFloat32
+                Postcard.decodeFloat32
         )
-        P.decodeFloat32
-        P.decodeFloat32
-        P.decodeFloat32
-        P.decodeFloat32
-        P.decodeFloat32
-        |> BD.andThen identity
+        Postcard.decodeFloat32
+        Postcard.decodeFloat32
+        Postcard.decodeFloat32
+        Postcard.decodeFloat32
+        Postcard.decodeFloat32
+        |> Bytes.Decode.andThen identity
 
 
-network : BD.Decoder Network.WifiNetwork
+network : Bytes.Decode.Decoder Network.WifiNetwork
 network =
-    BD.map3 Network.WifiNetwork (BD.map Network.Types.stringToSsid P.decodeString) P.decodeInt security
+    Bytes.Decode.map3 Network.WifiNetwork (Bytes.Decode.map Network.Types.stringToSsid Postcard.decodeString) Postcard.decodeInt security
 
 
 {-| protocol::Security's variants, in order.
 -}
-security : BD.Decoder Network.WifiSecurity
+security : Bytes.Decode.Decoder Network.WifiSecurity
 security =
     variants [ Network.Open, Network.Wpa, Network.Wpa3, Network.Enterprise, Network.Wep ]
 
 
-wifiState : BD.Decoder Network.WifiState
+wifiState : Bytes.Decode.Decoder Network.WifiState
 wifiState =
     variants [ Network.Idle, Network.Connecting, Network.Dhcp, Network.Connected, Network.Failed ]
 
 
-wiredLink : BD.Decoder Network.WiredLink
+wiredLink : Bytes.Decode.Decoder Network.WiredLink
 wiredLink =
-    BD.map3
-        (\name state ip -> BD.map (\ip2 -> { name = name, state = state, ip = ip2 }) (maybeIpv4 ip))
-        P.decodeString
+    Bytes.Decode.map3
+        (\name state ip -> Bytes.Decode.map (\ip2 -> { name = name, state = state, ip = ip2 }) (maybeIpv4 ip))
+        Postcard.decodeString
         (variants [ Network.WiredNoCable, Network.WiredDhcp, Network.WiredConnected, Network.WiredFailed ])
-        P.decodeString
-        |> BD.andThen identity
+        Postcard.decodeString
+        |> Bytes.Decode.andThen identity
 
 
 {-| The host sends "" while there is no address yet.
 -}
-maybeIpv4 : String -> BD.Decoder (Maybe Ipv4)
+maybeIpv4 : String -> Bytes.Decode.Decoder (Maybe Network.Ipv4.Ipv4)
 maybeIpv4 text =
     if text == "" then
-        BD.succeed Nothing
+        Bytes.Decode.succeed Nothing
 
     else
-        case Ipv4.fromString text of
+        case Network.Ipv4.fromString text of
             Ok ip ->
-                BD.succeed (Just ip)
+                Bytes.Decode.succeed (Just ip)
 
             Err () ->
-                BD.fail
+                Bytes.Decode.fail
 
 
 {-| The body as it came, or the file the host wrote it to (a big one, before logging the
 message: protocol's Body), which LargeData reads only when it is used; Nothing when
 that file isn't there.
 -}
-largeBody : BD.Decoder (Maybe (LargeData Bytes))
+largeBody : Bytes.Decode.Decoder (Maybe (LargeData.LargeData Bytes.Bytes))
 largeBody =
-    P.decodeUnsigned
-        |> BD.andThen
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
             (\tag ->
                 case tag of
                     0 ->
-                        BD.map (\body -> Just (LargeData.set body)) P.decodeBytes
+                        Bytes.Decode.map (\body -> Just (LargeData.set body)) Postcard.decodeBytes
 
                     1 ->
-                        BD.map (LargeData.stored { typeName = "Bytes.Bytes", current = True } (BD.decode Wire.decodeBytes)) P.decodeString
+                        Bytes.Decode.map (LargeData.stored { typeName = "Bytes.Bytes", current = True } (Bytes.Decode.decode Wire.decodeBytes)) Postcard.decodeString
 
                     _ ->
-                        BD.fail
+                        Bytes.Decode.fail
             )
 
 
-httpResponse : String -> Int -> Maybe (LargeData Bytes) -> ToElm
+httpResponse : String -> Int -> Maybe (LargeData.LargeData Bytes.Bytes) -> ToElm
 httpResponse id status body =
     case body of
         Just data ->
@@ -707,7 +707,7 @@ httpResponse id status body =
             HttpError id Network "the response's body is gone from the disk"
 
 
-asyncAnswer : String -> Maybe (LargeData Bytes) -> ToElm
+asyncAnswer : String -> Maybe (LargeData.LargeData Bytes.Bytes) -> ToElm
 asyncAnswer id answer =
     case answer of
         Just data ->
@@ -717,22 +717,22 @@ asyncAnswer id answer =
             AsyncFailed id "the worker's answer is gone from the disk"
 
 
-httpFailure : BD.Decoder HttpFailure
+httpFailure : Bytes.Decode.Decoder HttpFailure
 httpFailure =
     variants [ BadUrl, Timeout, Network ]
 
 
 {-| An enum whose variants have no fields: the nth of these for variant n.
 -}
-variants : List a -> BD.Decoder a
+variants : List a -> Bytes.Decode.Decoder a
 variants values =
-    P.decodeUnsigned
-        |> BD.andThen
+    Postcard.decodeUnsigned
+        |> Bytes.Decode.andThen
             (\index ->
                 case List.drop index values of
                     value :: _ ->
-                        BD.succeed value
+                        Bytes.Decode.succeed value
 
                     [] ->
-                        BD.fail
+                        Bytes.Decode.fail
             )

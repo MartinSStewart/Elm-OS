@@ -50,25 +50,25 @@ back on the next connection, so this computer stays the same user.
 -}
 
 import Array
-import AsciiCollab.Grid as Grid
-import AsciiCollab.LocalGrid as LocalGrid exposing (LocalModel)
-import AsciiCollab.Types exposing (Ascii, AsciiUnit, Bounds(..), CellUnit, Change(..), ClientChange(..), Grid(..), LocalChange(..), Nonempty(..), ToBackend(..), ToFrontend(..), UserId(..))
-import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
-import Color exposing (Color)
-import Coord exposing (Coord)
+import AsciiCollab.Grid
+import AsciiCollab.LocalGrid
+import AsciiCollab.Types
+import Bytes
+import Bytes.Decode
+import Bytes.Encode
+import Color
+import Coord
 import Dict
-import Effect exposing (Effect)
+import Effect
 import Hex
-import Keyboard exposing (Key(..))
+import Keyboard
 import Quantity
 import SeqSet
 import Sprite
 import Time
 import Ui
-import UiId exposing (UiId(..))
-import Units exposing (UiPixels)
+import UiId
+import Units
 import Wire
 import WireCodecs
 
@@ -81,19 +81,19 @@ type alias Model =
     , sessionCookie : Maybe String
     , appVersion : Int
     , nextSeq : Int
-    , unacked : List { seq : Int, data : Bytes }
+    , unacked : List { seq : Int, data : Bytes.Bytes }
     , state : State
 
     -- The character the next one typed goes on, and the column Enter goes back to.
-    , cursor : Coord AsciiUnit
+    , cursor : Coord.Coord AsciiCollab.Types.AsciiUnit
     , lineStart : Int
 
     -- The character in the top left corner of the grid.
-    , viewPoint : Coord AsciiUnit
+    , viewPoint : Coord.Coord AsciiCollab.Types.AsciiUnit
 
     -- Touchpad scrolling (scrollPixels) not yet a whole row, in UI pixels.
     , scrollRemainder : Float
-    , pendingChanges : List LocalChange
+    , pendingChanges : List AsciiCollab.Types.LocalChange
     , now : Int
     , lastUndoPoint : Int
     , lastSent : Int
@@ -109,7 +109,7 @@ type Connection
 
 type State
     = NotLoaded
-    | Loaded LocalModel
+    | Loaded AsciiCollab.LocalGrid.LocalModel
 
 
 init : Model
@@ -134,7 +134,7 @@ init =
 
 {-| Where ascii-collab.app starts.
 -}
-startPoint : Coord AsciiUnit
+startPoint : Coord.Coord AsciiCollab.Types.AsciiUnit
 startPoint =
     Coord.xy 123 44
 
@@ -160,19 +160,19 @@ randomBytesPath =
 
 {-| The window opened: connect to the server.
 -}
-onAppOpen : Model -> ( Model, List Effect )
+onAppOpen : Model -> ( Model, List Effect.Effect )
 onAppOpen model =
     connect model
 
 
 {-| The window closed: see `close`.
 -}
-onAppClose : Model -> ( Model, List Effect )
+onAppClose : Model -> ( Model, List Effect.Effect )
 onAppClose model =
     close model
 
 
-onClick : AsciiCollab.Types.UiId -> Model -> ( Model, List Effect )
+onClick : AsciiCollab.Types.UiId -> Model -> ( Model, List Effect.Effect )
 onClick uiId model =
     case uiId of
         AsciiCollab.Types.GridArea ->
@@ -182,7 +182,7 @@ onClick uiId model =
 {-| Sends what was typed, closes the connection, and forgets the grid: it is saved with
 the rest of the Model, and is big, while the server sends it again on opening.
 -}
-close : Model -> ( Model, List Effect )
+close : Model -> ( Model, List Effect.Effect )
 close model =
     let
         ( flushed, effects ) =
@@ -206,7 +206,7 @@ close model =
     )
 
 
-connect : Model -> ( Model, List Effect )
+connect : Model -> ( Model, List Effect.Effect )
 connect model =
     case model.clientId of
         Just _ ->
@@ -231,7 +231,7 @@ connect model =
             )
 
 
-gotRandomBytes : Maybe String -> Model -> ( Model, List Effect )
+gotRandomBytes : Maybe String -> Model -> ( Model, List Effect.Effect )
 gotRandomBytes hex model =
     case ( model.connection, hex ) of
         ( WaitingForId, Just id ) ->
@@ -260,7 +260,7 @@ retryDelay =
 {-| After a restart: the sockets still open. A program before this one may have had
 the connection, and the host kept it; otherwise it is gone.
 -}
-webSocketsOpen : List String -> Model -> ( Model, List Effect )
+webSocketsOpen : List String -> Model -> ( Model, List Effect.Effect )
 webSocketsOpen ids model =
     if List.member socketId ids then
         ( model, [] )
@@ -280,7 +280,7 @@ webSocketsOpen ids model =
                 ( { model | connection = Disconnected { reason = "", retryAt = 0 } }, [] )
 
 
-webSocketOpened : Coord UiPixels -> List ( String, String ) -> Model -> ( Model, List Effect )
+webSocketOpened : Coord.Coord Units.UiPixels -> List ( String, String ) -> Model -> ( Model, List Effect.Effect )
 webSocketOpened screen headers model =
     case model.clientId of
         Just clientId ->
@@ -289,16 +289,16 @@ webSocketOpened screen headers model =
                     List.head model.unacked |> Maybe.map .seq |> Maybe.withDefault model.nextSeq
 
                 announce =
-                    BE.encode
-                        (BE.sequence
-                            [ BE.unsignedInt8 3
+                    Bytes.Encode.encode
+                        (Bytes.Encode.sequence
+                            [ Bytes.Encode.unsignedInt8 3
                             , hexToBytes clientId
-                            , BE.unsignedInt32 Bytes.BE firstSeq
+                            , Bytes.Encode.unsignedInt32 Bytes.BE firstSeq
                             ]
                         )
 
                 ( connected, effects ) =
-                    send (ConnectToBackend (requestedBounds screen model) Nothing)
+                    send (AsciiCollab.Types.ConnectToBackend (requestedBounds screen model) Nothing)
                         { model
                             | connection = Connected
                             , sessionCookie =
@@ -320,7 +320,7 @@ webSocketOpened screen headers model =
             ( model, [ Effect.WebSocketClose socketId ] )
 
 
-webSocketClosed : String -> Model -> ( Model, List Effect )
+webSocketClosed : String -> Model -> ( Model, List Effect.Effect )
 webSocketClosed reason model =
     ( { model | connection = Disconnected { reason = reason, retryAt = model.now + retryDelay } }, [] )
 
@@ -347,19 +347,19 @@ sessionCookie headers =
         |> List.head
 
 
-hexToBytes : String -> BE.Encoder
+hexToBytes : String -> Bytes.Encode.Encoder
 hexToBytes hex =
     List.range 0 (String.length hex // 2 - 1)
         |> List.map
-            (\i -> String.slice (i * 2) (i * 2 + 2) hex |> Hex.fromString |> Result.withDefault 0 |> BE.unsignedInt8)
-        |> BE.sequence
+            (\i -> String.slice (i * 2) (i * 2 + 2) hex |> Hex.fromString |> Result.withDefault 0 |> Bytes.Encode.unsignedInt8)
+        |> Bytes.Encode.sequence
 
 
 
 -- SENDING AND RECEIVING
 
 
-socketSend : Bytes -> Effect
+socketSend : Bytes.Bytes -> Effect.Effect
 socketSend data =
     Effect.WebSocketSend { id = socketId, data = data }
 
@@ -367,13 +367,13 @@ socketSend data =
 {-| Numbers a ToBackend and sends it, if connected; it is kept until the server says it
 arrived, and sent again after a reconnect until then.
 -}
-send : ToBackend -> Model -> ( Model, List Effect )
+send : AsciiCollab.Types.ToBackend -> Model -> ( Model, List Effect.Effect )
 send toBackend model =
     let
         data =
-            BE.encode
-                (BE.sequence
-                    [ BE.unsignedInt8 0
+            Bytes.Encode.encode
+                (Bytes.Encode.sequence
+                    [ Bytes.Encode.unsignedInt8 0
                     , Wire.encodeInt model.appVersion
                     , WireCodecs.encodeToBackend toBackend
                     ]
@@ -400,31 +400,31 @@ send toBackend model =
 
 
 type FromServer
-    = ToFrontend Int ToFrontend
+    = ToFrontend Int AsciiCollab.Types.ToFrontend
     | Ack Int
     | OtherMessage Int
 
 
-decodeFromServer : BD.Decoder FromServer
+decodeFromServer : Bytes.Decode.Decoder FromServer
 decodeFromServer =
-    BD.unsignedInt8
-        |> BD.andThen
+    Bytes.Decode.unsignedInt8
+        |> Bytes.Decode.andThen
             (\tag ->
                 case tag of
                     0 ->
-                        BD.map2 ToFrontend Wire.decodeInt WireCodecs.decodeToFrontend
+                        Bytes.Decode.map2 ToFrontend Wire.decodeInt WireCodecs.decodeToFrontend
 
                     4 ->
-                        BD.map Ack (BD.unsignedInt32 Bytes.BE)
+                        Bytes.Decode.map Ack (Bytes.Decode.unsignedInt32 Bytes.BE)
 
                     _ ->
-                        BD.succeed (OtherMessage tag)
+                        Bytes.Decode.succeed (OtherMessage tag)
             )
 
 
-webSocketMessage : Coord UiPixels -> Bytes -> Model -> ( Model, List Effect )
+webSocketMessage : Coord.Coord Units.UiPixels -> Bytes.Bytes -> Model -> ( Model, List Effect.Effect )
 webSocketMessage screen data model =
-    case BD.decode decodeFromServer data of
+    case Bytes.Decode.decode decodeFromServer data of
         Just (ToFrontend version toFrontend) ->
             updateFromBackend screen toFrontend { model | appVersion = version }
 
@@ -438,53 +438,53 @@ webSocketMessage screen data model =
             ( model, [ Effect.Log "ascii-collab: couldn't read a message from the server" ] )
 
 
-updateFromBackend : Coord UiPixels -> ToFrontend -> Model -> ( Model, List Effect )
+updateFromBackend : Coord.Coord Units.UiPixels -> AsciiCollab.Types.ToFrontend -> Model -> ( Model, List Effect.Effect )
 updateFromBackend screen toFrontend model =
     case toFrontend of
-        LoadingData data ->
+        AsciiCollab.Types.LoadingData data ->
             -- The changes typed while it loaded go on top.
             { model
                 | state =
                     Loaded
                         (List.foldl
-                            (\change local -> LocalGrid.update (LocalChange change) local)
-                            (LocalGrid.init data)
+                            (\change local -> AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange change) local)
+                            (AsciiCollab.LocalGrid.init data)
                             model.pendingChanges
                         )
             }
                 |> updateViewBounds screen
 
-        ChangeBroadcast changes ->
+        AsciiCollab.Types.ChangeBroadcast changes ->
             case model.state of
                 Loaded local ->
-                    ( { model | state = Loaded (LocalGrid.fromBackend changes local) }, [] )
+                    ( { model | state = Loaded (AsciiCollab.LocalGrid.fromBackend changes local) }, [] )
 
                 NotLoaded ->
                     ( model, [] )
 
-        NotifyMeEmailSent _ ->
+        AsciiCollab.Types.NotifyMeEmailSent _ ->
             ( model, [] )
 
-        NotifyMeConfirmed ->
+        AsciiCollab.Types.NotifyMeConfirmed ->
             ( model, [] )
 
-        UnsubscribeEmailConfirmed ->
+        AsciiCollab.Types.UnsubscribeEmailConfirmed ->
             ( model, [] )
 
-        BackendExported _ ->
+        AsciiCollab.Types.BackendExported _ ->
             ( model, [] )
 
-        BackendImported _ ->
+        AsciiCollab.Types.BackendImported _ ->
             ( model, [] )
 
 
 {-| Sends the changes made here since the last time, as one GridChange.
 -}
-flush : Model -> ( Model, List Effect )
+flush : Model -> ( Model, List Effect.Effect )
 flush model =
     case model.pendingChanges of
         first :: rest ->
-            send (GridChange (Nonempty first rest)) { model | pendingChanges = [] }
+            send (AsciiCollab.Types.GridChange (AsciiCollab.Types.Nonempty first rest)) { model | pendingChanges = [] }
 
         [] ->
             ( model, [] )
@@ -492,7 +492,7 @@ flush model =
 
 {-| Every second (the host's Tick): send what was typed, ping, or connect again.
 -}
-tick : Bool -> Time.Posix -> Model -> ( Model, List Effect )
+tick : Bool -> Time.Posix -> Model -> ( Model, List Effect.Effect )
 tick isOpen time model =
     let
         model2 =
@@ -507,7 +507,7 @@ tick isOpen time model =
                 [] ->
                     if model2.now - model2.lastSent >= 30000 then
                         ( { model2 | lastSent = model2.now }
-                        , [ socketSend (BE.encode (BE.sequence [ BE.unsignedInt8 2, BE.unsignedInt8 1 ])) ]
+                        , [ socketSend (Bytes.Encode.encode (Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 2, Bytes.Encode.unsignedInt8 1 ])) ]
                         )
 
                     else
@@ -533,7 +533,7 @@ tick isOpen time model =
 
 {-| How many characters across and down the grid shows in a window this size.
 -}
-gridSize : Coord UiPixels -> ( Int, Int )
+gridSize : Coord.Coord Units.UiPixels -> ( Int, Int )
 gridSize screen =
     let
         ( w, h ) =
@@ -566,29 +566,29 @@ headerHeight =
 
 {-| The cells the grid shows.
 -}
-viewCells : Coord UiPixels -> Model -> Bounds CellUnit
+viewCells : Coord.Coord Units.UiPixels -> Model -> AsciiCollab.Types.Bounds AsciiCollab.Types.CellUnit
 viewCells screen model =
     let
         ( cols, rows ) =
             gridSize screen
     in
-    Bounds
-        { min = Grid.asciiToCellAndLocalCoord model.viewPoint |> Tuple.first
+    AsciiCollab.Types.Bounds
+        { min = AsciiCollab.Grid.asciiToCellAndLocalCoord model.viewPoint |> Tuple.first
         , max =
-            Grid.asciiToCellAndLocalCoord (Coord.plus (Coord.xy (cols - 1) (rows - 1)) model.viewPoint)
+            AsciiCollab.Grid.asciiToCellAndLocalCoord (Coord.plus (Coord.xy (cols - 1) (rows - 1)) model.viewPoint)
                 |> Tuple.first
         }
 
 
 {-| The cells to ask the server for: the ones shown, and one more all round.
 -}
-requestedBounds : Coord UiPixels -> Model -> Bounds CellUnit
+requestedBounds : Coord.Coord Units.UiPixels -> Model -> AsciiCollab.Types.Bounds AsciiCollab.Types.CellUnit
 requestedBounds screen model =
     let
-        (Bounds bounds) =
+        (AsciiCollab.Types.Bounds bounds) =
             viewCells screen model
     in
-    Bounds
+    AsciiCollab.Types.Bounds
         { min = Coord.minus (Coord.xy 1 1) bounds.min
         , max = Coord.plus (Coord.xy 1 1) bounds.max
         }
@@ -596,11 +596,11 @@ requestedBounds screen model =
 
 {-| Asks the server for more of the grid when the view moved past what it has.
 -}
-updateViewBounds : Coord UiPixels -> Model -> ( Model, List Effect )
+updateViewBounds : Coord.Coord Units.UiPixels -> Model -> ( Model, List Effect.Effect )
 updateViewBounds screen model =
     case model.state of
         Loaded local ->
-            if Grid.boundsContainsBounds (viewCells screen model) (LocalGrid.localGrid local).viewBounds then
+            if AsciiCollab.Grid.boundsContainsBounds (viewCells screen model) (AsciiCollab.LocalGrid.localGrid local).viewBounds then
                 ( model, [] )
 
             else
@@ -608,8 +608,8 @@ updateViewBounds screen model =
                     bounds =
                         requestedBounds screen model
                 in
-                send (ChangeViewBounds bounds)
-                    { model | state = Loaded (LocalGrid.update (ClientChange (ViewBoundsChange bounds [])) local) }
+                send (AsciiCollab.Types.ChangeViewBounds bounds)
+                    { model | state = Loaded (AsciiCollab.LocalGrid.update (AsciiCollab.Types.ClientChange (AsciiCollab.Types.ViewBoundsChange bounds [])) local) }
 
         NotLoaded ->
             ( model, [] )
@@ -617,7 +617,7 @@ updateViewBounds screen model =
 
 {-| Moves the view so the cursor is in it.
 -}
-followCursor : Coord UiPixels -> Model -> Model
+followCursor : Coord.Coord Units.UiPixels -> Model -> Model
 followCursor screen model =
     let
         ( cols, rows ) =
@@ -643,7 +643,7 @@ followCursor screen model =
 
 {-| A click on the grid, this far from its top left corner.
 -}
-clickGrid : Coord UiPixels -> Model -> Model
+clickGrid : Coord.Coord Units.UiPixels -> Model -> Model
 clickGrid position model =
     let
         ( x, y ) =
@@ -657,7 +657,7 @@ clickGrid position model =
 
 {-| The mouse wheel over the grid scrolls it, three lines a click (across with shift).
 -}
-wheel : Coord UiPixels -> Bool -> Int -> Model -> ( Model, List Effect )
+wheel : Coord.Coord Units.UiPixels -> Bool -> Int -> Model -> ( Model, List Effect.Effect )
 wheel screen shift clicks model =
     let
         offset =
@@ -673,7 +673,7 @@ wheel screen shift clicks model =
 {-| Two fingers on a touchpad moved `pixels` UI pixels over the grid (positive is down,
 the grid following them): scroll a row for each row height they moved.
 -}
-scrollPixels : Coord UiPixels -> Float -> Model -> ( Model, List Effect )
+scrollPixels : Coord.Coord Units.UiPixels -> Float -> Model -> ( Model, List Effect.Effect )
 scrollPixels screen pixels model =
     let
         total : Float
@@ -692,7 +692,7 @@ scrollPixels screen pixels model =
         }
 
 
-key : Coord UiPixels -> Bool -> Key -> Model -> ( Model, List Effect )
+key : Coord.Coord Units.UiPixels -> Bool -> Keyboard.Key -> Model -> ( Model, List Effect.Effect )
 key screen ctrl pressed model =
     let
         moveCursor dx dy =
@@ -703,61 +703,61 @@ key screen ctrl pressed model =
     in
     if ctrl then
         case pressed of
-            Character "z" ->
-                ( localChange LocalUndo model, [] )
+            Keyboard.Character "z" ->
+                ( localChange AsciiCollab.Types.LocalUndo model, [] )
 
-            Character "Z" ->
-                ( localChange LocalRedo model, [] )
+            Keyboard.Character "Z" ->
+                ( localChange AsciiCollab.Types.LocalRedo model, [] )
 
-            Character "y" ->
-                ( localChange LocalRedo model, [] )
+            Keyboard.Character "y" ->
+                ( localChange AsciiCollab.Types.LocalRedo model, [] )
 
             _ ->
                 ( model, [] )
 
     else
         case pressed of
-            Character text ->
+            Keyboard.Character text ->
                 String.toList text |> List.foldl typeChar model |> done
 
-            Spacebar ->
+            Keyboard.Spacebar ->
                 typeChar ' ' model |> done
 
-            Backspace ->
+            Keyboard.Backspace ->
                 let
                     moved =
                         { model | cursor = Coord.plus (Coord.xy -1 0) model.cursor }
                 in
-                write Grid.space moved |> done
+                write AsciiCollab.Grid.space moved |> done
 
-            Delete ->
-                write Grid.space model |> done
+            Keyboard.Delete ->
+                write AsciiCollab.Grid.space model |> done
 
-            Enter ->
+            Keyboard.Enter ->
                 { model | cursor = Coord.xy model.lineStart (Coord.yRaw model.cursor + 1) } |> done
 
-            Tab ->
+            Keyboard.Tab ->
                 ( model, [] )
 
-            Escape ->
+            Keyboard.Escape ->
                 ( model, [] )
 
-            ArrowLeft ->
+            Keyboard.ArrowLeft ->
                 moveCursor -1 0 |> done
 
-            ArrowRight ->
+            Keyboard.ArrowRight ->
                 moveCursor 1 0 |> done
 
-            ArrowUp ->
+            Keyboard.ArrowUp ->
                 { model | cursor = Coord.plus (Coord.xy 0 -1) model.cursor } |> done
 
-            ArrowDown ->
+            Keyboard.ArrowDown ->
                 { model | cursor = Coord.plus (Coord.xy 0 1) model.cursor } |> done
 
-            PageUp ->
+            Keyboard.PageUp ->
                 { model | cursor = Coord.plus (Coord.xy 0 -(Tuple.second (gridSize screen))) model.cursor } |> done
 
-            PageDown ->
+            Keyboard.PageDown ->
                 { model | cursor = Coord.plus (Coord.xy 0 (Tuple.second (gridSize screen))) model.cursor } |> done
 
             _ ->
@@ -766,7 +766,7 @@ key screen ctrl pressed model =
 
 typeChar : Char -> Model -> Model
 typeChar char model =
-    case Grid.fromChar char of
+    case AsciiCollab.Grid.fromChar char of
         Just ascii ->
             write ascii model |> (\m -> { m | cursor = Coord.plus (Coord.xy 1 0) m.cursor })
 
@@ -777,24 +777,24 @@ typeChar char model =
 {-| Puts a character where the cursor is. After a pause in typing it starts a new undo
 step first, as ascii-collab.app does.
 -}
-write : Ascii -> Model -> Model
+write : AsciiCollab.Types.Ascii -> Model -> Model
 write ascii model =
     case model.state of
         Loaded _ ->
             let
                 withUndoPoint =
                     if model.now - model.lastUndoPoint > 2000 then
-                        localChange LocalAddUndo { model | lastUndoPoint = model.now }
+                        localChange AsciiCollab.Types.LocalAddUndo { model | lastUndoPoint = model.now }
 
                     else
                         model
 
                 ( cellPosition, localPosition ) =
-                    Grid.asciiToCellAndLocalCoord model.cursor
+                    AsciiCollab.Grid.asciiToCellAndLocalCoord model.cursor
             in
             localChange
-                (LocalGridChange
-                    { cellPosition = cellPosition, localPosition = localPosition, change = Grid.singleton ascii }
+                (AsciiCollab.Types.LocalGridChange
+                    { cellPosition = cellPosition, localPosition = localPosition, change = AsciiCollab.Grid.singleton ascii }
                 )
                 withUndoPoint
 
@@ -804,12 +804,12 @@ write ascii model =
 
 {-| A change made here: shown at once, and sent with the next tick.
 -}
-localChange : LocalChange -> Model -> Model
+localChange : AsciiCollab.Types.LocalChange -> Model -> Model
 localChange change model =
     case model.state of
         Loaded local ->
             { model
-                | state = Loaded (LocalGrid.update (LocalChange change) local)
+                | state = Loaded (AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange change) local)
                 , pendingChanges = model.pendingChanges ++ [ change ]
             }
 
@@ -821,7 +821,7 @@ localChange change model =
 -- VIEW
 
 
-view : UiId -> Coord UiPixels -> Bool -> Model -> Ui.Element UiId
+view : UiId.UiId -> Coord.Coord Units.UiPixels -> Bool -> Model -> Ui.Element UiId.UiId
 view closeApp screen focused model =
     let
         ( cols, rows ) =
@@ -867,14 +867,14 @@ view closeApp screen focused model =
                 )
                 (Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close"))
             , Ui.elWithId
-                (AsciiCollab AsciiCollab.Types.GridArea)
+                (UiId.AsciiCollab AsciiCollab.Types.GridArea)
                 { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
                 (gridView focused cols rows model)
             ]
         )
 
 
-gridView : Bool -> Int -> Int -> Model -> Ui.Element UiId
+gridView : Bool -> Int -> Int -> Model -> Ui.Element UiId.UiId
 gridView focused cols rows model =
     let
         size =
@@ -910,7 +910,7 @@ gridView focused cols rows model =
         characters =
             case model.state of
                 Loaded local ->
-                    gridTriangles cols rows model.viewPoint (LocalGrid.localGrid local)
+                    gridTriangles cols rows model.viewPoint (AsciiCollab.LocalGrid.localGrid local)
 
                 NotLoaded ->
                     []
@@ -921,17 +921,17 @@ gridView focused cols rows model =
         }
 
 
-cursorColor : Color
+cursorColor : Color.Color
 cursorColor =
     Color.rgb255 230 60 20
 
 
 {-| Each character written, on its author's colour, like ascii-collab.app with colours on.
 -}
-gridTriangles : Int -> Int -> Coord AsciiUnit -> LocalGrid.LocalGrid -> List (Sprite.Triangle UiPixels)
+gridTriangles : Int -> Int -> Coord.Coord AsciiCollab.Types.AsciiUnit -> AsciiCollab.LocalGrid.LocalGrid -> List (Sprite.Triangle Units.UiPixels)
 gridTriangles cols rows viewPoint local =
     let
-        (Grid cells) =
+        (AsciiCollab.Types.Grid cells) =
             local.grid
 
         hidden =
@@ -940,11 +940,11 @@ gridTriangles cols rows viewPoint local =
         ( vx, vy ) =
             Coord.toTuple viewPoint
 
-        (Bounds shown) =
-            Bounds
-                { min = Grid.asciiToCellAndLocalCoord viewPoint |> Tuple.first
+        (AsciiCollab.Types.Bounds shown) =
+            AsciiCollab.Types.Bounds
+                { min = AsciiCollab.Grid.asciiToCellAndLocalCoord viewPoint |> Tuple.first
                 , max =
-                    Grid.asciiToCellAndLocalCoord (Coord.plus (Coord.xy (cols - 1) (rows - 1)) viewPoint)
+                    AsciiCollab.Grid.asciiToCellAndLocalCoord (Coord.plus (Coord.xy (cols - 1) (rows - 1)) viewPoint)
                         |> Tuple.first
                 }
 
@@ -954,19 +954,19 @@ gridTriangles cols rows viewPoint local =
     cells
         |> Dict.toList
         |> List.filter
-            (\( coord, _ ) -> Grid.boundsContains (Coord.xy (Tuple.first coord) (Tuple.second coord)) (Bounds shown))
+            (\( coord, _ ) -> AsciiCollab.Grid.boundsContains (Coord.xy (Tuple.first coord) (Tuple.second coord)) (AsciiCollab.Types.Bounds shown))
         |> List.concatMap
             (\( ( cellX, cellY ), cell ) ->
-                Grid.flatten hidden cell
+                AsciiCollab.Grid.flatten hidden cell
                     |> Array.toIndexedList
                     |> List.concatMap
                         (\( index, ( maybeUser, ascii ) ) ->
                             let
                                 x =
-                                    cellX * Grid.cellSize + modBy Grid.cellSize index - vx
+                                    cellX * AsciiCollab.Grid.cellSize + modBy AsciiCollab.Grid.cellSize index - vx
 
                                 y =
-                                    cellY * Grid.cellSize + index // Grid.cellSize - vy
+                                    cellY * AsciiCollab.Grid.cellSize + index // AsciiCollab.Grid.cellSize - vy
                             in
                             if x < 0 || y < 0 || x >= cols || y >= rows then
                                 []
@@ -983,7 +983,7 @@ gridTriangles cols rows viewPoint local =
                                             clip
                                             position
                                             (Coord.xy charWidth charHeight)
-                                            ++ Sprite.monoChar (userColor 0.3 userId) position (Grid.toChar ascii)
+                                            ++ Sprite.monoChar (userColor 0.3 userId) position (AsciiCollab.Grid.toChar ascii)
 
                                     Nothing ->
                                         []
@@ -994,8 +994,8 @@ gridTriangles cols rows viewPoint local =
 {-| ascii-collab's colour for a user (its Shaders.userColor), from CIE LCH to sRGB, times
 `brightness` (its text is the colour times 0.3).
 -}
-userColor : Float -> UserId -> Color
-userColor brightness (UserId rawId) =
+userColor : Float -> AsciiCollab.Types.UserId -> Color.Color
+userColor brightness (AsciiCollab.Types.UserId rawId) =
     let
         n =
             toFloat (rawId + 125)

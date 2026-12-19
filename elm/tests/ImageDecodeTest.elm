@@ -5,15 +5,15 @@ from them.
 -}
 
 import Array
-import Bytes exposing (Bytes)
-import Bytes.Encode as BE
+import Bytes
+import Bytes.Encode
 import Expect
 import Jpeg
 import Png
-import Test exposing (Test)
+import Test
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Png and Jpeg"
         [ Test.test "png rgba" (\_ -> check 0 25 19 (bytes file0) (Png.decode 1000) pixels0)
@@ -35,7 +35,7 @@ suite =
         ]
 
 
-check : Int -> Int -> Int -> Bytes -> (Bytes -> Result String { width : Int, height : Int, pixels : Array.Array Int }) -> List Int -> Expect.Expectation
+check : Int -> Int -> Int -> Bytes.Bytes -> (Bytes.Bytes -> Result String { width : Int, height : Int, pixels : Array.Array Int }) -> List Int -> Expect.Expectation
 check tolerance width height data decode expected =
     case decode data of
         Ok picture ->
@@ -58,9 +58,9 @@ check tolerance width height data decode expected =
             Expect.fail error
 
 
-bytes : List Int -> Bytes
+bytes : List Int -> Bytes.Bytes
 bytes list =
-    BE.encode (BE.sequence (List.map BE.unsignedInt8 list))
+    Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list))
 
 
 file0 : List Int

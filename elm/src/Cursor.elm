@@ -11,13 +11,13 @@ cursor plane, `view` draws it.
 
 -}
 
-import Bytes.Encode as BE
-import Color exposing (Color)
-import Coord exposing (Coord)
+import Bytes.Encode
+import Color
+import Coord
 import Postcard
-import Sprite exposing (Triangle)
+import Sprite
 import Sprites
-import Units exposing (DevicePixels, UiScale)
+import Units
 
 
 type Cursor
@@ -61,11 +61,11 @@ type alias Image =
 {-| What the host needs to draw the cursor (protocol's `CursorImage`): the picture's
 size and hot spot in device pixels, then where its fill and outline are in the atlas.
 -}
-encode : Image -> List BE.Encoder
+encode : Image -> List Bytes.Encode.Encoder
 encode { width, height, hotSpot, fill, outline } =
     let
         spot ( x, y ) =
-            BE.sequence [ Postcard.unsigned x, Postcard.unsigned y ]
+            Bytes.Encode.sequence [ Postcard.unsigned x, Postcard.unsigned y ]
     in
     [ Postcard.unsigned width
     , Postcard.unsigned height
@@ -79,7 +79,7 @@ encode { width, height, hotSpot, fill, outline } =
 {-| The cursor drawn with its hot spot at `position`, for when the host has no cursor
 plane to put it on: its outline in black, then its fill in the given colour.
 -}
-view : Color -> UiScale -> Coord DevicePixels -> Cursor -> List (Triangle DevicePixels)
+view : Color.Color -> Units.UiScale -> Coord.Coord Units.DevicePixels -> Cursor -> List (Sprite.Triangle Units.DevicePixels)
 view fill scale position cursor =
     let
         { width, height, hotSpot, outline } =
@@ -106,7 +106,7 @@ view fill scale position cursor =
 
 {-| A shape's picture for the UI scale.
 -}
-image : UiScale -> Cursor -> Image
+image : Units.UiScale -> Cursor -> Image
 image scale cursor =
     Sprites.get (Units.scaleInt scale) (sprite cursor)
 

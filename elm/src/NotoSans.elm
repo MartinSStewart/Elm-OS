@@ -13,7 +13,7 @@ repeated once more around it in the atlas, for bilinear sampling.
 
 -}
 
-import Dict exposing (Dict)
+import Dict
 
 
 type alias Glyph =
@@ -21,7 +21,7 @@ type alias Glyph =
 
 
 type alias Face =
-    { size : Int, ascent : Int, descent : Int, glyphs : Dict Char Glyph }
+    { size : Int, ascent : Int, descent : Int, glyphs : Dict.Dict Char Glyph }
 
 
 {-| One of the font's styles: its faces, smallest first, how much closer (negative)
@@ -29,7 +29,7 @@ or further apart two characters go, in 1/1000 em, and where the font puts underl
 and strikethroughs.
 -}
 type alias Variant =
-    { faces : List Face, kerning : Dict ( Char, Char ) Int, underline : Line, strikethrough : Line }
+    { faces : List Face, kerning : Dict.Dict ( Char, Char ) Int, underline : Line, strikethrough : Line }
 
 
 {-| A line drawn across text: how far its middle is above the baseline (negative is

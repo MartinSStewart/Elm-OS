@@ -17,12 +17,12 @@ app uses: the same rules for who wrote what and for undo, so the grid looks like
 does on ascii-collab.app.
 -}
 
-import Array exposing (Array)
-import AsciiCollab.Types exposing (Ascii(..), AsciiUnit, Bounds(..), Cell(..), CellUnit, Grid(..), GridChangeData, Nonempty(..), UserId(..))
-import Coord exposing (Coord)
-import Dict exposing (Dict)
-import Quantity exposing (Quantity(..))
-import SeqSet exposing (SeqSet)
+import Array
+import AsciiCollab.Types
+import Coord
+import Dict
+import Quantity
+import SeqSet
 import Sprite
 
 
@@ -33,31 +33,31 @@ cellSize =
     16
 
 
-singleton : a -> Nonempty a
+singleton : a -> AsciiCollab.Types.Nonempty a
 singleton a =
-    Nonempty a []
+    AsciiCollab.Types.Nonempty a []
 
 
-fromChar : Char -> Maybe Ascii
+fromChar : Char -> Maybe AsciiCollab.Types.Ascii
 fromChar char =
-    Sprite.asciiIndex char |> Maybe.map Ascii
+    Sprite.asciiIndex char |> Maybe.map AsciiCollab.Types.Ascii
 
 
-toChar : Ascii -> Char
-toChar (Ascii index) =
+toChar : AsciiCollab.Types.Ascii -> Char
+toChar (AsciiCollab.Types.Ascii index) =
     Sprite.asciiChar index
 
 
-space : Ascii
+space : AsciiCollab.Types.Ascii
 space =
-    fromChar ' ' |> Maybe.withDefault (Ascii 0)
+    fromChar ' ' |> Maybe.withDefault (AsciiCollab.Types.Ascii 0)
 
 
 {-| The cell a character is in, and its place in the cell (left to right, then down).
 -}
-asciiToCellAndLocalCoord : Coord AsciiUnit -> ( Coord CellUnit, Int )
-asciiToCellAndLocalCoord ( Quantity x, Quantity y ) =
-    ( ( Quantity (floorDiv x), Quantity (floorDiv y) )
+asciiToCellAndLocalCoord : Coord.Coord AsciiCollab.Types.AsciiUnit -> ( Coord.Coord AsciiCollab.Types.CellUnit, Int )
+asciiToCellAndLocalCoord ( Quantity.Quantity x, Quantity.Quantity y ) =
+    ( ( Quantity.Quantity (floorDiv x), Quantity.Quantity (floorDiv y) )
     , modBy cellSize x + modBy cellSize y * cellSize
     )
 
@@ -67,13 +67,13 @@ floorDiv n =
     (n - modBy cellSize n) // cellSize
 
 
-boundsContains : Coord unit -> Bounds unit -> Bool
-boundsContains ( Quantity x, Quantity y ) (Bounds bounds) =
+boundsContains : Coord.Coord unit -> AsciiCollab.Types.Bounds unit -> Bool
+boundsContains ( Quantity.Quantity x, Quantity.Quantity y ) (AsciiCollab.Types.Bounds bounds) =
     let
-        ( Quantity minX, Quantity minY ) =
+        ( Quantity.Quantity minX, Quantity.Quantity minY ) =
             bounds.min
 
-        ( Quantity maxX, Quantity maxY ) =
+        ( Quantity.Quantity maxX, Quantity.Quantity maxY ) =
             bounds.max
     in
     minX <= x && x <= maxX && minY <= y && y <= maxY
@@ -81,33 +81,33 @@ boundsContains ( Quantity x, Quantity y ) (Bounds bounds) =
 
 {-| Whether the first bounds are all inside the second.
 -}
-boundsContainsBounds : Bounds unit -> Bounds unit -> Bool
-boundsContainsBounds (Bounds inner) outer =
+boundsContainsBounds : AsciiCollab.Types.Bounds unit -> AsciiCollab.Types.Bounds unit -> Bool
+boundsContainsBounds (AsciiCollab.Types.Bounds inner) outer =
     boundsContains inner.min outer && boundsContains inner.max outer
 
 
-addChange : GridChangeData -> Grid -> Grid
-addChange change (Grid grid) =
+addChange : AsciiCollab.Types.GridChangeData -> AsciiCollab.Types.Grid -> AsciiCollab.Types.Grid
+addChange change (AsciiCollab.Types.Grid grid) =
     let
         key =
             Coord.toTuple change.cellPosition
 
         cell =
-            Dict.get key grid |> Maybe.withDefault (Cell { history = [], undoPoint = Dict.empty })
+            Dict.get key grid |> Maybe.withDefault (AsciiCollab.Types.Cell { history = [], undoPoint = Dict.empty })
     in
-    Grid (Dict.insert key (addLine change.userId change.localPosition change.change cell) grid)
+    AsciiCollab.Types.Grid (Dict.insert key (addLine change.userId change.localPosition change.change cell) grid)
 
 
 {-| A user's change to a cell. Their changes that were undone go, since this one can't
 be redone past them.
 -}
-addLine : UserId -> Int -> Nonempty Ascii -> Cell -> Cell
-addLine ((UserId rawUserId) as userId) position line (Cell cell) =
+addLine : AsciiCollab.Types.UserId -> Int -> AsciiCollab.Types.Nonempty AsciiCollab.Types.Ascii -> AsciiCollab.Types.Cell -> AsciiCollab.Types.Cell
+addLine ((AsciiCollab.Types.UserId rawUserId) as userId) position line (AsciiCollab.Types.Cell cell) =
     let
         userUndoPoint =
             Dict.get rawUserId cell.undoPoint |> Maybe.withDefault 0
     in
-    Cell
+    AsciiCollab.Types.Cell
         { history =
             List.foldr
                 (\change ( newHistory, counter ) ->
@@ -129,29 +129,29 @@ addLine ((UserId rawUserId) as userId) position line (Cell cell) =
         }
 
 
-moveUndoPoint : UserId -> Dict ( Int, Int ) Int -> Grid -> Grid
-moveUndoPoint (UserId rawUserId) undoPoint (Grid grid) =
+moveUndoPoint : AsciiCollab.Types.UserId -> Dict.Dict ( Int, Int ) Int -> AsciiCollab.Types.Grid -> AsciiCollab.Types.Grid
+moveUndoPoint (AsciiCollab.Types.UserId rawUserId) undoPoint (AsciiCollab.Types.Grid grid) =
     Dict.foldl
         (\coord moveAmount newGrid ->
             Dict.update
                 coord
                 (Maybe.map
-                    (\(Cell cell) ->
-                        Cell { cell | undoPoint = Dict.update rawUserId (Maybe.map ((+) moveAmount)) cell.undoPoint }
+                    (\(AsciiCollab.Types.Cell cell) ->
+                        AsciiCollab.Types.Cell { cell | undoPoint = Dict.update rawUserId (Maybe.map ((+) moveAmount)) cell.undoPoint }
                     )
                 )
                 newGrid
         )
         grid
         undoPoint
-        |> Grid
+        |> AsciiCollab.Types.Grid
 
 
 {-| What a cell shows: each of its characters, and who wrote it (Nothing for a blank
 never written). Changes by `hidden` users are left out.
 -}
-flatten : SeqSet UserId -> Cell -> Array ( Maybe UserId, Ascii )
-flatten hidden (Cell cell) =
+flatten : SeqSet.SeqSet AsciiCollab.Types.UserId -> AsciiCollab.Types.Cell -> Array.Array ( Maybe AsciiCollab.Types.UserId, AsciiCollab.Types.Ascii )
+flatten hidden (AsciiCollab.Types.Cell cell) =
     List.foldr
         (\{ userId, position, line } state ->
             if SeqSet.member userId hidden then
@@ -159,7 +159,7 @@ flatten hidden (Cell cell) =
 
             else
                 let
-                    (UserId rawUserId) =
+                    (AsciiCollab.Types.UserId rawUserId) =
                         userId
                 in
                 case Dict.get rawUserId state.undoPoint of
@@ -187,6 +187,6 @@ flatten hidden (Cell cell) =
         |> .array
 
 
-nonemptyToList : Nonempty a -> List a
-nonemptyToList (Nonempty head rest) =
+nonemptyToList : AsciiCollab.Types.Nonempty a -> List a
+nonemptyToList (AsciiCollab.Types.Nonempty head rest) =
     head :: rest

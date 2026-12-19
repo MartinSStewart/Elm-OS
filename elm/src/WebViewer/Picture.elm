@@ -2,11 +2,10 @@ module WebViewer.Picture exposing (Picture, decode)
 
 {-| The web viewer's pictures, decoded in a worker process (Workers.elm). Here rather
 than in WebViewer.elm because Workers can't import a module that imports Effect or Ui.
-
 -}
 
-import Bytes exposing (Bytes)
-import Image exposing (Image)
+import Bytes
+import Image
 import Jpeg
 import Png
 
@@ -17,7 +16,7 @@ ones to whole chunks).
 type alias Picture =
     { width : Int
     , height : Int
-    , image : Image
+    , image : Image.Image
     }
 
 
@@ -32,7 +31,7 @@ maxSize =
 {-| A fetched picture, decoded and shrunk to fit: what a worker does with the web
 viewer's `Decode`.
 -}
-decode : Bytes -> Result String Picture
+decode : Bytes.Bytes -> Result String Picture
 decode body =
     let
         decoded =

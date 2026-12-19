@@ -3,7 +3,7 @@ module BrightnessTest exposing (suite)
 import Brightness
 import Effect
 import Expect
-import Test exposing (Test)
+import Test
 
 
 {-| What /sys/class/backlight holds on a laptop where both the GPU (raw) and the
@@ -44,7 +44,7 @@ writes effects =
         effects
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Brightness"
         [ Test.test "lists the backlights' files"

@@ -1,16 +1,16 @@
 module WebViewerTest exposing (suite)
 
 import Array
-import Bytes.Encode as BE
+import Bytes.Encode
 import Expect
 import Image
 import LargeData
-import Test exposing (Test)
+import Test
 import WebViewer
 import WebViewer.Picture
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "WebViewer"
         [ Test.describe "pageText"
@@ -64,7 +64,7 @@ suite =
                 (\_ ->
                     loadedPage
                         |> Tuple.first
-                        |> WebViewer.gotHttpRequest (WebViewer.ImageRequest 1 1) (Ok { status = 200, body = LargeData.set (BE.encode (BE.unsignedInt8 1)) })
+                        |> WebViewer.gotHttpRequest (WebViewer.ImageRequest 1 1) (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.unsignedInt8 1)) })
                         |> Tuple.second
                         |> List.map nextToString
                         |> Expect.equal [ "decode 1_1" ]
@@ -73,13 +73,13 @@ suite =
                 (\_ ->
                     loadedPage
                         |> Tuple.first
-                        |> WebViewer.gotHttpRequest (WebViewer.ImageRequest 1 0) (Ok { status = 404, body = LargeData.set (BE.encode (BE.sequence [])) })
+                        |> WebViewer.gotHttpRequest (WebViewer.ImageRequest 1 0) (Ok { status = 404, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.sequence [])) })
                         |> Tuple.first
                         |> imageStates
                         |> Expect.equal [ "failed", "loading", "failed" ]
                 )
             , Test.test "something that isn't a picture doesn't decode"
-                (\_ -> WebViewer.Picture.decode (BE.encode (BE.unsignedInt8 1)) |> Result.map .width |> Expect.equal (Err "not a PNG or JPEG"))
+                (\_ -> WebViewer.Picture.decode (Bytes.Encode.encode (Bytes.Encode.unsignedInt8 1)) |> Result.map .width |> Expect.equal (Err "not a PNG or JPEG"))
             ]
         ]
 
@@ -92,7 +92,7 @@ loadedPage =
     in
     WebViewer.go "example.com" WebViewer.init
         |> Tuple.first
-        |> WebViewer.gotHttpRequest (WebViewer.PageRequest 1) (Ok { status = 200, body = LargeData.set (BE.encode (BE.string html)) })
+        |> WebViewer.gotHttpRequest (WebViewer.PageRequest 1) (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string html)) })
 
 
 picture : WebViewer.Picture

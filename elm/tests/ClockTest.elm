@@ -2,11 +2,11 @@ module ClockTest exposing (suite)
 
 import Clock
 import Expect
-import Test exposing (Test)
+import Test
 import Time
 
 
-suite : Test
+suite : Test.Test
 suite =
     let
         -- 2026-11-15 00:10:41 UTC

@@ -10,7 +10,7 @@ import Dict
 import Expect
 import SeqDict
 import Set
-import Test exposing (Test)
+import Test
 
 
 {-| NaN. The comparisons below go through `same` and `differ`, and NaN through `divide`, so that
@@ -48,7 +48,7 @@ differ x y =
     x /= y
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "NaN == NaN"
         [ Test.test "Floats"

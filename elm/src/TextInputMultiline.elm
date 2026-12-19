@@ -35,17 +35,17 @@ box scrolls sideways to keep the cursor in view.
 
 -}
 
-import Bounds exposing (Bounds)
+import Bounds
 import Color
-import Coord exposing (Coord)
+import Coord
 import Keyboard
-import Quantity exposing (Quantity)
+import Quantity
 import Scroll
 import Scrollbar
-import Sprite exposing (Triangle)
+import Sprite
 import TextInput
 import Time
-import Units exposing (DevicePixels, UiPixels, UiScale)
+import Units
 
 
 {-| The text and its history, how far it is scrolled (Scroll.elm, as viewports scroll),
@@ -55,10 +55,10 @@ the column.
 -}
 type alias Model =
     { input : TextInput.Model
-    , offset : Quantity Float UiPixels
-    , target : Quantity Float UiPixels
+    , offset : Quantity.Quantity Float Units.UiPixels
+    , target : Quantity.Quantity Float Units.UiPixels
     , momentum : Float
-    , bottom : Quantity Float UiPixels
+    , bottom : Quantity.Quantity Float Units.UiPixels
     , goalX : Maybe Int
 
     -- The overlay scroll bar (Scrollbar.elm), as viewports have.
@@ -73,7 +73,7 @@ type alias Model =
 type alias Style =
     { font : Sprite.Font
     , fontSize : Sprite.FontSize
-    , width : Quantity Int UiPixels
+    , width : Quantity.Quantity Int Units.UiPixels
     , lines : Int
     }
 
@@ -624,7 +624,7 @@ scrollToCursor style model =
 
 {-| How far the text can scroll, in UI pixels.
 -}
-maxScroll : Style -> TextInput.State -> Quantity Float UiPixels
+maxScroll : Style -> TextInput.State -> Quantity.Quantity Float Units.UiPixels
 maxScroll style state =
     Units.ui (toFloat (lineHeight style * (List.length (rows style state.text) - style.lines)))
 
@@ -642,7 +642,7 @@ scroll style scrollBy model =
 
 {-| The position in the text under the mouse, with the box at `position`.
 -}
-indexAt : Style -> Coord UiPixels -> Coord UiPixels -> Model -> Int
+indexAt : Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Int
 indexAt style mousePosition position model =
     let
         state =
@@ -675,10 +675,10 @@ indexAt style mousePosition position model =
 it grabs it, else it moves the cursor there (two clicks in a row select the word there,
 three select the line; with Shift it extends the selection: see TextInput.mouseDown).
 -}
-mouseDown : Time.Posix -> Bool -> Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+mouseDown : Time.Posix -> Bool -> Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
 mouseDown time shift style mousePosition position model =
     let
-        onTrack : Coord UiPixels
+        onTrack : Coord.Coord Units.UiPixels
         onTrack =
             Coord.minus (Coord.plus (scrollbarPosition style) position) mousePosition
 
@@ -733,7 +733,7 @@ mouseDown time shift style mousePosition position model =
 {-| The mouse moved with its button down: drag the scroll bar if it went down on it, else
 select from where it went down to here, scrolling if it is above or below the box.
 -}
-mouseDownMove : Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+mouseDownMove : Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
 mouseDownMove style mousePosition position model =
     case model.grab of
         Just grab ->
@@ -763,7 +763,7 @@ mouseUp model =
 
 {-| Whether a point (from the box's top left) is on the scroll bar.
 -}
-overScrollbar : Style -> Coord UiPixels -> Model -> Bool
+overScrollbar : Style -> Coord.Coord Units.UiPixels -> Model -> Bool
 overScrollbar style point model =
     Scrollbar.isOver (scrollbarGeometry style model.input.current) (Coord.minus (scrollbarPosition style) point)
 
@@ -780,7 +780,7 @@ scrollbarGeometry style state =
 {-| Where the scroll bar's track is, from the box's top left: down the right of the text
 area, over the text.
 -}
-scrollbarPosition : Style -> Coord UiPixels
+scrollbarPosition : Style -> Coord.Coord Units.UiPixels
 scrollbarPosition style =
     Coord.xy (width style - pad - Scrollbar.width) pad
 
@@ -839,7 +839,7 @@ width style =
     Quantity.unwrap style.width
 
 
-size : Style -> Coord UiPixels
+size : Style -> Coord.Coord Units.UiPixels
 size style =
     Coord.xy (width style) (lineHeight style * style.lines + pad * 2)
 
@@ -864,7 +864,7 @@ scrollX style state =
             max 0 (cursorX style state - innerWidth style)
 
 
-view : UiScale -> Bounds UiPixels -> Style -> Coord UiPixels -> Bool -> Model -> List (Triangle DevicePixels)
+view : Units.UiScale -> Bounds.Bounds Units.UiPixels -> Style -> Coord.Coord Units.UiPixels -> Bool -> Model -> List (Sprite.Triangle Units.DevicePixels)
 view scale viewport style offset hasFocus model =
     let
         state =
@@ -889,7 +889,7 @@ view scale viewport style offset hasFocus model =
             { left = x + pad, right = x + width style - pad }
 
         -- The text area, where lines partly scrolled out of it are cut off.
-        textArea : Bounds UiPixels
+        textArea : Bounds.Bounds Units.UiPixels
         textArea =
             Bounds.fromTopLeftAndSize
                 (Coord.xy (x + pad) (y + pad))

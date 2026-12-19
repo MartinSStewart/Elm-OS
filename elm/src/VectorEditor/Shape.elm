@@ -25,25 +25,25 @@ position), in the drawing's own units.
 
 -}
 
-import Color exposing (Color)
+import Color
 import Hex
-import Json.Decode as D
-import Json.Encode as E
-import VectorEditor.Fill as Fill exposing (Point)
+import Json.Decode
+import Json.Encode
+import VectorEditor.Fill
 
 
 type alias Layer =
     { paths : List (List Node)
-    , color : Color
+    , color : Color.Color
     }
 
 
 type alias Node =
-    { position : Point
+    { position : VectorEditor.Fill.Point
 
     -- The handles are where the curve leaves and arrives, from the position.
-    , handlePrevious : Point
-    , handleNext : Point
+    , handlePrevious : VectorEditor.Fill.Point
+    , handleNext : VectorEditor.Fill.Point
     }
 
 
@@ -54,12 +54,12 @@ frame =
     { left = -28, top = -128, size = 256 }
 
 
-add : Point -> Point -> Point
+add : VectorEditor.Fill.Point -> VectorEditor.Fill.Point -> VectorEditor.Fill.Point
 add a b =
     { x = a.x + b.x, y = a.y + b.y }
 
 
-distance : Point -> Point -> Float
+distance : VectorEditor.Fill.Point -> VectorEditor.Fill.Point -> Float
 distance a b =
     sqrt ((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
 
@@ -67,7 +67,7 @@ distance a b =
 {-| The points along the curve from a node to the next, from its position up to (leaving
 out) the next position. As many as it takes to look smooth at this zoom.
 -}
-curvePoints : Float -> Node -> Node -> List Point
+curvePoints : Float -> Node -> Node -> List VectorEditor.Fill.Point
 curvePoints zoom a b =
     let
         start =
@@ -106,7 +106,7 @@ curvePoints zoom a b =
 
 {-| The closed outline of a path.
 -}
-flattenPath : Float -> List Node -> List Point
+flattenPath : Float -> List Node -> List VectorEditor.Fill.Point
 flattenPath zoom nodes =
     case nodes of
         first :: rest ->
@@ -120,7 +120,7 @@ flattenPath zoom nodes =
 {-| The layers filled, in order, as triangles (corners and colour) with the frame's top
 left corner at (0, 0) and `scale` pixels to a unit, the curves smooth enough for that size.
 -}
-triangles : Float -> List Layer -> List ( Color, ( Point, Point, Point ) )
+triangles : Float -> List Layer -> List ( Color.Color, ( VectorEditor.Fill.Point, VectorEditor.Fill.Point, VectorEditor.Fill.Point ) )
 triangles scale layers =
     let
         toPixels point =
@@ -129,7 +129,7 @@ triangles scale layers =
     List.concatMap
         (\layer ->
             List.map (\path -> flattenPath (scale * 4) path |> List.map toPixels) layer.paths
-                |> Fill.fill
+                |> VectorEditor.Fill.fill
                 |> List.map (Tuple.pair layer.color)
         )
         layers
@@ -143,45 +143,45 @@ encode : List Layer -> String
 encode layers =
     let
         node n =
-            E.list E.float [ n.position.x, n.position.y, n.handlePrevious.x, n.handlePrevious.y, n.handleNext.x, n.handleNext.y ]
+            Json.Encode.list Json.Encode.float [ n.position.x, n.position.y, n.handlePrevious.x, n.handlePrevious.y, n.handleNext.x, n.handleNext.y ]
 
         layer l =
-            E.object
-                [ ( "color", E.string (String.padLeft 8 '0' (Hex.toString (Color.toInt l.color))) )
-                , ( "paths", E.list (E.list node) l.paths )
+            Json.Encode.object
+                [ ( "color", Json.Encode.string (String.padLeft 8 '0' (Hex.toString (Color.toInt l.color))) )
+                , ( "paths", Json.Encode.list (Json.Encode.list node) l.paths )
                 ]
     in
-    E.encode 0 (E.object [ ( "layers", E.list layer layers ) ]) ++ "\n"
+    Json.Encode.encode 0 (Json.Encode.object [ ( "layers", Json.Encode.list layer layers ) ]) ++ "\n"
 
 
 decode : String -> Maybe (List Layer)
 decode text =
     let
         node =
-            D.list D.float
-                |> D.andThen
+            Json.Decode.list Json.Decode.float
+                |> Json.Decode.andThen
                     (\numbers ->
                         case numbers of
                             [ x, y, px, py, nx, ny ] ->
-                                D.succeed { position = { x = x, y = y }, handlePrevious = { x = px, y = py }, handleNext = { x = nx, y = ny } }
+                                Json.Decode.succeed { position = { x = x, y = y }, handlePrevious = { x = px, y = py }, handleNext = { x = nx, y = ny } }
 
                             _ ->
-                                D.fail "a node is 6 numbers"
+                                Json.Decode.fail "a node is 6 numbers"
                     )
 
         color =
-            D.string
-                |> D.andThen
+            Json.Decode.string
+                |> Json.Decode.andThen
                     (\hex ->
                         case Hex.fromString (String.toLower hex) of
                             Ok n ->
-                                D.succeed (Color.rgba255 (n // 16777216) (modBy 256 (n // 65536)) (modBy 256 (n // 256)) (modBy 256 n))
+                                Json.Decode.succeed (Color.rgba255 (n // 16777216) (modBy 256 (n // 65536)) (modBy 256 (n // 256)) (modBy 256 n))
 
                             Err _ ->
-                                D.fail "not a colour"
+                                Json.Decode.fail "not a colour"
                     )
 
         layer =
-            D.map2 Layer (D.field "paths" (D.list (D.list node))) (D.field "color" color)
+            Json.Decode.map2 Layer (Json.Decode.field "paths" (Json.Decode.list (Json.Decode.list node))) (Json.Decode.field "color" color)
     in
-    D.decodeString (D.field "layers" (D.list layer)) text |> Result.toMaybe
+    Json.Decode.decodeString (Json.Decode.field "layers" (Json.Decode.list layer)) text |> Result.toMaybe

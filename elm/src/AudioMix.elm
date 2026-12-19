@@ -17,20 +17,20 @@ heap is small, so its own pauses are short.
 
 -}
 
-import Audio exposing (SourceData, Voice)
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Decode as BD
-import Bytes.Encode as BE
-import Dict exposing (Dict)
-import FlatArray exposing (FlatArray)
+import Audio
+import Bytes
+import Bytes.Decode
+import Bytes.Encode
+import Dict
+import FlatArray
 import Postcard
-import Set exposing (Set)
+import Set
 
 
 {-| The voices playing, and the sources they play, by id.
 -}
 type alias Mixer =
-    { sources : Dict Int SourceData, voices : List Voice }
+    { sources : Dict.Dict Int Audio.SourceData, voices : List Audio.Voice }
 
 
 init : Mixer
@@ -42,14 +42,14 @@ init =
 one (Persist.elm sends each source once while the voices play it). Sources no voice
 plays any more are dropped.
 -}
-setGraph : List Voice -> List SourceData -> Mixer -> Mixer
+setGraph : List Audio.Voice -> List Audio.SourceData -> Mixer -> Mixer
 setGraph voices newSources mixer =
     let
-        used : Set Int
+        used : Set.Set Int
         used =
             Set.fromList (List.map .source voices)
 
-        sources : Dict Int SourceData
+        sources : Dict.Dict Int Audio.SourceData
         sources =
             List.foldl (\source -> Dict.insert source.id source) mixer.sources newSources
     in
@@ -60,7 +60,7 @@ setGraph voices newSources mixer =
 clock, as `Time.posixToMillis`, but with a fraction): 16-bit little-endian, left and
 right.
 -}
-mix : { startMs : Float, frames : Int, sampleRate : Int } -> Mixer -> Bytes
+mix : { startMs : Float, frames : Int, sampleRate : Int } -> Mixer -> Bytes.Bytes
 mix request mixer =
     let
         playing : List (List ( Float, Float ))
@@ -81,13 +81,13 @@ mix request mixer =
     in
     case playing of
         [] ->
-            BE.encode (BE.sequence (List.repeat (2 * request.frames) (BE.signedInt16 LE 0)))
+            Bytes.Encode.encode (Bytes.Encode.sequence (List.repeat (2 * request.frames) (Bytes.Encode.signedInt16 Bytes.LE 0)))
 
         first :: rest ->
-            BE.encode
-                (BE.sequence
+            Bytes.Encode.encode
+                (Bytes.Encode.sequence
                     (List.map
-                        (\( l, r ) -> BE.sequence [ BE.signedInt16 LE (toSample l), BE.signedInt16 LE (toSample r) ])
+                        (\( l, r ) -> Bytes.Encode.sequence [ Bytes.Encode.signedInt16 Bytes.LE (toSample l), Bytes.Encode.signedInt16 Bytes.LE (toSample r) ])
                         (List.foldl (List.map2 (\( leftA, rightA ) ( leftB, rightB ) -> ( leftA + leftB, rightA + rightB ))) first rest)
                     )
                 )
@@ -129,7 +129,7 @@ playsAfter t mixer =
 {-| Whether a voice that doesn't loop could be heard during the request, cheaply, so
 that a song's notes that have finished or not started yet cost next to nothing.
 -}
-playsDuring : { startMs : Float, frames : Int, sampleRate : Int } -> Voice -> SourceData -> Bool
+playsDuring : { startMs : Float, frames : Int, sampleRate : Int } -> Audio.Voice -> Audio.SourceData -> Bool
 playsDuring request voice source =
     case voice.loop of
         Just _ ->
@@ -151,7 +151,7 @@ playsDuring request voice source =
 {-| Where in the source (ms, before looping) a voice is at wall-clock time t: its
 `startAt` and all its playback rates have played since it started.
 -}
-sourceMs : Voice -> Float -> Float
+sourceMs : Audio.Voice -> Float -> Float
 sourceMs voice t =
     voice.startAt + played voice voice.startTime t
 
@@ -160,7 +160,7 @@ sourceMs voice t =
 Exact for up to three nested rate lines: each piece between their
 points is a polynomial of degree at most 3, which Simpson's rule gets exactly.
 -}
-played : Voice -> Float -> Float -> Float
+played : Audio.Voice -> Float -> Float -> Float
 played voice a b =
     if b <= a then
         0
@@ -193,7 +193,7 @@ played voice a b =
 
 {-| The playback rate at wall-clock time t: where a rate jumps at t, the rate up to t.
 -}
-rateAt : Voice -> Float -> Float
+rateAt : Audio.Voice -> Float -> Float
 rateAt voice t =
     List.foldl (\line rate -> rate * volumeAt t line) 1 voice.rateAt
 
@@ -201,7 +201,7 @@ rateAt voice t =
 {-| The playback rate just after wall-clock time t: where a rate jumps at t, the rate it
 jumps to.
 -}
-rateAfter : Voice -> Float -> Float
+rateAfter : Audio.Voice -> Float -> Float
 rateAfter voice t =
     List.foldl (\line rate -> rate * valueAfter t line) 1 voice.rateAt
 
@@ -239,7 +239,7 @@ toSample x =
 
 {-| One voice's left and right samples, or Nothing when it is silent all through.
 -}
-voiceSamples : { startMs : Float, frames : Int, sampleRate : Int } -> Voice -> SourceData -> Maybe (List ( Float, Float ))
+voiceSamples : { startMs : Float, frames : Int, sampleRate : Int } -> Audio.Voice -> Audio.SourceData -> Maybe (List ( Float, Float ))
 voiceSamples request voice source =
     let
         msPerFrame : Float
@@ -382,7 +382,7 @@ voiceSamples request voice source =
                         clamp 0 (frameCount - 1) (hi + 1)
 
                     -- The source's samples from frame `from` to `to`, interleaved.
-                    window : FlatArray Int
+                    window : FlatArray.FlatArray Int
                     window =
                         readFrames source.samples channels from (to - from + 1)
 
@@ -468,26 +468,26 @@ volumeAt time timeline =
 {-| `count` frames of 16-bit samples, from frame `from`. The loop is in the shape eco
 compiles to a plain read loop (a count loop that conses each item as it is read).
 -}
-readFrames : Bytes -> Int -> Int -> Int -> FlatArray Int
+readFrames : Bytes.Bytes -> Int -> Int -> Int -> FlatArray.FlatArray Int
 readFrames samples channels from count =
     let
         n : Int
         n =
             count * channels
 
-        read : ( Int, List Int ) -> BD.Decoder (BD.Step ( Int, List Int ) (List Int))
+        read : ( Int, List Int ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List Int ) (List Int))
         read ( left, acc ) =
             if left <= 0 then
-                BD.succeed (BD.Done (List.reverse acc))
+                Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse acc))
 
             else
-                BD.signedInt16 LE |> BD.map (\s -> BD.Loop ( left - 1, s :: acc ))
+                Bytes.Decode.signedInt16 Bytes.LE |> Bytes.Decode.map (\s -> Bytes.Decode.Loop ( left - 1, s :: acc ))
 
-        decoder : BD.Decoder (List Int)
+        decoder : Bytes.Decode.Decoder (List Int)
         decoder =
-            BD.bytes (2 * channels * from) |> BD.andThen (\_ -> BD.loop ( n, [] ) read)
+            Bytes.Decode.bytes (2 * channels * from) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.loop ( n, [] ) read)
     in
-    BD.decode decoder samples |> Maybe.withDefault [] |> FlatArray.fromList
+    Bytes.Decode.decode decoder samples |> Maybe.withDefault [] |> FlatArray.fromList
 
 
 
@@ -496,49 +496,49 @@ readFrames samples channels from count =
 
 {-| The voices, as Effect.Audio carries them.
 -}
-encodeGraph : List Voice -> Bytes
+encodeGraph : List Audio.Voice -> Bytes.Bytes
 encodeGraph voices =
-    BE.encode (Postcard.list encodeVoice voices)
+    Bytes.Encode.encode (Postcard.list encodeVoice voices)
 
 
-encodeVoice : Voice -> BE.Encoder
+encodeVoice : Audio.Voice -> Bytes.Encode.Encoder
 encodeVoice voice =
-    BE.sequence
+    Bytes.Encode.sequence
         [ Postcard.unsigned voice.source
         , Postcard.float64 voice.startTime
         , Postcard.float64 voice.startAt
         , Postcard.float64 voice.volume
-        , Postcard.list (Postcard.list (\( t, v ) -> BE.sequence [ Postcard.float64 t, Postcard.float64 v ])) voice.volumeAt
-        , Postcard.list (Postcard.list (\( t, v ) -> BE.sequence [ Postcard.float64 t, Postcard.float64 v ])) voice.rateAt
-        , Postcard.maybe (\l -> BE.sequence [ Postcard.float64 l.loopStart, Postcard.float64 l.loopEnd ]) voice.loop
+        , Postcard.list (Postcard.list (\( t, v ) -> Bytes.Encode.sequence [ Postcard.float64 t, Postcard.float64 v ])) voice.volumeAt
+        , Postcard.list (Postcard.list (\( t, v ) -> Bytes.Encode.sequence [ Postcard.float64 t, Postcard.float64 v ])) voice.rateAt
+        , Postcard.maybe (\l -> Bytes.Encode.sequence [ Postcard.float64 l.loopStart, Postcard.float64 l.loopEnd ]) voice.loop
         ]
 
 
-decodeGraph : Bytes -> Maybe (List Voice)
+decodeGraph : Bytes.Bytes -> Maybe (List Audio.Voice)
 decodeGraph =
-    BD.decode (Postcard.decodeList decodeVoice)
+    Bytes.Decode.decode (Postcard.decodeList decodeVoice)
 
 
-decodeVoice : BD.Decoder Voice
+decodeVoice : Bytes.Decode.Decoder Audio.Voice
 decodeVoice =
-    BD.map5 (\( source, startTime ) startAt volume ( timelines, rates ) loop -> Voice source startTime startAt volume timelines rates loop)
+    Bytes.Decode.map5 (\( source, startTime ) startAt volume ( timelines, rates ) loop -> Audio.Voice source startTime startAt volume timelines rates loop)
         (Postcard.decodeTuple Postcard.decodeUnsigned Postcard.decodeFloat64)
         Postcard.decodeFloat64
         Postcard.decodeFloat64
         (Postcard.decodeTuple decodeLines decodeLines)
-        (Postcard.decodeMaybe (BD.map2 (\s e -> { loopStart = s, loopEnd = e }) Postcard.decodeFloat64 Postcard.decodeFloat64))
+        (Postcard.decodeMaybe (Bytes.Decode.map2 (\s e -> { loopStart = s, loopEnd = e }) Postcard.decodeFloat64 Postcard.decodeFloat64))
 
 
-decodeLines : BD.Decoder (List (List ( Float, Float )))
+decodeLines : Bytes.Decode.Decoder (List (List ( Float, Float )))
 decodeLines =
     Postcard.decodeList (Postcard.decodeList (Postcard.decodeTuple Postcard.decodeFloat64 Postcard.decodeFloat64))
 
 
 {-| A source, as the protocol's AudioSource (host/protocol/src/lib.rs).
 -}
-encodeSource : SourceData -> BE.Encoder
+encodeSource : Audio.SourceData -> Bytes.Encode.Encoder
 encodeSource source =
-    BE.sequence
+    Bytes.Encode.sequence
         [ Postcard.unsigned source.id
         , Postcard.unsigned source.sampleRate
         , Postcard.unsigned source.channels
@@ -546,6 +546,6 @@ encodeSource source =
         ]
 
 
-decodeSource : BD.Decoder SourceData
+decodeSource : Bytes.Decode.Decoder Audio.SourceData
 decodeSource =
-    BD.map4 SourceData Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeBytes
+    Bytes.Decode.map4 Audio.SourceData Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeUnsigned Postcard.decodeBytes

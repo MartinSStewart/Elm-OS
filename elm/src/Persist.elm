@@ -78,20 +78,20 @@ replaced.
 
 -}
 
-import Array exposing (Array)
-import Audio exposing (Audio, SourceData, Voice)
+import Array
+import Audio
 import AudioMix
 import Bitwise
-import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes
+import Bytes.Decode
+import Bytes.Encode
 import Dict
 import Eco.GC
-import Effect exposing (Effect)
+import Effect
 import HostMessage
 import LargeData
 import Process
-import Set exposing (Set)
+import Set
 import Task
 import Time
 import Wire
@@ -99,7 +99,7 @@ import Wire
 
 type alias Config model msg =
     { init : model
-    , update : msg -> model -> ( model, List Effect )
+    , update : msg -> model -> ( model, List Effect.Effect )
 
     -- A message from the host for the program, or why the host's bytes couldn't be read.
     -- Everything the program is told comes from here, so that replaying the host's
@@ -116,17 +116,17 @@ type alias Config model msg =
     -- it is restored: the host isn't running them any more (after a restart or a power
     -- cut, or a switch to another build). Given the ids the host is still running, which
     -- answer as usual. A job is pure, so running it again gives the same answer.
-    , restartJobs : List String -> model -> List Effect
+    , restartJobs : List String -> model -> List Effect.Effect
 
     -- In a worker process (host/init/src/workers.rs): runs a job (Effect.Async's
     -- bytes) and gives the answer's. A worker gets jobs and nothing else, so it never
     -- reads the snapshot or runs the program.
-    , runJob : Bytes -> Bytes
+    , runJob : Bytes.Bytes -> Bytes.Bytes
 
     -- What should be playing (Audio.elm), worked out after each message once the Model
     -- is restored. When it changes it goes to the audio process (AudioMix.elm), which
     -- works out the samples; not while replaying, so a sound isn't heard twice.
-    , audio : model -> Audio
+    , audio : model -> Audio.Audio
 
     -- The WebSockets open now (by id), once the Model is restored: any other the
     -- Model thinks is open was closed by a restart or a power cut.
@@ -137,7 +137,7 @@ type alias Config model msg =
     -- keeps replaying the log quick, as it holds every frame's message. It may only
     -- change what the Model keeps for drawing (such as last frame's `Ui.lazy`
     -- elements), and isn't saved, as replaying doesn't call it.
-    , draw : msg -> model -> ( model, List Effect )
+    , draw : msg -> model -> ( model, List Effect.Effect )
 
     -- Told after a snapshot is written (not logged: it only tells the Model how big the
     -- snapshot was, in bytes, for the debug app), so it isn't part of the snapshot itself.
@@ -162,12 +162,12 @@ type alias Codecs model =
     , versionShape : Int -> Maybe String
 
     -- A Model saved by version n, as version n + 1 would have saved it.
-    , migrate : Int -> Bytes -> Maybe Bytes
+    , migrate : Int -> Bytes.Bytes -> Maybe Bytes.Bytes
 
     -- For a build made on the computer whose types aren't the running build's: the
     -- running build's types (their shape), frozen there, and the one-off migration from
     -- a Model saved by them (tools/wire's --freeze-local, Evergreen.Migrate.Local).
-    , local : Maybe { shape : String, migrate : Bytes -> Maybe Bytes }
+    , local : Maybe { shape : String, migrate : Bytes.Bytes -> Maybe Bytes.Bytes }
     }
 
 
@@ -198,7 +198,7 @@ is still alive, so one every 8 frames is little extra work, well before the nurs
 fills by itself. Eco.GC is eco's own package (eco/kernel), not a public API.
 
 -}
-collectBetweenFrames : ( Process model msg, List Effect ) -> ( Process model msg, Cmd (Msg msg) )
+collectBetweenFrames : ( Process model msg, List Effect.Effect ) -> ( Process model msg, Cmd (Msg msg) )
 collectBetweenFrames ( process, effects ) =
     if List.any isRender effects then
         if process.framesSinceGc + 1 >= framesPerGc then
@@ -221,7 +221,7 @@ collectBetweenFrames ( process, effects ) =
         ( process, Effect.toCmd effects )
 
 
-isRender : Effect -> Bool
+isRender : Effect.Effect -> Bool
 isRender effect =
     case effect of
         Effect.Render _ ->
@@ -254,7 +254,7 @@ type alias Process model msg =
 {-| The voices last sent to the audio process, and the sources they play, which it has.
 -}
 type alias Sent =
-    { voices : List Voice, sources : Set Int }
+    { voices : List Audio.Voice, sources : Set.Set Int }
 
 
 nothingSent : Sent
@@ -262,7 +262,7 @@ nothingSent =
     { voices = [], sources = Set.empty }
 
 
-processUpdate : Config model msg -> Codecs model -> Msg msg -> Process model msg -> ( Process model msg, List Effect )
+processUpdate : Config model msg -> Codecs model -> Msg msg -> Process model msg -> ( Process model msg, List Effect.Effect )
 processUpdate config codecs msg process =
     case msg of
         Mix (MixGraph graph sources) ->
@@ -304,7 +304,7 @@ processUpdate config codecs msg process =
             ( process, [] )
 
 
-persisted : Config model msg -> Codecs model -> Msg msg -> Process model msg -> ( Process model msg, List Effect )
+persisted : Config model msg -> Codecs model -> Msg msg -> Process model msg -> ( Process model msg, List Effect.Effect )
 persisted config codecs msg process =
     let
         ( persist, effects ) =
@@ -316,7 +316,7 @@ persisted config codecs msg process =
 {-| Sends the audio process what should be playing, when it isn't what was sent last,
 with the sources it doesn't have yet (each once, while it plays them).
 -}
-sendAudio : Config model msg -> Process model msg -> List Effect -> ( Process model msg, List Effect )
+sendAudio : Config model msg -> Process model msg -> List Effect.Effect -> ( Process model msg, List Effect.Effect )
 sendAudio config process effects =
     case appModel process.persist of
         Just app ->
@@ -329,7 +329,7 @@ sendAudio config process effects =
 
             else
                 let
-                    new : List SourceData
+                    new : List Audio.SourceData
                     new =
                         sources
                             |> Dict.filter (\id _ -> not (Set.member id process.sent.sources))
@@ -380,12 +380,12 @@ type Msg msg
     | -- What the last snapshot written holds, which the host checked against its length
       -- and CRC-32; or Nothing, `damaged` when the file is there but cut short or isn't
       -- its CRC-32 (the host keeps it as snapshot-unreadable).
-      GotSnapshot { data : Maybe Bytes, damaged : Bool }
+      GotSnapshot { data : Maybe Bytes.Bytes, damaged : Bool }
     | ReplayDone Int
       -- A message for the program: its number in the log, its length in bytes, and the Msg.
     | AppMsg (Maybe Int) Int msg
       -- In a worker: a job to run, and its id.
-    | RunJob String Bytes
+    | RunJob String Bytes.Bytes
       -- In the audio process.
     | Mix Mix
       -- The audio process started again, without what was sent it.
@@ -397,7 +397,7 @@ type Msg msg
 
 type Mix
     = -- What should be playing (AudioMix.encodeGraph), and sources it doesn't have yet.
-      MixGraph Bytes (List SourceData)
+      MixGraph Bytes.Bytes (List Audio.SourceData)
     | -- The samples to work out next.
       MixNeed { startMs : Float, frames : Int, sampleRate : Int }
 
@@ -427,7 +427,7 @@ appModel model =
             Nothing
 
 
-init : ( Model model msg, List Effect )
+init : ( Model model msg, List Effect.Effect )
 init =
     ( WaitingForDisk [], [] )
 
@@ -444,7 +444,7 @@ subscriptions config _ =
 
 {-| A message from the host (HostMessage.elm): ours, or the program's.
 -}
-fromHost : Config model msg -> Bytes -> Msg msg
+fromHost : Config model msg -> Bytes.Bytes -> Msg msg
 fromHost config bytes =
     case HostMessage.decodeNumbered bytes of
         Just ( seq, message ) ->
@@ -477,7 +477,7 @@ fromHost config bytes =
             AppMsg Nothing 0 (config.fromHost (Err ("its " ++ String.fromInt (Bytes.width bytes) ++ " bytes aren't a HostMessage")))
 
 
-update : Config model msg -> Codecs model -> Msg msg -> Model model msg -> ( Model model msg, List Effect )
+update : Config model msg -> Codecs model -> Msg msg -> Model model msg -> ( Model model msg, List Effect.Effect )
 update config codecs msg model =
     case msg of
         AppMsg seq bytes appMsg ->
@@ -588,7 +588,7 @@ the ones after the snapshot, quietly, then answers the HTTP requests that were c
 off, then applies the new messages, starts again the jobs for workers that were cut
 off, and writes a snapshot.
 -}
-resume : Config model msg -> Codecs model -> Disk -> Restored model -> Int -> List (Arrival msg) -> ( Model model msg, List Effect )
+resume : Config model msg -> Codecs model -> Disk -> Restored model -> Int -> List (Arrival msg) -> ( Model model msg, List Effect.Effect )
 resume config codecs disk restored upto arrivals =
     let
         -- The last message the snapshot has. Fewer than that were logged when the log
@@ -641,7 +641,7 @@ resume config codecs disk restored upto arrivals =
                 |> List.filter (\id -> not (List.member id disk.httpInFlight))
                 |> List.map (\id -> { seq = Nothing, bytes = 0, msg = config.httpInterrupted id })
 
-        notes : List Effect
+        notes : List Effect.Effect
         notes =
             (restored.notes
                 ++ (if replayed.count > 0 then
@@ -653,7 +653,7 @@ resume config codecs disk restored upto arrivals =
             )
                 |> List.map (\note -> Effect.Log ("persist: " ++ note))
 
-        kept : List Effect
+        kept : List Effect.Effect
         kept =
             case restored.unreadable of
                 Just data ->
@@ -697,7 +697,7 @@ resume config codecs disk restored upto arrivals =
             ( resumed, liveEffects )
 
 
-runAll : Config model msg -> Codecs model -> List (Arrival msg) -> ( Model model msg, List Effect ) -> ( Model model msg, List Effect )
+runAll : Config model msg -> Codecs model -> List (Arrival msg) -> ( Model model msg, List Effect.Effect ) -> ( Model model msg, List Effect.Effect )
 runAll config codecs arrivals start =
     List.foldl
         (\arrival ( state, effects ) ->
@@ -718,7 +718,7 @@ runAll config codecs arrivals start =
         arrivals
 
 
-live : Config model msg -> Codecs model -> Arrival msg -> model -> Saving -> List String -> ( Model model msg, List Effect )
+live : Config model msg -> Codecs model -> Arrival msg -> model -> Saving -> List String -> ( Model model msg, List Effect.Effect )
 live config codecs arrival app saving pending =
     let
         apply () =
@@ -764,7 +764,7 @@ live config codecs arrival app saving pending =
 
 {-| Writes a snapshot when the log has grown long enough, or the program is about to stop.
 -}
-saved : Config model msg -> Codecs model -> model -> { dir : String, seq : Int, logBytes : Int } -> List String -> List Effect -> ( Model model msg, List Effect )
+saved : Config model msg -> Codecs model -> model -> { dir : String, seq : Int, logBytes : Int } -> List String -> List Effect.Effect -> ( Model model msg, List Effect.Effect )
 saved config codecs app s pending effects =
     if s.logBytes >= snapshotAfterBytes || List.any endsThisRun effects then
         -- Before the effects, so it's written before the host powers off or switches builds.
@@ -785,7 +785,7 @@ same when the log is replayed, since the requests are effects of the logged mess
 A request whose id is already waiting isn't sent, since its answer couldn't be told
 apart from the other's.
 -}
-trackRequests : Config model msg -> msg -> List Effect -> List String -> ( List String, List Effect )
+trackRequests : Config model msg -> msg -> List Effect.Effect -> List String -> ( List String, List Effect.Effect )
 trackRequests config msg effects pending =
     let
         answered : List String
@@ -826,7 +826,7 @@ trackRequests config msg effects pending =
 replacing it with a newer build. A snapshot is written before them, so nothing in
 the log needs replaying.
 -}
-endsThisRun : Effect -> Bool
+endsThisRun : Effect.Effect -> Bool
 endsThisRun effect =
     case effect of
         Effect.Power _ ->
@@ -841,13 +841,13 @@ endsThisRun effect =
 
 {-| Writes the Model, and tells the Model (after encoding it) how many bytes that took.
 -}
-writeSnapshot : Config model msg -> Codecs model -> model -> List String -> Int -> ( model, List Effect )
+writeSnapshot : Config model msg -> Codecs model -> model -> List String -> Int -> ( model, List Effect.Effect )
 writeSnapshot config codecs app pending seq =
     let
-        data : Bytes
+        data : Bytes.Bytes
         data =
             Wire.toBytes
-                (BE.sequence
+                (Bytes.Encode.sequence
                     [ Wire.encodeString snapshotFormat
                     , Wire.encodeSnapshotInt codecs.version
                     , Wire.encodeString (hash codecs.modelShape)
@@ -883,7 +883,7 @@ snapshotFormat =
 
 hash : String -> String
 hash shape =
-    hex8 (crc32 (BE.encode (BE.string shape)))
+    hex8 (crc32 (Bytes.Encode.encode (Bytes.Encode.string shape)))
 
 
 {-| The shape with the types' names in a shape from tools/wire (`Codecs.modelShape`,
@@ -933,7 +933,7 @@ type alias Restored model =
     , notes : List String
 
     -- A snapshot that couldn't be read, to keep rather than write over.
-    , unreadable : Maybe Bytes
+    , unreadable : Maybe Bytes.Bytes
 
     -- The HTTP requests that were waiting for an answer.
     , pending : List String
@@ -944,7 +944,7 @@ type alias Restored model =
 it can't be read. A snapshot saved by an earlier version of the Model's types is
 migrated to this one.
 -}
-restore : Config model msg -> Codecs model -> Maybe Bytes -> Restored model
+restore : Config model msg -> Codecs model -> Maybe Bytes.Bytes -> Restored model
 restore config codecs file =
     case file of
         Nothing ->
@@ -969,29 +969,29 @@ restore config codecs file =
 
 
 type alias Saved =
-    { version : Int, modelHash : String, seq : Int, model : Bytes, pending : List String, structureHash : Maybe String }
+    { version : Int, modelHash : String, seq : Int, model : Bytes.Bytes, pending : List String, structureHash : Maybe String }
 
 
 {-| This format only: earlier ones (JSON) start afresh. With its structure hash, or
 without when it has none (`withStructure` False).
 -}
-decodeSaved : Bool -> BD.Decoder Saved
+decodeSaved : Bool -> Bytes.Decode.Decoder Saved
 decodeSaved withStructure =
     Wire.decodeString
-        |> BD.andThen
+        |> Bytes.Decode.andThen
             (\format ->
                 if format == snapshotFormat then
-                    BD.map5 (\version modelHash seq model pending -> Saved version modelHash seq model pending Nothing)
+                    Bytes.Decode.map5 (\version modelHash seq model pending -> Saved version modelHash seq model pending Nothing)
                         Wire.decodeSnapshotInt
                         Wire.decodeString
                         Wire.decodeSnapshotInt
                         Wire.decodeBytes
                         (Wire.decodeList Wire.decodeString)
-                        |> BD.andThen
+                        |> Bytes.Decode.andThen
                             (\base ->
                                 if withStructure then
                                     Wire.decodeString
-                                        |> BD.map
+                                        |> Bytes.Decode.map
                                             (\structureHash ->
                                                 { base
                                                     | structureHash =
@@ -1004,17 +1004,17 @@ decodeSaved withStructure =
                                             )
 
                                 else
-                                    BD.succeed base
+                                    Bytes.Decode.succeed base
                             )
 
                 else
-                    BD.fail
+                    Bytes.Decode.fail
             )
 
 
-readSnapshot : Codecs model -> Bytes -> Result String (Restored model)
+readSnapshot : Codecs model -> Bytes.Bytes -> Result String (Restored model)
 readSnapshot codecs data =
-    case orElse (\_ -> BD.decode (decodeSaved False) data) (BD.decode (decodeSaved True) data) of
+    case orElse (\_ -> Bytes.Decode.decode (decodeSaved False) data) (Bytes.Decode.decode (decodeSaved True) data) of
         Nothing ->
             Err "the snapshot isn't in this build's format"
 
@@ -1037,7 +1037,7 @@ readSnapshot codecs data =
             if structureShape codecs.modelShape /= Nothing && sameTypes codecs.modelShape s then
                 -- Of this build's very types, whatever version it says (a build made
                 -- on the computer keeps its version's number with types of its own).
-                case BD.decode codecs.modelDecoder s.model of
+                case Bytes.Decode.decode codecs.modelDecoder s.model of
                     Just model ->
                         restored model []
 
@@ -1045,7 +1045,7 @@ readSnapshot codecs data =
                         Err "the snapshot's Model is of this build's types, but couldn't be read"
 
             else if local /= Nothing then
-                case local |> Maybe.andThen (\l -> l.migrate s.model) |> Maybe.andThen (BD.decode codecs.modelDecoder) of
+                case local |> Maybe.andThen (\l -> l.migrate s.model) |> Maybe.andThen (Bytes.Decode.decode codecs.modelDecoder) of
                     Just model ->
                         restored model [ "migrated the Model with the migration made on this computer" ]
 
@@ -1059,7 +1059,7 @@ readSnapshot codecs data =
                 Err ("the snapshot's Model isn't of the types that version " ++ String.fromInt s.version ++ " has here")
 
             else
-                case migrateFrom codecs s.version s.model |> Maybe.andThen (BD.decode codecs.modelDecoder) of
+                case migrateFrom codecs s.version s.model |> Maybe.andThen (Bytes.Decode.decode codecs.modelDecoder) of
                     Just model ->
                         Ok
                             { model = model
@@ -1080,7 +1080,7 @@ readSnapshot codecs data =
 
 {-| A Model saved by `version`, as this build's version would have saved it.
 -}
-migrateFrom : Codecs model -> Int -> Bytes -> Maybe Bytes
+migrateFrom : Codecs model -> Int -> Bytes.Bytes -> Maybe Bytes.Bytes
 migrateFrom codecs version model =
     if version >= codecs.version then
         Just model
@@ -1109,20 +1109,20 @@ hexDigit d =
 
 {-| The CRC-32 (as zlib and PNG use) of the bytes, from 0 to 2^32 - 1.
 -}
-crc32 : Bytes -> Int
+crc32 : Bytes.Bytes -> Int
 crc32 data =
-    BD.decode (BD.loop ( Bytes.width data, 0xFFFFFFFF ) crcStep) data
+    Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width data, 0xFFFFFFFF ) crcStep) data
         |> Maybe.withDefault 0
         |> Bitwise.xor 0xFFFFFFFF
         |> Bitwise.shiftRightZfBy 0
 
 
-crcStep : ( Int, Int ) -> BD.Decoder (BD.Step ( Int, Int ) Int)
+crcStep : ( Int, Int ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, Int ) Int)
 crcStep ( left, crc ) =
     if left >= 4 then
-        BD.map
+        Bytes.Decode.map
             (\word ->
-                BD.Loop
+                Bytes.Decode.Loop
                     ( left - 4
                     , crc
                         |> crcByte (Bitwise.and 0xFF (Bitwise.shiftRightZfBy 24 word))
@@ -1131,13 +1131,13 @@ crcStep ( left, crc ) =
                         |> crcByte (Bitwise.and 0xFF word)
                     )
             )
-            (BD.unsignedInt32 Bytes.BE)
+            (Bytes.Decode.unsignedInt32 Bytes.BE)
 
     else if left > 0 then
-        BD.map (\byte -> BD.Loop ( left - 1, crcByte byte crc )) BD.unsignedInt8
+        Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, crcByte byte crc )) Bytes.Decode.unsignedInt8
 
     else
-        BD.succeed (BD.Done crc)
+        Bytes.Decode.succeed (Bytes.Decode.Done crc)
 
 
 crcByte : Int -> Int -> Int
@@ -1149,7 +1149,7 @@ crcByte byte crc =
     Bitwise.xor entry (Bitwise.shiftRightZfBy 8 crc) |> Bitwise.shiftRightZfBy 0
 
 
-crcTable : Array Int
+crcTable : Array.Array Int
 crcTable =
     Array.initialize 256
         (\n ->

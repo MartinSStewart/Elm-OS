@@ -20,11 +20,11 @@ starts (Atlas.elm).
 
 -}
 
-import Array exposing (Array)
+import Array
 import Assets.Sprites
-import Bytes exposing (Bytes)
-import Bytes.Encode as BE
-import LargeData exposing (LargeData)
+import Bytes
+import Bytes.Encode
+import LargeData
 import WebP
 
 
@@ -80,7 +80,7 @@ all =
 
 {-| A sprite's picture at UI scale 1 or 2.
 -}
-file : Int -> Name -> LargeData Bytes
+file : Int -> Name -> LargeData.LargeData Bytes.Bytes
 file scale name =
     let
         ( small, large ) =
@@ -277,7 +277,7 @@ packed =
 
 {-| Every sprite at both scales (2 \* `index` + 0 for 1x, + 1 for 2x), placed.
 -}
-placed : Array Sprite
+placed : Array.Array Sprite
 placed =
     List.indexedMap
         (\i ( _, s ) ->
@@ -306,7 +306,7 @@ placed =
 {-| Every sprite's layers, read from their files, as writes into the atlas, each with its
 edge pixels repeated once around it: coverage, one byte a pixel, `width` to a row.
 -}
-atlasWrites : () -> List { left : Int, top : Int, width : Int, pixels : Bytes }
+atlasWrites : () -> List { left : Int, top : Int, width : Int, pixels : Bytes.Bytes }
 atlasWrites () =
     let
         pictures =
@@ -351,12 +351,12 @@ atlasWrites () =
             , top = y - 1
             , width = w
             , pixels =
-                BE.encode
-                    (BE.sequence
+                Bytes.Encode.encode
+                    (Bytes.Encode.sequence
                         (List.concatMap
                             (\row ->
                                 List.map
-                                    (\column -> BE.unsignedInt8 (cover (clamp 0 (l.width - 1) (column - 1)) (clamp 0 (l.height - 1) (row - 1))))
+                                    (\column -> Bytes.Encode.unsignedInt8 (cover (clamp 0 (l.width - 1) (column - 1)) (clamp 0 (l.height - 1) (row - 1))))
                                     (List.range 0 (w - 1))
                             )
                             (List.range 0 (h - 1))

@@ -4,7 +4,7 @@ module History.Types exposing (Checkout, Commit, Context, Detail(..), FileChange
 imports them and can't import a module that imports it.
 -}
 
-import SeqDict exposing (SeqDict)
+import SeqDict
 import Time
 
 
@@ -58,7 +58,7 @@ type alias Model =
 
     -- Every commit seen so far, by hash. A commit never changes, so these are kept
     -- when a refresh fails or finds fewer.
-    , commits : SeqDict String Commit
+    , commits : SeqDict.SeqDict String Commit
 
     -- What went wrong with the last refresh, if something did.
     , error : Maybe String
@@ -67,12 +67,12 @@ type alias Model =
     , selected : Maybe String
 
     -- What each commit changed, as far as asked for.
-    , details : SeqDict String Detail
+    , details : SeqDict.SeqDict String Detail
 
     -- The uncommitted changes are the saved modules against these texts of them in the
     -- commit `baseCommit` (Nothing: the commit has no such module), fetched from GitHub.
     , baseCommit : String
-    , bases : SeqDict String (Maybe String)
+    , bases : SeqDict.SeqDict String (Maybe String)
     , baseGeneration : Int
     , baseWaiting : List ( Int, String )
 
@@ -85,7 +85,7 @@ type alias Model =
     }
 
 
-{-| Fetching commit `sha`'s modules (elm/src/**.elm) from GitHub: the list of its files
+{-| Fetching commit `sha`'s modules (elm/src/\*\*.elm) from GitHub: the list of its files
 first, then each file. `todo` are still to be asked for, `waiting` asked for (by their
 place in the list), and `files` have come, by path under elm/src.
 -}
@@ -94,7 +94,7 @@ type alias Checkout =
     , generation : Int
     , todo : List ( Int, String )
     , waiting : List ( Int, String )
-    , files : SeqDict String String
+    , files : SeqDict.SeqDict String String
     , error : Maybe String
     }
 

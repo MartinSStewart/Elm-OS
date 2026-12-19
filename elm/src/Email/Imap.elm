@@ -25,9 +25,9 @@ real text for the screen.
 
 -}
 
-import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes
+import Bytes.Decode
+import Bytes.Encode
 import Char
 
 
@@ -253,18 +253,18 @@ quote text =
 
 {-| One Char per byte.
 -}
-bytesToString : Bytes -> String
+bytesToString : Bytes.Bytes -> String
 bytesToString bytes =
     let
-        step : ( Int, List Char ) -> BD.Decoder (BD.Step ( Int, List Char ) String)
+        step : ( Int, List Char ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List Char ) String)
         step ( left, chars ) =
             if left <= 0 then
-                BD.succeed (BD.Done (String.fromList (List.reverse chars)))
+                Bytes.Decode.succeed (Bytes.Decode.Done (String.fromList (List.reverse chars)))
 
             else
-                BD.map (\byte -> BD.Loop ( left - 1, Char.fromCode byte :: chars )) BD.unsignedInt8
+                Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, Char.fromCode byte :: chars )) Bytes.Decode.unsignedInt8
     in
-    BD.decode (BD.loop ( Bytes.width bytes, [] ) step) bytes |> Maybe.withDefault ""
+    Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, [] ) step) bytes |> Maybe.withDefault ""
 
 
 {-| A byte string as the text it holds, if that is valid UTF-8, or else as it is
@@ -277,14 +277,14 @@ displayText byteString =
 
     else
         let
-            bytes : Bytes
+            bytes : Bytes.Bytes
             bytes =
                 String.toList byteString
-                    |> List.map (\c -> BE.unsignedInt8 (Char.toCode c))
-                    |> BE.sequence
-                    |> BE.encode
+                    |> List.map (\c -> Bytes.Encode.unsignedInt8 (Char.toCode c))
+                    |> Bytes.Encode.sequence
+                    |> Bytes.Encode.encode
         in
-        BD.decode (BD.string (Bytes.width bytes)) bytes |> Maybe.withDefault byteString
+        Bytes.Decode.decode (Bytes.Decode.string (Bytes.width bytes)) bytes |> Maybe.withDefault byteString
 
 
 

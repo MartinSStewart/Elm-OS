@@ -36,19 +36,19 @@ own, and Outlook.com has turned that off for many accounts.
 
 -}
 
-import Bytes exposing (Bytes)
-import Bytes.Encode as BE
+import Bytes
+import Bytes.Encode
 import Color
-import Coord exposing (Coord)
-import Effect exposing (Effect)
-import Email.Imap as Imap
-import Email.Types exposing (Field(..))
-import Quantity exposing (Quantity)
-import Sprite exposing (Font(..), FontSize(..), Style(..))
+import Coord
+import Effect
+import Email.Imap
+import Email.Types
+import Quantity
+import Sprite
 import TextInput
-import Ui exposing (Element)
-import UiId exposing (UiId(..))
-import Units exposing (UiPixels)
+import Ui
+import UiId
+import Units
 
 
 type alias Model =
@@ -96,7 +96,7 @@ type alias Session =
     , stage : Stage
     , buffer : String
     , exists : Int
-    , results : List Imap.Fetched
+    , results : List Email.Imap.Fetched
     , startedAt : Maybe Int
     }
 
@@ -205,7 +205,7 @@ serverFor address =
 
 {-| Links this account and loads its inbox.
 -}
-link : Account -> Model -> ( Model, List Effect )
+link : Account -> Model -> ( Model, List Effect.Effect )
 link account model =
     startSession ListInbox { model | account = Just account, inbox = [], page = InboxPage }
 
@@ -224,7 +224,7 @@ onAppClose model =
     model
 
 
-onClick : Email.Types.UiId -> Model -> ( Model, List Effect )
+onClick : Email.Types.UiId -> Model -> ( Model, List Effect.Effect )
 onClick uiId model =
     case uiId of
         Email.Types.RefreshButton ->
@@ -256,7 +256,7 @@ onClick uiId model =
             ( model, [] )
 
 
-closeSession : Model -> ( Model, List Effect )
+closeSession : Model -> ( Model, List Effect.Effect )
 closeSession model =
     case model.session of
         Just session ->
@@ -266,7 +266,7 @@ closeSession model =
             ( model, [] )
 
 
-startSession : Job -> Model -> ( Model, List Effect )
+startSession : Job -> Model -> ( Model, List Effect.Effect )
 startSession job model =
     case model.account of
         Just account ->
@@ -329,7 +329,7 @@ tlsClosed id reason model =
 
 {-| Sessions that take too long end.
 -}
-tick : Int -> Model -> ( Model, List Effect )
+tick : Int -> Model -> ( Model, List Effect.Effect )
 tick now model =
     case model.session of
         Just session ->
@@ -374,12 +374,12 @@ fail error model =
             model
 
 
-tlsData : String -> Bytes -> Model -> ( Model, List Effect )
+tlsData : String -> Bytes.Bytes -> Model -> ( Model, List Effect.Effect )
 tlsData id bytes model =
     case model.session of
         Just session ->
             if session.id == id then
-                process { model | session = Just { session | buffer = session.buffer ++ Imap.bytesToString bytes } }
+                process { model | session = Just { session | buffer = session.buffer ++ Email.Imap.bytesToString bytes } }
 
             else
                 ( model, [] )
@@ -390,11 +390,11 @@ tlsData id bytes model =
 
 {-| Acts on each complete response in the session's buffer.
 -}
-process : Model -> ( Model, List Effect )
+process : Model -> ( Model, List Effect.Effect )
 process model =
     case model.session of
         Just session ->
-            case Imap.nextResponse session.buffer of
+            case Email.Imap.nextResponse session.buffer of
                 Just ( response, rest ) ->
                     let
                         ( model2, effects ) =
@@ -412,12 +412,12 @@ process model =
             ( model, [] )
 
 
-command : Session -> String -> Effect
+command : Session -> String -> Effect.Effect
 command session text =
-    Effect.TlsSend { id = session.id, data = BE.encode (BE.string (text ++ "\u{000D}\n")) }
+    Effect.TlsSend { id = session.id, data = Bytes.Encode.encode (Bytes.Encode.string (text ++ "\u{000D}\n")) }
 
 
-respond : Imap.Response -> Model -> ( Model, List Effect )
+respond : Email.Imap.Response -> Model -> ( Model, List Effect.Effect )
 respond response model =
     case ( model.session, model.account ) of
         ( Just session, Just account ) ->
@@ -427,9 +427,9 @@ respond response model =
 
                 WaitingForGreeting ->
                     case response of
-                        Imap.Untagged _ ->
+                        Email.Imap.Untagged _ ->
                             ( { model | session = Just { session | stage = LoggingIn } }
-                            , [ command session ("a1 LOGIN " ++ Imap.quote account.address ++ " " ++ Imap.quote account.password) ]
+                            , [ command session ("a1 LOGIN " ++ Email.Imap.quote account.address ++ " " ++ Email.Imap.quote account.password) ]
                             )
 
                         _ ->
@@ -437,12 +437,12 @@ respond response model =
 
                 LoggingIn ->
                     case response of
-                        Imap.Tagged "a1" Imap.StatusOk _ ->
+                        Email.Imap.Tagged "a1" Email.Imap.StatusOk _ ->
                             ( { model | session = Just { session | stage = Selecting } }
                             , [ command session "a2 EXAMINE INBOX" ]
                             )
 
-                        Imap.Tagged "a1" _ message ->
+                        Email.Imap.Tagged "a1" _ message ->
                             endWithError ("Couldn't log in: " ++ String.trim message) session model
 
                         _ ->
@@ -450,7 +450,7 @@ respond response model =
 
                 Selecting ->
                     case response of
-                        Imap.Untagged ((Imap.Text line) :: _) ->
+                        Email.Imap.Untagged ((Email.Imap.Text line) :: _) ->
                             case String.words line of
                                 [ "*", count, "EXISTS" ] ->
                                     ( { model | session = Just { session | exists = String.toInt count |> Maybe.withDefault 0 } }, [] )
@@ -458,10 +458,10 @@ respond response model =
                                 _ ->
                                     ( model, [] )
 
-                        Imap.Tagged "a2" Imap.StatusOk _ ->
+                        Email.Imap.Tagged "a2" Email.Imap.StatusOk _ ->
                             startFetch session model
 
-                        Imap.Tagged "a2" _ message ->
+                        Email.Imap.Tagged "a2" _ message ->
                             endWithError ("Couldn't open the inbox: " ++ String.trim message) session model
 
                         _ ->
@@ -469,18 +469,18 @@ respond response model =
 
                 Fetching ->
                     case response of
-                        Imap.Untagged pieces ->
-                            case Imap.fetched pieces of
+                        Email.Imap.Untagged pieces ->
+                            case Email.Imap.fetched pieces of
                                 Just fetched ->
                                     ( { model | session = Just { session | results = fetched :: session.results } }, [] )
 
                                 Nothing ->
                                     ( model, [] )
 
-                        Imap.Tagged "a3" Imap.StatusOk _ ->
+                        Email.Imap.Tagged "a3" Email.Imap.StatusOk _ ->
                             finish session model
 
-                        Imap.Tagged "a3" _ message ->
+                        Email.Imap.Tagged "a3" _ message ->
                             endWithError ("Couldn't read the message: " ++ String.trim message) session model
 
                         _ ->
@@ -495,7 +495,7 @@ headerFields =
     "BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE CONTENT-TYPE CONTENT-TRANSFER-ENCODING)]"
 
 
-startFetch : Session -> Model -> ( Model, List Effect )
+startFetch : Session -> Model -> ( Model, List Effect.Effect )
 startFetch session model =
     case session.job of
         ListInbox ->
@@ -531,17 +531,17 @@ startFetch session model =
             )
 
 
-endWithError : String -> Session -> Model -> ( Model, List Effect )
+endWithError : String -> Session -> Model -> ( Model, List Effect.Effect )
 endWithError error session model =
     ( fail error model, [ Effect.TlsClose session.id ] )
 
 
 {-| What the session was after has all come: show it and leave.
 -}
-finish : Session -> Model -> ( Model, List Effect )
+finish : Session -> Model -> ( Model, List Effect.Effect )
 finish session model =
     let
-        leave : List Effect
+        leave : List Effect.Effect
         leave =
             [ command session "a4 LOGOUT", Effect.TlsClose session.id ]
     in
@@ -560,7 +560,7 @@ finish session model =
                 text =
                     case List.filter (\fetched -> fetched.uid == uid) session.results of
                         fetched :: _ ->
-                            Imap.decodeBody (Imap.parseHeaders fetched.header) fetched.text
+                            Email.Imap.decodeBody (Email.Imap.parseHeaders fetched.header) fetched.text
 
                         [] ->
                             "The message is gone."
@@ -583,21 +583,21 @@ finish session model =
             )
 
 
-summary : Imap.Fetched -> Summary
+summary : Email.Imap.Fetched -> Summary
 summary fetched =
     let
         headers : List ( String, String )
         headers =
-            Imap.parseHeaders fetched.header
+            Email.Imap.parseHeaders fetched.header
 
         value : String -> String
         value name =
             List.filter (\( n, _ ) -> n == name) headers |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
     in
     { uid = fetched.uid
-    , from = Imap.displayAddress (value "from")
-    , subject = Imap.displayHeader (value "subject")
-    , date = Imap.displayDate (value "date")
+    , from = Email.Imap.displayAddress (value "from")
+    , subject = Email.Imap.displayHeader (value "subject")
+    , date = Email.Imap.displayDate (value "date")
     , seen = fetched.seen
     }
 
@@ -620,7 +620,7 @@ gap =
 -}
 inputStyle : TextInput.Style
 inputStyle =
-    { font = Sans Regular, fontSize = Small, width = Units.ui 320, masked = False }
+    { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 320, masked = False }
 
 
 {-| The password box hides what is typed.
@@ -630,7 +630,7 @@ passwordStyle =
     { inputStyle | masked = True }
 
 
-view : UiId -> Coord UiPixels -> Model -> Element UiId
+view : UiId.UiId -> Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
 view closeApp windowSize model =
     let
         width : Int
@@ -653,38 +653,38 @@ view closeApp windowSize model =
         )
 
 
-heading : String -> Element id
+heading : String -> Ui.Element id
 heading title =
-    Ui.customText Small [ { text = title, color = Color.textColor, font = Sans Bold, decorations = [], link = Nothing } ]
+    Ui.customText Sprite.Small [ { text = title, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
 
 
-wrapped : Int -> Color.Color -> String -> Element id
+wrapped : Int -> Color.Color -> String -> Ui.Element id
 wrapped width color text =
     Ui.customTextWrapped
-        Small
+        Sprite.Small
         (Units.ui width)
-        [ { text = text, color = color, font = Sans Regular, decorations = [], link = Nothing } ]
+        [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
 
 
-formView : UiId -> Int -> Model -> Element UiId
+formView : UiId.UiId -> Int -> Model -> Ui.Element UiId.UiId
 formView closeApp width model =
     let
-        field : String -> Field -> TextInput.Style -> Element UiId
+        field : String -> Email.Types.Field -> TextInput.Style -> Ui.Element UiId.UiId
         field label field2 style =
             Ui.column
                 2
                 [ Ui.colorText Color.dimTextColor label
-                , Ui.textInput { id = Email (Email.Types.InputField field2), style = style, isValid = True }
+                , Ui.textInput { id = UiId.Email (Email.Types.InputField field2), style = style, isValid = True }
                 ]
     in
     Ui.column
         gap
         [ closeRow closeApp width "Email" Nothing
         , wrapped width Color.textColor "Link an email account to read its messages. This app only reads: it can't send, delete or change anything."
-        , field "Email address" AddressField inputStyle
-        , field "App password" PasswordField passwordStyle
-        , field "IMAP server (leave empty to guess from the address)" ServerField inputStyle
-        , Ui.button { id = Email Email.Types.LinkButton, pad = Ui.padXY 6 0 } (Ui.text "Link account")
+        , field "Email address" Email.Types.AddressField inputStyle
+        , field "App password" Email.Types.PasswordField passwordStyle
+        , field "IMAP server (leave empty to guess from the address)" Email.Types.ServerField inputStyle
+        , Ui.button { id = UiId.Email Email.Types.LinkButton, pad = Ui.padXY 6 0 } (Ui.text "Link account")
         , case model.session of
             Just _ ->
                 Ui.colorText Color.dimTextColor "Connecting..."
@@ -705,10 +705,10 @@ formView closeApp width model =
 
 {-| The title with the window's Close button at the right, and `extra` to the left of it.
 -}
-closeRow : UiId -> Int -> String -> Maybe (Element UiId) -> Element UiId
+closeRow : UiId.UiId -> Int -> String -> Maybe (Ui.Element UiId.UiId) -> Ui.Element UiId.UiId
 closeRow closeApp width title extra =
     let
-        close : Element UiId
+        close : Ui.Element UiId.UiId
         close =
             Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "Close")
     in
@@ -718,18 +718,18 @@ closeRow closeApp width title extra =
         (Ui.right { width = Coord.x (Ui.size close) } close)
 
 
-inboxView : UiId -> Coord UiPixels -> Int -> Account -> Model -> Element UiId
+inboxView : UiId.UiId -> Coord.Coord Units.UiPixels -> Int -> Account -> Model -> Ui.Element UiId.UiId
 inboxView closeApp windowSize width account model =
     let
-        refresh : Element UiId
+        refresh : Ui.Element UiId.UiId
         refresh =
-            Ui.button { id = Email Email.Types.RefreshButton, pad = Ui.padXY 6 0 } (Ui.text "Refresh")
+            Ui.button { id = UiId.Email Email.Types.RefreshButton, pad = Ui.padXY 6 0 } (Ui.text "Refresh")
 
-        signOut : Element UiId
+        signOut : Ui.Element UiId.UiId
         signOut =
-            Ui.button { id = Email Email.Types.SignOutButton, pad = Ui.padXY 6 0 } (Ui.text "Unlink")
+            Ui.button { id = UiId.Email Email.Types.SignOutButton, pad = Ui.padXY 6 0 } (Ui.text "Unlink")
 
-        header : Element UiId
+        header : Ui.Element UiId.UiId
         header =
             Ui.column
                 gap
@@ -747,11 +747,11 @@ inboxView closeApp windowSize width account model =
             Ui.column 0 (List.map (summaryView width) model.inbox)
           )
             |> Ui.left (Units.ui width)
-            |> scrolling (Email Email.Types.ListViewport) windowSize (Coord.yRaw (Ui.size header))
+            |> scrolling (UiId.Email Email.Types.ListViewport) windowSize (Coord.yRaw (Ui.size header))
         ]
 
 
-status : Model -> Element UiId
+status : Model -> Ui.Element UiId.UiId
 status model =
     case model.session of
         Just _ ->
@@ -766,24 +766,24 @@ status model =
                     Ui.empty
 
 
-summaryView : Int -> Summary -> Element UiId
+summaryView : Int -> Summary -> Ui.Element UiId.UiId
 summaryView width summary2 =
     let
-        dateWidth : Quantity Int UiPixels
+        dateWidth : Quantity.Quantity Int Units.UiPixels
         dateWidth =
-            Sprite.textSize Small (Sans Regular) "00 May 0000" |> Coord.x
+            Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) "00 May 0000" |> Coord.x
 
         fromWidth : Int
         fromWidth =
             min 200 (width // 4)
 
-        font : Font
+        font : Sprite.Font
         font =
             if summary2.seen then
-                Sans Regular
+                Sprite.Sans Sprite.Regular
 
             else
-                Sans Bold
+                Sprite.Sans Sprite.Bold
 
         subjectWidth : Int
         subjectWidth =
@@ -794,8 +794,8 @@ summaryView width summary2 =
         (Ui.row
             gap
             [ Ui.left (Units.ui fromWidth)
-                (Ui.customText Small
-                    [ { text = Sprite.ellipsis Small font (Units.ui fromWidth) summary2.from
+                (Ui.customText Sprite.Small
+                    [ { text = Sprite.ellipsis Sprite.Small font (Units.ui fromWidth) summary2.from
                       , color = Color.textColor
                       , font = font
                       , decorations = []
@@ -803,8 +803,8 @@ summaryView width summary2 =
                       }
                     ]
                 )
-            , Ui.customText Small
-                [ { text = Sprite.ellipsis Small font (Units.ui subjectWidth) summary2.subject
+            , Ui.customText Sprite.Small
+                [ { text = Sprite.ellipsis Sprite.Small font (Units.ui subjectWidth) summary2.subject
                   , color = Color.textColor
                   , font = font
                   , decorations = []
@@ -815,7 +815,7 @@ summaryView width summary2 =
         )
         (Ui.right { width = dateWidth } (Ui.colorText Color.dimTextColor summary2.date))
         |> Ui.customButton
-            { id = Email (Email.Types.MessageButton summary2.uid)
+            { id = UiId.Email (Email.Types.MessageButton summary2.uid)
             , pad = Ui.padXY 0 2
             , inFront = []
             , style = Ui.NoBorderOrFill
@@ -823,18 +823,18 @@ summaryView width summary2 =
             }
 
 
-messageView : Coord UiPixels -> Int -> Model -> { uid : Int, state : MessageState } -> Element UiId
+messageView : Coord.Coord Units.UiPixels -> Int -> Model -> { uid : Int, state : MessageState } -> Ui.Element UiId.UiId
 messageView windowSize width model page =
     let
         summary2 : Maybe Summary
         summary2 =
             List.filter (\s -> s.uid == page.uid) model.inbox |> List.head
 
-        back : Element UiId
+        back : Ui.Element UiId.UiId
         back =
-            Ui.button { id = Email Email.Types.BackButton, pad = Ui.padXY 6 0 } (Ui.text "< Inbox")
+            Ui.button { id = UiId.Email Email.Types.BackButton, pad = Ui.padXY 6 0 } (Ui.text "< Inbox")
 
-        header : Element UiId
+        header : Ui.Element UiId.UiId
         header =
             Ui.column
                 gap
@@ -843,8 +843,8 @@ messageView windowSize width model page =
                     [ back
                     , heading
                         (Sprite.ellipsis
-                            Small
-                            (Sans Bold)
+                            Sprite.Small
+                            (Sprite.Sans Sprite.Bold)
                             (Units.ui (width - Coord.xRaw (Ui.size back) - gap))
                             (Maybe.map .subject summary2 |> Maybe.withDefault "")
                         )
@@ -871,14 +871,14 @@ messageView windowSize width model page =
                 wrapped width Color.errorColor error
           )
             |> Ui.left (Units.ui width)
-            |> scrolling (Email Email.Types.MessageViewport) windowSize (Coord.yRaw (Ui.size header))
+            |> scrolling (UiId.Email Email.Types.MessageViewport) windowSize (Coord.yRaw (Ui.size header))
         ]
 
 
 {-| Content in a viewport that reaches from below the header (`headerHeight` high) to
 the bottom of the App.
 -}
-scrolling : UiId -> Coord UiPixels -> Int -> Element UiId -> Element UiId
+scrolling : UiId.UiId -> Coord.Coord Units.UiPixels -> Int -> Ui.Element UiId.UiId -> Ui.Element UiId.UiId
 scrolling viewportId windowSize headerHeight content =
     Ui.viewport
         { id = viewportId

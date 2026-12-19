@@ -24,27 +24,27 @@ Main asks the host for it with `request`, and `decoder` reads the answer's body.
 
 -}
 
-import Color exposing (Color)
+import Color
 import Coord
-import Date exposing (Date)
+import Date
 import Duration
 import Effect
-import Json.Decode as D
-import News.Types exposing (Day, Emphasis(..), Inline(..), Item(..), NewsState(..), Topic)
-import Quantity exposing (Quantity)
+import Json.Decode
+import News.Types
+import Quantity
 import Sprite
 import Time
-import Ui exposing (Element)
-import UiId exposing (UiId(..))
-import Units exposing (UiPixels)
+import Ui
+import UiId
+import Units
 
 
 {-| The window, this tall (UI pixels): the days scroll inside it.
 -}
-view : Ui.LazyCache UiId -> Quantity Int UiPixels -> Quantity Int UiPixels -> NewsState -> Element UiId
+view : Ui.LazyCache UiId.UiId -> Quantity.Quantity Int Units.UiPixels -> Quantity.Quantity Int Units.UiPixels -> News.Types.NewsState -> Ui.Element UiId.UiId
 view lazyCache width height news =
     let
-        viewportHeight : Quantity Int UiPixels
+        viewportHeight : Quantity.Quantity Int Units.UiPixels
         viewportHeight =
             height |> Quantity.minus (Quantity.plus (Units.ui (10 + 4)) (Sprite.lineHeight Sprite.Small))
     in
@@ -63,14 +63,14 @@ view lazyCache width height news =
                 ]
                 |> Ui.el { pad = Ui.padXY 12 0, style = Ui.NoBorderOrFill }
             , case news of
-                NewsNotRequested ->
+                News.Types.NewsNotRequested ->
                     Ui.empty
 
-                LoadingNews maybeDays ->
+                News.Types.LoadingNews maybeDays ->
                     case maybeDays of
                         Just days ->
                             Ui.lazy2 lazyCache daysView width days
-                                |> Ui.viewport { id = News News.Types.Viewport, viewportHeight = viewportHeight }
+                                |> Ui.viewport { id = UiId.News News.Types.Viewport, viewportHeight = viewportHeight }
 
                         Nothing ->
                             Ui.customText
@@ -83,14 +83,14 @@ view lazyCache width height news =
                                   }
                                 ]
 
-                LoadedNews days ->
+                News.Types.LoadedNews days ->
                     Ui.lazy2 lazyCache daysView width days
                         |> Ui.viewport
-                            { id = News News.Types.Viewport
+                            { id = UiId.News News.Types.Viewport
                             , viewportHeight = viewportHeight
                             }
 
-                NewsFailed string ->
+                News.Types.NewsFailed string ->
                     Ui.customText
                         Sprite.Small
                         [ { text = Effect.httpErrorToString string
@@ -108,12 +108,12 @@ view lazyCache width height news =
 its key doesn't have the height: Main also builds this view, 300 high, just to measure its
 width, and with the height in the key the two would never share the element.
 -}
-daysView : Quantity Int UiPixels -> List Day -> Element UiId
+daysView : Quantity.Quantity Int Units.UiPixels -> List News.Types.Day -> Ui.Element UiId.UiId
 daysView width days =
     List.map
         (\{ date, topics } ->
             let
-                body : Element id
+                body : Ui.Element id
                 body =
                     List.map
                         (\topic ->
@@ -198,7 +198,7 @@ viewportPadding =
     4
 
 
-dateColor : Color
+dateColor : Color.Color
 dateColor =
     Color.rgb255 45 62 42
 
@@ -208,8 +208,8 @@ itemSpacing =
     6
 
 
-itemView : Quantity Int UiPixels -> Item -> Element id
-itemView width (Item item) =
+itemView : Quantity.Quantity Int Units.UiPixels -> News.Types.Item -> Ui.Element id
+itemView width (News.Types.Item item) =
     let
         indentation =
             12
@@ -217,7 +217,7 @@ itemView width (Item item) =
         gap =
             6
 
-        bullet : Element id
+        bullet : Ui.Element id
         bullet =
             Ui.text "•"
     in
@@ -240,13 +240,13 @@ itemView width (Item item) =
 
 {-| Text in the page's bold and italics, links in the link color and underlined.
 -}
-inlineSegments : List Inline -> List Sprite.Segment
+inlineSegments : List News.Types.Inline -> List Sprite.Segment
 inlineSegments inlines2 =
     inlineSegmentsHelp False False inlines2 []
         |> List.reverse
 
 
-inlineSegmentsHelp : Bool -> Bool -> List Inline -> List Sprite.Segment -> List Sprite.Segment
+inlineSegmentsHelp : Bool -> Bool -> List News.Types.Inline -> List Sprite.Segment -> List Sprite.Segment
 inlineSegmentsHelp isBold isItalic remaining done =
     let
         font : Sprite.Font
@@ -277,22 +277,22 @@ inlineSegmentsHelp isBold isItalic remaining done =
         [] ->
             done
 
-        (Text text) :: rest ->
+        (News.Types.Text text) :: rest ->
             inlineSegmentsHelp isBold isItalic rest (plain text :: done)
 
-        (WikiLink wikiLink2) :: rest ->
+        (News.Types.WikiLink wikiLink2) :: rest ->
             inlineSegmentsHelp isBold isItalic rest (link wikiLink2.label :: done)
 
-        (ExternalLink externalLink2) :: rest ->
+        (News.Types.ExternalLink externalLink2) :: rest ->
             inlineSegmentsHelp isBold isItalic rest (link externalLink2.label :: done)
 
-        (Toggle ToggleItalic) :: rest ->
+        (News.Types.Toggle News.Types.ToggleItalic) :: rest ->
             inlineSegmentsHelp isBold (not isItalic) rest done
 
-        (Toggle ToggleBold) :: rest ->
+        (News.Types.Toggle News.Types.ToggleBold) :: rest ->
             inlineSegmentsHelp (not isBold) isItalic rest done
 
-        (Toggle ToggleBoldItalic) :: rest ->
+        (News.Types.Toggle News.Types.ToggleBoldItalic) :: rest ->
             -- Both flip, which is what `'''''` does to the usual case of neither or both being on.
             inlineSegmentsHelp (not isBold) (not isItalic) rest done
 
@@ -314,7 +314,7 @@ are left out). The answer is an Effect.HttpResponse with this id, whose body `de
 reads. The days come back newest first, and a day with no page yet (today, just after
 midnight UTC) is left out.
 -}
-request : String -> List Date -> Effect.Effect
+request : String -> List Date.Date -> Effect.Effect
 request id dates =
     Effect.Http
         { id = id
@@ -334,7 +334,7 @@ request id dates =
 
 {-| "Portal:Current\_events/2026\_November\_8", ready to go in a URL.
 -}
-pageTitle : Date -> String
+pageTitle : Date.Date -> String
 pageTitle date =
     "Portal:Current_events/"
         ++ String.fromInt (Date.year date)
@@ -346,7 +346,7 @@ pageTitle date =
 
 {-| The `count` days up to and including the one `now` is in (UTC), newest first.
 -}
-lastDays : Int -> Time.Posix -> List Date
+lastDays : Int -> Time.Posix -> List Date.Date
 lastDays count now =
     let
         date =
@@ -405,30 +405,30 @@ monthName month =
 
 {-| The answer to `request`, newest day first.
 -}
-decoder : D.Decoder (List Day)
+decoder : Json.Decode.Decoder (List News.Types.Day)
 decoder =
-    D.at [ "query", "pages" ] (D.list page)
-        |> D.map
+    Json.Decode.at [ "query", "pages" ] (Json.Decode.list page)
+        |> Json.Decode.map
             (\days -> List.filterMap identity days |> List.sortWith (\dayA dayB -> Date.compare dayB.date dayA.date))
 
 
 {-| Nothing for a day with no page.
 -}
-page : D.Decoder (Maybe Day)
+page : Json.Decode.Decoder (Maybe News.Types.Day)
 page =
-    D.map2
+    Json.Decode.map2
         (\title content ->
             Maybe.map2 (\date wikitext -> { date = date, topics = parseWikitext wikitext })
                 (parseTitle title)
                 content
         )
-        (D.field "title" D.string)
-        (D.maybe (D.at [ "revisions" ] (D.index 0 (D.at [ "slots", "main", "content" ] D.string))))
+        (Json.Decode.field "title" Json.Decode.string)
+        (Json.Decode.maybe (Json.Decode.at [ "revisions" ] (Json.Decode.index 0 (Json.Decode.at [ "slots", "main", "content" ] Json.Decode.string))))
 
 
 {-| "Portal:Current events/2026 November 8"
 -}
-parseTitle : String -> Maybe Date
+parseTitle : String -> Maybe Date.Date
 parseTitle title =
     case String.split "/" title |> List.drop 1 |> List.head |> Maybe.map String.words of
         Just [ year, month, day ] ->
@@ -500,7 +500,7 @@ small text) is dropped, and the few templates the pages use inline, like
 `{{convert|200|kg|lb}}`, become their text; other templates are left out.
 
 -}
-parseWikitext : String -> List Topic
+parseWikitext : String -> List News.Types.Topic
 parseWikitext wikitext =
     removeComments wikitext
         |> String.lines
@@ -511,11 +511,11 @@ parseWikitext wikitext =
 
 
 type alias Lines =
-    { topics : List Topic
+    { topics : List News.Types.Topic
     , heading : Maybe String
 
     -- This topic's bullets so far, last first, with how many `*`s each had.
-    , bullets : List ( Int, List Inline )
+    , bullets : List ( Int, List News.Types.Inline )
     }
 
 
@@ -580,7 +580,7 @@ endTopic state =
 {-| Bullets, in order with their depth, as a tree. A bullet deeper than the one before
 it is its child, even if it skips a level.
 -}
-toTree : List ( Int, List Inline ) -> List Item
+toTree : List ( Int, List News.Types.Inline ) -> List News.Types.Item
 toTree bullets =
     case bullets of
         [] ->
@@ -591,7 +591,7 @@ toTree bullets =
                 children =
                     takeWhile (\( d, _ ) -> d > depth) rest
             in
-            Item { content = content, children = toTree children }
+            News.Types.Item { content = content, children = toTree children }
                 :: toTree (List.drop (List.length children) rest)
 
 
@@ -634,7 +634,7 @@ removeComments text =
 -- INLINE MARKUP
 
 
-parseInlines : String -> List Inline
+parseInlines : String -> List News.Types.Inline
 parseInlines text =
     inlines (String.toList text) [] []
         |> mergeText
@@ -643,7 +643,7 @@ parseInlines text =
 {-| Reads `chars`. `text` is plain text so far, reversed; `done` is what's been read
 before it, reversed.
 -}
-inlines : List Char -> List Char -> List Inline -> List Inline
+inlines : List Char -> List Char -> List News.Types.Inline -> List News.Types.Inline
 inlines chars text done =
     let
         flush =
@@ -651,7 +651,7 @@ inlines chars text done =
                 done
 
             else
-                Text (String.fromList (List.reverse text)) :: done
+                News.Types.Text (String.fromList (List.reverse text)) :: done
 
         continue rest new =
             inlines rest [] (List.reverse new ++ flush)
@@ -700,16 +700,16 @@ inlines chars text done =
             in
             case List.length more of
                 0 ->
-                    continue afterQuotes [ Toggle ToggleItalic ]
+                    continue afterQuotes [ News.Types.Toggle News.Types.ToggleItalic ]
 
                 1 ->
-                    continue afterQuotes [ Toggle ToggleBold ]
+                    continue afterQuotes [ News.Types.Toggle News.Types.ToggleBold ]
 
                 2 ->
-                    inlines afterQuotes [] (Toggle ToggleBold :: Text "'" :: flush)
+                    inlines afterQuotes [] (News.Types.Toggle News.Types.ToggleBold :: News.Types.Text "'" :: flush)
 
                 _ ->
-                    continue afterQuotes [ Toggle ToggleBoldItalic ]
+                    continue afterQuotes [ News.Types.Toggle News.Types.ToggleBoldItalic ]
 
         '<' :: rest ->
             case splitAtClose [ '>' ] rest of
@@ -740,7 +740,7 @@ inlines chars text done =
 {-| [[Article]], [[Article|label]], and a "trail" of letters straight after it
 ([[Israel]]i), which the label takes in.
 -}
-wikiLink : String -> String -> List Inline
+wikiLink : String -> String -> List News.Types.Inline
 wikiLink inside trail =
     let
         ( target, label ) =
@@ -764,7 +764,7 @@ wikiLink inside trail =
         []
 
     else
-        [ WikiLink
+        [ News.Types.WikiLink
             { article = article
             , label = plainText (parseInlines (String.trim label)) ++ trail
             }
@@ -773,22 +773,22 @@ wikiLink inside trail =
 
 {-| [<https://example.com/story> (Source)][https://example.com/story (Source)], where the label is optional.
 -}
-externalLink : String -> Inline
+externalLink : String -> News.Types.Inline
 externalLink inside =
     case String.indexes " " inside of
         space :: _ ->
-            ExternalLink
+            News.Types.ExternalLink
                 { url = String.left space inside
                 , label = plainText (parseInlines (String.dropLeft (space + 1) inside)) |> String.trim
                 }
 
         [] ->
-            ExternalLink { url = inside, label = inside }
+            News.Types.ExternalLink { url = inside, label = inside }
 
 
 {-| What a `{{template|...}}` stands for, for the ones these pages use inline.
 -}
-template : String -> List Inline
+template : String -> List News.Types.Inline
 template inside =
     let
         parts =
@@ -829,11 +829,11 @@ template inside =
             parseInlines (arg 2)
 
         "circa" ->
-            [ Text (String.trim ("c. " ++ arg 1)) ]
+            [ News.Types.Text (String.trim ("c. " ++ arg 1)) ]
 
         -- An "interlanguage link": an article English Wikipedia doesn't have yet.
         "ill" ->
-            [ WikiLink { article = arg 1, label = arg 1 } ]
+            [ News.Types.WikiLink { article = arg 1, label = arg 1 } ]
 
         "uss" ->
             ship "USS" positional
@@ -847,18 +847,18 @@ template inside =
 
 {-| {{convert|200|kg|lb}} is "200 kg", and {{convert|1|to|2|km}} is "1 to 2 km".
 -}
-convert : List String -> List Inline
+convert : List String -> List News.Types.Inline
 convert args =
     case args of
         from :: separator :: to :: unit :: _ ->
             if List.member separator [ "-", "–", "to", "and", "or", "by", "x", "×" ] then
-                [ Text (from ++ " " ++ dash separator ++ " " ++ to ++ " " ++ unit) ]
+                [ News.Types.Text (from ++ " " ++ dash separator ++ " " ++ to ++ " " ++ unit) ]
 
             else
-                [ Text (from ++ " " ++ separator) ]
+                [ News.Types.Text (from ++ " " ++ separator) ]
 
         from :: unit :: _ ->
-            [ Text (from ++ " " ++ unit) ]
+            [ News.Types.Text (from ++ " " ++ unit) ]
 
         _ ->
             []
@@ -876,14 +876,14 @@ dash separator =
 {-| {{USS|Abraham Lincoln|CVN-72}}: "USS Abraham Lincoln", linking to
 "USS Abraham Lincoln (CVN-72)".
 -}
-ship : String -> List String -> List Inline
+ship : String -> List String -> List News.Types.Inline
 ship prefix args =
     case args of
         name :: id :: _ ->
-            [ WikiLink { article = prefix ++ " " ++ name ++ " (" ++ id ++ ")", label = prefix ++ " " ++ name } ]
+            [ News.Types.WikiLink { article = prefix ++ " " ++ name ++ " (" ++ id ++ ")", label = prefix ++ " " ++ name } ]
 
         [ name ] ->
-            [ WikiLink { article = prefix ++ " " ++ name, label = prefix ++ " " ++ name } ]
+            [ News.Types.WikiLink { article = prefix ++ " " ++ name, label = prefix ++ " " ++ name } ]
 
         [] ->
             []
@@ -1050,22 +1050,22 @@ dropPrefix prefix text =
         text
 
 
-plainText : List Inline -> String
+plainText : List News.Types.Inline -> String
 plainText parts =
     parts
         |> List.map
             (\part ->
                 case part of
-                    Text text ->
+                    News.Types.Text text ->
                         text
 
-                    WikiLink link ->
+                    News.Types.WikiLink link ->
                         link.label
 
-                    ExternalLink link ->
+                    News.Types.ExternalLink link ->
                         link.label
 
-                    Toggle _ ->
+                    News.Types.Toggle _ ->
                         ""
             )
         |> String.concat
@@ -1073,11 +1073,11 @@ plainText parts =
 
 {-| Joins neighbouring Texts, which formatting and templates leave behind.
 -}
-mergeText : List Inline -> List Inline
+mergeText : List News.Types.Inline -> List News.Types.Inline
 mergeText parts =
     case parts of
-        (Text a) :: (Text b) :: rest ->
-            mergeText (Text (a ++ b) :: rest)
+        (News.Types.Text a) :: (News.Types.Text b) :: rest ->
+            mergeText (News.Types.Text (a ++ b) :: rest)
 
         first :: rest ->
             first :: mergeText rest

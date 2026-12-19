@@ -10,20 +10,20 @@ their left, or the same as the ones above them.
 
 -}
 
-import Array exposing (Array)
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Encode as BE
-import Image exposing (Pixels)
+import Array
+import Bytes
+import Bytes.Encode
+import Image
 import WebP
 
 
 {-| The WebP file of the pixels (each 0xRRGGBBAA, row by row; at most 16384 across and
 down).
 -}
-encode : Pixels -> Bytes
+encode : Image.Pixels -> Bytes.Bytes
 encode picture =
     let
-        argb : Array Int
+        argb : Array.Array Int
         argb =
             Array.map (\p -> p // 256 + modBy 256 p * 16777216) picture.pixels
 
@@ -80,14 +80,14 @@ encode picture =
         pad =
             List.repeat (modBy 2 size) 0
     in
-    BE.encode
-        (BE.sequence
-            [ BE.string "RIFF"
-            , BE.unsignedInt32 LE (4 + 8 + size + List.length pad)
-            , BE.string "WEBP"
-            , BE.string "VP8L"
-            , BE.unsignedInt32 LE size
-            , BE.sequence (List.map BE.unsignedInt8 (data ++ pad))
+    Bytes.Encode.encode
+        (Bytes.Encode.sequence
+            [ Bytes.Encode.string "RIFF"
+            , Bytes.Encode.unsignedInt32 Bytes.LE (4 + 8 + size + List.length pad)
+            , Bytes.Encode.string "WEBP"
+            , Bytes.Encode.string "VP8L"
+            , Bytes.Encode.unsignedInt32 Bytes.LE size
+            , Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 (data ++ pad))
             ]
         )
 
@@ -121,7 +121,7 @@ type Token
     | Copy Int Int
 
 
-tokenize : Int -> Array Int -> List Token
+tokenize : Int -> Array.Array Int -> List Token
 tokenize width pixels =
     let
         total : Int
@@ -147,11 +147,11 @@ tokenize width pixels =
             List.range 1 nearbyCodes
                 |> List.map (\code -> ( code, WebP.planeDistance width code ))
 
-        remember : Int -> Array Int -> Array Int
+        remember : Int -> Array.Array Int -> Array.Array Int
         remember p cache =
             Array.set (WebP.cacheIndex cacheBits p) p cache
 
-        rememberRun : Int -> Int -> Array Int -> Array Int
+        rememberRun : Int -> Int -> Array.Array Int -> Array.Array Int
         rememberRun from length cache =
             if length <= 0 then
                 cache
@@ -159,7 +159,7 @@ tokenize width pixels =
             else
                 rememberRun (from + 1) (length - 1) (remember (at from) cache)
 
-        go : Int -> Array Int -> List Token -> List Token
+        go : Int -> Array.Array Int -> List Token -> List Token
         go i cache done =
             if i >= total then
                 List.reverse done
@@ -263,8 +263,8 @@ channel place p =
 written (the width is 0 when there is only one symbol, which takes no bits).
 -}
 type alias Code =
-    { lengths : Array Int
-    , bits : Array ( Int, Int )
+    { lengths : Array.Array Int
+    , bits : Array.Array ( Int, Int )
     }
 
 
@@ -275,7 +275,7 @@ type alias Codes =
 makeCodes : List Token -> Codes
 makeCodes tokens =
     let
-        add : Int -> Array Int -> Array Int
+        add : Int -> Array.Array Int -> Array.Array Int
         add symbol counts =
             Array.set symbol ((Array.get symbol counts |> Maybe.withDefault 0) + 1) counts
 
@@ -316,10 +316,10 @@ makeCodes tokens =
     }
 
 
-codeOf : Int -> Array Int -> Code
+codeOf : Int -> Array.Array Int -> Code
 codeOf limit counts =
     let
-        lengths : Array Int
+        lengths : Array.Array Int
         lengths =
             codeLengths limit counts
 
@@ -330,7 +330,7 @@ codeOf limit counts =
                 |> List.map (\( symbol, length ) -> ( length, symbol ))
                 |> List.sort
 
-        assign : List ( Int, Int ) -> Int -> Int -> Array ( Int, Int ) -> Array ( Int, Int )
+        assign : List ( Int, Int ) -> Int -> Int -> Array.Array ( Int, Int ) -> Array.Array ( Int, Int )
         assign left code previous done =
             case left of
                 ( length, symbol ) :: rest ->
@@ -358,10 +358,10 @@ codeOf limit counts =
 {-| Huffman code lengths for these counts, at most `limit` long (counts are halved until
 they fit). A single symbol gets length 1.
 -}
-codeLengths : Int -> Array Int -> Array Int
+codeLengths : Int -> Array.Array Int -> Array.Array Int
 codeLengths limit counts =
     let
-        none : Array Int
+        none : Array.Array Int
         none =
             Array.repeat (Array.length counts) 0
 
@@ -372,11 +372,11 @@ codeLengths limit counts =
                 |> List.map (\( symbol, n ) -> ( n, [ symbol ] ))
                 |> List.sortBy Tuple.first
 
-        deeper : List Int -> Array Int -> Array Int
+        deeper : List Int -> Array.Array Int -> Array.Array Int
         deeper symbols depths =
             List.foldl (\s d -> Array.set s ((Array.get s d |> Maybe.withDefault 0) + 1) d) depths symbols
 
-        merge : List ( Int, List Int ) -> Array Int -> Array Int
+        merge : List ( Int, List Int ) -> Array.Array Int -> Array.Array Int
         merge trees depths =
             case trees of
                 ( a, aSymbols ) :: ( b, bSymbols ) :: rest ->
@@ -385,7 +385,7 @@ codeLengths limit counts =
                 _ ->
                     depths
 
-        lengths : Array Int
+        lengths : Array.Array Int
         lengths =
             case leaves of
                 [ ( _, [ symbol ] ) ] ->
@@ -425,7 +425,7 @@ codeLengthOrder =
 {-| A code, as its symbols' lengths: a "simple" code for one symbol below 256 (or none),
 otherwise the lengths themselves, run-length coded with a code of their own.
 -}
-writeLengths : Array Int -> Writer -> Writer
+writeLengths : Array.Array Int -> Writer -> Writer
 writeLengths lengths writer =
     let
         used : List Int
@@ -452,7 +452,7 @@ writeLengths lengths writer =
             writeNormal lengths writer
 
 
-writeNormal : Array Int -> Writer -> Writer
+writeNormal : Array.Array Int -> Writer -> Writer
 writeNormal lengths writer =
     let
         runs : List { symbol : Int, extraBits : Int, extra : Int }

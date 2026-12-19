@@ -8,11 +8,11 @@ pictures this reads are small, and it reads them once as a program starts.
 
 -}
 
-import Array exposing (Array)
+import Array
 import Bitwise
 import ByteWords
-import Bytes exposing (Bytes)
-import FlatArray exposing (FlatArray)
+import Bytes
+import FlatArray
 
 
 {-| A picture: `width` x `height` pixels, row by row, each 0xAARRGGBB.
@@ -20,7 +20,7 @@ import FlatArray exposing (FlatArray)
 type alias Image =
     { width : Int
     , height : Int
-    , argb : Array Int
+    , argb : Array.Array Int
     }
 
 
@@ -42,7 +42,7 @@ pixel x y image =
 
 {-| The picture's pixels as Image.Pixels has them: each 0xRRGGBBAA.
 -}
-toPixels : Image -> { width : Int, height : Int, pixels : Array Int }
+toPixels : Image -> { width : Int, height : Int, pixels : Array.Array Int }
 toPixels image =
     { width = image.width
     , height = image.height
@@ -52,7 +52,7 @@ toPixels image =
 
 {-| A WebP file's picture, if it is a lossless one this can read.
 -}
-decode : Bytes -> Maybe Image
+decode : Bytes.Bytes -> Maybe Image
 decode bytes =
     let
         words =
@@ -70,14 +70,14 @@ decode bytes =
 
 {-| The four characters at this byte.
 -}
-fourCc : FlatArray Int -> Int -> String
+fourCc : FlatArray.FlatArray Int -> Int -> String
 fourCc words at =
     List.range at (at + 3)
         |> List.map (\i -> Char.fromCode (ByteWords.byteAt i words))
         |> String.fromList
 
 
-u32At : FlatArray Int -> Int -> Int
+u32At : FlatArray.FlatArray Int -> Int -> Int
 u32At words at =
     List.foldr (\i acc -> acc * 256 + ByteWords.byteAt (at + i) words) 0 [ 0, 1, 2, 3 ]
 
@@ -85,7 +85,7 @@ u32At words at =
 {-| Walks the RIFF chunks from this byte to the VP8L one (an extended file, VP8X, has
 others first).
 -}
-findVp8l : FlatArray Int -> Int -> Int -> Maybe Image
+findVp8l : FlatArray.FlatArray Int -> Int -> Int -> Maybe Image
 findVp8l words size at =
     if at + 8 > size then
         Nothing
@@ -109,7 +109,7 @@ findVp8l words size at =
 {-| `n` bits (at most 24) from bit `pos` on, the first the lowest: bits are taken from
 each byte lowest first.
 -}
-bitsAt : FlatArray Int -> Int -> Int -> Int
+bitsAt : FlatArray.FlatArray Int -> Int -> Int -> Int
 bitsAt words pos n =
     let
         k =
@@ -131,7 +131,7 @@ bitsAt words pos n =
     Bitwise.and value (Bitwise.shiftLeftBy n 1 - 1)
 
 
-wordAt : Int -> FlatArray Int -> Int
+wordAt : Int -> FlatArray.FlatArray Int -> Int
 wordAt k words =
     FlatArray.get k words |> Maybe.withDefault 0
 
@@ -139,7 +139,7 @@ wordAt k words =
 {-| Where reading has got to, and the words read from.
 -}
 type alias Reader =
-    { words : FlatArray Int, pos : Int }
+    { words : FlatArray.FlatArray Int, pos : Int }
 
 
 read : Int -> Reader -> ( Int, Reader )
@@ -151,7 +151,7 @@ read n r =
 -- THE BITSTREAM
 
 
-vp8l : FlatArray Int -> Int -> Maybe Image
+vp8l : FlatArray.FlatArray Int -> Int -> Maybe Image
 vp8l words pos =
     let
         r0 =
@@ -201,10 +201,10 @@ their size bits, image of blocks and its width; colour indexing with its colour 
 and width bits.
 -}
 type Transform
-    = Predictor Int (Array Int) Int
-    | ColorTransform Int (Array Int) Int
+    = Predictor Int (Array.Array Int) Int
+    | ColorTransform Int (Array.Array Int) Int
     | SubtractGreen
-    | ColorIndexing (Array Int) Int
+    | ColorIndexing (Array.Array Int) Int
 
 
 {-| The transforms, last read first (the order they are undone in), and the width the
@@ -276,7 +276,7 @@ divRoundUp n bits =
 
 {-| A predictor or colour transform's image of blocks: its size bits, pixels and width.
 -}
-blockImage : Int -> Int -> Reader -> Maybe ( { bits : Int, image : Array Int, width : Int }, Reader )
+blockImage : Int -> Int -> Reader -> Maybe ( { bits : Int, image : Array.Array Int, width : Int }, Reader )
 blockImage xSize height r =
     let
         ( bitsMinus2, r1 ) =
@@ -294,7 +294,7 @@ blockImage xSize height r =
 
 {-| The colour table: each entry is the one before plus itself, channel by channel.
 -}
-undoDeltas : Array Int -> Array Int
+undoDeltas : Array.Array Int -> Array.Array Int
 undoDeltas table =
     Array.foldl
         (\p ( prev, acc ) ->
@@ -323,7 +323,7 @@ type alias Group =
 {-| An entropy-coded image: `main` for the picture itself (which may have several groups
 of codes), otherwise one of the transforms' images.
 -}
-imageStream : Bool -> Int -> Int -> Reader -> Maybe ( Array Int, Reader )
+imageStream : Bool -> Int -> Int -> Reader -> Maybe ( Array.Array Int, Reader )
 imageStream main xSize ySize r =
     let
         ( hasCache, r1 ) =
@@ -403,7 +403,7 @@ imageStream main xSize ySize r =
                 )
 
 
-readGroups : Int -> Int -> List Group -> Reader -> Maybe ( Array Group, Reader )
+readGroups : Int -> Int -> List Group -> Reader -> Maybe ( Array.Array Group, Reader )
 readGroups greenSize count done r =
     if count == 0 then
         Just ( Array.fromList (List.reverse done), r )
@@ -438,13 +438,13 @@ readGroups greenSize count done r =
 type alias Context =
     { xSize : Int
     , total : Int
-    , groups : Array Group
-    , entropy : Maybe { bits : Int, width : Int, groups : Array Int }
+    , groups : Array.Array Group
+    , entropy : Maybe { bits : Int, width : Int, groups : Array.Array Int }
     , cacheBits : Int
     }
 
 
-decodePixels : Context -> Int -> Array Int -> Array Int -> Reader -> Maybe ( Array Int, Reader )
+decodePixels : Context -> Int -> Array.Array Int -> Array.Array Int -> Reader -> Maybe ( Array.Array Int, Reader )
 decodePixels ctx at cache out r =
     if at >= ctx.total then
         Just ( out, r )
@@ -538,7 +538,7 @@ decodePixels ctx at cache out r =
                             Nothing
 
 
-copy : Context -> Int -> Int -> Array Int -> Array Int -> ( Array Int, Array Int )
+copy : Context -> Int -> Int -> Array.Array Int -> Array.Array Int -> ( Array.Array Int, Array.Array Int )
 copy ctx from length out cache =
     if length <= 0 then
         ( out, cache )
@@ -553,7 +553,7 @@ copy ctx from length out cache =
 
 {-| The colour cache with this pixel in it.
 -}
-cached : Context -> Int -> Array Int -> Array Int
+cached : Context -> Int -> Array.Array Int -> Array.Array Int
 cached ctx p cache =
     if ctx.cacheBits == 0 then
         cache
@@ -621,7 +621,7 @@ planeDistance xSize code =
                 1
 
 
-distanceMap : Array ( Int, Int )
+distanceMap : Array.Array ( Int, Int )
 distanceMap =
     Array.fromList
         [ ( 0, 1 )
@@ -756,7 +756,7 @@ order of their codes; or the one symbol of a code that takes no bits.
 -}
 type Code
     = Only Int
-    | Canonical (FlatArray Int) (FlatArray Int)
+    | Canonical (FlatArray.FlatArray Int) (FlatArray.FlatArray Int)
 
 
 {-| A code from each symbol's code length (0 for one not used).
@@ -796,7 +796,7 @@ readSymbol code r =
             canonical counts symbols r 1 0 0 0
 
 
-canonical : FlatArray Int -> FlatArray Int -> Reader -> Int -> Int -> Int -> Int -> ( Int, Reader )
+canonical : FlatArray.FlatArray Int -> FlatArray.FlatArray Int -> Reader -> Int -> Int -> Int -> Int -> ( Int, Reader )
 canonical counts symbols r length code0 first index =
     if length > 15 then
         ( -1, r )
@@ -1013,7 +1013,7 @@ clamp255 =
     clamp 0 255
 
 
-undo : Int -> Int -> Transform -> Array Int -> Array Int
+undo : Int -> Int -> Transform -> Array.Array Int -> Array.Array Int
 undo width height transform image =
     case transform of
         SubtractGreen ->

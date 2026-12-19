@@ -6,8 +6,8 @@ by averaging several rows of samples a pixel and the exact width of each span in
 a pixel half covered gets half the colour's alpha. The layers go over each other in order.
 -}
 
-import Array exposing (Array)
-import VectorEditor.Fill as Fill exposing (Edge, Point)
+import Array
+import VectorEditor.Fill
 
 
 type alias Layer =
@@ -15,7 +15,7 @@ type alias Layer =
     , green : Int
     , blue : Int
     , alpha : Int
-    , polygons : List (List Point)
+    , polygons : List (List VectorEditor.Fill.Point)
     }
 
 
@@ -34,13 +34,13 @@ clear =
 The polygons are in pixels, from the picture's top left corner. `samples` rows of samples a
 pixel.
 -}
-raster : { size : Int, samples : Int } -> List Layer -> Array Int
+raster : { size : Int, samples : Int } -> List Layer -> Array.Array Int
 raster { size, samples } layers =
     List.foldl
         (\layer pixels ->
             let
                 covered =
-                    coverage size samples (Fill.edges layer.polygons)
+                    coverage size samples (VectorEditor.Fill.edges layer.polygons)
             in
             Array.indexedMap (\i pixel -> over layer (Array.get i covered |> Maybe.withDefault 0) pixel) pixels
         )
@@ -83,7 +83,7 @@ pack pixel =
 
 {-| How much of each pixel the edges' inside covers, 0 to 1, row by row.
 -}
-coverage : Int -> Int -> List Edge -> Array Float
+coverage : Int -> Int -> List VectorEditor.Fill.Edge -> Array.Array Float
 coverage size samples edges =
     List.range 0 (size - 1)
         |> List.concatMap
@@ -112,17 +112,17 @@ coverage size samples edges =
 
 {-| Where the edges that go over a row of samples cross it, from left to right.
 -}
-crossings : Float -> List Edge -> List Float
+crossings : Float -> List VectorEditor.Fill.Edge -> List Float
 crossings y edges =
     List.filter (\edge -> edge.y0 <= y && y < edge.y1) edges
-        |> List.map (\edge -> Fill.xAt edge y)
+        |> List.map (\edge -> VectorEditor.Fill.xAt edge y)
         |> List.sort
 
 
 {-| Adds how much of each pixel of a row the spans between the crossings (first to second,
 third to fourth...) cover.
 -}
-addSpans : Int -> List Float -> Array Float -> Array Float
+addSpans : Int -> List Float -> Array.Array Float -> Array.Array Float
 addSpans size xs sums =
     case xs of
         left :: right :: rest ->
@@ -132,7 +132,7 @@ addSpans size xs sums =
             sums
 
 
-addSpan : Int -> Float -> Float -> Array Float -> Array Float
+addSpan : Int -> Float -> Float -> Array.Array Float -> Array.Array Float
 addSpan size left right sums =
     List.range (max 0 (floor left)) (min (size - 1) (ceiling right - 1))
         |> List.foldl

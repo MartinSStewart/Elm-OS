@@ -1,36 +1,36 @@
 module MidiFileTest exposing (suite)
 
 import Audio
-import Bytes exposing (Bytes)
-import Bytes.Encode as BE
+import Bytes
+import Bytes.Encode
 import Effect
 import Expect
 import LargeData
 import MidiViewer
-import MidiViewer.MidiFile as MidiFile
+import MidiViewer.MidiFile
 import MidiViewer.Songs
-import MidiViewer.Types exposing (UiId(..))
-import Test exposing (Test)
+import MidiViewer.Types
+import Test
 import Time
 
 
 {-| A MIDI file: the header (format, division) and each track's bytes, which should end
 with the end-of-track event.
 -}
-file : Int -> Int -> List (List Int) -> Bytes
+file : Int -> Int -> List (List Int) -> Bytes.Bytes
 file format division tracks =
-    BE.encode
-        (BE.sequence
-            (BE.string "MThd"
-                :: BE.unsignedInt32 Bytes.BE 6
-                :: BE.unsignedInt16 Bytes.BE format
-                :: BE.unsignedInt16 Bytes.BE (List.length tracks)
-                :: BE.unsignedInt16 Bytes.BE division
+    Bytes.Encode.encode
+        (Bytes.Encode.sequence
+            (Bytes.Encode.string "MThd"
+                :: Bytes.Encode.unsignedInt32 Bytes.BE 6
+                :: Bytes.Encode.unsignedInt16 Bytes.BE format
+                :: Bytes.Encode.unsignedInt16 Bytes.BE (List.length tracks)
+                :: Bytes.Encode.unsignedInt16 Bytes.BE division
                 :: List.concatMap
                     (\track ->
-                        [ BE.string "MTrk"
-                        , BE.unsignedInt32 Bytes.BE (List.length track)
-                        , BE.sequence (List.map BE.unsignedInt8 track)
+                        [ Bytes.Encode.string "MTrk"
+                        , Bytes.Encode.unsignedInt32 Bytes.BE (List.length track)
+                        , Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 track)
                         ]
                     )
                     tracks
@@ -45,14 +45,14 @@ endOfTrack =
 
 {-| (note, start ms, end ms) of each note.
 -}
-times : Bytes -> Result String (List ( Int, Int, Int ))
+times : Bytes.Bytes -> Result String (List ( Int, Int, Int ))
 times data =
-    MidiFile.fromBytes data |> Result.map (\song -> List.map (\n -> ( n.note, n.startMs, n.endMs )) song.notes)
+    MidiViewer.MidiFile.fromBytes data |> Result.map (\song -> List.map (\n -> ( n.note, n.startMs, n.endMs )) song.notes)
 
 
 {-| A song of four notes, a second apart, each half a second long (C4 D4 E4 F4).
 -}
-fourNotes : Bytes
+fourNotes : Bytes.Bytes
 fourNotes =
     file 0
         96
@@ -82,14 +82,14 @@ position now model =
     model.song |> Maybe.map (\song -> song.position + (Maybe.map2 (\since t -> Time.posixToMillis t - Time.posixToMillis since) song.playingSince (at now) |> Maybe.withDefault 0))
 
 
-click : Maybe Time.Posix -> UiId -> MidiViewer.Model -> MidiViewer.Model
+click : Maybe Time.Posix -> MidiViewer.Types.UiId -> MidiViewer.Model -> MidiViewer.Model
 click now id model =
     MidiViewer.onClick now id model |> Tuple.first
 
 
 {-| Opening a file from a stick: the effects of each click, and the model after.
 -}
-browse : List ( UiId, Maybe ( String, Maybe (List String) ) ) -> ( List (List Effect.Effect), MidiViewer.Model )
+browse : List ( MidiViewer.Types.UiId, Maybe ( String, Maybe (List String) ) ) -> ( List (List Effect.Effect), MidiViewer.Model )
 browse steps =
     List.foldl
         (\( id, answer ) ( effects, model ) ->
@@ -117,7 +117,7 @@ sounds now model =
     MidiViewer.audio (at now) model |> Audio.voices |> Tuple.first |> List.length
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "MidiFile"
         [ Test.test "four notes, read"
@@ -129,18 +129,18 @@ suite =
         , Test.test "playing moves on with the clock, and pausing keeps the place"
             (\_ ->
                 loaded
-                    |> click (at 0) PlayButton
-                    |> click (at 1500) PlayButton
+                    |> click (at 0) MidiViewer.Types.PlayButton
+                    |> click (at 1500) MidiViewer.Types.PlayButton
                     |> position 5000
                     |> Expect.equal (Just 1500)
             )
         , Test.test "Space goes back to the start point and waits, space again plays"
             (\_ ->
                 loaded
-                    |> click (at 0) ForwardButton
-                    |> click (at 0) BackButton
-                    |> click (at 0) PlayButton
-                    |> click (at 2200) SetStartButton
+                    |> click (at 0) MidiViewer.Types.ForwardButton
+                    |> click (at 0) MidiViewer.Types.BackButton
+                    |> click (at 0) MidiViewer.Types.PlayButton
+                    |> click (at 2200) MidiViewer.Types.SetStartButton
                     |> MidiViewer.spacebar (at 3000)
                     |> MidiViewer.spacebar (at 3000)
                     |> position 3500
@@ -150,18 +150,18 @@ suite =
             (\_ ->
                 let
                     playing =
-                        click (at 0) PlayButton loaded
+                        click (at 0) MidiViewer.Types.PlayButton loaded
                 in
-                [ sounds 100 loaded, sounds 100 playing, sounds 100 (click (at 0) MuteButton playing) ]
+                [ sounds 100 loaded, sounds 100 playing, sounds 100 (click (at 0) MidiViewer.Types.MuteButton playing) ]
                     |> Expect.equal [ 0, 4, 0 ]
             )
         , Test.test "notes from before where it starts playing don't sound"
             (\_ ->
                 loaded
-                    |> click (at 0) ForwardButton
-                    |> click (at 0) BackButton
-                    |> click (at 0) PlayButton
-                    |> click (at 1200) SetStartButton
+                    |> click (at 0) MidiViewer.Types.ForwardButton
+                    |> click (at 0) MidiViewer.Types.BackButton
+                    |> click (at 0) MidiViewer.Types.PlayButton
+                    |> click (at 1200) MidiViewer.Types.SetStartButton
                     |> MidiViewer.spacebar (at 5000)
                     |> MidiViewer.spacebar (at 5000)
                     |> sounds 5000
@@ -172,9 +172,9 @@ suite =
                 let
                     ( effects, model ) =
                         browse
-                            [ ( OpenFileButton, Just ( "/media", Just [ "sdb1" ] ) )
-                            , ( FileEntry "sdb1", Just ( "/media/sdb1", Just [ ".Trashes", "Songs", "System Volume Information", "notes.txt", "Waltz.MID" ] ) )
-                            , ( FileEntry "Waltz.MID", Nothing )
+                            [ ( MidiViewer.Types.OpenFileButton, Just ( "/media", Just [ "sdb1" ] ) )
+                            , ( MidiViewer.Types.FileEntry "sdb1", Just ( "/media/sdb1", Just [ ".Trashes", "Songs", "System Volume Information", "notes.txt", "Waltz.MID" ] ) )
+                            , ( MidiViewer.Types.FileEntry "Waltz.MID", Nothing )
                             ]
 
                     opened =
@@ -190,14 +190,14 @@ suite =
         , Test.test "every built-in song reads"
             (\_ ->
                 MidiViewer.Songs.builtIn
-                    |> List.map (\song -> ( song.name, MidiFile.fromBytes (LargeData.get song.file) |> Result.map (\read -> List.length read.notes > 100) ))
+                    |> List.map (\song -> ( song.name, MidiViewer.MidiFile.fromBytes (LargeData.get song.file) |> Result.map (\read -> List.length read.notes > 100) ))
                     |> Expect.equal (List.map (\song -> ( song.name, Ok True )) MidiViewer.Songs.builtIn)
             )
         , Test.test "a file that isn't a folder, clicked, goes back up and says so"
             (\_ ->
                 browse
-                    [ ( OpenFileButton, Just ( "/media", Just [ "sdb1" ] ) )
-                    , ( FileEntry "sdb1", Just ( "/media/sdb1", Nothing ) )
+                    [ ( MidiViewer.Types.OpenFileButton, Just ( "/media", Just [ "sdb1" ] ) )
+                    , ( MidiViewer.Types.FileEntry "sdb1", Just ( "/media/sdb1", Nothing ) )
                     ]
                     |> Tuple.second
                     |> .browser
@@ -254,8 +254,8 @@ suite =
             )
         , Test.test "not a MIDI file"
             (\_ ->
-                BE.encode (BE.string "hello there, this is text")
-                    |> MidiFile.fromBytes
+                Bytes.Encode.encode (Bytes.Encode.string "hello there, this is text")
+                    |> MidiViewer.MidiFile.fromBytes
                     |> Result.map .durationMs
                     |> Expect.equal (Err "This isn't a MIDI file (it doesn't start with MThd).")
             )

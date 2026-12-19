@@ -9,12 +9,12 @@ import Expect
 import Paint
 import Paint.Types
 import Sprites
-import Test exposing (Test)
-import Units exposing (UiPixels)
+import Test
+import Units
 import Wire
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Paint fill"
         [ Test.test "the biggest canvas (9 MB), drawn on ten times, is under 1 MB in a snapshot, and undoes"
@@ -259,7 +259,7 @@ fillModel radius =
     { init | tool = Paint.Types.Fill, color = red, brush = radius }
 
 
-window : Coord.Coord UiPixels
+window : Coord.Coord Units.UiPixels
 window =
     Coord.xy 1100 800
 

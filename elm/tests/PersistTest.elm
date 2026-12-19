@@ -1,11 +1,11 @@
 module PersistTest exposing (suite)
 
-import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes
+import Bytes.Decode
+import Bytes.Encode
 import Coord
-import Dict exposing (Dict)
-import Effect exposing (Effect)
+import Dict
+import Effect
 import ElmOs
 import Expect
 import HostMessage
@@ -13,7 +13,7 @@ import Main
 import Network
 import Network.Types
 import Persist
-import Test exposing (Test)
+import Test
 import Time
 import Unsafe
 import Wire
@@ -64,13 +64,13 @@ hostMsg =
 with its number), the number of the last message logged, and other files by path.
 -}
 type alias Host =
-    { snapshot : Maybe Bytes
+    { snapshot : Maybe Bytes.Bytes
 
     -- The snapshot file is cut short or isn't its CRC-32 (the host checks them).
     , damaged : Bool
     , log : List ( Int, HostIn )
     , last : Int
-    , files : Dict String Bytes
+    , files : Dict.Dict String Bytes.Bytes
     }
 
 
@@ -114,7 +114,7 @@ run upto queue ( state, host ) =
             run upto (rest ++ answers) ( next, nextHost )
 
 
-hostEffect : Int -> Effect -> ( List (Persist.Msg Main.Msg), Host ) -> ( List (Persist.Msg Main.Msg), Host )
+hostEffect : Int -> Effect.Effect -> ( List (Persist.Msg Main.Msg), Host ) -> ( List (Persist.Msg Main.Msg), Host )
 hostEffect upto effect ( answers, host ) =
     case effect of
         Effect.ReadSnapshot ->
@@ -223,9 +223,9 @@ restartedAt15 =
     directMsgs (List.map hostMsg (List.take 15 session) ++ [ Main.persistConfig.httpInterrupted "geo" ] ++ List.map hostMsg (List.drop 15 session))
 
 
-text : String -> Bytes
+text : String -> Bytes.Bytes
 text string =
-    BE.encode (BE.string string)
+    Bytes.Encode.encode (Bytes.Encode.string string)
 
 
 pending : Host -> List String
@@ -233,7 +233,7 @@ pending host =
     (Persist.restore Main.persistConfig ElmOs.codecs host.snapshot).pending
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Persist"
         [ Test.test "CRC-32 is zlib's"
@@ -247,7 +247,7 @@ suite =
                         direct session
                 in
                 Wire.toBytes (ElmOs.codecs.encodeModel model)
-                    |> BD.decode ElmOs.codecs.modelDecoder
+                    |> Bytes.Decode.decode ElmOs.codecs.modelDecoder
                     |> Expect.equal (Just model)
             )
         , Test.test "restoring gives the Model as it was"

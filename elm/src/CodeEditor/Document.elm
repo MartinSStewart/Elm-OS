@@ -46,12 +46,12 @@ text).
 
 -}
 
-import Array exposing (Array)
+import Array
 import ElmSyntax
 
 
 type alias Document =
-    { chunks : Array Chunk
+    { chunks : Array.Array Chunk
 
     -- Characters, counting each line break as one.
     , length : Int
@@ -64,7 +64,7 @@ type alias Document =
 
 
 type alias Chunk =
-    { lines : Array Line
+    { lines : Array.Array Line
 
     -- Characters, each line counting one more for its line break.
     , chars : Int
@@ -174,7 +174,7 @@ chunksOfHelper columns ls done =
             chunksOfHelper columns (List.drop chunkSize ls) (makeChunk columns (Array.fromList (List.take chunkSize ls)) :: done)
 
 
-makeChunk : Int -> Array Line -> Chunk
+makeChunk : Int -> Array.Array Line -> Chunk
 makeChunk columns ls =
     Array.foldl
         (\l chunk ->
@@ -235,7 +235,7 @@ chunkOfLine n document =
     chunkOfLineHelper n 0 0 document.chunks
 
 
-chunkOfLineHelper : Int -> Int -> Int -> Array Chunk -> ( Chunk, Int )
+chunkOfLineHelper : Int -> Int -> Int -> Array.Array Chunk -> ( Chunk, Int )
 chunkOfLineHelper n i first chunks =
     case Array.get i chunks of
         Just chunk ->
@@ -256,7 +256,7 @@ lineStart n document =
     lineStartHelper (clamp 0 (document.lineCount - 1) n) 0 0 0 document.chunks
 
 
-lineStartHelper : Int -> Int -> Int -> Int -> Array Chunk -> Int
+lineStartHelper : Int -> Int -> Int -> Int -> Array.Array Chunk -> Int
 lineStartHelper n i first at chunks =
     case Array.get i chunks of
         Just chunk ->
@@ -287,7 +287,7 @@ position index document =
     positionHelper (clamp 0 document.length index) 0 0 0 document.chunks
 
 
-positionHelper : Int -> Int -> Int -> Int -> Array Chunk -> ( Int, Int )
+positionHelper : Int -> Int -> Int -> Int -> Array.Array Chunk -> ( Int, Int )
 positionHelper index i first at chunks =
     case Array.get i chunks of
         Just chunk ->
@@ -331,7 +331,7 @@ lines from count document =
     linesHelper start end 0 0 document.chunks []
 
 
-linesHelper : Int -> Int -> Int -> Int -> Array Chunk -> List ( Int, Line ) -> List ( Int, Line )
+linesHelper : Int -> Int -> Int -> Int -> Array.Array Chunk -> List ( Int, Line ) -> List ( Int, Line )
 linesHelper from to i first chunks done =
     if first >= to then
         List.reverse done
@@ -510,7 +510,7 @@ firstRowOf columns n document =
     firstRowOfHelper columns (clamp 0 (document.lineCount - 1) n) 0 0 0 document.chunks
 
 
-firstRowOfHelper : Int -> Int -> Int -> Int -> Int -> Array Chunk -> Int
+firstRowOfHelper : Int -> Int -> Int -> Int -> Int -> Array.Array Chunk -> Int
 firstRowOfHelper columns n i first row chunks =
     case Array.get i chunks of
         Just chunk ->
@@ -542,7 +542,7 @@ rowAt columns row document =
     rowAtHelper columns (max 0 row) 0 0 0 document.chunks
 
 
-rowAtHelper : Int -> Int -> Int -> Int -> Int -> Array Chunk -> ( Int, Int )
+rowAtHelper : Int -> Int -> Int -> Int -> Int -> Array.Array Chunk -> ( Int, Int )
 rowAtHelper columns row i first at chunks =
     case Array.get i chunks of
         Just chunk ->
@@ -926,7 +926,7 @@ chunkIndexOfLine n document =
     chunkIndexOfLineHelper n 0 0 document.chunks
 
 
-chunkIndexOfLineHelper : Int -> Int -> Int -> Array Chunk -> ( Int, Int )
+chunkIndexOfLineHelper : Int -> Int -> Int -> Array.Array Chunk -> ( Int, Int )
 chunkIndexOfLineHelper n i first chunks =
     case Array.get i chunks of
         Just chunk ->

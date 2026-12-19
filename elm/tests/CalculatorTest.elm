@@ -1,10 +1,10 @@
 module CalculatorTest exposing (suite)
 
 import Calculator
-import Calculator.Types exposing (Key(..), Operator(..))
+import Calculator.Types
 import Expect
 import Keyboard
-import Test exposing (Test)
+import Test
 
 
 {-| Presses keys as typed on a keyboard, plus `n` for ± and `<` for Del.
@@ -16,10 +16,10 @@ run keys =
             (\char ->
                 case char of
                     'n' ->
-                        Just Negate
+                        Just Calculator.Types.Negate
 
                     '<' ->
-                        Just Backspace
+                        Just Calculator.Types.Backspace
 
                     _ ->
                         Calculator.fromKeyboard (Keyboard.Character (String.fromChar char))
@@ -27,13 +27,13 @@ run keys =
         |> List.foldl Calculator.press Calculator.init
 
 
-shows : String -> String -> Test
+shows : String -> String -> Test.Test
 shows keys expected =
     Test.test (keys ++ " shows " ++ expected)
         (\_ -> Calculator.display (run keys) |> Expect.equal expected)
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Calculator"
         [ Test.describe "typing"
@@ -101,15 +101,15 @@ suite =
             ]
         , Test.describe "keyboard"
             [ Test.test "Enter is equals"
-                (\_ -> Calculator.fromKeyboard Keyboard.Enter |> Expect.equal (Just Equals))
+                (\_ -> Calculator.fromKeyboard Keyboard.Enter |> Expect.equal (Just Calculator.Types.Equals))
             , Test.test "Escape clears"
-                (\_ -> Calculator.fromKeyboard Keyboard.Escape |> Expect.equal (Just Clear))
+                (\_ -> Calculator.fromKeyboard Keyboard.Escape |> Expect.equal (Just Calculator.Types.Clear))
             , Test.test "number pad plus"
-                (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = False, capsLock = False } 78) |> Expect.equal (Just (Operator Add)))
+                (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = False, capsLock = False } 78) |> Expect.equal (Just (Calculator.Types.Operator Calculator.Types.Add)))
             , Test.test "number pad 7"
-                (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = False, capsLock = False } 71) |> Expect.equal (Just (Digit 7)))
+                (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = False, capsLock = False } 71) |> Expect.equal (Just (Calculator.Types.Digit 7)))
             , Test.test "shift 8 is times"
-                (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = True, capsLock = False } 9) |> Expect.equal (Just (Operator Multiply)))
+                (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = True, capsLock = False } 9) |> Expect.equal (Just (Calculator.Types.Operator Calculator.Types.Multiply)))
             , Test.test "letters do nothing"
                 (\_ -> Calculator.fromKeyboard (Keyboard.Character "q") |> Expect.equal Nothing)
             ]

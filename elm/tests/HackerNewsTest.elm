@@ -1,20 +1,20 @@
 module HackerNewsTest exposing (suite)
 
-import Bytes exposing (Bytes)
+import Bytes
 import Bytes.Decode
 import Bytes.Encode
-import Coord exposing (Coord)
+import Coord
 import Expect
-import HackerNews exposing (HackerNewsState(..))
-import HackerNews.Types exposing (PostId(..))
+import HackerNews
+import HackerNews.Types
 import LargeData
 import SeqDict
 import Sprite
-import Test exposing (Test)
+import Test
 import Time
 import Ui
-import UiId exposing (UiId)
-import Units exposing (DevicePixels)
+import UiId
+import Units
 import Wire
 
 
@@ -23,7 +23,7 @@ import Wire
 openPosts : Int -> HackerNews.Model -> HackerNews.Model
 openPosts n model =
     List.range 1 n
-        |> List.foldl (\i acc -> HackerNews.onClick (HackerNews.Types.PostButton (PostId (String.fromInt i))) acc |> Tuple.first) model
+        |> List.foldl (\i acc -> HackerNews.onClick (HackerNews.Types.PostButton (HackerNews.Types.PostId (String.fromInt i))) acc |> Tuple.first) model
 
 
 respond : HackerNews.HttpRequestId -> String -> HackerNews.Model -> HackerNews.Model
@@ -50,7 +50,7 @@ commentsPage =
         ++ "<div class=\"comment\"><div class=\"commtext c00\">black text</div></div></td></tr></table>"
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "HackerNews"
         [ Test.test "keeps the comments of the 10 posts opened last"
@@ -61,7 +61,7 @@ suite =
                     |> List.sortBy HackerNews.postIdToString
                     |> Expect.equal
                         (List.map
-                            (\int -> String.fromInt int |> PostId)
+                            (\int -> String.fromInt int |> HackerNews.Types.PostId)
                             (List.range 3 12)
                             |> List.sortBy HackerNews.postIdToString
                         )
@@ -69,18 +69,18 @@ suite =
         , Test.test "opening a post again keeps it"
             (\() ->
                 openPosts 10 HackerNews.init
-                    |> HackerNews.onClick (HackerNews.Types.PostButton (PostId "1"))
+                    |> HackerNews.onClick (HackerNews.Types.PostButton (HackerNews.Types.PostId "1"))
                     |> Tuple.first
-                    |> HackerNews.onClick (HackerNews.Types.PostButton (PostId "11"))
+                    |> HackerNews.onClick (HackerNews.Types.PostButton (HackerNews.Types.PostId "11"))
                     |> Tuple.first
                     |> .comments
-                    |> SeqDict.member (PostId "1")
+                    |> SeqDict.member (HackerNews.Types.PostId "1")
                     |> Expect.equal True
             )
         , Test.test "reads the comment counts of the posts"
             (\() ->
                 case respond HackerNews.TopPostsRequest frontPage HackerNews.init |> .data of
-                    Loaded posts ->
+                    HackerNews.Loaded posts ->
                         List.map (\post -> ( post.title, post.comments )) posts
                             |> Expect.equal [ ( "First", 1 ), ( "Second", 16 ), ( "Third", 0 ) ]
 
@@ -95,9 +95,9 @@ suite =
                     saved : String
                     saved =
                         HackerNews.init
-                            |> HackerNews.onClick (HackerNews.Types.PostButton (PostId "5"))
+                            |> HackerNews.onClick (HackerNews.Types.PostButton (HackerNews.Types.PostId "5"))
                             |> Tuple.first
-                            |> respond (HackerNews.GetPostRequest (PostId "5")) commentsPage
+                            |> respond (HackerNews.GetPostRequest (HackerNews.Types.PostId "5")) commentsPage
                             |> HackerNews.w3_encode_Model
                             |> Wire.toBytes
                             |> latin1
@@ -156,32 +156,32 @@ suite =
 commentsModel : HackerNews.Model
 commentsModel =
     HackerNews.init
-        |> HackerNews.onClick (HackerNews.Types.PostButton (PostId "5"))
+        |> HackerNews.onClick (HackerNews.Types.PostButton (HackerNews.Types.PostId "5"))
         |> Tuple.first
-        |> respond (HackerNews.GetPostRequest (PostId "5")) commentsPage
+        |> respond (HackerNews.GetPostRequest (HackerNews.Types.PostId "5")) commentsPage
 
 
-screen : Coord DevicePixels
+screen : Coord.Coord Units.DevicePixels
 screen =
     Coord.xy 1920 1080
 
 
-uiScreen : Coord Units.UiPixels
+uiScreen : Coord.Coord Units.UiPixels
 uiScreen =
     Coord.toUi (Units.scaleFor (Coord.x screen)) screen
 
 
-view : Ui.LazyCache UiId -> HackerNews.Model -> Ui.Element UiId
+view : Ui.LazyCache UiId.UiId -> HackerNews.Model -> Ui.Element UiId.UiId
 view lazyCache model =
     HackerNews.view lazyCache uiScreen model
 
 
-draw : Ui.Element UiId -> List (Sprite.Triangle DevicePixels)
+draw : Ui.Element UiId.UiId -> List (Sprite.Triangle Units.DevicePixels)
 draw element =
     Ui.view Ui.init (Time.millisToPosix 0) (Units.scaleFor (Coord.x screen)) False Nothing screen element
 
 
-latin1 : Bytes -> String
+latin1 : Bytes.Bytes -> String
 latin1 bytes =
     Bytes.Decode.decode
         (Bytes.Decode.loop ( Bytes.width bytes, [] )

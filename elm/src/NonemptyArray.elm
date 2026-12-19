@@ -15,11 +15,11 @@ module NonemptyArray exposing
     , toList
     )
 
-import Array exposing (Array)
+import Array
 
 
 type NonemptyArray a
-    = NonemptyArray a (Array a)
+    = NonemptyArray a (Array.Array a)
 
 
 singleton : a -> NonemptyArray a

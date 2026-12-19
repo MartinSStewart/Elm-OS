@@ -1,14 +1,14 @@
 module AsyncTest exposing (suite)
 
 import Async
-import Bytes.Encode as BE
-import Effect exposing (Effect)
+import Bytes.Encode
+import Effect
 import Expect
 import HostMessage
 import LargeData
 import Main
 import SeqDict
-import Test exposing (Test)
+import Test
 import Wire
 import WireCodecs
 import Workers
@@ -16,14 +16,14 @@ import Workers
 
 {-| The program after the host's message.
 -}
-receive : HostMessage.ToElm -> Main.Model -> ( Main.Model, List Effect )
+receive : HostMessage.ToElm -> Main.Model -> ( Main.Model, List Effect.Effect )
 receive message model =
     Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) model
 
 
-{-| Under ELMOS_TEST=1, Main starts a SelfTest job.
+{-| Under ELMOS\_TEST=1, Main starts a SelfTest job.
 -}
-testing : ( Main.Model, List Effect )
+testing : ( Main.Model, List Effect.Effect )
 testing =
     receive (HostMessage.Files "cmdline" [ ( "/proc/cmdline", Just "quiet ELMOS_TEST=1" ) ]) Main.persistConfig.init
 
@@ -33,7 +33,7 @@ selfTest =
     Workers.SelfTest (List.range 1 1000)
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Async"
         [ Test.test "a worker runs the job it is sent, and the program reads its answer"
@@ -46,7 +46,7 @@ suite =
             )
         , Test.test "a job from another build gets an answer nobody can read"
             (\() ->
-                BE.encode (BE.unsignedInt8 200)
+                Bytes.Encode.encode (Bytes.Encode.unsignedInt8 200)
                     |> Main.persistConfig.runJob
                     |> LargeData.set
                     |> Async.answer

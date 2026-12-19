@@ -7,7 +7,7 @@ import Keyboard
 import Quantity
 import Scroll
 import Sprite
-import Test exposing (Test)
+import Test
 import TextInput
 import TextInputMultiline
 import Time
@@ -82,7 +82,7 @@ cursor model =
     TextInputMultiline.lineAndColumn model.input.current.text model.input.current.cursorPosition
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "TextInputMultiline"
         [ Test.test "fingers moving down move the text up, following them smoothly"

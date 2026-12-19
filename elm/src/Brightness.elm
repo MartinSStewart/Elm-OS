@@ -30,13 +30,13 @@ decided here.
 
 -}
 
-import Coord exposing (Coord)
-import Effect exposing (Effect)
+import Coord
+import Effect
 import LevelPopup
 import Time
 import Ui
 import UiId
-import Units exposing (UiPixels)
+import Units
 
 
 type alias Model =
@@ -65,7 +65,7 @@ init =
     { backlight = Nothing, level = Nothing, lastAdjusted = Nothing }
 
 
-view : Coord UiPixels -> Time.Posix -> Model -> ( Coord UiPixels, Ui.Element UiId.UiId )
+view : Coord.Coord Units.UiPixels -> Time.Posix -> Model -> ( Coord.Coord Units.UiPixels, Ui.Element UiId.UiId )
 view windowSize time model =
     case ( model.lastAdjusted, model.level ) of
         ( Just lastAdjusted, Just level ) ->
@@ -91,14 +91,14 @@ filesId =
 brightness key is pressed (on computers where it drives the backlight), as well as
 passing the key on; we change it here, so that would make each press two steps.
 -}
-start : List Effect
+start : List Effect.Effect
 start =
     [ Effect.WriteSys { path = "/sys/module/video/parameters/brightness_switch_enabled", text = "0" }
     , Effect.ListDir backlightDir
     ]
 
 
-update : Input -> Model -> ( Model, List Effect )
+update : Input -> Model -> ( Model, List Effect.Effect )
 update input model =
     case input of
         Dir entries ->
@@ -145,7 +145,7 @@ update input model =
 
 {-| A brightness key or button: one step up (1) or down (-1), on a grid of 5% steps.
 -}
-step : Maybe Time.Posix -> Int -> Model -> ( Model, List Effect )
+step : Maybe Time.Posix -> Int -> Model -> ( Model, List Effect.Effect )
 step lastAdjusted direction model =
     case model.backlight of
         Just _ ->
@@ -206,7 +206,7 @@ attributes =
     [ "type", "max_brightness", "brightness" ]
 
 
-write : Model -> List Effect
+write : Model -> List Effect.Effect
 write model =
     Maybe.map2
         (\backlight level -> [ Effect.WriteSys { path = backlight.path ++ "/brightness", text = String.fromInt (raw backlight level) } ])

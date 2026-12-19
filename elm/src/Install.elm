@@ -27,29 +27,29 @@ updated instead, which keeps its data. Nothing is written until you confirm.
 
 import App
 import Color
-import Coord exposing (Coord)
-import Effect exposing (Effect)
-import Install.Types exposing (Contents(..), Disk, Region, Status(..), Table(..), Target(..))
-import Json.Encode as E
+import Coord
+import Effect
+import Install.Types
+import Json.Encode
 import Sprite
 import Ui
-import UiId exposing (UiId)
-import Units exposing (UiPixels)
+import UiId
+import Units
 
 
 type alias Model =
     { -- Nothing until the host has listed them.
-      disks : Maybe (List Disk)
+      disks : Maybe (List Install.Types.Disk)
     , chosen : Maybe Choice
     , keepData : Bool
     , confirming : Bool
     , -- Of the install going on, or the last one.
-      status : Maybe Status
+      status : Maybe Install.Types.Status
     }
 
 
 type Choice
-    = InstallOn String Target
+    = InstallOn String Install.Types.Target
     | UpdateOn String
 
 
@@ -63,7 +63,7 @@ init =
     }
 
 
-uiId : Install.Types.UiId -> UiId
+uiId : Install.Types.UiId -> UiId.UiId
 uiId =
     UiId.Install
 
@@ -78,7 +78,7 @@ minimumBytes =
 
 {-| The window opened: list the disks again.
 -}
-onAppOpen : Model -> ( Model, List Effect )
+onAppOpen : Model -> ( Model, List Effect.Effect )
 onAppOpen model =
     ( model, [ Effect.ListDisks ] )
 
@@ -90,7 +90,7 @@ onAppClose model =
     { model | confirming = False }
 
 
-onClick : Install.Types.UiId -> Model -> ( Model, List Effect )
+onClick : Install.Types.UiId -> Model -> ( Model, List Effect.Effect )
 onClick id model =
     case id of
         Install.Types.RefreshButton ->
@@ -100,7 +100,7 @@ onClick id model =
             ( choose disk (regionTarget disk start model) model, [] )
 
         Install.Types.WholeDiskButton disk ->
-            ( choose disk (Just (InstallOn disk WholeDisk)) model, [] )
+            ( choose disk (Just (InstallOn disk Install.Types.WholeDisk)) model, [] )
 
         Install.Types.UpdateButton disk ->
             ( choose disk (Just (UpdateOn disk)) model, [] )
@@ -118,7 +118,7 @@ onClick id model =
             -- Only from the "Are you sure?" view.
             case ( model.confirming, model.chosen, Maybe.andThen (chosenDisk model) model.chosen ) of
                 ( True, Just choice, Just disk ) ->
-                    ( { model | confirming = False, status = Just (Running { step = "Starting", done = 0 }) }
+                    ( { model | confirming = False, status = Just (Install.Types.Running { step = "Starting", done = 0 }) }
                     , [ case choice of
                             InstallOn _ target ->
                                 Effect.Install { disk = disk.name, layout = disk.layout, target = target, keepData = model.keepData }
@@ -156,19 +156,19 @@ regionTarget diskName start model =
             (\region ->
                 case region.partition of
                     Just partition ->
-                        InstallOn diskName (InPartition partition.number)
+                        InstallOn diskName (Install.Types.InPartition partition.number)
 
                     Nothing ->
-                        InstallOn diskName (FreeSpace region.start)
+                        InstallOn diskName (Install.Types.FreeSpace region.start)
             )
 
 
-findDisk : String -> Model -> Maybe Disk
+findDisk : String -> Model -> Maybe Install.Types.Disk
 findDisk name model =
     Maybe.withDefault [] model.disks |> List.filter (\d -> d.name == name) |> List.head
 
 
-chosenDisk : Model -> Choice -> Maybe Disk
+chosenDisk : Model -> Choice -> Maybe Install.Types.Disk
 chosenDisk model choice =
     case choice of
         InstallOn disk _ ->
@@ -190,10 +190,10 @@ fromUsbStick model =
 {-| The host listed the disks: a choice on a disk that changed (or went) is dropped, and
 Main closes the app unless Elm OS started from a USB stick (`fromUsbStick`).
 -}
-disksListed : List Disk -> Model -> Model
+disksListed : List Install.Types.Disk -> Model -> Model
 disksListed disks model =
     let
-        stillThere : Disk -> Bool
+        stillThere : Install.Types.Disk -> Bool
         stillThere old =
             List.any (\new -> new.name == old.name && new.layout == old.layout) disks
     in
@@ -226,13 +226,13 @@ programStarted model =
         | disks = Nothing
         , status =
             case model.status of
-                Just (Running _) ->
+                Just (Install.Types.Running _) ->
                     Nothing
 
-                Just (Failed _) ->
+                Just (Install.Types.Failed _) ->
                     model.status
 
-                Just (Installed _) ->
+                Just (Install.Types.Installed _) ->
                     model.status
 
                 Nothing ->
@@ -242,22 +242,22 @@ programStarted model =
     }
 
 
-statusUpdate : Status -> Model -> Model
+statusUpdate : Install.Types.Status -> Model -> Model
 statusUpdate status model =
     { model | status = Just status }
 
 
 {-| Whether the person may pick this region.
 -}
-canPick : Disk -> Region -> Bool
+canPick : Install.Types.Disk -> Install.Types.Region -> Bool
 canPick disk region =
     not disk.busy
-        && (disk.table == Gpt || disk.table == NoTable)
+        && (disk.table == Install.Types.Gpt || disk.table == Install.Types.NoTable)
         && region.bytes
         >= minimumBytes
         && (case region.partition of
                 Just partition ->
-                    partition.contents /= EfiSystem
+                    partition.contents /= Install.Types.EfiSystem
 
                 Nothing ->
                     True
@@ -273,7 +273,7 @@ appSize =
     App.fixed ( App.em 40, Units.ui 560 )
 
 
-view : UiId -> Model -> Coord UiPixels -> Ui.Element UiId
+view : UiId.UiId -> Model -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
 view closeApp model size =
     App.smallWindow2
         { title = "Install Elm OS", close = closeApp }
@@ -286,17 +286,17 @@ small =
     Ui.padXY 6 3
 
 
-button : Install.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId
+button : Install.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId.UiId
 button id label =
     Ui.button2 { id = uiId id, pad = small } (Ui.text2 label)
 
 
-wrapped : String -> Ui.TargetSize -> Ui.Element UiId
+wrapped : String -> Ui.TargetSize -> Ui.Element UiId.UiId
 wrapped =
     wrappedColor Color.textColor
 
 
-wrappedColor : Color.Color -> String -> Ui.TargetSize -> Ui.Element UiId
+wrappedColor : Color.Color -> String -> Ui.TargetSize -> Ui.Element UiId.UiId
 wrappedColor color text target =
     Ui.customTextWrapped
         Sprite.Small
@@ -304,10 +304,10 @@ wrappedColor color text target =
         [ { text = text, color = color, font = App.sans, decorations = [], link = Nothing } ]
 
 
-body : Model -> Ui.TargetSize -> Ui.Element UiId
+body : Model -> Ui.TargetSize -> Ui.Element UiId.UiId
 body model =
     case model.status of
-        Just (Running { step, done }) ->
+        Just (Install.Types.Running { step, done }) ->
             Ui.column2 8
                 [ wrapped ("Installing: " ++ step ++ " (" ++ String.fromInt (round (done * 100)) ++ "%)")
                 , wrappedColor Color.dimTextColor "Don't turn the computer off until it's done."
@@ -316,7 +316,7 @@ body model =
                 , button Install.Types.DoneButton "Hide"
                 ]
 
-        Just (Failed { step, message, wrote }) ->
+        Just (Install.Types.Failed { step, message, wrote }) ->
             Ui.column2 8
                 [ wrappedColor Color.errorColor ("It stopped at \"" ++ step ++ "\": " ++ message)
                 , wrapped
@@ -329,7 +329,7 @@ body model =
                 , button Install.Types.DoneButton "Back"
                 ]
 
-        Just (Installed { grub }) ->
+        Just (Install.Types.Installed { grub }) ->
             Ui.column2 8
                 [ Ui.colorText2 Color.successColor "Elm OS is installed."
                 , wrapped
@@ -348,7 +348,7 @@ body model =
                 pickView model
 
 
-pickView : Model -> Ui.TargetSize -> Ui.Element UiId
+pickView : Model -> Ui.TargetSize -> Ui.Element UiId.UiId
 pickView model =
     Ui.columnFromTop 8
         [ Ui.rowFromRight 8
@@ -371,7 +371,7 @@ pickView model =
         ]
 
 
-diskView : Model -> Disk -> Ui.TargetSize -> Ui.Element UiId
+diskView : Model -> Install.Types.Disk -> Ui.TargetSize -> Ui.Element UiId.UiId
 diskView model disk =
     let
         title : String
@@ -393,23 +393,23 @@ diskView model disk =
                         ""
                    )
 
-        note : List (Ui.TargetSize -> Ui.Element UiId)
+        note : List (Ui.TargetSize -> Ui.Element UiId.UiId)
         note =
             case disk.table of
-                Mbr ->
+                Install.Types.Mbr ->
                     if disk.busy then
                         []
 
                     else
                         [ wrappedColor Color.dimTextColor "Its partition table is the old (MBR) kind: Elm OS can only go on the whole disk." ]
 
-                Gpt ->
+                Install.Types.Gpt ->
                     []
 
-                NoTable ->
+                Install.Types.NoTable ->
                     []
 
-        actions : List (Ui.TargetSize -> Ui.Element UiId)
+        actions : List (Ui.TargetSize -> Ui.Element UiId.UiId)
         actions =
             if disk.busy then
                 []
@@ -418,7 +418,7 @@ diskView model disk =
                 [ Ui.row2 8
                     (Ui.selectableButton2
                         { id = uiId (Install.Types.WholeDiskButton disk.name), pad = small }
-                        (model.chosen == Just (InstallOn disk.name WholeDisk))
+                        (model.chosen == Just (InstallOn disk.name Install.Types.WholeDisk))
                         (Ui.text2 "The whole disk")
                         :: (if disk.installed then
                                 [ Ui.selectableButton2
@@ -441,7 +441,7 @@ diskView model disk =
         )
 
 
-regionView : Model -> Disk -> Region -> Ui.TargetSize -> Ui.Element UiId
+regionView : Model -> Install.Types.Disk -> Install.Types.Region -> Ui.TargetSize -> Ui.Element UiId.UiId
 regionView model disk region =
     let
         label : String
@@ -459,7 +459,7 @@ regionView model disk region =
         Ui.el2 { pad = small, style = Ui.NoBorderOrFill } (Ui.colorText2 Color.dimTextColor label)
 
 
-regionText : Region -> String
+regionText : Install.Types.Region -> String
 regionText region =
     case region.partition of
         Just partition ->
@@ -480,49 +480,49 @@ regionText region =
             "Free space · " ++ sizeText region.bytes
 
 
-contentsText : Contents -> String
+contentsText : Install.Types.Contents -> String
 contentsText contents =
     case contents of
-        EfiSystem ->
+        Install.Types.EfiSystem ->
             "EFI system partition (other systems start from it)"
 
-        Ntfs ->
+        Install.Types.Ntfs ->
             "Windows files (NTFS)"
 
-        BitLocker ->
+        Install.Types.BitLocker ->
             "Windows, encrypted (BitLocker)"
 
-        Ext4 ->
+        Install.Types.Ext4 ->
             "Linux files (ext4)"
 
-        Btrfs ->
+        Install.Types.Btrfs ->
             "Linux files (btrfs)"
 
-        Fat ->
+        Install.Types.Fat ->
             "FAT"
 
-        Swap ->
+        Install.Types.Swap ->
             "Linux swap"
 
-        Luks ->
+        Install.Types.Luks ->
             "Linux, encrypted (LUKS)"
 
-        MicrosoftReserved ->
+        Install.Types.MicrosoftReserved ->
             "Windows reserved"
 
-        WindowsRecovery ->
+        Install.Types.WindowsRecovery ->
             "Windows recovery"
 
-        ElmOsData ->
+        Install.Types.ElmOsData ->
             "Elm OS data"
 
-        ElmOsTools ->
+        Install.Types.ElmOsTools ->
             "Elm OS tools"
 
-        Empty ->
+        Install.Types.Empty ->
             "empty"
 
-        Other ->
+        Install.Types.Other ->
             "unknown contents"
 
 
@@ -550,10 +550,10 @@ sizeText bytes =
 erases : Model -> Choice -> String
 erases model choice =
     case ( choice, Maybe.andThen (chosenDisk model) model.chosen ) of
-        ( InstallOn _ (FreeSpace _), _ ) ->
+        ( InstallOn _ (Install.Types.FreeSpace _), _ ) ->
             "Nothing is erased: Elm OS goes in the free space."
 
-        ( InstallOn _ (InPartition number), Just disk ) ->
+        ( InstallOn _ (Install.Types.InPartition number), Just disk ) ->
             "This ERASES partition "
                 ++ String.fromInt number
                 ++ (case List.filter (\r -> Maybe.map .number r.partition == Just number) disk.regions of
@@ -567,7 +567,7 @@ erases model choice =
                 ++ disk.name
                 ++ ". Everything else stays."
 
-        ( InstallOn _ WholeDisk, Just disk ) ->
+        ( InstallOn _ Install.Types.WholeDisk, Just disk ) ->
             "This ERASES EVERYTHING on "
                 ++ disk.name
                 ++ " ("
@@ -581,7 +581,7 @@ erases model choice =
             ""
 
 
-choiceView : Model -> Ui.TargetSize -> Ui.Element UiId
+choiceView : Model -> Ui.TargetSize -> Ui.Element UiId.UiId
 choiceView model =
     case model.chosen of
         Nothing ->
@@ -615,7 +615,7 @@ choiceView model =
                 ]
 
 
-confirmView : Model -> Ui.TargetSize -> Ui.Element UiId
+confirmView : Model -> Ui.TargetSize -> Ui.Element UiId.UiId
 confirmView model =
     case model.chosen of
         Just choice ->
@@ -637,7 +637,7 @@ confirmView model =
                 , Ui.row2 8
                     [ button Install.Types.ConfirmButton
                         (case choice of
-                            InstallOn _ (FreeSpace _) ->
+                            InstallOn _ (Install.Types.FreeSpace _) ->
                                 "Yes, install"
 
                             InstallOn _ _ ->
@@ -656,23 +656,23 @@ confirmView model =
 
 {-| For the QEMU tests: where the install is.
 -}
-testFact : Model -> E.Value
+testFact : Model -> Json.Encode.Value
 testFact model =
-    E.object
-        [ ( "disks", E.list (\d -> E.string d.name) (Maybe.withDefault [] model.disks) )
+    Json.Encode.object
+        [ ( "disks", Json.Encode.list (\d -> Json.Encode.string d.name) (Maybe.withDefault [] model.disks) )
         , ( "status"
-          , E.string
+          , Json.Encode.string
                 (case model.status of
                     Nothing ->
                         "none"
 
-                    Just (Running _) ->
+                    Just (Install.Types.Running _) ->
                         "running"
 
-                    Just (Failed { message }) ->
+                    Just (Install.Types.Failed { message }) ->
                         "failed: " ++ message
 
-                    Just (Installed _) ->
+                    Just (Install.Types.Installed _) ->
                         "installed"
                 )
           )

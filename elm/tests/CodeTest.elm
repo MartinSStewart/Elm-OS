@@ -2,7 +2,7 @@ module CodeTest exposing (annotating, checkingOut, forgetting, history, localNav
 
 import Bytes.Encode
 import Code
-import Code.Types exposing (BuildStatus(..), GitStatus(..), UiId(..))
+import Code.Types
 import CodeEditor
 import Coord
 import Drawing
@@ -11,7 +11,7 @@ import Expect
 import Keyboard
 import SeqDict
 import SourceCode
-import Test exposing (Test)
+import Test
 import TypeCheck
 import TypeCheckWorker
 import Ui
@@ -21,7 +21,7 @@ import UiId
 {-| The Code app fills its window whatever it shows: the code, the list of modules or a
 build's errors (Main shows "Wrong size" otherwise).
 -}
-suite : Test
+suite : Test.Test
 suite =
     let
         window =
@@ -34,7 +34,7 @@ suite =
             Ui.size (Code.view UiId.DummyId Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing False TypeCheck.emptyCache m)
 
         failed =
-            Just (BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))
+            Just (Code.Types.BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))
     in
     Test.describe "Code app size"
         [ Test.test "editing" (\_ -> sizeOf { model | module_ = Just "Code" } |> Expect.equal window)
@@ -64,7 +64,7 @@ suite =
 {-| Once Elm OS runs a build of another commit than the one the last push went on top of,
 saved modules that build has as they are stop being changes.
 -}
-forgetting : Test
+forgetting : Test.Test
 forgetting =
     let
         builtColor =
@@ -103,7 +103,7 @@ forgetting =
         ]
 
 
-running : Test
+running : Test.Test
 running =
     let
         builtColor =
@@ -114,7 +114,7 @@ running =
 
         pushedModel =
             { local = True
-            , git = { git | status = GitPushed "ccc" "dev", pushed = SeqDict.fromList [ ( "Color", builtColor ) ] }
+            , git = { git | status = Code.Types.GitPushed "ccc" "dev", pushed = SeqDict.fromList [ ( "Color", builtColor ) ] }
             }
 
         model =
@@ -177,7 +177,7 @@ running =
             )
         , Test.test "once the build asked for here runs, the migration it was made with is done with"
             (\_ ->
-                { model | build = Just (Built "local-js-0123456789ab"), saved = withMigration }
+                { model | build = Just (Code.Types.Built "local-js-0123456789ab"), saved = withMigration }
                     |> Code.programStarted "local-js-0123456789ab"
                     |> .saved
                     |> SeqDict.keys
@@ -185,7 +185,7 @@ running =
             )
         , Test.test "but not when another build starts (a restart while filling it in)"
             (\_ ->
-                { model | build = Just (BuildFailed "Checking the Model's types" ""), saved = withMigration }
+                { model | build = Just (Code.Types.BuildFailed "Checking the Model's types" ""), saved = withMigration }
                     |> Code.programStarted "local-js-0123456789ab"
                     |> .saved
                     |> Expect.equal withMigration
@@ -205,7 +205,7 @@ withMigration =
 {-| Alt+Shift+Left and Right: the cursor goes back through the places it jumped from
 (clicks, searches, changes of module, not single steps), in whichever module.
 -}
-history : Test
+history : Test.Test
 history =
     let
         window =
@@ -226,7 +226,7 @@ history =
         click name ( model, uiState ) =
             let
                 ( model2, uiState2, _ ) =
-                    Code.onClick [] (ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
+                    Code.onClick [] (Code.Types.ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
             in
             ( Code.afterEvent uiState2 model2, uiState2 )
 
@@ -234,9 +234,9 @@ history =
             let
                 uiState2 =
                     Ui.insertElement
-                        (UiId.Code Input)
+                        (UiId.Code Code.Types.Input)
                         (Ui.CodeEditorState
-                            (CodeEditor.select (boxStyle model) position position (Ui.getCodeEditor (UiId.Code Input) uiState))
+                            (CodeEditor.select (boxStyle model) position position (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState))
                         )
                         uiState
             in
@@ -250,7 +250,7 @@ history =
             ( Code.afterEvent uiState2 model2, uiState2 )
 
         place ( model, uiState ) =
-            ( model.module_, (Ui.getCodeEditor (UiId.Code Input) uiState).cursorPosition )
+            ( model.module_, (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState).cursorPosition )
 
         walked =
             ( start, Ui.init )
@@ -307,7 +307,7 @@ history =
 
 {-| Ctrl+click: on a use goes to the definition, on a definition lists the uses.
 -}
-navigation : Test
+navigation : Test.Test
 navigation =
     let
         window =
@@ -328,12 +328,12 @@ navigation =
         open name ( model, uiState ) =
             let
                 ( model2, uiState2, _ ) =
-                    Code.onClick [] (ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
+                    Code.onClick [] (Code.Types.ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
             in
             ( Code.afterEvent uiState2 model2, uiState2 )
 
         typed uiState =
-            CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState)
+            CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
 
         -- The cursor in the middle of the first `needle` in the open module, then Ctrl+click.
         clickOn needle ( model, uiState ) =
@@ -343,9 +343,9 @@ navigation =
 
                 uiState2 =
                     Ui.insertElement
-                        (UiId.Code Input)
+                        (UiId.Code Code.Types.Input)
                         (Ui.CodeEditorState
-                            (CodeEditor.select (boxStyle model) position position (Ui.getCodeEditor (UiId.Code Input) uiState))
+                            (CodeEditor.select (boxStyle model) position position (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState))
                         )
                         uiState
             in
@@ -357,7 +357,7 @@ navigation =
                     ( model, uiState2 )
 
         place ( model, uiState ) =
-            ( model.module_, (Ui.getCodeEditor (UiId.Code Input) uiState).cursorPosition )
+            ( model.module_, (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState).cursorPosition )
 
         usedFrom =
             ( start, Ui.init ) |> open "Scrollbar" |> clickOn "marks ="
@@ -399,7 +399,7 @@ navigation =
                     |> open "TextInputMultiline"
                     |> clickOn "sprite_My_cat"
                     |> place
-                    |> Expect.equal ( Just "Drawings", 453 )
+                    |> Expect.equal ( Just "Drawings", 442 )
             )
         , Test.test "on a name from a package: nothing"
             (\_ ->
@@ -415,7 +415,7 @@ navigation =
 {-| Ctrl+click on local names (a `let`'s function, an argument) and on record fields, which
 the type check tells apart.
 -}
-localNavigation : Test
+localNavigation : Test.Test
 localNavigation =
     let
         window =
@@ -431,7 +431,7 @@ localNavigation =
             Code.style window model
 
         opened =
-            Code.onClick [] (ModuleButton "Counter") (boxStyle start) TypeCheck.emptyCache Ui.init start
+            Code.onClick [] (Code.Types.ModuleButton "Counter") (boxStyle start) TypeCheck.emptyCache Ui.init start
                 |> (\( model, uiState, _ ) -> ( Code.afterEvent uiState model, uiState ))
 
         at needle =
@@ -444,9 +444,9 @@ localNavigation =
 
                 uiState2 =
                     Ui.insertElement
-                        (UiId.Code Input)
+                        (UiId.Code Code.Types.Input)
                         (Ui.CodeEditorState
-                            (CodeEditor.select (boxStyle model) position position (Ui.getCodeEditor (UiId.Code Input) uiState))
+                            (CodeEditor.select (boxStyle model) position position (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState))
                         )
                         uiState
             in
@@ -458,7 +458,7 @@ localNavigation =
                     ( model, uiState2 )
 
         cursor ( _, uiState ) =
-            (Ui.getCodeEditor (UiId.Code Input) uiState).cursorPosition
+            (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState).cursorPosition
 
         usages ( model, _ ) =
             Maybe.map (\list -> ( list.name, List.map .position list.found )) model.usages
@@ -510,7 +510,7 @@ its own: a box that doesn't hold the module (a migration that couldn't carry it 
 leaves it empty) mustn't empty the module, and is filled with it again as a program
 starts.
 -}
-reopening : Test
+reopening : Test.Test
 reopening =
     let
         window =
@@ -521,17 +521,17 @@ reopening =
                 |> (\init -> { init | saved = SeqDict.fromList [ ( "A", "module A exposing (a)\n" ), ( "B", "module B exposing (b)\n" ) ], module_ = Just "A" })
 
         emptied =
-            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState CodeEditor.init) Ui.init
+            Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState CodeEditor.init) Ui.init
 
         boxText uiState =
-            CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState)
+            CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
     in
     Test.describe "reopening"
         [ Test.test "an emptied box isn't saved over the module"
             (\_ ->
                 let
                     ( model, _, _ ) =
-                        Code.onClick [] (ModuleButton "B") (Code.style window start) TypeCheck.emptyCache emptied start
+                        Code.onClick [] (Code.Types.ModuleButton "B") (Code.style window start) TypeCheck.emptyCache emptied start
                 in
                 SeqDict.get "A" model.saved |> Expect.equal (Just "module A exposing (a)\n")
             )
@@ -539,12 +539,12 @@ reopening =
             (\_ ->
                 let
                     edited =
-                        Ui.insertElement (UiId.Code Input)
+                        Ui.insertElement (UiId.Code Code.Types.Input)
                             (Ui.CodeEditorState (CodeEditor.withText "module A exposing (a)\n" |> CodeEditor.replaceAll (Code.style window start) "module A exposing (a, b)\n"))
                             Ui.init
 
                     ( model, _, _ ) =
-                        Code.onClick [] (ModuleButton "B") (Code.style window start) TypeCheck.emptyCache edited start
+                        Code.onClick [] (Code.Types.ModuleButton "B") (Code.style window start) TypeCheck.emptyCache edited start
                 in
                 SeqDict.get "A" model.saved |> Maybe.map (String.contains "exposing (a, b)") |> Expect.equal (Just True)
             )
@@ -556,7 +556,7 @@ reopening =
 {-| Alt+Enter on a function without a type annotation offers one first, and Enter writes
 the type the type check worked out above it, as a change to the text in the box.
 -}
-annotating : Test
+annotating : Test.Test
 annotating =
     let
         window =
@@ -576,7 +576,7 @@ annotating =
 
         -- The cursor on `double`'s body.
         uiState =
-            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText textB |> CodeEditor.select (Code.style window start) 105 105)) Ui.init
+            Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText textB |> CodeEditor.select (Code.style window start) 105 105)) Ui.init
 
         checked =
             List.foldl
@@ -591,7 +591,7 @@ annotating =
             Code.openActions uiState start
 
         boxText ui =
-            CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) ui)
+            CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) ui)
     in
     Test.describe "Add type annotation"
         [ Test.test "offered first for a function without one"
@@ -611,7 +611,7 @@ annotating =
         ]
 
 
-moduleSearch : Test
+moduleSearch : Test.Test
 moduleSearch =
     let
         model =
@@ -634,7 +634,7 @@ moduleSearch =
 text, and Build and run builds that, not the text the box held before (2026-12-07: a
 build of 3c0c660 had the old MidiViewer.Songs).
 -}
-checkingOut : Test
+checkingOut : Test.Test
 checkingOut =
     let
         window =
@@ -650,7 +650,7 @@ checkingOut =
             Code.init |> (\init -> { init | module_ = Just "Color" })
 
         boxBefore =
-            Ui.insertElement (UiId.Code Input) (Ui.CodeEditorState (CodeEditor.withText builtColor)) Ui.init
+            Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText builtColor)) Ui.init
 
         ( checkedOut, uiState ) =
             Code.checkoutCommit
@@ -678,12 +678,12 @@ checkingOut =
     in
     Test.describe "Going to a commit"
         [ Test.test "the box shows the commit's text"
-            (\_ -> CodeEditor.text (Ui.getCodeEditor (UiId.Code Input) uiState) |> Expect.equal changed)
+            (\_ -> CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) |> Expect.equal changed)
         , Test.test "Build and run builds the commit's text"
             (\_ ->
                 let
                     ( _, _, effects ) =
-                        Code.onClick [] BuildButton (Code.style window checkedOut) TypeCheck.emptyCache uiState checkedOut
+                        Code.onClick [] Code.Types.BuildButton (Code.style window checkedOut) TypeCheck.emptyCache uiState checkedOut
                 in
                 builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )
@@ -691,7 +691,7 @@ checkingOut =
             (\_ ->
                 let
                     ( _, _, effects ) =
-                        Code.onClick [] BuildButton (Code.style window checkedOut) TypeCheck.emptyCache boxBefore checkedOut
+                        Code.onClick [] Code.Types.BuildButton (Code.style window checkedOut) TypeCheck.emptyCache boxBefore checkedOut
                 in
                 builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )

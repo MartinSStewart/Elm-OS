@@ -25,9 +25,9 @@ the shape's own edge rather than a neighbour or nothing.
 import Assets.Fonts
 import Bitwise
 import ByteWords
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Encode as BE
-import FlatArray exposing (FlatArray)
+import Bytes
+import Bytes.Encode
+import FlatArray
 import LargeData
 import Sprites
 import WebP
@@ -46,7 +46,7 @@ height =
 {-| Coverage, one byte a pixel, `width` to a row, with the top left one at left, top.
 -}
 type alias Write =
-    { left : Int, top : Int, width : Int, pixels : Bytes }
+    { left : Int, top : Int, width : Int, pixels : Bytes.Bytes }
 
 
 {-| The whole atlas, as writes to make in order (later ones over earlier ones). Made
@@ -68,7 +68,7 @@ writes () =
 how many 0s (1-255) it stands for, and any other byte is itself. Read four pixels at a
 time into 32-bit words, and written out 64 KiB at a time.
 -}
-notoSans : Bytes -> Write
+notoSans : Bytes.Bytes -> Write
 notoSans rle =
     let
         words =
@@ -83,7 +83,7 @@ notoSans rle =
     { left = 0
     , top = 0
     , width = width
-    , pixels = BE.encode (BE.sequence (List.reverse (chunks words size total 0 { at = 0, zeros = 0 } [])))
+    , pixels = Bytes.Encode.encode (Bytes.Encode.sequence (List.reverse (chunks words size total 0 { at = 0, zeros = 0 } [])))
     }
 
 
@@ -95,7 +95,7 @@ chunkWords =
 {-| The atlas's pixels from `out` on, as chunks (last first), from where `state` has got
 to in the run-length coded bytes.
 -}
-chunks : FlatArray Int -> Int -> Int -> Int -> { at : Int, zeros : Int } -> List BE.Encoder -> List BE.Encoder
+chunks : FlatArray.FlatArray Int -> Int -> Int -> Int -> { at : Int, zeros : Int } -> List Bytes.Encode.Encoder -> List Bytes.Encode.Encoder
 chunks words size total out state done =
     if out >= total then
         done
@@ -105,18 +105,18 @@ chunks words size total out state done =
             ( chunk, after ) =
                 chunkOf words size (min chunkWords ((total - out) // 4)) state []
         in
-        chunks words size total (out + 4 * chunkWords) after (BE.bytes (BE.encode (BE.sequence (List.reverse chunk))) :: done)
+        chunks words size total (out + 4 * chunkWords) after (Bytes.Encode.bytes (Bytes.Encode.encode (Bytes.Encode.sequence (List.reverse chunk))) :: done)
 
 
 {-| `left` more words of pixels, each four pixels, the first the lowest byte.
 -}
-chunkOf : FlatArray Int -> Int -> Int -> { at : Int, zeros : Int } -> List BE.Encoder -> ( List BE.Encoder, { at : Int, zeros : Int } )
+chunkOf : FlatArray.FlatArray Int -> Int -> Int -> { at : Int, zeros : Int } -> List Bytes.Encode.Encoder -> ( List Bytes.Encode.Encoder, { at : Int, zeros : Int } )
 chunkOf words size left state done =
     if left <= 0 then
         ( done, state )
 
     else if state.zeros >= 4 then
-        chunkOf words size (left - 1) { state | zeros = state.zeros - 4 } (BE.unsignedInt32 LE 0 :: done)
+        chunkOf words size (left - 1) { state | zeros = state.zeros - 4 } (Bytes.Encode.unsignedInt32 Bytes.LE 0 :: done)
 
     else
         let
@@ -132,12 +132,12 @@ chunkOf words size left state done =
             ( highest, s3 ) =
                 next words size s2
         in
-        chunkOf words size (left - 1) s3 (BE.unsignedInt32 LE (lowest + 256 * low + 65536 * high + 16777216 * highest) :: done)
+        chunkOf words size (left - 1) s3 (Bytes.Encode.unsignedInt32 Bytes.LE (lowest + 256 * low + 65536 * high + 16777216 * highest) :: done)
 
 
 {-| The next pixel.
 -}
-next : FlatArray Int -> Int -> { at : Int, zeros : Int } -> ( Int, { at : Int, zeros : Int } )
+next : FlatArray.FlatArray Int -> Int -> { at : Int, zeros : Int } -> ( Int, { at : Int, zeros : Int } )
 next words size state =
     if state.zeros > 0 then
         ( 0, { state | zeros = state.zeros - 1 } )
@@ -157,7 +157,7 @@ next words size state =
             ( b, { at = state.at + 1, zeros = 0 } )
 
 
-byte : Int -> FlatArray Int -> Int
+byte : Int -> FlatArray.FlatArray Int -> Int
 byte i words =
     case FlatArray.get (Bitwise.shiftRightBy 2 i) words of
         Just w ->
@@ -175,7 +175,7 @@ byte i words =
 elm/assets/Fonts/pixel-font.webp), each moved into a 12 x 20 cell at 1, 1, its edge
 pixels repeated around it: the atlas's top left 300 x 200.
 -}
-pixelFont : Bytes -> Write
+pixelFont : Bytes.Bytes -> Write
 pixelFont file =
     let
         image =
@@ -221,10 +221,10 @@ pixelFont file =
     , top = 0
     , width = cellsWidth
     , pixels =
-        BE.encode
-            (BE.sequence
+        Bytes.Encode.encode
+            (Bytes.Encode.sequence
                 (List.concatMap
-                    (\y -> List.map (\x -> BE.unsignedInt8 (cover x y)) (List.range 0 (cellsWidth - 1)))
+                    (\y -> List.map (\x -> Bytes.Encode.unsignedInt8 (cover x y)) (List.range 0 (cellsWidth - 1)))
                     (List.range 0 (cellsHeight - 1))
                 )
             )

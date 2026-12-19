@@ -1,14 +1,14 @@
 module AudioTest exposing (suite)
 
-import Audio exposing (Audio)
+import Audio
 import AudioMix
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes
+import Bytes.Decode
+import Bytes.Encode
 import Dict
 import Duration
 import Expect
-import Test exposing (Test)
+import Test
 import Time
 
 
@@ -34,7 +34,7 @@ at =
 
 {-| The left channel of `frames` frames at 1,000 Hz from `startMs`, as samples.
 -}
-play : Audio -> Float -> Int -> List Int
+play : Audio.Audio -> Float -> Int -> List Int
 play audio startMs frames =
     let
         ( voices, sources ) =
@@ -46,16 +46,16 @@ play audio startMs frames =
         |> left frames
 
 
-left : Int -> Bytes -> List Int
+left : Int -> Bytes.Bytes -> List Int
 left frames bytes =
-    BD.decode
-        (BD.loop ( frames, [] )
+    Bytes.Decode.decode
+        (Bytes.Decode.loop ( frames, [] )
             (\( n, acc ) ->
                 if n == 0 then
-                    BD.succeed (BD.Done (List.reverse acc))
+                    Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse acc))
 
                 else
-                    BD.map2 (\l _ -> BD.Loop ( n - 1, l :: acc )) (BD.signedInt16 LE) (BD.signedInt16 LE)
+                    Bytes.Decode.map2 (\l _ -> Bytes.Decode.Loop ( n - 1, l :: acc )) (Bytes.Decode.signedInt16 Bytes.LE) (Bytes.Decode.signedInt16 Bytes.LE)
             )
         )
         bytes
@@ -68,7 +68,7 @@ halfSample =
     16384
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Audio"
         [ Test.test "a sound plays from its start time, and not before"
@@ -194,7 +194,7 @@ suite =
                         Expect.fail error
             )
         , Test.test "not a WAV file"
-            (\() -> Audio.fromWav (BE.encode (BE.string "hello")) |> Expect.err)
+            (\() -> Audio.fromWav (Bytes.Encode.encode (Bytes.Encode.string "hello")) |> Expect.err)
         , Test.test "the same samples get the same id, and others another"
             (\() ->
                 [ Audio.sourceData half |> .id, Audio.sourceData (Audio.fromSamples 1000 (List.repeat 100 0.5)) |> .id, Audio.sourceData ramp |> .id ]
@@ -206,7 +206,7 @@ suite =
 
 {-| Playback rate points: (ms, target rate, ms to get there).
 -}
-rate : List ( Int, Float, Float ) -> Audio -> Audio
+rate : List ( Int, Float, Float ) -> Audio.Audio -> Audio.Audio
 rate points =
     Audio.playbackRateAt (List.map (\( start, target, ms ) -> { startAt = at start, targetPlaybackRate = target, duration = Duration.milliseconds ms }) points)
 
@@ -222,33 +222,33 @@ rampSample i =
     round (32767 * toFloat (round (toFloat i / 100 * 32767)) / 32768)
 
 
-wav : Int -> Int -> List Int -> Bytes
+wav : Int -> Int -> List Int -> Bytes.Bytes
 wav sampleRate channels samples =
     let
         data : Int
         data =
             2 * List.length samples
     in
-    BE.encode
-        (BE.sequence
-            ([ BE.string "RIFF"
-             , BE.unsignedInt32 LE (36 + data)
-             , BE.string "WAVE"
-             , BE.string "LIST"
-             , BE.unsignedInt32 LE 3
-             , BE.string "abc"
-             , BE.unsignedInt8 0
-             , BE.string "fmt "
-             , BE.unsignedInt32 LE 16
-             , BE.unsignedInt16 LE 1
-             , BE.unsignedInt16 LE channels
-             , BE.unsignedInt32 LE sampleRate
-             , BE.unsignedInt32 LE (sampleRate * channels * 2)
-             , BE.unsignedInt16 LE (channels * 2)
-             , BE.unsignedInt16 LE 16
-             , BE.string "data"
-             , BE.unsignedInt32 LE data
+    Bytes.Encode.encode
+        (Bytes.Encode.sequence
+            ([ Bytes.Encode.string "RIFF"
+             , Bytes.Encode.unsignedInt32 Bytes.LE (36 + data)
+             , Bytes.Encode.string "WAVE"
+             , Bytes.Encode.string "LIST"
+             , Bytes.Encode.unsignedInt32 Bytes.LE 3
+             , Bytes.Encode.string "abc"
+             , Bytes.Encode.unsignedInt8 0
+             , Bytes.Encode.string "fmt "
+             , Bytes.Encode.unsignedInt32 Bytes.LE 16
+             , Bytes.Encode.unsignedInt16 Bytes.LE 1
+             , Bytes.Encode.unsignedInt16 Bytes.LE channels
+             , Bytes.Encode.unsignedInt32 Bytes.LE sampleRate
+             , Bytes.Encode.unsignedInt32 Bytes.LE (sampleRate * channels * 2)
+             , Bytes.Encode.unsignedInt16 Bytes.LE (channels * 2)
+             , Bytes.Encode.unsignedInt16 Bytes.LE 16
+             , Bytes.Encode.string "data"
+             , Bytes.Encode.unsignedInt32 Bytes.LE data
              ]
-                ++ List.map (BE.signedInt16 LE) samples
+                ++ List.map (Bytes.Encode.signedInt16 Bytes.LE) samples
             )
         )

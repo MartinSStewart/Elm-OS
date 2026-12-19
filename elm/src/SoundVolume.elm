@@ -23,13 +23,13 @@ it, at its loudest, so this is the only volume there is.
 
 -}
 
-import Audio exposing (Audio)
-import Coord exposing (Coord)
+import Audio
+import Coord
 import Duration
 import LevelPopup
 import Time
 import Ui
-import Units exposing (UiPixels)
+import Units
 
 
 type alias Model =
@@ -87,7 +87,7 @@ toggleMute now model =
 
 {-| Everything the program plays, at this volume.
 -}
-apply : Model -> Audio -> Audio
+apply : Model -> Audio.Audio -> Audio.Audio
 apply model audio =
     case model.lastAdjusted of
         Just at ->
@@ -114,7 +114,7 @@ percentText model =
 
 {-| The slider at the bottom of the screen, for a few seconds after a change.
 -}
-view : Coord UiPixels -> Time.Posix -> Model -> ( Coord UiPixels, Ui.Element id )
+view : Coord.Coord Units.UiPixels -> Time.Posix -> Model -> ( Coord.Coord Units.UiPixels, Ui.Element id )
 view windowSize time model =
     case model.lastAdjusted of
         Just lastAdjusted ->

@@ -22,12 +22,12 @@ is scrolled down: 0 at its top.
 
 -}
 
-import Bounds exposing (Bounds)
-import Color exposing (Color)
-import Coord exposing (Coord)
-import Duration exposing (Duration)
-import Sprite exposing (Triangle)
-import Units exposing (UiPixels)
+import Bounds
+import Color
+import Coord
+import Duration
+import Sprite
+import Units
 
 
 {-| How tall the track is (what shows of the content), and how tall all the content is.
@@ -109,7 +109,7 @@ thumb geometry scrolled =
 {-| Whether a point (from the top left of the track) is on the scroll bar: in its strip,
 when the content scrolls.
 -}
-isOver : Geometry -> Coord UiPixels -> Bool
+isOver : Geometry -> Coord.Coord Units.UiPixels -> Bool
 isOver geometry point =
     let
         ( x, y ) =
@@ -172,7 +172,7 @@ type IsHovered
 Nothing if the mouse isn't over the element (or has been still a while), else whether
 it is over the scroll bar.
 -}
-fade : Duration -> IsHovered -> State a -> State a
+fade : Duration.Duration -> IsHovered -> State a -> State a
 fade timeElapsed hovered state =
     let
         seconds : Float
@@ -200,7 +200,7 @@ fade timeElapsed hovered state =
 {-| The scroll bar, its track's top left at `trackPosition`, clipped to `clip`. Nothing
 when it has faded out or the content doesn't scroll.
 -}
-view : Bounds UiPixels -> Coord UiPixels -> Geometry -> Float -> State a -> List (Triangle UiPixels)
+view : Bounds.Bounds Units.UiPixels -> Coord.Coord Units.UiPixels -> Geometry -> Float -> State a -> List (Sprite.Triangle Units.UiPixels)
 view clip trackPosition geometry scrolled state =
     case thumb geometry scrolled of
         Just thumb2 ->
@@ -250,7 +250,7 @@ UI pixels) that are marked, such as the matches of a search: the way to see wher
 without scrolling. They are always shown (never faded) as long as the content scrolls, and
 lie over the thumb, in `color`. Marks that land on the same pixels are drawn once.
 -}
-marks : Color -> Bounds UiPixels -> Coord UiPixels -> Geometry -> List Int -> List (Triangle UiPixels)
+marks : Color.Color -> Bounds.Bounds Units.UiPixels -> Coord.Coord Units.UiPixels -> Geometry -> List Int -> List (Sprite.Triangle Units.UiPixels)
 marks color clip trackPosition geometry places =
     if scrollable geometry <= 0 || geometry.track <= 0 then
         []

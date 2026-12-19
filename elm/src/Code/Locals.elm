@@ -10,9 +10,9 @@ or another local spelled the same in another function.
 
 -}
 
-import Compiler.Core.Annotation as A
-import Compiler.IR.Source as Src
-import Dict exposing (Dict)
+import Compiler.Core.Annotation
+import Compiler.IR.Source
+import Dict
 
 
 {-| A local name: where it is defined (its name, in the pattern or the `let`) and where it
@@ -20,8 +20,8 @@ is used.
 -}
 type alias Local =
     { name : String
-    , definition : A.Region
-    , uses : List A.Region
+    , definition : Compiler.Core.Annotation.Region
+    , uses : List Compiler.Core.Annotation.Region
     }
 
 
@@ -32,20 +32,20 @@ type alias Key =
 
 
 type alias Env =
-    Dict String Key
+    Dict.Dict String Key
 
 
 {-| Every local of the module, in no particular order.
 -}
-locals : Src.Module -> List Local
-locals (Src.Module data) =
+locals : Compiler.IR.Source.Module -> List Local
+locals (Compiler.IR.Source.Module data) =
     List.foldl
-        (\(A.At _ (Src.Value value)) found ->
+        (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Value value)) found ->
             let
                 ( env, withArgs ) =
-                    bindAll (List.concatMap (\arg -> binders (Src.c1Value arg)) value.args) Dict.empty found
+                    bindAll (List.concatMap (\arg -> binders (Compiler.IR.Source.c1Value arg)) value.args) Dict.empty found
             in
-            expr env (Src.c1Value value.body) withArgs
+            expr env (Compiler.IR.Source.c1Value value.body) withArgs
         )
         Dict.empty
         data.values
@@ -68,18 +68,18 @@ at place found =
                 |> Maybe.map (\local -> ( local, False ))
 
 
-within : ( Int, Int ) -> A.Region -> Bool
-within ( row, column ) (A.Region (A.Position startRow startColumn) (A.Position endRow endColumn)) =
+within : ( Int, Int ) -> Compiler.Core.Annotation.Region -> Bool
+within ( row, column ) (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position startRow startColumn) (Compiler.Core.Annotation.Position endRow endColumn)) =
     (row > startRow || (row == startRow && column >= startColumn))
         && (row < endRow || (row == endRow && column <= endColumn))
 
 
-keyOf : A.Region -> Key
-keyOf (A.Region (A.Position row column) _) =
+keyOf : Compiler.Core.Annotation.Region -> Key
+keyOf (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row column) _) =
     ( row, column )
 
 
-bindAll : List ( String, A.Region ) -> Env -> Dict Key Local -> ( Env, Dict Key Local )
+bindAll : List ( String, Compiler.Core.Annotation.Region ) -> Env -> Dict.Dict Key Local -> ( Env, Dict.Dict Key Local )
 bindAll names env found =
     List.foldl
         (\( name, region ) ( envSoFar, foundSoFar ) ->
@@ -91,7 +91,7 @@ bindAll names env found =
         names
 
 
-use : Env -> String -> A.Region -> Dict Key Local -> Dict Key Local
+use : Env -> String -> Compiler.Core.Annotation.Region -> Dict.Dict Key Local -> Dict.Dict Key Local
 use env name region found =
     case Dict.get name env of
         Just key ->
@@ -103,92 +103,92 @@ use env name region found =
 
 {-| The names a pattern defines, with where each is written.
 -}
-binders : Src.Pattern -> List ( String, A.Region )
-binders (A.At region pattern) =
+binders : Compiler.IR.Source.Pattern -> List ( String, Compiler.Core.Annotation.Region )
+binders (Compiler.Core.Annotation.At region pattern) =
     case pattern of
-        Src.PVar name ->
+        Compiler.IR.Source.PVar name ->
             [ ( name, region ) ]
 
-        Src.PRecord ( _, fields ) ->
-            List.map (\( _, A.At fieldRegion name ) -> ( name, fieldRegion )) fields
+        Compiler.IR.Source.PRecord ( _, fields ) ->
+            List.map (\( _, Compiler.Core.Annotation.At fieldRegion name ) -> ( name, fieldRegion )) fields
 
-        Src.PAlias ( _, inner ) ( _, A.At nameRegion name ) ->
+        Compiler.IR.Source.PAlias ( _, inner ) ( _, Compiler.Core.Annotation.At nameRegion name ) ->
             binders inner ++ [ ( name, nameRegion ) ]
 
-        Src.PTuple ( _, a ) ( _, b ) rest ->
+        Compiler.IR.Source.PTuple ( _, a ) ( _, b ) rest ->
             List.concatMap binders (a :: b :: List.map Tuple.second rest)
 
-        Src.PCtor _ _ args ->
-            List.concatMap (\arg -> binders (Src.c1Value arg)) args
+        Compiler.IR.Source.PCtor _ _ args ->
+            List.concatMap (\arg -> binders (Compiler.IR.Source.c1Value arg)) args
 
-        Src.PCtorQual _ _ _ args ->
-            List.concatMap (\arg -> binders (Src.c1Value arg)) args
+        Compiler.IR.Source.PCtorQual _ _ _ args ->
+            List.concatMap (\arg -> binders (Compiler.IR.Source.c1Value arg)) args
 
-        Src.PList ( _, items ) ->
+        Compiler.IR.Source.PList ( _, items ) ->
             List.concatMap (\( _, item ) -> binders item) items
 
-        Src.PCons ( _, head ) ( _, tail ) ->
+        Compiler.IR.Source.PCons ( _, head ) ( _, tail ) ->
             binders head ++ binders tail
 
-        Src.PParens ( _, inner ) ->
+        Compiler.IR.Source.PParens ( _, inner ) ->
             binders inner
 
-        Src.PAnything _ ->
+        Compiler.IR.Source.PAnything _ ->
             []
 
-        Src.PUnit _ ->
+        Compiler.IR.Source.PUnit _ ->
             []
 
-        Src.PChr _ ->
+        Compiler.IR.Source.PChr _ ->
             []
 
-        Src.PStr _ _ ->
+        Compiler.IR.Source.PStr _ _ ->
             []
 
-        Src.PInt _ _ ->
+        Compiler.IR.Source.PInt _ _ ->
             []
 
 
-expr : Env -> Src.Expr -> Dict Key Local -> Dict Key Local
-expr env (A.At region node) found =
+expr : Env -> Compiler.IR.Source.Expr -> Dict.Dict Key Local -> Dict.Dict Key Local
+expr env (Compiler.Core.Annotation.At region node) found =
     let
-        exprs : List Src.Expr -> Dict Key Local -> Dict Key Local
+        exprs : List Compiler.IR.Source.Expr -> Dict.Dict Key Local -> Dict.Dict Key Local
         exprs list soFar =
             List.foldl (expr env) soFar list
     in
     case node of
-        Src.Var Src.LowVar name ->
+        Compiler.IR.Source.Var Compiler.IR.Source.LowVar name ->
             use env name region found
 
-        Src.Var Src.CapVar _ ->
+        Compiler.IR.Source.Var Compiler.IR.Source.CapVar _ ->
             found
 
-        Src.VarQual _ _ _ ->
+        Compiler.IR.Source.VarQual _ _ _ ->
             found
 
-        Src.List items _ ->
+        Compiler.IR.Source.List items _ ->
             exprs (List.map Tuple.second items) found
 
-        Src.Op _ ->
+        Compiler.IR.Source.Op _ ->
             found
 
-        Src.Negate inner ->
+        Compiler.IR.Source.Negate inner ->
             expr env inner found
 
-        Src.Binops ( first, _ ) rest final ->
+        Compiler.IR.Source.Binops ( first, _ ) rest final ->
             exprs (first :: List.map Tuple.first rest ++ [ final ]) found
 
-        Src.Lambda ( _, patterns ) ( _, body ) ->
+        Compiler.IR.Source.Lambda ( _, patterns ) ( _, body ) ->
             let
                 ( inner, withArgs ) =
-                    bindAll (List.concatMap (\arg -> binders (Src.c1Value arg)) patterns) env found
+                    bindAll (List.concatMap (\arg -> binders (Compiler.IR.Source.c1Value arg)) patterns) env found
             in
             expr inner body withArgs
 
-        Src.Call function ( _, argument ) arguments ->
-            exprs (function :: argument :: List.map Src.c1Value arguments) found
+        Compiler.IR.Source.Call function ( _, argument ) arguments ->
+            exprs (function :: argument :: List.map Compiler.IR.Source.c1Value arguments) found
 
-        Src.If ( _, ( ( _, condition ), ( _, then_ ) ) ) elseIfs ( _, else_ ) ->
+        Compiler.IR.Source.If ( _, ( ( _, condition ), ( _, then_ ) ) ) elseIfs ( _, else_ ) ->
             exprs
                 (condition
                     :: then_
@@ -197,18 +197,18 @@ expr env (A.At region node) found =
                 )
                 found
 
-        Src.Let defs _ body ->
+        Compiler.IR.Source.Let defs _ body ->
             let
                 -- Every definition of the `let` can use the others.
                 ( letEnv, withDefs ) =
                     bindAll
                         (List.concatMap
-                            (\( _, A.At _ def ) ->
+                            (\( _, Compiler.Core.Annotation.At _ def ) ->
                                 case def of
-                                    Src.Define (A.At nameRegion name) _ _ _ ->
+                                    Compiler.IR.Source.Define (Compiler.Core.Annotation.At nameRegion name) _ _ _ ->
                                         [ ( name, nameRegion ) ]
 
-                                    Src.Destruct pattern _ ->
+                                    Compiler.IR.Source.Destruct pattern _ ->
                                         binders pattern
                             )
                             defs
@@ -217,23 +217,23 @@ expr env (A.At region node) found =
                         found
             in
             List.foldl
-                (\( _, A.At _ def ) soFar ->
+                (\( _, Compiler.Core.Annotation.At _ def ) soFar ->
                     case def of
-                        Src.Define _ args ( _, value ) _ ->
+                        Compiler.IR.Source.Define _ args ( _, value ) _ ->
                             let
                                 ( inner, withArgs ) =
-                                    bindAll (List.concatMap (\arg -> binders (Src.c1Value arg)) args) letEnv soFar
+                                    bindAll (List.concatMap (\arg -> binders (Compiler.IR.Source.c1Value arg)) args) letEnv soFar
                             in
                             expr inner value withArgs
 
-                        Src.Destruct _ ( _, value ) ->
+                        Compiler.IR.Source.Destruct _ ( _, value ) ->
                             expr letEnv value soFar
                 )
                 withDefs
                 defs
                 |> expr letEnv body
 
-        Src.Case _ ( _, subject ) branches ->
+        Compiler.IR.Source.Case _ ( _, subject ) branches ->
             List.foldl
                 (\( ( _, pattern ), ( _, body ) ) soFar ->
                     let
@@ -245,38 +245,38 @@ expr env (A.At region node) found =
                 (expr env subject found)
                 branches
 
-        Src.Accessor _ ->
+        Compiler.IR.Source.Accessor _ ->
             found
 
-        Src.Access record _ ->
+        Compiler.IR.Source.Access record _ ->
             expr env record found
 
-        Src.Update ( _, record ) ( _, ( first, rest ) ) ->
+        Compiler.IR.Source.Update ( _, record ) ( _, ( first, rest ) ) ->
             exprs (record :: List.map (\( _, ( _, ( _, value ) ) ) -> value) (first :: rest)) found
 
-        Src.Record ( _, fields ) ->
+        Compiler.IR.Source.Record ( _, fields ) ->
             exprs (List.map (\( _, ( _, ( _, value ) ) ) -> value) fields) found
 
-        Src.Unit ->
+        Compiler.IR.Source.Unit ->
             found
 
-        Src.Tuple ( _, a ) ( _, b ) rest ->
+        Compiler.IR.Source.Tuple ( _, a ) ( _, b ) rest ->
             exprs (a :: b :: List.map Tuple.second rest) found
 
-        Src.Shader _ _ ->
+        Compiler.IR.Source.Shader _ _ ->
             found
 
-        Src.Parens ( _, inner ) ->
+        Compiler.IR.Source.Parens ( _, inner ) ->
             expr env inner found
 
-        Src.Chr _ ->
+        Compiler.IR.Source.Chr _ ->
             found
 
-        Src.Str _ _ ->
+        Compiler.IR.Source.Str _ _ ->
             found
 
-        Src.Int _ _ ->
+        Compiler.IR.Source.Int _ _ ->
             found
 
-        Src.Float _ _ ->
+        Compiler.IR.Source.Float _ _ ->
             found

@@ -19,10 +19,10 @@ that crashes (a bug) is logged and its job dropped, unanswered.
 
 -}
 
-import Bytes exposing (Bytes)
-import Bytes.Encode as BE
-import Effect exposing (Effect)
-import LargeData exposing (LargeData)
+import Bytes
+import Bytes.Encode
+import Effect
+import LargeData
 import Wire
 import WireCodecs
 import Workers
@@ -30,7 +30,7 @@ import Workers
 
 {-| Runs the job in a worker, answered with this id.
 -}
-run : String -> Workers.Job -> Effect
+run : String -> Workers.Job -> Effect.Effect
 run id job =
     Effect.Async { id = id, job = job }
 
@@ -39,19 +39,19 @@ run id job =
 can't be read (one from another build, which the host shouldn't send) gets an empty
 answer, which `answer` can't read either.
 -}
-runJob : Bytes -> Bytes
+runJob : Bytes.Bytes -> Bytes.Bytes
 runJob job =
     case Wire.fromBytes WireCodecs.decodeJob job of
         Just decoded ->
             Wire.toBytes (WireCodecs.encodeAnswer (Workers.run decoded))
 
         Nothing ->
-            BE.encode (BE.sequence [])
+            Bytes.Encode.encode (Bytes.Encode.sequence [])
 
 
 {-| A worker's answer (HostMessage.AsyncAnswer's bytes, in a file when they are big).
 -}
-answer : LargeData Bytes -> Result String Workers.Answer
+answer : LargeData.LargeData Bytes.Bytes -> Result String Workers.Answer
 answer bytes =
     case Wire.fromBytes WireCodecs.decodeAnswer (LargeData.get bytes) of
         Just decoded ->

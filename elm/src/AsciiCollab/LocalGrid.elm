@@ -12,35 +12,35 @@ and the changes made here that the server hasn't sent back yet, applied on top. 
 the server sends a change back it is dropped from the local ones, so each counts once.
 -}
 
-import AsciiCollab.Grid as Grid
-import AsciiCollab.Types exposing (Bounds, CellUnit, Change(..), ClientChange(..), Grid(..), LoadingData_, LocalChange(..), Nonempty(..), ServerChange(..), UserId)
+import AsciiCollab.Grid
+import AsciiCollab.Types
 import Coord
-import Dict exposing (Dict)
-import SeqSet exposing (SeqSet)
+import Dict
+import SeqSet
 
 
 type alias LocalGrid =
-    { grid : Grid
-    , undoHistory : List (Dict ( Int, Int ) Int)
-    , redoHistory : List (Dict ( Int, Int ) Int)
-    , user : UserId
-    , hiddenUsers : SeqSet UserId
-    , adminHiddenUsers : SeqSet UserId
-    , viewBounds : Bounds CellUnit
-    , undoCurrent : Dict ( Int, Int ) Int
+    { grid : AsciiCollab.Types.Grid
+    , undoHistory : List (Dict.Dict ( Int, Int ) Int)
+    , redoHistory : List (Dict.Dict ( Int, Int ) Int)
+    , user : AsciiCollab.Types.UserId
+    , hiddenUsers : SeqSet.SeqSet AsciiCollab.Types.UserId
+    , adminHiddenUsers : SeqSet.SeqSet AsciiCollab.Types.UserId
+    , viewBounds : AsciiCollab.Types.Bounds AsciiCollab.Types.CellUnit
+    , undoCurrent : Dict.Dict ( Int, Int ) Int
     }
 
 
 {-| `model` is the server's grid; `localModel` is that with `localMsgs` applied.
 -}
 type alias LocalModel =
-    { localMsgs : List Change
+    { localMsgs : List AsciiCollab.Types.Change
     , localModel : LocalGrid
     , model : LocalGrid
     }
 
 
-init : LoadingData_ -> LocalModel
+init : AsciiCollab.Types.LoadingData_ -> LocalModel
 init data =
     let
         grid =
@@ -64,7 +64,7 @@ localGrid model =
 
 {-| A change made here.
 -}
-update : Change -> LocalModel -> LocalModel
+update : AsciiCollab.Types.Change -> LocalModel -> LocalModel
 update change model =
     { model
         | localMsgs = model.localMsgs ++ [ change ]
@@ -74,8 +74,8 @@ update change model =
 
 {-| Changes from the server, which may include ones made here coming back.
 -}
-fromBackend : Nonempty Change -> LocalModel -> LocalModel
-fromBackend (Nonempty first rest) model =
+fromBackend : AsciiCollab.Types.Nonempty AsciiCollab.Types.Change -> LocalModel -> LocalModel
+fromBackend (AsciiCollab.Types.Nonempty first rest) model =
     let
         changes =
             first :: rest
@@ -111,28 +111,28 @@ fromBackend (Nonempty first rest) model =
     }
 
 
-msgEqual : Change -> Change -> Bool
+msgEqual : AsciiCollab.Types.Change -> AsciiCollab.Types.Change -> Bool
 msgEqual localMsg serverMsg =
     case localMsg of
-        ClientChange (ViewBoundsChange localBounds _) ->
+        AsciiCollab.Types.ClientChange (AsciiCollab.Types.ViewBoundsChange localBounds _) ->
             case serverMsg of
-                ClientChange (ViewBoundsChange serverBounds _) ->
+                AsciiCollab.Types.ClientChange (AsciiCollab.Types.ViewBoundsChange serverBounds _) ->
                     localBounds == serverBounds
 
-                LocalChange _ ->
+                AsciiCollab.Types.LocalChange _ ->
                     False
 
-                ServerChange _ ->
+                AsciiCollab.Types.ServerChange _ ->
                     False
 
-        LocalChange _ ->
+        AsciiCollab.Types.LocalChange _ ->
             localMsg == serverMsg
 
-        ServerChange _ ->
+        AsciiCollab.Types.ServerChange _ ->
             localMsg == serverMsg
 
 
-incrementUndoCurrent : { a | cellPosition : Coord.Coord units } -> Dict ( Int, Int ) Int -> Dict ( Int, Int ) Int
+incrementUndoCurrent : { a | cellPosition : Coord.Coord units } -> Dict.Dict ( Int, Int ) Int -> Dict.Dict ( Int, Int ) Int
 incrementUndoCurrent gridChange undoCurrent =
     Dict.update
         (Coord.toTuple gridChange.cellPosition)
@@ -140,7 +140,7 @@ incrementUndoCurrent gridChange undoCurrent =
         undoCurrent
 
 
-toggleSet : a -> SeqSet a -> SeqSet a
+toggleSet : a -> SeqSet.SeqSet a -> SeqSet.SeqSet a
 toggleSet value set =
     if SeqSet.member value set then
         SeqSet.remove value set
@@ -149,15 +149,15 @@ toggleSet value set =
         SeqSet.insert value set
 
 
-updateGrid : Change -> LocalGrid -> LocalGrid
+updateGrid : AsciiCollab.Types.Change -> LocalGrid -> LocalGrid
 updateGrid msg model =
     case msg of
-        LocalChange (LocalGridChange gridChange) ->
+        AsciiCollab.Types.LocalChange (AsciiCollab.Types.LocalGridChange gridChange) ->
             { model
                 | redoHistory = []
                 , grid =
-                    if Grid.boundsContains gridChange.cellPosition model.viewBounds then
-                        Grid.addChange
+                    if AsciiCollab.Grid.boundsContains gridChange.cellPosition model.viewBounds then
+                        AsciiCollab.Grid.addChange
                             { cellPosition = gridChange.cellPosition
                             , localPosition = gridChange.localPosition
                             , change = gridChange.change
@@ -170,40 +170,40 @@ updateGrid msg model =
                 , undoCurrent = incrementUndoCurrent gridChange model.undoCurrent
             }
 
-        LocalChange LocalRedo ->
+        AsciiCollab.Types.LocalChange AsciiCollab.Types.LocalRedo ->
             case model.redoHistory of
                 head :: rest ->
                     { model
                         | undoHistory = model.undoCurrent :: model.undoHistory
                         , redoHistory = rest
                         , undoCurrent = head
-                        , grid = Grid.moveUndoPoint model.user head model.grid
+                        , grid = AsciiCollab.Grid.moveUndoPoint model.user head model.grid
                     }
 
                 [] ->
                     model
 
-        LocalChange LocalUndo ->
+        AsciiCollab.Types.LocalChange AsciiCollab.Types.LocalUndo ->
             case model.undoHistory of
                 head :: rest ->
                     { model
                         | undoHistory = rest
                         , redoHistory = model.undoCurrent :: model.redoHistory
                         , undoCurrent = head
-                        , grid = Grid.moveUndoPoint model.user (Dict.map (\_ a -> -a) model.undoCurrent) model.grid
+                        , grid = AsciiCollab.Grid.moveUndoPoint model.user (Dict.map (\_ a -> -a) model.undoCurrent) model.grid
                     }
 
                 [] ->
                     model
 
-        LocalChange LocalAddUndo ->
+        AsciiCollab.Types.LocalChange AsciiCollab.Types.LocalAddUndo ->
             { model
                 | redoHistory = []
                 , undoHistory = model.undoCurrent :: model.undoHistory
                 , undoCurrent = Dict.empty
             }
 
-        LocalChange (LocalHideUser userId _) ->
+        AsciiCollab.Types.LocalChange (AsciiCollab.Types.LocalHideUser userId _) ->
             { model
                 | hiddenUsers =
                     if userId == model.user then
@@ -213,7 +213,7 @@ updateGrid msg model =
                         SeqSet.insert userId model.hiddenUsers
             }
 
-        LocalChange (LocalUnhideUser userId) ->
+        AsciiCollab.Types.LocalChange (AsciiCollab.Types.LocalUnhideUser userId) ->
             { model
                 | hiddenUsers =
                     if userId == model.user then
@@ -223,32 +223,32 @@ updateGrid msg model =
                         SeqSet.remove userId model.hiddenUsers
             }
 
-        LocalChange (LocalToggleUserVisibilityForAll userId) ->
+        AsciiCollab.Types.LocalChange (AsciiCollab.Types.LocalToggleUserVisibilityForAll userId) ->
             { model | adminHiddenUsers = toggleSet userId model.adminHiddenUsers }
 
-        ServerChange (ServerGridChange gridChange) ->
-            if Grid.boundsContains gridChange.cellPosition model.viewBounds then
-                { model | grid = Grid.addChange gridChange model.grid }
+        AsciiCollab.Types.ServerChange (AsciiCollab.Types.ServerGridChange gridChange) ->
+            if AsciiCollab.Grid.boundsContains gridChange.cellPosition model.viewBounds then
+                { model | grid = AsciiCollab.Grid.addChange gridChange model.grid }
 
             else
                 model
 
-        ServerChange (ServerUndoPoint undoPoint) ->
-            { model | grid = Grid.moveUndoPoint undoPoint.userId undoPoint.undoPoints model.grid }
+        AsciiCollab.Types.ServerChange (AsciiCollab.Types.ServerUndoPoint undoPoint) ->
+            { model | grid = AsciiCollab.Grid.moveUndoPoint undoPoint.userId undoPoint.undoPoints model.grid }
 
-        ServerChange (ServerToggleUserVisibilityForAll userId) ->
+        AsciiCollab.Types.ServerChange (AsciiCollab.Types.ServerToggleUserVisibilityForAll userId) ->
             { model | adminHiddenUsers = toggleSet userId model.adminHiddenUsers }
 
-        ClientChange (ViewBoundsChange bounds newCells) ->
+        AsciiCollab.Types.ClientChange (AsciiCollab.Types.ViewBoundsChange bounds newCells) ->
             let
-                (Grid cells) =
+                (AsciiCollab.Types.Grid cells) =
                     model.grid
             in
             { model
                 | grid =
                     cells
-                        |> Dict.filter (\coord _ -> Grid.boundsContains (Coord.xy (Tuple.first coord) (Tuple.second coord)) bounds)
+                        |> Dict.filter (\coord _ -> AsciiCollab.Grid.boundsContains (Coord.xy (Tuple.first coord) (Tuple.second coord)) bounds)
                         |> Dict.union (List.map (Tuple.mapFirst Coord.toTuple) newCells |> Dict.fromList)
-                        |> Grid
+                        |> AsciiCollab.Types.Grid
                 , viewBounds = bounds
             }

@@ -10,11 +10,11 @@ has all its bytes in memory at once.
 
 -}
 
-import Array exposing (Array)
+import Array
 import Bitwise
 import ByteWords
-import Bytes exposing (Bytes)
-import FlatArray exposing (FlatArray)
+import Bytes
+import FlatArray
 
 
 {-| How the output is cut into rows: how long the next row is (0 when no more are
@@ -30,7 +30,7 @@ type alias Rows acc =
 `longestRow` is the longest row `next` asks for. Nothing if the header isn't zlib's, or the
 data is broken or ends before all the rows are there.
 -}
-zlib : Int -> Rows acc -> acc -> Bytes -> Maybe acc
+zlib : Int -> Rows acc -> acc -> Bytes.Bytes -> Maybe acc
 zlib longestRow rows acc bytes =
     let
         words =
@@ -69,7 +69,7 @@ zlib longestRow rows acc bytes =
 
 
 type alias Context acc =
-    { words : FlatArray Int
+    { words : FlatArray.FlatArray Int
     , bits : Int
     , rows : Rows acc
     , slots : Int
@@ -80,7 +80,7 @@ type alias Context acc =
 first), how many bytes are in them, and where the next row starts.
 -}
 type alias Out acc =
-    { ring : Array (FlatArray Int)
+    { ring : Array.Array (FlatArray.FlatArray Int)
     , size : Int
     , rowStart : Int
     , rowLength : Int
@@ -105,7 +105,8 @@ type Progress acc
     | Broken
 
 
-{-| Bytes a page holds. -}
+{-| Bytes a page holds.
+-}
 pageSize : Int
 pageSize =
     64
@@ -202,12 +203,12 @@ rowsOut context out =
 {-| The output from `start` up to `end`, from the ring, as a list: made from its end
 back, a page at a time.
 -}
-ringSlice : Int -> Array (FlatArray Int) -> Int -> Int -> List Int
+ringSlice : Int -> Array.Array (FlatArray.FlatArray Int) -> Int -> Int -> List Int
 ringSlice slots ring start end =
     ringSliceHelp slots ring start ((end - 1) // pageSize) end []
 
 
-ringSliceHelp : Int -> Array (FlatArray Int) -> Int -> Int -> Int -> List Int -> List Int
+ringSliceHelp : Int -> Array.Array (FlatArray.FlatArray Int) -> Int -> Int -> Int -> List Int -> List Int
 ringSliceHelp slots ring start page end done =
     let
         first =
@@ -235,8 +236,9 @@ ringSliceHelp slots ring start page end done =
                 done
 
 
-{-| The output byte at this index, from the ring (so one of the last pages). -}
-ringByte : Int -> Array (FlatArray Int) -> Int -> Int
+{-| The output byte at this index, from the ring (so one of the last pages).
+-}
+ringByte : Int -> Array.Array (FlatArray.FlatArray Int) -> Int -> Int
 ringByte slots ring index =
     case Array.get (modBy slots (index // pageSize)) ring of
         Just reversed ->
@@ -264,7 +266,7 @@ listAt i list =
 -- READING BITS
 
 
-word : Int -> FlatArray Int -> Int
+word : Int -> FlatArray.FlatArray Int -> Int
 word k words =
     FlatArray.get k words |> Maybe.withDefault 0
 
@@ -272,7 +274,7 @@ word k words =
 {-| `n` bits (at most 16) from this bit on, the first the lowest: bits are taken from each
 byte lowest first.
 -}
-peek : FlatArray Int -> Int -> Int -> Int
+peek : FlatArray.FlatArray Int -> Int -> Int -> Int
 peek words pos n =
     let
         k =
@@ -348,9 +350,9 @@ order of their codes, and `fast`: for each 9 bits, `symbol + 1024 * length` of t
 they start with, or 0 when that code is longer.
 -}
 type alias Huffman =
-    { counts : FlatArray Int
-    , symbols : FlatArray Int
-    , fast : FlatArray Int
+    { counts : FlatArray.FlatArray Int
+    , symbols : FlatArray.FlatArray Int
+    , fast : FlatArray.FlatArray Int
     }
 
 
@@ -394,7 +396,7 @@ huffman lengths =
 {-| The next symbol and its code's length, as `symbol + 1024 * length`; -1 if the bits
 there aren't a code.
 -}
-decodeSymbol : FlatArray Int -> Huffman -> Int -> Int
+decodeSymbol : FlatArray.FlatArray Int -> Huffman -> Int -> Int
 decodeSymbol words table pos =
     let
         fast =
@@ -409,7 +411,7 @@ decodeSymbol words table pos =
 
 {-| A code read a bit at a time (`bitAt i` is its bit `i`), at most `maxLength` bits.
 -}
-slowSymbol : FlatArray Int -> FlatArray Int -> (Int -> Int) -> Int -> Int -> Int -> Int -> Int -> Int
+slowSymbol : FlatArray.FlatArray Int -> FlatArray.FlatArray Int -> (Int -> Int) -> Int -> Int -> Int -> Int -> Int -> Int
 slowSymbol counts symbols bitAt maxLength length code0 first index =
     if length > maxLength then
         -1
@@ -452,7 +454,7 @@ codeLengthOrder =
     [ 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 ]
 
 
-dynamicTables : FlatArray Int -> Int -> Maybe ( Int, Huffman, Huffman )
+dynamicTables : FlatArray.FlatArray Int -> Int -> Maybe ( Int, Huffman, Huffman )
 dynamicTables words pos =
     let
         literals =
@@ -464,7 +466,7 @@ dynamicTables words pos =
         codeLengthCount =
             peek words (pos + 10) 4 + 4
 
-        codeLengthLengths : Array Int
+        codeLengthLengths : Array.Array Int
         codeLengthLengths =
             List.foldl
                 (\( i, symbol ) array -> Array.set symbol (peek words (pos + 14 + 3 * i) 3) array)
@@ -492,7 +494,7 @@ dynamicTables words pos =
 
 {-| `n` code lengths, coded with the code length code (with its repeats and runs of zeros).
 -}
-readLengths : FlatArray Int -> Huffman -> Int -> Int -> List Int -> Maybe ( Int, List Int )
+readLengths : FlatArray.FlatArray Int -> Huffman -> Int -> Int -> List Int -> Maybe ( Int, List Int )
 readLengths words table pos n reversed =
     if n <= 0 then
         if n == 0 then
@@ -549,22 +551,22 @@ readLengths words table pos n reversed =
 -- COMPRESSED DATA
 
 
-lengthBases : FlatArray Int
+lengthBases : FlatArray.FlatArray Int
 lengthBases =
     FlatArray.fromList [ 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 ]
 
 
-lengthExtras : FlatArray Int
+lengthExtras : FlatArray.FlatArray Int
 lengthExtras =
     FlatArray.fromList [ 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 ]
 
 
-distanceBases : FlatArray Int
+distanceBases : FlatArray.FlatArray Int
 distanceBases =
     FlatArray.fromList [ 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577 ]
 
 
-distanceExtras : FlatArray Int
+distanceExtras : FlatArray.FlatArray Int
 distanceExtras =
     FlatArray.fromList [ 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 ]
 

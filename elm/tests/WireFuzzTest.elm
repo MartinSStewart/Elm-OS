@@ -7,17 +7,17 @@ migration that only adds to the types keeps everything. tools/wire/test has
 the same test, on its own program.
 -}
 
-import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes
+import Bytes.Decode
+import Bytes.Encode
 import ElmOs
 import Expect
 import Persist
-import Test exposing (Test)
+import Test
 import WireFuzz
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "saved Models" (List.concatMap (\v -> versionTests v ++ keepsData v) WireFuzz.versions)
 
@@ -36,7 +36,7 @@ newest =
         |> Maybe.map Tuple.second
 
 
-versionTests : WireFuzz.Version -> List Test
+versionTests : WireFuzz.Version -> List Test.Test
 versionTests v =
     let
         name =
@@ -54,7 +54,7 @@ versionTests v =
                 (\encoder ->
                     let
                         bytes =
-                            BE.encode encoder
+                            Bytes.Encode.encode encoder
                     in
                     v.roundTrip bytes |> Maybe.map byteList |> Expect.equal (Just (byteList bytes))
                 )
@@ -77,11 +77,11 @@ versionTests v =
                            )
                     )
                     (\encoder ->
-                        migrateFrom ElmOs.codecs k last (BE.encode encoder)
+                        migrateFrom ElmOs.codecs k last (Bytes.Encode.encode encoder)
                             |> Maybe.andThen
                                 (\bytes ->
                                     if ElmOs.codecs.version == last then
-                                        BD.decode ElmOs.codecs.modelDecoder bytes |> Maybe.map (\_ -> ())
+                                        Bytes.Decode.decode ElmOs.codecs.modelDecoder bytes |> Maybe.map (\_ -> ())
 
                                     else
                                         lastVersion.roundTrip bytes |> Maybe.map (\_ -> ())
@@ -100,7 +100,7 @@ versionTests v =
 {-| A migration to a version that only adds to the types (`project` brings it back)
 must keep everything it was given.
 -}
-keepsData : WireFuzz.Version -> List Test
+keepsData : WireFuzz.Version -> List Test.Test
 keepsData v =
     case ( v.version, v.project ) of
         ( Just k, Just project ) ->
@@ -110,7 +110,7 @@ keepsData v =
                 (\encoder ->
                     let
                         bytes =
-                            BE.encode encoder
+                            Bytes.Encode.encode encoder
                     in
                     ElmOs.codecs.migrate k bytes
                         |> Maybe.andThen project
@@ -125,7 +125,7 @@ keepsData v =
 
 {-| As Persist.restore migrates a snapshot.
 -}
-migrateFrom : Persist.Codecs model -> Int -> Int -> Bytes -> Maybe Bytes
+migrateFrom : Persist.Codecs model -> Int -> Int -> Bytes.Bytes -> Maybe Bytes.Bytes
 migrateFrom codecs version last model =
     if version >= last then
         Just model
@@ -134,15 +134,15 @@ migrateFrom codecs version last model =
         codecs.migrate version model |> Maybe.andThen (migrateFrom codecs (version + 1) last)
 
 
-byteList : Bytes -> List Int
+byteList : Bytes.Bytes -> List Int
 byteList bytes =
-    BD.decode (BD.loop ( Bytes.width bytes, [] ) byteStep) bytes |> Maybe.withDefault []
+    Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, [] ) byteStep) bytes |> Maybe.withDefault []
 
 
-byteStep : ( Int, List Int ) -> BD.Decoder (BD.Step ( Int, List Int ) (List Int))
+byteStep : ( Int, List Int ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List Int ) (List Int))
 byteStep ( left, acc ) =
     if left <= 0 then
-        BD.succeed (BD.Done (List.reverse acc))
+        Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse acc))
 
     else
-        BD.map (\b -> BD.Loop ( left - 1, b :: acc )) BD.unsignedInt8
+        Bytes.Decode.map (\b -> Bytes.Decode.Loop ( left - 1, b :: acc )) Bytes.Decode.unsignedInt8

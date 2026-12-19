@@ -4,7 +4,7 @@ import Code.Index
 import Expect
 import SeqDict
 import SourceCode
-import Test exposing (Test)
+import Test
 
 
 {-| Two small modules: `Shapes` defines things and `Main` uses them.
@@ -72,7 +72,7 @@ declared text =
         |> List.map (\declaration -> ( declaration.name, declaration.start ))
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Code.Index"
         [ Test.test "declarations are the top level names, types and constructors"

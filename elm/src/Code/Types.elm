@@ -1,9 +1,9 @@
 module Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Git, GitStatus(..), GitStep(..), GitWork, Place, UiId(..), UsageList)
 
-import Bytes exposing (Bytes)
+import Bytes
 import Code.Index
-import LargeData exposing (LargeData)
-import SeqDict exposing (SeqDict)
+import LargeData
+import SeqDict
 
 
 {-| The ids of the Code app's elements. They are here and not in Code.elm because
@@ -121,7 +121,7 @@ type alias Git =
     { base : String
     , branch : String
     , from : String
-    , pushed : SeqDict String String
+    , pushed : SeqDict.SeqDict String String
     , status : GitStatus
 
     -- How many requests have been sent, which gives each its own id.
@@ -150,11 +150,11 @@ type alias GitWork =
     , branch : String
 
     -- The modules, by name, with their text.
-    , modules : SeqDict String String
+    , modules : SeqDict.SeqDict String String
 
     -- Files to send before the tree (pictures for elm/assets/Drawings), by path, and the
     -- blobs GitHub made of those sent.
-    , files : List ( String, LargeData Bytes )
+    , files : List ( String, LargeData.LargeData Bytes.Bytes )
     , blobs : List ( String, String )
     }
 

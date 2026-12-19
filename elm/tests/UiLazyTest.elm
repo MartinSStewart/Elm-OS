@@ -3,7 +3,7 @@ module UiLazyTest exposing (suite)
 import Coord
 import Expect
 import Sprite
-import Test exposing (Test)
+import Test
 import Time
 import Ui
 import Units
@@ -59,7 +59,7 @@ nextFrame ( lastTexts, lastTitle ) ( texts, title ) =
     window (Ui.lazyCache [ window Ui.noLazyCache lastTexts lastTitle ]) texts title |> draw
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Ui.lazyKeyed"
         [ Test.test "draws the same as without it when nothing changed"

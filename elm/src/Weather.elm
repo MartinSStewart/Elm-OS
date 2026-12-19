@@ -21,14 +21,14 @@ them with rustls (host/init/src/http.rs).
 
 import App
 import Color
-import Coord exposing (Coord)
-import Effect exposing (HttpError)
-import Json.Decode as D
+import Coord
+import Effect
+import Json.Decode
 import Quantity
 import Sprite
 import Ui
-import UiId exposing (UiId)
-import Units exposing (UiPixels)
+import UiId
+import Units
 import Weather.Types
 
 
@@ -37,7 +37,7 @@ type WeatherState
     | FindingPlace
     | LoadingForecast Place
     | GotWeather Place Forecast
-    | WeatherFailed HttpError
+    | WeatherFailed Effect.HttpError
 
 
 {-| The weather app's window size, from a forecast, which is the most it shows, once.
@@ -49,14 +49,14 @@ limits =
 
 {-| The weather app's App. It offers to get the weather only when `online`.
 -}
-view : UiId -> Bool -> WeatherState -> Coord UiPixels -> Ui.Element UiId
+view : UiId.UiId -> Bool -> WeatherState -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
 view closeApp online weather size =
     App.smallWindow
         { title = "Weather", close = closeApp, size = size }
         (rows online weather)
 
 
-rows : Bool -> WeatherState -> Coord UiPixels -> Ui.Element UiId
+rows : Bool -> WeatherState -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
 rows online model size =
     let
         font =
@@ -297,29 +297,29 @@ forecastUrl url place =
 
 {-| geojs gives the coordinates as strings.
 -}
-number : D.Decoder Float
+number : Json.Decode.Decoder Float
 number =
-    D.oneOf
-        [ D.float
-        , D.string
-            |> D.andThen
+    Json.Decode.oneOf
+        [ Json.Decode.float
+        , Json.Decode.string
+            |> Json.Decode.andThen
                 (\s ->
                     case String.toFloat s of
                         Just f ->
-                            D.succeed f
+                            Json.Decode.succeed f
 
                         Nothing ->
-                            D.fail "not a number"
+                            Json.Decode.fail "not a number"
                 )
         ]
 
 
-decodePlace : D.Decoder Place
+decodePlace : Json.Decode.Decoder Place
 decodePlace =
-    D.map3 Place
-        (D.field "latitude" number)
-        (D.field "longitude" number)
-        (D.map3
+    Json.Decode.map3 Place
+        (Json.Decode.field "latitude" number)
+        (Json.Decode.field "longitude" number)
+        (Json.Decode.map3
             (\city region country ->
                 [ city, region, country ]
                     |> List.filterMap identity
@@ -327,34 +327,34 @@ decodePlace =
                     |> List.take 2
                     |> String.join ", "
             )
-            (D.maybe (D.field "city" D.string))
-            (D.maybe (D.field "region" D.string))
-            (D.maybe (D.field "country" D.string))
+            (Json.Decode.maybe (Json.Decode.field "city" Json.Decode.string))
+            (Json.Decode.maybe (Json.Decode.field "region" Json.Decode.string))
+            (Json.Decode.maybe (Json.Decode.field "country" Json.Decode.string))
         )
 
 
-decodeForecast : D.Decoder Forecast
+decodeForecast : Json.Decode.Decoder Forecast
 decodeForecast =
-    D.map3
+    Json.Decode.map3
         (\toForecast days offset -> toForecast days offset)
-        (D.field "current"
-            (D.map5 Forecast
-                (D.field "temperature_2m" D.float)
-                (D.field "relative_humidity_2m" D.float)
-                (D.field "wind_speed_10m" D.float)
-                (D.field "weather_code" D.int)
-                (D.field "time" D.string)
+        (Json.Decode.field "current"
+            (Json.Decode.map5 Forecast
+                (Json.Decode.field "temperature_2m" Json.Decode.float)
+                (Json.Decode.field "relative_humidity_2m" Json.Decode.float)
+                (Json.Decode.field "wind_speed_10m" Json.Decode.float)
+                (Json.Decode.field "weather_code" Json.Decode.int)
+                (Json.Decode.field "time" Json.Decode.string)
             )
         )
-        (D.field "daily"
-            (D.map4 (List.map4 Day)
-                (D.field "time" (D.list D.string))
-                (D.field "weather_code" (D.list D.int))
-                (D.field "temperature_2m_max" (D.list D.float))
-                (D.field "temperature_2m_min" (D.list D.float))
+        (Json.Decode.field "daily"
+            (Json.Decode.map4 (List.map4 Day)
+                (Json.Decode.field "time" (Json.Decode.list Json.Decode.string))
+                (Json.Decode.field "weather_code" (Json.Decode.list Json.Decode.int))
+                (Json.Decode.field "temperature_2m_max" (Json.Decode.list Json.Decode.float))
+                (Json.Decode.field "temperature_2m_min" (Json.Decode.list Json.Decode.float))
             )
         )
-        (D.maybe (D.field "utc_offset_seconds" D.int))
+        (Json.Decode.maybe (Json.Decode.field "utc_offset_seconds" Json.Decode.int))
 
 
 {-| WMO weather interpretation codes, as open-meteo uses them.

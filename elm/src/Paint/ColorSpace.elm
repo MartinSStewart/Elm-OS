@@ -6,41 +6,41 @@ The hue is its degrees / 360, CIELAB's L its value / 100 and its a and b their v
 A colour that CIELAB has but the screen can't show is cut to the nearest one that it can.
 -}
 
-import Color exposing (Color)
-import Paint.Types exposing (Space(..))
+import Color
+import Paint.Types
 
 
 {-| What the three sliders are called.
 -}
-channelNames : Space -> ( String, String, String )
+channelNames : Paint.Types.Space -> ( String, String, String )
 channelNames space =
     case space of
-        Rgb ->
+        Paint.Types.Rgb ->
             ( "R", "G", "B" )
 
-        Hsl ->
+        Paint.Types.Hsl ->
             ( "H", "S", "L" )
 
-        Hsv ->
+        Paint.Types.Hsv ->
             ( "H", "S", "V" )
 
-        Lab ->
+        Paint.Types.Lab ->
             ( "L", "a", "b" )
 
 
 {-| A channel's number (0 to 1) as the text next to its slider: 0 to 255 for RGB, degrees
 for a hue, percent for the rest, and CIELAB's own numbers.
 -}
-channelText : Space -> Int -> Float -> String
+channelText : Paint.Types.Space -> Int -> Float -> String
 channelText space channel value =
     case ( space, channel ) of
-        ( Rgb, _ ) ->
+        ( Paint.Types.Rgb, _ ) ->
             String.fromInt (round (value * 255))
 
-        ( Lab, 0 ) ->
+        ( Paint.Types.Lab, 0 ) ->
             String.fromInt (round (value * 100))
 
-        ( Lab, _ ) ->
+        ( Paint.Types.Lab, _ ) ->
             String.fromInt (round ((value - 0.5) * 256))
 
         ( _, 0 ) ->
@@ -52,43 +52,43 @@ channelText space channel value =
 
 {-| The channels of a colour (its transparency isn't one of them).
 -}
-toChannels : Space -> Color -> ( Float, Float, Float )
+toChannels : Paint.Types.Space -> Color.Color -> ( Float, Float, Float )
 toChannels space color =
     let
         ( r, g, b ) =
             rgbOf color
     in
     case space of
-        Rgb ->
+        Paint.Types.Rgb ->
             ( r, g, b )
 
-        Hsl ->
+        Paint.Types.Hsl ->
             rgbToHsl r g b
 
-        Hsv ->
+        Paint.Types.Hsv ->
             rgbToHsv r g b
 
-        Lab ->
+        Paint.Types.Lab ->
             rgbToLab r g b
 
 
 {-| The colour with these channels and this transparency (0 to 255).
 -}
-fromChannels : Space -> Int -> ( Float, Float, Float ) -> Color
+fromChannels : Paint.Types.Space -> Int -> ( Float, Float, Float ) -> Color.Color
 fromChannels space alpha ( a, b, c ) =
     let
         ( r, g, bl ) =
             case space of
-                Rgb ->
+                Paint.Types.Rgb ->
                     ( a, b, c )
 
-                Hsl ->
+                Paint.Types.Hsl ->
                     hslToRgb a b c
 
-                Hsv ->
+                Paint.Types.Hsv ->
                     hsvToRgb a b c
 
-                Lab ->
+                Paint.Types.Lab ->
                     labToRgb a b c
 
         byte x =
@@ -97,7 +97,7 @@ fromChannels space alpha ( a, b, c ) =
     Color.rgba255 (byte r) (byte g) (byte bl) alpha
 
 
-rgbOf : Color -> ( Float, Float, Float )
+rgbOf : Color.Color -> ( Float, Float, Float )
 rgbOf color =
     let
         n =

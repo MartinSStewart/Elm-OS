@@ -20,12 +20,12 @@ The board is a list of nine squares, top row first, each empty or holding a mark
 
 import App
 import Color
-import Coord exposing (Coord)
-import Sprite exposing (Font(..), FontSize(..), Style(..))
+import Coord
+import Sprite
 import TicTacToe.Types
-import Ui exposing (Element)
-import UiId exposing (UiId(..))
-import Units exposing (UiPixels)
+import Ui
+import UiId
+import Units
 
 
 type Mark
@@ -159,7 +159,7 @@ gap =
     4
 
 
-squareSize : Coord UiPixels
+squareSize : Coord.Coord Units.UiPixels
 squareSize =
     Coord.xy 56 56
 
@@ -171,9 +171,9 @@ width =
     3 * Coord.xRaw squareSize + 2 * gap
 
 
-sans : Font
+sans : Sprite.Font
 sans =
-    Sans Regular
+    Sprite.Sans Sprite.Regular
 
 
 {-| The window opened.
@@ -192,7 +192,7 @@ onAppClose model =
 
 {-| The game's window: its title, what to do next, the board and a button to start again.
 -}
-view : UiId -> Model -> Element UiId
+view : UiId.UiId -> Model -> Ui.Element UiId.UiId
 view closeApp model =
     let
         title =
@@ -204,10 +204,10 @@ view closeApp model =
             Ui.column gap (List.map (boardRow model) [ [ 0, 1, 2 ], [ 3, 4, 5 ], [ 6, 7, 8 ] ])
 
         newGame =
-            Ui.button { id = TicTacToe TicTacToe.Types.NewGameButton, pad = Ui.padXY 8 3 } (Ui.text "New game")
+            Ui.button { id = UiId.TicTacToe TicTacToe.Types.NewGameButton, pad = Ui.padXY 8 3 } (Ui.text "New game")
     in
     Ui.elWithId
-        (TicTacToe TicTacToe.Types.Panel)
+        (UiId.TicTacToe TicTacToe.Types.Panel)
         { pad = Ui.padXY 8 8
         , style = Ui.windowBorderAndFill
         }
@@ -237,12 +237,12 @@ markName mark =
             "O"
 
 
-boardRow : Model -> List Int -> Element UiId
+boardRow : Model -> List Int -> Ui.Element UiId.UiId
 boardRow model row =
     Ui.row gap (List.map (squareView model) row)
 
 
-squareView : Model -> Int -> Element UiId
+squareView : Model -> Int -> Ui.Element UiId.UiId
 squareView model i =
     let
         label =
@@ -265,12 +265,12 @@ squareView model i =
                 Draw ->
                     False
     in
-    Ui.selectableButton { id = TicTacToe (TicTacToe.Types.Square i), pad = Ui.noPadding }
+    Ui.selectableButton { id = UiId.TicTacToe (TicTacToe.Types.Square i), pad = Ui.noPadding }
         isWinning
         (Ui.center
             { size = squareSize }
             (Ui.customText
-                Big
+                Sprite.Big
                 [ { text = label, color = Color.textColor, font = sans, decorations = [], link = Nothing } ]
             )
         )

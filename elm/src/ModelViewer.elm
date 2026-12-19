@@ -28,21 +28,21 @@ code never expected (a cursor past the end of its text, say) is saved all the sa
 -}
 
 import App
-import Color exposing (Color)
-import Coord exposing (Coord)
-import ModelTree exposing (Node, Shown(..))
-import ModelViewer.Types exposing (UiId(..))
-import Set exposing (Set)
+import Color
+import Coord
+import ModelTree
+import ModelViewer.Types
+import Set
 import Sprite
 import TextInput
 import Ui
 import UiId
-import Units exposing (UiPixels)
+import Units
 
 
 type alias Model =
     { -- The values shown open, by their paths (see ModelTree.at).
-      expanded : Set (List Int)
+      expanded : Set.Set (List Int)
 
     -- The value being edited, in the edit box (ModelViewer.Types.EditInput), and whether
     -- the text in it was refused.
@@ -68,10 +68,10 @@ appSize =
 {-| A click on the row of the value `path` leads to, in the tree `root`: opens or closes
 it, or starts editing it, giving the text the edit box starts with.
 -}
-clickRow : List Int -> Node root -> Model -> ( Model, Maybe String )
+clickRow : List Int -> ModelTree.Node root -> Model -> ( Model, Maybe String )
 clickRow path root model =
     case ModelTree.at path root of
-        Just (BranchNode _) ->
+        Just (ModelTree.BranchNode _) ->
             ( { model
                 | expanded =
                     if Set.member path model.expanded then
@@ -83,7 +83,7 @@ clickRow path root model =
             , Nothing
             )
 
-        Just (LeafNode leaf) ->
+        Just (ModelTree.LeafNode leaf) ->
             case leaf.edit of
                 Just _ ->
                     ( { model | editing = Just { path = path, refused = False } }, Just leaf.editText )
@@ -91,7 +91,7 @@ clickRow path root model =
                 Nothing ->
                     ( model, Nothing )
 
-        Just (Opaque _) ->
+        Just (ModelTree.Opaque _) ->
             ( model, Nothing )
 
         Nothing ->
@@ -100,10 +100,10 @@ clickRow path root model =
 
 {-| The root with the value `path` leads to changed to its `choice`th choice.
 -}
-choose : List Int -> Int -> Node root -> Maybe root
+choose : List Int -> Int -> ModelTree.Node root -> Maybe root
 choose path choice root =
     case ModelTree.at path root of
-        Just (BranchNode branch) ->
+        Just (ModelTree.BranchNode branch) ->
             case List.drop choice branch.choices of
                 ( _, made ) :: _ ->
                     Just (made ())
@@ -118,12 +118,12 @@ choose path choice root =
 {-| The root with the value being edited changed to what `text` says, or Nothing when
 it doesn't say a value of that type (so the model notes it was refused).
 -}
-save : String -> Node root -> Model -> Result Model root
+save : String -> ModelTree.Node root -> Model -> Result Model root
 save text root model =
     case model.editing of
         Just editing ->
             case ModelTree.at editing.path root of
-                Just (LeafNode leaf) ->
+                Just (ModelTree.LeafNode leaf) ->
                     case Maybe.andThen (\edit -> edit text) leaf.edit of
                         Just changed ->
                             Ok changed
@@ -138,7 +138,7 @@ save text root model =
             Err model
 
 
-editStyle : Coord UiPixels -> TextInput.Style
+editStyle : Coord.Coord Units.UiPixels -> TextInput.Style
 editStyle size =
     { font = Sprite.Mono
     , fontSize = App.bodySize
@@ -166,13 +166,13 @@ onAppClose model =
     { model | editing = Nothing }
 
 
-view : UiId.UiId -> Node root -> Model -> Coord UiPixels -> Ui.Element UiId.UiId
+view : UiId.UiId -> ModelTree.Node root -> Model -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
 view closeApp root model size =
     App.smallWindow2
         { title = "Model", close = closeApp }
         (\target ->
             Ui.columnFromBottom 8
-                [ Ui.viewport2 (UiId.ModelViewer ListViewport) (Ui.fixed2 (Ui.column 0 (children model 0 [] root)))
+                [ Ui.viewport2 (UiId.ModelViewer ModelViewer.Types.ListViewport) (Ui.fixed2 (Ui.column 0 (children model 0 [] root)))
 
                 -- Below the rows, so starting to edit doesn't move the one clicked.
                 , Ui.fixed2 (editBar root model size)
@@ -184,7 +184,7 @@ view closeApp root model size =
 
 {-| What is being edited, the edit box, Save and Cancel; or how to edit, when nothing is.
 -}
-editBar : Node root -> Model -> Coord UiPixels -> Ui.Element UiId.UiId
+editBar : ModelTree.Node root -> Model -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
 editBar root model size =
     case model.editing of
         Just editing ->
@@ -204,9 +204,9 @@ editBar root model size =
                     )
                 , Ui.row 4
                     [ Ui.textInput
-                        { id = UiId.ModelViewer EditInput, style = editStyle size, isValid = not editing.refused }
-                    , Ui.button { id = UiId.ModelViewer SaveButton, pad = small } (Ui.text "Save")
-                    , Ui.button { id = UiId.ModelViewer CancelButton, pad = small } (Ui.text "Cancel")
+                        { id = UiId.ModelViewer ModelViewer.Types.EditInput, style = editStyle size, isValid = not editing.refused }
+                    , Ui.button { id = UiId.ModelViewer ModelViewer.Types.SaveButton, pad = small } (Ui.text "Save")
+                    , Ui.button { id = UiId.ModelViewer ModelViewer.Types.CancelButton, pad = small } (Ui.text "Cancel")
                     ]
                 ]
 
@@ -216,7 +216,7 @@ editBar root model size =
 
 {-| The labels along `path`, as `field.3.name`.
 -}
-pathName : List Int -> Node root -> String
+pathName : List Int -> ModelTree.Node root -> String
 pathName path root =
     case path of
         [] ->
@@ -224,7 +224,7 @@ pathName path root =
 
         i :: rest ->
             case ModelTree.show root of
-                BranchNode branch ->
+                ModelTree.BranchNode branch ->
                     case List.drop i branch.children of
                         ( label, child ) :: _ ->
                             case rest of
@@ -237,40 +237,40 @@ pathName path root =
                         [] ->
                             "?"
 
-                LeafNode _ ->
+                ModelTree.LeafNode _ ->
                     "?"
 
-                Opaque _ ->
+                ModelTree.Opaque _ ->
                     "?"
 
 
 {-| The rows of a value's children, `depth` levels in, and those of the ones that are open.
 -}
-children : Model -> Int -> List Int -> Node root -> List (Ui.Element UiId.UiId)
+children : Model -> Int -> List Int -> ModelTree.Node root -> List (Ui.Element UiId.UiId)
 children model depth path node =
     case ModelTree.show node of
-        BranchNode branch ->
+        ModelTree.BranchNode branch ->
             List.indexedMap (\i ( label, child ) -> rows model depth (path ++ [ i ]) label (child ())) branch.children
                 |> List.concat
 
-        LeafNode _ ->
+        ModelTree.LeafNode _ ->
             []
 
-        Opaque _ ->
+        ModelTree.Opaque _ ->
             []
 
 
-rows : Model -> Int -> List Int -> String -> Node root -> List (Ui.Element UiId.UiId)
+rows : Model -> Int -> List Int -> String -> ModelTree.Node root -> List (Ui.Element UiId.UiId)
 rows model depth path label node =
     let
         isOpen =
             Set.member path model.expanded
     in
     case ModelTree.show node of
-        BranchNode branch ->
+        ModelTree.BranchNode branch ->
             row depth
                 (Ui.button
-                    { id = UiId.ModelViewer (Row path), pad = small }
+                    { id = UiId.ModelViewer (ModelViewer.Types.Row path), pad = small }
                     (line
                         (if isOpen then
                             "- "
@@ -291,12 +291,12 @@ rows model depth path label node =
                         []
                    )
 
-        LeafNode leaf ->
+        ModelTree.LeafNode leaf ->
             [ row depth
                 (case leaf.edit of
                     Just _ ->
                         Ui.button
-                            { id = UiId.ModelViewer (Row path), pad = small }
+                            { id = UiId.ModelViewer (ModelViewer.Types.Row path), pad = small }
                             (line "  " label Color.linkColor leaf.text)
 
                     Nothing ->
@@ -304,7 +304,7 @@ rows model depth path label node =
                 )
             ]
 
-        Opaque name ->
+        ModelTree.Opaque name ->
             [ row depth (Ui.el { pad = small, style = Ui.NoBorderOrFill } (line "  " label Color.dimTextColor name)) ]
 
 
@@ -320,7 +320,7 @@ choiceRow depth path summary choices =
                 |> List.map
                     (\( i, ( name, _ ) ) ->
                         Ui.button
-                            { id = UiId.ModelViewer (Choice path i), pad = small }
+                            { id = UiId.ModelViewer (ModelViewer.Types.Choice path i), pad = small }
                             (Ui.colorText Color.linkColor name)
                     )
     in
@@ -336,7 +336,7 @@ row depth element =
     Ui.el { pad = { left = 16 * depth, right = 0, top = 1, bottom = 1 }, style = Ui.NoBorderOrFill } element
 
 
-line : String -> String -> Color -> String -> Ui.Element UiId.UiId
+line : String -> String -> Color.Color -> String -> Ui.Element UiId.UiId
 line marker label valueColor value =
     Ui.customText App.bodySize
         [ segment Color.dimTextColor marker
@@ -351,6 +351,6 @@ line marker label valueColor value =
         ]
 
 
-segment : Color -> String -> Sprite.Segment
+segment : Color.Color -> String -> Sprite.Segment
 segment color text =
     { text = text, color = color, font = App.sans, decorations = [], link = Nothing }

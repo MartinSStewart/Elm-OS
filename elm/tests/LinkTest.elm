@@ -4,7 +4,7 @@ import Color
 import Coord
 import Expect
 import Sprite
-import Test exposing (Test)
+import Test
 import Ui
 
 
@@ -13,7 +13,7 @@ segment text link =
     { text = text, color = Color.textColor, font = Sprite.Sans Sprite.Regular, decorations = [], link = link }
 
 
-tests : Test
+tests : Test.Test
 tests =
     Test.describe "links in text"
         [ Test.test "linkAt finds the link under a point"

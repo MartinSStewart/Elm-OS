@@ -1,17 +1,17 @@
 module EmailTest exposing (suite)
 
-import Bytes exposing (Bytes)
-import Bytes.Encode as BE
-import Effect exposing (Effect)
+import Bytes
+import Bytes.Encode
+import Effect
 import Email
-import Email.Imap as Imap
+import Email.Imap
 import Expect
-import Test exposing (Test)
+import Test
 
 
-bytes : String -> Bytes
+bytes : String -> Bytes.Bytes
 bytes text =
-    BE.encode (BE.string text)
+    Bytes.Encode.encode (Bytes.Encode.string text)
 
 
 crlf : String -> String
@@ -26,13 +26,13 @@ account =
 
 {-| What the program sent on the connection, as text.
 -}
-sent : List Effect -> List String
+sent : List Effect.Effect -> List String
 sent effects =
     List.filterMap
         (\effect ->
             case effect of
                 Effect.TlsSend { data } ->
-                    Just (String.trim (Imap.bytesToString data))
+                    Just (String.trim (Email.Imap.bytesToString data))
 
                 _ ->
                     Nothing
@@ -42,7 +42,7 @@ sent effects =
 
 {-| Feeds the server's text to the session, a few bytes at a time.
 -}
-feed : String -> ( Email.Model, List Effect ) -> ( Email.Model, List Effect )
+feed : String -> ( Email.Model, List Effect.Effect ) -> ( Email.Model, List Effect.Effect )
 feed text ( model, effects ) =
     let
         chunks : List String
@@ -76,7 +76,7 @@ header2 =
     crlf "From: \"Ann\" <ann@example.com>\nSubject: Second\n  line\nDate: Tue, 18 Nov 2026 09:00:00 +0000\n\n"
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Email"
         [ Test.test "lists the inbox over a session that arrives in pieces"
@@ -150,40 +150,40 @@ suite =
             [ Test.test "a literal waits for all its bytes"
                 (\_ ->
                     Expect.equal
-                        ( Imap.nextResponse "* 1 FETCH (BODY[TEXT] {5}\u{000D}\nhel"
-                        , Imap.nextResponse "* 1 FETCH (BODY[TEXT] {5}\u{000D}\nhello)\u{000D}\nrest"
+                        ( Email.Imap.nextResponse "* 1 FETCH (BODY[TEXT] {5}\u{000D}\nhel"
+                        , Email.Imap.nextResponse "* 1 FETCH (BODY[TEXT] {5}\u{000D}\nhello)\u{000D}\nrest"
                         )
                         ( Nothing
-                        , Just ( Imap.Untagged [ Imap.Text "* 1 FETCH (BODY[TEXT] ", Imap.Literal "hello", Imap.Text ")" ], "rest" )
+                        , Just ( Email.Imap.Untagged [ Email.Imap.Text "* 1 FETCH (BODY[TEXT] ", Email.Imap.Literal "hello", Email.Imap.Text ")" ], "rest" )
                         )
                 )
             , Test.test "a tagged response"
                 (\_ ->
-                    Imap.nextResponse "a2 NO nope\u{000D}\n"
-                        |> Expect.equal (Just ( Imap.Tagged "a2" Imap.StatusNo "nope", "" ))
+                    Email.Imap.nextResponse "a2 NO nope\u{000D}\n"
+                        |> Expect.equal (Just ( Email.Imap.Tagged "a2" Email.Imap.StatusNo "nope", "" ))
                 )
             , Test.test "plain text body"
                 (\_ ->
-                    Imap.decodeBody [] "Hello\u{000D}\nthere\u{000D}\n"
+                    Email.Imap.decodeBody [] "Hello\u{000D}\nthere\u{000D}\n"
                         |> Expect.equal "Hello\nthere"
                 )
             , Test.test "quoted-printable UTF-8 body"
                 (\_ ->
-                    Imap.decodeBody
+                    Email.Imap.decodeBody
                         [ ( "content-type", "text/plain; charset=utf-8" ), ( "content-transfer-encoding", "quoted-printable" ) ]
                         "Gr=C3=BC=C3=9Fe, a long =\nline"
                         |> Expect.equal "Grüße, a long line"
                 )
             , Test.test "the plain part of a multipart message, base64"
                 (\_ ->
-                    Imap.decodeBody
+                    Email.Imap.decodeBody
                         [ ( "content-type", "multipart/alternative; boundary=\"XX\"" ) ]
                         (crlf "preamble\n--XX\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: base64\n\nSGVsbG8gd29ybGQh\n--XX\nContent-Type: text/html\n\n<p>Other</p>\n--XX--\n")
                         |> Expect.equal "Hello world!"
                 )
             , Test.test "HTML only"
                 (\_ ->
-                    Imap.decodeBody
+                    Email.Imap.decodeBody
                         [ ( "content-type", "text/html" ) ]
                         "<html><style>p{color:red}</style><body><p>Hi &amp; bye</p><p>Two</p></body></html>"
                         |> Expect.equal "Hi & bye\nTwo"

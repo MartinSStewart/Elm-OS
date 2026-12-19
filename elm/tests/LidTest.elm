@@ -1,17 +1,17 @@
 module LidTest exposing (suite)
 
 import Coord
-import Display exposing (Display)
-import Effect exposing (Effect)
+import Display
+import Effect
 import Expect
 import HostMessage
 import Main
-import Test exposing (Test)
+import Test
 
 
 {-| The effects Main asks for after these messages from the host, in order.
 -}
-run : List HostMessage.ToElm -> List Effect
+run : List HostMessage.ToElm -> List Effect.Effect
 run messages =
     List.foldl
         (\message ( m, effects ) ->
@@ -22,17 +22,17 @@ run messages =
         |> Tuple.second
 
 
-display : Int -> String -> Display
+display : Int -> String -> Display.Display
 display id name =
     { id = id, name = name, position = Coord.xy (1920 * id) 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) }
 
 
-sleeps : List Effect -> Bool
+sleeps : List Effect.Effect -> Bool
 sleeps effects =
     List.member (Effect.Power Effect.Sleep) effects
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "Laptop lid"
         [ Test.test "closing it puts the laptop to sleep"

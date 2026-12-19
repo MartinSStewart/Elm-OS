@@ -21,9 +21,7 @@ import ExposeAllRecordFields
 import NoConfusingPrefixOperator
 import NoDebug.TodoOrToString
 import NoExposingEverything
-import NoExposingFunctions
 import NoImportingEverything
-import NoInconsistentAliases
 import NoMissingTypeAnnotation
 import NoMissingTypeConstructor
 import NoMissingTypeExpose
@@ -37,6 +35,7 @@ import NoUnused.Modules
 import NoUnused.Parameters
 import NoUnused.Patterns
 import NoUnused.Variables
+import QualifiedImports
 import Review.Rule exposing (Rule)
 import ReviewPipelineStyles
 import ReviewPipelineStyles.Fixes
@@ -81,7 +80,7 @@ rules =
     , NoConfusingPrefixOperator.rule
     , NoDebug.TodoOrToString.rule
     , NoExposingEverything.rule
-    , NoExposingFunctions.rule
+    , QualifiedImports.rule
     , NoImportingEverything.rule []
     , NoMissingTypeAnnotation.rule
     , NoMissingTypeExpose.rule
@@ -108,12 +107,6 @@ rules =
             |> ReviewPipelineStyles.andCallThem "forbidden >> composition"
         ]
     , Simplify.rule Simplify.defaults
-    , NoInconsistentAliases.config
-        [ ( "Json.Decode", "D" )
-        , ( "Json.Encode", "E" )
-        ]
-        |> NoInconsistentAliases.noMissingAliases
-        |> NoInconsistentAliases.rule
     , NoModuleOnExposedNames.rule
     , NoMissingTypeConstructor.rule
     , NoUnused.Variables.rule

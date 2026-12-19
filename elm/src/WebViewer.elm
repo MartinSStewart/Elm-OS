@@ -33,20 +33,20 @@ process (Workers.elm), as that takes a while, and kept as LargeData.
 
 -}
 
-import Array exposing (Array)
-import Bytes exposing (Bytes)
+import Array
+import Bytes
 import Color
-import Coord exposing (Coord)
+import Coord
 import Effect
-import HtmlParser exposing (Node(..))
-import LargeData exposing (LargeData)
-import Sprite exposing (Font(..), FontSize(..), Sampling(..), Style(..))
+import HtmlParser
+import LargeData
+import Sprite
 import TextInput
-import Ui exposing (Element)
-import UiId exposing (UiId(..))
-import Units exposing (UiPixels)
+import Ui
+import UiId
+import Units
 import WebViewer.Picture
-import WebViewer.Types as Types
+import WebViewer.Types
 
 
 type alias Model =
@@ -66,7 +66,7 @@ type Mode
 type Page
     = NoPage
     | Loading String
-    | Loaded { url : String, status : Int, html : String, blocks : List Block, images : Array PageImage }
+    | Loaded { url : String, status : Int, html : String, blocks : List Block, images : Array.Array PageImage }
     | Failed { url : String, error : String }
 
 
@@ -89,7 +89,7 @@ type alias PageImage =
 
 type ImageState
     = ImageLoading
-    | ImageLoaded (LargeData Picture)
+    | ImageLoaded (LargeData.LargeData Picture)
     | ImageFailed String
 
 
@@ -112,7 +112,7 @@ picture in a worker (`WebViewer.Picture.decode`, answered with `gotPicture`).
 -}
 type Next
     = Fetch RequestId String
-    | Decode RequestId (LargeData Bytes)
+    | Decode RequestId (LargeData.LargeData Bytes.Bytes)
 
 
 {-| How many pictures of a page are fetched at most.
@@ -148,25 +148,25 @@ onAppClose model =
 {-| A click on one of the app's elements, other than the Go button (Main knows the
 address typed).
 -}
-onClick : Types.UiId -> Model -> Model
+onClick : WebViewer.Types.UiId -> Model -> Model
 onClick uiId model =
     case uiId of
-        Types.TextModeButton ->
+        WebViewer.Types.TextModeButton ->
             { model | mode = TextMode }
 
-        Types.HtmlModeButton ->
+        WebViewer.Types.HtmlModeButton ->
             { model | mode = HtmlMode }
 
-        Types.UrlInput ->
+        WebViewer.Types.UrlInput ->
             model
 
-        Types.GoButton ->
+        WebViewer.Types.GoButton ->
             model
 
-        Types.TextViewport ->
+        WebViewer.Types.TextViewport ->
             model
 
-        Types.HtmlViewport ->
+        WebViewer.Types.HtmlViewport ->
             model
 
 
@@ -385,7 +385,7 @@ gotPicture requestId result model =
 {-| Sets the state of the picture at `index`, and of every other one on the page from the
 same address (which was fetched once).
 -}
-setImage : Int -> ImageState -> { a | images : Array PageImage } -> { a | images : Array PageImage }
+setImage : Int -> ImageState -> { a | images : Array.Array PageImage } -> { a | images : Array.Array PageImage }
 setImage index state page =
     case Array.get index page.images of
         Just image ->
@@ -408,7 +408,7 @@ setImage index state page =
 
 {-| A fetched picture's bytes, or why there are none.
 -}
-fetchedImage : Result Effect.HttpError Effect.HttpResponse -> Result String (LargeData Bytes)
+fetchedImage : Result Effect.HttpError Effect.HttpResponse -> Result String (LargeData.LargeData Bytes.Bytes)
 fetchedImage result =
     case result of
         Ok data ->
@@ -550,16 +550,16 @@ imageMark =
     "\u{0003}"
 
 
-textOf : Node -> List String -> List String
+textOf : HtmlParser.Node -> List String -> List String
 textOf node acc =
     case node of
-        Text text ->
+        HtmlParser.Text text ->
             collapseSpaces text :: acc
 
-        Comment _ ->
+        HtmlParser.Comment _ ->
             acc
 
-        Element name attributes children ->
+        HtmlParser.Element name attributes children ->
             if List.member name hiddenTags then
                 acc
 
@@ -743,55 +743,55 @@ goButtonWidth =
 {-| The address box's style (Main reads it to handle typing and the mouse). It is as
 wide as the window allows.
 -}
-urlStyle : Coord UiPixels -> TextInput.Style
+urlStyle : Coord.Coord Units.UiPixels -> TextInput.Style
 urlStyle windowSize =
-    { font = Sans Regular
-    , fontSize = Small
+    { font = Sprite.Sans Sprite.Regular
+    , fontSize = Sprite.Small
     , width = Units.ui (max 100 (Coord.xRaw windowSize - 2 * windowPadding - goButtonWidth - gap - 8))
     , masked = False
     }
 
 
-view : UiId -> Coord UiPixels -> Model -> Element UiId
+view : UiId.UiId -> Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
 view closeApp windowSize model =
     let
         width : Int
         width =
             Coord.xRaw windowSize - 2 * windowPadding
 
-        close : Element UiId
+        close : Ui.Element UiId.UiId
         close =
             Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "Close")
 
-        modeButton : Types.UiId -> Mode -> String -> Element UiId
+        modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.Element UiId.UiId
         modeButton id mode label =
             Ui.selectableButton
-                { id = WebViewer id, pad = Ui.padXY 6 0 }
+                { id = UiId.WebViewer id, pad = Ui.padXY 6 0 }
                 (model.mode == mode)
                 (Ui.text label)
 
-        header : Element UiId
+        header : Ui.Element UiId.UiId
         header =
             Ui.column
                 gap
                 [ Ui.leftAndRight
                     (Units.ui width)
-                    (Ui.customText Small [ { text = "Web viewer", color = Color.textColor, font = Sans Bold, decorations = [], link = Nothing } ])
+                    (Ui.customText Sprite.Small [ { text = "Web viewer", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ])
                     (Ui.right { width = Coord.x (Ui.size close) } close)
                 , Ui.row
                     gap
-                    [ Ui.textInput { id = WebViewer Types.UrlInput, style = urlStyle windowSize, isValid = True }
-                    , Ui.button { id = WebViewer Types.GoButton, pad = Ui.padXY 6 0 } (Ui.text "Go")
+                    [ Ui.textInput { id = UiId.WebViewer WebViewer.Types.UrlInput, style = urlStyle windowSize, isValid = True }
+                    , Ui.button { id = UiId.WebViewer WebViewer.Types.GoButton, pad = Ui.padXY 6 0 } (Ui.text "Go")
                     ]
                 , Ui.row
                     gap
-                    [ modeButton Types.TextModeButton TextMode "Text"
-                    , modeButton Types.HtmlModeButton HtmlMode "HTML"
+                    [ modeButton WebViewer.Types.TextModeButton TextMode "Text"
+                    , modeButton WebViewer.Types.HtmlModeButton HtmlMode "HTML"
                     , statusText model
                     ]
                 ]
 
-        content : Element UiId
+        content : Ui.Element UiId.UiId
         content =
             case model.page of
                 NoPage ->
@@ -801,7 +801,7 @@ view closeApp windowSize model =
                     Ui.colorText Color.dimTextColor "Loading..."
 
                 Failed { error } ->
-                    wrapped width Color.errorColor (Sans Regular) error
+                    wrapped width Color.errorColor (Sprite.Sans Sprite.Regular) error
 
                 Loaded page ->
                     case model.mode of
@@ -809,7 +809,7 @@ view closeApp windowSize model =
                             Ui.column gap (List.map (viewBlock width page.images) page.blocks)
 
                         HtmlMode ->
-                            wrapped width Color.textColor Mono page.html
+                            wrapped width Color.textColor Sprite.Mono page.html
     in
     Ui.el
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
@@ -819,13 +819,13 @@ view closeApp windowSize model =
             , Ui.left (Units.ui width) content
                 |> Ui.viewport
                     { id =
-                        WebViewer
+                        UiId.WebViewer
                             (case model.mode of
                                 TextMode ->
-                                    Types.TextViewport
+                                    WebViewer.Types.TextViewport
 
                                 HtmlMode ->
-                                    Types.HtmlViewport
+                                    WebViewer.Types.HtmlViewport
                             )
                     , viewportHeight =
                         Units.ui
@@ -835,7 +835,7 @@ view closeApp windowSize model =
         )
 
 
-statusText : Model -> Element UiId
+statusText : Model -> Ui.Element UiId.UiId
 statusText model =
     case model.page of
         Loaded page ->
@@ -851,19 +851,19 @@ statusText model =
             Ui.empty
 
 
-wrapped : Int -> Color.Color -> Font -> String -> Element id
+wrapped : Int -> Color.Color -> Sprite.Font -> String -> Ui.Element id
 wrapped width color font text =
     Ui.customTextWrapped
-        Small
+        Sprite.Small
         (Units.ui width)
         [ { text = text, color = color, font = font, decorations = [], link = Nothing } ]
 
 
-viewBlock : Int -> Array PageImage -> Block -> Element UiId
+viewBlock : Int -> Array.Array PageImage -> Block -> Ui.Element UiId.UiId
 viewBlock width images block =
     case block of
         TextBlock text ->
-            wrapped width Color.textColor (Sans Regular) text
+            wrapped width Color.textColor (Sprite.Sans Sprite.Regular) text
 
         ImageBlock index ->
             case Array.get index images of
@@ -877,14 +877,14 @@ viewBlock width images block =
 {-| A picture, a pixel of it for each UI pixel, shrunk to the width if it is wider.
 Until it is in, or if it can't be shown, its alternative text.
 -}
-viewImage : Int -> PageImage -> Element UiId
+viewImage : Int -> PageImage -> Ui.Element UiId.UiId
 viewImage width image =
     let
         placeholder why =
             wrapped
                 width
                 Color.dimTextColor
-                (Sans Regular)
+                (Sprite.Sans Sprite.Regular)
                 ("["
                     ++ (if String.isEmpty image.alt then
                             "picture"
@@ -923,8 +923,8 @@ viewImage width image =
                 , image = picture.image
                 , sampling =
                     if scale < 1 then
-                        Linear
+                        Sprite.Linear
 
                     else
-                        Nearest
+                        Sprite.Nearest
                 }

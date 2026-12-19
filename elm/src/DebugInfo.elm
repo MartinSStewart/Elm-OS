@@ -10,17 +10,17 @@ import BootInfo
 import Brightness
 import Clock
 import Color
-import Coord exposing (Coord)
-import DebugInfo.Types exposing (FrameTiming, RendererInfo, SleepReport, Sleeps, SystemStats)
-import Display exposing (Display)
+import Coord
+import DebugInfo.Types
+import Display
 import HostMessage
 import Quantity
 import SoundVolume
 import Sprite
 import Time
 import Ui
-import UiId exposing (UiId)
-import Units exposing (DevicePixels, UiPixels)
+import UiId
+import Units
 import Weather
 
 
@@ -28,19 +28,19 @@ import Weather
 -}
 type alias Info a =
     { a
-        | displays : List Display
-        , mouse : Coord DevicePixels
-        , renderer : Maybe RendererInfo
-        , stats : Maybe SystemStats
+        | displays : List Display.Display
+        , mouse : Coord.Coord Units.DevicePixels
+        , renderer : Maybe DebugInfo.Types.RendererInfo
+        , stats : Maybe DebugInfo.Types.SystemStats
         , frameIntervals : List Float
-        , frameTimings : List FrameTiming
+        , frameTimings : List DebugInfo.Types.FrameTiming
         , bootInfo : BootInfo.Model
         , brightness : Brightness.Model
         , volume : SoundVolume.Model
         , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix }
         , time : Maybe Time.Posix
         , utcOffsetMinutes : Maybe Int
-        , sleeps : Sleeps
+        , sleeps : DebugInfo.Types.Sleeps
         , upgradingTo : Maybe String
         , outOfMemory : List String
         , lastPressedKeys : List Int
@@ -58,7 +58,7 @@ limits =
     App.fixed (Coord.xy 600 760)
 
 
-line : String -> String -> Coord UiPixels -> Ui.Element id
+line : String -> String -> Coord.Coord Units.UiPixels -> Ui.Element id
 line label value size2 =
     Ui.row
         0
@@ -70,7 +70,7 @@ line label value size2 =
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings.
 -}
-view : UiId -> Info a -> Coord UiPixels -> Ui.Element UiId
+view : UiId.UiId -> Info a -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
 view closeApp model size =
     App.smallWindow
         { title = "Elm OS debug", close = closeApp, size = size }
@@ -266,7 +266,7 @@ notices model =
         ]
 
 
-brightnessLine : Brightness.Model -> Ui.Element UiId
+brightnessLine : Brightness.Model -> Ui.Element UiId.UiId
 brightnessLine brightness =
     case Brightness.percentText brightness of
         Just percent ->
@@ -283,7 +283,7 @@ brightnessLine brightness =
 
 {-| The sound's volume, with buttons to change it (the volume keys do too, SoundVolume.elm).
 -}
-volumeLine : SoundVolume.Model -> Ui.Element UiId
+volumeLine : SoundVolume.Model -> Ui.Element UiId.UiId
 volumeLine volume =
     Ui.row
         8
@@ -349,19 +349,19 @@ asking Elm for a frame to it being on the screen: the average and the slowest, i
 milliseconds. A frame shows on the vblank after it is ready, so one whose "Shown" is over
 a refresh is a frame late.
 -}
-timingLines : Bool -> List FrameTiming -> Coord UiPixels -> List (Ui.Element UiId)
+timingLines : Bool -> List DebugInfo.Types.FrameTiming -> Coord.Coord Units.UiPixels -> List (Ui.Element UiId.UiId)
 timingLines onGpu frames size =
     let
         -- Between two of a frame's times since the ask: Nothing unless both are known.
-        between : (FrameTiming -> Maybe Float) -> (FrameTiming -> Maybe Float) -> FrameTiming -> Maybe Float
+        between : (DebugInfo.Types.FrameTiming -> Maybe Float) -> (DebugInfo.Types.FrameTiming -> Maybe Float) -> DebugInfo.Types.FrameTiming -> Maybe Float
         between from to frame =
             Maybe.map2 (-) (to frame) (from frame)
 
-        answered : FrameTiming -> Maybe Float
+        answered : DebugInfo.Types.FrameTiming -> Maybe Float
         answered frame =
             Maybe.map (\submit -> frame.elm + submit) frame.submit
 
-        step : ( String, FrameTiming -> Maybe Float ) -> Maybe (Ui.Element UiId)
+        step : ( String, DebugInfo.Types.FrameTiming -> Maybe Float ) -> Maybe (Ui.Element UiId.UiId)
         step ( label, value ) =
             case List.filterMap value frames of
                 [] ->
@@ -415,7 +415,7 @@ timingLines onGpu frames size =
 {-| Each time since boot that a program hung or crashed and Elm OS started again, newest
 first, or that there were none.
 -}
-restartLines : Info a -> Coord UiPixels -> List (Ui.Element UiId)
+restartLines : Info a -> Coord.Coord Units.UiPixels -> List (Ui.Element UiId.UiId)
 restartLines model size =
     case List.reverse (Maybe.map .restarts model.system |> Maybe.withDefault []) of
         [] ->
@@ -441,10 +441,10 @@ restartLines model size =
 computer), and the PCI devices without a driver, which stay powered on while asleep and
 can keep the chipset out of S0ix.
 -}
-sleepLines : Info a -> Coord UiPixels -> List (Ui.Element UiId)
+sleepLines : Info a -> Coord.Coord Units.UiPixels -> List (Ui.Element UiId.UiId)
 sleepLines model size =
     let
-        labelled : String -> List String -> List (Ui.Element UiId)
+        labelled : String -> List String -> List (Ui.Element UiId.UiId)
         labelled label texts =
             List.indexedMap
                 (\i text ->
@@ -480,7 +480,7 @@ sleepLines model size =
 
 {-| A sleep in two lines, so the window's width doesn't cut off what woke it.
 -}
-sleepText : Info a -> SleepReport -> List String
+sleepText : Info a -> DebugInfo.Types.SleepReport -> List String
 sleepText model report =
     let
         at =

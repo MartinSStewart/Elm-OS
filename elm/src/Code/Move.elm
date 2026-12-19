@@ -6,8 +6,9 @@ text of every module that changes.
 
 The declaration takes along every declaration of its module that it uses, and those take
 theirs: the module it came from will import the new one (it still uses what moved, mostly),
-so the new one can't import it back. What stays behind imports what it uses from the new
-module, `exposing` it, so its code doesn't change.
+so the new one can't import it back. What stays behind imports the new module and writes
+what it uses of the moved code qualified (`New.name`): imports have no `exposing` or alias
+(elm/review/src/QualifiedImports.elm).
 
 The moved code is copied line for line, with its doc comments and the `--` comments just
 above it. The new module gets the imports the moved code needs, under the names the old
@@ -28,15 +29,15 @@ one of the module's declarations is that declaration.
 
 -}
 
-import Array exposing (Array)
+import Array
 import Code.Index
-import Compiler.Core.Annotation as A
-import Compiler.Core.Snippet as Snippet
-import Compiler.IR.Source as Src
-import Compiler.Parse.Module as Parse
-import Dict exposing (Dict)
+import Compiler.Core.Annotation
+import Compiler.Core.Snippet
+import Compiler.IR.Source
+import Compiler.Parse.Module
+import Dict
 import Formatter
-import Set exposing (Set)
+import Set
 
 
 
@@ -81,7 +82,7 @@ type alias Item =
     , first : Int
     , last : Int
     , refs : List Ref
-    , bound : Set String
+    , bound : Set.Set String
 
     -- Where its own name is written (line and column, from 0): in its annotation and
     -- definition, or after `type` or `type alias`.
@@ -114,14 +115,14 @@ type alias ImportLine =
 
 type alias Parsed =
     { name : String
-    , lines : Array String
+    , lines : Array.Array String
     , exposing_ : Exposing
     , imports : List ImportLine
     , items : List Item
 
     -- Which item each top level name belongs to.
-    , values : Dict String String
-    , types : Dict String String
+    , values : Dict.Dict String String
+    , types : Dict.Dict String String
     }
 
 
@@ -132,20 +133,20 @@ parse name text =
         flatText =
             Formatter.flat text
     in
-    case Parse.fromByteString Parse.Application flatText of
-        Ok (Src.Module data) ->
+    case Compiler.Parse.Module.fromByteString Compiler.Parse.Module.Application flatText of
+        Ok (Compiler.IR.Source.Module data) ->
             let
-                lines : Array String
+                lines : Array.Array String
                 lines =
                     Array.fromList (String.lines flatText)
 
-                docs : List ( String, Src.Comment )
+                docs : List ( String, Compiler.IR.Source.Comment )
                 docs =
                     case data.docs of
-                        Src.NoDocs _ list ->
+                        Compiler.IR.Source.NoDocs _ list ->
                             list
 
-                        Src.YesDocs _ list ->
+                        Compiler.IR.Source.YesDocs _ list ->
                             list
 
                 docLine : String -> Maybe Int
@@ -153,10 +154,10 @@ parse name text =
                     docs
                         |> List.filter (\( documented, _ ) -> documented == itemName)
                         |> List.head
-                        |> Maybe.map (\( _, Src.Comment (Snippet.Snippet snippet) ) -> snippet.offRow - 1)
+                        |> Maybe.map (\( _, Compiler.IR.Source.Comment (Compiler.Core.Snippet.Snippet snippet) ) -> snippet.offRow - 1)
 
-                item : String -> Kind -> List A.Region -> A.Region -> Found -> Item
-                item itemName kind nameRegions (A.Region (A.Position startRow _) (A.Position endRow _)) found =
+                item : String -> Kind -> List Compiler.Core.Annotation.Region -> Compiler.Core.Annotation.Region -> Found -> Item
+                item itemName kind nameRegions (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position startRow _) (Compiler.Core.Annotation.Position endRow _)) found =
                     let
                         start : Int
                         start =
@@ -168,17 +169,17 @@ parse name text =
                     , last = endRow - 1
                     , refs = found.refs
                     , bound = found.bound
-                    , names = List.map (\(A.Region (A.Position row col) _) -> ( row - 1, col - 1 )) nameRegions |> dedupe
+                    , names = List.map (\(Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row col) _) -> ( row - 1, col - 1 )) nameRegions |> dedupe
                     }
 
                 valueItems : List Item
                 valueItems =
                     List.map
-                        (\(A.At ((A.Region start _) as region) (Src.Value v)) ->
-                            item (A.toValue (Tuple.second v.name))
+                        (\(Compiler.Core.Annotation.At ((Compiler.Core.Annotation.Region start _) as region) (Compiler.IR.Source.Value v)) ->
+                            item (Compiler.Core.Annotation.toValue (Tuple.second v.name))
                                 (ValueItem (v.tipe /= Nothing))
                                 -- With an annotation, the declaration starts with its name.
-                                [ A.Region start start, A.toRegion (Tuple.second v.name) ]
+                                [ Compiler.Core.Annotation.Region start start, Compiler.Core.Annotation.toRegion (Tuple.second v.name) ]
                                 region
                                 (none
                                     |> maybeType (Maybe.map (\( _, ( _, t ) ) -> t) v.tipe)
@@ -191,14 +192,14 @@ parse name text =
                 unionItems : List Item
                 unionItems =
                     List.map
-                        (\(A.At region (Src.Union ( _, A.At nameRegion unionName ) _ firstCtor ctors)) ->
+                        (\(Compiler.Core.Annotation.At region (Compiler.IR.Source.Union ( _, Compiler.Core.Annotation.At nameRegion unionName ) _ firstCtor ctors)) ->
                             let
-                                all : List ( A.Located String, List (Src.C1 Src.Type) )
+                                all : List ( Compiler.Core.Annotation.Located String, List (Compiler.IR.Source.C1 Compiler.IR.Source.Type) )
                                 all =
                                     List.map Tuple.second (firstCtor :: ctors)
                             in
                             item unionName
-                                (UnionItem (List.map (\( A.At _ ctor, _ ) -> ctor) all))
+                                (UnionItem (List.map (\( Compiler.Core.Annotation.At _ ctor, _ ) -> ctor) all))
                                 [ nameRegion ]
                                 region
                                 (List.foldl (\( _, args ) found -> types (List.map Tuple.second args) found) none all)
@@ -208,15 +209,15 @@ parse name text =
                 aliasItems : List Item
                 aliasItems =
                     List.map
-                        (\(A.At region (Src.Alias a)) ->
+                        (\(Compiler.Core.Annotation.At region (Compiler.IR.Source.Alias a)) ->
                             let
-                                aliased : Src.Type
+                                aliased : Compiler.IR.Source.Type
                                 aliased =
                                     Tuple.second a.tipe
                             in
-                            item (A.toValue (Src.c2Value a.name))
+                            item (Compiler.Core.Annotation.toValue (Compiler.IR.Source.c2Value a.name))
                                 (AliasItem (isRecord aliased))
-                                [ A.toRegion (Src.c2Value a.name) ]
+                                [ Compiler.Core.Annotation.toRegion (Compiler.IR.Source.c2Value a.name) ]
                                 region
                                 (tipe aliased none)
                         )
@@ -225,17 +226,17 @@ parse name text =
                 portItems : List Item
                 portItems =
                     case data.effects of
-                        Src.Ports ports ->
+                        Compiler.IR.Source.Ports ports ->
                             List.map
-                                (\(Src.Port _ ( _, A.At ((A.Region start _) as nameRegion) portName ) ((A.At (A.Region _ end) _) as t)) ->
-                                    item portName PortItem [ nameRegion ] (A.Region start end) (tipe t none)
+                                (\(Compiler.IR.Source.Port _ ( _, Compiler.Core.Annotation.At ((Compiler.Core.Annotation.Region start _) as nameRegion) portName ) ((Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region _ end) _) as t)) ->
+                                    item portName PortItem [ nameRegion ] (Compiler.Core.Annotation.Region start end) (tipe t none)
                                 )
                                 ports
 
-                        Src.NoEffects ->
+                        Compiler.IR.Source.NoEffects ->
                             []
 
-                        Src.Manager _ _ ->
+                        Compiler.IR.Source.Manager _ _ ->
                             []
 
                 items : List Item
@@ -246,7 +247,7 @@ parse name text =
             Just
                 { name = name
                 , lines = lines
-                , exposing_ = toExposing (A.toValue data.exports)
+                , exposing_ = toExposing (Compiler.Core.Annotation.toValue data.exports)
                 , imports = List.filterMap (importLine lines) data.imports
                 , items = items
                 , values = List.foldl addValueNames Dict.empty items
@@ -257,20 +258,20 @@ parse name text =
             Nothing
 
 
-isRecord : Src.Type -> Bool
-isRecord (A.At _ t) =
+isRecord : Compiler.IR.Source.Type -> Bool
+isRecord (Compiler.Core.Annotation.At _ t) =
     case t of
-        Src.TRecord _ _ ->
+        Compiler.IR.Source.TRecord _ _ ->
             True
 
-        Src.TParens ( _, inner ) ->
+        Compiler.IR.Source.TParens ( _, inner ) ->
             isRecord inner
 
         _ ->
             False
 
 
-addValueNames : Item -> Dict String String -> Dict String String
+addValueNames : Item -> Dict.Dict String String -> Dict.Dict String String
 addValueNames item dict =
     case item.kind of
         ValueItem _ ->
@@ -289,7 +290,7 @@ addValueNames item dict =
             dict
 
 
-addTypeNames : Item -> Dict String String -> Dict String String
+addTypeNames : Item -> Dict.Dict String String -> Dict.Dict String String
 addTypeNames item dict =
     case item.kind of
         UnionItem _ ->
@@ -307,7 +308,7 @@ addTypeNames item dict =
 
 {-| The line a declaration starts on, moved up over the `--` comments written just above it.
 -}
-withCommentsAbove : Array String -> Int -> Int
+withCommentsAbove : Array.Array String -> Int -> Int
 withCommentsAbove lines start =
     case Array.get (start - 1) lines of
         Just above ->
@@ -321,31 +322,31 @@ withCommentsAbove lines start =
             start
 
 
-toExposing : Src.Exposing -> Exposing
+toExposing : Compiler.IR.Source.Exposing -> Exposing
 toExposing exposing_ =
     case exposing_ of
-        Src.Open _ _ ->
+        Compiler.IR.Source.Open _ _ ->
             Open
 
-        Src.Explicit (A.At _ items) ->
+        Compiler.IR.Source.Explicit (Compiler.Core.Annotation.At _ items) ->
             Items
                 (List.map
                     (\( _, exposed ) ->
                         case exposed of
-                            Src.Lower (A.At _ name) ->
+                            Compiler.IR.Source.Lower (Compiler.Core.Annotation.At _ name) ->
                                 ExposedValue name
 
-                            Src.Upper (A.At _ name) ( _, privacy ) ->
+                            Compiler.IR.Source.Upper (Compiler.Core.Annotation.At _ name) ( _, privacy ) ->
                                 ExposedType name
                                     (case privacy of
-                                        Src.Public _ ->
+                                        Compiler.IR.Source.Public _ ->
                                             True
 
-                                        Src.Private ->
+                                        Compiler.IR.Source.Private ->
                                             False
                                     )
 
-                            Src.Operator _ name ->
+                            Compiler.IR.Source.Operator _ name ->
                                 ExposedOperator name
                     )
                     items
@@ -355,22 +356,22 @@ toExposing exposing_ =
 {-| An import written in the module (not one of the default ones, which have no place): it
 runs from its `import` line over the indented lines after it.
 -}
-importLine : Array String -> Src.Import -> Maybe ImportLine
-importLine lines (Src.Import ( _, A.At (A.Region (A.Position row _) _) name ) maybeAlias ( _, exposing_ )) =
+importLine : Array.Array String -> Compiler.IR.Source.Import -> Maybe ImportLine
+importLine lines (Compiler.IR.Source.Import ( _, Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row _) _) name ) maybeAlias ( _, exposing_ )) =
     if row <= 0 then
         Nothing
 
     else
         Just
             { module_ = name
-            , alias_ = Maybe.map Src.c2Value maybeAlias
+            , alias_ = Maybe.map Compiler.IR.Source.c2Value maybeAlias
             , exposing_ = toExposing exposing_
             , first = row - 1
             , last = continuedTo lines (row - 1)
             }
 
 
-continuedTo : Array String -> Int -> Int
+continuedTo : Array.Array String -> Int -> Int
 continuedTo lines line =
     case Array.get (line + 1) lines of
         Just next ->
@@ -390,7 +391,7 @@ continuedTo lines line =
 
 type alias Found =
     { refs : List Ref
-    , bound : Set String
+    , bound : Set.Set String
     }
 
 
@@ -399,8 +400,8 @@ none =
     { refs = [], bound = Set.empty }
 
 
-addRef : Namespace -> Maybe String -> String -> A.Region -> Found -> Found
-addRef namespace qualifier name (A.Region (A.Position row col) _) found =
+addRef : Namespace -> Maybe String -> String -> Compiler.Core.Annotation.Region -> Found -> Found
+addRef namespace qualifier name (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row col) _) found =
     { found | refs = { namespace = namespace, qualifier = qualifier, name = name, line = row - 1, column = col - 1 } :: found.refs }
 
 
@@ -409,42 +410,42 @@ bind name found =
     { found | bound = Set.insert name found.bound }
 
 
-exprs : List Src.Expr -> Found -> Found
+exprs : List Compiler.IR.Source.Expr -> Found -> Found
 exprs list found =
     List.foldl expr found list
 
 
-expr : Src.Expr -> Found -> Found
-expr (A.At region e) found =
+expr : Compiler.IR.Source.Expr -> Found -> Found
+expr (Compiler.Core.Annotation.At region e) found =
     case e of
-        Src.Var _ name ->
+        Compiler.IR.Source.Var _ name ->
             addRef ValueName Nothing name region found
 
-        Src.VarQual _ qualifier name ->
+        Compiler.IR.Source.VarQual _ qualifier name ->
             addRef ValueName (Just qualifier) name region found
 
-        Src.List entries _ ->
+        Compiler.IR.Source.List entries _ ->
             exprs (List.map Tuple.second entries) found
 
-        Src.Op name ->
+        Compiler.IR.Source.Op name ->
             addRef ValueName Nothing name region found
 
-        Src.Negate inner ->
+        Compiler.IR.Source.Negate inner ->
             expr inner found
 
-        Src.Binops first rest last ->
+        Compiler.IR.Source.Binops first rest last ->
             List.foldl
-                (\( operand, ( _, A.At opRegion op ) ) acc -> expr operand acc |> addRef ValueName Nothing op opRegion)
+                (\( operand, ( _, Compiler.Core.Annotation.At opRegion op ) ) acc -> expr operand acc |> addRef ValueName Nothing op opRegion)
                 (expr last found)
                 (first :: rest)
 
-        Src.Lambda ( _, args ) ( _, body ) ->
+        Compiler.IR.Source.Lambda ( _, args ) ( _, body ) ->
             found |> patterns (List.map Tuple.second args) |> expr body
 
-        Src.Call function ( _, arg ) args ->
+        Compiler.IR.Source.Call function ( _, arg ) args ->
             exprs (function :: arg :: List.map Tuple.second args) found
 
-        Src.If ( _, ( ( _, condition ), ( _, branch ) ) ) elseIfs ( _, final ) ->
+        Compiler.IR.Source.If ( _, ( ( _, condition ), ( _, branch ) ) ) elseIfs ( _, final ) ->
             exprs
                 (condition
                     :: branch
@@ -453,67 +454,67 @@ expr (A.At region e) found =
                 )
                 found
 
-        Src.Let defs _ body ->
+        Compiler.IR.Source.Let defs _ body ->
             List.foldl (\( _, d ) acc -> def d acc) (expr body found) defs
 
-        Src.Case _ ( _, subject ) branches ->
+        Compiler.IR.Source.Case _ ( _, subject ) branches ->
             List.foldl
                 (\( ( _, p ), ( _, branch ) ) acc -> acc |> pattern p |> expr branch)
                 (expr subject found)
                 branches
 
-        Src.Accessor _ ->
+        Compiler.IR.Source.Accessor _ ->
             found
 
-        Src.Access record _ ->
+        Compiler.IR.Source.Access record _ ->
             expr record found
 
-        Src.Update ( _, record ) ( _, ( firstField, fields ) ) ->
+        Compiler.IR.Source.Update ( _, record ) ( _, ( firstField, fields ) ) ->
             exprs (record :: List.map (\( _, ( _, ( _, value ) ) ) -> value) (firstField :: fields)) found
 
-        Src.Record ( _, fields ) ->
+        Compiler.IR.Source.Record ( _, fields ) ->
             exprs (List.map (\( _, ( _, ( _, value ) ) ) -> value) fields) found
 
-        Src.Tuple ( _, a ) ( _, b ) rest ->
+        Compiler.IR.Source.Tuple ( _, a ) ( _, b ) rest ->
             exprs (a :: b :: List.map Tuple.second rest) found
 
-        Src.Parens ( _, inner ) ->
+        Compiler.IR.Source.Parens ( _, inner ) ->
             expr inner found
 
-        Src.Shader _ _ ->
+        Compiler.IR.Source.Shader _ _ ->
             found
 
-        Src.Chr _ ->
+        Compiler.IR.Source.Chr _ ->
             found
 
-        Src.Str _ _ ->
+        Compiler.IR.Source.Str _ _ ->
             found
 
-        Src.Int _ _ ->
+        Compiler.IR.Source.Int _ _ ->
             found
 
-        Src.Float _ _ ->
+        Compiler.IR.Source.Float _ _ ->
             found
 
-        Src.Unit ->
+        Compiler.IR.Source.Unit ->
             found
 
 
-def : A.Located Src.Def -> Found -> Found
-def (A.At _ d) found =
+def : Compiler.Core.Annotation.Located Compiler.IR.Source.Def -> Found -> Found
+def (Compiler.Core.Annotation.At _ d) found =
     case d of
-        Src.Define (A.At _ name) args ( _, body ) annotation ->
+        Compiler.IR.Source.Define (Compiler.Core.Annotation.At _ name) args ( _, body ) annotation ->
             found
                 |> bind name
                 |> patterns (List.map Tuple.second args)
                 |> expr body
                 |> maybeType (Maybe.map (\( _, ( _, t ) ) -> t) annotation)
 
-        Src.Destruct p ( _, body ) ->
+        Compiler.IR.Source.Destruct p ( _, body ) ->
             found |> pattern p |> expr body
 
 
-maybeType : Maybe Src.Type -> Found -> Found
+maybeType : Maybe Compiler.IR.Source.Type -> Found -> Found
 maybeType maybe found =
     case maybe of
         Just t ->
@@ -523,90 +524,90 @@ maybeType maybe found =
             found
 
 
-patterns : List Src.Pattern -> Found -> Found
+patterns : List Compiler.IR.Source.Pattern -> Found -> Found
 patterns list found =
     List.foldl pattern found list
 
 
-pattern : Src.Pattern -> Found -> Found
-pattern (A.At _ p) found =
+pattern : Compiler.IR.Source.Pattern -> Found -> Found
+pattern (Compiler.Core.Annotation.At _ p) found =
     case p of
-        Src.PAnything _ ->
+        Compiler.IR.Source.PAnything _ ->
             found
 
-        Src.PVar name ->
+        Compiler.IR.Source.PVar name ->
             bind name found
 
-        Src.PRecord ( _, fields ) ->
-            List.foldl (\( _, A.At _ name ) acc -> bind name acc) found fields
+        Compiler.IR.Source.PRecord ( _, fields ) ->
+            List.foldl (\( _, Compiler.Core.Annotation.At _ name ) acc -> bind name acc) found fields
 
-        Src.PAlias ( _, inner ) ( _, A.At _ name ) ->
+        Compiler.IR.Source.PAlias ( _, inner ) ( _, Compiler.Core.Annotation.At _ name ) ->
             found |> bind name |> pattern inner
 
-        Src.PUnit _ ->
+        Compiler.IR.Source.PUnit _ ->
             found
 
-        Src.PTuple ( _, a ) ( _, b ) rest ->
+        Compiler.IR.Source.PTuple ( _, a ) ( _, b ) rest ->
             patterns (a :: b :: List.map Tuple.second rest) found
 
-        Src.PCtor region name args ->
+        Compiler.IR.Source.PCtor region name args ->
             found |> addRef ValueName Nothing name region |> patterns (List.map Tuple.second args)
 
-        Src.PCtorQual region qualifier name args ->
+        Compiler.IR.Source.PCtorQual region qualifier name args ->
             found |> addRef ValueName (Just qualifier) name region |> patterns (List.map Tuple.second args)
 
-        Src.PList ( _, items ) ->
+        Compiler.IR.Source.PList ( _, items ) ->
             patterns (List.map Tuple.second items) found
 
-        Src.PCons ( _, a ) ( _, b ) ->
+        Compiler.IR.Source.PCons ( _, a ) ( _, b ) ->
             patterns [ a, b ] found
 
-        Src.PChr _ ->
+        Compiler.IR.Source.PChr _ ->
             found
 
-        Src.PStr _ _ ->
+        Compiler.IR.Source.PStr _ _ ->
             found
 
-        Src.PInt _ _ ->
+        Compiler.IR.Source.PInt _ _ ->
             found
 
-        Src.PParens ( _, inner ) ->
+        Compiler.IR.Source.PParens ( _, inner ) ->
             pattern inner found
 
 
-types : List Src.Type -> Found -> Found
+types : List Compiler.IR.Source.Type -> Found -> Found
 types list found =
     List.foldl tipe found list
 
 
-tipe : Src.Type -> Found -> Found
-tipe (A.At _ t) found =
+tipe : Compiler.IR.Source.Type -> Found -> Found
+tipe (Compiler.Core.Annotation.At _ t) found =
     case t of
-        Src.TLambda ( _, a ) ( _, b ) ->
+        Compiler.IR.Source.TLambda ( _, a ) ( _, b ) ->
             types [ a, b ] found
 
-        Src.TVar _ ->
+        Compiler.IR.Source.TVar _ ->
             found
 
-        Src.TType region name args ->
+        Compiler.IR.Source.TType region name args ->
             found |> addRef TypeName Nothing name region |> types (List.map Tuple.second args)
 
-        Src.TTypeQual region qualifier name args ->
+        Compiler.IR.Source.TTypeQual region qualifier name args ->
             found |> addRef TypeName (Just qualifier) name region |> types (List.map Tuple.second args)
 
-        Src.TRecord fields _ ->
+        Compiler.IR.Source.TRecord fields _ ->
             types (List.map (\( _, ( _, ( _, fieldType ) ) ) -> fieldType) fields) found
 
-        Src.TRecordExt _ firstField fields _ ->
+        Compiler.IR.Source.TRecordExt _ firstField fields _ ->
             types (List.map (\( _, ( _, ( _, fieldType ) ) ) -> fieldType) (firstField :: fields)) found
 
-        Src.TUnit ->
+        Compiler.IR.Source.TUnit ->
             found
 
-        Src.TTuple ( _, a ) ( _, b ) rest ->
+        Compiler.IR.Source.TTuple ( _, a ) ( _, b ) rest ->
             types (a :: b :: List.map Tuple.second rest) found
 
-        Src.TParens ( _, inner ) ->
+        Compiler.IR.Source.TParens ( _, inner ) ->
             tipe inner found
 
 
@@ -657,11 +658,11 @@ movesWith name text =
 moving : String -> Parsed -> Result String (List Item)
 moving name parsed =
     let
-        byName : Dict String Item
+        byName : Dict.Dict String Item
         byName =
             Dict.fromList (List.map (\item -> ( item.name, item )) parsed.items)
 
-        grow : List String -> Set String -> Result String (Set String)
+        grow : List String -> Set.Set String -> Result String (Set.Set String)
         grow todo done =
             case todo of
                 [] ->
@@ -700,7 +701,7 @@ moving name parsed =
 {-| The declaration of the module that an unqualified name used by a declaration (that binds
 `bound`) is.
 -}
-ownerIn : Parsed -> Set String -> Ref -> Maybe String
+ownerIn : Parsed -> Set.Set String -> Ref -> Maybe String
 ownerIn parsed bound ref =
     if ref.qualifier /= Nothing then
         Nothing
@@ -734,7 +735,7 @@ change (and the new one), with their new texts, formatted.
 move : { from : String, name : String, to : String } -> List ( String, String ) -> Result String (List ( String, String ))
 move { from, name, to } modules =
     let
-        texts : Dict String String
+        texts : Dict.Dict String String
         texts =
             Dict.fromList modules
     in
@@ -831,12 +832,12 @@ newModule name =
 -}
 type alias Moved =
     { items : List Item
-    , values : Dict String String
-    , types : Dict String String
+    , values : Dict.Dict String String
+    , types : Dict.Dict String String
     }
 
 
-moveTo : Parsed -> List Item -> Parsed -> Bool -> Dict String String -> Result String (List ( String, String ))
+moveTo : Parsed -> List Item -> Parsed -> Bool -> Dict.Dict String String -> Result String (List ( String, String ))
 moveTo source movedItems target isNew texts =
     let
         moved : Moved
@@ -846,7 +847,7 @@ moveTo source movedItems target isNew texts =
             , types = List.foldl addTypeNames Dict.empty movedItems
             }
 
-        movedNames : Set String
+        movedNames : Set.Set String
         movedNames =
             Set.fromList (List.map .name movedItems)
 
@@ -869,7 +870,7 @@ moveTo source movedItems target isNew texts =
         moveWith source moved staying target isNew texts
 
 
-moveWith : Parsed -> Moved -> List Item -> Parsed -> Bool -> Dict String String -> Result String (List ( String, String ))
+moveWith : Parsed -> Moved -> List Item -> Parsed -> Bool -> Dict.Dict String String -> Result String (List ( String, String ))
 moveWith source moved staying target isNew texts =
     let
         targetName : String
@@ -878,7 +879,7 @@ moveWith source moved staying target isNew texts =
 
         -- Projects modules that the source imports with `exposing (..)` or `Type(..)`,
         -- parsed, to tell which names they give.
-        imported : Dict String Parsed
+        imported : Dict.Dict String Parsed
         imported =
             source.imports
                 |> List.filter
@@ -929,7 +930,7 @@ moveWith source moved staying target isNew texts =
         chunks : List String
         chunks =
             let
-                edited : Array String
+                edited : Array.Array String
                 edited =
                     applyInline sourceWithRewrites.inline source.lines
             in
@@ -991,12 +992,9 @@ moveWith source moved staying target isNew texts =
                 )
                 moved.items
 
-        sourceImports : List Exposed
-        sourceImports =
-            List.filterMap usedBySource moved.items
-
-        -- The source: without what moved, exposing it no more, importing what it uses of
-        -- it from the target, and without the imports only the moved code used.
+        -- The source: without what moved, exposing it no more, importing the target and
+        -- writing what it uses of the moved code qualified, and without the imports only the
+        -- moved code used.
         sourceDone : Work
         sourceDone =
             { sourceWork
@@ -1011,11 +1009,12 @@ moveWith source moved staying target isNew texts =
                 , exposingChanged = source.exposing_ /= Open
             }
                 |> (\w ->
-                        if List.isEmpty sourceImports then
+                        if List.isEmpty stayingUses then
                             w
 
                         else
-                            addImport targetName Nothing sourceImports w |> Tuple.first
+                            addImport targetName Nothing [] { w | inline = List.map (qualifyRef targetName) stayingUses }
+                                |> Tuple.first
                    )
                 |> pruneImports needs (List.concatMap .refs staying)
 
@@ -1197,7 +1196,7 @@ type alias Need =
     }
 
 
-needOf : Parsed -> Dict String Parsed -> Set String -> Ref -> Maybe Need
+needOf : Parsed -> Dict.Dict String Parsed -> Set.Set String -> Ref -> Maybe Need
 needOf source imported bound ref =
     case ref.qualifier of
         Just qualifier ->
@@ -1263,6 +1262,14 @@ needOf source imported bound ref =
                         open
 
 
+{-| Writes `module_.` in front of a name the code uses unqualified (imports have no
+`exposing` and no alias, see elm/review/src/QualifiedImports.elm).
+-}
+qualifyRef : String -> Ref -> { line : Int, column : Int, length : Int, text : String }
+qualifyRef module_ ref =
+    { line = ref.line, column = ref.column, length = 0, text = module_ ++ "." }
+
+
 qualifierOf : ImportLine -> String
 qualifierOf i =
     Maybe.withDefault i.module_ i.alias_
@@ -1270,7 +1277,7 @@ qualifierOf i =
 
 {-| Whether an exposed name of module `module_` gives the unqualified name `ref`.
 -}
-gives : Dict String Parsed -> String -> Ref -> Exposed -> Bool
+gives : Dict.Dict String Parsed -> String -> Ref -> Exposed -> Bool
 gives imported module_ ref exposed =
     case ( ref.namespace, exposed ) of
         ( ValueName, ExposedValue name ) ->
@@ -1317,7 +1324,7 @@ forRef ref exposed =
 {-| Imports what the moved code needs into the target, and says how to rewrite each
 qualifier the code writes (`Nothing`: drop it, for the target's own names).
 -}
-addNeeds : List Need -> String -> Work -> ( Work, Dict String (Maybe String) )
+addNeeds : List Need -> String -> Work -> ( Work, Dict.Dict String (Maybe String) )
 addNeeds needs targetName work =
     let
         byModule : List ( String, List Need )
@@ -1511,7 +1518,7 @@ withExposed exposed exposing_ =
             Items (mergeExposed (items ++ exposed))
 
 
-rewriteRef : Dict String (Maybe String) -> Ref -> Maybe { line : Int, column : Int, length : Int, text : String }
+rewriteRef : Dict.Dict String (Maybe String) -> Ref -> Maybe { line : Int, column : Int, length : Int, text : String }
 rewriteRef rewrites ref =
     case ref.qualifier of
         Just qualifier ->
@@ -1535,7 +1542,7 @@ left uses.
 pruneImports : List Need -> List Ref -> Work -> Work
 pruneImports needs refs w =
     let
-        qualifiersUsed : Set String
+        qualifiersUsed : Set.Set String
         qualifiersUsed =
             List.filterMap .qualifier refs |> Set.fromList
 
@@ -1621,7 +1628,7 @@ updateImporter sourceName moved targetName w =
         sourceImports =
             List.filter (\i -> i.module_ == sourceName) parsed.imports
 
-        sourceQualifiers : Set String
+        sourceQualifiers : Set.Set String
         sourceQualifiers =
             Set.fromList (List.map qualifierOf sourceImports)
 
@@ -1673,7 +1680,7 @@ updateImporter sourceName moved targetName w =
                     )
                 |> mergeExposed
 
-        movedNames : Set String
+        movedNames : Set.Set String
         movedNames =
             Set.fromList (List.map .name moved.items)
 
@@ -1708,7 +1715,7 @@ updateImporter sourceName moved targetName w =
                             qualified
             }
 
-        remainingQualifiers : Set String
+        remainingQualifiers : Set.Set String
         remainingQualifiers =
             refs
                 |> List.filterMap
@@ -1770,7 +1777,7 @@ updateImporter sourceName moved targetName w =
         }
 
 
-exposesAnyMoved : Set String -> Exposing -> Bool
+exposesAnyMoved : Set.Set String -> Exposing -> Bool
 exposesAnyMoved movedNames exposing_ =
     case exposing_ of
         Open ->
@@ -1823,7 +1830,7 @@ exposesMoved moved ref exposing_ =
 -- WRITING THE TEXT
 
 
-applyInline : List { line : Int, column : Int, length : Int, text : String } -> Array String -> Array String
+applyInline : List { line : Int, column : Int, length : Int, text : String } -> Array.Array String -> Array.Array String
 applyInline edits lines =
     edits
         |> List.sortBy (\e -> ( e.line, -e.column ))
@@ -1846,11 +1853,11 @@ render isNew targetName w =
 
     else
         let
-            lines : Array String
+            lines : Array.Array String
             lines =
                 applyInline w.inline w.parsed.lines
 
-            importAt : Dict Int { line : ImportLine, state : ImportState }
+            importAt : Dict.Dict Int { line : ImportLine, state : ImportState }
             importAt =
                 Dict.fromList (List.map (\i -> ( i.line.first, i )) w.imports)
 
@@ -2055,10 +2062,10 @@ matching chars depth at =
 
 {-| Refuses the move if a changed module would end up importing itself, through others.
 -}
-checkCycles : Dict String String -> List ( String, String ) -> Result String (List ( String, String ))
+checkCycles : Dict.Dict String String -> List ( String, String ) -> Result String (List ( String, String ))
 checkCycles texts changed =
     let
-        after : Dict String String
+        after : Dict.Dict String String
         after =
             List.foldl (\( name, text ) -> Dict.insert name text) texts changed
 
@@ -2069,7 +2076,7 @@ checkCycles texts changed =
                 |> Maybe.withDefault []
 
         -- A path from `from` back to `start`, if there is one.
-        pathBack : String -> List String -> Set String -> String -> ( Maybe (List String), Set String )
+        pathBack : String -> List String -> Set.Set String -> String -> ( Maybe (List String), Set.Set String )
         pathBack start path seen from =
             List.foldl
                 (\next ( found, seen2 ) ->
@@ -2116,7 +2123,7 @@ constructors keep their names.
 rename : { module_ : String, name : String, newName : String } -> List ( String, String ) -> Result String (List ( String, String ))
 rename { module_, name, newName } modules =
     let
-        texts : Dict String String
+        texts : Dict.Dict String String
         texts =
             Dict.fromList modules
     in
@@ -2280,7 +2287,7 @@ renameExposed item newName exposing_ =
                 )
 
 
-renameIn : Parsed -> Item -> String -> Dict String String -> Result String (List ( String, String ))
+renameIn : Parsed -> Item -> String -> Dict.Dict String String -> Result String (List ( String, String ))
 renameIn source renamed newName texts =
     let
         nameEdit : ( Int, Int ) -> { line : Int, column : Int, length : Int, text : String }
@@ -2365,7 +2372,7 @@ renameInImporter sourceName renamed newName parsed =
         sourceImports =
             List.filter (\i -> i.module_ == sourceName) parsed.imports
 
-        qualifiers : Set String
+        qualifiers : Set.Set String
         qualifiers =
             Set.fromList (List.map qualifierOf sourceImports)
 

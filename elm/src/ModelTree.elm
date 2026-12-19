@@ -75,19 +75,19 @@ Model (it once added 16 MB to the program).
 
 -}
 
-import Array exposing (Array)
-import Bytes exposing (Bytes)
-import Date exposing (Date)
-import Dict exposing (Dict)
-import Interned exposing (Interner)
-import Json.Decode as D
-import Json.Encode as E
-import Kv exposing (Kv)
-import LargeData exposing (LargeData)
-import Quantity exposing (Quantity)
-import SeqDict exposing (SeqDict)
-import SeqSet exposing (SeqSet)
-import Set exposing (Set)
+import Array
+import Bytes
+import Date
+import Dict
+import Interned
+import Json.Decode
+import Json.Encode
+import Kv
+import LargeData
+import Quantity
+import SeqDict
+import SeqSet
+import Set
 import Time
 
 
@@ -430,7 +430,7 @@ never _ value =
     Basics.never value
 
 
-bytes : Tree Bytes root
+bytes : Tree Bytes.Bytes root
 bytes _ value =
     ReadOnlyNode (String.fromInt (Bytes.width value) ++ " bytes")
 
@@ -442,17 +442,17 @@ posix put value =
     IntNode (Time.posixToMillis value) (Put (\millis -> apply put (Time.millisToPosix millis)))
 
 
-date : Tree Date root
+date : Tree Date.Date root
 date put value =
     TextNode (Date.toIsoString value) (\text -> Date.fromIsoString (String.trim text) |> Result.toMaybe |> Maybe.map (apply put))
 
 
-json : Tree E.Value root
+json : Tree Json.Encode.Value root
 json put value =
-    TextNode (E.encode 0 value) (\text -> D.decodeString D.value text |> Result.toMaybe |> Maybe.map (apply put))
+    TextNode (Json.Encode.encode 0 value) (\text -> Json.Decode.decodeString Json.Decode.value text |> Result.toMaybe |> Maybe.map (apply put))
 
 
-quantity : Tree number root -> Tree (Quantity number units) root
+quantity : Tree number root -> Tree (Quantity.Quantity number units) root
 quantity tree put value =
     tree (Put (\n -> apply put (Quantity.unsafe n))) (Quantity.unwrap value)
 
@@ -513,7 +513,7 @@ list tree put values =
         )
 
 
-array : Tree a root -> Tree (Array a) root
+array : Tree a root -> Tree (Array.Array a) root
 array tree put values =
     ItemsNode "Array"
         (Array.length values)
@@ -529,7 +529,7 @@ array tree put values =
 
 {-| A set's members can't be changed here: changing one could make it another's.
 -}
-set : Tree comparable root -> Tree (Set comparable) root
+set : Tree comparable root -> Tree (Set.Set comparable) root
 set tree put values =
     ItemsNode "Set"
         (Set.size values)
@@ -543,7 +543,7 @@ set tree put values =
         )
 
 
-seqSet : Tree a root -> Tree (SeqSet a) root
+seqSet : Tree a root -> Tree (SeqSet.SeqSet a) root
 seqSet tree put values =
     ItemsNode "SeqSet"
         (SeqSet.size values)
@@ -560,7 +560,7 @@ seqSet tree put values =
 {-| An Interner's values, by id. They can't be changed here: others refer to them by id,
 and a changed one could become equal to another.
 -}
-interner : Tree a root -> Tree (Interner a) root
+interner : Tree a root -> Tree (Interned.Interner a) root
 interner tree put values =
     ItemsNode "Interner"
         (Interned.size values)
@@ -576,7 +576,7 @@ interner tree put values =
 
 {-| A dict's values, each under its key. Keys can't be changed here.
 -}
-dict : Tree comparable root -> Tree v root -> Tree (Dict comparable v) root
+dict : Tree comparable root -> Tree v root -> Tree (Dict.Dict comparable v) root
 dict keyTree valueTree put values =
     EntriesNode "Dict"
         (Dict.size values)
@@ -592,7 +592,7 @@ dict keyTree valueTree put values =
         )
 
 
-seqDict : Tree k root -> Tree v root -> Tree (SeqDict k v) root
+seqDict : Tree k root -> Tree v root -> Tree (SeqDict.SeqDict k v) root
 seqDict keyTree valueTree put values =
     EntriesNode "SeqDict"
         (SeqDict.size values)
@@ -610,7 +610,7 @@ seqDict keyTree valueTree put values =
 
 {-| A Kv's values, each under its key, in the order Kv.foldUnordered gives. Keys can't be changed here.
 -}
-kv : Tree k root -> Tree v root -> Tree (Kv k v) root
+kv : Tree k root -> Tree v root -> Tree (Kv.Kv k v) root
 kv keyTree valueTree put values =
     EntriesNode "Kv"
         (Kv.size values)
@@ -649,7 +649,7 @@ result errTree okTree put value =
 {-| A LargeData: its value is read (from the disk, if it was dropped from memory) only
 when it is opened.
 -}
-largeData : Tree a root -> Tree (LargeData a) root
+largeData : Tree a root -> Tree (LargeData.LargeData a) root
 largeData tree put value =
     VariantNode "LargeData" 1 (\_ -> tree (Put (\new -> apply put (LargeData.set new))) (LargeData.get value)) [] (unchanged put value)
 

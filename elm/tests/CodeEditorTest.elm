@@ -1,18 +1,18 @@
 module CodeEditorTest exposing (suite)
 
 import CodeEditor
-import CodeEditor.Document as Document exposing (Document)
+import CodeEditor.Document
 import ElmSyntax
 import Expect
-import Fuzz exposing (Fuzzer)
-import History.Diff as Diff
+import Fuzz
+import History.Diff
 import Keyboard
 import Sprite
-import Test exposing (Test)
+import Test
 import Units
 
 
-suite : Test
+suite : Test.Test
 suite =
     Test.describe "CodeEditor and CodeEditor.Document"
         [ find
@@ -21,14 +21,14 @@ suite =
         ]
 
 
-find : Test
+find : Test.Test
 find =
     Test.describe "finding"
         [ Test.test "matches ignore case and don't overlap"
             (\_ ->
                 CodeEditor.withText "Aaaa xAA"
                     |> CodeEditor.search "aa"
-                    |> (\editor -> Document.allMatches editor.document)
+                    |> (\editor -> CodeEditor.Document.allMatches editor.document)
                     |> List.map .index
                     |> Expect.equal [ 0, 2, 6 ]
             )
@@ -108,7 +108,7 @@ find =
 {-| Text made of bits that make lines, comments and strings, many lines long sometimes, so
 that changes go over chunks.
 -}
-text : Int -> Fuzzer String
+text : Int -> Fuzz.Fuzzer String
 text most =
     Fuzz.listOfLengthBetween 0 most (Fuzz.oneOfValues [ "a", "b", "A", " ", "\n", "{-", "-}", "\"\"\"", "x\n\n", "\"", "--", "ab ab\n" ])
         |> Fuzz.map String.concat
@@ -118,12 +118,12 @@ type alias Edit =
     { from : Float, to : Float, inserted : String }
 
 
-edits : Fuzzer (List Edit)
+edits : Fuzz.Fuzzer (List Edit)
 edits =
     Fuzz.listOfLengthBetween 1 6 (Fuzz.map3 Edit (Fuzz.floatRange 0 1) (Fuzz.floatRange 0 1) (text 30))
 
 
-applyEdits : List Edit -> ( String, Document ) -> ( String, Document )
+applyEdits : List Edit -> ( String, CodeEditor.Document.Document ) -> ( String, CodeEditor.Document.Document )
 applyEdits list start =
     List.foldl
         (\edit ( string, document ) ->
@@ -135,7 +135,7 @@ applyEdits list start =
                     round (edit.to * toFloat (String.length string))
             in
             ( String.left (min a b) string ++ edit.inserted ++ String.dropLeft (max a b) string
-            , Document.replace a b edit.inserted document
+            , CodeEditor.Document.replace a b edit.inserted document
             )
         )
         start
@@ -157,7 +157,7 @@ rowsOf columns line =
     go 0 columns 1
 
 
-documentMatchesString : Test
+documentMatchesString : Test.Test
 documentMatchesString =
     Test.fuzz3 (text 400)
         edits
@@ -166,7 +166,7 @@ documentMatchesString =
         (\initial changes needle ->
             let
                 ( string, document ) =
-                    applyEdits changes ( initial, Document.search needle (Document.fromString initial) )
+                    applyEdits changes ( initial, CodeEditor.Document.search needle (CodeEditor.Document.fromString initial) )
 
                 lines =
                     String.split "\n" string
@@ -207,12 +207,12 @@ documentMatchesString =
                     List.range 0 (String.length string)
             in
             Expect.all
-                [ \_ -> Document.toString document |> Expect.equal string
-                , \_ -> Document.length document |> Expect.equal (String.length string)
-                , \_ -> Document.lineCount document |> Expect.equal (List.length lines)
-                , \_ -> List.map (\n -> Document.lineStart n document) (List.range 0 (List.length lines - 1)) |> Expect.equal lineStarts
+                [ \_ -> CodeEditor.Document.toString document |> Expect.equal string
+                , \_ -> CodeEditor.Document.length document |> Expect.equal (String.length string)
+                , \_ -> CodeEditor.Document.lineCount document |> Expect.equal (List.length lines)
+                , \_ -> List.map (\n -> CodeEditor.Document.lineStart n document) (List.range 0 (List.length lines - 1)) |> Expect.equal lineStarts
                 , \_ ->
-                    List.map (\i -> Document.position i document) everyIndex
+                    List.map (\i -> CodeEditor.Document.position i document) everyIndex
                         |> Expect.equal
                             (List.map
                                 (\i ->
@@ -224,13 +224,13 @@ documentMatchesString =
                                 )
                                 everyIndex
                             )
-                , \_ -> Document.lines 0 100000 document |> List.map (\( _, l ) -> l.start) |> Expect.equal (ElmSyntax.startStates lines)
-                , \_ -> Document.allMatches document |> List.map .index |> Expect.equal expectedMatches
-                , \_ -> Document.matchCount document |> Expect.equal (List.length expectedMatches)
-                , \_ -> Document.rowCount columns document |> Expect.equal (List.sum (List.map (rowsOf columns) lines))
-                , \_ -> Document.rowCount columns (Document.withColumns columns document) |> Expect.equal (List.sum (List.map (rowsOf columns) lines))
+                , \_ -> CodeEditor.Document.lines 0 100000 document |> List.map (\( _, l ) -> l.start) |> Expect.equal (ElmSyntax.startStates lines)
+                , \_ -> CodeEditor.Document.allMatches document |> List.map .index |> Expect.equal expectedMatches
+                , \_ -> CodeEditor.Document.matchCount document |> Expect.equal (List.length expectedMatches)
+                , \_ -> CodeEditor.Document.rowCount columns document |> Expect.equal (List.sum (List.map (rowsOf columns) lines))
+                , \_ -> CodeEditor.Document.rowCount columns (CodeEditor.Document.withColumns columns document) |> Expect.equal (List.sum (List.map (rowsOf columns) lines))
                 , \_ ->
-                    Document.rows columns 0 100000 document
+                    CodeEditor.Document.rows columns 0 100000 document
                         |> List.map (\row -> ( row.index, row.text ))
                         |> Expect.equal
                             (List.map2
@@ -261,13 +261,13 @@ documentMatchesString =
                                 |> List.concat
                             )
                 , \_ ->
-                    Document.slice 3 40 document |> Expect.equal (String.slice (min 3 (String.length string)) 40 string)
+                    CodeEditor.Document.slice 3 40 document |> Expect.equal (String.slice (min 3 (String.length string)) 40 string)
                 ]
                 ()
         )
 
 
-editing : Test
+editing : Test.Test
 editing =
     Test.describe "editing"
         [ Test.fuzz2 (text 200)
@@ -353,12 +353,12 @@ editing =
             )
         , Test.test "changed lines: added, changed and removed"
             (\_ ->
-                Diff.changedLines [ "a", "b", "c", "d", "e" ] [ "a", "B", "c", "x", "y", "e" ]
+                History.Diff.changedLines [ "a", "b", "c", "d", "e" ] [ "a", "B", "c", "x", "y", "e" ]
                     |> Expect.equal [ 1, 3, 4 ]
             )
         , Test.test "changed lines: a removed line marks the one after it"
             (\_ ->
-                Diff.changedLines [ "a", "b", "c" ] [ "a", "c" ]
+                History.Diff.changedLines [ "a", "b", "c" ] [ "a", "c" ]
                     |> Expect.equal [ 1 ]
             )
         , Test.test "changed lines: two edits far apart in a long file stay small"
@@ -378,7 +378,7 @@ editing =
                             )
                             before
                 in
-                Diff.changedLines before after |> Expect.equal [ 10, 2900 ]
+                History.Diff.changedLines before after |> Expect.equal [ 10, 2900 ]
             )
         , Test.test "Down keeps the column through a short line"
             (\_ ->
@@ -421,7 +421,7 @@ editing =
         ]
 
 
-key : Fuzzer ( Bool, Bool, Keyboard.Key )
+key : Fuzz.Fuzzer ( Bool, Bool, Keyboard.Key )
 key =
     Fuzz.oneOfValues
         [ ( False, False, Keyboard.Character "x" )

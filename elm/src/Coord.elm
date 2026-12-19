@@ -21,17 +21,17 @@ module Coord exposing
 Units.DevicePixels), like town-collab's Coord.
 -}
 
-import Quantity exposing (Quantity(..))
-import Units exposing (DevicePixels, LocalUiPixels, UiPixels, UiScale)
+import Quantity
+import Units
 
 
 type alias Coord units =
-    ( Quantity Int units, Quantity Int units )
+    ( Quantity.Quantity Int units, Quantity.Quantity Int units )
 
 
 xy : Int -> Int -> Coord units
 xy x_ y_ =
-    ( Quantity x_, Quantity y_ )
+    ( Quantity.Quantity x_, Quantity.Quantity y_ )
 
 
 scaleBy : Int -> Coord units -> Coord units
@@ -44,28 +44,28 @@ origin =
     xy 0 0
 
 
-x : Coord units -> Quantity Int units
+x : Coord units -> Quantity.Quantity Int units
 x =
     Tuple.first
 
 
-y : Coord units -> Quantity Int units
+y : Coord units -> Quantity.Quantity Int units
 y =
     Tuple.second
 
 
 xRaw : Coord units -> Int
-xRaw ( Quantity x_, _ ) =
+xRaw ( Quantity.Quantity x_, _ ) =
     x_
 
 
 yRaw : Coord units -> Int
-yRaw ( _, Quantity y_ ) =
+yRaw ( _, Quantity.Quantity y_ ) =
     y_
 
 
 toTuple : Coord units -> ( Int, Int )
-toTuple ( Quantity x_, Quantity y_ ) =
+toTuple ( Quantity.Quantity x_, Quantity.Quantity y_ ) =
     ( x_, y_ )
 
 
@@ -81,20 +81,20 @@ minus ( dx, dy ) ( px, py ) =
     ( Quantity.minus dx px, Quantity.minus dy py )
 
 
-toDevice : UiScale -> Coord UiPixels -> Coord DevicePixels
+toDevice : Units.UiScale -> Coord Units.UiPixels -> Coord Units.DevicePixels
 toDevice scale ( px, py ) =
     ( Units.toDevice scale px, Units.toDevice scale py )
 
 
-toUi : UiScale -> Coord DevicePixels -> Coord UiPixels
+toUi : Units.UiScale -> Coord Units.DevicePixels -> Coord Units.UiPixels
 toUi scale ( px, py ) =
     ( Units.toUi scale px, Units.toUi scale py )
 
 
-toLocal : Coord UiPixels -> Coord UiPixels -> Coord LocalUiPixels
-toLocal ( Quantity uiX, Quantity uiY ) ( Quantity cursorX, Quantity cursorY ) =
-    ( cursorX - uiX |> Quantity
-    , cursorY - uiY |> Quantity
+toLocal : Coord Units.UiPixels -> Coord Units.UiPixels -> Coord Units.LocalUiPixels
+toLocal ( Quantity.Quantity uiX, Quantity.Quantity uiY ) ( Quantity.Quantity cursorX, Quantity.Quantity cursorY ) =
+    ( cursorX - uiX |> Quantity.Quantity
+    , cursorY - uiY |> Quantity.Quantity
     )
 
 

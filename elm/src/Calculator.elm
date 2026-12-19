@@ -26,15 +26,15 @@ The Model is plain data (no functions), like the rest of Elm OS's model.
 -}
 
 import App
-import Calculator.Types exposing (Key(..), Operator(..))
+import Calculator.Types
 import Color
-import Coord exposing (Coord)
+import Coord
 import Keyboard
 import Quantity
-import Sprite exposing (Font(..), FontSize(..), Style(..))
-import Ui exposing (Element)
-import UiId exposing (UiId(..))
-import Units exposing (UiPixels)
+import Sprite
+import Ui
+import UiId
+import Units
 
 
 
@@ -45,10 +45,10 @@ type alias Model =
     { entry : Entry
 
     -- The number and operator waiting for the second number, as in "12 +".
-    , pending : Maybe ( Float, Operator )
+    , pending : Maybe ( Float, Calculator.Types.Operator )
 
     -- The last operation and its second number, for pressing = again.
-    , repeat : Maybe ( Operator, Float )
+    , repeat : Maybe ( Calculator.Types.Operator, Float )
     }
 
 
@@ -78,17 +78,17 @@ maxDigits =
 -- UPDATE
 
 
-press : Key -> Model -> Model
+press : Calculator.Types.Key -> Model -> Model
 press key model =
     case key of
-        Digit d ->
+        Calculator.Types.Digit d ->
             { model
                 | entry = Typed (typeDigit d model.entry)
                 , pending = whenNotError model
                 , repeat = Nothing
             }
 
-        Point ->
+        Calculator.Types.Point ->
             { model
                 | entry =
                     case model.entry of
@@ -108,7 +108,7 @@ press key model =
                 , repeat = Nothing
             }
 
-        Operator operator ->
+        Calculator.Types.Operator operator ->
             case model.entry of
                 Error ->
                     model
@@ -139,7 +139,7 @@ press key model =
                         Nothing ->
                             startOperation operator model
 
-        Equals ->
+        Calculator.Types.Equals ->
             case model.entry of
                 Error ->
                     model
@@ -150,7 +150,7 @@ press key model =
                 Typed _ ->
                     equals model
 
-        Negate ->
+        Calculator.Types.Negate ->
             case model.entry of
                 Typed text ->
                     { model
@@ -170,7 +170,7 @@ press key model =
                 Error ->
                     model
 
-        Backspace ->
+        Calculator.Types.Backspace ->
             case model.entry of
                 Typed text ->
                     let
@@ -192,13 +192,13 @@ press key model =
                 Error ->
                     init
 
-        Clear ->
+        Calculator.Types.Clear ->
             init
 
 
 {-| The pending operation stays, unless the calculator is showing an error.
 -}
-whenNotError : Model -> Maybe ( Float, Operator )
+whenNotError : Model -> Maybe ( Float, Calculator.Types.Operator )
 whenNotError model =
     if model.entry == Error then
         Nothing
@@ -241,7 +241,7 @@ digitCount text =
 
 {-| An operator pressed with no operation pending: the number shown is its first number.
 -}
-startOperation : Operator -> Model -> Model
+startOperation : Calculator.Types.Operator -> Model -> Model
 startOperation operator model =
     { model
         | entry = Shown (value model.entry)
@@ -302,24 +302,24 @@ value entry =
 
 {-| Nothing for dividing by zero, or a result too big for a Float.
 -}
-apply : Operator -> Float -> Float -> Maybe Float
+apply : Calculator.Types.Operator -> Float -> Float -> Maybe Float
 apply operator a b =
     let
         result =
             case operator of
-                Add ->
+                Calculator.Types.Add ->
                     a + b
 
-                Subtract ->
+                Calculator.Types.Subtract ->
                     a - b
 
-                Multiply ->
+                Calculator.Types.Multiply ->
                     a * b
 
-                Divide ->
+                Calculator.Types.Divide ->
                     a / b
     in
-    if (operator == Divide && b == 0) || isNaN result || isInfinite result then
+    if (operator == Calculator.Types.Divide && b == 0) || isNaN result || isInfinite result then
         Nothing
 
     else
@@ -357,19 +357,19 @@ expression model =
             ""
 
 
-operatorSymbol : Operator -> String
+operatorSymbol : Calculator.Types.Operator -> String
 operatorSymbol operator =
     case operator of
-        Add ->
+        Calculator.Types.Add ->
             "+"
 
-        Subtract ->
+        Calculator.Types.Subtract ->
             "-"
 
-        Multiply ->
+        Calculator.Types.Multiply ->
             "×"
 
-        Divide ->
+        Calculator.Types.Divide ->
             "÷"
 
 
@@ -504,58 +504,58 @@ trimZeros text =
 {-| The calculator key a keyboard key presses, if any. Enter and = are equals, Escape
 and c clear, x is ×, and the number pad works too.
 -}
-fromKeyboard : Keyboard.Key -> Maybe Key
+fromKeyboard : Keyboard.Key -> Maybe Calculator.Types.Key
 fromKeyboard key =
     case key of
         Keyboard.Character character ->
             case character of
                 "+" ->
-                    Just (Operator Add)
+                    Just (Calculator.Types.Operator Calculator.Types.Add)
 
                 "-" ->
-                    Just (Operator Subtract)
+                    Just (Calculator.Types.Operator Calculator.Types.Subtract)
 
                 "*" ->
-                    Just (Operator Multiply)
+                    Just (Calculator.Types.Operator Calculator.Types.Multiply)
 
                 "x" ->
-                    Just (Operator Multiply)
+                    Just (Calculator.Types.Operator Calculator.Types.Multiply)
 
                 "X" ->
-                    Just (Operator Multiply)
+                    Just (Calculator.Types.Operator Calculator.Types.Multiply)
 
                 "/" ->
-                    Just (Operator Divide)
+                    Just (Calculator.Types.Operator Calculator.Types.Divide)
 
                 "." ->
-                    Just Point
+                    Just Calculator.Types.Point
 
                 "," ->
-                    Just Point
+                    Just Calculator.Types.Point
 
                 "=" ->
-                    Just Equals
+                    Just Calculator.Types.Equals
 
                 "c" ->
-                    Just Clear
+                    Just Calculator.Types.Clear
 
                 "C" ->
-                    Just Clear
+                    Just Calculator.Types.Clear
 
                 _ ->
-                    String.toInt character |> Maybe.map Digit
+                    String.toInt character |> Maybe.map Calculator.Types.Digit
 
         Keyboard.Enter ->
-            Just Equals
+            Just Calculator.Types.Equals
 
         Keyboard.Escape ->
-            Just Clear
+            Just Calculator.Types.Clear
 
         Keyboard.Delete ->
-            Just Clear
+            Just Calculator.Types.Clear
 
         Keyboard.Backspace ->
-            Just Backspace
+            Just Calculator.Types.Backspace
 
         _ ->
             Nothing
@@ -570,14 +570,14 @@ gap =
     4
 
 
-buttonSize : Coord UiPixels
+buttonSize : Coord.Coord Units.UiPixels
 buttonSize =
-    Coord.xy 48 (Quantity.unwrap (Sprite.lineHeight Big) + 6)
+    Coord.xy 48 (Quantity.unwrap (Sprite.lineHeight Sprite.Big) + 6)
 
 
-sans : Font
+sans : Sprite.Font
 sans =
-    Sans Regular
+    Sprite.Sans Sprite.Regular
 
 
 {-| Four buttons and the gaps between them.
@@ -609,7 +609,7 @@ onAppClose model =
 {-| The calculator's App. `focused` when keys go to it: then its display has the
 focus colour around it.
 -}
-view : UiId -> Bool -> Model -> Element UiId
+view : UiId.UiId -> Bool -> Model -> Ui.Element UiId.UiId
 view closeApp focused model =
     let
         displayPadding =
@@ -629,11 +629,11 @@ view closeApp focused model =
             display model
 
         bigLine =
-            if Coord.xRaw (Sprite.textSize Big sans big) <= inner then
-                line Big Color.textColor big
+            if Coord.xRaw (Sprite.textSize Sprite.Big sans big) <= inner then
+                line Sprite.Big Color.textColor big
 
             else
-                line Small Color.textColor (Sprite.ellipsis Small sans (Units.ui inner) big)
+                line Sprite.Small Color.textColor (Sprite.ellipsis Sprite.Small sans (Units.ui inner) big)
 
         displayBox =
             Ui.el
@@ -650,33 +650,33 @@ view closeApp focused model =
                         , fillColor = Color.fillColor3
                         }
                 }
-                (Ui.column 0 [ line Small Color.dimTextColor (expression model), bigLine ])
+                (Ui.column 0 [ line Sprite.Small Color.dimTextColor (expression model), bigLine ])
 
         title =
             Ui.leftAndRight (Units.ui width)
                 (Ui.text "Calculator")
                 (Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "×"))
     in
-    Ui.elWithId (Calculator Calculator.Types.Panel)
+    Ui.elWithId (UiId.Calculator Calculator.Types.Panel)
         { pad = Ui.padXY 8 8
         , style = Ui.windowBorderAndFill
         }
         (Ui.column gap (title :: displayBox :: List.map (keyRow model) keys))
 
 
-keys : List (List ( Key, String, Int ))
+keys : List (List ( Calculator.Types.Key, String, Int ))
 keys =
-    [ [ ( Clear, "C", 1 ), ( Negate, "±", 1 ), ( Backspace, "Del", 1 ), ( Operator Divide, "÷", 1 ) ]
-    , [ ( Digit 7, "7", 1 ), ( Digit 8, "8", 1 ), ( Digit 9, "9", 1 ), ( Operator Multiply, "×", 1 ) ]
-    , [ ( Digit 4, "4", 1 ), ( Digit 5, "5", 1 ), ( Digit 6, "6", 1 ), ( Operator Subtract, "-", 1 ) ]
-    , [ ( Digit 1, "1", 1 ), ( Digit 2, "2", 1 ), ( Digit 3, "3", 1 ), ( Operator Add, "+", 1 ) ]
-    , [ ( Digit 0, "0", 2 ), ( Point, ".", 1 ), ( Equals, "=", 1 ) ]
+    [ [ ( Calculator.Types.Clear, "C", 1 ), ( Calculator.Types.Negate, "±", 1 ), ( Calculator.Types.Backspace, "Del", 1 ), ( Calculator.Types.Operator Calculator.Types.Divide, "÷", 1 ) ]
+    , [ ( Calculator.Types.Digit 7, "7", 1 ), ( Calculator.Types.Digit 8, "8", 1 ), ( Calculator.Types.Digit 9, "9", 1 ), ( Calculator.Types.Operator Calculator.Types.Multiply, "×", 1 ) ]
+    , [ ( Calculator.Types.Digit 4, "4", 1 ), ( Calculator.Types.Digit 5, "5", 1 ), ( Calculator.Types.Digit 6, "6", 1 ), ( Calculator.Types.Operator Calculator.Types.Subtract, "-", 1 ) ]
+    , [ ( Calculator.Types.Digit 1, "1", 1 ), ( Calculator.Types.Digit 2, "2", 1 ), ( Calculator.Types.Digit 3, "3", 1 ), ( Calculator.Types.Operator Calculator.Types.Add, "+", 1 ) ]
+    , [ ( Calculator.Types.Digit 0, "0", 2 ), ( Calculator.Types.Point, ".", 1 ), ( Calculator.Types.Equals, "=", 1 ) ]
     ]
 
 
 {-| A row of buttons; the third number is how many columns a button spans.
 -}
-keyRow : Model -> List ( Key, String, Int ) -> Element UiId
+keyRow : Model -> List ( Calculator.Types.Key, String, Int ) -> Ui.Element UiId.UiId
 keyRow model row =
     Ui.row
         gap
@@ -690,13 +690,13 @@ keyRow model row =
 
                     fontSize =
                         if String.length label > 1 then
-                            Small
+                            Sprite.Small
 
                         else
-                            Big
+                            Sprite.Big
                 in
                 Ui.selectableButton
-                    { id = Calculator (Calculator.Types.KeyButton key), pad = Ui.noPadding }
+                    { id = UiId.Calculator (Calculator.Types.KeyButton key), pad = Ui.noPadding }
                     (isPendingOperator model key)
                     (Ui.center
                         { size = size }
@@ -712,10 +712,10 @@ keyRow model row =
 
 {-| An operator button stays lit from when it's pressed until the second number is typed.
 -}
-isPendingOperator : Model -> Key -> Bool
+isPendingOperator : Model -> Calculator.Types.Key -> Bool
 isPendingOperator model key =
     case key of
-        Operator operator ->
+        Calculator.Types.Operator operator ->
             case model.entry of
                 Shown _ ->
                     case model.pending of
@@ -731,20 +731,20 @@ isPendingOperator model key =
                 Error ->
                     False
 
-        Digit _ ->
+        Calculator.Types.Digit _ ->
             False
 
-        Point ->
+        Calculator.Types.Point ->
             False
 
-        Equals ->
+        Calculator.Types.Equals ->
             False
 
-        Negate ->
+        Calculator.Types.Negate ->
             False
 
-        Backspace ->
+        Calculator.Types.Backspace ->
             False
 
-        Clear ->
+        Calculator.Types.Clear ->
             False

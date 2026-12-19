@@ -6,7 +6,7 @@ open them, read from their files when it does.
 
 import Array
 import LargeData
-import Sprites exposing (Name(..))
+import Sprites
 import WebP
 
 
@@ -18,57 +18,57 @@ type alias Picture =
 
 {-| Every sprite, with a name to show.
 -}
-all : List ( Name, String )
+all : List ( Sprites.Name, String )
 all =
     List.map (\( name, _ ) -> ( name, label name )) Sprites.all
 
 
-label : Name -> String
+label : Sprites.Name -> String
 label name =
     case name of
-        CursorArrow ->
+        Sprites.CursorArrow ->
             "Cursor arrow"
 
-        CursorCrosshair ->
+        Sprites.CursorCrosshair ->
             "Cursor crosshair"
 
-        CursorMove ->
+        Sprites.CursorMove ->
             "Cursor move"
 
-        CursorNotAllowed ->
+        Sprites.CursorNotAllowed ->
             "Cursor not allowed"
 
-        CursorPointer ->
+        Sprites.CursorPointer ->
             "Cursor pointer"
 
-        CursorResizeEastWest ->
+        Sprites.CursorResizeEastWest ->
             "Cursor resize east west"
 
-        CursorResizeNorthSouth ->
+        Sprites.CursorResizeNorthSouth ->
             "Cursor resize north south"
 
-        CursorResizeNortheastSouthwest ->
+        Sprites.CursorResizeNortheastSouthwest ->
             "Cursor resize northeast southwest"
 
-        CursorResizeNorthwestSoutheast ->
+        Sprites.CursorResizeNorthwestSoutheast ->
             "Cursor resize northwest southeast"
 
-        CursorText ->
+        Sprites.CursorText ->
             "Cursor text"
 
-        CursorWait ->
+        Sprites.CursorWait ->
             "Cursor wait"
 
-        DotGrid ->
+        Sprites.DotGrid ->
             "Dot grid"
 
-        Solid ->
+        Sprites.Solid ->
             "Solid"
 
 
 {-| A sprite at one UI scale: the 2x picture from scale 2 up.
 -}
-get : Int -> Name -> Picture
+get : Int -> Sprites.Name -> Picture
 get scale name =
     case WebP.decode (LargeData.get (Sprites.file scale name)) of
         Just image ->
