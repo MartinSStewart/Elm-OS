@@ -1,15 +1,15 @@
 module EmailTest exposing (suite)
 
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Encode
-import Effect
+import Effect exposing (Effect)
 import Email
 import Email.Imap
 import Expect
-import Test
+import Test exposing (Test)
 
 
-bytes : String -> Bytes.Bytes
+bytes : String -> Bytes
 bytes text =
     Bytes.Encode.encode (Bytes.Encode.string text)
 
@@ -26,7 +26,7 @@ account =
 
 {-| What the program sent on the connection, as text.
 -}
-sent : List Effect.Effect -> List String
+sent : List Effect -> List String
 sent effects =
     List.filterMap
         (\effect ->
@@ -42,7 +42,7 @@ sent effects =
 
 {-| Feeds the server's text to the session, a few bytes at a time.
 -}
-feed : String -> ( Email.Model, List Effect.Effect ) -> ( Email.Model, List Effect.Effect )
+feed : String -> ( Email.Model, List Effect ) -> ( Email.Model, List Effect )
 feed text ( model, effects ) =
     let
         chunks : List String
@@ -76,7 +76,7 @@ header2 =
     crlf "From: \"Ann\" <ann@example.com>\nSubject: Second\n  line\nDate: Tue, 18 Nov 2026 09:00:00 +0000\n\n"
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Email"
         [ Test.test "lists the inbox over a session that arrives in pieces"

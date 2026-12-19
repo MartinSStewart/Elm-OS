@@ -25,7 +25,7 @@ real text for the screen.
 
 -}
 
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Char
@@ -253,7 +253,7 @@ quote text =
 
 {-| One Char per byte.
 -}
-bytesToString : Bytes.Bytes -> String
+bytesToString : Bytes -> String
 bytesToString bytes =
     let
         step : ( Int, List Char ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List Char ) String)
@@ -277,7 +277,7 @@ displayText byteString =
 
     else
         let
-            bytes : Bytes.Bytes
+            bytes : Bytes
             bytes =
                 String.toList byteString
                     |> List.map (\c -> Bytes.Encode.unsignedInt8 (Char.toCode c))

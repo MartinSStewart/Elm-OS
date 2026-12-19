@@ -15,17 +15,17 @@ list of effects (Effect.elm), such as the triangles to draw, which go back on on
 
 import About
 import About.Types
-import App
+import App exposing (App)
 import AsciiCollab
 import AsciiCollab.Types
 import Async
 import Atlas
-import Audio
+import Audio exposing (Audio)
 import BootInfo
-import Bounds
+import Bounds exposing (Bounds)
 import Brightness
 import BuildInfo
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Encode
 import Calculator
 import Calculator.Types
@@ -34,18 +34,18 @@ import Code
 import Code.GitHub
 import Code.Types
 import CodeEditor
-import Color
-import Coord
-import Cursor
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Cursor exposing (Cursor)
 import Date
 import DebugInfo
 import DebugInfo.Types
-import Display
+import Display exposing (Display)
 import Drawing
-import Duration
+import Duration exposing (Duration)
 import Editor
 import Editor.Types
-import Effect
+import Effect exposing (Effect)
 import Email
 import Email.Types
 import Generated.ModelTree
@@ -54,20 +54,20 @@ import HackerNews.Types
 import History
 import History.Types
 import HostMessage
-import ImageCache
+import ImageCache exposing (ImageCache)
 import Install
 import Install.Types
 import Json.Decode
 import Json.Encode
 import Keyboard
-import LargeData
+import LargeData exposing (LargeData)
 import MidiViewer
 import MidiViewer.Songs
 import MidiViewer.Types
 import ModelTree
 import ModelViewer
 import ModelViewer.Types
-import Network
+import Network exposing (Network)
 import Network.Ipv4
 import Network.Types
 import News
@@ -76,11 +76,11 @@ import Nonempty
 import Paint
 import Paint.Types
 import Persist
-import Quantity
+import Quantity exposing (Quantity)
 import ScreenshotViewer
 import ScreenshotViewer.Types
 import Scroll
-import SeqDict
+import SeqDict exposing (SeqDict)
 import SeqSet
 import SoundVolume
 import Sprite
@@ -92,7 +92,7 @@ import TicTacToe.Types
 import Time
 import TypeCheck
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 import VectorEditor
 import VectorEditor.Types
@@ -108,10 +108,10 @@ import Workers
 
 
 type Input
-    = Displays (List Display.Display)
+    = Displays (List Display)
       -- A display was plugged in or out (an app on a display that has gone shows on
       -- the main one, and goes back when the display does).
-    | DisplaysChanged (List Display.Display)
+    | DisplaysChanged (List Display)
       -- The host's monotonic clock, in milliseconds, when it asked for the frame, and
       -- the wall clock then: draw now.
     | Frame Float Time.Posix
@@ -142,11 +142,11 @@ type Input
       -- on one; one has closed, and why.
     | WebSocketsOpen (List String)
     | WebSocketOpened String (List ( String, String ))
-    | WebSocketMessage String Bytes.Bytes
+    | WebSocketMessage String Bytes
     | WebSocketClosed String String
       -- TLS connections (Effect.TlsOpen), only the email app's.
     | TlsOpened String
-    | TlsData String Bytes.Bytes
+    | TlsData String Bytes
     | TlsClosed String String
       -- How a build of Elm OS made here is going (the Code app's Build button).
     | BuildUpdate Code.Types.BuildStatus
@@ -167,10 +167,10 @@ type Input
     | Sleeps DebugInfo.Types.Sleeps
       -- The MIDI inputs (USB piano keyboards) now, and bytes one sent: its id, when.
     | MidiDevices (List MidiViewer.Types.Device)
-    | MidiInput Int Time.Posix Bytes.Bytes
+    | MidiInput Int Time.Posix Bytes
       -- A folder on a USB stick (under /media) listed, and a file read, for the MIDI app.
     | MidiDir String (Maybe (List String))
-    | MidiFile String (Maybe Bytes.Bytes)
+    | MidiFile String (Maybe Bytes)
       -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`). Err is a
       -- bug (the worker crashed, or its answer couldn't be read): it is logged, and an
       -- app never sees it.
@@ -439,11 +439,11 @@ milliseconds ms =
 
 type alias Model =
     { -- Side by side; the first is the main one, with the panels on it.
-      displays : List Display.Display
+      displays : List Display
     , -- The apps open, oldest first, and the display each shows on, by Display.name; the
       -- main one if it isn't connected.
-      appDisplays : SeqDict.SeqDict UiId.App String
-    , mouse : Coord.Coord Units.DevicePixels
+      appDisplays : SeqDict UiId.App String
+    , mouse : Coord Units.DevicePixels
     , colorIndex : Int
     , pressed : Bool
     , renderer : Maybe DebugInfo.Types.RendererInfo
@@ -454,14 +454,14 @@ type alias Model =
     , -- The host's timings of the last few frames (`frameTimingWindow`), newest first.
       frameTimings : List DebugInfo.Types.FrameTiming
     , -- Last frame's `Ui.lazy` elements: never saved (tools/wire saves it as empty).
-      lazyCache : Ui.LazyCache UiId.UiId
+      lazyCache : Ui.LazyCache UiId
     , -- Where the image chunks on screen are in the image texture: never saved (tools/wire
       -- saves it as empty).
-      imageCache : ImageCache.ImageCache
+      imageCache : ImageCache
     , -- The Code app's type check: never saved (tools/wire saves it as empty)...
       typeCheck : TypeCheck.TypeCheckCache
     , -- ...but what it found is (TypeCheck.toSave), for after a restart or a switch.
-      typeCheckSaved : Bytes.Bytes
+      typeCheckSaved : Bytes
     , shift : Bool
     , ctrl : Bool
     , alt : Bool
@@ -469,7 +469,7 @@ type alias Model =
     , lastPressedKeys : List Int
     , clipboard : String
     , selectingText : Bool -- the mouse went down in the focused text box and is still down
-    , network : Network.Network
+    , network : Network
     , weather : Weather.WeatherState
     , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix } -- the newest snapshot: its size, and when it was written
     , time : Maybe Time.Posix -- the wall clock, from each Frame and the host's Tick each second
@@ -496,7 +496,7 @@ type alias Model =
     , code : Code.Model
     , upgradingTo : Maybe String -- the build the host is switching to, from "switching"
     , reflashNeeded : Maybe String -- the deployed build this computer can't switch to
-    , uiState : Ui.Model UiId.UiId
+    , uiState : Ui.Model UiId
     , showUiBorders : Bool
 
     -- The element clicked in the outline mode, and the ones it is in (innermost first),
@@ -508,7 +508,7 @@ type alias Model =
     , modelViewer : ModelViewer.Model
     , midiViewer : MidiViewer.Model
     , takingScreenshot : Maybe ScreenshotPreview
-    , screenshots : List (LargeData.LargeData Ui.Screenshot)
+    , screenshots : List (LargeData Ui.Screenshot)
 
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
@@ -520,7 +520,7 @@ type alias Model =
     -- The jobs for workers (Effect.Async) waiting for their answer, by id. Kept here, so
     -- they are saved with the Model and migrated with it, and started again after a
     -- restart (Persist's restartJobs). `update` keeps it, from the effects and answers.
-    , asyncJobs : SeqDict.SeqDict String Workers.Job
+    , asyncJobs : SeqDict String Workers.Job
 
     -- Jobs in `asyncJobs` whose worker the computer ran out of memory for, in the order
     -- it happened: the low-memory warning lists them, to run again or stop. Persist
@@ -537,7 +537,7 @@ type alias Model =
 
 
 type alias ScreenshotPreview =
-    { display : Display.Display, recording : Ui.ScreenRecording }
+    { display : Display, recording : Ui.ScreenRecording }
 
 
 type PowerAction
@@ -672,7 +672,7 @@ frameTimingWindow =
     120
 
 
-update : Msg -> Model -> ( Model, List Effect.Effect )
+update : Msg -> Model -> ( Model, List Effect )
 update msg model =
     let
         ( updated, effects ) =
@@ -696,7 +696,7 @@ update msg model =
 {-| The jobs for workers waiting for an answer, after `msg` and the effects it gave:
 less the one it answers, plus the ones started.
 -}
-trackJobs : Msg -> List Effect.Effect -> SeqDict.SeqDict String Workers.Job -> SeqDict.SeqDict String Workers.Job
+trackJobs : Msg -> List Effect -> SeqDict String Workers.Job -> SeqDict String Workers.Job
 trackJobs msg effects jobs =
     List.foldl
         (\effect acc ->
@@ -729,14 +729,14 @@ trackJobs msg effects jobs =
 {-| Persist's restartJobs: the jobs waiting for an answer that the host isn't running
 (it is running those in `inFlight`).
 -}
-restartJobs : List String -> Model -> List Effect.Effect
+restartJobs : List String -> Model -> List Effect
 restartJobs inFlight model =
     SeqDict.toList model.asyncJobs
         |> List.filter (\( id, _ ) -> not (List.member id inFlight) && not (List.member id model.outOfMemory))
         |> List.map (\( id, job ) -> Effect.Async { id = id, job = job })
 
 
-updateHelp : Msg -> Model -> ( Model, List Effect.Effect )
+updateHelp : Msg -> Model -> ( Model, List Effect )
 updateHelp msg model =
     case msg of
         Tick time ->
@@ -806,12 +806,12 @@ updateHelp msg model =
                     ( model, [ Effect.Log ("couldn't read a message from the host: " ++ error) ] )
 
 
-mousePosition : Model -> Coord.Coord Units.DevicePixels
+mousePosition : Model -> Coord Units.DevicePixels
 mousePosition model =
     model.mouse
 
 
-step : Input -> Model -> ( Model, List Effect.Effect )
+step : Input -> Model -> ( Model, List Effect )
 step event unnoted =
     let
         -- Keys other than Shift stop a double Shift from opening the module search.
@@ -1008,7 +1008,7 @@ step event unnoted =
                 -- The host's clock starts again at each boot, but lastFrame is saved with
                 -- the Model, so the first frame after a restart can come "before" the last
                 -- one. A negative (or huge) step would break the animations.
-                elapsedTime : Duration.Duration
+                elapsedTime : Duration
                 elapsedTime =
                     case model.lastFrame of
                         Just lastFrame ->
@@ -1256,7 +1256,7 @@ step event unnoted =
 
                     Nothing ->
                         let
-                            display : Display.Display
+                            display : Display
                             display =
                                 mouseDisplay model
                         in
@@ -1924,7 +1924,7 @@ step event unnoted =
 there is a saved password for. Not after a failure: a saved password that has stopped
 working would be tried again after every scan, every 30 seconds.
 -}
-reconnect : Model -> ( Model, List Effect.Effect )
+reconnect : Model -> ( Model, List Effect )
 reconnect model =
     case Network.reconnect model.network of
         Just ( network, effect ) ->
@@ -1936,7 +1936,7 @@ reconnect model =
 
 {-| Fetches the weather when the computer has just got onto a network, by cable or wifi.
 -}
-whenOnline : Model -> Model -> ( Model, List Effect.Effect )
+whenOnline : Model -> Model -> ( Model, List Effect )
 whenOnline before after =
     if Network.isOnline after.network && not (Network.isOnline before.network) then
         fetchWeather after
@@ -1966,7 +1966,7 @@ nonEmpty value default =
         value
 
 
-fetchWeather : Model -> ( Model, List Effect.Effect )
+fetchWeather : Model -> ( Model, List Effect )
 fetchWeather model =
     ( { model | weather = Weather.FindingPlace }, [ httpGet GeoRequest model.geoUrl ] )
 
@@ -1974,7 +1974,7 @@ fetchWeather model =
 {-| A click on a toolbar's app button opens the app on that toolbar's display, or moves
 it there if it is open on another one.
 -}
-click : Model -> UiId.UiId -> ( Model, List Effect.Effect )
+click : Model -> UiId -> ( Model, List Effect )
 click model id =
     case id of
         UiId.Network networkId ->
@@ -2201,7 +2201,7 @@ click model id =
 {-| Opens an app on a display, as the newest window there, and lets it know
 (`onAppOpen`). An app that is open already only moves.
 -}
-openApp : UiId.App -> Display.Display -> Model -> ( Model, List Effect.Effect )
+openApp : UiId.App -> Display -> Model -> ( Model, List Effect )
 openApp app display model =
     let
         moved : Model
@@ -2219,7 +2219,7 @@ openApp app display model =
 
 {-| Closes an app, if it is open, and lets it know (`onAppClose`). Keys stop going to it.
 -}
-closeApp : UiId.App -> Model -> ( Model, List Effect.Effect )
+closeApp : UiId.App -> Model -> ( Model, List Effect )
 closeApp app model =
     if appIsOpen app model then
         onAppClose
@@ -2240,7 +2240,7 @@ closeApp app model =
 
 {-| What an app does as it opens. It is in appDisplays already.
 -}
-onAppOpen : UiId.App -> Model -> ( Model, List Effect.Effect )
+onAppOpen : UiId.App -> Model -> ( Model, List Effect )
 onAppOpen app model =
     case app of
         UiId.AboutApp ->
@@ -2334,7 +2334,7 @@ onAppOpen app model =
 
 {-| Asks for the last two days' news, showing the `old` ones until they come.
 -}
-loadNews : Maybe (List News.Types.Day) -> Model -> ( Model, List Effect.Effect )
+loadNews : Maybe (List News.Types.Day) -> Model -> ( Model, List Effect )
 loadNews old model =
     ( { model | news = News.Types.LoadingNews old }
     , case model.time of
@@ -2353,7 +2353,7 @@ loadNews old model =
 
 {-| What an app does as it closes. It is out of appDisplays already.
 -}
-onAppClose : UiId.App -> Model -> ( Model, List Effect.Effect )
+onAppClose : UiId.App -> Model -> ( Model, List Effect )
 onAppClose app model =
     case app of
         UiId.AboutApp ->
@@ -2420,7 +2420,7 @@ onAppClose app model =
 
 {-| The app an element belongs to, if any.
 -}
-appOf : UiId.UiId -> Maybe UiId.App
+appOf : UiId -> Maybe UiId.App
 appOf id =
     case id of
         UiId.DebugInfo _ ->
@@ -2538,7 +2538,7 @@ appOf id =
 {-| Opens an app on the display the mouse is on, unless it is open already (then it stays
 where it is).
 -}
-ensureOpen : UiId.App -> Model -> ( Model, List Effect.Effect )
+ensureOpen : UiId.App -> Model -> ( Model, List Effect )
 ensureOpen app model =
     if appIsOpen app model then
         ( model, [] )
@@ -2564,7 +2564,7 @@ emailFieldFocused model =
 
 {-| A click on one of the ASCII collab app's elements.
 -}
-asciiCollabClick : AsciiCollab.Types.UiId -> Model -> Ui.Model UiId.UiId -> ( Model, List Effect.Effect )
+asciiCollabClick : AsciiCollab.Types.UiId -> Model -> Ui.Model UiId -> ( Model, List Effect )
 asciiCollabClick uiId model uiState =
     let
         ( asciiCollab, effects ) =
@@ -2586,7 +2586,7 @@ asciiCollabClick uiId model uiState =
 {-| A link that is not to Hacker News opens in the website viewer, which opens if it
 isn't already.
 -}
-openInWebViewer : String -> Model -> ( Model, List Effect.Effect )
+openInWebViewer : String -> Model -> ( Model, List Effect )
 openInWebViewer url model =
     let
         ( opened, openEffects ) =
@@ -2620,13 +2620,13 @@ openInWebViewer url model =
 
 {-| A click on one of the Hacker News app's elements.
 -}
-hackerNewsClick : HackerNews.Types.UiId -> Model -> ( Model, List Effect.Effect )
+hackerNewsClick : HackerNews.Types.UiId -> Model -> ( Model, List Effect )
 hackerNewsClick uiId model =
     HackerNews.onClick uiId model.hackerNews
         |> Tuple.mapBoth (\hackerNews -> { model | hackerNews = hackerNews }) (List.map hackerNewsEffect)
 
 
-hackerNewsEffect : HackerNews.Effect -> Effect.Effect
+hackerNewsEffect : HackerNews.Effect -> Effect
 hackerNewsEffect effect =
     case effect of
         HackerNews.HttpRequest requestId url ->
@@ -2636,7 +2636,7 @@ hackerNewsEffect effect =
 {-| A click on one of the website viewer's elements. The address box and Go button
 need the text typed in the box, which Ui keeps.
 -}
-webViewerClick : WebViewer.Types.UiId -> Model -> ( Model, List Effect.Effect )
+webViewerClick : WebViewer.Types.UiId -> Model -> ( Model, List Effect )
 webViewerClick uiId model =
     case uiId of
         WebViewer.Types.UrlInput ->
@@ -2651,7 +2651,7 @@ webViewerClick uiId model =
 
 {-| Loads the page whose address is in the box.
 -}
-webViewerGo : Model -> ( Model, List Effect.Effect )
+webViewerGo : Model -> ( Model, List Effect )
 webViewerGo model =
     let
         typed : String
@@ -2673,10 +2673,10 @@ webViewerGo model =
 
 {-| A key typed in the website viewer's address box.
 -}
-webViewerKey : Keyboard.Key -> Model -> ( Model, List Effect.Effect )
+webViewerKey : Keyboard.Key -> Model -> ( Model, List Effect )
 webViewerKey key model =
     let
-        id : UiId.UiId
+        id : UiId
         id =
             UiId.WebViewer WebViewer.Types.UrlInput
     in
@@ -2732,7 +2732,7 @@ webViewerKey key model =
 {-| A key typed in the one-line text box `id`: Escape leaves it, Ctrl+V pastes, and the
 rest edits it. What's copied out of a `secret` box (a token) doesn't go on the clipboard.
 -}
-singleLineKey : UiId.UiId -> Bool -> Keyboard.Key -> Model -> Model
+singleLineKey : UiId -> Bool -> Keyboard.Key -> Model -> Model
 singleLineKey id secret key model =
     case ( model.ctrl, key ) of
         ( False, Keyboard.Escape ) ->
@@ -2772,7 +2772,7 @@ singleLineKey id secret key model =
             }
 
 
-dragSelectWebViewer : UiId.UiId -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
+dragSelectWebViewer : UiId -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 dragSelectWebViewer focus mouse position model =
     { model
         | uiState =
@@ -2800,7 +2800,7 @@ dragSelectWebViewer focus mouse position model =
 {-| A click on one of the email app's elements. The form's boxes and Link button need
 the text typed in them, which Ui keeps.
 -}
-emailClick : Email.Types.UiId -> Model -> ( Model, List Effect.Effect )
+emailClick : Email.Types.UiId -> Model -> ( Model, List Effect )
 emailClick uiId model =
     case uiId of
         Email.Types.InputField _ ->
@@ -2815,7 +2815,7 @@ emailClick uiId model =
 
 {-| Links the account the form describes, if the address and password are filled in.
 -}
-linkEmail : Model -> ( Model, List Effect.Effect )
+linkEmail : Model -> ( Model, List Effect )
 linkEmail model =
     let
         typed : Email.Types.Field -> String
@@ -2868,10 +2868,10 @@ emailStyle field =
 
 {-| A key typed in the email form's box `field`.
 -}
-emailKey : Email.Types.Field -> Keyboard.Key -> Model -> ( Model, List Effect.Effect )
+emailKey : Email.Types.Field -> Keyboard.Key -> Model -> ( Model, List Effect )
 emailKey field key model =
     let
-        id : UiId.UiId
+        id : UiId
         id =
             UiId.Email (Email.Types.InputField field)
 
@@ -2945,7 +2945,7 @@ emailKey field key model =
             )
 
 
-dragSelectMidi : UiId.UiId -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
+dragSelectMidi : UiId -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 dragSelectMidi focus mouse position model =
     { model
         | uiState =
@@ -2970,7 +2970,7 @@ dragSelectMidi focus mouse position model =
     }
 
 
-dragSelectEmail : UiId.UiId -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
+dragSelectEmail : UiId -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 dragSelectEmail focus mouse position model =
     case focus of
         UiId.Email (Email.Types.InputField field) ->
@@ -3064,7 +3064,7 @@ asyncRequestIdToString request =
 
 {-| A worker's answer that can't happen (a bug): logged, and the job dropped.
 -}
-asyncBug : String -> String -> Effect.Effect
+asyncBug : String -> String -> Effect
 asyncBug id why =
     Effect.Log ("async job " ++ id ++ " got no answer (a bug): " ++ why)
 
@@ -3087,7 +3087,7 @@ stringToAsyncRequestId string =
 
 {-| A step the web viewer asks for: a fetch, or a picture to decode in a worker.
 -}
-webViewerNext : WebViewer.Next -> Effect.Effect
+webViewerNext : WebViewer.Next -> Effect
 webViewerNext next =
     case next of
         WebViewer.Fetch request url ->
@@ -3097,7 +3097,7 @@ webViewerNext next =
             Async.run (asyncRequestIdToString (WebViewerJob request)) (Workers.DecodePicture body)
 
 
-httpGet : HttpRequestId -> String -> Effect.Effect
+httpGet : HttpRequestId -> String -> Effect
 httpGet id url =
     Effect.Http
         { id = httpRequestIdToString id
@@ -3215,7 +3215,7 @@ stringToHttpRequestId string =
 {-| Once the History app has all of a commit's modules (its "Go to this commit"), the Code
 app takes them as its edits, to build with Build and run.
 -}
-takeCheckout : Model -> ( Model, List Effect.Effect )
+takeCheckout : Model -> ( Model, List Effect )
 takeCheckout model =
     case History.checkedOut model.history of
         Just ( sha, files ) ->
@@ -3240,7 +3240,7 @@ picture puts its name there), and Drawings follows the saved pictures.
 paintClick : Paint.Types.UiId -> Model -> Model
 paintClick uiId model =
     let
-        nameId : UiId.UiId
+        nameId : UiId
         nameId =
             UiId.Paint Paint.Types.NameInput
 
@@ -3253,7 +3253,7 @@ paintClick uiId model =
                 _ ->
                     Paint.onClick (appUiSize UiId.PaintApp model) uiId model.paint
 
-        uiState : Ui.Model UiId.UiId
+        uiState : Ui.Model UiId
         uiState =
             case uiId of
                 Paint.Types.NameInput ->
@@ -3273,7 +3273,7 @@ paintClick uiId model =
 vectorEditorClick : VectorEditor.Types.UiId -> Model -> Model
 vectorEditorClick uiId model =
     let
-        nameId : UiId.UiId
+        nameId : UiId
         nameId =
             UiId.VectorEditor VectorEditor.Types.NameInput
 
@@ -3286,7 +3286,7 @@ vectorEditorClick uiId model =
                 _ ->
                     VectorEditor.onClick uiId model.vectorEditor
 
-        uiState : Ui.Model UiId.UiId
+        uiState : Ui.Model UiId
         uiState =
             case uiId of
                 VectorEditor.Types.NameInput ->
@@ -3368,7 +3368,7 @@ drawingNameKey key model =
 
 {-| The mouse dragging in a one-line text box with this style: it selects.
 -}
-dragSelectSingleLine : TextInput.Style -> UiId.UiId -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
+dragSelectSingleLine : TextInput.Style -> UiId -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 dragSelectSingleLine style focus mouse position model =
     { model
         | uiState =
@@ -3488,12 +3488,12 @@ passwordText model =
             Nothing
 
 
-passwordId : UiId.UiId
+passwordId : UiId
 passwordId =
     UiId.Network Network.Types.PasswordInput
 
 
-clickNetwork : Model -> Network.Types.UiId -> ( Model, List Effect.Effect )
+clickNetwork : Model -> Network.Types.UiId -> ( Model, List Effect )
 clickNetwork model id =
     case id of
         Network.Types.RefreshButton ->
@@ -3540,7 +3540,7 @@ clickNetwork model id =
             )
 
 
-connect : Model -> ( Model, List Effect.Effect )
+connect : Model -> ( Model, List Effect )
 connect model =
     let
         ( network, effects ) =
@@ -3559,7 +3559,7 @@ connect model =
     )
 
 
-typeKey : Keyboard.Key -> Model -> ( Model, List Effect.Effect )
+typeKey : Keyboard.Key -> Model -> ( Model, List Effect )
 typeKey key model =
     case ( model.ctrl, key ) of
         ( False, Keyboard.Enter ) ->
@@ -3622,7 +3622,7 @@ typeKey key model =
 
 {-| Selects in the text box with many lines `id` while the mouse drags.
 -}
-dragSelectMultiline : UiId.UiId -> TextInputMultiline.Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
+dragSelectMultiline : UiId -> TextInputMultiline.Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 dragSelectMultiline id style mouse position model =
     { model
         | uiState =
@@ -3651,7 +3651,7 @@ dragSelectMultiline id style mouse position model =
 `position` on its display: select from there to the mouse (`mouse`, in that display's
 UI pixels).
 -}
-dragSelect : UiId.UiId -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
+dragSelect : UiId -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 dragSelect focus mouse position model =
     case focus of
         UiId.Network Network.Types.PasswordInput ->
@@ -3836,10 +3836,10 @@ dragSelect focus mouse position model =
 
 {-| Selects in the Code app's text box while the mouse drags.
 -}
-dragSelectCode : CodeEditor.Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
+dragSelectCode : CodeEditor.Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 dragSelectCode style mouse position model =
     let
-        id : UiId.UiId
+        id : UiId
         id =
             UiId.Code Code.Types.Input
     in
@@ -3856,7 +3856,7 @@ dragSelectCode style mouse position model =
 finds, Alt+Enter shows the menu, Alt+Shift+Left and Right go through the cursor's history,
 and the rest go to the text box.
 -}
-codeKey : Keyboard.Key -> Model -> ( Model, List Effect.Effect )
+codeKey : Keyboard.Key -> Model -> ( Model, List Effect )
 codeKey key model =
     if model.alt && key == Keyboard.Enter then
         ( { model | code = Code.openActions model.uiState model.code }, [] )
@@ -3901,7 +3901,7 @@ boxes'.
 codeEditorKey : CodeEditor.Style -> Keyboard.Key -> Model -> Model
 codeEditorKey style key model =
     let
-        id : UiId.UiId
+        id : UiId
         id =
             UiId.Code Code.Types.Input
 
@@ -3942,7 +3942,7 @@ codeEditorKey style key model =
 {-| A key for a text box with many lines (the text editor's), `id`.
 Its copies go in the same clipboard as the password box's.
 -}
-multilineKey : UiId.UiId -> TextInputMultiline.Style -> Keyboard.Key -> Model -> Model
+multilineKey : UiId -> TextInputMultiline.Style -> Keyboard.Key -> Model -> Model
 multilineKey id style key model =
     case ( model.ctrl, key ) of
         ( False, Keyboard.Escape ) ->
@@ -4011,7 +4011,7 @@ limitPassword textInput =
         textInput
 
 
-cursorColor : Model -> Color.Color
+cursorColor : Model -> Color
 cursorColor model =
     if model.pressed then
         Color.focusedUiColor
@@ -4024,7 +4024,7 @@ cursorColor model =
 whatever the UI under the mouse asks for (`Ui.cursorAt`). `uis` is each display's UI, as
 `draw` built them.
 -}
-cursorShape : Model -> List ( Display.Display, Ui.Element UiId.UiId ) -> Cursor.Cursor
+cursorShape : Model -> List ( Display, Ui.Element UiId ) -> Cursor
 cursorShape model uis =
     case ( model.takingScreenshot, model.paint.pickingColor ) of
         ( Just _, _ ) ->
@@ -4057,10 +4057,10 @@ cursorShape model uis =
 
 {-| What one display shows: its part of the UI (`ui`), and the cursor if the mouse is on it.
 -}
-view : Model -> Cursor.Cursor -> Display.Display -> Ui.Element UiId.UiId -> List (Sprite.Triangle Units.DevicePixels)
+view : Model -> Cursor -> Display -> Ui.Element UiId -> List (Sprite.Triangle Units.DevicePixels)
 view model cursor display ui =
     let
-        hovered : Maybe UiId.UiId
+        hovered : Maybe UiId
         hovered =
             if (mouseDisplay model).id == display.id then
                 Ui.hoverIdOnly model.uiState (uiMouseOn display (mousePosition model)) ui
@@ -4103,7 +4103,7 @@ the mouse, and in the bottom right corner the element last clicked on this displ
 ones it is in, each with where it was made (Ui.sourcesAt). A click on one of those opens
 the Code app at that line (`openSource`).
 -}
-uiSourceMapView : Model -> Display.Display -> Ui.Element UiId.UiId -> List (Sprite.Triangle Units.DevicePixels)
+uiSourceMapView : Model -> Display -> Ui.Element UiId -> List (Sprite.Triangle Units.DevicePixels)
 uiSourceMapView model display ui =
     if model.showUiBorders then
         let
@@ -4115,12 +4115,12 @@ uiSourceMapView model display ui =
             mouseHere =
                 (mouseDisplay model).id == display.id
 
-            panel : Maybe (Ui.Element UiId.UiId)
+            panel : Maybe (Ui.Element UiId)
             panel =
                 uiSourceMapPanel model display
 
             -- The panel's line under the mouse, drawn hovered (it is a button).
-            hoveredLine : Maybe UiId.UiId
+            hoveredLine : Maybe UiId
             hoveredLine =
                 case panel of
                     Just panelUi ->
@@ -4178,7 +4178,7 @@ uiSourceMapView model display ui =
 {-| The UI Source Map's list in the bottom right corner of a display, if the element last
 clicked was on it.
 -}
-uiSourceMapPanel : Model -> Display.Display -> Maybe (Ui.Element UiId.UiId)
+uiSourceMapPanel : Model -> Display -> Maybe (Ui.Element UiId)
 uiSourceMapPanel model display =
     case model.uiSourceMap of
         Just clicked ->
@@ -4203,7 +4203,7 @@ uiSourceMapLines =
 made each, and the module and line it was called on. Each is a button that opens the
 Code app there.
 -}
-uiSourceMapList : List Ui.Source -> Ui.Element UiId.UiId
+uiSourceMapList : List Ui.Source -> Ui.Element UiId
 uiSourceMapList sources =
     let
         shown : List Ui.Source
@@ -4251,7 +4251,7 @@ uiSourceMapList sources =
 sourceMapLineUnderMouse : Model -> Maybe Ui.Source
 sourceMapLineUnderMouse model =
     let
-        display : Display.Display
+        display : Display
         display =
             mouseDisplay model
     in
@@ -4272,7 +4272,7 @@ sourceMapLineUnderMouse model =
 the cursor at the start of the line an element was made on, and leaves the outline mode
 so that the code can be edited right away.
 -}
-openSource : Ui.Source -> Model -> ( Model, List Effect.Effect )
+openSource : Ui.Source -> Model -> ( Model, List Effect )
 openSource source model =
     let
         ( opened, effects ) =
@@ -4288,7 +4288,7 @@ openSource source model =
 connected: then the laptop is likely used closed, on a desk with that screen. Opening
 the lid wakes it (the firmware does that), so nothing needs doing then.
 -}
-lidEffects : Bool -> List Display.Display -> List Effect.Effect
+lidEffects : Bool -> List Display -> List Effect
 lidEffects closed displays =
     if closed && List.all Display.builtIn displays then
         [ Effect.Power Effect.Sleep ]
@@ -4300,7 +4300,7 @@ lidEffects closed displays =
 {-| The main display: the first, with the notices on it, and the apps that haven't been
 moved to another display. A stand-in until the host says which displays there are.
 -}
-mainDisplay : Model -> Display.Display
+mainDisplay : Model -> Display
 mainDisplay model =
     case model.displays of
         first :: _ ->
@@ -4312,14 +4312,14 @@ mainDisplay model =
 
 {-| The display the mouse is on.
 -}
-mouseDisplay : Model -> Display.Display
+mouseDisplay : Model -> Display
 mouseDisplay model =
     Display.at (mousePosition model) model.displays |> Maybe.withDefault (mainDisplay model)
 
 
 {-| The display an app shows on.
 -}
-displayOf : UiId.App -> Model -> Display.Display
+displayOf : UiId.App -> Model -> Display
 displayOf app model =
     case SeqDict.get app model.appDisplays of
         Just name ->
@@ -4334,7 +4334,7 @@ displayOf app model =
 {-| The size, in UI pixels, of an app's window (`windows`); the whole display it shows
 on while it isn't open.
 -}
-appUiSize : UiId.App -> Model -> Coord.Coord Units.UiPixels
+appUiSize : UiId.App -> Model -> Coord Units.UiPixels
 appUiSize app model =
     let
         display =
@@ -4358,21 +4358,21 @@ uiScale model =
 
 {-| The UI pixel the mouse is over, on the display it is on.
 -}
-uiMouse : Model -> Coord.Coord Units.UiPixels
+uiMouse : Model -> Coord Units.UiPixels
 uiMouse model =
     uiMouseOn (mouseDisplay model) (mousePosition model)
 
 
 {-| A point in the displays' space, in a display's UI pixels.
 -}
-uiMouseOn : Display.Display -> Coord.Coord Units.DevicePixels -> Coord.Coord Units.UiPixels
+uiMouseOn : Display -> Coord Units.DevicePixels -> Coord Units.UiPixels
 uiMouseOn display point =
     Coord.toUi (Display.uiScale display) (Display.local display point)
 
 
 {-| The size of the area the screenshot viewer shows its picture in, in UI pixels.
 -}
-screenshotViewerArea : Model -> Coord.Coord Units.UiPixels
+screenshotViewerArea : Model -> Coord Units.UiPixels
 screenshotViewerArea model =
     ScreenshotViewer.areaSize (appUiSize UiId.ScreenshotViewerApp model)
 
@@ -4383,7 +4383,7 @@ being dragged with it.
 dragScreenshot : Model -> Model -> Model
 dragScreenshot before after =
     let
-        display : Display.Display
+        display : Display
         display =
             displayOf UiId.ScreenshotViewerApp after
     in
@@ -4401,7 +4401,7 @@ way if a stroke is being drawn.
 paintStroke : Model -> Model -> Model
 paintStroke before after =
     let
-        display : Display.Display
+        display : Display
         display =
             displayOf UiId.PaintApp after
 
@@ -4432,10 +4432,10 @@ paintStroke before after =
 {-| The colour the screen shows under the mouse, which the paint program's colour picker
 takes (see Sprite.colorAt: not text). The colour it has now, if there's nothing to see.
 -}
-colorUnderMouse : Model -> Color.Color
+colorUnderMouse : Model -> Color
 colorUnderMouse model =
     let
-        display : Display.Display
+        display : Display
         display =
             mouseDisplay model
 
@@ -4460,7 +4460,7 @@ follows it.
 vectorEditorMoved : Model -> Model -> Model
 vectorEditorMoved before after =
     let
-        display : Display.Display
+        display : Display
         display =
             displayOf UiId.VectorEditorApp after
     in
@@ -4483,7 +4483,7 @@ vectorEditorMoved before after =
 
 {-| Where the mouse is on the vector editor's canvas, if it is over it.
 -}
-vectorCanvasUnderMouse : Model -> Maybe (Coord.Coord Units.UiPixels)
+vectorCanvasUnderMouse : Model -> Maybe (Coord Units.UiPixels)
 vectorCanvasUnderMouse model =
     case List.filter (\( id, _ ) -> id == UiId.VectorEditor VectorEditor.Types.Canvas) (hover model) of
         ( _, { relativePositionToUi } ) :: _ ->
@@ -4495,7 +4495,7 @@ vectorCanvasUnderMouse model =
 
 {-| Where the mouse is on the paint canvas, if it is over it.
 -}
-paintCanvasUnderMouse : Model -> Maybe (Coord.Coord Units.UiPixels)
+paintCanvasUnderMouse : Model -> Maybe (Coord Units.UiPixels)
 paintCanvasUnderMouse model =
     case List.filter (\( id, _ ) -> id == UiId.Paint Paint.Types.Canvas) (hover model) of
         ( _, { relativePositionToUi } ) :: _ ->
@@ -4508,7 +4508,7 @@ paintCanvasUnderMouse model =
 {-| The wheel or a touchpad scrolled: the grid or the innermost scrolling element under
 the mouse scrolls.
 -}
-scrollUnderMouse : Scroll.By -> Model -> ( Model, List Effect.Effect )
+scrollUnderMouse : Scroll.By -> Model -> ( Model, List Effect )
 scrollUnderMouse scrollBy model =
     case List.filter (\( id, _ ) -> id == UiId.ScreenshotViewer ScreenshotViewer.Types.ImageArea) (hover model) of
         ( _, { relativePositionToUi } ) :: _ ->
@@ -4568,7 +4568,7 @@ wheelClickPixels =
     60
 
 
-scrollUnderMouseOutsideViewer : Scroll.By -> Model -> ( Model, List Effect.Effect )
+scrollUnderMouseOutsideViewer : Scroll.By -> Model -> ( Model, List Effect )
 scrollUnderMouseOutsideViewer scrollBy model =
     case List.filter (\( id, _ ) -> id == UiId.AsciiCollab AsciiCollab.Types.GridArea) (hover model) of
         _ :: _ ->
@@ -4596,7 +4596,7 @@ scrollUnderMouseOutsideViewer scrollBy model =
 
 {-| What is under the mouse, innermost first.
 -}
-hover : Model -> List ( UiId.UiId, { relativePositionToUi : Coord.Coord Units.UiPixels, ui : Ui.Element UiId.UiId } )
+hover : Model -> List ( UiId, { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId } )
 hover model =
     let
         display =
@@ -4607,7 +4607,7 @@ hover model =
 
 {-| The text box or button `id`, and the display it is on.
 -}
-findInput : UiId.UiId -> Model -> Maybe ( Display.Display, Ui.InputType UiId.UiId )
+findInput : UiId -> Model -> Maybe ( Display, Ui.InputType UiId )
 findInput id model =
     List.filterMap
         (\display -> Ui.findInput model.uiState id (displayUi model display) |> Maybe.map (Tuple.pair display))
@@ -4619,7 +4619,7 @@ findInput id model =
 app open on this display in the window `windows` gives it, and the brightness or volume
 slider.
 -}
-displayUi : Model -> Display.Display -> Ui.Element UiId.UiId
+displayUi : Model -> Display -> Ui.Element UiId
 displayUi model display =
     let
         displaySize =
@@ -4672,7 +4672,7 @@ displayUi model display =
                         color =
                             Color.rgba255 50 50 50 120
 
-                        bounds : Bounds.Bounds Units.DevicePixels
+                        bounds : Bounds Units.DevicePixels
                         bounds =
                             { topLeft = Coord.origin
                             , bottomRight = size
@@ -4701,10 +4701,10 @@ adjustedAt lastAdjusted =
 window it was given: an app must fill its window exactly, and when it doesn't, this says
 by how much rather than leaving you to hunt for it.
 -}
-warnIfWrongSize : Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId -> Ui.Element UiId.UiId
+warnIfWrongSize : Coord Units.UiPixels -> Ui.Element UiId -> Ui.Element UiId
 warnIfWrongSize windowSize appElement =
     let
-        viewSize : Coord.Coord Units.UiPixels
+        viewSize : Coord Units.UiPixels
         viewSize =
             Ui.size appElement
     in
@@ -4733,7 +4733,7 @@ warnIfWrongSize windowSize appElement =
             ]
 
 
-sizeToString : Coord.Coord Units.UiPixels -> String
+sizeToString : Coord Units.UiPixels -> String
 sizeToString coord =
     String.fromInt (Coord.xRaw coord) ++ " x " ++ String.fromInt (Coord.yRaw coord)
 
@@ -4741,7 +4741,7 @@ sizeToString coord =
 {-| Opens the Debug app on the main display as the newest window, for something in
 `notices` or `outOfMemory`.
 -}
-showDebug : Model -> ( Model, List Effect.Effect )
+showDebug : Model -> ( Model, List Effect )
 showDebug model =
     openApp UiId.DebugApp (mainDisplay model) model
 
@@ -4755,7 +4755,7 @@ corner: laid out by Layout.elm under the toolbar, in the order they were opened 
 ones open from the start first). The oldest are left out when there isn't room for them
 all; they stay open, and their toolbar buttons bring them back.
 -}
-windows : Model -> Display.Display -> List ( UiId.App, Bounds.Bounds Units.UiPixels )
+windows : Model -> Display -> List ( UiId.App, Bounds Units.UiPixels )
 windows model display =
     SeqDict.keys model.appDisplays
         |> List.filter (\app -> (displayOf app model).id == display.id)
@@ -4766,7 +4766,7 @@ windows model display =
 
 {-| Whether an app has a window on a display: it is open there, and there was room for it.
 -}
-shownOn : Display.Display -> UiId.App -> Model -> Bool
+shownOn : Display -> UiId.App -> Model -> Bool
 shownOn display app model =
     List.any (\( windowApp, _ ) -> windowApp == app) (windows model display)
 
@@ -4781,7 +4781,7 @@ windowGap =
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
-appConfig : UiId.App -> Model -> App.App
+appConfig : UiId.App -> Model -> App
 appConfig app model =
     let
         closeButton =
@@ -4979,7 +4979,7 @@ persistConfig =
 last frame's `Ui.lazy` elements, which are kept for the next. Persist calls it after
 `update`, except while replaying the log.
 -}
-draw : Msg -> Model -> ( Model, List Effect.Effect )
+draw : Msg -> Model -> ( Model, List Effect )
 draw msg beforeDraw =
     case msg of
         GotInput (Ok (Frame _ _)) ->
@@ -5007,7 +5007,7 @@ draw msg beforeDraw =
                     , List.map (\( id, job ) -> Async.run (asyncRequestIdToString (TypeCheckJob id)) job) jobs
                     )
 
-                uis : List ( Display.Display, Ui.Element UiId.UiId )
+                uis : List ( Display, Ui.Element UiId )
                 uis =
                     List.map (\display -> ( display, displayUi unfaded display )) unfaded.displays
 
@@ -5016,15 +5016,15 @@ draw msg beforeDraw =
                 model : Model
                 model =
                     let
-                        mouseOn : Display.Display
+                        mouseOn : Display
                         mouseOn =
                             mouseDisplay unfaded
 
-                        mouse : Coord.Coord Units.UiPixels
+                        mouse : Coord Units.UiPixels
                         mouse =
                             uiMouseOn mouseOn (mousePosition unfaded)
 
-                        hovered : List ( UiId.UiId, { relativePositionToUi : Coord.Coord Units.UiPixels, ui : Ui.Element UiId.UiId } )
+                        hovered : List ( UiId, { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId } )
                         hovered =
                             case List.filter (\( display, _ ) -> display.id == mouseOn.id) uis of
                                 ( _, ui ) :: _ ->
@@ -5034,7 +5034,7 @@ draw msg beforeDraw =
                                     hover unfaded
 
                         -- The frame's step, as `update` took it.
-                        elapsed : Duration.Duration
+                        elapsed : Duration
                         elapsed =
                             List.head unfaded.frameIntervals
                                 |> Maybe.withDefault 0
@@ -5098,7 +5098,7 @@ draw msg beforeDraw =
 
 {-| What should be playing (Persist.elm sends it to the audio process).
 -}
-audio : Model -> Audio.Audio
+audio : Model -> Audio
 audio model =
     Audio.group
         [ case model.testSoundAt of
@@ -5159,13 +5159,13 @@ the place `buttons` gives.
   - notice: what the notice in the bottom right corner says, "" when there is none.
 
 -}
-testFacts : Model -> List ( Display.Display, Ui.Element UiId.UiId ) -> List ( String, String )
+testFacts : Model -> List ( Display, Ui.Element UiId ) -> List ( String, String )
 testFacts model uis =
     let
         json name value =
             ( name, Json.Encode.encode 0 value )
 
-        button : Display.Display -> Ui.Clickable -> Json.Encode.Value
+        button : Display -> Ui.Clickable -> Json.Encode.Value
         button display found =
             let
                 middle =
@@ -5315,7 +5315,7 @@ httpAnswered msg =
 {-| What the host says about the WebSockets: they belong to the ascii-collab app
 (AsciiCollab.elm), the only thing that opens one.
 -}
-webSocketInput : Input -> Model -> ( Model, List Effect.Effect )
+webSocketInput : Input -> Model -> ( Model, List Effect )
 webSocketInput input model =
     let
         withAsciiCollab ( asciiCollab, effects ) =
@@ -5359,7 +5359,7 @@ webSocketInput input model =
 toolbar: just the time when the date doesn't fit in `room`. In UTC until the weather says
 where this computer is.
 -}
-clock : Quantity.Quantity Int Units.UiPixels -> Model -> Ui.Element UiId.UiId
+clock : Quantity Int Units.UiPixels -> Model -> Ui.Element UiId
 clock room model =
     case model.time of
         Just time ->
@@ -5384,10 +5384,10 @@ clock room model =
 -- TOOLBAR AND ABOUT PAGE
 
 
-appOpenList : Display.Display -> Model -> Quantity.Quantity Int Units.UiPixels -> Ui.Element UiId.UiId
+appOpenList : Display -> Model -> Quantity Int Units.UiPixels -> Ui.Element UiId
 appOpenList display model width =
     let
-        shown : List ( UiId.App, Bounds.Bounds Units.UiPixels )
+        shown : List ( UiId.App, Bounds Units.UiPixels )
         shown =
             windows model display
 
@@ -5436,7 +5436,7 @@ appOpenList display model width =
 {-| The toolbar on a display. An app's button looks pressed where the app is open; on
 another display it moves the app there.
 -}
-toolbar : Model -> Display.Display -> Ui.Element UiId.UiId
+toolbar : Model -> Display -> Ui.Element UiId
 toolbar model display =
     let
         small =
@@ -5536,7 +5536,7 @@ toolbar model display =
 
 {-| A brightness key or the debug app's - and + buttons: one step brighter (1) or darker (-1).
 -}
-changeBrightness : Int -> Model -> ( Model, List Effect.Effect )
+changeBrightness : Int -> Model -> ( Model, List Effect )
 changeBrightness direction model =
     Brightness.step model.time direction model.brightness
         |> Tuple.mapFirst (\brightness -> { model | brightness = brightness })
@@ -5589,9 +5589,9 @@ codeFindKey key model =
 through the places it jumped from, which can be in another module.
 -}
 codeCursorHistory :
-    (CodeEditor.Style -> Ui.Model UiId.UiId -> Code.Model -> ( Code.Model, Ui.Model UiId.UiId ))
+    (CodeEditor.Style -> Ui.Model UiId -> Code.Model -> ( Code.Model, Ui.Model UiId ))
     -> Model
-    -> ( Model, List Effect.Effect )
+    -> ( Model, List Effect )
 codeCursorHistory move model =
     let
         ( code, uiState ) =

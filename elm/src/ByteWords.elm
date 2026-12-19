@@ -12,9 +12,9 @@ eco's 64-bit one.
 -}
 
 import Bitwise
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
-import FlatArray
+import FlatArray exposing (FlatArray)
 
 
 {-| How many words a page holds while they are read: the words are gathered a page at a
@@ -27,7 +27,7 @@ pageSize =
 
 {-| The bytes as words.
 -}
-fromBytes : Bytes.Bytes -> FlatArray.FlatArray Int
+fromBytes : Bytes -> FlatArray Int
 fromBytes bytes =
     let
         width =
@@ -37,7 +37,7 @@ fromBytes bytes =
             Bytes.Decode.unsignedInt32 Bytes.LE
 
         -- 16 bytes a step: a step of `Bytes.Decode.loop` is slow, so each reads 4 words.
-        step : { at : Int, page : List Int, inPage : Int, pages : List (FlatArray.FlatArray Int) } -> Bytes.Decode.Decoder (Bytes.Decode.Step { at : Int, page : List Int, inPage : Int, pages : List (FlatArray.FlatArray Int) } (List (FlatArray.FlatArray Int)))
+        step : { at : Int, page : List Int, inPage : Int, pages : List (FlatArray Int) } -> Bytes.Decode.Decoder (Bytes.Decode.Step { at : Int, page : List Int, inPage : Int, pages : List (FlatArray Int) } (List (FlatArray Int)))
         step state =
             if state.inPage >= pageSize then
                 Bytes.Decode.succeed (Bytes.Decode.Loop { state | page = [], inPage = 0, pages = FlatArray.fromList (List.reverse state.page) :: state.pages })
@@ -88,7 +88,7 @@ lastWord n =
 
 {-| The byte at this index (0 past the end).
 -}
-byteAt : Int -> FlatArray.FlatArray Int -> Int
+byteAt : Int -> FlatArray Int -> Int
 byteAt i words =
     case FlatArray.get (Bitwise.shiftRightBy 2 i) words of
         Just word ->

@@ -47,9 +47,9 @@ A check waits for the text to stay the same for `pause`.
 
 -}
 
-import Array
+import Array exposing (Array)
 import BuildInfo
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Code.Annotate
@@ -59,9 +59,9 @@ import Compiler.Checker
 import Compiler.Core.Annotation
 import Compiler.IR.Canonical.Interface
 import Compiler.Parse.Module
-import Dict
+import Dict exposing (Dict)
 import Formatter
-import Set
+import Set exposing (Set)
 import TypeCheck.Run
 import Workers
 
@@ -76,7 +76,7 @@ type TypeCheckCache
 
 
 type alias Data =
-    { modules : Dict.Dict String Entry
+    { modules : Dict String Entry
     , stamps : Int
 
     -- The version of the shown module's text being waited on, and for how long (in
@@ -84,7 +84,7 @@ type alias Data =
     , waiting : Maybe { module_ : String, revision : Int, quiet : Float }
 
     -- The last check of each module shown, and how far the check under way is.
-    , results : Dict.Dict String Check
+    , results : Dict String Check
     , working : Maybe { done : Int, total : Int }
 
     -- Whether there is more to save than was (`toSave`), and whether the saved Bytes
@@ -97,7 +97,7 @@ type alias Data =
 
     -- The jobs sent to workers whose answer hasn't come, by id, and the number for the
     -- next one's id.
-    , inFlight : Dict.Dict String Pending
+    , inFlight : Dict String Pending
     , nextJob : Int
     }
 
@@ -161,7 +161,7 @@ type alias Entry =
 
     -- The interface encoded (Checker.encodeInterface; empty without one) and the text's
     -- `textHash`, for `toSave`.
-    , encoded : Bytes.Bytes
+    , encoded : Bytes
     , hash : Int
     }
 
@@ -198,7 +198,7 @@ saved).
 type alias Check =
     { revision : Int
     , problems : List Problem
-    , inferred : Dict.Dict String Code.Annotate.Inferred
+    , inferred : Dict String Code.Annotate.Inferred
     , fields : Maybe (List Compiler.Checker.FieldSite)
     }
 
@@ -310,7 +310,7 @@ prepare sourceText name text ( data, jobs ) =
         order =
             dependencies moduleText name text
 
-        upToDate : Dict.Dict String Entry
+        upToDate : Dict String Entry
         upToDate =
             List.foldl
                 (\dependency acc ->
@@ -579,7 +579,7 @@ those of Elm OS's own modules that it imports, directly or not.
 dependencies : (String -> Maybe String) -> String -> String -> List String
 dependencies moduleText name text =
     let
-        visit : String -> ( Set.Set String, List String ) -> ( Set.Set String, List String )
+        visit : String -> ( Set String, List String ) -> ( Set String, List String )
         visit module_ ( seen, order ) =
             if Set.member module_ seen then
                 ( seen, order )
@@ -606,7 +606,7 @@ importNames text =
 {-| Every interface a check can use: the packages', and the Elm OS modules' that are up
 to date.
 -}
-interfaces : Dict.Dict String Compiler.IR.Canonical.Interface.Interface -> Dict.Dict String Entry -> Dict.Dict String Compiler.IR.Canonical.Interface.Interface
+interfaces : Dict String Compiler.IR.Canonical.Interface.Interface -> Dict String Entry -> Dict String Compiler.IR.Canonical.Interface.Interface
 interfaces packages upToDate =
     Dict.foldl
         (\module_ entry acc ->
@@ -661,7 +661,7 @@ savedVersion =
 modules' interfaces and the last check of each module shown. Cheap: each interface was
 encoded, and its text hashed, when it was checked.
 -}
-toSave : TypeCheckCache -> Maybe ( Bytes.Bytes, TypeCheckCache )
+toSave : TypeCheckCache -> Maybe ( Bytes, TypeCheckCache )
 toSave (TypeCheckCache data) =
     if data.unsaved then
         Just
@@ -739,7 +739,7 @@ encodeProblem p =
 {-| Starts from what `toSave` saved (once, on a cache no check has used yet): each module
 whose text (`moduleText`) is still the one it was checked from keeps its interface.
 -}
-restore : (String -> Maybe String) -> Bytes.Bytes -> TypeCheckCache -> TypeCheckCache
+restore : (String -> Maybe String) -> Bytes -> TypeCheckCache -> TypeCheckCache
 restore moduleText saved ((TypeCheckCache data) as cache) =
     if data.restored then
         cache
@@ -769,7 +769,7 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
                                 )
                         )
 
-            module_ : Bytes.Decode.Decoder ( String, { hash : Int, length : Int, imports : List String, stamp : Int, encoded : Bytes.Bytes } )
+            module_ : Bytes.Decode.Decoder ( String, { hash : Int, length : Int, imports : List String, stamp : Int, encoded : Bytes } )
             module_ =
                 Bytes.Decode.map5 (\name hash length imports ( stamp, encoded ) -> ( name, { hash = hash, length = length, imports = imports, stamp = stamp, encoded = encoded } ))
                     string
@@ -822,7 +822,7 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
         case Bytes.Decode.decode decoder saved of
             Just found ->
                 let
-                    modules : Dict.Dict String Entry
+                    modules : Dict String Entry
                     modules =
                         List.foldl
                             (\( name, entry ) acc ->
@@ -1028,11 +1028,11 @@ searched target pending maybeSites data =
                             flat =
                                 Formatter.flat pending.text
 
-                            lines : Array.Array String
+                            lines : Array String
                             lines =
                                 Array.fromList (String.lines flat)
 
-                            starts : Array.Array Int
+                            starts : Array Int
                             starts =
                                 Array.fromList (0 :: List.map ((+) 1) (String.indexes "\n" flat))
 

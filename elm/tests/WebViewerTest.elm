@@ -5,12 +5,12 @@ import Bytes.Encode
 import Expect
 import Image
 import LargeData
-import Test
+import Test exposing (Test)
 import WebViewer
 import WebViewer.Picture
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "WebViewer"
         [ Test.describe "pageText"

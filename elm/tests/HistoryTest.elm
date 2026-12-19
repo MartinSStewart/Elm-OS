@@ -4,7 +4,7 @@ import Expect
 import History
 import History.Graph
 import History.Types
-import Test
+import Test exposing (Test)
 
 
 commit : String -> List String -> Int -> History.Types.Commit
@@ -17,7 +17,7 @@ rowOf sha rows =
     List.filter (\row -> row.commit.sha == sha) rows |> List.head
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "History"
         [ Test.test "a straight line stays in one lane"

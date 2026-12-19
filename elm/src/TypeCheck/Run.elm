@@ -7,7 +7,7 @@ decides what to check, and when.
 -}
 
 import Bitwise
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Code.Annotate
@@ -15,7 +15,7 @@ import Compiler.Checker
 import Compiler.Core.Annotation
 import Compiler.IR.Canonical.Interface
 import Compiler.Parse.Module
-import Dict
+import Dict exposing (Dict)
 import Extra.Base64
 import Formatter
 import Generated.PackageInterfaces
@@ -28,7 +28,7 @@ one would get.
 -}
 type alias Job =
     { text : String
-    , imports : List ( String, Bytes.Bytes )
+    , imports : List ( String, Bytes )
     , fields : Bool
     }
 
@@ -39,10 +39,10 @@ modules it imports, its problems, and with `fields` the annotations and the fiel
 -}
 type alias Checked =
     { hash : Int
-    , interface : Bytes.Bytes
+    , interface : Bytes
     , imports : List String
     , problems : List Problem
-    , inferred : Dict.Dict String Code.Annotate.Inferred
+    , inferred : Dict String Code.Annotate.Inferred
     , fields : List Compiler.Checker.FieldSite
     }
 
@@ -69,7 +69,7 @@ check job =
         text =
             Formatter.flat job.text
 
-        ifaces : Dict.Dict String Compiler.IR.Canonical.Interface.Interface
+        ifaces : Dict String Compiler.IR.Canonical.Interface.Interface
         ifaces =
             List.foldl
                 (\( name, encoded ) acc ->
@@ -113,7 +113,7 @@ check job =
 
 {-| An interface `check` encoded; `Nothing` for an empty one (a module with problems).
 -}
-decodeInterface : Bytes.Bytes -> Maybe Compiler.IR.Canonical.Interface.Interface
+decodeInterface : Bytes -> Maybe Compiler.IR.Canonical.Interface.Interface
 decodeInterface encoded =
     if Bytes.width encoded == 0 then
         Nothing
@@ -129,7 +129,7 @@ applicationPackage =
     Compiler.Checker.packageName "author" "project"
 
 
-packageInterfaces : Dict.Dict String Compiler.IR.Canonical.Interface.Interface
+packageInterfaces : Dict String Compiler.IR.Canonical.Interface.Interface
 packageInterfaces =
     List.foldl
         (\( module_, encoded ) acc ->

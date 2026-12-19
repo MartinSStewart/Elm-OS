@@ -3,7 +3,7 @@ module CodeMoveTest exposing (suite)
 import Code.Move
 import Expect
 import Formatter
-import Test
+import Test exposing (Test)
 
 
 {-| Martin's case: History's Model (and the types it uses) going to History.Types, with
@@ -141,7 +141,7 @@ changed name result =
             Nothing
 
 
-suite : Test.Test
+suite : Test
 suite =
     let
         moved : Result String (List ( String, String ))

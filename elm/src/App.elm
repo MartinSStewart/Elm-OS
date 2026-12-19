@@ -7,13 +7,13 @@ Each field is fixed per app, except `view`, which is drawn every frame.
 
 -}
 
-import Bounds
+import Bounds exposing (Bounds)
 import Color
-import Coord
-import Quantity
+import Coord exposing (Coord)
+import Quantity exposing (Quantity)
 import Sprite
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
@@ -22,7 +22,7 @@ type alias App =
       name : String
     , -- The app's window contents, given the size of its App. The apps that are always
       -- the same size ignore it.
-      view : Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
+      view : Coord Units.UiPixels -> Ui.Element UiId
     , -- How big its window can be. A constant: the layout doesn't change as the app does.
       limits : Limits
     }
@@ -31,12 +31,12 @@ type alias App =
 {-| How big an app's window can be, in UI pixels.
 -}
 type alias Limits =
-    { min : Coord.Coord Units.UiPixels, preferred : Coord.Coord Units.UiPixels, max : Coord.Coord Units.UiPixels }
+    { min : Coord Units.UiPixels, preferred : Coord Units.UiPixels, max : Coord Units.UiPixels }
 
 
 {-| An app that is always the same size.
 -}
-fixed : Coord.Coord Units.UiPixels -> Limits
+fixed : Coord Units.UiPixels -> Limits
 fixed size =
     { min = size, preferred = size, max = size }
 
@@ -50,7 +50,7 @@ bounds are relative to the area's top left corner and within its app's limits. T
 oldest windows are left out of the result when they don't all fit; the newest is always
 in it, smaller than its minimum if even it alone doesn't fit.
 -}
-layout : Int -> Coord.Coord Units.UiPixels -> List ( a, Limits ) -> List ( a, Bounds.Bounds Units.UiPixels )
+layout : Int -> Coord Units.UiPixels -> List ( a, Limits ) -> List ( a, Bounds Units.UiPixels )
 layout gap area windows =
     case windows of
         [] ->
@@ -77,7 +77,7 @@ maxWindows =
 {-| Whether the windows' smallest sizes add up to no more than the area: they can't all
 fit otherwise.
 -}
-minimumsFit : Coord.Coord Units.UiPixels -> List ( a, Limits ) -> Bool
+minimumsFit : Coord Units.UiPixels -> List ( a, Limits ) -> Bool
 minimumsFit area windows =
     let
         needed =
@@ -86,7 +86,7 @@ minimumsFit area windows =
     needed <= Coord.xRaw area * Coord.yRaw area
 
 
-layoutAll : Int -> Coord.Coord Units.UiPixels -> ( a, Limits ) -> List ( a, Limits ) -> List ( a, Bounds.Bounds Units.UiPixels )
+layoutAll : Int -> Coord Units.UiPixels -> ( a, Limits ) -> List ( a, Limits ) -> List ( a, Bounds Units.UiPixels )
 layoutAll gap area first rest =
     let
         candidates =
@@ -142,7 +142,7 @@ splits first rest =
                 (splits next others)
 
 
-place : Int -> Coord.Coord Units.UiPixels -> List (List ( a, Limits )) -> { score : Float, fits : Bool, bounds : List ( a, Bounds.Bounds Units.UiPixels ) }
+place : Int -> Coord Units.UiPixels -> List (List ( a, Limits )) -> { score : Float, fits : Bool, bounds : List ( a, Bounds Units.UiPixels ) }
 place gap area columns =
     let
         ( areaWidth, areaHeight ) =
@@ -171,7 +171,7 @@ place gap area columns =
     }
 
 
-placeColumn : Int -> Int -> Int -> Int -> List ( a, Limits ) -> List ( a, Limits, ( Coord.Coord Units.UiPixels, Coord.Coord Units.UiPixels ) )
+placeColumn : Int -> Int -> Int -> Int -> List ( a, Limits ) -> List ( a, Limits, ( Coord Units.UiPixels, Coord Units.UiPixels ) )
 placeColumn gap areaHeight x width column =
     let
         heights =
@@ -192,7 +192,7 @@ placeColumn gap areaHeight x width column =
 
 {-| How far a window of this size is from what its app wants.
 -}
-penalty : Limits -> ( Coord.Coord Units.UiPixels, Coord.Coord Units.UiPixels ) -> Float
+penalty : Limits -> ( Coord Units.UiPixels, Coord Units.UiPixels ) -> Float
 penalty limits ( _, size ) =
     axisPenalty (horizontal limits) (Coord.xRaw size) + axisPenalty (vertical limits) (Coord.yRaw size)
 
@@ -293,7 +293,7 @@ share part total whole =
 
 {-| `n` times the body text size (16 UI pixels), for widths that should fit some text.
 -}
-em : Int -> Quantity.Quantity Int Units.UiPixels
+em : Int -> Quantity Int Units.UiPixels
 em n =
     Units.ui (16 * n)
 
@@ -326,7 +326,7 @@ heading string =
 
 {-| `smallWindow` made exactly the target size, with its rows given the room under the title.
 -}
-smallWindow2 : { title : String, close : UiId.UiId } -> (Ui.TargetSize -> Ui.Element UiId.UiId) -> Ui.TargetSize -> Ui.Element UiId.UiId
+smallWindow2 : { title : String, close : UiId } -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
 smallWindow2 { title, close } rows =
     Ui.el2
         { pad = { left = 6, right = 6, bottom = 6, top = 2 }, style = Ui.windowBorderAndFill }
@@ -350,7 +350,7 @@ smallWindow2 { title, close } rows =
 
 {-| A small app's window: a bordered box with a title and a Close button above its rows.
 -}
-smallWindow : { title : String, close : UiId.UiId, size : Coord.Coord Units.UiPixels } -> (Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId) -> Ui.Element UiId.UiId
+smallWindow : { title : String, close : UiId, size : Coord Units.UiPixels } -> (Coord Units.UiPixels -> Ui.Element UiId) -> Ui.Element UiId
 smallWindow { title, close, size } rows =
     smallWindow2
         { title = title, close = close }

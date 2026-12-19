@@ -1,9 +1,9 @@
 module CodeAnnotateTest exposing (suite)
 
 import Code.Annotate
-import Dict
+import Dict exposing (Dict)
 import Expect
-import Test
+import Test exposing (Test)
 import TypeCheck
 import TypeCheckWorker
 
@@ -11,7 +11,7 @@ import TypeCheckWorker
 {-| Type annotations for declarations without one, from the type check of a module `B`
 that imports `A`.
 -}
-suite : Test.Test
+suite : Test
 suite =
     let
         textA : String
@@ -90,11 +90,11 @@ suite =
                 , ""
                 ]
 
-        modules : Dict.Dict String String
+        modules : Dict String String
         modules =
             Dict.fromList [ ( "A", textA ), ( "B", textB ) ]
 
-        inferred : Result String (Dict.Dict String Code.Annotate.Inferred)
+        inferred : Result String (Dict String Code.Annotate.Inferred)
         inferred =
             case
                 TypeCheckWorker.checked (\name -> Dict.get name modules) { module_ = "B", revision = 1, text = \() -> textB } TypeCheck.emptyCache

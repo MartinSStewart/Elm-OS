@@ -4,7 +4,7 @@ import Effect
 import Expect
 import Install
 import Install.Types
-import Test
+import Test exposing (Test)
 
 
 gib : Int
@@ -51,7 +51,7 @@ click id model =
     Install.onClick id model |> Tuple.first
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Install"
         [ Test.test "it is there when Elm OS started from a USB stick"

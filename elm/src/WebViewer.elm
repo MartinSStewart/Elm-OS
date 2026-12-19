@@ -33,17 +33,17 @@ process (Workers.elm), as that takes a while, and kept as LargeData.
 
 -}
 
-import Array
-import Bytes
-import Color
-import Coord
+import Array exposing (Array)
+import Bytes exposing (Bytes)
+import Color exposing (Color)
+import Coord exposing (Coord)
 import Effect
 import HtmlParser
-import LargeData
+import LargeData exposing (LargeData)
 import Sprite
 import TextInput
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 import WebViewer.Picture
 import WebViewer.Types
@@ -66,7 +66,7 @@ type Mode
 type Page
     = NoPage
     | Loading String
-    | Loaded { url : String, status : Int, html : String, blocks : List Block, images : Array.Array PageImage }
+    | Loaded { url : String, status : Int, html : String, blocks : List Block, images : Array PageImage }
     | Failed { url : String, error : String }
 
 
@@ -89,7 +89,7 @@ type alias PageImage =
 
 type ImageState
     = ImageLoading
-    | ImageLoaded (LargeData.LargeData Picture)
+    | ImageLoaded (LargeData Picture)
     | ImageFailed String
 
 
@@ -112,7 +112,7 @@ picture in a worker (`WebViewer.Picture.decode`, answered with `gotPicture`).
 -}
 type Next
     = Fetch RequestId String
-    | Decode RequestId (LargeData.LargeData Bytes.Bytes)
+    | Decode RequestId (LargeData Bytes)
 
 
 {-| How many pictures of a page are fetched at most.
@@ -385,7 +385,7 @@ gotPicture requestId result model =
 {-| Sets the state of the picture at `index`, and of every other one on the page from the
 same address (which was fetched once).
 -}
-setImage : Int -> ImageState -> { a | images : Array.Array PageImage } -> { a | images : Array.Array PageImage }
+setImage : Int -> ImageState -> { a | images : Array PageImage } -> { a | images : Array PageImage }
 setImage index state page =
     case Array.get index page.images of
         Just image ->
@@ -408,7 +408,7 @@ setImage index state page =
 
 {-| A fetched picture's bytes, or why there are none.
 -}
-fetchedImage : Result Effect.HttpError Effect.HttpResponse -> Result String (LargeData.LargeData Bytes.Bytes)
+fetchedImage : Result Effect.HttpError Effect.HttpResponse -> Result String (LargeData Bytes)
 fetchedImage result =
     case result of
         Ok data ->
@@ -743,7 +743,7 @@ goButtonWidth =
 {-| The address box's style (Main reads it to handle typing and the mouse). It is as
 wide as the window allows.
 -}
-urlStyle : Coord.Coord Units.UiPixels -> TextInput.Style
+urlStyle : Coord Units.UiPixels -> TextInput.Style
 urlStyle windowSize =
     { font = Sprite.Sans Sprite.Regular
     , fontSize = Sprite.Small
@@ -752,25 +752,25 @@ urlStyle windowSize =
     }
 
 
-view : UiId.UiId -> Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
+view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view closeApp windowSize model =
     let
         width : Int
         width =
             Coord.xRaw windowSize - 2 * windowPadding
 
-        close : Ui.Element UiId.UiId
+        close : Ui.Element UiId
         close =
             Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "Close")
 
-        modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.Element UiId.UiId
+        modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.Element UiId
         modeButton id mode label =
             Ui.selectableButton
                 { id = UiId.WebViewer id, pad = Ui.padXY 6 0 }
                 (model.mode == mode)
                 (Ui.text label)
 
-        header : Ui.Element UiId.UiId
+        header : Ui.Element UiId
         header =
             Ui.column
                 gap
@@ -791,7 +791,7 @@ view closeApp windowSize model =
                     ]
                 ]
 
-        content : Ui.Element UiId.UiId
+        content : Ui.Element UiId
         content =
             case model.page of
                 NoPage ->
@@ -835,7 +835,7 @@ view closeApp windowSize model =
         )
 
 
-statusText : Model -> Ui.Element UiId.UiId
+statusText : Model -> Ui.Element UiId
 statusText model =
     case model.page of
         Loaded page ->
@@ -851,7 +851,7 @@ statusText model =
             Ui.empty
 
 
-wrapped : Int -> Color.Color -> Sprite.Font -> String -> Ui.Element id
+wrapped : Int -> Color -> Sprite.Font -> String -> Ui.Element id
 wrapped width color font text =
     Ui.customTextWrapped
         Sprite.Small
@@ -859,7 +859,7 @@ wrapped width color font text =
         [ { text = text, color = color, font = font, decorations = [], link = Nothing } ]
 
 
-viewBlock : Int -> Array.Array PageImage -> Block -> Ui.Element UiId.UiId
+viewBlock : Int -> Array PageImage -> Block -> Ui.Element UiId
 viewBlock width images block =
     case block of
         TextBlock text ->
@@ -877,7 +877,7 @@ viewBlock width images block =
 {-| A picture, a pixel of it for each UI pixel, shrunk to the width if it is wider.
 Until it is in, or if it can't be shown, its alternative text.
 -}
-viewImage : Int -> PageImage -> Ui.Element UiId.UiId
+viewImage : Int -> PageImage -> Ui.Element UiId
 viewImage width image =
     let
         placeholder why =

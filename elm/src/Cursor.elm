@@ -12,8 +12,8 @@ cursor plane, `view` draws it.
 -}
 
 import Bytes.Encode
-import Color
-import Coord
+import Color exposing (Color)
+import Coord exposing (Coord)
 import Postcard
 import Sprite
 import Sprites
@@ -79,7 +79,7 @@ encode { width, height, hotSpot, fill, outline } =
 {-| The cursor drawn with its hot spot at `position`, for when the host has no cursor
 plane to put it on: its outline in black, then its fill in the given colour.
 -}
-view : Color.Color -> Units.UiScale -> Coord.Coord Units.DevicePixels -> Cursor -> List (Sprite.Triangle Units.DevicePixels)
+view : Color -> Units.UiScale -> Coord Units.DevicePixels -> Cursor -> List (Sprite.Triangle Units.DevicePixels)
 view fill scale position cursor =
     let
         { width, height, hotSpot, outline } =

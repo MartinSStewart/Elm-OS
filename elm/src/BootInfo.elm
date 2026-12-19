@@ -43,10 +43,10 @@ and says when the first frame was on screen; working out what they mean is here.
 
 -}
 
-import Array
-import Dict
-import Duration
-import Effect
+import Array exposing (Array)
+import Dict exposing (Dict)
+import Duration exposing (Duration)
+import Effect exposing (Effect)
 
 
 type alias Model =
@@ -77,9 +77,9 @@ type alias Battery =
 
 
 type BatteryStatus
-    = Charging (Maybe Duration.Duration)
+    = Charging (Maybe Duration)
     | FullyCharged
-    | Discharging (Maybe Duration.Duration)
+    | Discharging (Maybe Duration)
     | BatteryStatusUnknown
 
 
@@ -134,7 +134,7 @@ init =
 
 {-| Once the host is listening.
 -}
-start : List Effect.Effect
+start : List Effect
 start =
     [ Effect.Sha256 { path = initrd, length = Nothing }
     , Effect.ReadFiles { id = "fpdt", paths = [ fpdt ++ "firmware_start_ns", fpdt ++ "exitbootservice_end_ns" ] }
@@ -147,7 +147,7 @@ start =
 second or two after boot (usb-storage waits before it scans a new disk), so keep
 looking for one for half a minute.
 -}
-tick : Model -> ( Model, List Effect.Effect )
+tick : Model -> ( Model, List Effect )
 tick model =
     let
         seconds =
@@ -188,7 +188,7 @@ tick model =
     )
 
 
-update : Input -> Model -> ( Model, List Effect.Effect )
+update : Input -> Model -> ( Model, List Effect )
 update input model =
     case input of
         Sha256 path hex ->
@@ -321,7 +321,7 @@ update input model =
 -- Elm OS saves things, so the hash is of the image up to the end of partition 1)
 
 
-gptHeader : Array.Array Int -> Maybe { entriesLba : Int }
+gptHeader : Array Int -> Maybe { entriesLba : Int }
 gptHeader bytes =
     if List.map Char.toCode (String.toList "EFI PART") == List.map (byteAt bytes) (List.range 0 7) then
         Just { entriesLba = littleEndian bytes 72 8 }
@@ -333,7 +333,7 @@ gptHeader bytes =
 {-| If the GPT partition entry is Elm OS's EFI system partition, where it ends: the
 length of the image from the start of the disk to its last byte.
 -}
-elmOsPartitionEnd : Array.Array Int -> Maybe Int
+elmOsPartitionEnd : Array Int -> Maybe Int
 elmOsPartitionEnd entry =
     let
         -- C12A7328-F81F-11D2-BA4B-00A0C93EC93B, as GPT stores it
@@ -363,7 +363,7 @@ elmOsPartitionEnd entry =
         Nothing
 
 
-bytesFromHex : String -> Array.Array Int
+bytesFromHex : String -> Array Int
 bytesFromHex hex =
     let
         digit c =
@@ -384,12 +384,12 @@ bytesFromHex hex =
     Array.fromList (go (String.toList hex) [])
 
 
-byteAt : Array.Array Int -> Int -> Int
+byteAt : Array Int -> Int -> Int
 byteAt bytes i =
     Array.get i bytes |> Maybe.withDefault 0
 
 
-littleEndian : Array.Array Int -> Int -> Int -> Int
+littleEndian : Array Int -> Int -> Int -> Int
 littleEndian bytes from count =
     List.range 0 (count - 1)
         |> List.foldr (\i acc -> acc * 256 + byteAt bytes (from + i)) 0
@@ -413,7 +413,7 @@ battery : List ( String, Maybe String ) -> Battery
 battery files =
     let
         -- power supply directory -> attribute -> value
-        supplies : Dict.Dict String (Dict.Dict String String)
+        supplies : Dict String (Dict String String)
         supplies =
             List.foldl
                 (\( path, value ) acc ->
@@ -554,7 +554,7 @@ buildText model =
 {-| "performance" unless we know we're on the battery. Written to every core's policy
 when it isn't what they have.
 -}
-setClockPolicy : Model -> List Effect.Effect
+setClockPolicy : Model -> List Effect
 setClockPolicy model =
     let
         wanted =

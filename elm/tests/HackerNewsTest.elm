@@ -1,19 +1,19 @@
 module HackerNewsTest exposing (suite)
 
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import Coord
+import Coord exposing (Coord)
 import Expect
 import HackerNews
 import HackerNews.Types
 import LargeData
 import SeqDict
 import Sprite
-import Test
+import Test exposing (Test)
 import Time
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 import Wire
 
@@ -50,7 +50,7 @@ commentsPage =
         ++ "<div class=\"comment\"><div class=\"commtext c00\">black text</div></div></td></tr></table>"
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "HackerNews"
         [ Test.test "keeps the comments of the 10 posts opened last"
@@ -161,27 +161,27 @@ commentsModel =
         |> respond (HackerNews.GetPostRequest (HackerNews.Types.PostId "5")) commentsPage
 
 
-screen : Coord.Coord Units.DevicePixels
+screen : Coord Units.DevicePixels
 screen =
     Coord.xy 1920 1080
 
 
-uiScreen : Coord.Coord Units.UiPixels
+uiScreen : Coord Units.UiPixels
 uiScreen =
     Coord.toUi (Units.scaleFor (Coord.x screen)) screen
 
 
-view : Ui.LazyCache UiId.UiId -> HackerNews.Model -> Ui.Element UiId.UiId
+view : Ui.LazyCache UiId -> HackerNews.Model -> Ui.Element UiId
 view lazyCache model =
     HackerNews.view lazyCache uiScreen model
 
 
-draw : Ui.Element UiId.UiId -> List (Sprite.Triangle Units.DevicePixels)
+draw : Ui.Element UiId -> List (Sprite.Triangle Units.DevicePixels)
 draw element =
     Ui.view Ui.init (Time.millisToPosix 0) (Units.scaleFor (Coord.x screen)) False Nothing screen element
 
 
-latin1 : Bytes.Bytes -> String
+latin1 : Bytes -> String
 latin1 bytes =
     Bytes.Decode.decode
         (Bytes.Decode.loop ( Bytes.width bytes, [] )

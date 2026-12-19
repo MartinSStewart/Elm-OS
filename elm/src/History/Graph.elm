@@ -12,7 +12,7 @@ waiting for that parent, which the line then joins.
 
 -}
 
-import Dict
+import Dict exposing (Dict)
 import History.Types
 
 
@@ -57,12 +57,12 @@ and no commit twice.
 order : List History.Types.Commit -> List History.Types.Commit
 order commits =
     let
-        byId : Dict.Dict String History.Types.Commit
+        byId : Dict String History.Types.Commit
         byId =
             Dict.fromList (List.map (\commit -> ( commit.sha, commit )) commits)
 
         -- How many commits (of those here) have it as a parent, and so must come first.
-        childCounts : Dict.Dict String Int
+        childCounts : Dict String Int
         childCounts =
             Dict.foldl
                 (\_ commit counts ->
@@ -83,7 +83,7 @@ order commits =
     topological byId childCounts (Dict.values byId |> List.filter (\commit -> Dict.get commit.sha childCounts == Just 0)) []
 
 
-topological : Dict.Dict String History.Types.Commit -> Dict.Dict String Int -> List History.Types.Commit -> List History.Types.Commit -> List History.Types.Commit
+topological : Dict String History.Types.Commit -> Dict String Int -> List History.Types.Commit -> List History.Types.Commit -> List History.Types.Commit
 topological byId counts ready done =
     case List.sortBy (\commit -> negate commit.time) ready of
         [] ->

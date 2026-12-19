@@ -10,14 +10,14 @@ import Effect
 import Expect
 import Json.Decode
 import LargeData
-import SeqDict
-import Test
+import SeqDict exposing (SeqDict)
+import Test exposing (Test)
 
 
 {-| A commit of the Code app's saved modules, step by step, with GitHub's answers made
 up here: what each request asks for, and what happens after each answer.
 -}
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Committing to GitHub"
         [ Test.test "the first request gets the commit to build on, with the token"
@@ -181,7 +181,7 @@ baseAnswer =
     """{"sha":"base1","tree":{"sha":"tree1"}}"""
 
 
-modules : SeqDict.SeqDict String String
+modules : SeqDict String String
 modules =
     SeqDict.fromList [ ( "Code.Types", "module Code.Types\n" ) ]
 

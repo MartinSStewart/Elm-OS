@@ -20,11 +20,11 @@ The board is a list of nine squares, top row first, each empty or holding a mark
 
 import App
 import Color
-import Coord
+import Coord exposing (Coord)
 import Sprite
 import TicTacToe.Types
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
@@ -159,7 +159,7 @@ gap =
     4
 
 
-squareSize : Coord.Coord Units.UiPixels
+squareSize : Coord Units.UiPixels
 squareSize =
     Coord.xy 56 56
 
@@ -192,7 +192,7 @@ onAppClose model =
 
 {-| The game's window: its title, what to do next, the board and a button to start again.
 -}
-view : UiId.UiId -> Model -> Ui.Element UiId.UiId
+view : UiId -> Model -> Ui.Element UiId
 view closeApp model =
     let
         title =
@@ -237,12 +237,12 @@ markName mark =
             "O"
 
 
-boardRow : Model -> List Int -> Ui.Element UiId.UiId
+boardRow : Model -> List Int -> Ui.Element UiId
 boardRow model row =
     Ui.row gap (List.map (squareView model) row)
 
 
-squareView : Model -> Int -> Ui.Element UiId.UiId
+squareView : Model -> Int -> Ui.Element UiId
 squareView model i =
     let
         label =

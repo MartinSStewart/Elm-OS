@@ -2,7 +2,7 @@ module ElmSyntaxTest exposing (suite)
 
 import ElmSyntax
 import Expect
-import Test
+import Test exposing (Test)
 
 
 {-| Lexes lines one after another, as the Code app does, and gives each line's runs.
@@ -23,7 +23,7 @@ runs lines =
         |> List.reverse
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "ElmSyntax"
         [ Test.test "keywords, names, types and operators"

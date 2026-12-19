@@ -12,7 +12,7 @@ ticks into time.
 -}
 
 import Bitwise
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import MidiViewer.Midi
 
@@ -34,7 +34,7 @@ type alias SongNote =
     }
 
 
-fromBytes : Bytes.Bytes -> Result String Song
+fromBytes : Bytes -> Result String Song
 fromBytes data =
     case Bytes.Decode.decode decodeFile data of
         Just ( header, tracks ) ->

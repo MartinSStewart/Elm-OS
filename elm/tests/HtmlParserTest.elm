@@ -2,7 +2,7 @@ module HtmlParserTest exposing (suite)
 
 import Expect
 import HtmlParser
-import Test
+import Test exposing (Test)
 
 
 {-| A node with its attributes read, so trees can be compared.
@@ -31,7 +31,7 @@ parsesTo expected html =
     HtmlParser.parse html |> List.map plain |> Expect.equal expected
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Html.Parser"
         [ Test.test "text" (\_ -> "hello" |> parsesTo [ T "hello" ])

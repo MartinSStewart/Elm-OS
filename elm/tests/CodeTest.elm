@@ -9,9 +9,9 @@ import Drawing
 import Effect
 import Expect
 import Keyboard
-import SeqDict
+import SeqDict exposing (SeqDict)
 import SourceCode
-import Test
+import Test exposing (Test)
 import TypeCheck
 import TypeCheckWorker
 import Ui
@@ -21,7 +21,7 @@ import UiId
 {-| The Code app fills its window whatever it shows: the code, the list of modules or a
 build's errors (Main shows "Wrong size" otherwise).
 -}
-suite : Test.Test
+suite : Test
 suite =
     let
         window =
@@ -64,7 +64,7 @@ suite =
 {-| Once Elm OS runs a build of another commit than the one the last push went on top of,
 saved modules that build has as they are stop being changes.
 -}
-forgetting : Test.Test
+forgetting : Test
 forgetting =
     let
         builtColor =
@@ -103,7 +103,7 @@ forgetting =
         ]
 
 
-running : Test.Test
+running : Test
 running =
     let
         builtColor =
@@ -193,7 +193,7 @@ running =
         ]
 
 
-withMigration : SeqDict.SeqDict String String
+withMigration : SeqDict String String
 withMigration =
     SeqDict.fromList
         [ ( "Color", "changed" )
@@ -205,7 +205,7 @@ withMigration =
 {-| Alt+Shift+Left and Right: the cursor goes back through the places it jumped from
 (clicks, searches, changes of module, not single steps), in whichever module.
 -}
-history : Test.Test
+history : Test
 history =
     let
         window =
@@ -307,7 +307,7 @@ history =
 
 {-| Ctrl+click: on a use goes to the definition, on a definition lists the uses.
 -}
-navigation : Test.Test
+navigation : Test
 navigation =
     let
         window =
@@ -399,7 +399,7 @@ navigation =
                     |> open "TextInputMultiline"
                     |> clickOn "sprite_My_cat"
                     |> place
-                    |> Expect.equal ( Just "Drawings", 442 )
+                    |> Expect.equal ( Just "Drawings", 453 )
             )
         , Test.test "on a name from a package: nothing"
             (\_ ->
@@ -415,7 +415,7 @@ navigation =
 {-| Ctrl+click on local names (a `let`'s function, an argument) and on record fields, which
 the type check tells apart.
 -}
-localNavigation : Test.Test
+localNavigation : Test
 localNavigation =
     let
         window =
@@ -510,7 +510,7 @@ its own: a box that doesn't hold the module (a migration that couldn't carry it 
 leaves it empty) mustn't empty the module, and is filled with it again as a program
 starts.
 -}
-reopening : Test.Test
+reopening : Test
 reopening =
     let
         window =
@@ -556,7 +556,7 @@ reopening =
 {-| Alt+Enter on a function without a type annotation offers one first, and Enter writes
 the type the type check worked out above it, as a change to the text in the box.
 -}
-annotating : Test.Test
+annotating : Test
 annotating =
     let
         window =
@@ -611,7 +611,7 @@ annotating =
         ]
 
 
-moduleSearch : Test.Test
+moduleSearch : Test
 moduleSearch =
     let
         model =
@@ -634,7 +634,7 @@ moduleSearch =
 text, and Build and run builds that, not the text the box held before (2026-12-07: a
 build of 3c0c660 had the old MidiViewer.Songs).
 -}
-checkingOut : Test.Test
+checkingOut : Test
 checkingOut =
     let
         window =

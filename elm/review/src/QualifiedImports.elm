@@ -1,24 +1,29 @@
 module QualifiedImports exposing (rule)
 
 {-| Reports imports with an alias or an exposing list. Everything another module
-gives is written with that module's full name: `Json.Encode.string`, `Dict.Dict`,
-`Maybe.Extra.withDefault`.
+gives is written with that module's full name (`Json.Encode.string`,
+`Maybe.Extra.withDefault`), but for a type named like its module, which is written
+unqualified and exposed: `import Dict exposing (Dict)`, `Dict Int String`. Only a module
+whose whole name is the type's counts (`Dict`, not `CodeEditor.Document`).
 
     -- reported
     import Json.Encode as E
-    import Dict exposing (Dict, empty)
+    import Dict exposing (empty)
+    import Dict -- when the code writes `Dict.Dict`
     import Parser exposing ((|.))
 
     -- fine
     import Json.Encode
+    import Dict exposing (Dict)
 
-The Code app hides a module's imports and adds them from the qualified names the code
-uses, so a name has to say which module it comes from.
+The Code app hides a module's imports and adds them from the names the code uses, so a
+name has to say which module it comes from.
 
-The fix removes the alias and the exposing list and rewrites the module's uses of them:
-`E.string` becomes `Json.Encode.string`, and `Dict` becomes `Dict.Dict`. What Elm imports
-by default (`Maybe`, `Just`, `String`, `Cmd`, `(::)`...) stays as it is. An exposed
-operator can't be qualified, so an import exposing one is reported without a fix.
+The fix rewrites the import and the module's uses: `E.string` becomes
+`Json.Encode.string`, `Dict.Dict` becomes `Dict`, `T` (from `import B exposing (T)`)
+becomes `B.T`. What Elm imports by default (`Maybe`, `Just`, `String`, `Cmd`, `(::)`...)
+stays as it is. An exposed operator can't be qualified, so an import exposing one is
+reported without a fix.
 
 -}
 
@@ -58,9 +63,15 @@ type alias Context =
     }
 
 
+{-| An import: its module, where it is, whether it is written `import M` or
+`import M exposing (M)` (`exposesOwnType`) with nothing else, and whether it exposes an
+operator (which can't be fixed).
+-}
 type alias Reported =
     { moduleName : ModuleName
     , range : Range
+    , plain : Bool
+    , exposesOwnType : Bool
     , fixable : Bool
     }
 
@@ -70,6 +81,7 @@ type alias Use =
     , name : String
     , start : Location
     , written : ModuleName
+    , isType : Bool
     }
 
 
@@ -87,21 +99,32 @@ initialContext =
 
 importVisitor : Node Import -> Context -> ( List (Rule.Error {}), Context )
 importVisitor (Node range import_) context =
-    case ( import_.moduleAlias, import_.exposingList ) of
-        ( Nothing, Nothing ) ->
-            ( [], context )
+    let
+        moduleName : ModuleName
+        moduleName =
+            Node.value import_.moduleName
 
-        _ ->
-            ( []
-            , { context
-                | imports =
-                    { moduleName = Node.value import_.moduleName
-                    , range = range
-                    , fixable = not (exposesOperator import_.exposingList)
-                    }
-                        :: context.imports
-              }
-            )
+        exposesOwnType : Bool
+        exposesOwnType =
+            case ( moduleName, import_.exposingList ) of
+                ( [ name ], Just (Node _ (Exposing.Explicit [ Node _ (Exposing.TypeOrAliasExpose exposed) ])) ) ->
+                    exposed == name
+
+                _ ->
+                    False
+    in
+    ( []
+    , { context
+        | imports =
+            { moduleName = moduleName
+            , range = range
+            , plain = import_.moduleAlias == Nothing && (import_.exposingList == Nothing || exposesOwnType)
+            , exposesOwnType = import_.moduleAlias == Nothing && exposesOwnType
+            , fixable = not (exposesOperator import_.exposingList)
+            }
+                :: context.imports
+      }
+    )
 
 
 exposesOperator : Maybe (Node Exposing.Exposing) -> Bool
@@ -185,7 +208,7 @@ expressionVisitor (Node range expression) context =
     ( []
     , case expression of
         Expression.FunctionOrValue written name ->
-            addUse range name written context
+            addUse False range name written context
 
         Expression.LambdaExpression lambda ->
             patternsUses lambda.args context
@@ -222,7 +245,7 @@ patternUses : Node Pattern -> Context -> Context
 patternUses (Node range pattern) context =
     case pattern of
         Pattern.NamedPattern { moduleName, name } arguments ->
-            addUse range name moduleName context
+            addUse False range name moduleName context
                 |> patternsUses arguments
 
         Pattern.TuplePattern patterns ->
@@ -248,7 +271,7 @@ typeUses : Node TypeAnnotation -> Context -> Context
 typeUses (Node _ annotation) context =
     case annotation of
         TypeAnnotation.Typed (Node range ( written, name )) arguments ->
-            List.foldl typeUses (addUse range name written context) arguments
+            List.foldl typeUses (addUse True range name written context) arguments
 
         TypeAnnotation.Tupled types ->
             List.foldl typeUses context types
@@ -269,20 +292,20 @@ typeUses (Node _ annotation) context =
             context
 
 
-addUse : Range -> String -> ModuleName -> Context -> Context
-addUse range name written context =
+addUse : Bool -> Range -> String -> ModuleName -> Context -> Context
+addUse isType range name written context =
     case ModuleNameLookupTable.moduleNameAt context.lookupTable range of
         Just [] ->
             context
 
         Just moduleName ->
-            if moduleName == written || isDefault moduleName name written then
+            if isDefault moduleName name written then
                 context
 
             else
                 { context
                     | uses =
-                        { moduleName = moduleName, name = name, start = range.start, written = written }
+                        { moduleName = moduleName, name = name, start = range.start, written = written, isType = isType }
                             :: context.uses
                 }
 
@@ -344,55 +367,103 @@ isDefault moduleName name written =
 
 finalEvaluation : Context -> List (Rule.Error {})
 finalEvaluation context =
-    List.map (importError context.uses) context.imports
+    List.filterMap (importError context.uses) context.imports
 
 
-importError : List Use -> Reported -> Rule.Error {}
-importError uses reported =
+{-| Whether a use is of the type named like its module (`Dict` of `Dict`), written
+unqualified with `import Dict exposing (Dict)`.
+-}
+isOwnType : Use -> Bool
+isOwnType use =
+    use.isType && use.moduleName == [ use.name ]
+
+
+{-| How a use should be written: its module's full name in front, but for the type named
+like its module.
+-}
+wantedQualifier : Use -> ModuleName
+wantedQualifier use =
+    if isOwnType use then
+        []
+
+    else
+        use.moduleName
+
+
+importError : List Use -> Reported -> Maybe (Rule.Error {})
+importError allUses reported =
     let
         name : String
         name =
             String.join "." reported.moduleName
 
+        uses : List Use
+        uses =
+            List.filter (\use -> use.moduleName == reported.moduleName) allUses
+
+        exposesOwnType : Bool
+        exposesOwnType =
+            List.any isOwnType uses
+
+        wanted : String
+        wanted =
+            if exposesOwnType then
+                "import " ++ name ++ " exposing (" ++ name ++ ")"
+
+            else
+                "import " ++ name
+
+        fixes : List Fix
+        fixes =
+            List.filterMap useFix uses
+
         info : { message : String, details : List String }
         info =
-            { message = "Import `" ++ name ++ "` without an alias or exposing list"
+            { message = "Write `" ++ wanted ++ "`, and what it gives qualified"
             , details =
-                [ "Write what this module gives with its full name (`" ++ name ++ ".x`) instead. The Code app hides imports and adds them from the qualified names the code uses."
+                [ "Imports have no alias and expose nothing, but for a type named like its module (`import Dict exposing (Dict)`), which is written unqualified. Everything else this module gives is written with its full name (`" ++ name ++ ".x`). The Code app hides imports and adds them from the names the code uses."
                 , if reported.fixable then
-                    "The fix rewrites the uses of the alias and of the exposed names."
+                    "The fix rewrites the import and the uses of the alias and of the exposed names."
 
                   else
                     "An exposed operator can't be written qualified, so this needs rewriting by hand."
                 ]
             }
     in
-    if reported.fixable then
-        Rule.errorWithFix info
-            reported.range
-            (Fix.replaceRangeBy reported.range ("import " ++ name)
-                :: List.filterMap (useFix reported.moduleName) uses
-            )
-
-    else
-        Rule.error info reported.range
-
-
-useFix : ModuleName -> Use -> Maybe Fix
-useFix moduleName use =
-    if use.moduleName == moduleName then
-        case use.written of
-            [] ->
-                Just (Fix.insertAt use.start (String.join "." moduleName ++ "."))
-
-            _ ->
-                Just
-                    (Fix.replaceRangeBy
-                        { start = use.start
-                        , end = { row = use.start.row, column = use.start.column + String.length (String.join "." use.written) + 1 }
-                        }
-                        (String.join "." moduleName ++ ".")
-                    )
-
-    else
+    if reported.plain && reported.exposesOwnType == exposesOwnType && List.isEmpty fixes then
         Nothing
+
+    else if reported.fixable then
+        Just (Rule.errorWithFix info reported.range (Fix.replaceRangeBy reported.range wanted :: fixes))
+
+    else
+        Just (Rule.error info reported.range)
+
+
+useFix : Use -> Maybe Fix
+useFix use =
+    let
+        wanted : ModuleName
+        wanted =
+            wantedQualifier use
+
+        prefix : ModuleName -> String
+        prefix qualifier =
+            case qualifier of
+                [] ->
+                    ""
+
+                _ ->
+                    String.join "." qualifier ++ "."
+    in
+    if use.written == wanted then
+        Nothing
+
+    else
+        Just
+            (Fix.replaceRangeBy
+                { start = use.start
+                , end = { row = use.start.row, column = use.start.column + String.length (prefix use.written) }
+                }
+                (prefix wanted)
+            )

@@ -1,13 +1,13 @@
 module UiScrollTest exposing (suite)
 
-import Coord
+import Coord exposing (Coord)
 import Duration
 import Expect
 import Interned
 import Quantity
 import Scroll
 import SeqDict
-import Test
+import Test exposing (Test)
 import Time
 import Ui
 import Units
@@ -49,7 +49,7 @@ frames n model =
     List.foldl (\_ m -> Ui.onAnimationFrame (Duration.milliseconds 16) Coord.origin m) model (List.range 1 n)
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Ui scrolling"
         [ Test.test "touchpad pixels move the content at once"
@@ -138,7 +138,7 @@ suite =
                             }
                             (Ui.triangles { size = Coord.xy 100 1000, triangles = [] })
 
-                    after : Int -> Coord.Coord Units.UiPixels -> Ui.Model () -> Ui.Model ()
+                    after : Int -> Coord Units.UiPixels -> Ui.Model () -> Ui.Model ()
                     after n mouse model =
                         List.foldl
                             (\_ m ->

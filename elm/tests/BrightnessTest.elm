@@ -1,9 +1,9 @@
 module BrightnessTest exposing (suite)
 
 import Brightness
-import Effect
+import Effect exposing (Effect)
 import Expect
-import Test
+import Test exposing (Test)
 
 
 {-| What /sys/class/backlight holds on a laptop where both the GPU (raw) and the
@@ -30,7 +30,7 @@ found files model =
     Brightness.update (Brightness.Files files) model |> Tuple.first
 
 
-writes : List Effect.Effect -> List ( String, String )
+writes : List Effect -> List ( String, String )
 writes effects =
     List.filterMap
         (\effect ->
@@ -44,7 +44,7 @@ writes effects =
         effects
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Brightness"
         [ Test.test "lists the backlights' files"

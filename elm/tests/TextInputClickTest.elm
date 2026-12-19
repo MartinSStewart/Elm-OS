@@ -1,7 +1,7 @@
 module TextInputClickTest exposing (suite)
 
 import Expect
-import Test
+import Test exposing (Test)
 import TextInput
 import Time
 
@@ -20,7 +20,7 @@ clickAt ms index =
     TextInput.registerClick (Time.millisToPosix ms) index
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "double and triple click"
         [ Test.test "a double click inside a word selects the word"

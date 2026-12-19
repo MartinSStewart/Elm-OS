@@ -3,10 +3,10 @@ module Ipv4Tests exposing (suite)
 import Expect
 import Fuzz
 import Network.Ipv4
-import Test
+import Test exposing (Test)
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Ipv4"
         [ Test.fuzz fuzzIpv4Strings "Round trip" (\text -> Network.Ipv4.fromString text |> Result.map Network.Ipv4.toString |> Expect.equal (Ok text))

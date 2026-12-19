@@ -13,10 +13,10 @@ each 8-point pass split into its even and odd halves.
 
 import Bitwise
 import ByteWords
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
-import Dict
-import FlatArray
+import Dict exposing (Dict)
+import FlatArray exposing (FlatArray)
 import Image
 
 
@@ -33,9 +33,9 @@ their codes, and `fast`: for each 9 bits, `symbol + 1024 * length` of the code t
 with, or 0 when that code is longer.
 -}
 type alias Huffman =
-    { counts : FlatArray.FlatArray Int
-    , symbols : FlatArray.FlatArray Int
-    , fast : FlatArray.FlatArray Int
+    { counts : FlatArray Int
+    , symbols : FlatArray Int
+    , fast : FlatArray Int
     }
 
 
@@ -47,9 +47,9 @@ type alias Frame =
 
 
 type alias State =
-    { quant : Dict.Dict Int (FlatArray.FlatArray Int)
-    , dc : Dict.Dict Int Huffman
-    , ac : Dict.Dict Int Huffman
+    { quant : Dict Int (FlatArray Int)
+    , dc : Dict Int Huffman
+    , ac : Dict Int Huffman
     , frame : Maybe Frame
     , restart : Int
     }
@@ -57,14 +57,14 @@ type alias State =
 
 {-| Whether the bytes start like a JPEG file.
 -}
-isJpeg : Bytes.Bytes -> Bool
+isJpeg : Bytes -> Bool
 isJpeg bytes =
     Bytes.Decode.decode (Bytes.Decode.map2 Tuple.pair Bytes.Decode.unsignedInt8 Bytes.Decode.unsignedInt8) bytes == Just ( 0xFF, 0xD8 )
 
 
 {-| The picture, shrunk to at most `limit` pixels across and down (Image.rows).
 -}
-decode : Int -> Bytes.Bytes -> Result String Image.Pixels
+decode : Int -> Bytes -> Result String Image.Pixels
 decode limit bytes =
     if not (isJpeg bytes) then
         Err "not a JPEG"
@@ -76,7 +76,7 @@ decode limit bytes =
 {-| The file's bytes (ByteWords.elm).
 -}
 type alias Data =
-    { words : FlatArray.FlatArray Int
+    { words : FlatArray Int
     , length : Int
     }
 
@@ -86,12 +86,12 @@ byte data i =
     ByteWords.byteAt i data.words
 
 
-at : Int -> FlatArray.FlatArray Int -> Int
+at : Int -> FlatArray Int -> Int
 at i array =
     FlatArray.get i array |> Maybe.withDefault 0
 
 
-word : FlatArray.FlatArray Int -> Int -> Int
+word : FlatArray Int -> Int -> Int
 word segment i =
     at i segment * 256 + at (i + 1) segment
 
@@ -164,7 +164,7 @@ markers limit data pos state =
             markers limit data next state
 
 
-quantTables : FlatArray.FlatArray Int -> Int -> Dict.Dict Int (FlatArray.FlatArray Int) -> Dict.Dict Int (FlatArray.FlatArray Int)
+quantTables : FlatArray Int -> Int -> Dict Int (FlatArray Int) -> Dict Int (FlatArray Int)
 quantTables segment pos tables =
     if pos >= FlatArray.length segment then
         tables
@@ -197,7 +197,7 @@ quantTables segment pos tables =
             (Dict.insert (Bitwise.and info 15) table tables)
 
 
-huffmanTables : FlatArray.FlatArray Int -> Int -> State -> State
+huffmanTables : FlatArray Int -> Int -> State -> State
 huffmanTables segment pos state =
     if pos >= FlatArray.length segment then
         state
@@ -229,7 +229,7 @@ huffmanTables segment pos state =
         huffmanTables segment (pos + 17 + total) state2
 
 
-frame : FlatArray.FlatArray Int -> Maybe Frame
+frame : FlatArray Int -> Maybe Frame
 frame segment =
     let
         count =
@@ -266,7 +266,7 @@ fastBits =
     9
 
 
-huffman : FlatArray.FlatArray Int -> FlatArray.FlatArray Int -> Huffman
+huffman : FlatArray Int -> FlatArray Int -> Huffman
 huffman counts symbols =
     { counts = counts
     , symbols = symbols
@@ -282,7 +282,7 @@ huffman counts symbols =
 {-| The next symbol and its code's length, as `symbol + 1024 * length`; -1 if the bits
 there aren't a code.
 -}
-decodeSymbol : FlatArray.FlatArray Int -> Huffman -> Int -> Int
+decodeSymbol : FlatArray Int -> Huffman -> Int -> Int
 decodeSymbol words table pos =
     let
         fast =
@@ -297,7 +297,7 @@ decodeSymbol words table pos =
 
 {-| A code read a bit at a time (`bitAt i` is its bit `i`), at most `maxLength` bits.
 -}
-slowSymbol : FlatArray.FlatArray Int -> FlatArray.FlatArray Int -> (Int -> Int) -> Int -> Int -> Int -> Int -> Int -> Int
+slowSymbol : FlatArray Int -> FlatArray Int -> (Int -> Int) -> Int -> Int -> Int -> Int -> Int -> Int
 slowSymbol counts symbols bitAt maxLength length code0 first index =
     if length > maxLength then
         -1
@@ -325,7 +325,7 @@ slowSymbol counts symbols bitAt maxLength length code0 first index =
 {-| `n` bits (at most 16) from this bit on, the first the highest. The entropy-coded data
 is in 16-bit words, the first byte the high one.
 -}
-peek : FlatArray.FlatArray Int -> Int -> Int -> Int
+peek : FlatArray Int -> Int -> Int -> Int
 peek words pos n =
     let
         k =
@@ -359,7 +359,7 @@ extend size value =
 {-| The entropy-coded data after SOS, without the stuffed zero bytes, cut at each restart
 marker, each part as 16-bit words.
 -}
-segments : Data -> Int -> List Int -> List (FlatArray.FlatArray Int) -> List (FlatArray.FlatArray Int)
+segments : Data -> Int -> List Int -> List (FlatArray Int) -> List (FlatArray Int)
 segments data pos current done =
     if pos >= data.length then
         List.reverse (finish current done)
@@ -392,7 +392,7 @@ segments data pos current done =
 
 {-| Ends the segment being read, whose bytes are in `current` last first.
 -}
-finish : List Int -> List (FlatArray.FlatArray Int) -> List (FlatArray.FlatArray Int)
+finish : List Int -> List (FlatArray Int) -> List (FlatArray Int)
 finish current done =
     FlatArray.fromList (pairs (List.reverse current) []) :: done
 
@@ -417,11 +417,11 @@ type alias ScanComponent =
     , index : Int
     , dc : Huffman
     , ac : Huffman
-    , quant : FlatArray.FlatArray Int
+    , quant : FlatArray Int
     }
 
 
-scan : Int -> Data -> FlatArray.FlatArray Int -> Int -> State -> Result String Image.Pixels
+scan : Int -> Data -> FlatArray Int -> Int -> State -> Result String Image.Pixels
 scan limit data header next state =
     case state.frame of
         Nothing ->
@@ -473,15 +473,15 @@ scan limit data header next state =
 next, the MCUs left before the next restart marker, and each component's DC prediction.
 -}
 type alias Reader =
-    { words : FlatArray.FlatArray Int
-    , rest : List (FlatArray.FlatArray Int)
+    { words : FlatArray Int
+    , rest : List (FlatArray Int)
     , pos : Int
     , left : Int
     , predictions : List Int
     }
 
 
-decodeFrame : Int -> Frame -> List ScanComponent -> Int -> List (FlatArray.FlatArray Int) -> Result String Image.Pixels
+decodeFrame : Int -> Frame -> List ScanComponent -> Int -> List (FlatArray Int) -> Result String Image.Pixels
 decodeFrame limit found components restart parts =
     let
         hMax =
@@ -528,7 +528,7 @@ decodeFrame limit found components restart parts =
             else
                 mcusAcross * mcusDown
 
-        startReader : List (FlatArray.FlatArray Int) -> Maybe Reader
+        startReader : List (FlatArray Int) -> Maybe Reader
         startReader rest =
             case rest of
                 words :: more ->
@@ -538,7 +538,7 @@ decodeFrame limit found components restart parts =
                     Nothing
 
         -- One MCU: each component's blocks, in the order they come.
-        mcu : Reader -> Result String ( Reader, List (List (FlatArray.FlatArray Int)) )
+        mcu : Reader -> Result String ( Reader, List (List (FlatArray Int)) )
         mcu reader0 =
             let
                 reader =
@@ -548,7 +548,7 @@ decodeFrame limit found components restart parts =
                     else
                         reader0
 
-                step : ScanComponent -> ( Result String ( Int, List Int ), List (List (FlatArray.FlatArray Int)) ) -> ( Result String ( Int, List Int ), List (List (FlatArray.FlatArray Int)) )
+                step : ScanComponent -> ( Result String ( Int, List Int ), List (List (FlatArray Int)) ) -> ( Result String ( Int, List Int ), List (List (FlatArray Int)) )
                 step c ( result, done ) =
                     case result of
                         Ok ( pos, predictionsLeft ) ->
@@ -575,7 +575,7 @@ decodeFrame limit found components restart parts =
                     Err error
 
         -- A row of MCUs: each component's blocks, row by row of blocks, left to right.
-        mcuRow : Reader -> Result String ( Reader, List (FlatArray.FlatArray (FlatArray.FlatArray Int)) )
+        mcuRow : Reader -> Result String ( Reader, List (FlatArray (FlatArray Int)) )
         mcuRow reader0 =
             let
                 loop i reader done =
@@ -615,13 +615,13 @@ decodeFrame limit found components restart parts =
         greyBlock =
             FlatArray.repeat 64 128
 
-        pixelRows : Int -> List (FlatArray.FlatArray (FlatArray.FlatArray Int)) -> Image.Rows -> Image.Rows
+        pixelRows : Int -> List (FlatArray (FlatArray Int)) -> Image.Rows -> Image.Rows
         pixelRows my planes shrinking =
             let
                 top =
                     my * mcuHeight
 
-                sample : ScanComponent -> FlatArray.FlatArray (FlatArray.FlatArray Int) -> Int -> Int -> Int
+                sample : ScanComponent -> FlatArray (FlatArray Int) -> Int -> Int -> Int
                 sample c plane x y =
                     let
                         cx =
@@ -738,7 +738,7 @@ clamp255 value =
 {-| `n` blocks of a component: the position after them, the last DC value (the next
 block's prediction), and their samples.
 -}
-blocks : FlatArray.FlatArray Int -> ScanComponent -> Int -> Int -> Int -> List (FlatArray.FlatArray Int) -> Result String ( Int, Int, List (FlatArray.FlatArray Int) )
+blocks : FlatArray Int -> ScanComponent -> Int -> Int -> Int -> List (FlatArray Int) -> Result String ( Int, Int, List (FlatArray Int) )
 blocks words c n pos prediction done =
     if n <= 0 then
         Ok ( pos, prediction, List.reverse done )
@@ -773,7 +773,7 @@ blocks words c n pos prediction done =
 each as `row * 8 + column + 64 * (its value, dequantized, + 2^20)` (one number below 2^27,
 so there is nothing to allocate but the list), and which rows have any (a bit each).
 -}
-acCoefficients : FlatArray.FlatArray Int -> ScanComponent -> Int -> Int -> List Int -> Maybe { pos : Int, rows : Int, nonzero : List Int }
+acCoefficients : FlatArray Int -> ScanComponent -> Int -> Int -> List Int -> Maybe { pos : Int, rows : Int, nonzero : List Int }
 acCoefficients words c pos k nonzero =
     if k >= 64 then
         Just { pos = pos, rows = rowsOf nonzero 0, nonzero = nonzero }
@@ -833,7 +833,7 @@ rowsOf nonzero rows =
             rows
 
 
-zigzag : FlatArray.FlatArray Int
+zigzag : FlatArray Int
 zigzag =
     FlatArray.fromList
         [ 0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63 ]
@@ -865,7 +865,7 @@ zeros =
 {-| A block's 64 samples, column by column (sample (x, y) at x \* 8 + y), from its DC
 value and its other coefficients (as acCoefficients gives them), dequantized.
 -}
-inverseDct : Float -> Int -> List Int -> FlatArray.FlatArray Int
+inverseDct : Float -> Int -> List Int -> FlatArray Int
 inverseDct dc rows nonzero =
     if List.isEmpty nonzero then
         FlatArray.repeat 64 (clamp 0 255 (round (dc / 8 + 128)))

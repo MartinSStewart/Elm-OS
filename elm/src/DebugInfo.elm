@@ -10,16 +10,16 @@ import BootInfo
 import Brightness
 import Clock
 import Color
-import Coord
+import Coord exposing (Coord)
 import DebugInfo.Types
-import Display
+import Display exposing (Display)
 import HostMessage
 import Quantity
 import SoundVolume
 import Sprite
 import Time
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 import Weather
 
@@ -28,8 +28,8 @@ import Weather
 -}
 type alias Info a =
     { a
-        | displays : List Display.Display
-        , mouse : Coord.Coord Units.DevicePixels
+        | displays : List Display
+        , mouse : Coord Units.DevicePixels
         , renderer : Maybe DebugInfo.Types.RendererInfo
         , stats : Maybe DebugInfo.Types.SystemStats
         , frameIntervals : List Float
@@ -58,7 +58,7 @@ limits =
     App.fixed (Coord.xy 600 760)
 
 
-line : String -> String -> Coord.Coord Units.UiPixels -> Ui.Element id
+line : String -> String -> Coord Units.UiPixels -> Ui.Element id
 line label value size2 =
     Ui.row
         0
@@ -70,7 +70,7 @@ line label value size2 =
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings.
 -}
-view : UiId.UiId -> Info a -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
+view : UiId -> Info a -> Coord Units.UiPixels -> Ui.Element UiId
 view closeApp model size =
     App.smallWindow
         { title = "Elm OS debug", close = closeApp, size = size }
@@ -266,7 +266,7 @@ notices model =
         ]
 
 
-brightnessLine : Brightness.Model -> Ui.Element UiId.UiId
+brightnessLine : Brightness.Model -> Ui.Element UiId
 brightnessLine brightness =
     case Brightness.percentText brightness of
         Just percent ->
@@ -283,7 +283,7 @@ brightnessLine brightness =
 
 {-| The sound's volume, with buttons to change it (the volume keys do too, SoundVolume.elm).
 -}
-volumeLine : SoundVolume.Model -> Ui.Element UiId.UiId
+volumeLine : SoundVolume.Model -> Ui.Element UiId
 volumeLine volume =
     Ui.row
         8
@@ -349,7 +349,7 @@ asking Elm for a frame to it being on the screen: the average and the slowest, i
 milliseconds. A frame shows on the vblank after it is ready, so one whose "Shown" is over
 a refresh is a frame late.
 -}
-timingLines : Bool -> List DebugInfo.Types.FrameTiming -> Coord.Coord Units.UiPixels -> List (Ui.Element UiId.UiId)
+timingLines : Bool -> List DebugInfo.Types.FrameTiming -> Coord Units.UiPixels -> List (Ui.Element UiId)
 timingLines onGpu frames size =
     let
         -- Between two of a frame's times since the ask: Nothing unless both are known.
@@ -361,7 +361,7 @@ timingLines onGpu frames size =
         answered frame =
             Maybe.map (\submit -> frame.elm + submit) frame.submit
 
-        step : ( String, DebugInfo.Types.FrameTiming -> Maybe Float ) -> Maybe (Ui.Element UiId.UiId)
+        step : ( String, DebugInfo.Types.FrameTiming -> Maybe Float ) -> Maybe (Ui.Element UiId)
         step ( label, value ) =
             case List.filterMap value frames of
                 [] ->
@@ -415,7 +415,7 @@ timingLines onGpu frames size =
 {-| Each time since boot that a program hung or crashed and Elm OS started again, newest
 first, or that there were none.
 -}
-restartLines : Info a -> Coord.Coord Units.UiPixels -> List (Ui.Element UiId.UiId)
+restartLines : Info a -> Coord Units.UiPixels -> List (Ui.Element UiId)
 restartLines model size =
     case List.reverse (Maybe.map .restarts model.system |> Maybe.withDefault []) of
         [] ->
@@ -441,10 +441,10 @@ restartLines model size =
 computer), and the PCI devices without a driver, which stay powered on while asleep and
 can keep the chipset out of S0ix.
 -}
-sleepLines : Info a -> Coord.Coord Units.UiPixels -> List (Ui.Element UiId.UiId)
+sleepLines : Info a -> Coord Units.UiPixels -> List (Ui.Element UiId)
 sleepLines model size =
     let
-        labelled : String -> List String -> List (Ui.Element UiId.UiId)
+        labelled : String -> List String -> List (Ui.Element UiId)
         labelled label texts =
             List.indexedMap
                 (\i text ->

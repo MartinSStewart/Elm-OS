@@ -6,7 +6,7 @@ by averaging several rows of samples a pixel and the exact width of each span in
 a pixel half covered gets half the colour's alpha. The layers go over each other in order.
 -}
 
-import Array
+import Array exposing (Array)
 import VectorEditor.Fill
 
 
@@ -34,7 +34,7 @@ clear =
 The polygons are in pixels, from the picture's top left corner. `samples` rows of samples a
 pixel.
 -}
-raster : { size : Int, samples : Int } -> List Layer -> Array.Array Int
+raster : { size : Int, samples : Int } -> List Layer -> Array Int
 raster { size, samples } layers =
     List.foldl
         (\layer pixels ->
@@ -83,7 +83,7 @@ pack pixel =
 
 {-| How much of each pixel the edges' inside covers, 0 to 1, row by row.
 -}
-coverage : Int -> Int -> List VectorEditor.Fill.Edge -> Array.Array Float
+coverage : Int -> Int -> List VectorEditor.Fill.Edge -> Array Float
 coverage size samples edges =
     List.range 0 (size - 1)
         |> List.concatMap
@@ -122,7 +122,7 @@ crossings y edges =
 {-| Adds how much of each pixel of a row the spans between the crossings (first to second,
 third to fourth...) cover.
 -}
-addSpans : Int -> List Float -> Array.Array Float -> Array.Array Float
+addSpans : Int -> List Float -> Array Float -> Array Float
 addSpans size xs sums =
     case xs of
         left :: right :: rest ->
@@ -132,7 +132,7 @@ addSpans size xs sums =
             sums
 
 
-addSpan : Int -> Float -> Float -> Array.Array Float -> Array.Array Float
+addSpan : Int -> Float -> Float -> Array Float -> Array Float
 addSpan size left right sums =
     List.range (max 0 (floor left)) (min (size - 1) (ceiling right - 1))
         |> List.foldl

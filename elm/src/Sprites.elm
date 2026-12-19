@@ -20,11 +20,11 @@ starts (Atlas.elm).
 
 -}
 
-import Array
+import Array exposing (Array)
 import Assets.Sprites
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Encode
-import LargeData
+import LargeData exposing (LargeData)
 import WebP
 
 
@@ -80,7 +80,7 @@ all =
 
 {-| A sprite's picture at UI scale 1 or 2.
 -}
-file : Int -> Name -> LargeData.LargeData Bytes.Bytes
+file : Int -> Name -> LargeData Bytes
 file scale name =
     let
         ( small, large ) =
@@ -277,7 +277,7 @@ packed =
 
 {-| Every sprite at both scales (2 \* `index` + 0 for 1x, + 1 for 2x), placed.
 -}
-placed : Array.Array Sprite
+placed : Array Sprite
 placed =
     List.indexedMap
         (\i ( _, s ) ->
@@ -306,7 +306,7 @@ placed =
 {-| Every sprite's layers, read from their files, as writes into the atlas, each with its
 edge pixels repeated once around it: coverage, one byte a pixel, `width` to a row.
 -}
-atlasWrites : () -> List { left : Int, top : Int, width : Int, pixels : Bytes.Bytes }
+atlasWrites : () -> List { left : Int, top : Int, width : Int, pixels : Bytes }
 atlasWrites () =
     let
         pictures =

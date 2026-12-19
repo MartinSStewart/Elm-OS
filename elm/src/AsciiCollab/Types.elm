@@ -39,10 +39,10 @@ The package types ascii-collab uses are here too, written out: mgold/elm-nonempt
 
 -}
 
-import Bytes
-import Coord
-import Dict
-import SeqSet
+import Bytes exposing (Bytes)
+import Coord exposing (Coord)
+import Dict exposing (Dict)
+import SeqSet exposing (SeqSet)
 
 
 {-| One character of the grid, as its place in `Sprite.asciiChars` (ascii-collab's
@@ -69,7 +69,7 @@ type Nonempty a
 
 
 type Bounds unit
-    = Bounds { min : Coord.Coord unit, max : Coord.Coord unit }
+    = Bounds { min : Coord unit, max : Coord unit }
 
 
 {-| 16 by 16 characters: every change anyone made to it, newest first, and how many of
@@ -78,20 +78,20 @@ each user's changes count (undo moves that back, redo forward).
 type Cell
     = Cell
         { history : List { userId : UserId, position : Int, line : Nonempty Ascii }
-        , undoPoint : Dict.Dict Int Int
+        , undoPoint : Dict Int Int
         }
 
 
 type Grid
-    = Grid (Dict.Dict ( Int, Int ) Cell)
+    = Grid (Dict ( Int, Int ) Cell)
 
 
 type alias GridChangeData =
-    { cellPosition : Coord.Coord CellUnit, localPosition : Int, change : Nonempty Ascii, userId : UserId }
+    { cellPosition : Coord CellUnit, localPosition : Int, change : Nonempty Ascii, userId : UserId }
 
 
 type alias LocalGridChangeData =
-    { cellPosition : Coord.Coord CellUnit, localPosition : Int, change : Nonempty Ascii }
+    { cellPosition : Coord CellUnit, localPosition : Int, change : Nonempty Ascii }
 
 
 type Change
@@ -105,18 +105,18 @@ type LocalChange
     | LocalUndo
     | LocalRedo
     | LocalAddUndo
-    | LocalHideUser UserId (Coord.Coord AsciiUnit)
+    | LocalHideUser UserId (Coord AsciiUnit)
     | LocalUnhideUser UserId
     | LocalToggleUserVisibilityForAll UserId
 
 
 type ClientChange
-    = ViewBoundsChange (Bounds CellUnit) (List ( Coord.Coord CellUnit, Cell ))
+    = ViewBoundsChange (Bounds CellUnit) (List ( Coord CellUnit, Cell ))
 
 
 type ServerChange
     = ServerGridChange GridChangeData
-    | ServerUndoPoint { userId : UserId, undoPoints : Dict.Dict ( Int, Int ) Int }
+    | ServerUndoPoint { userId : UserId, undoPoints : Dict ( Int, Int ) Int }
     | ServerToggleUserVisibilityForAll UserId
 
 
@@ -126,7 +126,7 @@ type ToBackend
     | ChangeViewBounds (Bounds CellUnit)
     | NotifyMeSubmitted Validated
     | ExportBackend
-    | ImportBackend Bytes.Bytes
+    | ImportBackend Bytes
 
 
 type ToFrontend
@@ -135,7 +135,7 @@ type ToFrontend
     | NotifyMeEmailSent { isSuccessful : Bool }
     | NotifyMeConfirmed
     | UnsubscribeEmailConfirmed
-    | BackendExported Bytes.Bytes
+    | BackendExported Bytes
     | BackendImported (Result () ())
 
 
@@ -178,11 +178,11 @@ type EmailAddress
 type alias LoadingData_ =
     { user : UserId
     , grid : Grid
-    , hiddenUsers : SeqSet.SeqSet UserId
-    , adminHiddenUsers : SeqSet.SeqSet UserId
-    , undoHistory : List (Dict.Dict ( Int, Int ) Int)
-    , redoHistory : List (Dict.Dict ( Int, Int ) Int)
-    , undoCurrent : Dict.Dict ( Int, Int ) Int
+    , hiddenUsers : SeqSet UserId
+    , adminHiddenUsers : SeqSet UserId
+    , undoHistory : List (Dict ( Int, Int ) Int)
+    , redoHistory : List (Dict ( Int, Int ) Int)
+    , undoCurrent : Dict ( Int, Int ) Int
     , viewBounds : Bounds CellUnit
     }
 

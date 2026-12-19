@@ -17,8 +17,8 @@ import Compiler.Elm.ModuleName
 import Compiler.IR.Canonical
 import Compiler.IR.Source
 import Compiler.Reporting.Render.Type.Localizer
-import Dict
-import Set
+import Dict exposing (Dict)
+import Set exposing (Set)
 
 
 {-| The annotation a declaration without one gets: the line (from 0) of the module's text
@@ -38,14 +38,14 @@ type alias Inferred =
 {-| The annotations the top level values of `modul` without one get, by name, from what the
 type check worked out (`annotations`, every top level value's type).
 -}
-inferred : Compiler.IR.Source.Module -> Dict.Dict Compiler.Core.Name.Name (Compiler.IR.Canonical.Annotation Compiler.Core.Name.Name) -> Dict.Dict String Inferred
+inferred : Compiler.IR.Source.Module -> Dict Compiler.Core.Name.Name (Compiler.IR.Canonical.Annotation Compiler.Core.Name.Name) -> Dict String Inferred
 inferred ((Compiler.IR.Source.Module data) as modul) annotations =
     let
         localizer : Compiler.Reporting.Render.Type.Localizer.Localizer
         localizer =
             Compiler.Reporting.Render.Type.Localizer.fromModule modul
 
-        imported : Set.Set String
+        imported : Set String
         imported =
             Set.fromList (Compiler.IR.Source.getName modul :: List.map Compiler.IR.Source.getImportName data.imports)
 
@@ -191,7 +191,7 @@ parensIf needed text =
 
 {-| The modules the types named in a type come from.
 -}
-homes : Compiler.IR.Canonical.Type Compiler.Core.Name.Name -> Set.Set String -> Set.Set String
+homes : Compiler.IR.Canonical.Type Compiler.Core.Name.Name -> Set String -> Set String
 homes tipe found =
     case tipe of
         Compiler.IR.Canonical.TLambda _ argument result ->

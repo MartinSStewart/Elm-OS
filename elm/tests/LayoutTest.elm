@@ -3,7 +3,7 @@ module LayoutTest exposing (suite)
 import App
 import Coord
 import Expect
-import Test
+import Test exposing (Test)
 
 
 fixed : Int -> Int -> App.Limits
@@ -30,7 +30,7 @@ run w h windows =
             )
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Layout"
         [ Test.test "nothing open" (\_ -> run 1000 800 [] |> Expect.equal [])

@@ -6,13 +6,13 @@ protocol`) is tested against too. ProtocolExamples has each example with the byt
 host's own encoder gives it; it is written when the tests run (make elm-tests).
 -}
 
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Color
 import Coord
 import Duration
-import Effect
+import Effect exposing (Effect)
 import Expect
 import HostMessage
 import Install.Types
@@ -23,21 +23,21 @@ import Postcard
 import ProtocolExamples
 import Quantity
 import Sprite
-import Test
+import Test exposing (Test)
 import Time
 import Units
 import Unsafe
 import Workers
 
 
-byteList : List Int -> Bytes.Bytes
+byteList : List Int -> Bytes
 byteList list =
     Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list))
 
 
 {-| Each Effect, in the order of examples.json's toHost.
 -}
-effects : List Effect.Effect
+effects : List Effect
 effects =
     [ Effect.SetCursor { image = { width = 24, height = 38, hotSpot = ( 1, 2 ), fill = ( 1, 3585 ), outline = Just ( 27, 3585 ) }, color = Color.rgb255 255 0 0, scale = Units.scaleFor (Quantity.Quantity 2560) }
     , Effect.WifiScan
@@ -144,7 +144,7 @@ logs msg =
 
 {-| Bytes as lower-case hex.
 -}
-hex : Bytes.Bytes -> Maybe String
+hex : Bytes -> Maybe String
 hex bytes =
     Bytes.Decode.decode
         (Bytes.Decode.loop ( Bytes.width bytes, [] )
@@ -169,7 +169,7 @@ hex bytes =
         bytes
 
 
-fromHex : String -> Maybe Bytes.Bytes
+fromHex : String -> Maybe Bytes
 fromHex text =
     let
         digit : Char -> Maybe Int
@@ -196,7 +196,7 @@ hexDigits =
     "0123456789abcdef"
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "The messages between Elm and the host (host/protocol/examples.json)"
         [ Test.test "every Effect is encoded as the host encodes the examples"

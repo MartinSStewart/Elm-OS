@@ -11,8 +11,8 @@ on screen into it again.
 
 -}
 
-import Dict
-import Effect
+import Dict exposing (Dict)
+import Effect exposing (Effect)
 import Image
 import Sprite
 
@@ -20,7 +20,7 @@ import Sprite
 type ImageCache
     = ImageCache
         { -- By chunk hash: its place, and the last frame that showed it.
-          places : Dict.Dict ( Int, Int ) { place : Int, shown : Int }
+          places : Dict ( Int, Int ) { place : Int, shown : Int }
         , frame : Int
         , unused : List Int
         }
@@ -46,7 +46,7 @@ found in the image texture, and the writes that put the new ones there, which go
 the frame. A chunk that can't have a place (more than 4096 different ones in a frame)
 isn't drawn.
 -}
-place : ImageCache -> List (List (Sprite.Triangle a)) -> ( ImageCache, List (List (Sprite.Triangle a)), List Effect.Effect )
+place : ImageCache -> List (List (Sprite.Triangle a)) -> ( ImageCache, List (List (Sprite.Triangle a)), List Effect )
 place (ImageCache cache) scenes =
     let
         frame =
@@ -114,7 +114,7 @@ place (ImageCache cache) scenes =
 {-| An unused place, or else the place of the chunk shown longest ago, if that wasn't
 in this frame.
 -}
-freePlace : Int -> { a | places : Dict.Dict ( Int, Int ) { place : Int, shown : Int }, unused : List Int } -> Maybe ( Int, { a | places : Dict.Dict ( Int, Int ) { place : Int, shown : Int }, unused : List Int } )
+freePlace : Int -> { a | places : Dict ( Int, Int ) { place : Int, shown : Int }, unused : List Int } -> Maybe ( Int, { a | places : Dict ( Int, Int ) { place : Int, shown : Int }, unused : List Int } )
 freePlace frame state =
     case state.unused of
         first :: rest ->

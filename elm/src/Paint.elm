@@ -47,24 +47,24 @@ in are in the box. Choosing another size keeps the canvas' top left part.
 -}
 
 import App
-import Array
-import Bytes
-import Color
-import Coord
-import Dict
+import Array exposing (Array)
+import Bytes exposing (Bytes)
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Dict exposing (Dict)
 import Drawing
 import Hex
-import Image
+import Image exposing (Image)
 import LargeData
 import Paint.ColorSpace
 import Paint.Types
-import Set
+import Set exposing (Set)
 import Sprite
 import SpritePictures
 import Sprites
 import TextInput
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 import WebP
 import WebPEncode
@@ -72,7 +72,7 @@ import WebPEncode
 
 type alias Model =
     { canvas : Canvas
-    , color : Color.Color
+    , color : Color
 
     -- The colour's channels in the space the sliders show (Paint.ColorSpace), 0 to 1. They
     -- are kept apart from the colour so that a grey doesn't lose its hue as you drag.
@@ -101,7 +101,7 @@ type alias Model =
     -- is here once however many canvases (and places in them) have it, so a snapshot holds
     -- it once: most chunks of a canvas are the same as in the canvas before it, and a big
     -- blank canvas is one chunk. Chunks no canvas has any more are dropped (`prune`).
-    , pixels : Dict.Dict ( Int, Int ) Bytes.Bytes
+    , pixels : Dict ( Int, Int ) Bytes
 
     -- While the mouse is down on the canvas.
     , stroke : Maybe Stroke
@@ -129,7 +129,7 @@ type alias Saved =
 -}
 type alias Canvas =
     { across : Int
-    , chunks : Array.Array ( Int, Int )
+    , chunks : Array ( Int, Int )
     }
 
 
@@ -145,7 +145,7 @@ type alias Stroke =
 
     -- The pixels the fill tool has filled so far in this stroke, as y * the canvas width + x. The
     -- fill treats them as still being the target colour.
-    , filled : Set.Set Int
+    , filled : Set Int
     }
 
 
@@ -193,7 +193,7 @@ gap =
 {-| The size of the box the canvas is seen through, from the window's size: what's left of
 the window beside the sidebar and under the title.
 -}
-boxSize : Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels
+boxSize : Coord Units.UiPixels -> Coord Units.UiPixels
 boxSize windowSize =
     Coord.xy
         (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
@@ -305,7 +305,7 @@ setChunk index chunk model =
 
 {-| The canvas as an Image, to draw.
 -}
-canvasImage : Model -> Image.Image
+canvasImage : Model -> Image
 canvasImage model =
     { across = model.canvas.across
     , chunks =
@@ -328,7 +328,7 @@ of, and ones a stroke painted over again.
 prune : Model -> Model
 prune model =
     let
-        used : Set.Set ( Int, Int )
+        used : Set ( Int, Int )
         used =
             List.foldl (\canvas set -> Array.foldl Set.insert set canvas.chunks)
                 (Set.singleton blankChunk.hash)
@@ -343,7 +343,7 @@ prune model =
 
 {-| The mouse went down on the canvas, at this pixel of it.
 -}
-startStroke : Coord.Coord Units.UiPixels -> Model -> Model
+startStroke : Coord Units.UiPixels -> Model -> Model
 startStroke point model0 =
     let
         model =
@@ -413,7 +413,7 @@ undoOrRedo shift model =
 
 {-| The mouse moved by this much while drawing: paints along the way.
 -}
-strokeBy : Coord.Coord Units.UiPixels -> Model -> Model
+strokeBy : Coord Units.UiPixels -> Model -> Model
 strokeBy ( dx, dy ) model =
     case model.stroke of
         Just stroke ->
@@ -491,7 +491,7 @@ canvasPoint model ( x, y ) =
 
 {-| Moves the canvas by this much (UI pixels), keeping some of it in the box.
 -}
-panBy : Coord.Coord Units.UiPixels -> ( Float, Float ) -> Model -> Model
+panBy : Coord Units.UiPixels -> ( Float, Float ) -> Model -> Model
 panBy windowSize ( dx, dy ) model =
     let
         box =
@@ -526,7 +526,7 @@ endPan model =
 
 {-| Zooms by this factor, keeping the point of the box under the mouse where it is.
 -}
-zoomBy : Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Float -> Model -> Model
+zoomBy : Coord Units.UiPixels -> Coord Units.UiPixels -> Float -> Model -> Model
 zoomBy windowSize mouse factor model =
     let
         ( mx, my ) =
@@ -544,7 +544,7 @@ zoomBy windowSize mouse factor model =
 {-| The wheel turned over the canvas: zooms (up is in) with Ctrl, else moves it down for
 clicks up (across with shift).
 -}
-wheel : Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Bool -> Bool -> Int -> Model -> Model
+wheel : Coord Units.UiPixels -> Coord Units.UiPixels -> Bool -> Bool -> Int -> Model -> Model
 wheel windowSize mouse ctrl across clicks model =
     if ctrl then
         zoomBy windowSize mouse (zoomStep ^ toFloat clicks) model
@@ -559,7 +559,7 @@ wheel windowSize mouse ctrl across clicks model =
 {-| Two fingers on the touchpad moved over the canvas (see HostMessage.Scroll): it follows
 them, or with Ctrl, they zoom (down is in), or they pinched by this factor.
 -}
-scrolledBy : Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Bool -> ( Float, Float ) -> Float -> Model -> Model
+scrolledBy : Coord Units.UiPixels -> Coord Units.UiPixels -> Bool -> ( Float, Float ) -> Float -> Model -> Model
 scrolledBy windowSize mouse ctrl ( dx, dy ) pinch model =
     if pinch /= 1 then
         zoomBy windowSize mouse pinch model
@@ -612,7 +612,7 @@ paint dabs model =
                 (\( x, y ) -> x + r >= 0 && y + r >= 0 && x - r < width && y - r < height)
                 dabs
 
-        touched : Set.Set Int
+        touched : Set Int
         touched =
             List.foldl
                 (\( x, y ) set ->
@@ -713,10 +713,10 @@ fillRadius model =
 so far, and how far each pixel the current dab has reached is from its centre.
 -}
 type alias Work =
-    { chunks : Dict.Dict Int (Array.Array Int)
-    , changed : Set.Set Int
-    , filled : Set.Set Int
-    , distances : Dict.Dict Int Int
+    { chunks : Dict Int (Array Int)
+    , changed : Set Int
+    , filled : Set Int
+    , distances : Dict Int Int
     }
 
 
@@ -917,7 +917,7 @@ setDistance distance key work =
     { work | distances = Dict.insert key distance work.distances }
 
 
-loadChunk : Model -> Int -> Maybe (Array.Array Int) -> Maybe (Array.Array Int)
+loadChunk : Model -> Int -> Maybe (Array Int) -> Maybe (Array Int)
 loadChunk model index loaded =
     case loaded of
         Just _ ->
@@ -958,7 +958,7 @@ setPixel across width color ( x, y ) work =
 nextName : List Saved -> String
 nextName saved =
     let
-        taken : Set.Set String
+        taken : Set String
         taken =
             Set.fromList (List.map .name saved)
 
@@ -1015,7 +1015,7 @@ canvasPixels model =
         width =
             across * chunkSize
 
-        chunks : Array.Array (Array.Array Int)
+        chunks : Array (Array Int)
         chunks =
             Array.map
                 (\hash ->
@@ -1049,7 +1049,7 @@ canvasPixels model =
 
 {-| Makes a saved picture the canvas, which can be undone.
 -}
-openSaved : Coord.Coord Units.UiPixels -> String -> Model -> Model
+openSaved : Coord Units.UiPixels -> String -> Model -> Model
 openSaved windowSize name model =
     case List.filter (\saved -> saved.name == name) model.saved of
         saved :: _ ->
@@ -1070,7 +1070,7 @@ openSaved windowSize name model =
 
 {-| Opens a sprite of the texture atlas, at a UI scale (1 or 2), as the canvas.
 -}
-openSprite : Coord.Coord Units.UiPixels -> Int -> Sprites.Name -> Model -> Model
+openSprite : Coord Units.UiPixels -> Int -> Sprites.Name -> Model -> Model
 openSprite windowSize scale name model =
     let
         picture =
@@ -1090,7 +1090,7 @@ at its top left corner. The canvas keeps its size if the picture fits, and else 
 smallest of the `sizes` it fits (or the biggest, which cuts the picture). Around the picture
 it is white; the picture's own transparent pixels stay transparent.
 -}
-openPicture : Coord.Coord Units.UiPixels -> Int -> Int -> Array.Array Int -> Model -> Model
+openPicture : Coord Units.UiPixels -> Int -> Int -> Array Int -> Model -> Model
 openPicture windowSize width height pixels model =
     let
         needAcross =
@@ -1139,7 +1139,7 @@ openPicture windowSize width height pixels model =
                         )
                     )
 
-        chunks : Array.Array Image.Chunk
+        chunks : Array Image.Chunk
         chunks =
             Array.initialize (across * down) chunkAtIndex
 
@@ -1176,7 +1176,7 @@ onAppClose model =
     { model | stroke = Nothing, panning = False }
 
 
-onClick : Coord.Coord Units.UiPixels -> Paint.Types.UiId -> Model -> Model
+onClick : Coord Units.UiPixels -> Paint.Types.UiId -> Model -> Model
 onClick windowSize id model =
     case id of
         Paint.Types.SaveButton ->
@@ -1257,7 +1257,7 @@ onClick windowSize id model =
 {-| Makes this the brush's colour (and what the sliders show), as an opaque one, and ends the
 colour picking.
 -}
-chooseColor : Color.Color -> Model -> Model
+chooseColor : Color -> Model -> Model
 chooseColor color model =
     { model | color = color, channels = Paint.ColorSpace.toChannels model.space color, pickingColor = False }
 
@@ -1343,7 +1343,7 @@ nameStyle =
     { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 160, masked = False }
 
 
-title : UiId.UiId -> Model -> Int -> Ui.Element UiId.UiId
+title : UiId -> Model -> Int -> Ui.Element UiId
 title closeApp model width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Paint")
@@ -1365,7 +1365,7 @@ title closeApp model width =
 {-| The window: the title, and under it the sidebar and the canvas, which has all the
 space that's left.
 -}
-view : UiId.UiId -> Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
+view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view closeApp windowSize model =
     let
         box =
@@ -1387,7 +1387,7 @@ view closeApp windowSize model =
         )
 
 
-canvasView : Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
+canvasView : Coord Units.UiPixels -> Model -> Ui.Element UiId
 canvasView box model =
     let
         width =
@@ -1419,7 +1419,7 @@ canvasView box model =
 
 {-| The colours and tools, one under the other.
 -}
-sidebar : Model -> Ui.Element UiId.UiId
+sidebar : Model -> Ui.Element UiId
 sidebar model =
     let
         row3 =
@@ -1461,7 +1461,7 @@ sidebar model =
 
 {-| The colour that's chosen, as a swatch and its hex code.
 -}
-preview : Model -> Ui.Element UiId.UiId
+preview : Model -> Ui.Element UiId
 preview model =
     let
         n =
@@ -1485,14 +1485,14 @@ preview model =
         ]
 
 
-rectangle : Color.Color -> Float -> Float -> List (Sprite.Triangle units)
+rectangle : Color -> Float -> Float -> List (Sprite.Triangle units)
 rectangle color w h =
     [ Sprite.triangle color ( 0, 0 ) ( w, 0 ) ( w, h )
     , Sprite.triangle color ( 0, 0 ) ( w, h ) ( 0, h )
     ]
 
 
-spaceButton : Model -> ( Paint.Types.Space, String ) -> Ui.Element UiId.UiId
+spaceButton : Model -> ( Paint.Types.Space, String ) -> Ui.Element UiId
 spaceButton model ( space, name ) =
     Ui.selectableButton { id = UiId.Paint (Paint.Types.SpaceButton space), pad = Ui.padXY 6 3 }
         (space == model.space)
@@ -1502,7 +1502,7 @@ spaceButton model ( space, name ) =
 {-| A slider for one channel: its name, a track showing the colours the channel runs
 through (the others as they are), a mark where it is, and its number.
 -}
-colorSlider : Model -> Int -> Ui.Element UiId.UiId
+colorSlider : Model -> Int -> Ui.Element UiId
 colorSlider model channel =
     let
         ( nameA, nameB, nameC ) =
@@ -1598,7 +1598,7 @@ colorSlider model channel =
 
 {-| What Load shows in the canvas' place, as big: the saved pictures and the sprites.
 -}
-picker : Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
+picker : Coord Units.UiPixels -> Model -> Ui.Element UiId
 picker box model =
     let
         width =
@@ -1643,14 +1643,14 @@ picker box model =
         )
 
 
-sizeButton : Model -> ( Int, Int ) -> Ui.Element UiId.UiId
+sizeButton : Model -> ( Int, Int ) -> Ui.Element UiId
 sizeButton model ( across, down ) =
     Ui.selectableButton { id = UiId.Paint (Paint.Types.SizeButton across down), pad = Ui.padXY 6 3 }
         (across == model.canvas.across && down == chunksDown model.canvas)
         (Ui.text (String.fromInt (across * chunkSize) ++ " × " ++ String.fromInt (down * chunkSize)))
 
 
-toolButton : Model -> ( Paint.Types.Tool, String ) -> Ui.Element UiId.UiId
+toolButton : Model -> ( Paint.Types.Tool, String ) -> Ui.Element UiId
 toolButton model ( tool, name ) =
     Ui.selectableButton { id = UiId.Paint (Paint.Types.ToolButton tool), pad = Ui.padXY 6 3 }
         (tool == model.tool)
@@ -1662,7 +1662,7 @@ swatchSize =
     20
 
 
-colorButton : Model -> Int -> Color.Color -> Ui.Element UiId.UiId
+colorButton : Model -> Int -> Color -> Ui.Element UiId
 colorButton model index color =
     Ui.selectableButton { id = UiId.Paint (Paint.Types.ColorButton index), pad = Ui.padXY 3 3 }
         (color == model.color)
@@ -1675,7 +1675,7 @@ colorButton model index color =
 
 {-| A brush, shown as a dot its size (up to what fits).
 -}
-brushButton : Model -> Int -> Ui.Element UiId.UiId
+brushButton : Model -> Int -> Ui.Element UiId
 brushButton model radius =
     let
         s =

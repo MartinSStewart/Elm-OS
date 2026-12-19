@@ -2,14 +2,14 @@ module TypeCheckTest exposing (saving, suite)
 
 import Dict
 import Expect
-import Test
+import Test exposing (Test)
 import TypeCheck
 import TypeCheckWorker
 
 
 {-| The Code app's type check, on two small modules of their own: `B` imports `A`.
 -}
-suite : Test.Test
+suite : Test
 suite =
     let
         modules =
@@ -55,7 +55,7 @@ suite =
 {-| What the checks found comes back after a restart (TypeCheck.toSave, restore): each
 module whose text is the same keeps its interface, so only the others are checked again.
 -}
-saving : Test.Test
+saving : Test
 saving =
     let
         textA =

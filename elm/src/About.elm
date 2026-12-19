@@ -6,7 +6,7 @@ module About exposing (Info, limits, view)
 import App
 import Sprite
 import Ui
-import UiId
+import UiId exposing (UiId)
 
 
 {-| What the host says about this computer, where it has said.
@@ -33,7 +33,7 @@ limits =
         )
 
 
-view : UiId.UiId -> Info -> Ui.Element UiId.UiId
+view : UiId -> Info -> Ui.Element UiId
 view closeApp info =
     let
         valueWidth =

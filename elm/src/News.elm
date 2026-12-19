@@ -24,27 +24,27 @@ Main asks the host for it with `request`, and `decoder` reads the answer's body.
 
 -}
 
-import Color
+import Color exposing (Color)
 import Coord
-import Date
+import Date exposing (Date)
 import Duration
-import Effect
+import Effect exposing (Effect)
 import Json.Decode
 import News.Types
-import Quantity
+import Quantity exposing (Quantity)
 import Sprite
 import Time
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
 {-| The window, this tall (UI pixels): the days scroll inside it.
 -}
-view : Ui.LazyCache UiId.UiId -> Quantity.Quantity Int Units.UiPixels -> Quantity.Quantity Int Units.UiPixels -> News.Types.NewsState -> Ui.Element UiId.UiId
+view : Ui.LazyCache UiId -> Quantity Int Units.UiPixels -> Quantity Int Units.UiPixels -> News.Types.NewsState -> Ui.Element UiId
 view lazyCache width height news =
     let
-        viewportHeight : Quantity.Quantity Int Units.UiPixels
+        viewportHeight : Quantity Int Units.UiPixels
         viewportHeight =
             height |> Quantity.minus (Quantity.plus (Units.ui (10 + 4)) (Sprite.lineHeight Sprite.Small))
     in
@@ -108,7 +108,7 @@ view lazyCache width height news =
 its key doesn't have the height: Main also builds this view, 300 high, just to measure its
 width, and with the height in the key the two would never share the element.
 -}
-daysView : Quantity.Quantity Int Units.UiPixels -> List News.Types.Day -> Ui.Element UiId.UiId
+daysView : Quantity Int Units.UiPixels -> List News.Types.Day -> Ui.Element UiId
 daysView width days =
     List.map
         (\{ date, topics } ->
@@ -198,7 +198,7 @@ viewportPadding =
     4
 
 
-dateColor : Color.Color
+dateColor : Color
 dateColor =
     Color.rgb255 45 62 42
 
@@ -208,7 +208,7 @@ itemSpacing =
     6
 
 
-itemView : Quantity.Quantity Int Units.UiPixels -> News.Types.Item -> Ui.Element id
+itemView : Quantity Int Units.UiPixels -> News.Types.Item -> Ui.Element id
 itemView width (News.Types.Item item) =
     let
         indentation =
@@ -314,7 +314,7 @@ are left out). The answer is an Effect.HttpResponse with this id, whose body `de
 reads. The days come back newest first, and a day with no page yet (today, just after
 midnight UTC) is left out.
 -}
-request : String -> List Date.Date -> Effect.Effect
+request : String -> List Date -> Effect
 request id dates =
     Effect.Http
         { id = id
@@ -334,7 +334,7 @@ request id dates =
 
 {-| "Portal:Current\_events/2026\_November\_8", ready to go in a URL.
 -}
-pageTitle : Date.Date -> String
+pageTitle : Date -> String
 pageTitle date =
     "Portal:Current_events/"
         ++ String.fromInt (Date.year date)
@@ -346,7 +346,7 @@ pageTitle date =
 
 {-| The `count` days up to and including the one `now` is in (UTC), newest first.
 -}
-lastDays : Int -> Time.Posix -> List Date.Date
+lastDays : Int -> Time.Posix -> List Date
 lastDays count now =
     let
         date =
@@ -428,7 +428,7 @@ page =
 
 {-| "Portal:Current events/2026 November 8"
 -}
-parseTitle : String -> Maybe Date.Date
+parseTitle : String -> Maybe Date
 parseTitle title =
     case String.split "/" title |> List.drop 1 |> List.head |> Maybe.map String.words of
         Just [ year, month, day ] ->

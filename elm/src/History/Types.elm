@@ -4,7 +4,7 @@ module History.Types exposing (Checkout, Commit, Context, Detail(..), FileChange
 imports them and can't import a module that imports it.
 -}
 
-import SeqDict
+import SeqDict exposing (SeqDict)
 import Time
 
 
@@ -58,7 +58,7 @@ type alias Model =
 
     -- Every commit seen so far, by hash. A commit never changes, so these are kept
     -- when a refresh fails or finds fewer.
-    , commits : SeqDict.SeqDict String Commit
+    , commits : SeqDict String Commit
 
     -- What went wrong with the last refresh, if something did.
     , error : Maybe String
@@ -67,12 +67,12 @@ type alias Model =
     , selected : Maybe String
 
     -- What each commit changed, as far as asked for.
-    , details : SeqDict.SeqDict String Detail
+    , details : SeqDict String Detail
 
     -- The uncommitted changes are the saved modules against these texts of them in the
     -- commit `baseCommit` (Nothing: the commit has no such module), fetched from GitHub.
     , baseCommit : String
-    , bases : SeqDict.SeqDict String (Maybe String)
+    , bases : SeqDict String (Maybe String)
     , baseGeneration : Int
     , baseWaiting : List ( Int, String )
 
@@ -94,7 +94,7 @@ type alias Checkout =
     , generation : Int
     , todo : List ( Int, String )
     , waiting : List ( Int, String )
-    , files : SeqDict.SeqDict String String
+    , files : SeqDict String String
     , error : Maybe String
     }
 

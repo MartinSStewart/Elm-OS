@@ -33,18 +33,18 @@ cards. The ids of its elements are in Network/Types.elm.
 -}
 
 import App
-import Color
-import Coord
-import Effect
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Effect exposing (Effect)
 import Network.Ipv4
 import Network.Types
 import Network.Wpa2Password
-import Quantity
-import SeqDict
+import Quantity exposing (Quantity)
+import SeqDict exposing (SeqDict)
 import Sprite
 import TextInput
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
@@ -56,7 +56,7 @@ type alias Network =
     , wired : List WiredLink -- empty until the host says, and on computers without a wired card
     , selected : Maybe WifiNetwork
     , -- save passwords here for networks that have been connected to before
-      savedWifiPasswords : SeqDict.SeqDict Network.Types.Ssid Network.Wpa2Password.Wpa2Password
+      savedWifiPasswords : SeqDict Network.Types.Ssid Network.Wpa2Password.Wpa2Password
     , showPassword : Bool
     }
 
@@ -117,7 +117,7 @@ type alias WiredLink =
 
 {-| The id of one of the network app's elements.
 -}
-uiId : Network.Types.UiId -> UiId.UiId
+uiId : Network.Types.UiId -> UiId
 uiId =
     UiId.Network
 
@@ -202,7 +202,7 @@ toggleShowPassword network =
 {-| Once a network the user picked is joined, its password is kept, so it can be
 joined again without asking (`reconnect`).
 -}
-savePassword : Maybe String -> WifiStatus -> Network -> SeqDict.SeqDict Network.Types.Ssid Network.Wpa2Password.Wpa2Password
+savePassword : Maybe String -> WifiStatus -> Network -> SeqDict Network.Types.Ssid Network.Wpa2Password.Wpa2Password
 savePassword passwordText status network =
     case network.selected of
         Just selected ->
@@ -232,7 +232,7 @@ savePassword passwordText status network =
 there is a saved password for. Not after a failure: a saved password that has stopped
 working would be tried again after every scan, every 30 seconds.
 -}
-reconnect : Network -> Maybe ( Network, Effect.Effect )
+reconnect : Network -> Maybe ( Network, Effect )
 reconnect network =
     let
         known : List ( WifiNetwork, Network.Wpa2Password.Wpa2Password )
@@ -260,7 +260,7 @@ reconnect network =
 {-| Joins the picked network, with what is typed in the password box (`passwordText`).
 It asks the host to when there is a password that can be used, or none is needed.
 -}
-connect : Maybe String -> Network -> ( Network, List Effect.Effect )
+connect : Maybe String -> Network -> ( Network, List Effect )
 connect passwordText network =
     case network.selected of
         Just selected ->
@@ -301,7 +301,7 @@ connect passwordText network =
 
 {-| `n` times the body text size (16 UI pixels), for widths that should fit some text.
 -}
-em : Int -> Quantity.Quantity Int Units.UiPixels
+em : Int -> Quantity Int Units.UiPixels
 em n =
     Units.ui (16 * n)
 
@@ -337,7 +337,7 @@ onAppClose model =
     model
 
 
-view : UiId.UiId -> Network -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
+view : UiId -> Network -> Coord Units.UiPixels -> Ui.Element UiId
 view closeApp network size =
     App.smallWindow2
         { title = "Network", close = closeApp }
@@ -350,7 +350,7 @@ small =
     Ui.padXY 6 3
 
 
-rows : Network -> Ui.TargetSize -> Ui.Element UiId.UiId
+rows : Network -> Ui.TargetSize -> Ui.Element UiId
 rows model =
     let
         title : String
@@ -365,7 +365,7 @@ rows model =
                 NoCard ->
                     "Wifi"
 
-        header : Ui.TargetSize -> Ui.Element UiId.UiId
+        header : Ui.TargetSize -> Ui.Element UiId
         header =
             case model.wifiDevice of
                 Card _ ->
@@ -397,7 +397,7 @@ rows model =
         ssid =
             Network.Types.ssidToString model.wifiStatus.ssid
 
-        statusLine : Ui.TargetSize -> Ui.Element UiId.UiId
+        statusLine : Ui.TargetSize -> Ui.Element UiId
         statusLine =
             case model.wifiDevice of
                 Unknown ->
@@ -441,7 +441,7 @@ rows model =
                         Failed ->
                             Ui.colorText2 Color.errorColor status.error
 
-        networkList : Ui.TargetSize -> Ui.Element UiId.UiId
+        networkList : Ui.TargetSize -> Ui.Element UiId
         networkList =
             case model.wifiDevice of
                 Card _ ->
@@ -478,7 +478,7 @@ rows model =
             ]
 
 
-joinRows : Network -> Ui.TargetSize -> Ui.Element UiId.UiId
+joinRows : Network -> Ui.TargetSize -> Ui.Element UiId
 joinRows model =
     case model.selected of
         Just selected ->
@@ -537,7 +537,7 @@ passwordStyle model =
     { font = sans, fontSize = bodySize, width = em 14, masked = not model.showPassword }
 
 
-passwordInput : Network -> Ui.Element UiId.UiId
+passwordInput : Network -> Ui.Element UiId
 passwordInput model =
     Ui.textInput
         { id = uiId Network.Types.PasswordInput
@@ -548,7 +548,7 @@ passwordInput model =
 
 {-| Two lines for each wired card: its name, and whether it has a cable and an address.
 -}
-wiredRows : Network -> List (Ui.TargetSize -> Ui.Element UiId.UiId)
+wiredRows : Network -> List (Ui.TargetSize -> Ui.Element UiId)
 wiredRows model =
     let
         link : WiredLink -> List (Ui.TargetSize -> Ui.Element id)
@@ -579,7 +579,7 @@ wiredRows model =
         divider : Ui.TargetSize -> Ui.Element id
         divider target =
             let
-                width : Quantity.Quantity Int Units.UiPixels
+                width : Quantity Int Units.UiPixels
                 width =
                     Units.ui (Maybe.withDefault 0 target.width)
             in
@@ -607,12 +607,12 @@ wiredRows model =
                    )
 
 
-connectedColor : Color.Color
+connectedColor : Color
 connectedColor =
     Color.successColor
 
 
-networkRow : Network -> WifiNetwork -> Ui.TargetSize -> Ui.Element UiId.UiId
+networkRow : Network -> WifiNetwork -> Ui.TargetSize -> Ui.Element UiId
 networkRow model network =
     let
         connectedHere =

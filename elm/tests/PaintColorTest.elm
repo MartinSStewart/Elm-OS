@@ -6,10 +6,10 @@ import Paint
 import Paint.ColorSpace
 import Paint.Types
 import Sprite
-import Test
+import Test exposing (Test)
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Paint colours"
         [ Test.test "every space gives the colour back"

@@ -6,13 +6,13 @@ text stays when the window closes, until Elm OS restarts.
 
 import App
 import Color
-import Coord
+import Coord exposing (Coord)
 import Editor.Types
 import Quantity
 import Sprite
 import TextInputMultiline
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
@@ -31,7 +31,7 @@ limits =
 
 {-| The text box: as big as the editor's window lets it be.
 -}
-style : Coord.Coord Units.UiPixels -> TextInputMultiline.Style
+style : Coord Units.UiPixels -> TextInputMultiline.Style
 style windowSize =
     let
         ( windowWidth, windowHeight ) =
@@ -58,7 +58,7 @@ chrome =
 
 {-| The window, in a window this big, with the text box's state.
 -}
-view : UiId.UiId -> Coord.Coord Units.UiPixels -> TextInputMultiline.Model -> Ui.Element UiId.UiId
+view : UiId -> Coord Units.UiPixels -> TextInputMultiline.Model -> Ui.Element UiId
 view closeApp windowSize textInput =
     let
         textStyle =

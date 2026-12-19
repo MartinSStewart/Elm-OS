@@ -1,14 +1,14 @@
 module AudioTest exposing (suite)
 
-import Audio
+import Audio exposing (Audio)
 import AudioMix
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Dict
 import Duration
 import Expect
-import Test
+import Test exposing (Test)
 import Time
 
 
@@ -34,7 +34,7 @@ at =
 
 {-| The left channel of `frames` frames at 1,000 Hz from `startMs`, as samples.
 -}
-play : Audio.Audio -> Float -> Int -> List Int
+play : Audio -> Float -> Int -> List Int
 play audio startMs frames =
     let
         ( voices, sources ) =
@@ -46,7 +46,7 @@ play audio startMs frames =
         |> left frames
 
 
-left : Int -> Bytes.Bytes -> List Int
+left : Int -> Bytes -> List Int
 left frames bytes =
     Bytes.Decode.decode
         (Bytes.Decode.loop ( frames, [] )
@@ -68,7 +68,7 @@ halfSample =
     16384
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Audio"
         [ Test.test "a sound plays from its start time, and not before"
@@ -206,7 +206,7 @@ suite =
 
 {-| Playback rate points: (ms, target rate, ms to get there).
 -}
-rate : List ( Int, Float, Float ) -> Audio.Audio -> Audio.Audio
+rate : List ( Int, Float, Float ) -> Audio -> Audio
 rate points =
     Audio.playbackRateAt (List.map (\( start, target, ms ) -> { startAt = at start, targetPlaybackRate = target, duration = Duration.milliseconds ms }) points)
 
@@ -222,7 +222,7 @@ rampSample i =
     round (32767 * toFloat (round (toFloat i / 100 * 32767)) / 32768)
 
 
-wav : Int -> Int -> List Int -> Bytes.Bytes
+wav : Int -> Int -> List Int -> Bytes
 wav sampleRate channels samples =
     let
         data : Int

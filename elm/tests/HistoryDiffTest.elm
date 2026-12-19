@@ -2,7 +2,7 @@ module HistoryDiffTest exposing (suite)
 
 import Expect
 import History.Diff
-import Test
+import Test exposing (Test)
 
 
 lines : List String -> String
@@ -10,7 +10,7 @@ lines list =
     String.join "\n" list
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "History.Diff"
         [ Test.test "equal texts have no changes"

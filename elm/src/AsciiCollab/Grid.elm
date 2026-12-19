@@ -17,12 +17,12 @@ app uses: the same rules for who wrote what and for undo, so the grid looks like
 does on ascii-collab.app.
 -}
 
-import Array
+import Array exposing (Array)
 import AsciiCollab.Types
-import Coord
-import Dict
+import Coord exposing (Coord)
+import Dict exposing (Dict)
 import Quantity
-import SeqSet
+import SeqSet exposing (SeqSet)
 import Sprite
 
 
@@ -55,7 +55,7 @@ space =
 
 {-| The cell a character is in, and its place in the cell (left to right, then down).
 -}
-asciiToCellAndLocalCoord : Coord.Coord AsciiCollab.Types.AsciiUnit -> ( Coord.Coord AsciiCollab.Types.CellUnit, Int )
+asciiToCellAndLocalCoord : Coord AsciiCollab.Types.AsciiUnit -> ( Coord AsciiCollab.Types.CellUnit, Int )
 asciiToCellAndLocalCoord ( Quantity.Quantity x, Quantity.Quantity y ) =
     ( ( Quantity.Quantity (floorDiv x), Quantity.Quantity (floorDiv y) )
     , modBy cellSize x + modBy cellSize y * cellSize
@@ -67,7 +67,7 @@ floorDiv n =
     (n - modBy cellSize n) // cellSize
 
 
-boundsContains : Coord.Coord unit -> AsciiCollab.Types.Bounds unit -> Bool
+boundsContains : Coord unit -> AsciiCollab.Types.Bounds unit -> Bool
 boundsContains ( Quantity.Quantity x, Quantity.Quantity y ) (AsciiCollab.Types.Bounds bounds) =
     let
         ( Quantity.Quantity minX, Quantity.Quantity minY ) =
@@ -129,7 +129,7 @@ addLine ((AsciiCollab.Types.UserId rawUserId) as userId) position line (AsciiCol
         }
 
 
-moveUndoPoint : AsciiCollab.Types.UserId -> Dict.Dict ( Int, Int ) Int -> AsciiCollab.Types.Grid -> AsciiCollab.Types.Grid
+moveUndoPoint : AsciiCollab.Types.UserId -> Dict ( Int, Int ) Int -> AsciiCollab.Types.Grid -> AsciiCollab.Types.Grid
 moveUndoPoint (AsciiCollab.Types.UserId rawUserId) undoPoint (AsciiCollab.Types.Grid grid) =
     Dict.foldl
         (\coord moveAmount newGrid ->
@@ -150,7 +150,7 @@ moveUndoPoint (AsciiCollab.Types.UserId rawUserId) undoPoint (AsciiCollab.Types.
 {-| What a cell shows: each of its characters, and who wrote it (Nothing for a blank
 never written). Changes by `hidden` users are left out.
 -}
-flatten : SeqSet.SeqSet AsciiCollab.Types.UserId -> AsciiCollab.Types.Cell -> Array.Array ( Maybe AsciiCollab.Types.UserId, AsciiCollab.Types.Ascii )
+flatten : SeqSet AsciiCollab.Types.UserId -> AsciiCollab.Types.Cell -> Array ( Maybe AsciiCollab.Types.UserId, AsciiCollab.Types.Ascii )
 flatten hidden (AsciiCollab.Types.Cell cell) =
     List.foldr
         (\{ userId, position, line } state ->

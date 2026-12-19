@@ -25,17 +25,17 @@ and replies are hidden at first under a comment with more than 8 of them.
 
 -}
 
-import Color
-import Coord
-import Dict
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Dict exposing (Dict)
 import Effect
 import HackerNews.Types
 import Hex
 import HtmlParser
-import SeqDict
+import SeqDict exposing (SeqDict)
 import Sprite
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
@@ -49,7 +49,7 @@ type alias Model =
 
     -- The comments of the last few posts opened, by post id. `opened` says when (it
     -- counts up from `openCount`), so the longest unopened can go when there are too many.
-    , comments : SeqDict.SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState }
+    , comments : SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState }
     , openCount : Int
     }
 
@@ -303,7 +303,7 @@ onClick uiId model =
 
 {-| Drops the comments opened longest ago while more than `maxKeptComments` are kept.
 -}
-dropOldest : SeqDict.SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState } -> SeqDict.SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState }
+dropOldest : SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState } -> SeqDict HackerNews.Types.PostId { opened : Int, state : CommentsState }
 dropOldest comments =
     if SeqDict.size comments > maxKeptComments then
         SeqDict.foldl
@@ -395,7 +395,7 @@ parsePosts html =
         tree =
             HtmlParser.parse html
 
-        commentCounts : Dict.Dict String Int
+        commentCounts : Dict String Int
         commentCounts =
             HtmlParser.findAll (isElement "td" "subtext") tree
                 |> HtmlParser.findAll (isElement "a" "")
@@ -760,7 +760,7 @@ toggleSpacing =
 
 {-| The window, filling a window this big (UI pixels).
 -}
-view : Ui.LazyCache UiId.UiId -> Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
+view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view lazyCache windowSize model =
     Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
@@ -794,7 +794,7 @@ view lazyCache windowSize model =
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
 
 
-postsView : Ui.LazyCache UiId.UiId -> List HackerNews.Types.Post -> Ui.TargetSize -> Ui.Element UiId.UiId
+postsView : Ui.LazyCache UiId -> List HackerNews.Types.Post -> Ui.TargetSize -> Ui.Element UiId
 postsView lazyCache data =
     Ui.columnFromTop
         titleSpacing
@@ -808,7 +808,7 @@ postsView lazyCache data =
         ]
 
 
-postView : Int -> HackerNews.Types.Post -> Ui.TargetSize -> Ui.Element UiId.UiId
+postView : Int -> HackerNews.Types.Post -> Ui.TargetSize -> Ui.Element UiId
 postView index { id, title, comments } =
     Ui.customButton2
         { id = UiId.HackerNews (HackerNews.Types.PostButton id)
@@ -841,7 +841,7 @@ postView index { id, title, comments } =
         )
 
 
-commentsView : Ui.LazyCache UiId.UiId -> HackerNews.Types.PostId -> String -> CommentsState -> Ui.TargetSize -> Ui.Element UiId.UiId
+commentsView : Ui.LazyCache UiId -> HackerNews.Types.PostId -> String -> CommentsState -> Ui.TargetSize -> Ui.Element UiId
 commentsView lazyCache postId title comments =
     Ui.columnFromTop
         titleSpacing
@@ -868,7 +868,7 @@ commentsView lazyCache postId title comments =
         ]
 
 
-commentsColumn : Ui.LazyCache UiId.UiId -> List HackerNews.Types.Comment -> Ui.TargetSize -> Ui.Element UiId.UiId
+commentsColumn : Ui.LazyCache UiId -> List HackerNews.Types.Comment -> Ui.TargetSize -> Ui.Element UiId
 commentsColumn lazyCache comments =
     Ui.column2
         commentSpacing
@@ -877,10 +877,10 @@ commentsColumn lazyCache comments =
 
 {-| A comment, and under it its replies if they are shown.
 -}
-commentView : Ui.LazyCache UiId.UiId -> HackerNews.Types.Comment -> Ui.TargetSize -> Ui.Element UiId.UiId
+commentView : Ui.LazyCache UiId -> HackerNews.Types.Comment -> Ui.TargetSize -> Ui.Element UiId
 commentView lazyCache (HackerNews.Types.Comment comment) =
     let
-        repliesButton : Ui.TargetSize -> Ui.Element UiId.UiId
+        repliesButton : Ui.TargetSize -> Ui.Element UiId
         repliesButton =
             (if comment.isExpanded then
                 toggleButton comment.index "[-]"
@@ -923,7 +923,7 @@ commentView lazyCache (HackerNews.Types.Comment comment) =
 
 {-| A link is in the link color and underlined, italics in italic.
 -}
-spanSegment : Color.Color -> HackerNews.Types.Span -> Sprite.Segment
+spanSegment : Color -> HackerNews.Types.Span -> Sprite.Segment
 spanSegment color span =
     { text = span.text
     , color =
@@ -968,7 +968,7 @@ commentHeader author date =
 the way from black to white there, so here that share of the way from our text color to
 the window's fill, so that it fades the same into our background.
 -}
-greyColor : Int -> Color.Color
+greyColor : Int -> Color
 greyColor grey =
     let
         textInt : Int
@@ -993,7 +993,7 @@ greyColor grey =
     Color.rgb255 (channel 16777216) (channel 65536) (channel 256)
 
 
-toggleButton : Int -> String -> Ui.Element UiId.UiId
+toggleButton : Int -> String -> Ui.Element UiId
 toggleButton index label =
     Ui.monoColorText Color.dimTextColor label
         |> Ui.customButton

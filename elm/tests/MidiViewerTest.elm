@@ -1,12 +1,12 @@
 module MidiViewerTest exposing (suite)
 
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Encode
 import Expect
 import MidiViewer
 import MidiViewer.Midi
 import MidiViewer.Types
-import Test
+import Test exposing (Test)
 import Time
 
 
@@ -27,7 +27,7 @@ parse reads =
         |> Tuple.second
 
 
-bytes : List Int -> Bytes.Bytes
+bytes : List Int -> Bytes
 bytes list =
     Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list))
 
@@ -47,7 +47,7 @@ play messages =
         messages
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "MidiViewer"
         [ Test.test "a note on and off"

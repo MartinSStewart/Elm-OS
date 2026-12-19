@@ -7,17 +7,17 @@ migration that only adds to the types keeps everything. tools/wire/test has
 the same test, on its own program.
 -}
 
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import ElmOs
 import Expect
 import Persist
-import Test
+import Test exposing (Test)
 import WireFuzz
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "saved Models" (List.concatMap (\v -> versionTests v ++ keepsData v) WireFuzz.versions)
 
@@ -36,7 +36,7 @@ newest =
         |> Maybe.map Tuple.second
 
 
-versionTests : WireFuzz.Version -> List Test.Test
+versionTests : WireFuzz.Version -> List Test
 versionTests v =
     let
         name =
@@ -100,7 +100,7 @@ versionTests v =
 {-| A migration to a version that only adds to the types (`project` brings it back)
 must keep everything it was given.
 -}
-keepsData : WireFuzz.Version -> List Test.Test
+keepsData : WireFuzz.Version -> List Test
 keepsData v =
     case ( v.version, v.project ) of
         ( Just k, Just project ) ->
@@ -125,7 +125,7 @@ keepsData v =
 
 {-| As Persist.restore migrates a snapshot.
 -}
-migrateFrom : Persist.Codecs model -> Int -> Int -> Bytes.Bytes -> Maybe Bytes.Bytes
+migrateFrom : Persist.Codecs model -> Int -> Int -> Bytes -> Maybe Bytes
 migrateFrom codecs version last model =
     if version >= last then
         Just model
@@ -134,7 +134,7 @@ migrateFrom codecs version last model =
         codecs.migrate version model |> Maybe.andThen (migrateFrom codecs (version + 1) last)
 
 
-byteList : Bytes.Bytes -> List Int
+byteList : Bytes -> List Int
 byteList bytes =
     Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, [] ) byteStep) bytes |> Maybe.withDefault []
 

@@ -6,11 +6,11 @@ import Bytes.Decode
 import Expect
 import LargeData
 import Sprites
-import Test
+import Test exposing (Test)
 import WebP
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Atlas"
         [ Test.test "every sprite's files read, the size Sprites.all says"

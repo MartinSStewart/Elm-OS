@@ -21,12 +21,12 @@ module Coord exposing
 Units.DevicePixels), like town-collab's Coord.
 -}
 
-import Quantity
+import Quantity exposing (Quantity)
 import Units
 
 
 type alias Coord units =
-    ( Quantity.Quantity Int units, Quantity.Quantity Int units )
+    ( Quantity Int units, Quantity Int units )
 
 
 xy : Int -> Int -> Coord units
@@ -44,12 +44,12 @@ origin =
     xy 0 0
 
 
-x : Coord units -> Quantity.Quantity Int units
+x : Coord units -> Quantity Int units
 x =
     Tuple.first
 
 
-y : Coord units -> Quantity.Quantity Int units
+y : Coord units -> Quantity Int units
 y =
     Tuple.second
 

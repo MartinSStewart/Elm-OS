@@ -2,7 +2,7 @@ module SoundVolumeTest exposing (suite)
 
 import Expect
 import SoundVolume
-import Test
+import Test exposing (Test)
 import Time
 
 
@@ -11,7 +11,7 @@ at ms =
     Just (Time.millisToPosix ms)
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "SoundVolume"
         [ Test.test "steps by 5% and stops at 0 and 100%"

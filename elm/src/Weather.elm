@@ -21,13 +21,13 @@ them with rustls (host/init/src/http.rs).
 
 import App
 import Color
-import Coord
+import Coord exposing (Coord)
 import Effect
 import Json.Decode
 import Quantity
 import Sprite
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 import Weather.Types
 
@@ -49,14 +49,14 @@ limits =
 
 {-| The weather app's App. It offers to get the weather only when `online`.
 -}
-view : UiId.UiId -> Bool -> WeatherState -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
+view : UiId -> Bool -> WeatherState -> Coord Units.UiPixels -> Ui.Element UiId
 view closeApp online weather size =
     App.smallWindow
         { title = "Weather", close = closeApp, size = size }
         (rows online weather)
 
 
-rows : Bool -> WeatherState -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
+rows : Bool -> WeatherState -> Coord Units.UiPixels -> Ui.Element UiId
 rows online model size =
     let
         font =

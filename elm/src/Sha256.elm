@@ -10,9 +10,9 @@ leave it outside, and the two agree.
 
 -}
 
-import Array
+import Array exposing (Array)
 import Bitwise
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Hex
@@ -20,7 +20,7 @@ import Hex
 
 {-| The SHA-256 of the bytes, as 64 lowercase hex digits.
 -}
-hex : Bytes.Bytes -> String
+hex : Bytes -> String
 hex bytes =
     let
         length : Int
@@ -32,7 +32,7 @@ hex bytes =
         zeros =
             modBy 64 (55 - length)
 
-        padded : Bytes.Bytes
+        padded : Bytes
         padded =
             Bytes.Encode.encode
                 (Bytes.Encode.sequence
@@ -118,10 +118,10 @@ xor3 x y z =
 
 {-| The 64 words of the message schedule.
 -}
-schedule : List Int -> Array.Array Int
+schedule : List Int -> Array Int
 schedule words =
     let
-        extend : Int -> Array.Array Int -> Array.Array Int
+        extend : Int -> Array Int -> Array Int
         extend i scheduled =
             if i >= 64 then
                 scheduled
@@ -156,7 +156,7 @@ schedule words =
 compress : List Int -> State -> State
 compress words start =
     let
-        allWords : Array.Array Int
+        allWords : Array Int
         allWords =
             schedule words
 
@@ -213,7 +213,7 @@ compress words start =
     }
 
 
-k : Array.Array Int
+k : Array Int
 k =
     Array.fromList
         [ 0x428A2F98

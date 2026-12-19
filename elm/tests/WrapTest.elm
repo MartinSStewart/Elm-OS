@@ -5,7 +5,7 @@ import Expect
 import Fuzz
 import Quantity
 import Sprite
-import Test
+import Test exposing (Test)
 import Units
 
 
@@ -23,7 +23,7 @@ mono text =
     { text = text, color = Color.black, font = Sprite.Mono, decorations = [], link = Nothing }
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Sprite.wrapLines"
         [ Test.test "breaks the pixel font wherever a line is full, marking the lines it goes on to"

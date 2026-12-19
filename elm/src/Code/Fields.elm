@@ -26,7 +26,7 @@ import Compiler.IR.Canonical
 import Compiler.IR.Canonical.Interface
 import Compiler.IR.Source
 import Dict
-import Set
+import Set exposing (Set)
 
 
 {-| A type alias of a record type: its module and name, its fields, and whether it is closed
@@ -179,7 +179,7 @@ owners known record field =
                 )
                 record.aliases
 
-        fields : Set.Set String
+        fields : Set String
         fields =
             Set.fromList record.fields
     in

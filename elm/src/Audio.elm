@@ -43,11 +43,11 @@ doesn't make the sound stutter.
 -}
 
 import Bitwise
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import Dict
-import Duration
+import Dict exposing (Dict)
+import Duration exposing (Duration)
 import Time
 
 
@@ -59,7 +59,7 @@ type Audio
     | ScaleVolume Float Audio
     | ScaleVolumeAt (List ( Time.Posix, Float )) Audio
     | PlaybackRateAt (List PlaybackRatePoint) Audio
-    | Offset Duration.Duration Audio
+    | Offset Duration Audio
 
 
 {-| Samples to play: 16-bit, at some sample rate, mono or stereo.
@@ -72,14 +72,14 @@ type Source
 worked out from them, by which the description refers to it (`Voice`).
 -}
 type alias SourceData =
-    { id : Int, sampleRate : Int, channels : Int, samples : Bytes.Bytes }
+    { id : Int, sampleRate : Int, channels : Int, samples : Bytes }
 
 
 {-| Where to start in the source, and whether to loop.
 -}
 type alias PlayAudioConfig =
     { loop : Maybe LoopConfig
-    , startAt : Duration.Duration
+    , startAt : Duration
     }
 
 
@@ -87,7 +87,7 @@ type alias PlayAudioConfig =
 `loopStart`.
 -}
 type alias LoopConfig =
-    { loopStart : Duration.Duration, loopEnd : Duration.Duration }
+    { loopStart : Duration, loopEnd : Duration }
 
 
 audioDefaultConfig : PlayAudioConfig
@@ -138,7 +138,7 @@ scaleVolumeAt points =
 type alias PlaybackRatePoint =
     { startAt : Time.Posix
     , targetPlaybackRate : Float
-    , duration : Duration.Duration
+    , duration : Duration
     }
 
 
@@ -215,14 +215,14 @@ lineAt time line =
 
 {-| Plays it later (or earlier) by this much, along with its `scaleVolumeAt` points.
 -}
-offsetBy : Duration.Duration -> Audio -> Audio
+offsetBy : Duration -> Audio -> Audio
 offsetBy =
     Offset
 
 
 {-| How long the source plays for.
 -}
-length : Source -> Duration.Duration
+length : Source -> Duration
 length (Source source) =
     Duration.seconds (toFloat (frameCount source) / toFloat (max 1 source.sampleRate))
 
@@ -234,7 +234,7 @@ frameCount source =
 
 {-| A WAV file's sound: 16-bit PCM, mono or stereo, at any sample rate.
 -}
-fromWav : Bytes.Bytes -> Result String Source
+fromWav : Bytes -> Result String Source
 fromWav bytes =
     case Bytes.Decode.decode wav bytes of
         Just (Ok ( format, data )) ->
@@ -264,7 +264,7 @@ type alias Format =
     { audioFormat : Int, channels : Int, sampleRate : Int, bitsPerSample : Int }
 
 
-wav : Bytes.Decode.Decoder (Result String ( Format, Bytes.Bytes ))
+wav : Bytes.Decode.Decoder (Result String ( Format, Bytes ))
 wav =
     Bytes.Decode.map2 Tuple.pair (Bytes.Decode.string 4) (Bytes.Decode.unsignedInt32 Bytes.LE)
         |> Bytes.Decode.andThen
@@ -287,7 +287,7 @@ wav =
 
 {-| The chunks after "WAVE", up to the data chunk, keeping the format chunk.
 -}
-chunk : Maybe Format -> Bytes.Decode.Decoder (Bytes.Decode.Step (Maybe Format) (Result String ( Format, Bytes.Bytes )))
+chunk : Maybe Format -> Bytes.Decode.Decoder (Bytes.Decode.Step (Maybe Format) (Result String ( Format, Bytes )))
 chunk format =
     Bytes.Decode.map2 Tuple.pair (Bytes.Decode.string 4) (Bytes.Decode.unsignedInt32 Bytes.LE)
         |> Bytes.Decode.andThen
@@ -332,7 +332,7 @@ fromSamples sampleRate samples =
         (Bytes.Encode.encode (Bytes.Encode.sequence (List.map (\s -> Bytes.Encode.signedInt16 Bytes.LE (round (32767 * clamp -1 1 s))) samples)))
 
 
-makeSource : Int -> Int -> Bytes.Bytes -> Source
+makeSource : Int -> Int -> Bytes -> Source
 makeSource sampleRate channels samples =
     Source { id = sourceId sampleRate channels samples, sampleRate = sampleRate, channels = channels, samples = samples }
 
@@ -342,7 +342,7 @@ of its samples, evenly spread (reading all of a song's would take a while). Two
 different sources that only differ in the samples in between would share an id, and
 the second would play the first's sound.
 -}
-sourceId : Int -> Int -> Bytes.Bytes -> Int
+sourceId : Int -> Int -> Bytes -> Int
 sourceId sampleRate channels samples =
     let
         width : Int
@@ -413,10 +413,10 @@ type alias Voice =
 
 {-| The sounds playing, and their sources by id.
 -}
-voices : Audio -> ( List Voice, Dict.Dict Int Source )
+voices : Audio -> ( List Voice, Dict Int Source )
 voices audio_ =
     let
-        go : Audio -> ( List Voice, Dict.Dict Int Source ) -> ( List Voice, Dict.Dict Int Source )
+        go : Audio -> ( List Voice, Dict Int Source ) -> ( List Voice, Dict Int Source )
         go a ( acc, sources ) =
             case a of
                 Group list ->
@@ -477,7 +477,7 @@ voices audio_ =
                         inner
                         ( acc, sources )
 
-        under : (Voice -> Voice) -> Audio -> ( List Voice, Dict.Dict Int Source ) -> ( List Voice, Dict.Dict Int Source )
+        under : (Voice -> Voice) -> Audio -> ( List Voice, Dict Int Source ) -> ( List Voice, Dict Int Source )
         under f inner ( acc, sources ) =
             let
                 ( innerVoices, innerSources ) =

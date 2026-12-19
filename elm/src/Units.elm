@@ -25,7 +25,7 @@ Both are whole numbers, wrapped in elm-units' `Quantity` so the two can't be mix
 
 -}
 
-import Quantity
+import Quantity exposing (Quantity)
 
 
 type UiPixels
@@ -43,22 +43,22 @@ type LocalUiPixels
 {-| Device pixels per UI pixel.
 -}
 type alias UiScale =
-    Quantity.Quantity Int (Quantity.Rate DevicePixels UiPixels)
+    Quantity Int (Quantity.Rate DevicePixels UiPixels)
 
 
-ui : number -> Quantity.Quantity number UiPixels
+ui : number -> Quantity number UiPixels
 ui =
     Quantity.Quantity
 
 
-inUi : Quantity.Quantity number UiPixels -> number
+inUi : Quantity number UiPixels -> number
 inUi =
     Quantity.unwrap
 
 
 {-| 2 device pixels per UI pixel on screens at least 2000 pixels wide, otherwise 1.
 -}
-scaleFor : Quantity.Quantity Int DevicePixels -> UiScale
+scaleFor : Quantity Int DevicePixels -> UiScale
 scaleFor (Quantity.Quantity screenWidth) =
     if screenWidth >= 2000 then
         Quantity.Quantity 2
@@ -72,13 +72,13 @@ scaleInt (Quantity.Quantity scale) =
     scale
 
 
-toDevice : UiScale -> Quantity.Quantity Int UiPixels -> Quantity.Quantity Int DevicePixels
+toDevice : UiScale -> Quantity Int UiPixels -> Quantity Int DevicePixels
 toDevice =
     Quantity.at
 
 
 {-| The UI pixel a device pixel is in (rounding down).
 -}
-toUi : UiScale -> Quantity.Quantity Int DevicePixels -> Quantity.Quantity Int UiPixels
+toUi : UiScale -> Quantity Int DevicePixels -> Quantity Int UiPixels
 toUi (Quantity.Quantity scale) (Quantity.Quantity value) =
     Quantity.Quantity (value // scale)

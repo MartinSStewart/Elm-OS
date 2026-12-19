@@ -2,14 +2,14 @@ module NewsTest exposing (suite)
 
 import Bytes
 import Coord
-import Date
+import Date exposing (Date)
 import Duration
 import Effect
 import Expect
 import Json.Decode
 import News
 import News.Types
-import Test
+import Test exposing (Test)
 import Time
 import Ui
 import Units
@@ -45,7 +45,7 @@ link article label =
     News.Types.WikiLink { article = article, label = label }
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "News"
         [ Test.test "a day's wikitext"
@@ -161,6 +161,6 @@ suite =
         ]
 
 
-date : Int -> Int -> Int -> Date.Date
+date : Int -> Int -> Int -> Date
 date year month dayOfMonth =
     Date.fromCalendarDate year (Date.numberToMonth month) dayOfMonth

@@ -22,7 +22,7 @@ Elm's Int is exact up to 2^53, which is as far as these go.
 
 -}
 
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 
@@ -84,7 +84,7 @@ string s =
 
 {-| A byte string (serde\_bytes): its length, then the bytes.
 -}
-bytes : Bytes.Bytes -> Bytes.Encode.Encoder
+bytes : Bytes -> Bytes.Encode.Encoder
 bytes b =
     Bytes.Encode.sequence [ unsigned (Bytes.width b), Bytes.Encode.bytes b ]
 
@@ -174,7 +174,7 @@ decodeString =
 
 {-| A byte string (serde\_bytes): its length, then the bytes.
 -}
-decodeBytes : Bytes.Decode.Decoder Bytes.Bytes
+decodeBytes : Bytes.Decode.Decoder Bytes
 decodeBytes =
     decodeUnsigned |> Bytes.Decode.andThen Bytes.Decode.bytes
 

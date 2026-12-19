@@ -25,7 +25,7 @@ position), in the drawing's own units.
 
 -}
 
-import Color
+import Color exposing (Color)
 import Hex
 import Json.Decode
 import Json.Encode
@@ -34,7 +34,7 @@ import VectorEditor.Fill
 
 type alias Layer =
     { paths : List (List Node)
-    , color : Color.Color
+    , color : Color
     }
 
 
@@ -120,7 +120,7 @@ flattenPath zoom nodes =
 {-| The layers filled, in order, as triangles (corners and colour) with the frame's top
 left corner at (0, 0) and `scale` pixels to a unit, the curves smooth enough for that size.
 -}
-triangles : Float -> List Layer -> List ( Color.Color, ( VectorEditor.Fill.Point, VectorEditor.Fill.Point, VectorEditor.Fill.Point ) )
+triangles : Float -> List Layer -> List ( Color, ( VectorEditor.Fill.Point, VectorEditor.Fill.Point, VectorEditor.Fill.Point ) )
 triangles scale layers =
     let
         toPixels point =

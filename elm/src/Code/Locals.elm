@@ -12,7 +12,7 @@ or another local spelled the same in another function.
 
 import Compiler.Core.Annotation
 import Compiler.IR.Source
-import Dict
+import Dict exposing (Dict)
 
 
 {-| A local name: where it is defined (its name, in the pattern or the `let`) and where it
@@ -32,7 +32,7 @@ type alias Key =
 
 
 type alias Env =
-    Dict.Dict String Key
+    Dict String Key
 
 
 {-| Every local of the module, in no particular order.
@@ -79,7 +79,7 @@ keyOf (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row co
     ( row, column )
 
 
-bindAll : List ( String, Compiler.Core.Annotation.Region ) -> Env -> Dict.Dict Key Local -> ( Env, Dict.Dict Key Local )
+bindAll : List ( String, Compiler.Core.Annotation.Region ) -> Env -> Dict Key Local -> ( Env, Dict Key Local )
 bindAll names env found =
     List.foldl
         (\( name, region ) ( envSoFar, foundSoFar ) ->
@@ -91,7 +91,7 @@ bindAll names env found =
         names
 
 
-use : Env -> String -> Compiler.Core.Annotation.Region -> Dict.Dict Key Local -> Dict.Dict Key Local
+use : Env -> String -> Compiler.Core.Annotation.Region -> Dict Key Local -> Dict Key Local
 use env name region found =
     case Dict.get name env of
         Just key ->
@@ -149,10 +149,10 @@ binders (Compiler.Core.Annotation.At region pattern) =
             []
 
 
-expr : Env -> Compiler.IR.Source.Expr -> Dict.Dict Key Local -> Dict.Dict Key Local
+expr : Env -> Compiler.IR.Source.Expr -> Dict Key Local -> Dict Key Local
 expr env (Compiler.Core.Annotation.At region node) found =
     let
-        exprs : List Compiler.IR.Source.Expr -> Dict.Dict Key Local -> Dict.Dict Key Local
+        exprs : List Compiler.IR.Source.Expr -> Dict Key Local -> Dict Key Local
         exprs list soFar =
             List.foldl (expr env) soFar list
     in

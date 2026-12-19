@@ -2,7 +2,7 @@ module VectorEditorFillTest exposing (suite)
 
 import Array
 import Expect
-import Test
+import Test exposing (Test)
 import VectorEditor.Fill
 import VectorEditor.Raster
 
@@ -25,7 +25,7 @@ square left top size =
     ]
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "VectorEditor.Fill"
         [ Test.test "a square"

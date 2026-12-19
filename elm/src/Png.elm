@@ -11,10 +11,10 @@ interlaced one, whose rows come in seven passes).
 -}
 
 import Bitwise
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import FlatArray
+import FlatArray exposing (FlatArray)
 import Image
 import Inflate
 
@@ -32,11 +32,11 @@ type alias Chunks =
     { header : Maybe Header
     , palette : List Int
     , transparency : List Int
-    , data : List Bytes.Bytes
+    , data : List Bytes
     }
 
 
-noBytes : Bytes.Bytes
+noBytes : Bytes
 noBytes =
     Bytes.Encode.encode (Bytes.Encode.sequence [])
 
@@ -48,14 +48,14 @@ signature =
 
 {-| Whether the bytes start like a PNG file.
 -}
-isPng : Bytes.Bytes -> Bool
+isPng : Bytes -> Bool
 isPng bytes =
     Bytes.Decode.decode (bytesList 8) bytes == Just signature
 
 
 {-| The picture, shrunk to at most `limit` pixels across and down (Image.rows).
 -}
-decode : Int -> Bytes.Bytes -> Result String Image.Pixels
+decode : Int -> Bytes -> Result String Image.Pixels
 decode limit bytes =
     if not (isPng bytes) then
         Err "not a PNG"
@@ -145,7 +145,7 @@ chunks =
         )
 
 
-chunk : String -> List Int -> Bytes.Bytes -> Chunks -> Bytes.Decode.Step Chunks Chunks
+chunk : String -> List Int -> Bytes -> Chunks -> Bytes.Decode.Step Chunks Chunks
 chunk kind data bytes found =
     case kind of
         "IHDR" ->
@@ -238,15 +238,15 @@ one, last first, `passes` the finished ones, last first) and put together at the
 -}
 type alias Unfiltering =
     { header : Header
-    , palette : FlatArray.FlatArray Int
-    , transparency : FlatArray.FlatArray Int
+    , palette : FlatArray Int
+    , transparency : FlatArray Int
     , pass : Int
     , passWidth : Int
     , passHeight : Int
     , y : Int
     , previous : List Int
-    , passRows : List (FlatArray.FlatArray Int)
-    , passes : List (List (FlatArray.FlatArray Int))
+    , passRows : List (FlatArray Int)
+    , passes : List (List (FlatArray Int))
     , shrinking : Image.Rows
     }
 
@@ -382,12 +382,12 @@ deinterlace state =
         header =
             state.header
 
-        passes : FlatArray.FlatArray (FlatArray.FlatArray (FlatArray.FlatArray Int))
+        passes : FlatArray (FlatArray (FlatArray Int))
         passes =
             FlatArray.fromList (List.map FlatArray.fromList (List.reverse state.passes))
 
         -- Which pass each pixel of an 8 x 8 square is in.
-        passOf : FlatArray.FlatArray Int
+        passOf : FlatArray Int
         passOf =
             FlatArray.initialize 64
                 (\i ->
@@ -516,7 +516,7 @@ unfilterBytes filter step bytes ups upLefts i done =
             done
 
 
-at : Int -> FlatArray.FlatArray Int -> Int
+at : Int -> FlatArray Int -> Int
 at i array =
     FlatArray.get i array |> Maybe.withDefault 0
 
@@ -563,7 +563,7 @@ paeth a b c =
 {-| A row's pixels from its unfiltered bytes: red, green, blue and alpha, 4 numbers a
 pixel.
 -}
-toRgba : Unfiltering -> FlatArray.FlatArray Int -> Int -> FlatArray.FlatArray Int
+toRgba : Unfiltering -> FlatArray Int -> Int -> FlatArray Int
 toRgba state row width =
     let
         header =

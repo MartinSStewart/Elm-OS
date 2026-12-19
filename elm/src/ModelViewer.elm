@@ -28,21 +28,21 @@ code never expected (a cursor past the end of its text, say) is saved all the sa
 -}
 
 import App
-import Color
-import Coord
+import Color exposing (Color)
+import Coord exposing (Coord)
 import ModelTree
 import ModelViewer.Types
-import Set
+import Set exposing (Set)
 import Sprite
 import TextInput
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
 type alias Model =
     { -- The values shown open, by their paths (see ModelTree.at).
-      expanded : Set.Set (List Int)
+      expanded : Set (List Int)
 
     -- The value being edited, in the edit box (ModelViewer.Types.EditInput), and whether
     -- the text in it was refused.
@@ -138,7 +138,7 @@ save text root model =
             Err model
 
 
-editStyle : Coord.Coord Units.UiPixels -> TextInput.Style
+editStyle : Coord Units.UiPixels -> TextInput.Style
 editStyle size =
     { font = Sprite.Mono
     , fontSize = App.bodySize
@@ -166,7 +166,7 @@ onAppClose model =
     { model | editing = Nothing }
 
 
-view : UiId.UiId -> ModelTree.Node root -> Model -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
+view : UiId -> ModelTree.Node root -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 view closeApp root model size =
     App.smallWindow2
         { title = "Model", close = closeApp }
@@ -184,7 +184,7 @@ view closeApp root model size =
 
 {-| What is being edited, the edit box, Save and Cancel; or how to edit, when nothing is.
 -}
-editBar : ModelTree.Node root -> Model -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
+editBar : ModelTree.Node root -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 editBar root model size =
     case model.editing of
         Just editing ->
@@ -246,7 +246,7 @@ pathName path root =
 
 {-| The rows of a value's children, `depth` levels in, and those of the ones that are open.
 -}
-children : Model -> Int -> List Int -> ModelTree.Node root -> List (Ui.Element UiId.UiId)
+children : Model -> Int -> List Int -> ModelTree.Node root -> List (Ui.Element UiId)
 children model depth path node =
     case ModelTree.show node of
         ModelTree.BranchNode branch ->
@@ -260,7 +260,7 @@ children model depth path node =
             []
 
 
-rows : Model -> Int -> List Int -> String -> ModelTree.Node root -> List (Ui.Element UiId.UiId)
+rows : Model -> Int -> List Int -> String -> ModelTree.Node root -> List (Ui.Element UiId)
 rows model depth path label node =
     let
         isOpen =
@@ -311,7 +311,7 @@ rows model depth path label node =
 {-| Buttons for the variants an open custom type can be changed to, other than the one
 it is.
 -}
-choiceRow : Int -> List Int -> String -> List ( String, () -> root ) -> List (Ui.Element UiId.UiId)
+choiceRow : Int -> List Int -> String -> List ( String, () -> root ) -> List (Ui.Element UiId)
 choiceRow depth path summary choices =
     let
         buttons =
@@ -331,12 +331,12 @@ choiceRow depth path summary choices =
         [ row (depth + 1) (Ui.row 4 (Ui.colorText Color.dimTextColor "Change to" :: buttons)) ]
 
 
-row : Int -> Ui.Element UiId.UiId -> Ui.Element UiId.UiId
+row : Int -> Ui.Element UiId -> Ui.Element UiId
 row depth element =
     Ui.el { pad = { left = 16 * depth, right = 0, top = 1, bottom = 1 }, style = Ui.NoBorderOrFill } element
 
 
-line : String -> String -> Color.Color -> String -> Ui.Element UiId.UiId
+line : String -> String -> Color -> String -> Ui.Element UiId
 line marker label valueColor value =
     Ui.customText App.bodySize
         [ segment Color.dimTextColor marker
@@ -351,6 +351,6 @@ line marker label valueColor value =
         ]
 
 
-segment : Color.Color -> String -> Sprite.Segment
+segment : Color -> String -> Sprite.Segment
 segment color text =
     { text = text, color = color, font = App.sans, decorations = [], link = Nothing }

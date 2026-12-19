@@ -67,18 +67,18 @@ line's baseline is on a whole pixel, which the light hinting fits the glyphs to.
 
 -}
 
-import Array
-import Bounds
+import Array exposing (Array)
+import Bounds exposing (Bounds)
 import Bytes
 import Bytes.Decode
 import Bytes.Encode
-import Color
-import Coord
-import Dict
-import FlatArray
-import Image
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Dict exposing (Dict)
+import FlatArray exposing (FlatArray)
+import Image exposing (Image)
 import NotoSans
-import Quantity
+import Quantity exposing (Quantity)
 import Sprites
 import Units
 
@@ -94,7 +94,7 @@ type Triangle units
         { a : Vertex
         , b : Vertex
         , c : Vertex
-        , color : Color.Color
+        , color : Color
         , sampling : Sampling
         , tile : Maybe Tile
         , uvSpace : UvSpace
@@ -403,7 +403,7 @@ clipSide axis keepAbove limit polygon =
 
 {-| Shapes moved by an offset.
 -}
-move : Coord.Coord units -> List (Triangle units) -> List (Triangle units)
+move : Coord units -> List (Triangle units) -> List (Triangle units)
 move offset triangles =
     let
         ( dx, dy ) =
@@ -434,7 +434,7 @@ solidTexturePosition =
 
 {-| A flat coloured triangle.
 -}
-triangle : Color.Color -> ( Float, Float ) -> ( Float, Float ) -> ( Float, Float ) -> Triangle units
+triangle : Color -> ( Float, Float ) -> ( Float, Float ) -> ( Float, Float ) -> Triangle units
 triangle color ( ax, ay ) ( bx, by ) ( cx, cy ) =
     let
         { u, v } =
@@ -453,7 +453,7 @@ triangle color ( ax, ay ) ( bx, by ) ( cx, cy ) =
 
 {-| A rectangle of the atlas stretched over a rectangle (x, y, w, h), as two triangles.
 -}
-sprite : Color.Color -> ( Int, Int ) -> ( Int, Int ) -> ( Int, Int ) -> ( Int, Int ) -> List (Triangle units)
+sprite : Color -> ( Int, Int ) -> ( Int, Int ) -> ( Int, Int ) -> ( Int, Int ) -> List (Triangle units)
 sprite color ( x, y ) ( w, h ) ( tx, ty ) ( tw, th ) =
     let
         left =
@@ -510,7 +510,7 @@ sprite color ( x, y ) ( w, h ) ( tx, ty ) ( tw, th ) =
 {-| An image (Image.elm), its top left corner at 0, 0, a pixel per unit: two triangles
 for each chunk.
 -}
-image : Image.Image -> List (Triangle units)
+image : Image -> List (Triangle units)
 image picture =
     Array.toList picture.chunks
         |> List.indexedMap (\index chunk -> chunkTriangles picture.across index chunk)
@@ -520,7 +520,7 @@ image picture =
 {-| The part of `image` that covers an area (in image pixels): the triangles of only the
 chunks that reach into it.
 -}
-imagePart : { left : Float, top : Float, right : Float, bottom : Float } -> Image.Image -> List (Triangle units)
+imagePart : { left : Float, top : Float, right : Float, bottom : Float } -> Image -> List (Triangle units)
 imagePart area picture =
     let
         size =
@@ -590,7 +590,7 @@ Glyphs and the shapes of the sprites (the dot grid, the cursors) aren't known to
 they are left out, and the point shows what is under the text. Nothing if no flat colour or
 image covers the point.
 -}
-colorAt : Int -> ( Float, Float ) -> List (Triangle units) -> Maybe Color.Color
+colorAt : Int -> ( Float, Float ) -> List (Triangle units) -> Maybe Color
 colorAt scale ( px, py ) triangles =
     let
         point =
@@ -751,7 +751,7 @@ fromImageTexture ( left, top ) (Triangle t) =
         }
 
 
-rectangle : Color.Color -> Bounds.Bounds units -> Coord.Coord units -> Coord.Coord units -> List (Triangle units)
+rectangle : Color -> Bounds units -> Coord units -> Coord units -> List (Triangle units)
 rectangle color clip position size =
     clippedSprite
         color
@@ -782,7 +782,7 @@ dotGridTile =
 repeated from its top left corner, cut to `clip`: two triangles, however big the
 rectangle. Made in UI pixels, so on a 2x screen it shows the 2x picture.
 -}
-dotGrid : Color.Color -> Bounds.Bounds units -> Coord.Coord units -> Coord.Coord units -> List (Triangle units)
+dotGrid : Color -> Bounds units -> Coord units -> Coord units -> List (Triangle units)
 dotGrid color clip position size =
     clippedSprite
         color
@@ -802,7 +802,7 @@ dotGrid color clip position size =
 corner at `atlasTopLeft` (atlas pixels), pixel for pixel: such as a sprite at a UI
 scale (Sprites.get), drawn in device pixels.
 -}
-atlasRectangle : Color.Color -> Coord.Coord units -> Coord.Coord units -> ( Int, Int ) -> List (Triangle units)
+atlasRectangle : Color -> Coord units -> Coord units -> ( Int, Int ) -> List (Triangle units)
 atlasRectangle color position size atlasTopLeft =
     sprite color (Coord.toTuple position) (Coord.toTuple size) atlasTopLeft (Coord.toTuple size)
 
@@ -852,7 +852,7 @@ type FontSize
 {-| A run of text in one font and colour, for `customText`, with lines drawn across it.
 -}
 type alias Segment =
-    { text : String, color : Color.Color, font : Font, decorations : List Decoration, link : Maybe String }
+    { text : String, color : Color, font : Font, decorations : List Decoration, link : Maybe String }
 
 
 {-| A line drawn across text, in the text's colour, where Noto Sans says it goes (for the
@@ -965,7 +965,7 @@ asciiChars =
 {-| Each character's place in `asciiChars`, by character code, or -1 where the pixel font
 doesn't have it.
 -}
-charIndexes : FlatArray.FlatArray Int
+charIndexes : FlatArray Int
 charIndexes =
     asciiChars
         |> List.foldl
@@ -998,7 +998,7 @@ asciiChar index =
     FlatArray.get index asciiCharArray |> Maybe.withDefault ' '
 
 
-asciiCharArray : FlatArray.FlatArray Char
+asciiCharArray : FlatArray Char
 asciiCharArray =
     FlatArray.fromList asciiChars
 
@@ -1089,7 +1089,7 @@ lineMetrics fontSize =
 
 {-| How tall a line of text is, in UI pixels. It's the same for every font.
 -}
-lineHeight : FontSize -> Quantity.Quantity Int Units.UiPixels
+lineHeight : FontSize -> Quantity Int Units.UiPixels
 lineHeight fontSize =
     Quantity.Quantity (lineHeightRaw fontSize)
 
@@ -1178,7 +1178,7 @@ layoutSegments fontSize segments =
 pixels, if there is one: segments with a `link` are links. `segments` are laid out as
 `customText` does.
 -}
-linkAt : FontSize -> List Segment -> Coord.Coord Units.UiPixels -> Maybe String
+linkAt : FontSize -> List Segment -> Coord Units.UiPixels -> Maybe String
 linkAt fontSize segments point =
     let
         lineIndex : Int
@@ -1258,7 +1258,7 @@ textWidthRaw fontSize font string =
 {-| Where the cursor goes before each character of one line of text, and after the last,
 from its left: one more number than there are characters.
 -}
-caretPositions : FontSize -> Font -> String -> List (Quantity.Quantity Int Units.UiPixels)
+caretPositions : FontSize -> Font -> String -> List (Quantity Int Units.UiPixels)
 caretPositions fontSize font string =
     let
         ( placed, end ) =
@@ -1271,12 +1271,12 @@ caretPositions fontSize font string =
 -}
 text :
     Units.UiScale
-    -> Color.Color
+    -> Color
     -> FontSize
     -> Font
-    -> Bounds.Bounds Units.UiPixels
+    -> Bounds Units.UiPixels
     -> String
-    -> Coord.Coord Units.UiPixels
+    -> Coord Units.UiPixels
     -> List (Triangle Units.DevicePixels)
 text uiScale color fontSize font clip string position =
     customText
@@ -1290,7 +1290,7 @@ text uiScale color fontSize font clip string position =
 {-| Runs of text, each in its own colour and font but all the same size, one after
 another from a position (the top left). '\\n' in any of them starts a new line.
 -}
-customText : Units.UiScale -> FontSize -> Bounds.Bounds Units.UiPixels -> List Segment -> Coord.Coord Units.UiPixels -> List (Triangle Units.DevicePixels)
+customText : Units.UiScale -> FontSize -> Bounds Units.UiPixels -> List Segment -> Coord Units.UiPixels -> List (Triangle Units.DevicePixels)
 customText uiScale fontSize clip segments position =
     let
         s =
@@ -1536,7 +1536,7 @@ monoRun :
     Int
     -> FontSize
     -> { left : Int, right : Int, top : Int, bottom : Int }
-    -> Color.Color
+    -> Color
     -> ( Int, Int )
     -> String
     -> List (Triangle Units.DevicePixels)
@@ -1577,7 +1577,7 @@ sansRunWidth :
     -> FontSize
     -> Style
     -> { left : Int, right : Int, top : Int, bottom : Int }
-    -> Color.Color
+    -> Color
     -> ( Int, Int )
     -> String
     -> ( List (Triangle Units.DevicePixels), Int )
@@ -1655,7 +1655,7 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
 or an Array), with the one drawn for characters it doesn't have.
 -}
 type alias FaceTable =
-    { size : Int, glyphs : FlatArray.FlatArray NotoSans.Glyph, missing : NotoSans.Glyph }
+    { size : Int, glyphs : FlatArray NotoSans.Glyph, missing : NotoSans.Glyph }
 
 
 makeFaceTable : NotoSans.Face -> FaceTable
@@ -1740,7 +1740,7 @@ boldItalicFaceTables =
 
 
 clippedSprite :
-    Color.Color
+    Color
     -> { left : Int, right : Int, top : Int, bottom : Int }
     -> ( Int, Int )
     -> ( Int, Int )
@@ -1776,7 +1776,7 @@ clippedSprite color { left, right, top, bottom } ( x, y ) ( w, h ) ( tx, ty ) ( 
 {-| One character of the pixel font, 10 x 18 UI pixels, with its top left corner at the
 given point. A space draws nothing.
 -}
-monoChar : Color.Color -> Coord.Coord units -> Char -> List (Triangle units)
+monoChar : Color -> Coord units -> Char -> List (Triangle units)
 monoChar color position char =
     if char == ' ' then
         []
@@ -1787,7 +1787,7 @@ monoChar color position char =
 
 {-| The size of text: its widest line by its lines.
 -}
-textSize : FontSize -> Font -> String -> Coord.Coord Units.UiPixels
+textSize : FontSize -> Font -> String -> Coord Units.UiPixels
 textSize fontSize font string =
     customTextSize
         fontSize
@@ -1796,7 +1796,7 @@ textSize fontSize font string =
 
 {-| The size of `customText`'s segments: its widest line by its lines.
 -}
-customTextSize : FontSize -> List Segment -> Coord.Coord Units.UiPixels
+customTextSize : FontSize -> List Segment -> Coord Units.UiPixels
 customTextSize fontSize segments =
     let
         lines =
@@ -1816,7 +1816,7 @@ customTextSize fontSize segments =
 
 {-| Text cut short with "…" to fit in `maxWidth`.
 -}
-ellipsis : FontSize -> Font -> Quantity.Quantity Int Units.UiPixels -> String -> String
+ellipsis : FontSize -> Font -> Quantity Int Units.UiPixels -> String -> String
 ellipsis fontSize font maxWidth string =
     let
         ( placed, end ) =
@@ -1892,7 +1892,7 @@ ellipsisHelper fontSize font maxWidth string =
 {-| Breaks text into lines at most `maxWidth` wide, between words. A word wider than
 that gets a line of its own.
 -}
-wrap : FontSize -> Font -> Quantity.Quantity Int Units.UiPixels -> String -> String
+wrap : FontSize -> Font -> Quantity Int Units.UiPixels -> String -> String
 wrap fontSize font maxWidth string =
     String.words string
         |> List.foldl
@@ -1915,7 +1915,7 @@ wrap fontSize font maxWidth string =
 
 {-| Like `wrapLines`, with the lines joined by '\\n' again, ready for `customText`.
 -}
-wrapSegments : FontSize -> Quantity.Quantity Int Units.UiPixels -> List Segment -> List Segment
+wrapSegments : FontSize -> Quantity Int Units.UiPixels -> List Segment -> List Segment
 wrapSegments fontSize maxWidth segments =
     joinLines (wrapLines fontSize maxWidth segments)
 
@@ -2022,7 +2022,7 @@ the same colour and font are joined into one.
 Each word is measured once, so this takes time in proportion to the length of the text.
 
 -}
-wrapLines : FontSize -> Quantity.Quantity Int Units.UiPixels -> List Segment -> List (List Segment)
+wrapLines : FontSize -> Quantity Int Units.UiPixels -> List Segment -> List (List Segment)
 wrapLines fontSize maxWidth segments =
     wrapLinesHelper fontSize maxWidth segments |> Tuple.first
 
@@ -2031,7 +2031,7 @@ wrapLines fontSize maxWidth segments =
 measure it), from the same measurements: wrapping already measures every word, so
 measuring the lines again would double the work.
 -}
-wrapWithSize : FontSize -> Quantity.Quantity Int Units.UiPixels -> List Segment -> ( List Segment, Coord.Coord Units.UiPixels )
+wrapWithSize : FontSize -> Quantity Int Units.UiPixels -> List Segment -> ( List Segment, Coord Units.UiPixels )
 wrapWithSize fontSize maxWidth segments =
     let
         ( lines, widest ) =
@@ -2042,7 +2042,7 @@ wrapWithSize fontSize maxWidth segments =
 
 {-| The wrapped lines, and how wide the widest is (1/64 UI pixels).
 -}
-wrapLinesHelper : FontSize -> Quantity.Quantity Int Units.UiPixels -> List Segment -> ( List (List Segment), Int )
+wrapLinesHelper : FontSize -> Quantity Int Units.UiPixels -> List Segment -> ( List (List Segment), Int )
 wrapLinesHelper fontSize maxWidth segments =
     List.foldl
         (\line ( lines, widest ) ->
@@ -2500,7 +2500,7 @@ closer or further the characters after it go. `asciiPairs` has, for two ASCII ch
 look-up for most characters.
 -}
 type alias Metrics =
-    { advances : FlatArray.FlatArray Int, missingAdvance : Int, kerning : FlatArray.FlatArray (Dict.Dict Int Int), asciiPairs : FlatArray.FlatArray Int }
+    { advances : FlatArray Int, missingAdvance : Int, kerning : FlatArray (Dict Int Int), asciiPairs : FlatArray Int }
 
 
 makeMetrics : Style -> Metrics
@@ -2522,7 +2522,7 @@ makeMetrics style =
         glyphs =
             Dict.toList f.glyphs |> List.map (\( char, glyph ) -> ( Char.toCode char, glyph.advance ))
 
-        kerning : Dict.Dict Int (Dict.Dict Int Int)
+        kerning : Dict Int (Dict Int Int)
         kerning =
             Dict.foldl
                 (\( first, second ) k acc ->
@@ -2534,7 +2534,7 @@ makeMetrics style =
                 Dict.empty
                 v.kerning
 
-        advances : Array.Array Int
+        advances : Array Int
         advances =
             List.foldl
                 (\( code, advance ) array -> Array.set code advance array)
@@ -2601,7 +2601,7 @@ boldItalicMetrics =
     makeMetrics BoldItalic
 
 
-circle : Color.Color -> Float -> ( Float, Float ) -> Float -> List (Triangle unit)
+circle : Color -> Float -> ( Float, Float ) -> Float -> List (Triangle unit)
 circle color s ( cx, cy ) r =
     List.range 0 11
         |> List.map

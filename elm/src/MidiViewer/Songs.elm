@@ -8,14 +8,14 @@ Not under Elm OS's MIT license: see THIRD\_PARTY.md.
 -}
 
 import Assets.Midi
-import Bytes
-import LargeData
+import Bytes exposing (Bytes)
+import LargeData exposing (LargeData)
 
 
 type alias Song =
     { name : String
     , author : String
-    , file : LargeData.LargeData Bytes.Bytes
+    , file : LargeData Bytes
     }
 
 

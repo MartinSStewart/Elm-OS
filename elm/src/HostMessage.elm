@@ -12,13 +12,13 @@ program (Main.persistConfig.fromHost).
 
 import Audio
 import AudioMix
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Code.Types
 import DebugInfo.Types
-import Display
+import Display exposing (Display)
 import Install.Types
-import LargeData
+import LargeData exposing (LargeData)
 import MidiViewer.Types
 import Network
 import Network.Ipv4
@@ -30,7 +30,7 @@ import Wire
 
 type ToElm
     = -- First, to each program: the connected displays, the built-in one (if any) first.
-      Displays (List Display.Display)
+      Displays (List Display)
       -- Draw a frame now: the host's monotonic clock, in milliseconds (for how long
       -- since the last frame), and the wall clock (it can jump when NTP sets the clock).
     | Frame Float Time.Posix
@@ -70,7 +70,7 @@ type ToElm
       -- ids of the WebSockets open now (any other is closed).
     | DataDisk (Maybe String) (List String) (List String)
       -- id, status (404 included), body (Effect.bodyToString reads text)
-    | HttpResponse String Int (LargeData.LargeData Bytes.Bytes)
+    | HttpResponse String Int (LargeData Bytes)
       -- id, what went wrong, the host's message
     | HttpError String HttpFailure String
       -- Sorted; Nothing if the directory can't be listed.
@@ -90,25 +90,25 @@ type ToElm
     | Tick Time.Posix
       -- What the last snapshot written holds, which the host checked against its length
       -- and CRC-32 (Persist.elm). `damaged`: the file is cut short or isn't its CRC-32.
-    | Snapshot { data : Maybe Bytes.Bytes, damaged : Bool }
+    | Snapshot { data : Maybe Bytes, damaged : Bool }
       -- After the logged messages Persist asked for again: the number of the last one
       -- an earlier program got.
     | ReplayDone Int
       -- id, the server's response headers (a cookie it sets, say)
     | WebSocketOpened String (List ( String, String ))
       -- id, a message from the server (binary, or text as UTF-8)
-    | WebSocketMessage String Bytes.Bytes
+    | WebSocketMessage String Bytes
       -- id, why: it closed, or couldn't open. The id can be used again.
     | WebSocketClosed String String
       -- id: the TLS connection is open (Effect.TlsOpen).
     | TlsOpened String
       -- id, bytes from the server as they came: a chunk can end anywhere.
-    | TlsData String Bytes.Bytes
+    | TlsData String Bytes
       -- id, why: it closed, or couldn't open. The id can be used again.
     | TlsClosed String String
       -- A display was plugged in or out: the displays now. Unlike Displays, not the
       -- start of a program.
-    | DisplaysChanged (List Display.Display)
+    | DisplaysChanged (List Display)
       -- Two fingers on a touchpad moved (older logs only; see Gesture): UI pixels the content under the pointer
       -- follows them, positive is down (as for a Wheel click up).
     | Scroll Float
@@ -142,15 +142,15 @@ type ToElm
       -- driver (the Debug app).
     | Sleeps DebugInfo.Types.Sleeps
       -- To a worker process only (Persist.elm): id, the job to run (Effect.Async's).
-    | AsyncJob String Bytes.Bytes
+    | AsyncJob String Bytes
       -- id, a worker's answer to Effect.Async (Async.elm reads it): kept in a file by
       -- the host when it is big, like an HTTP body.
-    | AsyncAnswer String (LargeData.LargeData Bytes.Bytes)
+    | AsyncAnswer String (LargeData Bytes)
       -- id, why no answer came: the worker crashed, or couldn't be started.
     | AsyncFailed String String
       -- To the audio process only (Persist.elm, AudioMix.elm): what should be playing,
       -- and sources it doesn't have yet (Effect.Audio's).
-    | AudioGraph Bytes.Bytes (List Audio.SourceData)
+    | AudioGraph Bytes (List Audio.SourceData)
       -- To the audio process only: work out these samples.
     | AudioNeed { startMs : Float, frames : Int, sampleRate : Int }
       -- The audio process started again (it crashed, say), without what it was sent:
@@ -159,9 +159,9 @@ type ToElm
       -- The MIDI inputs (USB piano keyboards), at start and when one comes or goes.
     | MidiDevices (List MidiViewer.Types.Device)
       -- Bytes from a MIDI input (its id), as they came, and the wall clock then.
-    | Midi Int Time.Posix Bytes.Bytes
+    | Midi Int Time.Posix Bytes
       -- A file Effect.ReadFile asked for, or Nothing if it couldn't be read.
-    | File String (Maybe Bytes.Bytes)
+    | File String (Maybe Bytes)
       -- id: Effect.Async got no answer because the computer ran out of memory and its
       -- worker was killed. Main asks whether to run it again.
     | AsyncOutOfMemory String
@@ -200,7 +200,7 @@ type HttpFailure
 
 {-| Nothing if the bytes aren't a message.
 -}
-decode : Bytes.Bytes -> Maybe ToElm
+decode : Bytes -> Maybe ToElm
 decode =
     Bytes.Decode.decode decoder
 
@@ -208,7 +208,7 @@ decode =
 {-| What comes on `fromHost`: the message's number in the host's message log (if the
 host logged it), then the message (protocol::from\_host\_payload).
 -}
-decodeNumbered : Bytes.Bytes -> Maybe ( Maybe Int, ToElm )
+decodeNumbered : Bytes -> Maybe ( Maybe Int, ToElm )
 decodeNumbered =
     Bytes.Decode.decode (Bytes.Decode.map2 Tuple.pair (Postcard.decodeMaybe Postcard.decodeUnsigned) decoder)
 
@@ -680,7 +680,7 @@ maybeIpv4 text =
 message: protocol's Body), which LargeData reads only when it is used; Nothing when
 that file isn't there.
 -}
-largeBody : Bytes.Decode.Decoder (Maybe (LargeData.LargeData Bytes.Bytes))
+largeBody : Bytes.Decode.Decoder (Maybe (LargeData Bytes))
 largeBody =
     Postcard.decodeUnsigned
         |> Bytes.Decode.andThen
@@ -697,7 +697,7 @@ largeBody =
             )
 
 
-httpResponse : String -> Int -> Maybe (LargeData.LargeData Bytes.Bytes) -> ToElm
+httpResponse : String -> Int -> Maybe (LargeData Bytes) -> ToElm
 httpResponse id status body =
     case body of
         Just data ->
@@ -707,7 +707,7 @@ httpResponse id status body =
             HttpError id Network "the response's body is gone from the disk"
 
 
-asyncAnswer : String -> Maybe (LargeData.LargeData Bytes.Bytes) -> ToElm
+asyncAnswer : String -> Maybe (LargeData Bytes) -> ToElm
 asyncAnswer id answer =
     case answer of
         Just data ->

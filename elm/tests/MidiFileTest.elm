@@ -1,23 +1,23 @@
 module MidiFileTest exposing (suite)
 
 import Audio
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Encode
-import Effect
+import Effect exposing (Effect)
 import Expect
 import LargeData
 import MidiViewer
 import MidiViewer.MidiFile
 import MidiViewer.Songs
 import MidiViewer.Types
-import Test
+import Test exposing (Test)
 import Time
 
 
 {-| A MIDI file: the header (format, division) and each track's bytes, which should end
 with the end-of-track event.
 -}
-file : Int -> Int -> List (List Int) -> Bytes.Bytes
+file : Int -> Int -> List (List Int) -> Bytes
 file format division tracks =
     Bytes.Encode.encode
         (Bytes.Encode.sequence
@@ -45,14 +45,14 @@ endOfTrack =
 
 {-| (note, start ms, end ms) of each note.
 -}
-times : Bytes.Bytes -> Result String (List ( Int, Int, Int ))
+times : Bytes -> Result String (List ( Int, Int, Int ))
 times data =
     MidiViewer.MidiFile.fromBytes data |> Result.map (\song -> List.map (\n -> ( n.note, n.startMs, n.endMs )) song.notes)
 
 
 {-| A song of four notes, a second apart, each half a second long (C4 D4 E4 F4).
 -}
-fourNotes : Bytes.Bytes
+fourNotes : Bytes
 fourNotes =
     file 0
         96
@@ -89,7 +89,7 @@ click now id model =
 
 {-| Opening a file from a stick: the effects of each click, and the model after.
 -}
-browse : List ( MidiViewer.Types.UiId, Maybe ( String, Maybe (List String) ) ) -> ( List (List Effect.Effect), MidiViewer.Model )
+browse : List ( MidiViewer.Types.UiId, Maybe ( String, Maybe (List String) ) ) -> ( List (List Effect), MidiViewer.Model )
 browse steps =
     List.foldl
         (\( id, answer ) ( effects, model ) ->
@@ -117,7 +117,7 @@ sounds now model =
     MidiViewer.audio (at now) model |> Audio.voices |> Tuple.first |> List.length
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "MidiFile"
         [ Test.test "four notes, read"

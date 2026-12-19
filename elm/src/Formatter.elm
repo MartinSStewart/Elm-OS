@@ -13,8 +13,8 @@ import Compiler.Lexer.Primitives
 import Compiler.Parse.Declaration
 import Compiler.Parse.Error
 import Compiler.Parse.Module
-import Dict
-import Set
+import Dict exposing (Dict)
+import Set exposing (Set)
 
 
 {-| The module's text formatted, or `Nothing` if it doesn't parse.
@@ -97,7 +97,7 @@ breakLongLines roundsLeft text =
         lines =
             String.lines text
 
-        longRows : Set.Set Int
+        longRows : Set Int
         longRows =
             List.indexedMap
                 (\index line ->
@@ -120,7 +120,7 @@ breakLongLines roundsLeft text =
         case Compiler.Lexer.Primitives.fromByteStringWithRows (Compiler.Parse.Module.chompModule projectType) Compiler.Parse.Error.ModuleBadEnd text of
             Ok modu ->
                 let
-                    breaks : Dict.Dict Int Int
+                    breaks : Dict Int Int
                     breaks =
                         List.foldl (\( _, decl ) found -> declBreaks longRows decl found) Dict.empty modu.decls
                 in
@@ -208,7 +208,7 @@ lineCommentIn scan chars =
 {-| `lines` joined, each with a line break written before the column `breaks` has for its
 row (counted from 1), if any.
 -}
-insertLineBreaks : Dict.Dict Int Int -> List String -> String
+insertLineBreaks : Dict Int Int -> List String -> String
 insertLineBreaks breaks lines =
     List.indexedMap
         (\index line ->
@@ -230,7 +230,7 @@ insertLineBreaks breaks lines =
 (`previousEndRow`), that row is one of `longRows`, and nothing found earlier (an outer part,
 since parts are visited before the parts inside them) breaks that row already.
 -}
-addBreak : Set.Set Int -> Int -> Compiler.Core.Annotation.Position -> Dict.Dict Int Int -> Dict.Dict Int Int
+addBreak : Set Int -> Int -> Compiler.Core.Annotation.Position -> Dict Int Int -> Dict Int Int
 addBreak longRows previousEndRow (Compiler.Core.Annotation.Position row column) breaks =
     if row == previousEndRow && Set.member row longRows && not (Dict.member row breaks) then
         Dict.insert row column breaks
@@ -251,7 +251,7 @@ endRow (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region _ (Compiler
 
 {-| A break before the second of `items`, after the first's `end`.
 -}
-secondItemBreak : Set.Set Int -> (item -> Int) -> (item -> Compiler.Core.Annotation.Position) -> List item -> Dict.Dict Int Int -> Dict.Dict Int Int
+secondItemBreak : Set Int -> (item -> Int) -> (item -> Compiler.Core.Annotation.Position) -> List item -> Dict Int Int -> Dict Int Int
 secondItemBreak longRows end start items breaks =
     case items of
         first :: second :: _ ->
@@ -263,12 +263,12 @@ secondItemBreak longRows end start items breaks =
 
 {-| A break before the second of `fields` (name and value or type), after the first's value.
 -}
-secondFieldBreak : Set.Set Int -> List ( Compiler.Core.Annotation.Located String, Compiler.Core.Annotation.Located value ) -> Dict.Dict Int Int -> Dict.Dict Int Int
+secondFieldBreak : Set Int -> List ( Compiler.Core.Annotation.Located String, Compiler.Core.Annotation.Located value ) -> Dict Int Int -> Dict Int Int
 secondFieldBreak longRows fields breaks =
     secondItemBreak longRows (\( _, value ) -> endRow value) (\( name, _ ) -> startOf name) fields breaks
 
 
-declBreaks : Set.Set Int -> Compiler.Parse.Declaration.Decl -> Dict.Dict Int Int -> Dict.Dict Int Int
+declBreaks : Set Int -> Compiler.Parse.Declaration.Decl -> Dict Int Int -> Dict Int Int
 declBreaks longRows decl breaks =
     case decl of
         Compiler.Parse.Declaration.Value _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Value value)) ->
@@ -289,7 +289,7 @@ declBreaks longRows decl breaks =
             typeBreaks longRows tipe breaks
 
 
-annotationBreaks : Set.Set Int -> Maybe (Compiler.IR.Source.C1 (Compiler.IR.Source.C2 Compiler.IR.Source.Type)) -> Dict.Dict Int Int -> Dict.Dict Int Int
+annotationBreaks : Set Int -> Maybe (Compiler.IR.Source.C1 (Compiler.IR.Source.C2 Compiler.IR.Source.Type)) -> Dict Int Int -> Dict Int Int
 annotationBreaks longRows annotation breaks =
     case annotation of
         Just ( _, ( _, tipe ) ) ->
@@ -299,7 +299,7 @@ annotationBreaks longRows annotation breaks =
             breaks
 
 
-exprBreaks : Set.Set Int -> Compiler.IR.Source.Expr -> Dict.Dict Int Int -> Dict.Dict Int Int
+exprBreaks : Set Int -> Compiler.IR.Source.Expr -> Dict Int Int -> Dict Int Int
 exprBreaks longRows (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position startRow _) _) expr) breaks =
     case expr of
         Compiler.IR.Source.Chr _ ->
@@ -414,7 +414,7 @@ fieldParts ( _, ( ( _, name ), ( _, value ) ) ) =
     ( name, value )
 
 
-defBreaks : Set.Set Int -> Compiler.IR.Source.Def -> Dict.Dict Int Int -> Dict.Dict Int Int
+defBreaks : Set Int -> Compiler.IR.Source.Def -> Dict Int Int -> Dict Int Int
 defBreaks longRows def breaks =
     case def of
         Compiler.IR.Source.Define _ _ ( _, body ) annotation ->
@@ -424,7 +424,7 @@ defBreaks longRows def breaks =
             exprBreaks longRows body breaks
 
 
-typeBreaks : Set.Set Int -> Compiler.IR.Source.Type -> Dict.Dict Int Int -> Dict.Dict Int Int
+typeBreaks : Set Int -> Compiler.IR.Source.Type -> Dict Int Int -> Dict Int Int
 typeBreaks longRows (Compiler.Core.Annotation.At _ tipe) breaks =
     case tipe of
         Compiler.IR.Source.TLambda ( _, from ) ( _, to ) ->

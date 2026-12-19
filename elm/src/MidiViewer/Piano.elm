@@ -8,7 +8,7 @@ faster or slower (`Audio.playbackRateAt`), an octave or two away at most.
 
 -}
 
-import Audio
+import Audio exposing (Audio)
 import Duration
 import MidiViewer.Midi
 import Time
@@ -91,7 +91,7 @@ tone key =
 {-| A key played from `start` to `end` (wall clock), at a velocity: it fades out in
 a fifth of a second after it ends, like a damper coming down.
 -}
-note : MidiViewer.Midi.Note -> MidiViewer.Midi.Velocity -> Time.Posix -> Time.Posix -> Audio.Audio
+note : MidiViewer.Midi.Note -> MidiViewer.Midi.Velocity -> Time.Posix -> Time.Posix -> Audio
 note key velocity start end =
     let
         ( source, base ) =

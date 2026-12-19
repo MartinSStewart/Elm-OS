@@ -5,8 +5,8 @@ with " " (in both), "-" (only in the first) or "+" (only in the second), and "@@
 stand for the stretches left out, so only the changes and three lines around them show.
 -}
 
-import Array
-import Dict
+import Array exposing (Array)
+import Dict exposing (Dict)
 
 
 type Op
@@ -102,7 +102,7 @@ middle a b =
 {-| For each position in `a`, the row of how long a common run of the lines from there on
 in `a` and from each position in `b` can be.
 -}
-lengths : Array.Array String -> Array.Array String -> Array.Array (Array.Array Int)
+lengths : Array String -> Array String -> Array (Array Int)
 lengths a b =
     let
         n : Int
@@ -121,7 +121,7 @@ lengths a b =
         nextRow i below =
             -- `below` is the row i + 1, as a list.
             let
-                belowArray : Array.Array Int
+                belowArray : Array Int
                 belowArray =
                     Array.fromList below
             in
@@ -167,7 +167,7 @@ lengths a b =
     Array.fromList (List.map Array.fromList rows)
 
 
-walk : Array.Array String -> Array.Array String -> Array.Array (Array.Array Int) -> Int -> Int -> List Op -> List Op
+walk : Array String -> Array String -> Array (Array Int) -> Int -> Int -> List Op -> List Op
 walk a b table i j done =
     let
         at : Int -> Int -> Int
@@ -329,7 +329,7 @@ dedupeSorted list =
 {-| The changed lines of `after` between `bFrom` and `bTo` when `before` is only taken
 between `aFrom` and `aTo`.
 -}
-changedIn : Array.Array String -> Array.Array String -> Int -> Int -> Int -> Int -> List Int
+changedIn : Array String -> Array String -> Int -> Int -> Int -> Int -> List Int
 changedIn a b aFrom aTo bFrom bTo =
     let
         same : Int -> Int -> Bool
@@ -437,10 +437,10 @@ opsChanged ops j done =
 {-| Pairs of positions (in `a`, in `b`) of lines found exactly once in each part, the
 longest run of them that keeps their order.
 -}
-anchors : Array.Array String -> Array.Array String -> Int -> Int -> Int -> Int -> List ( Int, Int )
+anchors : Array String -> Array String -> Int -> Int -> Int -> Int -> List ( Int, Int )
 anchors a b aStart aEnd bStart bEnd =
     let
-        counts : Array.Array String -> Int -> Int -> Dict.Dict String ( Int, Int )
+        counts : Array String -> Int -> Int -> Dict String ( Int, Int )
         counts arr from to =
             List.foldl
                 (\i acc ->
@@ -463,11 +463,11 @@ anchors a b aStart aEnd bStart bEnd =
                 Dict.empty
                 (List.range from (to - 1))
 
-        inA : Dict.Dict String ( Int, Int )
+        inA : Dict String ( Int, Int )
         inA =
             counts a aStart aEnd
 
-        inB : Dict.Dict String ( Int, Int )
+        inB : Dict String ( Int, Int )
         inB =
             counts b bStart bEnd
 
@@ -529,7 +529,7 @@ longestIncreasing pairs =
             , Dict.insert index before previous
             )
 
-        search : Int -> Array.Array ( Int, Int ) -> Int -> Int -> Int
+        search : Int -> Array ( Int, Int ) -> Int -> Int -> Int
         search value tails low high =
             if low >= high then
                 low
@@ -558,7 +558,7 @@ longestIncreasing pairs =
         ( finalTails, links ) =
             List.foldl step ( Array.empty, Dict.empty ) indexed
 
-        pairsArray : Array.Array ( Int, Int )
+        pairsArray : Array ( Int, Int )
         pairsArray =
             Array.fromList pairs
 

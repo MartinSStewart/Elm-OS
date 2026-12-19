@@ -25,9 +25,9 @@ the shape's own edge rather than a neighbour or nothing.
 import Assets.Fonts
 import Bitwise
 import ByteWords
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Encode
-import FlatArray
+import FlatArray exposing (FlatArray)
 import LargeData
 import Sprites
 import WebP
@@ -46,7 +46,7 @@ height =
 {-| Coverage, one byte a pixel, `width` to a row, with the top left one at left, top.
 -}
 type alias Write =
-    { left : Int, top : Int, width : Int, pixels : Bytes.Bytes }
+    { left : Int, top : Int, width : Int, pixels : Bytes }
 
 
 {-| The whole atlas, as writes to make in order (later ones over earlier ones). Made
@@ -68,7 +68,7 @@ writes () =
 how many 0s (1-255) it stands for, and any other byte is itself. Read four pixels at a
 time into 32-bit words, and written out 64 KiB at a time.
 -}
-notoSans : Bytes.Bytes -> Write
+notoSans : Bytes -> Write
 notoSans rle =
     let
         words =
@@ -95,7 +95,7 @@ chunkWords =
 {-| The atlas's pixels from `out` on, as chunks (last first), from where `state` has got
 to in the run-length coded bytes.
 -}
-chunks : FlatArray.FlatArray Int -> Int -> Int -> Int -> { at : Int, zeros : Int } -> List Bytes.Encode.Encoder -> List Bytes.Encode.Encoder
+chunks : FlatArray Int -> Int -> Int -> Int -> { at : Int, zeros : Int } -> List Bytes.Encode.Encoder -> List Bytes.Encode.Encoder
 chunks words size total out state done =
     if out >= total then
         done
@@ -110,7 +110,7 @@ chunks words size total out state done =
 
 {-| `left` more words of pixels, each four pixels, the first the lowest byte.
 -}
-chunkOf : FlatArray.FlatArray Int -> Int -> Int -> { at : Int, zeros : Int } -> List Bytes.Encode.Encoder -> ( List Bytes.Encode.Encoder, { at : Int, zeros : Int } )
+chunkOf : FlatArray Int -> Int -> Int -> { at : Int, zeros : Int } -> List Bytes.Encode.Encoder -> ( List Bytes.Encode.Encoder, { at : Int, zeros : Int } )
 chunkOf words size left state done =
     if left <= 0 then
         ( done, state )
@@ -137,7 +137,7 @@ chunkOf words size left state done =
 
 {-| The next pixel.
 -}
-next : FlatArray.FlatArray Int -> Int -> { at : Int, zeros : Int } -> ( Int, { at : Int, zeros : Int } )
+next : FlatArray Int -> Int -> { at : Int, zeros : Int } -> ( Int, { at : Int, zeros : Int } )
 next words size state =
     if state.zeros > 0 then
         ( 0, { state | zeros = state.zeros - 1 } )
@@ -157,7 +157,7 @@ next words size state =
             ( b, { at = state.at + 1, zeros = 0 } )
 
 
-byte : Int -> FlatArray.FlatArray Int -> Int
+byte : Int -> FlatArray Int -> Int
 byte i words =
     case FlatArray.get (Bitwise.shiftRightBy 2 i) words of
         Just w ->
@@ -175,7 +175,7 @@ byte i words =
 elm/assets/Fonts/pixel-font.webp), each moved into a 12 x 20 cell at 1, 1, its edge
 pixels repeated around it: the atlas's top left 300 x 200.
 -}
-pixelFont : Bytes.Bytes -> Write
+pixelFont : Bytes -> Write
 pixelFont file =
     let
         image =

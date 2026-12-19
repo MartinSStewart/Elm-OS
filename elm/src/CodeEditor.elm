@@ -60,15 +60,15 @@ Ctrl+A, C, X, Z, Y and Shift+Z. Shift with any move selects.
 
 -}
 
-import Bounds
+import Bounds exposing (Bounds)
 import CodeEditor.Document
-import Color
-import Coord
+import Color exposing (Color)
+import Coord exposing (Coord)
 import ElmSyntax
 import Formatter
 import History.Diff
 import Keyboard
-import Quantity
+import Quantity exposing (Quantity)
 import Scroll
 import Scrollbar
 import Sprite
@@ -94,10 +94,10 @@ type alias Model =
     , revision : Int
     , nextRevision : Int
     , savedRevision : Int
-    , offset : Quantity.Quantity Float Units.UiPixels
-    , target : Quantity.Quantity Float Units.UiPixels
+    , offset : Quantity Float Units.UiPixels
+    , target : Quantity Float Units.UiPixels
     , momentum : Float
-    , bottom : Quantity.Quantity Float Units.UiPixels
+    , bottom : Quantity Float Units.UiPixels
     , goalX : Maybe Int
     , grab : Maybe Int
     , scrollbarShown : Float
@@ -208,7 +208,7 @@ type alias Selection =
 -}
 type alias Style =
     { fontSize : Sprite.FontSize
-    , width : Quantity.Quantity Int Units.UiPixels
+    , width : Quantity Int Units.UiPixels
     , lines : Int
     }
 
@@ -790,7 +790,7 @@ rowOfIndex style document index =
 {-| Where the cursor shows in the box, as it is scrolled now, in UI pixels from the box's
 top left: the left of the caret and the bottom of its row. For a menu by the cursor.
 -}
-caretPosition : Style -> Model -> Coord.Coord Units.UiPixels
+caretPosition : Style -> Model -> Coord Units.UiPixels
 caretPosition style model =
     let
         row : Int
@@ -1449,7 +1449,7 @@ scrollToCursor style model0 =
 
 {-| How far the text can scroll, in UI pixels.
 -}
-maxScroll : Style -> Model -> Quantity.Quantity Float Units.UiPixels
+maxScroll : Style -> Model -> Quantity Float Units.UiPixels
 maxScroll style model =
     Units.ui (toFloat (lineHeight style * (rowCount style model - style.lines)))
 
@@ -1471,7 +1471,7 @@ scroll style scrollBy model0 =
 
 {-| The position in the text under the mouse, with the box at `position`.
 -}
-indexAt : Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Int
+indexAt : Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Int
 indexAt style mousePosition position model =
     let
         ( mx, my ) =
@@ -1495,13 +1495,13 @@ indexAt style mousePosition position model =
 it grabs it, else it moves the cursor there (two clicks in a row select the word there,
 three select the line; with Shift it extends the selection).
 -}
-mouseDown : Time.Posix -> Bool -> Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
+mouseDown : Time.Posix -> Bool -> Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 mouseDown time shift style mousePosition position model0 =
     let
         model =
             fitted style model0
 
-        onTrack : Coord.Coord Units.UiPixels
+        onTrack : Coord Units.UiPixels
         onTrack =
             Coord.minus (Coord.plus (scrollbarPosition style) position) mousePosition
 
@@ -1566,7 +1566,7 @@ registerClick time index model =
 {-| The mouse moved with its button down: drag the scroll bar if it went down on it, else
 select from where it went down to here, scrolling if it is above or below the box.
 -}
-mouseDownMove : Style -> Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Model -> Model
+mouseDownMove : Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 mouseDownMove style mousePosition position model0 =
     let
         model =
@@ -1592,7 +1592,7 @@ mouseUp =
 
 {-| Whether a point (from the box's top left) is on the scroll bar.
 -}
-overScrollbar : Style -> Coord.Coord Units.UiPixels -> Model -> Bool
+overScrollbar : Style -> Coord Units.UiPixels -> Model -> Bool
 overScrollbar style point model =
     Scrollbar.isOver (scrollbarGeometry style model) (Coord.minus (scrollbarPosition style) point)
 
@@ -1604,7 +1604,7 @@ scrollbarGeometry style model =
     }
 
 
-scrollbarPosition : Style -> Coord.Coord Units.UiPixels
+scrollbarPosition : Style -> Coord Units.UiPixels
 scrollbarPosition style =
     Coord.xy (width style - pad - Scrollbar.width) pad
 
@@ -1652,7 +1652,7 @@ width style =
     Quantity.unwrap style.width
 
 
-size : Style -> Coord.Coord Units.UiPixels
+size : Style -> Coord Units.UiPixels
 size style =
     Coord.xy (width style) (lineHeight style * style.lines + 2 * pad)
 
@@ -1675,7 +1675,7 @@ gutter style document =
         * pad
 
 
-view : Units.UiScale -> Bounds.Bounds Units.UiPixels -> Style -> Coord.Coord Units.UiPixels -> Bool -> Underlines -> Model -> List (Sprite.Triangle Units.DevicePixels)
+view : Units.UiScale -> Bounds Units.UiPixels -> Style -> Coord Units.UiPixels -> Bool -> Underlines -> Model -> List (Sprite.Triangle Units.DevicePixels)
 view scale viewport style offset hasFocus underlines model =
     let
         document =
@@ -1700,7 +1700,7 @@ view scale viewport style offset hasFocus underlines model =
             { left = x + pad + margin, right = x + width style - pad }
 
         -- The text area, where rows partly scrolled out of it are cut off.
-        textArea : Bounds.Bounds Units.UiPixels
+        textArea : Bounds Units.UiPixels
         textArea =
             Bounds.fromTopLeftAndSize
                 (Coord.xy (x + pad + margin) (y + pad))
@@ -1969,7 +1969,7 @@ view scale viewport style offset hasFocus underlines model =
         -- Each line's number, right-aligned in the margin, on the first row of the line.
         numbers =
             let
-                marginArea : Bounds.Bounds Units.UiPixels
+                marginArea : Bounds Units.UiPixels
                 marginArea =
                     Bounds.fromTopLeftAndSize
                         (Coord.xy (x + pad) (y + pad))
@@ -2119,7 +2119,7 @@ sliceSegmentsHelper from to at segments done =
             List.reverse done
 
 
-kindColor : ElmSyntax.Kind -> Color.Color
+kindColor : ElmSyntax.Kind -> Color
 kindColor kind =
     case kind of
         ElmSyntax.Plain ->

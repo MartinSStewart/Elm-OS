@@ -36,18 +36,18 @@ own, and Outlook.com has turned that off for many accounts.
 
 -}
 
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Encode
-import Color
-import Coord
-import Effect
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Effect exposing (Effect)
 import Email.Imap
 import Email.Types
-import Quantity
+import Quantity exposing (Quantity)
 import Sprite
 import TextInput
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
@@ -205,7 +205,7 @@ serverFor address =
 
 {-| Links this account and loads its inbox.
 -}
-link : Account -> Model -> ( Model, List Effect.Effect )
+link : Account -> Model -> ( Model, List Effect )
 link account model =
     startSession ListInbox { model | account = Just account, inbox = [], page = InboxPage }
 
@@ -224,7 +224,7 @@ onAppClose model =
     model
 
 
-onClick : Email.Types.UiId -> Model -> ( Model, List Effect.Effect )
+onClick : Email.Types.UiId -> Model -> ( Model, List Effect )
 onClick uiId model =
     case uiId of
         Email.Types.RefreshButton ->
@@ -256,7 +256,7 @@ onClick uiId model =
             ( model, [] )
 
 
-closeSession : Model -> ( Model, List Effect.Effect )
+closeSession : Model -> ( Model, List Effect )
 closeSession model =
     case model.session of
         Just session ->
@@ -266,7 +266,7 @@ closeSession model =
             ( model, [] )
 
 
-startSession : Job -> Model -> ( Model, List Effect.Effect )
+startSession : Job -> Model -> ( Model, List Effect )
 startSession job model =
     case model.account of
         Just account ->
@@ -329,7 +329,7 @@ tlsClosed id reason model =
 
 {-| Sessions that take too long end.
 -}
-tick : Int -> Model -> ( Model, List Effect.Effect )
+tick : Int -> Model -> ( Model, List Effect )
 tick now model =
     case model.session of
         Just session ->
@@ -374,7 +374,7 @@ fail error model =
             model
 
 
-tlsData : String -> Bytes.Bytes -> Model -> ( Model, List Effect.Effect )
+tlsData : String -> Bytes -> Model -> ( Model, List Effect )
 tlsData id bytes model =
     case model.session of
         Just session ->
@@ -390,7 +390,7 @@ tlsData id bytes model =
 
 {-| Acts on each complete response in the session's buffer.
 -}
-process : Model -> ( Model, List Effect.Effect )
+process : Model -> ( Model, List Effect )
 process model =
     case model.session of
         Just session ->
@@ -412,12 +412,12 @@ process model =
             ( model, [] )
 
 
-command : Session -> String -> Effect.Effect
+command : Session -> String -> Effect
 command session text =
     Effect.TlsSend { id = session.id, data = Bytes.Encode.encode (Bytes.Encode.string (text ++ "\u{000D}\n")) }
 
 
-respond : Email.Imap.Response -> Model -> ( Model, List Effect.Effect )
+respond : Email.Imap.Response -> Model -> ( Model, List Effect )
 respond response model =
     case ( model.session, model.account ) of
         ( Just session, Just account ) ->
@@ -495,7 +495,7 @@ headerFields =
     "BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE CONTENT-TYPE CONTENT-TRANSFER-ENCODING)]"
 
 
-startFetch : Session -> Model -> ( Model, List Effect.Effect )
+startFetch : Session -> Model -> ( Model, List Effect )
 startFetch session model =
     case session.job of
         ListInbox ->
@@ -531,17 +531,17 @@ startFetch session model =
             )
 
 
-endWithError : String -> Session -> Model -> ( Model, List Effect.Effect )
+endWithError : String -> Session -> Model -> ( Model, List Effect )
 endWithError error session model =
     ( fail error model, [ Effect.TlsClose session.id ] )
 
 
 {-| What the session was after has all come: show it and leave.
 -}
-finish : Session -> Model -> ( Model, List Effect.Effect )
+finish : Session -> Model -> ( Model, List Effect )
 finish session model =
     let
-        leave : List Effect.Effect
+        leave : List Effect
         leave =
             [ command session "a4 LOGOUT", Effect.TlsClose session.id ]
     in
@@ -630,7 +630,7 @@ passwordStyle =
     { inputStyle | masked = True }
 
 
-view : UiId.UiId -> Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
+view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view closeApp windowSize model =
     let
         width : Int
@@ -658,7 +658,7 @@ heading title =
     Ui.customText Sprite.Small [ { text = title, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
 
 
-wrapped : Int -> Color.Color -> String -> Ui.Element id
+wrapped : Int -> Color -> String -> Ui.Element id
 wrapped width color text =
     Ui.customTextWrapped
         Sprite.Small
@@ -666,10 +666,10 @@ wrapped width color text =
         [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
 
 
-formView : UiId.UiId -> Int -> Model -> Ui.Element UiId.UiId
+formView : UiId -> Int -> Model -> Ui.Element UiId
 formView closeApp width model =
     let
-        field : String -> Email.Types.Field -> TextInput.Style -> Ui.Element UiId.UiId
+        field : String -> Email.Types.Field -> TextInput.Style -> Ui.Element UiId
         field label field2 style =
             Ui.column
                 2
@@ -705,10 +705,10 @@ formView closeApp width model =
 
 {-| The title with the window's Close button at the right, and `extra` to the left of it.
 -}
-closeRow : UiId.UiId -> Int -> String -> Maybe (Ui.Element UiId.UiId) -> Ui.Element UiId.UiId
+closeRow : UiId -> Int -> String -> Maybe (Ui.Element UiId) -> Ui.Element UiId
 closeRow closeApp width title extra =
     let
-        close : Ui.Element UiId.UiId
+        close : Ui.Element UiId
         close =
             Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "Close")
     in
@@ -718,18 +718,18 @@ closeRow closeApp width title extra =
         (Ui.right { width = Coord.x (Ui.size close) } close)
 
 
-inboxView : UiId.UiId -> Coord.Coord Units.UiPixels -> Int -> Account -> Model -> Ui.Element UiId.UiId
+inboxView : UiId -> Coord Units.UiPixels -> Int -> Account -> Model -> Ui.Element UiId
 inboxView closeApp windowSize width account model =
     let
-        refresh : Ui.Element UiId.UiId
+        refresh : Ui.Element UiId
         refresh =
             Ui.button { id = UiId.Email Email.Types.RefreshButton, pad = Ui.padXY 6 0 } (Ui.text "Refresh")
 
-        signOut : Ui.Element UiId.UiId
+        signOut : Ui.Element UiId
         signOut =
             Ui.button { id = UiId.Email Email.Types.SignOutButton, pad = Ui.padXY 6 0 } (Ui.text "Unlink")
 
-        header : Ui.Element UiId.UiId
+        header : Ui.Element UiId
         header =
             Ui.column
                 gap
@@ -751,7 +751,7 @@ inboxView closeApp windowSize width account model =
         ]
 
 
-status : Model -> Ui.Element UiId.UiId
+status : Model -> Ui.Element UiId
 status model =
     case model.session of
         Just _ ->
@@ -766,10 +766,10 @@ status model =
                     Ui.empty
 
 
-summaryView : Int -> Summary -> Ui.Element UiId.UiId
+summaryView : Int -> Summary -> Ui.Element UiId
 summaryView width summary2 =
     let
-        dateWidth : Quantity.Quantity Int Units.UiPixels
+        dateWidth : Quantity Int Units.UiPixels
         dateWidth =
             Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) "00 May 0000" |> Coord.x
 
@@ -823,18 +823,18 @@ summaryView width summary2 =
             }
 
 
-messageView : Coord.Coord Units.UiPixels -> Int -> Model -> { uid : Int, state : MessageState } -> Ui.Element UiId.UiId
+messageView : Coord Units.UiPixels -> Int -> Model -> { uid : Int, state : MessageState } -> Ui.Element UiId
 messageView windowSize width model page =
     let
         summary2 : Maybe Summary
         summary2 =
             List.filter (\s -> s.uid == page.uid) model.inbox |> List.head
 
-        back : Ui.Element UiId.UiId
+        back : Ui.Element UiId
         back =
             Ui.button { id = UiId.Email Email.Types.BackButton, pad = Ui.padXY 6 0 } (Ui.text "< Inbox")
 
-        header : Ui.Element UiId.UiId
+        header : Ui.Element UiId
         header =
             Ui.column
                 gap
@@ -878,7 +878,7 @@ messageView windowSize width model page =
 {-| Content in a viewport that reaches from below the header (`headerHeight` high) to
 the bottom of the App.
 -}
-scrolling : UiId.UiId -> Coord.Coord Units.UiPixels -> Int -> Ui.Element UiId.UiId -> Ui.Element UiId.UiId
+scrolling : UiId -> Coord Units.UiPixels -> Int -> Ui.Element UiId -> Ui.Element UiId
 scrolling viewportId windowSize headerHeight content =
     Ui.viewport
         { id = viewportId

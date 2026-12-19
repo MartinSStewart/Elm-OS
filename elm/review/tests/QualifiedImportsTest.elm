@@ -6,18 +6,18 @@ import Test exposing (Test, describe, test)
 
 
 message : String -> String
-message name =
-    "Import `" ++ name ++ "` without an alias or exposing list"
+message wanted =
+    "Write `" ++ wanted ++ "`, and what it gives qualified"
 
 
 details : List String -> String -> List String
 details last name =
-    ("Write what this module gives with its full name (`" ++ name ++ ".x`) instead. The Code app hides imports and adds them from the qualified names the code uses.") :: last
+    ("Imports have no alias and expose nothing, but for a type named like its module (`import Dict exposing (Dict)`), which is written unqualified. Everything else this module gives is written with its full name (`" ++ name ++ ".x`). The Code app hides imports and adds them from the names the code uses.") :: last
 
 
 fixable : String -> List String
 fixable =
-    details [ "The fix rewrites the uses of the alias and of the exposed names." ]
+    details [ "The fix rewrites the import and the uses of the alias and of the exposed names." ]
 
 
 all : Test
@@ -26,13 +26,51 @@ all =
         [ test "allows plain imports" <|
             \() ->
                 """module A exposing (a)
-import Dict
+import Dict exposing (Dict)
 import Json.Encode
-a : Dict.Dict Int Json.Encode.Value
+a : Dict Int Json.Encode.Value
 a = Dict.empty
 """
                     |> Review.Test.run rule
                     |> Review.Test.expectNoErrors
+        , test "writes a type named like its module unqualified" <|
+            \() ->
+                """module A exposing (a)
+import Dict
+a : Dict.Dict Int (Maybe Int)
+a = Dict.empty
+"""
+                    |> Review.Test.run rule
+                    |> Review.Test.expectErrors
+                        [ Review.Test.error
+                            { message = message "import Dict exposing (Dict)"
+                            , details = fixable "Dict"
+                            , under = "import Dict"
+                            }
+                            |> Review.Test.whenFixed """module A exposing (a)
+import Dict exposing (Dict)
+a : Dict Int (Maybe Int)
+a = Dict.empty
+"""
+                        ]
+        , test "doesn't expose a type named like its module that isn't used" <|
+            \() ->
+                """module A exposing (a)
+import Dict exposing (Dict)
+a = Dict.empty
+"""
+                    |> Review.Test.run rule
+                    |> Review.Test.expectErrors
+                        [ Review.Test.error
+                            { message = message "import Dict"
+                            , details = fixable "Dict"
+                            , under = "import Dict exposing (Dict)"
+                            }
+                            |> Review.Test.whenFixed """module A exposing (a)
+import Dict
+a = Dict.empty
+"""
+                        ]
         , test "rewrites an alias" <|
             \() ->
                 """module A exposing (a)
@@ -43,7 +81,7 @@ a = E.list E.int [ 1 ]
                     |> Review.Test.run rule
                     |> Review.Test.expectErrors
                         [ Review.Test.error
-                            { message = message "Json.Encode"
+                            { message = message "import Json.Encode"
                             , details = fixable "Json.Encode"
                             , under = "import Json.Encode as E"
                             }
@@ -74,27 +112,7 @@ a d =
                     |> Review.Test.expectErrorsForModules
                         [ ( "A"
                           , [ Review.Test.error
-                                { message = message "Dict"
-                                , details = fixable "Dict"
-                                , under = "import Dict exposing (Dict)"
-                                }
-                                |> Review.Test.whenFixed """module A exposing (a)
-import Dict
-import B exposing (T(..), R)
-a : Dict.Dict Int T -> R
-a d =
-    case Dict.get 1 d of
-        Just (X y) ->
-            let
-                f : T -> T
-                f (X z) = X z
-            in
-            R (f (X y))
-        _ ->
-            R Y
-"""
-                            , Review.Test.error
-                                { message = message "B"
+                                { message = message "import B"
                                 , details = fixable "B"
                                 , under = "import B exposing (T(..), R)"
                                 }
@@ -126,7 +144,7 @@ a = Just 1
                     |> Review.Test.run rule
                     |> Review.Test.expectErrors
                         [ Review.Test.error
-                            { message = message "Maybe"
+                            { message = message "import Maybe"
                             , details = fixable "Maybe"
                             , under = "import Maybe exposing (Maybe(..))"
                             }
@@ -145,7 +163,7 @@ a = 1
                     |> Review.Test.run rule
                     |> Review.Test.expectErrors
                         [ Review.Test.error
-                            { message = message "Parser"
+                            { message = message "import Parser"
                             , details = details [ "An exposed operator can't be written qualified, so this needs rewriting by hand." ] "Parser"
                             , under = "import Parser exposing ((|.))"
                             }

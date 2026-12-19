@@ -1,7 +1,7 @@
 module TicTacToeTest exposing (suite)
 
 import Expect
-import Test
+import Test exposing (Test)
 import TicTacToe
 
 
@@ -12,7 +12,7 @@ play squares =
     List.foldl TicTacToe.press TicTacToe.init squares
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "TicTacToe"
         [ Test.test "X starts" (\_ -> TicTacToe.init.next |> Expect.equal TicTacToe.X)

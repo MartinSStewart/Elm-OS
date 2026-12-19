@@ -2,19 +2,19 @@ module PaintTest exposing (suite)
 
 import Bitwise
 import Bytes
-import Color
-import Coord
+import Color exposing (Color)
+import Coord exposing (Coord)
 import Dict
 import Expect
 import Paint
 import Paint.Types
 import Sprites
-import Test
+import Test exposing (Test)
 import Units
 import Wire
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Paint fill"
         [ Test.test "the biggest canvas (9 MB), drawn on ten times, is under 1 MB in a snapshot, and undoes"
@@ -259,7 +259,7 @@ fillModel radius =
     { init | tool = Paint.Types.Fill, color = red, brush = radius }
 
 
-window : Coord.Coord Units.UiPixels
+window : Coord Units.UiPixels
 window =
     Coord.xy 1100 800
 
@@ -274,7 +274,7 @@ isRed x y model =
     Paint.pixelAt ( x, y ) model |> Maybe.map (\pixel -> pixel == Color.toInt red)
 
 
-red : Color.Color
+red : Color
 red =
     Color.rgb255 200 30 40
 

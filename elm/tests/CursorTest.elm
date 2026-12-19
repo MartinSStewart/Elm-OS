@@ -1,11 +1,11 @@
 module CursorTest exposing (suite)
 
 import Coord
-import Cursor
+import Cursor exposing (Cursor)
 import Expect
 import Quantity
 import Sprite
-import Test
+import Test exposing (Test)
 import Ui
 import Units
 
@@ -30,12 +30,12 @@ ui =
         )
 
 
-cursorAt : Int -> Int -> Cursor.Cursor
+cursorAt : Int -> Int -> Cursor
 cursorAt x y =
     Ui.cursorAt Ui.init (Coord.xy x y) ui
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Mouse cursors"
         [ Test.test "an I-beam over a text input" (\_ -> cursorAt 5 5 |> Expect.equal Cursor.Text)

@@ -36,14 +36,14 @@ decoder give the same bytes as the host's, so the two sides can't drift apart.
 
 import Audio
 import AudioMix
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import Color
+import Color exposing (Color)
 import Cursor
-import Duration
+import Duration exposing (Duration)
 import Install.Types
-import LargeData
+import LargeData exposing (LargeData)
 import Network.Types
 import Network.Wpa2Password
 import Postcard
@@ -54,10 +54,10 @@ import WireCodecs
 import Workers
 
 
-port toHost : Bytes.Bytes -> Cmd msg
+port toHost : Bytes -> Cmd msg
 
 
-port fromHost : (Bytes.Bytes -> msg) -> Sub msg
+port fromHost : (Bytes -> msg) -> Sub msg
 
 
 type Effect
@@ -69,7 +69,7 @@ type Effect
       -- scale sets how fast the mouse moves it, so moving the mouse the same distance crosses the same amount of UI
       -- at 1x and 2x. Sent with every frame; the host redraws the cursor only when it
       -- changes.
-    | SetCursor { image : Cursor.Image, color : Color.Color, scale : Units.UiScale }
+    | SetCursor { image : Cursor.Image, color : Color, scale : Units.UiScale }
     | WifiScan
     | WifiConnect { ssid : Network.Types.Ssid, password : Maybe Network.Wpa2Password.Wpa2Password }
     | WifiDisconnect
@@ -93,7 +93,7 @@ type Effect
       -- WriteFile replaces the file at once, atomically: after a power cut it has
       -- either its old text or the new.
     | AppendFile { path : String, text : String }
-    | WriteFile { path : String, data : Bytes.Bytes }
+    | WriteFile { path : String, data : Bytes }
       -- A line for the host's log (the serial console), such as why a message from the
       -- host couldn't be read.
     | Log String
@@ -107,27 +107,27 @@ type Effect
       -- drops the logged messages up to that number, and ReplayLog has the host send
       -- the logged messages after that number again, then ReplayDone.
     | ReadSnapshot
-    | WriteSnapshot { data : Bytes.Bytes, seq : Int, large : List String }
+    | WriteSnapshot { data : Bytes, seq : Int, large : List String }
     | ReplayLog { after : Int }
       -- WebSockets (host/init/src/websocket.rs), ws:// or wss://, with extra request
       -- headers (a cookie, say). Answered on `fromHost` with webSocketOpened, a
       -- webSocketMessage for each message, and last webSocketClosed, with the same id.
       -- A socket belongs to the host, so it stays open from one program to the next.
     | WebSocketOpen { id : String, url : String, headers : List ( String, String ) }
-    | WebSocketSend { id : String, data : Bytes.Bytes }
+    | WebSocketSend { id : String, data : Bytes }
     | WebSocketClose String
       -- A TLS connection to a host and port (host/init/src/tls_socket.rs), for protocols
       -- that aren't HTTP (IMAP, for the email app). Answered on `fromHost` with
       -- tlsOpened, a tlsData for each chunk the server sends, and last tlsClosed, with
       -- the same id. The host only moves bytes.
     | TlsOpen { id : String, host : String, portNumber : Int }
-    | TlsSend { id : String, data : Bytes.Bytes }
+    | TlsSend { id : String, data : Bytes }
     | TlsClose String
       -- Pixels into one of the textures (see Texture), `width` to a row, as many rows
       -- as `pixels` holds, with the top left one at left, top. What falls outside it
       -- is dropped. The textures are empty when a program starts; the host keeps what
       -- it is sent.
-    | WriteTexture { texture : Texture, left : Int, top : Int, width : Int, pixels : Bytes.Bytes }
+    | WriteTexture { texture : Texture, left : Int, top : Int, width : Int, pixels : Bytes }
       -- Builds Elm OS again from these modules (each its path under elm/src and its
       -- text) and switches to the new build (host/init/src/build.rs), which carries
       -- the Model over. `running` is the running build's (SourceCode.sourceCode): when
@@ -156,15 +156,15 @@ type Effect
       -- its Model, and Persist starts them again after a restart.
     | Async { id : String, job : Workers.Job }
       -- From a worker only (Persist.elm): the answer to its job, a Workers.Answer.
-    | AsyncDone { id : String, answer : Bytes.Bytes }
+    | AsyncDone { id : String, answer : Bytes }
       -- What should be playing (AudioMix.encodeGraph), with the sources the audio
       -- process doesn't have yet. Persist.elm sends it when it changes; the host passes
       -- it on to the audio process (host/init/src/audio.rs).
-    | Audio { graph : Bytes.Bytes, sources : List Audio.SourceData }
+    | Audio { graph : Bytes, sources : List Audio.SourceData }
       -- From the audio process only: the samples the host asked for (HostMessage.AudioNeed),
       -- 16-bit, left and right, and whether anything plays after them (else the host
       -- stops the sound card until the next Audio).
-    | AudioSamples { startMs : Float, samples : Bytes.Bytes, more : Bool }
+    | AudioSamples { startMs : Float, samples : Bytes, more : Bool }
       -- Mount the USB sticks plugged in, read-only, under /media; answered with the
       -- Dir of /media.
     | MountRemovable
@@ -197,8 +197,8 @@ type alias HttpRequest =
     , method : String
     , url : String
     , headers : List ( String, String )
-    , body : Bytes.Bytes
-    , timeoutMs : Maybe Duration.Duration
+    , body : Bytes
+    , timeoutMs : Maybe Duration
     }
 
 
@@ -207,13 +207,13 @@ necessarily text, and as LargeData since it can be big (a download).
 -}
 type alias HttpResponse =
     { status : Int
-    , body : LargeData.LargeData Bytes.Bytes
+    , body : LargeData Bytes
     }
 
 
 {-| A request with no body (a GET, say).
 -}
-noBody : Bytes.Bytes
+noBody : Bytes
 noBody =
     Bytes.Encode.encode (Bytes.Encode.sequence [])
 
@@ -221,7 +221,7 @@ noBody =
 {-| A body read as UTF-8 text. Bodies are bytes, as they came from the server, so they
 can be images or anything else; text is the usual case.
 -}
-bodyToString : LargeData.LargeData Bytes.Bytes -> Maybe String
+bodyToString : LargeData Bytes -> Maybe String
 bodyToString body =
     let
         bytes =
@@ -291,14 +291,14 @@ toCmd effects =
 
 {-| What `toCmd` sends on `toHost`: the Effects in order (protocol::read\_effects).
 -}
-message : List Effect -> Bytes.Bytes
+message : List Effect -> Bytes
 message effects =
     Bytes.Encode.encode (Postcard.list encode effects)
 
 
 {-| 60 bytes per triangle, as host/protocol's `read_render` reads them (`Sprite.encoder`).
 -}
-renderBytes : List (Sprite.Triangle Units.DevicePixels) -> Bytes.Bytes
+renderBytes : List (Sprite.Triangle Units.DevicePixels) -> Bytes
 renderBytes triangles =
     let
         -- A local list, so eco fuses the encoder into one loop over it.

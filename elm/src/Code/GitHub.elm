@@ -26,7 +26,7 @@ Each step is one request with the token in it; its answer gives the next.
 -}
 
 import BuildInfo
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Code.Types
@@ -34,8 +34,8 @@ import Duration
 import Effect
 import Json.Decode
 import Json.Encode
-import LargeData
-import SeqDict
+import LargeData exposing (LargeData)
+import SeqDict exposing (SeqDict)
 
 
 {-| Elm OS's repository.
@@ -102,7 +102,7 @@ requestId n =
 {-| Starts committing `modules` (names and texts) and `files` (paths and contents) with this
 message and token: the first request. Nothing if there's no commit to start from.
 -}
-start : { token : String, message : String, modules : SeqDict.SeqDict String String, files : List ( String, LargeData.LargeData Bytes.Bytes ) } -> Code.Types.Git -> Maybe ( Code.Types.Git, Effect.HttpRequest )
+start : { token : String, message : String, modules : SeqDict String String, files : List ( String, LargeData Bytes ) } -> Code.Types.Git -> Maybe ( Code.Types.Git, Effect.HttpRequest )
 start { token, message, modules, files } git =
     case startingPoint git of
         ( "", _ ) ->
@@ -345,7 +345,7 @@ blobEntry ( path, blob ) =
 
 {-| The bytes in base64, which is how GitHub takes a blob that isn't text.
 -}
-base64 : Bytes.Bytes -> String
+base64 : Bytes -> String
 base64 bytes =
     let
         digit : Int -> Char

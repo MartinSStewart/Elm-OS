@@ -44,15 +44,15 @@ import App
 import Bytes
 import Bytes.Decode
 import Bytes.Encode
-import Color
-import Coord
+import Color exposing (Color)
+import Coord exposing (Coord)
 import Drawing
-import Image
+import Image exposing (Image)
 import LargeData
 import Sprite
 import TextInput
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 import VectorEditor.Fill
 import VectorEditor.Raster
@@ -99,7 +99,7 @@ type alias EditorState =
 
 type alias Layer =
     { paths : List (List Node)
-    , color : Color.Color
+    , color : Color
     }
 
 
@@ -233,12 +233,12 @@ distance a b =
     sqrt ((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
 
 
-toPoint : Coord.Coord Units.UiPixels -> VectorEditor.Fill.Point
+toPoint : Coord Units.UiPixels -> VectorEditor.Fill.Point
 toPoint coord =
     { x = toFloat (Coord.xRaw coord), y = toFloat (Coord.yRaw coord) }
 
 
-canvasWidthAndHeight : Coord.Coord Units.UiPixels -> ( Float, Float )
+canvasWidthAndHeight : Coord Units.UiPixels -> ( Float, Float )
 canvasWidthAndHeight windowSize =
     let
         box =
@@ -247,7 +247,7 @@ canvasWidthAndHeight windowSize =
     ( toFloat (Coord.xRaw box), toFloat (Coord.yRaw box) )
 
 
-screenToWorld : Coord.Coord Units.UiPixels -> Model -> VectorEditor.Fill.Point -> VectorEditor.Fill.Point
+screenToWorld : Coord Units.UiPixels -> Model -> VectorEditor.Fill.Point -> VectorEditor.Fill.Point
 screenToWorld windowSize model screen =
     let
         ( width, height ) =
@@ -602,7 +602,7 @@ dragPaths ctrl state maybeDragging paths =
 {-| What the mouse is dragging: the point or handle of the current layer nearest to where
 the button went down, if it is close enough, by how far the mouse has moved since.
 -}
-currentDrag : Coord.Coord Units.UiPixels -> Model -> Maybe Dragging
+currentDrag : Coord Units.UiPixels -> Model -> Maybe Dragging
 currentDrag windowSize model =
     case ( model.mouseDownAt, model.mouse ) of
         ( Just downAt, Just mouse ) ->
@@ -690,7 +690,7 @@ draggedIndex model =
 {-| The left button went down on the canvas at this position (in UI pixels from its top
 left corner).
 -}
-mouseDown : Coord.Coord Units.UiPixels -> Modifiers -> Coord.Coord Units.UiPixels -> Model -> Model
+mouseDown : Coord Units.UiPixels -> Modifiers -> Coord Units.UiPixels -> Model -> Model
 mouseDown windowSize modifiers position model =
     let
         screen =
@@ -742,7 +742,7 @@ mouseDown windowSize modifiers position model =
 
 {-| The left button came up.
 -}
-mouseUp : Coord.Coord Units.UiPixels -> Modifiers -> Model -> Model
+mouseUp : Coord Units.UiPixels -> Modifiers -> Model -> Model
 mouseUp windowSize modifiers model =
     case model.mouseDownAt of
         Nothing ->
@@ -808,7 +808,7 @@ mouseUp windowSize modifiers model =
 {-| The mouse moved. `over` is where, if it is over the canvas; `by` how far it moved in UI
 pixels, which keeps track of it while a button is down and it has gone off the canvas.
 -}
-mouseMoved : Modifiers -> { over : Maybe (Coord.Coord Units.UiPixels), by : Coord.Coord Units.UiPixels } -> Model -> Model
+mouseMoved : Modifiers -> { over : Maybe (Coord Units.UiPixels), by : Coord Units.UiPixels } -> Model -> Model
 mouseMoved modifiers { over, by } model =
     let
         delta =
@@ -851,7 +851,7 @@ endPan model =
 
 {-| Zooms in by a factor, keeping the world point under the mouse where it is.
 -}
-zoomBy : Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Float -> Model -> Model
+zoomBy : Coord Units.UiPixels -> Coord Units.UiPixels -> Float -> Model -> Model
 zoomBy windowSize mouse factor model =
     let
         screen =
@@ -877,7 +877,7 @@ zoomBy windowSize mouse factor model =
 
 {-| The wheel turned over the canvas at this position: zooms (down is out).
 -}
-wheel : Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Int -> Model -> Model
+wheel : Coord Units.UiPixels -> Coord Units.UiPixels -> Int -> Model -> Model
 wheel windowSize mouse clicks model =
     zoomBy windowSize mouse (zoomStep ^ toFloat clicks) model
 
@@ -885,7 +885,7 @@ wheel windowSize mouse clicks model =
 {-| Two fingers on the touchpad moved over the canvas: it follows them, or with Ctrl they
 zoom, or they pinched by this factor.
 -}
-scrolledBy : Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels -> Bool -> ( Float, Float ) -> Float -> Model -> Model
+scrolledBy : Coord Units.UiPixels -> Coord Units.UiPixels -> Bool -> ( Float, Float ) -> Float -> Model -> Model
 scrolledBy windowSize mouse ctrl ( dx, dy ) pinch model =
     if pinch /= 1 then
         zoomBy windowSize mouse pinch model
@@ -1138,7 +1138,7 @@ nameStyle =
     { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 160, masked = False }
 
 
-title : UiId.UiId -> Int -> Ui.Element UiId.UiId
+title : UiId -> Int -> Ui.Element UiId
 title closeApp width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Vector editor")
@@ -1155,14 +1155,14 @@ title closeApp width =
 {-| The size of the canvas, from the window's: what's left beside the sidebar and under
 the title.
 -}
-boxSize : Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels
+boxSize : Coord Units.UiPixels -> Coord Units.UiPixels
 boxSize windowSize =
     Coord.xy
         (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
         (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title UiId.DummyId 1000)) - gap))
 
 
-view : UiId.UiId -> Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
+view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
 view closeApp windowSize model =
     Ui.el
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
@@ -1181,7 +1181,7 @@ layersHeight =
     120
 
 
-sidebar : Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
+sidebar : Coord Units.UiPixels -> Model -> Ui.Element UiId
 sidebar windowSize model =
     let
         ( currentId, _ ) =
@@ -1252,7 +1252,7 @@ savedHeight =
 
 {-| The saved drawings: a click opens one.
 -}
-savedList : Model -> Ui.Element UiId.UiId
+savedList : Model -> Ui.Element UiId
 savedList model =
     Ui.viewport
         { id = UiId.VectorEditor VectorEditor.Types.SavedViewport, viewportHeight = Units.ui savedHeight }
@@ -1278,7 +1278,7 @@ iconSizes =
     [ 16, 32, 64 ]
 
 
-iconSizeButton : Model -> Int -> Ui.Element UiId.UiId
+iconSizeButton : Model -> Int -> Ui.Element UiId
 iconSizeButton model size =
     Ui.selectableButton
         { id = UiId.VectorEditor (VectorEditor.Types.IconSizeButton size), pad = Ui.padXY 8 3 }
@@ -1302,7 +1302,7 @@ previewScale =
 
 {-| The icon: the frame of the drawing, rasterized with the layers as they are now.
 -}
-iconImage : Coord.Coord Units.UiPixels -> Model -> Image.Image
+iconImage : Coord Units.UiPixels -> Model -> Image
 iconImage windowSize model =
     let
         pixelsPerUnit =
@@ -1342,7 +1342,7 @@ iconImage windowSize model =
         }
 
 
-preview : Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
+preview : Coord Units.UiPixels -> Model -> Ui.Element UiId
 preview windowSize model =
     let
         biggest =
@@ -1372,7 +1372,7 @@ chunksOf n list =
         List.take n list :: chunksOf n (List.drop n list)
 
 
-canvasView : Coord.Coord Units.UiPixels -> Model -> Ui.Element UiId.UiId
+canvasView : Coord Units.UiPixels -> Model -> Ui.Element UiId
 canvasView windowSize model =
     let
         box =
@@ -1398,7 +1398,7 @@ canvasView windowSize model =
 
 {-| The paths of the layer as they are now: dragged, with the point being placed in.
 -}
-shownPaths : Coord.Coord Units.UiPixels -> Model -> Layer -> List (List Node)
+shownPaths : Coord Units.UiPixels -> Model -> Layer -> List (List Node)
 shownPaths windowSize model layer =
     let
         dragged =
@@ -1431,7 +1431,7 @@ shownPaths windowSize model layer =
             dragged
 
 
-layerTriangles : a -> Coord.Coord Units.UiPixels -> Model -> ( a, Layer ) -> List (Sprite.Triangle units)
+layerTriangles : a -> Coord Units.UiPixels -> Model -> ( a, Layer ) -> List (Sprite.Triangle units)
 layerTriangles currentId windowSize model ( id, layer ) =
     let
         size =
@@ -1449,7 +1449,7 @@ layerTriangles currentId windowSize model ( id, layer ) =
         |> List.map (\( a, b, c ) -> Sprite.triangle layer.color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y ))
 
 
-canvasTriangles : Coord.Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
+canvasTriangles : Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
 canvasTriangles windowSize model =
     let
         size =
@@ -1564,7 +1564,7 @@ nodeTriangles toScreen selected node =
         ++ square color 3 previous
 
 
-square : Color.Color -> Float -> VectorEditor.Fill.Point -> List (Sprite.Triangle Units.UiPixels)
+square : Color -> Float -> VectorEditor.Fill.Point -> List (Sprite.Triangle Units.UiPixels)
 square color radius center =
     [ Sprite.triangle
         color
@@ -1581,7 +1581,7 @@ square color radius center =
 
 {-| A straight line of this thickness.
 -}
-line : Color.Color -> Float -> VectorEditor.Fill.Point -> VectorEditor.Fill.Point -> List (Sprite.Triangle Units.UiPixels)
+line : Color -> Float -> VectorEditor.Fill.Point -> VectorEditor.Fill.Point -> List (Sprite.Triangle Units.UiPixels)
 line color thickness a b =
     let
         length =
@@ -1603,7 +1603,7 @@ line color thickness a b =
         ]
 
 
-rectangle : Color.Color -> Float -> Float -> List (Sprite.Triangle Units.UiPixels)
+rectangle : Color -> Float -> Float -> List (Sprite.Triangle Units.UiPixels)
 rectangle color width height =
     [ Sprite.triangle color ( 0, 0 ) ( width, 0 ) ( width, height )
     , Sprite.triangle color ( 0, 0 ) ( width, height ) ( 0, height )

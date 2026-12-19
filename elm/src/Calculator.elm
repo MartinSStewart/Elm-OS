@@ -28,12 +28,12 @@ The Model is plain data (no functions), like the rest of Elm OS's model.
 import App
 import Calculator.Types
 import Color
-import Coord
+import Coord exposing (Coord)
 import Keyboard
 import Quantity
 import Sprite
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
@@ -570,7 +570,7 @@ gap =
     4
 
 
-buttonSize : Coord.Coord Units.UiPixels
+buttonSize : Coord Units.UiPixels
 buttonSize =
     Coord.xy 48 (Quantity.unwrap (Sprite.lineHeight Sprite.Big) + 6)
 
@@ -609,7 +609,7 @@ onAppClose model =
 {-| The calculator's App. `focused` when keys go to it: then its display has the
 focus colour around it.
 -}
-view : UiId.UiId -> Bool -> Model -> Ui.Element UiId.UiId
+view : UiId -> Bool -> Model -> Ui.Element UiId
 view closeApp focused model =
     let
         displayPadding =
@@ -676,7 +676,7 @@ keys =
 
 {-| A row of buttons; the third number is how many columns a button spans.
 -}
-keyRow : Model -> List ( Calculator.Types.Key, String, Int ) -> Ui.Element UiId.UiId
+keyRow : Model -> List ( Calculator.Types.Key, String, Int ) -> Ui.Element UiId
 keyRow model row =
     Ui.row
         gap

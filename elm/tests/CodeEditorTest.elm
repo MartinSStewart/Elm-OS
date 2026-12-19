@@ -8,11 +8,11 @@ import Fuzz
 import History.Diff
 import Keyboard
 import Sprite
-import Test
+import Test exposing (Test)
 import Units
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "CodeEditor and CodeEditor.Document"
         [ find
@@ -21,7 +21,7 @@ suite =
         ]
 
 
-find : Test.Test
+find : Test
 find =
     Test.describe "finding"
         [ Test.test "matches ignore case and don't overlap"
@@ -157,7 +157,7 @@ rowsOf columns line =
     go 0 columns 1
 
 
-documentMatchesString : Test.Test
+documentMatchesString : Test
 documentMatchesString =
     Test.fuzz3 (text 400)
         edits
@@ -267,7 +267,7 @@ documentMatchesString =
         )
 
 
-editing : Test.Test
+editing : Test
 editing =
     Test.describe "editing"
         [ Test.fuzz2 (text 200)

@@ -48,12 +48,12 @@ Files are opened from a USB stick: the host mounts sticks read-only under /media
 -}
 
 import App
-import Audio
-import Bytes
+import Audio exposing (Audio)
+import Bytes exposing (Bytes)
 import Bytes.Decode
-import Color
-import Coord
-import Effect
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Effect exposing (Effect)
 import Json.Encode
 import Keyboard
 import LargeData
@@ -66,7 +66,7 @@ import Sprite
 import TextInput
 import Time
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
@@ -202,7 +202,7 @@ keepNotes =
 
 {-| A click on one of the app's buttons, at wall-clock time `now`.
 -}
-onClick : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> ( Model, List Effect.Effect )
+onClick : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> ( Model, List Effect )
 onClick now id model =
     case id of
         MidiViewer.Types.OpenFileButton ->
@@ -374,7 +374,7 @@ isListed name =
 
 {-| A file the browser asked for, read (Nothing: it couldn't be).
 -}
-fileRead : String -> Maybe Bytes.Bytes -> Model -> Model
+fileRead : String -> Maybe Bytes -> Model -> Model
 fileRead path data model =
     case model.browser of
         Just browser ->
@@ -494,7 +494,7 @@ onClickModel now id model =
 {-| A .mid file, read: it is paused at its start, where its start point is too, or it
 couldn't be read (why).
 -}
-loadSong : String -> Bytes.Bytes -> Model -> Result String Model
+loadSong : String -> Bytes -> Model -> Result String Model
 loadSong name data model =
     MidiViewer.MidiFile.fromBytes data
         |> Result.map
@@ -705,7 +705,7 @@ once; which ones changes every few seconds rather than every frame, as the audio
 process is sent the whole description each time it changes.
 
 -}
-audio : Maybe Time.Posix -> Model -> Audio.Audio
+audio : Maybe Time.Posix -> Model -> Audio
 audio now model =
     case model.song of
         Just song ->
@@ -769,7 +769,7 @@ devicesChanged devices model =
 
 {-| Bytes from MIDI input `deviceId`, read at `time`.
 -}
-received : Int -> Time.Posix -> Bytes.Bytes -> Model -> Model
+received : Int -> Time.Posix -> Bytes -> Model -> Model
 received deviceId time data model =
     let
         parser =
@@ -922,7 +922,7 @@ testFact model =
         ]
 
 
-bytesToList : Bytes.Bytes -> List Int
+bytesToList : Bytes -> List Int
 bytesToList bytes =
     Bytes.Decode.decode
         (Bytes.Decode.loop ( Bytes.width bytes, [] )
@@ -949,14 +949,14 @@ limits =
 
 {-| The window, `size` big, at wall-clock time `now` (the last frame's).
 -}
-view : UiId.UiId -> Coord.Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId.UiId
+view : UiId -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
 view closeApp size now model =
     App.smallWindow
         { title = "MIDI", close = closeApp, size = size }
         (rows now model)
 
 
-rows : Maybe Time.Posix -> Model -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
+rows : Maybe Time.Posix -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 rows maybeNow model size =
     let
         width =
@@ -1034,7 +1034,7 @@ rows maybeNow model size =
 
 {-| Looking through a USB stick's folders for a .mid file, in `size`.
 -}
-files : Browser -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
+files : Browser -> Coord Units.UiPixels -> Ui.Element UiId
 files browser size =
     let
         button id label =
@@ -1113,14 +1113,14 @@ files browser size =
         ]
 
 
-openSong : Ui.Element UiId.UiId
+openSong : Ui.Element UiId
 openSong =
     Ui.button { id = UiId.MidiViewer MidiViewer.Types.OpenFileButton, pad = Ui.padXY 6 3 } (hotkeyLabel "" "O" "pen .mid file")
 
 
 {-| Playing the song: where it is, and buttons to move about in it.
 -}
-songControls : Maybe Time.Posix -> Model -> Ui.Element UiId.UiId
+songControls : Maybe Time.Posix -> Model -> Ui.Element UiId
 songControls now model =
     case model.song of
         Just song ->
@@ -1297,7 +1297,7 @@ type alias Layout =
     }
 
 
-layout : Coord.Coord Units.UiPixels -> Layout
+layout : Coord Units.UiPixels -> Layout
 layout size =
     let
         whiteWidth =
@@ -1332,7 +1332,7 @@ lane l note =
         ( l.left + white * l.whiteWidth, l.whiteWidth )
 
 
-pianoRoll : Int -> Coord.Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
+pianoRoll : Int -> Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
 pianoRoll now size model =
     let
         l =
@@ -1477,7 +1477,7 @@ pianoRoll now size model =
 {-| A song's notes falling to the keys: the one at the keys sounds now (`at`, ms into the
 song). The start point is a line across.
 -}
-songRoll : Int -> Coord.Coord Units.UiPixels -> Model -> Song -> List (Sprite.Triangle Units.UiPixels)
+songRoll : Int -> Coord Units.UiPixels -> Model -> Song -> List (Sprite.Triangle Units.UiPixels)
 songRoll at size model song =
     let
         l =
@@ -1610,7 +1610,7 @@ songRoll at size model song =
         ++ keys l keyColor userKey whites blacks
 
 
-keys : Layout -> (MidiViewer.Midi.Note -> Color.Color) -> (MidiViewer.Midi.Note -> Bool) -> List MidiViewer.Midi.Note -> List MidiViewer.Midi.Note -> List (Sprite.Triangle Units.UiPixels)
+keys : Layout -> (MidiViewer.Midi.Note -> Color) -> (MidiViewer.Midi.Note -> Bool) -> List MidiViewer.Midi.Note -> List MidiViewer.Midi.Note -> List (Sprite.Triangle Units.UiPixels)
 keys l keyColor userKey whites blacks =
     let
         -- The bottom of a key the user holds is marked, apart from the colour of a song's note.
@@ -1652,7 +1652,7 @@ keys l keyColor userKey whites blacks =
 {-| A note: `fill` inside a border of `edge`, one pixel thick however long the note is, so
 two notes end to end in a lane can be told apart.
 -}
-borderedRect : Color.Color -> Color.Color -> Float -> Float -> Float -> Float -> List (Sprite.Triangle Units.UiPixels)
+borderedRect : Color -> Color -> Float -> Float -> Float -> Float -> List (Sprite.Triangle Units.UiPixels)
 borderedRect fill edge x y w h =
     rect fill (x + 1) (y + 1) (w - 2) (h - 2)
         ++ rect edge x y w 1
@@ -1661,7 +1661,7 @@ borderedRect fill edge x y w h =
         ++ rect edge (x + w - 1) (y + 1) 1 (h - 2)
 
 
-rect : Color.Color -> Float -> Float -> Float -> Float -> List (Sprite.Triangle Units.UiPixels)
+rect : Color -> Float -> Float -> Float -> Float -> List (Sprite.Triangle Units.UiPixels)
 rect color x y w h =
     [ Sprite.triangle color ( x, y ) ( x + w, y ) ( x + w, y + h )
     , Sprite.triangle color ( x, y ) ( x + w, y + h ) ( x, y + h )

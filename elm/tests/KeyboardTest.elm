@@ -2,10 +2,10 @@ module KeyboardTest exposing (suite)
 
 import Expect
 import Keyboard
-import Test
+import Test exposing (Test)
 
 
-suite : Test.Test
+suite : Test
 suite =
     let
         type_ shift capsLock code =

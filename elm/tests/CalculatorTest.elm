@@ -4,7 +4,7 @@ import Calculator
 import Calculator.Types
 import Expect
 import Keyboard
-import Test
+import Test exposing (Test)
 
 
 {-| Presses keys as typed on a keyboard, plus `n` for ± and `<` for Del.
@@ -27,13 +27,13 @@ run keys =
         |> List.foldl Calculator.press Calculator.init
 
 
-shows : String -> String -> Test.Test
+shows : String -> String -> Test
 shows keys expected =
     Test.test (keys ++ " shows " ++ expected)
         (\_ -> Calculator.display (run keys) |> Expect.equal expected)
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Calculator"
         [ Test.describe "typing"

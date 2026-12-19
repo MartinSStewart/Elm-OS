@@ -13,8 +13,8 @@ writes for them (WireCodecs.elm), so their types can't hold functions.
 
 -}
 
-import Bytes
-import LargeData
+import Bytes exposing (Bytes)
+import LargeData exposing (LargeData)
 import TypeCheck.Run
 import WebViewer.Picture
 
@@ -26,7 +26,7 @@ type Job
     | TypeCheck TypeCheck.Run.Job
       -- A picture the web viewer fetched (a PNG or JPEG file), to decode: the HTTP
       -- body's handle, so the bytes stay in their file rather than in the Model.
-    | DecodePicture (LargeData.LargeData Bytes.Bytes)
+    | DecodePicture (LargeData Bytes)
 
 
 type Answer

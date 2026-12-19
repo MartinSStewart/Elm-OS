@@ -29,15 +29,15 @@ one of the module's declarations is that declaration.
 
 -}
 
-import Array
+import Array exposing (Array)
 import Code.Index
 import Compiler.Core.Annotation
 import Compiler.Core.Snippet
 import Compiler.IR.Source
 import Compiler.Parse.Module
-import Dict
+import Dict exposing (Dict)
 import Formatter
-import Set
+import Set exposing (Set)
 
 
 
@@ -82,7 +82,7 @@ type alias Item =
     , first : Int
     , last : Int
     , refs : List Ref
-    , bound : Set.Set String
+    , bound : Set String
 
     -- Where its own name is written (line and column, from 0): in its annotation and
     -- definition, or after `type` or `type alias`.
@@ -115,14 +115,14 @@ type alias ImportLine =
 
 type alias Parsed =
     { name : String
-    , lines : Array.Array String
+    , lines : Array String
     , exposing_ : Exposing
     , imports : List ImportLine
     , items : List Item
 
     -- Which item each top level name belongs to.
-    , values : Dict.Dict String String
-    , types : Dict.Dict String String
+    , values : Dict String String
+    , types : Dict String String
     }
 
 
@@ -136,7 +136,7 @@ parse name text =
     case Compiler.Parse.Module.fromByteString Compiler.Parse.Module.Application flatText of
         Ok (Compiler.IR.Source.Module data) ->
             let
-                lines : Array.Array String
+                lines : Array String
                 lines =
                     Array.fromList (String.lines flatText)
 
@@ -271,7 +271,7 @@ isRecord (Compiler.Core.Annotation.At _ t) =
             False
 
 
-addValueNames : Item -> Dict.Dict String String -> Dict.Dict String String
+addValueNames : Item -> Dict String String -> Dict String String
 addValueNames item dict =
     case item.kind of
         ValueItem _ ->
@@ -290,7 +290,7 @@ addValueNames item dict =
             dict
 
 
-addTypeNames : Item -> Dict.Dict String String -> Dict.Dict String String
+addTypeNames : Item -> Dict String String -> Dict String String
 addTypeNames item dict =
     case item.kind of
         UnionItem _ ->
@@ -308,7 +308,7 @@ addTypeNames item dict =
 
 {-| The line a declaration starts on, moved up over the `--` comments written just above it.
 -}
-withCommentsAbove : Array.Array String -> Int -> Int
+withCommentsAbove : Array String -> Int -> Int
 withCommentsAbove lines start =
     case Array.get (start - 1) lines of
         Just above ->
@@ -356,7 +356,7 @@ toExposing exposing_ =
 {-| An import written in the module (not one of the default ones, which have no place): it
 runs from its `import` line over the indented lines after it.
 -}
-importLine : Array.Array String -> Compiler.IR.Source.Import -> Maybe ImportLine
+importLine : Array String -> Compiler.IR.Source.Import -> Maybe ImportLine
 importLine lines (Compiler.IR.Source.Import ( _, Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row _) _) name ) maybeAlias ( _, exposing_ )) =
     if row <= 0 then
         Nothing
@@ -371,7 +371,7 @@ importLine lines (Compiler.IR.Source.Import ( _, Compiler.Core.Annotation.At (Co
             }
 
 
-continuedTo : Array.Array String -> Int -> Int
+continuedTo : Array String -> Int -> Int
 continuedTo lines line =
     case Array.get (line + 1) lines of
         Just next ->
@@ -391,7 +391,7 @@ continuedTo lines line =
 
 type alias Found =
     { refs : List Ref
-    , bound : Set.Set String
+    , bound : Set String
     }
 
 
@@ -658,11 +658,11 @@ movesWith name text =
 moving : String -> Parsed -> Result String (List Item)
 moving name parsed =
     let
-        byName : Dict.Dict String Item
+        byName : Dict String Item
         byName =
             Dict.fromList (List.map (\item -> ( item.name, item )) parsed.items)
 
-        grow : List String -> Set.Set String -> Result String (Set.Set String)
+        grow : List String -> Set String -> Result String (Set String)
         grow todo done =
             case todo of
                 [] ->
@@ -701,7 +701,7 @@ moving name parsed =
 {-| The declaration of the module that an unqualified name used by a declaration (that binds
 `bound`) is.
 -}
-ownerIn : Parsed -> Set.Set String -> Ref -> Maybe String
+ownerIn : Parsed -> Set String -> Ref -> Maybe String
 ownerIn parsed bound ref =
     if ref.qualifier /= Nothing then
         Nothing
@@ -735,7 +735,7 @@ change (and the new one), with their new texts, formatted.
 move : { from : String, name : String, to : String } -> List ( String, String ) -> Result String (List ( String, String ))
 move { from, name, to } modules =
     let
-        texts : Dict.Dict String String
+        texts : Dict String String
         texts =
             Dict.fromList modules
     in
@@ -832,12 +832,12 @@ newModule name =
 -}
 type alias Moved =
     { items : List Item
-    , values : Dict.Dict String String
-    , types : Dict.Dict String String
+    , values : Dict String String
+    , types : Dict String String
     }
 
 
-moveTo : Parsed -> List Item -> Parsed -> Bool -> Dict.Dict String String -> Result String (List ( String, String ))
+moveTo : Parsed -> List Item -> Parsed -> Bool -> Dict String String -> Result String (List ( String, String ))
 moveTo source movedItems target isNew texts =
     let
         moved : Moved
@@ -847,7 +847,7 @@ moveTo source movedItems target isNew texts =
             , types = List.foldl addTypeNames Dict.empty movedItems
             }
 
-        movedNames : Set.Set String
+        movedNames : Set String
         movedNames =
             Set.fromList (List.map .name movedItems)
 
@@ -870,7 +870,7 @@ moveTo source movedItems target isNew texts =
         moveWith source moved staying target isNew texts
 
 
-moveWith : Parsed -> Moved -> List Item -> Parsed -> Bool -> Dict.Dict String String -> Result String (List ( String, String ))
+moveWith : Parsed -> Moved -> List Item -> Parsed -> Bool -> Dict String String -> Result String (List ( String, String ))
 moveWith source moved staying target isNew texts =
     let
         targetName : String
@@ -879,7 +879,7 @@ moveWith source moved staying target isNew texts =
 
         -- Projects modules that the source imports with `exposing (..)` or `Type(..)`,
         -- parsed, to tell which names they give.
-        imported : Dict.Dict String Parsed
+        imported : Dict String Parsed
         imported =
             source.imports
                 |> List.filter
@@ -930,7 +930,7 @@ moveWith source moved staying target isNew texts =
         chunks : List String
         chunks =
             let
-                edited : Array.Array String
+                edited : Array String
                 edited =
                     applyInline sourceWithRewrites.inline source.lines
             in
@@ -1196,7 +1196,7 @@ type alias Need =
     }
 
 
-needOf : Parsed -> Dict.Dict String Parsed -> Set.Set String -> Ref -> Maybe Need
+needOf : Parsed -> Dict String Parsed -> Set String -> Ref -> Maybe Need
 needOf source imported bound ref =
     case ref.qualifier of
         Just qualifier ->
@@ -1277,7 +1277,7 @@ qualifierOf i =
 
 {-| Whether an exposed name of module `module_` gives the unqualified name `ref`.
 -}
-gives : Dict.Dict String Parsed -> String -> Ref -> Exposed -> Bool
+gives : Dict String Parsed -> String -> Ref -> Exposed -> Bool
 gives imported module_ ref exposed =
     case ( ref.namespace, exposed ) of
         ( ValueName, ExposedValue name ) ->
@@ -1324,7 +1324,7 @@ forRef ref exposed =
 {-| Imports what the moved code needs into the target, and says how to rewrite each
 qualifier the code writes (`Nothing`: drop it, for the target's own names).
 -}
-addNeeds : List Need -> String -> Work -> ( Work, Dict.Dict String (Maybe String) )
+addNeeds : List Need -> String -> Work -> ( Work, Dict String (Maybe String) )
 addNeeds needs targetName work =
     let
         byModule : List ( String, List Need )
@@ -1518,7 +1518,7 @@ withExposed exposed exposing_ =
             Items (mergeExposed (items ++ exposed))
 
 
-rewriteRef : Dict.Dict String (Maybe String) -> Ref -> Maybe { line : Int, column : Int, length : Int, text : String }
+rewriteRef : Dict String (Maybe String) -> Ref -> Maybe { line : Int, column : Int, length : Int, text : String }
 rewriteRef rewrites ref =
     case ref.qualifier of
         Just qualifier ->
@@ -1542,7 +1542,7 @@ left uses.
 pruneImports : List Need -> List Ref -> Work -> Work
 pruneImports needs refs w =
     let
-        qualifiersUsed : Set.Set String
+        qualifiersUsed : Set String
         qualifiersUsed =
             List.filterMap .qualifier refs |> Set.fromList
 
@@ -1628,7 +1628,7 @@ updateImporter sourceName moved targetName w =
         sourceImports =
             List.filter (\i -> i.module_ == sourceName) parsed.imports
 
-        sourceQualifiers : Set.Set String
+        sourceQualifiers : Set String
         sourceQualifiers =
             Set.fromList (List.map qualifierOf sourceImports)
 
@@ -1680,7 +1680,7 @@ updateImporter sourceName moved targetName w =
                     )
                 |> mergeExposed
 
-        movedNames : Set.Set String
+        movedNames : Set String
         movedNames =
             Set.fromList (List.map .name moved.items)
 
@@ -1715,7 +1715,7 @@ updateImporter sourceName moved targetName w =
                             qualified
             }
 
-        remainingQualifiers : Set.Set String
+        remainingQualifiers : Set String
         remainingQualifiers =
             refs
                 |> List.filterMap
@@ -1777,7 +1777,7 @@ updateImporter sourceName moved targetName w =
         }
 
 
-exposesAnyMoved : Set.Set String -> Exposing -> Bool
+exposesAnyMoved : Set String -> Exposing -> Bool
 exposesAnyMoved movedNames exposing_ =
     case exposing_ of
         Open ->
@@ -1830,7 +1830,7 @@ exposesMoved moved ref exposing_ =
 -- WRITING THE TEXT
 
 
-applyInline : List { line : Int, column : Int, length : Int, text : String } -> Array.Array String -> Array.Array String
+applyInline : List { line : Int, column : Int, length : Int, text : String } -> Array String -> Array String
 applyInline edits lines =
     edits
         |> List.sortBy (\e -> ( e.line, -e.column ))
@@ -1853,11 +1853,11 @@ render isNew targetName w =
 
     else
         let
-            lines : Array.Array String
+            lines : Array String
             lines =
                 applyInline w.inline w.parsed.lines
 
-            importAt : Dict.Dict Int { line : ImportLine, state : ImportState }
+            importAt : Dict Int { line : ImportLine, state : ImportState }
             importAt =
                 Dict.fromList (List.map (\i -> ( i.line.first, i )) w.imports)
 
@@ -2062,10 +2062,10 @@ matching chars depth at =
 
 {-| Refuses the move if a changed module would end up importing itself, through others.
 -}
-checkCycles : Dict.Dict String String -> List ( String, String ) -> Result String (List ( String, String ))
+checkCycles : Dict String String -> List ( String, String ) -> Result String (List ( String, String ))
 checkCycles texts changed =
     let
-        after : Dict.Dict String String
+        after : Dict String String
         after =
             List.foldl (\( name, text ) -> Dict.insert name text) texts changed
 
@@ -2076,7 +2076,7 @@ checkCycles texts changed =
                 |> Maybe.withDefault []
 
         -- A path from `from` back to `start`, if there is one.
-        pathBack : String -> List String -> Set.Set String -> String -> ( Maybe (List String), Set.Set String )
+        pathBack : String -> List String -> Set String -> String -> ( Maybe (List String), Set String )
         pathBack start path seen from =
             List.foldl
                 (\next ( found, seen2 ) ->
@@ -2123,7 +2123,7 @@ constructors keep their names.
 rename : { module_ : String, name : String, newName : String } -> List ( String, String ) -> Result String (List ( String, String ))
 rename { module_, name, newName } modules =
     let
-        texts : Dict.Dict String String
+        texts : Dict String String
         texts =
             Dict.fromList modules
     in
@@ -2287,7 +2287,7 @@ renameExposed item newName exposing_ =
                 )
 
 
-renameIn : Parsed -> Item -> String -> Dict.Dict String String -> Result String (List ( String, String ))
+renameIn : Parsed -> Item -> String -> Dict String String -> Result String (List ( String, String ))
 renameIn source renamed newName texts =
     let
         nameEdit : ( Int, Int ) -> { line : Int, column : Int, length : Int, text : String }
@@ -2372,7 +2372,7 @@ renameInImporter sourceName renamed newName parsed =
         sourceImports =
             List.filter (\i -> i.module_ == sourceName) parsed.imports
 
-        qualifiers : Set.Set String
+        qualifiers : Set String
         qualifiers =
             Set.fromList (List.map qualifierOf sourceImports)
 

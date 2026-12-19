@@ -2,7 +2,7 @@ module CodeSuggestTest exposing (suite)
 
 import Code.Suggest
 import Expect
-import Test
+import Test exposing (Test)
 
 
 header : String
@@ -35,7 +35,7 @@ suggest before =
         |> List.map (\item -> ( item.text, item.replace ))
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Code.Suggest"
         [ Test.test "names of a module"

@@ -1,11 +1,11 @@
 module Bounds exposing (Bounds, fromTopLeftAndSize, intersection, shrink)
 
-import Coord
-import Quantity
+import Coord exposing (Coord)
+import Quantity exposing (Quantity)
 
 
 type alias Bounds units =
-    { topLeft : Coord.Coord units, bottomRight : Coord.Coord units }
+    { topLeft : Coord units, bottomRight : Coord units }
 
 
 intersection : Bounds units -> Bounds units -> Maybe (Bounds units)
@@ -45,7 +45,7 @@ intersection a b =
         Nothing
 
 
-fromTopLeftAndSize : Coord.Coord units -> Coord.Coord units -> Bounds units
+fromTopLeftAndSize : Coord units -> Coord units -> Bounds units
 fromTopLeftAndSize topLeft size =
     { topLeft = topLeft
     , bottomRight = Coord.plus size topLeft
@@ -53,7 +53,7 @@ fromTopLeftAndSize topLeft size =
         |> fix
 
 
-shrink : Quantity.Quantity Int units -> Bounds units -> Bounds units
+shrink : Quantity Int units -> Bounds units -> Bounds units
 shrink amount { topLeft, bottomRight } =
     { topLeft = Coord.plus ( amount, amount ) topLeft
     , bottomRight = bottomRight |> Coord.minus ( amount, amount )

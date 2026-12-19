@@ -26,14 +26,14 @@ updated instead, which keeps its data. Nothing is written until you confirm.
 -}
 
 import App
-import Color
-import Coord
-import Effect
+import Color exposing (Color)
+import Coord exposing (Coord)
+import Effect exposing (Effect)
 import Install.Types
 import Json.Encode
 import Sprite
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
@@ -63,7 +63,7 @@ init =
     }
 
 
-uiId : Install.Types.UiId -> UiId.UiId
+uiId : Install.Types.UiId -> UiId
 uiId =
     UiId.Install
 
@@ -78,7 +78,7 @@ minimumBytes =
 
 {-| The window opened: list the disks again.
 -}
-onAppOpen : Model -> ( Model, List Effect.Effect )
+onAppOpen : Model -> ( Model, List Effect )
 onAppOpen model =
     ( model, [ Effect.ListDisks ] )
 
@@ -90,7 +90,7 @@ onAppClose model =
     { model | confirming = False }
 
 
-onClick : Install.Types.UiId -> Model -> ( Model, List Effect.Effect )
+onClick : Install.Types.UiId -> Model -> ( Model, List Effect )
 onClick id model =
     case id of
         Install.Types.RefreshButton ->
@@ -273,7 +273,7 @@ appSize =
     App.fixed ( App.em 40, Units.ui 560 )
 
 
-view : UiId.UiId -> Model -> Coord.Coord Units.UiPixels -> Ui.Element UiId.UiId
+view : UiId -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 view closeApp model size =
     App.smallWindow2
         { title = "Install Elm OS", close = closeApp }
@@ -286,17 +286,17 @@ small =
     Ui.padXY 6 3
 
 
-button : Install.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId.UiId
+button : Install.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId
 button id label =
     Ui.button2 { id = uiId id, pad = small } (Ui.text2 label)
 
 
-wrapped : String -> Ui.TargetSize -> Ui.Element UiId.UiId
+wrapped : String -> Ui.TargetSize -> Ui.Element UiId
 wrapped =
     wrappedColor Color.textColor
 
 
-wrappedColor : Color.Color -> String -> Ui.TargetSize -> Ui.Element UiId.UiId
+wrappedColor : Color -> String -> Ui.TargetSize -> Ui.Element UiId
 wrappedColor color text target =
     Ui.customTextWrapped
         Sprite.Small
@@ -304,7 +304,7 @@ wrappedColor color text target =
         [ { text = text, color = color, font = App.sans, decorations = [], link = Nothing } ]
 
 
-body : Model -> Ui.TargetSize -> Ui.Element UiId.UiId
+body : Model -> Ui.TargetSize -> Ui.Element UiId
 body model =
     case model.status of
         Just (Install.Types.Running { step, done }) ->
@@ -348,7 +348,7 @@ body model =
                 pickView model
 
 
-pickView : Model -> Ui.TargetSize -> Ui.Element UiId.UiId
+pickView : Model -> Ui.TargetSize -> Ui.Element UiId
 pickView model =
     Ui.columnFromTop 8
         [ Ui.rowFromRight 8
@@ -371,7 +371,7 @@ pickView model =
         ]
 
 
-diskView : Model -> Install.Types.Disk -> Ui.TargetSize -> Ui.Element UiId.UiId
+diskView : Model -> Install.Types.Disk -> Ui.TargetSize -> Ui.Element UiId
 diskView model disk =
     let
         title : String
@@ -393,7 +393,7 @@ diskView model disk =
                         ""
                    )
 
-        note : List (Ui.TargetSize -> Ui.Element UiId.UiId)
+        note : List (Ui.TargetSize -> Ui.Element UiId)
         note =
             case disk.table of
                 Install.Types.Mbr ->
@@ -409,7 +409,7 @@ diskView model disk =
                 Install.Types.NoTable ->
                     []
 
-        actions : List (Ui.TargetSize -> Ui.Element UiId.UiId)
+        actions : List (Ui.TargetSize -> Ui.Element UiId)
         actions =
             if disk.busy then
                 []
@@ -441,7 +441,7 @@ diskView model disk =
         )
 
 
-regionView : Model -> Install.Types.Disk -> Install.Types.Region -> Ui.TargetSize -> Ui.Element UiId.UiId
+regionView : Model -> Install.Types.Disk -> Install.Types.Region -> Ui.TargetSize -> Ui.Element UiId
 regionView model disk region =
     let
         label : String
@@ -581,7 +581,7 @@ erases model choice =
             ""
 
 
-choiceView : Model -> Ui.TargetSize -> Ui.Element UiId.UiId
+choiceView : Model -> Ui.TargetSize -> Ui.Element UiId
 choiceView model =
     case model.chosen of
         Nothing ->
@@ -615,7 +615,7 @@ choiceView model =
                 ]
 
 
-confirmView : Model -> Ui.TargetSize -> Ui.Element UiId.UiId
+confirmView : Model -> Ui.TargetSize -> Ui.Element UiId
 confirmView model =
     case model.chosen of
         Just choice ->

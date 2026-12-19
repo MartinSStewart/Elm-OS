@@ -27,12 +27,12 @@ blocks they are; below that, they are blended (`Sprite.Linear`).
 -}
 
 import Color
-import Coord
-import LargeData
+import Coord exposing (Coord)
+import LargeData exposing (LargeData)
 import ScreenshotViewer.Types
 import Sprite
 import Ui
-import UiId
+import UiId exposing (UiId)
 import Units
 
 
@@ -89,7 +89,7 @@ gap =
 
 {-| How big the biggest preview is: its width and its height, in UI pixels.
 -}
-previewSize : Coord.Coord Units.UiPixels
+previewSize : Coord Units.UiPixels
 previewSize =
     Coord.xy 160 100
 
@@ -114,7 +114,7 @@ headerHeight =
 {-| The size of the area the screenshot is shown in, in a window of the given size
 (UI pixels).
 -}
-areaSize : Coord.Coord Units.UiPixels -> Coord.Coord Units.UiPixels
+areaSize : Coord Units.UiPixels -> Coord Units.UiPixels
 areaSize window =
     Coord.xy
         (max 1 (Coord.xRaw window - 2 * windowPadding - listWidth - gap))
@@ -149,7 +149,7 @@ onAppClose model =
 {-| A click on one of the viewer's buttons. Takes the UI scale of the screen the viewer is
 on, the area the picture is in, and the screenshots.
 -}
-onClick : Units.UiScale -> Coord.Coord Units.UiPixels -> List (LargeData.LargeData Ui.Screenshot) -> ScreenshotViewer.Types.UiId -> Model -> Model
+onClick : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> ScreenshotViewer.Types.UiId -> Model -> Model
 onClick scale area screenshots id model =
     case id of
         ScreenshotViewer.Types.PreviewList ->
@@ -187,7 +187,7 @@ onClick scale area screenshots id model =
 {-| The wheel turned over the picture, with the mouse at the given point of its area:
 zooms in for clicks up (positive), keeping the point under the mouse where it is.
 -}
-wheel : Coord.Coord Units.UiPixels -> Int -> Model -> Model
+wheel : Coord Units.UiPixels -> Int -> Model -> Model
 wheel mouse clicks model =
     zoomAbout (Coord.toTuple mouse |> Tuple.mapBoth toFloat toFloat) (zoomStep ^ toFloat clicks) model
 
@@ -223,7 +223,7 @@ stopDragging model =
 
 {-| The mouse moved by this much (UI pixels): moves the picture with it, if it is held.
 -}
-dragged : Coord.Coord Units.UiPixels -> Model -> Model
+dragged : Coord Units.UiPixels -> Model -> Model
 dragged by model =
     if model.dragging then
         { model | offset = Tuple.mapBoth ((+) (toFloat (Coord.xRaw by))) ((+) (toFloat (Coord.yRaw by))) model.offset }
@@ -235,7 +235,7 @@ dragged by model =
 {-| Zooms to the whole picture in the area, in the middle, on a screen with the given UI
 scale.
 -}
-fit : Units.UiScale -> Coord.Coord Units.UiPixels -> Ui.Screenshot -> Model -> Model
+fit : Units.UiScale -> Coord Units.UiPixels -> Ui.Screenshot -> Model -> Model
 fit scale area screenshot model =
     let
         -- The picture's size in UI pixels of this screen at a zoom of 1.
@@ -270,7 +270,7 @@ uiPerScreenPixel scale =
     1 / toFloat (Units.scaleInt scale)
 
 
-centre : Coord.Coord Units.UiPixels -> ( Float, Float )
+centre : Coord Units.UiPixels -> ( Float, Float )
 centre area =
     ( toFloat (Coord.xRaw area) / 2, toFloat (Coord.yRaw area) / 2 )
 
@@ -306,7 +306,7 @@ nth index list =
 
 {-| The viewer's window, filling a window of the given size (UI pixels).
 -}
-view : UiId.UiId -> Units.UiScale -> Coord.Coord Units.UiPixels -> List (LargeData.LargeData Ui.Screenshot) -> Model -> Ui.Element UiId.UiId
+view : UiId -> Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
 view closeApp scale window screenshots model =
     let
         area =
@@ -348,22 +348,22 @@ view closeApp scale window screenshots model =
         )
 
 
-headerButton : ScreenshotViewer.Types.UiId -> String -> Ui.Element UiId.UiId
+headerButton : ScreenshotViewer.Types.UiId -> String -> Ui.Element UiId
 headerButton id label =
     Ui.button { id = UiId.ScreenshotViewer id, pad = Ui.padXY 6 3 } (text label)
 
 
-closeButton : UiId.UiId -> Ui.Element UiId.UiId
+closeButton : UiId -> Ui.Element UiId
 closeButton closeApp =
     Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (text "Close")
 
 
-text : String -> Ui.Element UiId.UiId
+text : String -> Ui.Element UiId
 text =
     Ui.text
 
 
-previewList : Units.UiScale -> Int -> List (LargeData.LargeData Ui.Screenshot) -> Model -> Ui.Element UiId.UiId
+previewList : Units.UiScale -> Int -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
 previewList scale height screenshots model =
     Ui.viewport
         { id = UiId.ScreenshotViewer ScreenshotViewer.Types.PreviewList
@@ -392,7 +392,7 @@ previewList scale height screenshots model =
         )
 
 
-preview : Units.UiScale -> Model -> Int -> Ui.Screenshot -> Ui.Element UiId.UiId
+preview : Units.UiScale -> Model -> Int -> Ui.Screenshot -> Ui.Element UiId
 preview scale model index screenshot =
     let
         ( w, h ) =
@@ -419,7 +419,7 @@ preview scale model index screenshot =
         )
 
 
-imageArea : Units.UiScale -> Coord.Coord Units.UiPixels -> List (LargeData.LargeData Ui.Screenshot) -> Model -> Ui.Element UiId.UiId
+imageArea : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
 imageArea scale area screenshots model =
     let
         background : List (Sprite.Triangle Units.UiPixels)
@@ -451,7 +451,7 @@ imageArea scale area screenshots model =
 the picture's, with its top left corner at the given point of a box of the given size, and
 cut off at the box.
 -}
-pictureTriangles : Units.UiScale -> Float -> ( Float, Float ) -> Coord.Coord Units.UiPixels -> Ui.Screenshot -> List (Sprite.Triangle Units.UiPixels)
+pictureTriangles : Units.UiScale -> Float -> ( Float, Float ) -> Coord Units.UiPixels -> Ui.Screenshot -> List (Sprite.Triangle Units.UiPixels)
 pictureTriangles scale zoom offset box screenshot =
     let
         ( boxW, boxH ) =

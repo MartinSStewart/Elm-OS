@@ -4,19 +4,19 @@ module WifiTest exposing (suite)
 joined it (Network.reconnect, Network.gotStatus).
 -}
 
-import Effect
+import Effect exposing (Effect)
 import Expect
 import HostMessage
 import Main
-import Network
+import Network exposing (Network)
 import Network.Types
 import Network.Wpa2Password
 import SeqDict
-import Test
+import Test exposing (Test)
 import Unsafe
 
 
-run : List HostMessage.ToElm -> Main.Model -> ( Main.Model, List Effect.Effect )
+run : List HostMessage.ToElm -> Main.Model -> ( Main.Model, List Effect )
 run messages model =
     List.foldl
         (\message ( m, effects ) ->
@@ -26,7 +26,7 @@ run messages model =
         messages
 
 
-connects : List Effect.Effect -> List String
+connects : List Effect -> List String
 connects effects =
     List.filterMap
         (\effect ->
@@ -57,7 +57,7 @@ saved =
         init =
             Main.persistConfig.init
 
-        network : Network.Network
+        network : Network
         network =
             init.network
     in
@@ -78,7 +78,7 @@ status state ssid =
     HostMessage.WifiStatus { state = state, ssid = Network.Types.stringToSsid ssid, ip = Nothing, error = "" }
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Wifi"
         [ Test.test "while idle, a scan with saved networks joins the strongest of them"

@@ -23,18 +23,18 @@ place. So drawing an image never sends anything that the texture has already.
 
 -}
 
-import Array
-import Bytes
+import Array exposing (Array)
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import FlatArray
+import FlatArray exposing (FlatArray)
 
 
 {-| `across` chunks to a row, row by row.
 -}
 type alias Image =
     { across : Int
-    , chunks : Array.Array Chunk
+    , chunks : Array Chunk
     }
 
 
@@ -44,13 +44,13 @@ Color.toInt): what Png and Jpeg decode, and `fromPixels` makes an Image of.
 type alias Pixels =
     { width : Int
     , height : Int
-    , pixels : Array.Array Int
+    , pixels : Array Int
     }
 
 
 type alias Chunk =
     { hash : ( Int, Int )
-    , pixels : Bytes.Bytes
+    , pixels : Bytes
     }
 
 
@@ -61,7 +61,7 @@ chunkSize =
 
 {-| A chunk from its 1024 pixels, row by row, each 0xRRGGBBAA (as Color.toInt).
 -}
-chunkFromPixels : Array.Array Int -> Chunk
+chunkFromPixels : Array Int -> Chunk
 chunkFromPixels pixels =
     { hash = hash pixels
     , pixels = Bytes.Encode.encode (Bytes.Encode.sequence (List.map (Bytes.Encode.unsignedInt32 Bytes.BE) (Array.toList pixels)))
@@ -70,7 +70,7 @@ chunkFromPixels pixels =
 
 {-| A chunk's pixels, as `chunkFromPixels` takes them.
 -}
-chunkPixels : Chunk -> Array.Array Int
+chunkPixels : Chunk -> Array Int
 chunkPixels chunk =
     Bytes.Decode.decode
         (Bytes.Decode.loop ( chunkSize * chunkSize, [] )
@@ -93,7 +93,7 @@ colliding by chance is so unlikely that the same hash is taken to mean the same 
 Plain arithmetic whose every step stays below 2^53, so JavaScript and eco's native code
 agree (Bitwise is 32-bit in one and 64-bit in the other).
 -}
-hash : Array.Array Int -> ( Int, Int )
+hash : Array Int -> ( Int, Int )
 hash pixels =
     let
         ( ( a, b ), c ) =
@@ -157,10 +157,10 @@ type alias Rows =
     { factor : Int
     , width : Int
     , height : Int
-    , sums : FlatArray.FlatArray Int
+    , sums : FlatArray Int
     , inGroup : Int
     , seen : Int
-    , rows : List (FlatArray.FlatArray Int)
+    , rows : List (FlatArray Int)
     }
 
 
@@ -185,7 +185,7 @@ rows limit width height =
 {-| The next row, top to bottom: 4 numbers a pixel, red, green, blue and alpha, each 0
 to 255.
 -}
-addRow : FlatArray.FlatArray Int -> Rows -> Rows
+addRow : FlatArray Int -> Rows -> Rows
 addRow row shrinking =
     let
         factor =
@@ -220,7 +220,7 @@ addRow row shrinking =
 
 {-| `count` of a row's numbers, every 4th from `at`, added up.
 -}
-sumAcross : FlatArray.FlatArray Int -> Int -> Int -> Int -> Int
+sumAcross : FlatArray Int -> Int -> Int -> Int -> Int
 sumAcross row at count sum =
     if count <= 0 then
         sum

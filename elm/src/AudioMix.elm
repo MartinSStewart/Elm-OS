@@ -18,19 +18,19 @@ heap is small, so its own pauses are short.
 -}
 
 import Audio
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import Dict
-import FlatArray
+import Dict exposing (Dict)
+import FlatArray exposing (FlatArray)
 import Postcard
-import Set
+import Set exposing (Set)
 
 
 {-| The voices playing, and the sources they play, by id.
 -}
 type alias Mixer =
-    { sources : Dict.Dict Int Audio.SourceData, voices : List Audio.Voice }
+    { sources : Dict Int Audio.SourceData, voices : List Audio.Voice }
 
 
 init : Mixer
@@ -45,11 +45,11 @@ plays any more are dropped.
 setGraph : List Audio.Voice -> List Audio.SourceData -> Mixer -> Mixer
 setGraph voices newSources mixer =
     let
-        used : Set.Set Int
+        used : Set Int
         used =
             Set.fromList (List.map .source voices)
 
-        sources : Dict.Dict Int Audio.SourceData
+        sources : Dict Int Audio.SourceData
         sources =
             List.foldl (\source -> Dict.insert source.id source) mixer.sources newSources
     in
@@ -60,7 +60,7 @@ setGraph voices newSources mixer =
 clock, as `Time.posixToMillis`, but with a fraction): 16-bit little-endian, left and
 right.
 -}
-mix : { startMs : Float, frames : Int, sampleRate : Int } -> Mixer -> Bytes.Bytes
+mix : { startMs : Float, frames : Int, sampleRate : Int } -> Mixer -> Bytes
 mix request mixer =
     let
         playing : List (List ( Float, Float ))
@@ -382,7 +382,7 @@ voiceSamples request voice source =
                         clamp 0 (frameCount - 1) (hi + 1)
 
                     -- The source's samples from frame `from` to `to`, interleaved.
-                    window : FlatArray.FlatArray Int
+                    window : FlatArray Int
                     window =
                         readFrames source.samples channels from (to - from + 1)
 
@@ -468,7 +468,7 @@ volumeAt time timeline =
 {-| `count` frames of 16-bit samples, from frame `from`. The loop is in the shape eco
 compiles to a plain read loop (a count loop that conses each item as it is read).
 -}
-readFrames : Bytes.Bytes -> Int -> Int -> Int -> FlatArray.FlatArray Int
+readFrames : Bytes -> Int -> Int -> Int -> FlatArray Int
 readFrames samples channels from count =
     let
         n : Int
@@ -496,7 +496,7 @@ readFrames samples channels from count =
 
 {-| The voices, as Effect.Audio carries them.
 -}
-encodeGraph : List Audio.Voice -> Bytes.Bytes
+encodeGraph : List Audio.Voice -> Bytes
 encodeGraph voices =
     Bytes.Encode.encode (Postcard.list encodeVoice voices)
 
@@ -514,7 +514,7 @@ encodeVoice voice =
         ]
 
 
-decodeGraph : Bytes.Bytes -> Maybe (List Audio.Voice)
+decodeGraph : Bytes -> Maybe (List Audio.Voice)
 decodeGraph =
     Bytes.Decode.decode (Postcard.decodeList decodeVoice)
 

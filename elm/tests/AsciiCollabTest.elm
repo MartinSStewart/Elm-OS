@@ -8,19 +8,19 @@ import Array
 import AsciiCollab.Grid
 import AsciiCollab.LocalGrid
 import AsciiCollab.Types
-import Bytes
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Coord
 import Dict
 import Expect
 import SeqSet
-import Test
+import Test exposing (Test)
 import Wire
 import WireCodecs
 
 
-bytesToList : Bytes.Bytes -> List Int
+bytesToList : Bytes -> List Int
 bytesToList bytes =
     Bytes.Decode.decode
         (Bytes.Decode.loop ( Bytes.width bytes, [] )
@@ -36,7 +36,7 @@ bytesToList bytes =
         |> Maybe.withDefault []
 
 
-listToBytes : List Int -> Bytes.Bytes
+listToBytes : List Int -> Bytes
 listToBytes list =
     Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list))
 
@@ -89,7 +89,7 @@ typed char localPosition =
         }
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "ascii-collab"
         [ Test.test "ConnectToBackend is the bytes ascii-collab.app answered (tag 1, Bounds' fields max then min, Quantities tagged 0)"

@@ -6,7 +6,7 @@ The hue is its degrees / 360, CIELAB's L its value / 100 and its a and b their v
 A colour that CIELAB has but the screen can't show is cut to the nearest one that it can.
 -}
 
-import Color
+import Color exposing (Color)
 import Paint.Types
 
 
@@ -52,7 +52,7 @@ channelText space channel value =
 
 {-| The channels of a colour (its transparency isn't one of them).
 -}
-toChannels : Paint.Types.Space -> Color.Color -> ( Float, Float, Float )
+toChannels : Paint.Types.Space -> Color -> ( Float, Float, Float )
 toChannels space color =
     let
         ( r, g, b ) =
@@ -74,7 +74,7 @@ toChannels space color =
 
 {-| The colour with these channels and this transparency (0 to 255).
 -}
-fromChannels : Paint.Types.Space -> Int -> ( Float, Float, Float ) -> Color.Color
+fromChannels : Paint.Types.Space -> Int -> ( Float, Float, Float ) -> Color
 fromChannels space alpha ( a, b, c ) =
     let
         ( r, g, bl ) =
@@ -97,7 +97,7 @@ fromChannels space alpha ( a, b, c ) =
     Color.rgba255 (byte r) (byte g) (byte bl) alpha
 
 
-rgbOf : Color.Color -> ( Float, Float, Float )
+rgbOf : Color -> ( Float, Float, Float )
 rgbOf color =
     let
         n =

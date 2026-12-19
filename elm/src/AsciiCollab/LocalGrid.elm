@@ -14,20 +14,20 @@ the server sends a change back it is dropped from the local ones, so each counts
 
 import AsciiCollab.Grid
 import AsciiCollab.Types
-import Coord
-import Dict
-import SeqSet
+import Coord exposing (Coord)
+import Dict exposing (Dict)
+import SeqSet exposing (SeqSet)
 
 
 type alias LocalGrid =
     { grid : AsciiCollab.Types.Grid
-    , undoHistory : List (Dict.Dict ( Int, Int ) Int)
-    , redoHistory : List (Dict.Dict ( Int, Int ) Int)
+    , undoHistory : List (Dict ( Int, Int ) Int)
+    , redoHistory : List (Dict ( Int, Int ) Int)
     , user : AsciiCollab.Types.UserId
-    , hiddenUsers : SeqSet.SeqSet AsciiCollab.Types.UserId
-    , adminHiddenUsers : SeqSet.SeqSet AsciiCollab.Types.UserId
+    , hiddenUsers : SeqSet AsciiCollab.Types.UserId
+    , adminHiddenUsers : SeqSet AsciiCollab.Types.UserId
     , viewBounds : AsciiCollab.Types.Bounds AsciiCollab.Types.CellUnit
-    , undoCurrent : Dict.Dict ( Int, Int ) Int
+    , undoCurrent : Dict ( Int, Int ) Int
     }
 
 
@@ -132,7 +132,7 @@ msgEqual localMsg serverMsg =
             localMsg == serverMsg
 
 
-incrementUndoCurrent : { a | cellPosition : Coord.Coord units } -> Dict.Dict ( Int, Int ) Int -> Dict.Dict ( Int, Int ) Int
+incrementUndoCurrent : { a | cellPosition : Coord units } -> Dict ( Int, Int ) Int -> Dict ( Int, Int ) Int
 incrementUndoCurrent gridChange undoCurrent =
     Dict.update
         (Coord.toTuple gridChange.cellPosition)
@@ -140,7 +140,7 @@ incrementUndoCurrent gridChange undoCurrent =
         undoCurrent
 
 
-toggleSet : a -> SeqSet.SeqSet a -> SeqSet.SeqSet a
+toggleSet : a -> SeqSet a -> SeqSet a
 toggleSet value set =
     if SeqSet.member value set then
         SeqSet.remove value set

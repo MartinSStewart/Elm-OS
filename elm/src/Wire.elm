@@ -116,21 +116,21 @@ JSON text, as a String.
 
 -}
 
-import Array
-import Bytes
+import Array exposing (Array)
+import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
-import Date
-import Dict
+import Date exposing (Date)
+import Dict exposing (Dict)
 import Interned
 import Json.Decode
 import Json.Encode
-import Kv
-import LargeData
-import Quantity
-import SeqDict
-import SeqSet
-import Set
+import Kv exposing (Kv)
+import LargeData exposing (LargeData)
+import Quantity exposing (Quantity)
+import SeqDict exposing (SeqDict)
+import SeqSet exposing (SeqSet)
+import Set exposing (Set)
 import Time
 
 
@@ -142,12 +142,12 @@ type alias Decoder a =
     Bytes.Decode.Decoder a
 
 
-toBytes : Value -> Bytes.Bytes
+toBytes : Value -> Bytes
 toBytes =
     Bytes.Encode.encode
 
 
-fromBytes : Decoder a -> Bytes.Bytes -> Maybe a
+fromBytes : Decoder a -> Bytes -> Maybe a
 fromBytes =
     Bytes.Decode.decode
 
@@ -232,7 +232,7 @@ encodeString s =
     Bytes.Encode.sequence [ encodeInt (Bytes.Encode.getStringWidth s), Bytes.Encode.string s ]
 
 
-encodeBytes : Bytes.Bytes -> Value
+encodeBytes : Bytes -> Value
 encodeBytes bytes =
     Bytes.Encode.sequence [ encodeInt (Bytes.width bytes), Bytes.Encode.bytes bytes ]
 
@@ -242,7 +242,7 @@ encodeBytes bytes =
 says which format the file is in, so a later version can read it with the decoder of the types
 that wrote it and the migrations since (`decodeLargeData`).
 -}
-encodeLargeData : String -> Int -> (a -> Value) -> Decoder a -> LargeData.LargeData a -> Value
+encodeLargeData : String -> Int -> (a -> Value) -> Decoder a -> LargeData a -> Value
 encodeLargeData typeName format enc dec data =
     encodeString (LargeData.store typeName format (\value -> Bytes.Encode.encode (enc value)) dec data)
 
@@ -288,27 +288,27 @@ encodeList enc list =
     Bytes.Encode.sequence (encodeInt (List.length list) :: List.map enc list)
 
 
-encodeArray : (a -> Value) -> Array.Array a -> Value
+encodeArray : (a -> Value) -> Array a -> Value
 encodeArray enc array =
     encodeList enc (Array.toList array)
 
 
-encodeSet : (comparable -> Value) -> Set.Set comparable -> Value
+encodeSet : (comparable -> Value) -> Set comparable -> Value
 encodeSet enc set =
     encodeList enc (Set.toList set)
 
 
-encodeSeqSet : (a -> Value) -> SeqSet.SeqSet a -> Value
+encodeSeqSet : (a -> Value) -> SeqSet a -> Value
 encodeSeqSet enc set =
     encodeList enc (SeqSet.toList set)
 
 
-encodeDict : (comparable -> Value) -> (v -> Value) -> Dict.Dict comparable v -> Value
+encodeDict : (comparable -> Value) -> (v -> Value) -> Dict comparable v -> Value
 encodeDict encKey encValue dict =
     encodeList (encodeTuple2 encKey encValue) (Dict.toList dict)
 
 
-encodeSeqDict : (k -> Value) -> (v -> Value) -> SeqDict.SeqDict k v -> Value
+encodeSeqDict : (k -> Value) -> (v -> Value) -> SeqDict k v -> Value
 encodeSeqDict encKey encValue dict =
     encodeList (encodeTuple2 encKey encValue) (SeqDict.toList dict)
 
@@ -316,7 +316,7 @@ encodeSeqDict encKey encValue dict =
 {-| In the order Kv.foldUnordered visits the entries, which differs between the native and the
 JavaScript build: the bytes may differ, but each decodes to the same Kv.
 -}
-encodeKv : (k -> Value) -> (v -> Value) -> Kv.Kv k v -> Value
+encodeKv : (k -> Value) -> (v -> Value) -> Kv k v -> Value
 encodeKv encKey encValue kv =
     encodeList (encodeTuple2 encKey encValue) (Kv.foldUnordered (\k v acc -> ( k, v ) :: acc) [] kv)
 
@@ -351,12 +351,12 @@ encodeTuple3 encA encB encC ( a, b, c ) =
     Bytes.Encode.sequence [ encA a, encB b, encC c ]
 
 
-encodeQuantity : (number -> Value) -> Quantity.Quantity number units -> Value
+encodeQuantity : (number -> Value) -> Quantity number units -> Value
 encodeQuantity enc quantity =
     Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 0, enc (Quantity.unwrap quantity) ]
 
 
-encodeDate : Date.Date -> Value
+encodeDate : Date -> Value
 encodeDate date =
     Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 0, encodeInt (Date.toRataDie date) ]
 
@@ -366,7 +366,7 @@ encodePosix time =
     encodeInt (Time.posixToMillis time)
 
 
-encodeSnapshotDate : Date.Date -> Value
+encodeSnapshotDate : Date -> Value
 encodeSnapshotDate date =
     Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 0, encodeSnapshotInt (Date.toRataDie date) ]
 
@@ -477,7 +477,7 @@ decodeString =
     decodeInt |> Bytes.Decode.andThen Bytes.Decode.string
 
 
-decodeBytes : Decoder Bytes.Bytes
+decodeBytes : Decoder Bytes
 decodeBytes =
     decodeInt |> Bytes.Decode.andThen Bytes.Decode.bytes
 
@@ -490,7 +490,7 @@ migrations). With no `older` (a frozen version's codec, which only migrations us
 value can't be read at all, only passed on (`LargeData.migrate`): every file is read by the
 running build's types, so every value is migrated the same way.
 -}
-decodeLargeData : String -> Int -> Maybe (Int -> Maybe (Bytes.Bytes -> Maybe Bytes.Bytes)) -> Decoder a -> Decoder (LargeData.LargeData a)
+decodeLargeData : String -> Int -> Maybe (Int -> Maybe (Bytes -> Maybe Bytes)) -> Decoder a -> Decoder (LargeData a)
 decodeLargeData typeName format older dec =
     decodeString
         |> Bytes.Decode.andThen
@@ -533,7 +533,7 @@ decodeLargeData typeName format older dec =
 `key` names its copy in the build's assets, saved as `encodeBytes` writes it, read with
 `dec` when it is first used.
 -}
-asset : String -> Decoder a -> String -> LargeData.LargeData a
+asset : String -> Decoder a -> String -> LargeData a
 asset typeName dec key =
     LargeData.asset typeName (Bytes.Decode.decode dec) key
 
@@ -604,27 +604,27 @@ decodeList dec =
             )
 
 
-decodeArray : Decoder a -> Decoder (Array.Array a)
+decodeArray : Decoder a -> Decoder (Array a)
 decodeArray dec =
     Bytes.Decode.map Array.fromList (decodeList dec)
 
 
-decodeSet : Decoder comparable -> Decoder (Set.Set comparable)
+decodeSet : Decoder comparable -> Decoder (Set comparable)
 decodeSet dec =
     Bytes.Decode.map Set.fromList (decodeList dec)
 
 
-decodeSeqSet : Decoder a -> Decoder (SeqSet.SeqSet a)
+decodeSeqSet : Decoder a -> Decoder (SeqSet a)
 decodeSeqSet dec =
     Bytes.Decode.map SeqSet.fromList (decodeList dec)
 
 
-decodeDict : Decoder comparable -> Decoder v -> Decoder (Dict.Dict comparable v)
+decodeDict : Decoder comparable -> Decoder v -> Decoder (Dict comparable v)
 decodeDict decKey decValue =
     Bytes.Decode.map Dict.fromList (decodeList (decodeTuple2 decKey decValue))
 
 
-decodeSeqDict : Decoder k -> Decoder v -> Decoder (SeqDict.SeqDict k v)
+decodeSeqDict : Decoder k -> Decoder v -> Decoder (SeqDict k v)
 decodeSeqDict decKey decValue =
     Bytes.Decode.map SeqDict.fromList (decodeList (decodeTuple2 decKey decValue))
 
@@ -645,7 +645,7 @@ decodeInterner dec =
     Bytes.Decode.map (List.foldl (\a interner -> Tuple.second (Interned.intern a interner)) Interned.empty) (decodeList dec)
 
 
-decodeKv : Decoder k -> Decoder v -> Decoder (Kv.Kv k v)
+decodeKv : Decoder k -> Decoder v -> Decoder (Kv k v)
 decodeKv decKey decValue =
     Bytes.Decode.map Kv.fromList (decodeList (decodeTuple2 decKey decValue))
 
@@ -694,7 +694,7 @@ decodeTuple3 decA decB decC =
     Bytes.Decode.map3 (\a b c -> ( a, b, c )) decA decB decC
 
 
-decodeQuantity : Decoder number -> Decoder (Quantity.Quantity number units)
+decodeQuantity : Decoder number -> Decoder (Quantity number units)
 decodeQuantity dec =
     decodeCustom
         (\tag ->
@@ -706,7 +706,7 @@ decodeQuantity dec =
         )
 
 
-decodeDate : Decoder Date.Date
+decodeDate : Decoder Date
 decodeDate =
     decodeCustom
         (\tag ->
@@ -723,7 +723,7 @@ decodePosix =
     Bytes.Decode.map Time.millisToPosix decodeInt
 
 
-decodeSnapshotDate : Decoder Date.Date
+decodeSnapshotDate : Decoder Date
 decodeSnapshotDate =
     decodeCustom
         (\tag ->

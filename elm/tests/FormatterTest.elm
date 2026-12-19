@@ -4,11 +4,11 @@ import CodeEditor
 import Expect
 import Formatter
 import Sprite
-import Test
+import Test exposing (Test)
 import Units
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Formatter and formatting in the editor"
         [ Test.test "formats a module as elm-format does"

@@ -4,16 +4,16 @@ module ImageDecodeTest exposing (suite)
 from them.
 -}
 
-import Array
-import Bytes
+import Array exposing (Array)
+import Bytes exposing (Bytes)
 import Bytes.Encode
 import Expect
 import Jpeg
 import Png
-import Test
+import Test exposing (Test)
 
 
-suite : Test.Test
+suite : Test
 suite =
     Test.describe "Png and Jpeg"
         [ Test.test "png rgba" (\_ -> check 0 25 19 (bytes file0) (Png.decode 1000) pixels0)
@@ -35,7 +35,7 @@ suite =
         ]
 
 
-check : Int -> Int -> Int -> Bytes.Bytes -> (Bytes.Bytes -> Result String { width : Int, height : Int, pixels : Array.Array Int }) -> List Int -> Expect.Expectation
+check : Int -> Int -> Int -> Bytes -> (Bytes -> Result String { width : Int, height : Int, pixels : Array Int }) -> List Int -> Expect.Expectation
 check tolerance width height data decode expected =
     case decode data of
         Ok picture ->
@@ -58,7 +58,7 @@ check tolerance width height data decode expected =
             Expect.fail error
 
 
-bytes : List Int -> Bytes.Bytes
+bytes : List Int -> Bytes
 bytes list =
     Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list))
 
