@@ -6,11 +6,11 @@ import Bytes.Encode as BE
 import Color
 import Drawing exposing (Kind(..))
 import Expect
-import Png
-import PngEncode
 import Sha256
 import Test exposing (Test)
 import VectorEditor.Shape as Shape
+import WebP
+import WebPEncode
 
 
 suite : Test
@@ -34,16 +34,21 @@ suite =
                 (Drawing.save "x" { width = 1, height = 1 } (BE.encode (BE.string "abc"))).key
                     |> Expect.equal (Sha256.hex (BE.encode (BE.sequence [ BE.unsignedInt8 6, BE.string "abc" ])) ++ "-u-0")
             )
-        , Test.describe "PNG files read back as they were written"
+        , Test.describe "WebP files read back as they were written"
             (List.map
                 (\( name, picture ) ->
                     Test.test name
                         (\_ ->
-                            Png.decode 100000 (PngEncode.encode picture)
-                                |> Expect.equal (Ok picture)
+                            WebP.decode (WebPEncode.encode picture)
+                                |> Maybe.map WebP.toPixels
+                                |> Expect.equal (Just picture)
                         )
                 )
                 [ ( "flat", { width = 70, height = 5, pixels = Array.repeat 350 0xFFFFFFFF } )
+                , ( "one clear pixel", { width = 1, height = 1, pixels = Array.repeat 1 0 } )
+                , ( "one pixel", { width = 1, height = 1, pixels = Array.repeat 1 0x336699FF } )
+                , ( "two colours", { width = 9, height = 1, pixels = Array.initialize 9 (\i -> 0xFF0000FF + modBy 2 i) } )
+                , ( "every pixel different, big", { width = 300, height = 200, pixels = Array.initialize 60000 (\i -> i * 2654435761 |> modBy 4294967296) } )
                 , ( "every pixel different", { width = 13, height = 11, pixels = Array.initialize 143 (\i -> i * 2654435 |> modBy 4294967296) } )
                 , ( "stripes down", { width = 40, height = 30, pixels = Array.initialize 1200 (\i -> modBy 40 i * 99991 + 255) } )
                 , ( "a drawing"
@@ -65,7 +70,7 @@ suite =
                   )
                 ]
             )
-        , Test.test "a drawing's PNG is small"
+        , Test.test "a drawing's WebP file is small"
             (\_ ->
                 let
                     pixels =
@@ -78,10 +83,10 @@ suite =
                                     0xFFFFFFFF
                             )
                 in
-                PngEncode.encode { width = 640, height = 384, pixels = pixels }
+                WebPEncode.encode { width = 640, height = 384, pixels = pixels }
                     |> Bytes.width
-                    -- 983,040 bytes of pixels; deflate's fixed codes take 13 bits at the least for each 258.
-                    |> Expect.atMost 10000
+                    -- 983,040 bytes of pixels, nearly all in copies of 4096 pixels.
+                    |> Expect.atMost 300
             )
         , Test.test "function names: spaces become underscores, other characters go, sprite_ goes first"
             (\_ ->

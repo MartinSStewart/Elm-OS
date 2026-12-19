@@ -14,7 +14,7 @@
 //!
 //! Only the host writes here: Elm's files are directly in /data (persist.rs).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::persist;
 
@@ -296,6 +296,38 @@ pub fn copy_assets(from: &Build, name: &str) -> std::io::Result<()> {
         }
         Ok(())
     })
+}
+
+/// Adds to build `name`'s assets the files of directory `from` named in `names` that they
+/// haven't got (pictures saved here that the build's sources draw, build.rs): linked, or
+/// copied where that fails. A name `from` hasn't got is left out.
+pub fn add_assets(name: &str, from: &Path, names: &[String]) -> std::io::Result<()> {
+    if !valid_name(name) {
+        return Err(std::io::Error::other(format!("{name:?} isn't a build name")));
+    }
+    let dir = persist::Disk::path(&format!("programs/{name}")).join("assets");
+    std::fs::create_dir_all(&dir)?;
+    let mut added = false;
+    for file in names {
+        if file.is_empty() || file.starts_with('.') || file.contains('/') {
+            return Err(std::io::Error::other(format!("{file:?} isn't an asset's name")));
+        }
+        let (source, to) = (from.join(file), dir.join(file));
+        if to.exists() || !source.is_file() {
+            continue;
+        }
+        if std::fs::hard_link(&source, &to).is_err() {
+            let part = dir.join(format!("{file}.part"));
+            std::fs::copy(&source, &part)?;
+            std::fs::File::open(&part)?.sync_all()?;
+            std::fs::rename(&part, &to)?;
+        }
+        added = true;
+    }
+    if added {
+        std::fs::File::open(&dir)?.sync_all()?;
+    }
+    Ok(())
 }
 
 fn install_assets_with(name: &str, fill: impl FnOnce(&std::path::Path) -> std::io::Result<()>) -> std::io::Result<()> {

@@ -1,4 +1,4 @@
-module WebP exposing (Image, decode, pixel)
+module WebP exposing (Image, cacheIndex, decode, pixel, planeDistance, toPixels)
 
 {-| Lossless WebP (VP8L) pictures: what the sprites in elm/assets/Sprites and the pixel font
 in elm/assets/Fonts are saved as. Lossy WebP (VP8) isn't read.
@@ -38,6 +38,16 @@ pixel x y image =
                 Array.get (y * image.width + x) image.argb |> Maybe.withDefault 0
     in
     { red = channel 16 p, green = channel 8 p, blue = channel 0 p, alpha = channel 24 p }
+
+
+{-| The picture's pixels as Image.Pixels has them: each 0xRRGGBBAA.
+-}
+toPixels : Image -> { width : Int, height : Int, pixels : Array Int }
+toPixels image =
+    { width = image.width
+    , height = image.height
+    , pixels = Array.map (\p -> modBy 16777216 p * 256 + p // 16777216) image.argb
+    }
 
 
 {-| A WebP file's picture, if it is a lossless one this can read.

@@ -441,9 +441,35 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
         // The running build's assets: the sources' Assets modules are its (tools/wire stops
         // a build whose assets' types changed, which only a computer's `make` can remake).
         programs::copy_assets(&running_build, &name).map_err(|e| fail("Installing the quick build", format!("copying the assets: {e}")))?;
+        give_pictures(&name).map_err(|e| fail("Installing the quick build", format!("copying the pictures: {e}")))?;
         programs::install_js(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the quick build", e.to_string()))?;
     }
     Ok(Quick { name: Some(name), shape, js_hash, wire, types_changed, commit })
+}
+
+/// Gives build `name` the files of the pictures saved in Paint and the Vector editor that
+/// its sources draw (elm/src/Drawings.elm, which the Code app writes: Drawing.elm). Until a
+/// commit puts them in elm/assets they are only the Model's LargeData files, which go once
+/// the Model no longer holds them (a picture deleted), and a build that drew one then
+/// would stop. So it gets its own link to each.
+fn give_pictures(name: &str) -> std::io::Result<()> {
+    let drawings = match std::fs::read_to_string(sources_dir().join("src").join("Drawings.elm")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    programs::add_assets(name, &persist::large_data_dir(), &picture_files(&drawings))
+}
+
+/// The files the pictures in Drawings are read from: each picture's key is
+/// `"<SHA-256 in hex>-u-0"` (Drawing.elm), and its file is named by the SHA-256.
+fn picture_files(drawings: &str) -> Vec<String> {
+    drawings
+        .split('"')
+        .filter_map(|part| part.strip_suffix("-u-0"))
+        .filter(|sha| sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Makes `to` hold what `from` holds (but eco-stuff), under `rel`: files whose bytes are
@@ -660,6 +686,7 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
     }
     let manifest = manifest(&quick.shape, &quick.js_hash, quick.types_changed, quick.commit.as_deref());
     programs::copy_assets(&elm::running_build(), &name).map_err(|e| fail("Installing the build", format!("copying the assets: {e}")))?;
+    give_pictures(&name).map_err(|e| fail("Installing the build", format!("copying the pictures: {e}")))?;
     programs::install(&name, &bytes, &manifest.to_string()).map_err(|e| fail("Installing the build", e.to_string()))?;
     Ok(name)
 }
@@ -1073,6 +1100,16 @@ pub fn mount_tools() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picture_files_are_the_keys_in_drawings() {
+        let sha = "0123456789abcdef".repeat(4);
+        let drawings = format!(
+            "all =\n    [ ( \"sprite_a\", Drawing.painted 3 4 \"{sha}-u-0\" \"a \\\"b\\\"\" )\n    , ( \"sprite_c\", Drawing.vector \"{}-u-0\" \"x-u-0\" )\n    ]\n",
+            sha.to_uppercase()
+        );
+        assert_eq!(picture_files(&drawings), vec![sha]);
+    }
 
     #[test]
     fn killed_tools_are_told_apart() {

@@ -58,8 +58,6 @@ import Image exposing (Image)
 import LargeData
 import Paint.ColorSpace as ColorSpace
 import Paint.Types exposing (Space(..))
-import Png
-import PngEncode
 import Set exposing (Set)
 import Sprite exposing (Font(..), FontSize(..), Style(..))
 import SpritePictures
@@ -68,6 +66,8 @@ import TextInput
 import Ui exposing (Element)
 import UiId exposing (UiId(..))
 import Units exposing (UiPixels)
+import WebP
+import WebPEncode
 
 
 type alias Model =
@@ -117,7 +117,7 @@ type alias Model =
     }
 
 
-{-| A picture kept with Save: the canvas as it was, as a PNG file, under a name. The file
+{-| A picture kept with Save: the canvas as it was, as a lossless WebP file, under a name. The file
 is LargeData, so it needn't stay in memory, and code can draw it (Drawing.elm).
 -}
 type alias Saved =
@@ -992,7 +992,7 @@ save typedName model =
 
         saved : Saved
         saved =
-            Drawing.save name { width = pixels.width, height = pixels.height } (PngEncode.encode pixels)
+            Drawing.save name { width = pixels.width, height = pixels.height } (WebPEncode.encode pixels)
     in
     { model
         | saved = saved :: List.filter (\other -> other.name /= name) model.saved
@@ -1053,11 +1053,15 @@ openSaved : Coord UiPixels -> String -> Model -> Model
 openSaved windowSize name model =
     case List.filter (\saved -> saved.name == name) model.saved of
         saved :: _ ->
-            case Png.decode 100000 (LargeData.get saved.file) of
-                Ok picture ->
-                    openPicture windowSize picture.width picture.height picture.pixels model
+            case WebP.decode (LargeData.get saved.file) of
+                Just picture ->
+                    let
+                        pixels =
+                            WebP.toPixels picture
+                    in
+                    openPicture windowSize pixels.width pixels.height pixels.pixels model
 
-                Err _ ->
+                Nothing ->
                     model
 
         [] ->

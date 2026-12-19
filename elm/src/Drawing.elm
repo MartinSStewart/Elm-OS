@@ -22,7 +22,7 @@ module Drawing exposing
 a function of the generated module Drawings (`drawingsModule`), named after it, such as
 `Drawings.sprite_My_cat`, which `view` draws.
 
-A saved picture is a file: a PNG from Paint, a JSON file from the Vector editor
+A saved picture is a file: a lossless WebP from Paint (WebPEncode), a JSON file from the Vector editor
 (VectorEditor.Shape). The Model keeps it as `LargeData Bytes`, which a snapshot writes to
 the program's own files under the SHA-256 of its bytes as Wire writes them (its length,
 then itself). tools/assets/gen.js names each file of elm/assets the same way, so the key
@@ -38,12 +38,12 @@ import Bytes.Encode as BE
 import Coord exposing (Coord)
 import Image exposing (Image)
 import LargeData exposing (LargeData)
-import Png
 import Sha256
 import Sprite
 import Ui exposing (Element)
 import Units exposing (UiPixels)
 import VectorEditor.Shape as Shape
+import WebP
 import Wire
 
 
@@ -143,7 +143,7 @@ view scale (Drawing entry) =
             Ui.image
                 { size = shown
                 , scale = scale
-                , image = LargeData.get (Wire.asset "Drawing.Painted" pngImage entry.key)
+                , image = LargeData.get (Wire.asset "Drawing.Painted" webpImage entry.key)
                 , sampling = Sprite.Nearest
                 }
 
@@ -157,16 +157,16 @@ view scale (Drawing entry) =
                 }
 
 
-pngImage : Wire.Decoder Image
-pngImage =
+webpImage : Wire.Decoder Image
+webpImage =
     Wire.decodeBytes
         |> BD.andThen
             (\bytes ->
-                case Png.decode 100000 bytes of
-                    Ok pixels ->
-                        BD.succeed (Image.fromPixels pixels)
+                case WebP.decode bytes of
+                    Just picture ->
+                        BD.succeed (Image.fromPixels (WebP.toPixels picture))
 
-                    Err _ ->
+                    Nothing ->
                         Wire.fail
             )
 
@@ -210,7 +210,7 @@ assetPath entry =
         ++ identifier entry.name
         ++ (case entry.kind of
                 Painted ->
-                    ".png"
+                    ".webp"
 
                 Vector ->
                     ".json"
