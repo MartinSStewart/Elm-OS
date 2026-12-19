@@ -7,7 +7,9 @@ module CodeEditor exposing
     , Style
     , Underlines
     , caretPosition
+    , completeBeforeCursor
     , cursorLineAndColumn
+    , header
     , init
     , insertAtLines
     , isSaved
@@ -36,6 +38,7 @@ module CodeEditor exposing
     , size
     , syncChanges
     , text
+    , textBeforeCursor
     , view
     , withText
     )
@@ -248,6 +251,51 @@ text model =
 selectedText : Model -> String
 selectedText model =
     Document.slice (selectionMin model) (selectionMax model) model.document
+
+
+{-| The text of the cursor's line before the cursor ("" when there is a selection).
+-}
+textBeforeCursor : Model -> String
+textBeforeCursor model =
+    if model.cursorSize /= 0 then
+        ""
+
+    else
+        let
+            ( line, column ) =
+                Document.position model.cursorPosition model.document
+        in
+        String.left column (Document.line line model.document).text
+
+
+{-| The first lines of the text, up to the last `import` among them: the module's imports.
+-}
+header : Model -> String
+header model =
+    let
+        lines : List String
+        lines =
+            List.range 0 (min 199 (Document.lineCount model.document - 1))
+                |> List.map (\n -> (Document.line n model.document).text)
+
+        lastImport : Int
+        lastImport =
+            lines
+                |> List.indexedMap Tuple.pair
+                |> List.filter (\( _, line ) -> String.startsWith "import " line)
+                |> List.map Tuple.first
+                |> List.maximum
+                |> Maybe.withDefault -1
+    in
+    String.join "\n" (List.take (lastImport + 1) lines)
+
+
+{-| Replaces the `length` characters before the cursor with `replacement`, as one change to
+undo.
+-}
+completeBeforeCursor : Style -> Int -> String -> Model -> Model
+completeBeforeCursor style length replacement model =
+    replaceRanges style replacement [ ( model.cursorPosition - length, model.cursorPosition ) ] model
 
 
 {-| The cursor's line and column (from 0).

@@ -3861,6 +3861,15 @@ codeKey key model =
     if model.alt && key == Keyboard.Enter then
         ( { model | code = Code.openActions model.uiState model.code }, [] )
 
+    else if key == Keyboard.Tab && not model.ctrl && not model.alt && not model.shift then
+        -- Tab takes the top suggestion if there is one (the arrows never touch them).
+        case Code.acceptSuggestion (codeStyle model) model.uiState model.code of
+            Just uiState ->
+                ( { model | uiState = uiState }, [] )
+
+            Nothing ->
+                ( codeEditorKey (codeStyle model) key model, [] )
+
     else if model.ctrl && key == Keyboard.Character "s" then
         let
             ( savedCode, uiState ) =
@@ -4884,6 +4893,7 @@ appConfig app model =
                         (Code.moduleSearchText model.uiState)
                         (Maybe.map .build model.system |> Maybe.withDefault "")
                         model.upgradingTo
+                        (model.uiState.focus == Just (Code Code.Types.Input))
                         model.typeCheck
                         model.code
             , limits = Code.appSize

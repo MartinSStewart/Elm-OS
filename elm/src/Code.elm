@@ -1,5 +1,6 @@
 module Code exposing
     ( Model
+    , acceptSuggestion
     , actionsKey
     , afterEvent
     , appSize
@@ -78,6 +79,7 @@ import Code.GitHub
 import Code.Index
 import Code.Locals
 import Code.Move
+import Code.Suggest
 import Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Git, GitStatus(..), Place, UiId(..), UsageList)
 import CodeEditor
 import Color
@@ -2635,10 +2637,11 @@ view :
     -> String
     -> String
     -> Maybe String
+    -> Bool
     -> TypeCheckCache
     -> Model
     -> Element UiId.UiId
-view closeApp lazyCache windowSize input moveTarget searchTyped running switchingTo typeCheck model =
+view closeApp lazyCache windowSize input moveTarget searchTyped running switchingTo codeFocused typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -2906,6 +2909,7 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                              )
                                 ++ [ Ui.codeEditor { id = UiId.Code Input, style = boxStyle, underlines = underlines }
                                         |> withActionsMenu boxStyle input moveTarget model
+                                        |> withSuggestions boxStyle input codeFocused model
                                    ]
                                 ++ (case model.usages of
                                         Just usages ->
@@ -4394,6 +4398,135 @@ actionsMenu typed actions model =
         , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.highlightColor, fillColor = Color.fillColor }
         }
         (Ui.column 4 content)
+
+
+{-| What could be typed where the cursor is (Code.Suggest), in the code only: not while the
+Alt+Enter menu shows, and not without the box's focus.
+-}
+suggestions : Bool -> CodeEditor.Model -> Model -> List Code.Suggest.Item
+suggestions codeFocused input model =
+    case model.module_ of
+        Just thisModule ->
+            if codeFocused && not model.showErrors && not model.committing && shownActions model == Nothing then
+                Code.Suggest.suggest
+                    { before = CodeEditor.textBeforeCursor input
+                    , header = CodeEditor.header input
+                    , thisModule = thisModule
+                    , moduleNames = moduleNames model.saved
+                    , textOf = \name -> moduleText name model
+                    }
+
+            else
+                []
+
+        Nothing ->
+            []
+
+
+{-| Tab in the code: puts the first suggestion in place of what is typed. Nothing when there
+is none (Tab goes on to indent).
+-}
+acceptSuggestion : CodeEditor.Style -> Ui.Model UiId.UiId -> Model -> Maybe (Ui.Model UiId.UiId)
+acceptSuggestion boxStyle uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Input) uiState
+    in
+    case suggestions True editor model of
+        first :: _ ->
+            Just
+                (Ui.insertElement (UiId.Code Input)
+                    (Ui.CodeEditorState (CodeEditor.completeBeforeCursor boxStyle first.replace first.text editor))
+                    uiState
+                )
+
+        [] ->
+            Nothing
+
+
+{-| The code box with the suggestions under the cursor (above it when there isn't room),
+the one Tab picks first. The arrow keys don't touch them.
+-}
+withSuggestions : CodeEditor.Style -> CodeEditor.Model -> Bool -> Model -> Element UiId.UiId -> Element UiId.UiId
+withSuggestions boxStyle input codeFocused model box =
+    case suggestions codeFocused input model of
+        [] ->
+            box
+
+        items ->
+            let
+                menu : Element UiId.UiId
+                menu =
+                    suggestionsMenu items
+
+                ( menuW, menuH ) =
+                    Coord.toTuple (Ui.size menu)
+
+                ( boxW, boxH ) =
+                    Coord.toTuple (CodeEditor.size boxStyle)
+
+                ( caretX, caretY ) =
+                    Coord.toTuple (CodeEditor.caretPosition boxStyle input)
+
+                below : Int
+                below =
+                    if caretY + menuH <= boxH then
+                        caretY
+
+                    else
+                        caretY - Quantity.unwrap (Sprite.lineHeight boxStyle.fontSize) - menuH
+            in
+            Ui.inFront
+                [ ( Coord.origin, box )
+                , ( Coord.xy (clamp 0 (max 0 (boxW - menuW)) caretX) (clamp 0 (max 0 (boxH - menuH)) below), menu )
+                ]
+
+
+suggestionsMenu : List Code.Suggest.Item -> Element UiId.UiId
+suggestionsMenu items =
+    Ui.el
+        { pad = Ui.padXY 4 4
+        , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.highlightColor, fillColor = Color.fillColor }
+        }
+        (Ui.column
+            2
+            (List.indexedMap
+                (\n item ->
+                    Ui.el
+                        { pad = Ui.padXY 4 1
+                        , style =
+                            if n == 0 then
+                                Ui.BorderAndFill
+                                    { borderWidth = 1, borderColor = Color.focusedUiColor, fillColor = Color.highlightColor }
+
+                            else
+                                Ui.NoBorderOrFill
+                        }
+                        (Ui.customText
+                            Sprite.Small
+                            [ { text = item.text
+                              , color = Color.textColor
+                              , font = Sprite.Mono
+                              , decorations = []
+                              , link = Nothing
+                              }
+                            ]
+                        )
+                )
+                items
+                ++ [ Ui.customText
+                        Sprite.Small
+                        [ { text = "Tab picks the first"
+                          , color = Color.dimTextColor
+                          , font = Sprite.Sans Sprite.Regular
+                          , decorations = []
+                          , link = Nothing
+                          }
+                        ]
+                   ]
+            )
+        )
 
 
 {-| The first few names, and how many more.
