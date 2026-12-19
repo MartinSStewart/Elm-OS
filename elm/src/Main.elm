@@ -72,7 +72,6 @@ import Network.Ipv4
 import Network.Types
 import News
 import News.Types
-import Nonempty
 import Paint
 import Paint.Types
 import Persist
@@ -81,7 +80,6 @@ import ScreenshotViewer
 import ScreenshotViewer.Types
 import Scroll
 import SeqDict exposing (SeqDict)
-import SeqSet
 import SoundVolume
 import Sprite
 import SpritePictures
@@ -4665,19 +4663,6 @@ displayUi model display =
                     model.brightness
            , case ( model.takingScreenshot, model.time ) of
                 ( Just data, Just time ) ->
-                    let
-                        size =
-                            display.size
-
-                        color =
-                            Color.rgba255 50 50 50 120
-
-                        bounds : Bounds Units.DevicePixels
-                        bounds =
-                            { topLeft = Coord.origin
-                            , bottomRight = size
-                            }
-                    in
                     if Ui.isRecording time data.recording then
                         ( Coord.origin
                         , Ui.el { pad = Ui.padXY 8 8, style = Ui.FillOnly (Color.rgb255 255 0 0) } Ui.empty

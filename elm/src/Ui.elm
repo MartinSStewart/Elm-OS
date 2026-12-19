@@ -17,7 +17,6 @@ module Ui exposing
     , TargetSize
     , ViewportData
     , ViewportModel
-    , addFrame
     , bigText
     , bottomRight
     , button
@@ -56,7 +55,6 @@ module Ui exposing
     , getTextInput
     , getTextInputMultiline
     , getViewport
-    , hover
     , hoverIdOnly
     , image
     , inFront
@@ -233,17 +231,6 @@ startRecording time uiScale model element =
             elementToScreenshot time uiScale model element
     in
     { nodes = screenshot.nodes, frames = NonemptyArray.singleton screenshot.frame }
-
-
-{-| The recording with a screenshot of `element` added as its last frame.
--}
-addFrame : Time.Posix -> Units.UiScale -> Model id -> Element id -> ScreenRecording -> ScreenRecording
-addFrame time uiScale model element recording =
-    let
-        ( root, nodes ) =
-            compact model element recording.nodes
-    in
-    { nodes = nodes, frames = NonemptyArray.push { time = time, uiScale = uiScale, root = root } recording.frames }
 
 
 isRecording : Time.Posix -> ScreenRecording -> Bool
