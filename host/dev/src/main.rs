@@ -12,7 +12,7 @@
 //!
 //!   - Each display is a window (--size 1920x1080,1280x800 opens two, as if side by
 //!     side), drawn by the same CPU rasteriser /init uses without a GPU
-//!     (common::raster), with the same atlas. Resizing a window sends Elm the new
+//!     (common::raster), with the atlas Elm sends. Resizing a window sends Elm the new
 //!     display sizes.
 //!   - Keys, the mouse and the wheel come from the window. Keys go to Elm as the same
 //!     Linux key codes a keyboard sends Elm OS. On Wayland, the desktop is asked to
@@ -84,8 +84,8 @@ use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use common::atlas::{self, Tri};
-use common::images;
+use common::atlas::Tri;
+use common::images::{self, Texture};
 use common::raster;
 use protocol::{Display, Effect, PowerAction, Scene, ToElm, WifiState};
 use winit::application::ApplicationHandler;
@@ -188,8 +188,9 @@ struct Runner {
     o: Options,
     /// A window for each display, in the order of `o.sizes`; display i + 1 is screens[i].
     screens: Vec<Screen>,
+    /// The texture atlas (common/src/atlas.rs) and the image texture (images.rs), as
+    /// Elm wrote them.
     atlas: Vec<u8>,
-    /// The image texture (common/src/images.rs), as Elm wrote it.
     images: Vec<u8>,
     data: PathBuf,
     run_dir: PathBuf,
@@ -490,12 +491,16 @@ impl Runner {
             Effect::TlsOpen { id, host, port } => tls_socket::open(id, host, port),
             Effect::TlsSend { id, data } => tls_socket::send(&id, data),
             Effect::TlsClose { id } => tls_socket::close(&id),
-            Effect::WriteImage { left, top, width, pixels } => {
-                if let Some(write) = (images::Write { left, top, width, pixels }).clipped() {
-                    write.apply(&mut self.images);
-                    // The next scene is drawn even if its triangles are the same.
-                    self.shown.clear();
+            Effect::WriteTexture { texture, left, top, width, pixels } => {
+                let texture = match texture {
+                    protocol::Texture::Atlas => Texture::Atlas,
+                    protocol::Texture::Images => Texture::Images,
+                };
+                if texture == Texture::Atlas {
+                    // The cursor's picture is in it.
+                    self.cursor_shown = false;
                 }
+                self.write_texture(images::Write { texture, left, top, width, pixels });
             }
             Effect::ListDir { path } => files::request(elm::program(), files::Request::ListDir { path }),
             Effect::ReadFiles { id, paths } => files::request(elm::program(), files::Request::ReadFiles { id, paths }),
@@ -814,6 +819,18 @@ impl Screen {
 }
 
 impl Runner {
+    /// Keeps what Elm wrote into a texture.
+    fn write_texture(&mut self, write: images::Write) {
+        if let Some(write) = write.clipped() {
+            write.apply(match write.texture {
+                Texture::Atlas => &mut self.atlas,
+                Texture::Images => &mut self.images,
+            });
+            // The next scene is drawn even if its triangles are the same.
+            self.shown.clear();
+        }
+    }
+
     /// Gives the windows Elm's cursor, if it has changed.
     fn show_cursor(&mut self, event_loop: &ActiveEventLoop) {
         if self.cursor_shown {
@@ -823,7 +840,7 @@ impl Runner {
         let Some((rgba, _, image)) = &self.cursor else { return };
         let spot = |[x, y]: [u32; 2]| [x as usize, y as usize];
         let picture = common::cursor::Picture::from_atlas(
-            atlas::shared(),
+            &self.atlas,
             image.width as usize,
             image.height as usize,
             spot([image.hot_x, image.hot_y]),
@@ -957,8 +974,8 @@ fn main() {
     let mut runner = Runner {
         o,
         screens: Vec::new(),
-        atlas: atlas::shared().to_vec(),
-        images: images::empty(),
+        atlas: Texture::Atlas.empty(),
+        images: Texture::Images.empty(),
         data,
         run_dir,
         tx,

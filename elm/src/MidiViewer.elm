@@ -1038,7 +1038,7 @@ files : Browser -> Coord UiPixels -> Ui.Element UiId.UiId
 files browser size =
     let
         button id label =
-            Ui.button { id = UiId.MidiViewer id, pad = Ui.paddingXY 6 3 } (Ui.text label)
+            Ui.button { id = UiId.MidiViewer id, pad = Ui.padXY 6 3 } (Ui.text label)
 
         builtIn =
             Ui.column 2
@@ -1094,7 +1094,7 @@ files browser size =
 
                                 else
                                     Ui.button
-                                        { id = UiId.MidiViewer (FileEntry name), pad = Ui.paddingXY 6 3 }
+                                        { id = UiId.MidiViewer (FileEntry name), pad = Ui.padXY 6 3 }
                                         (Ui.colorText Color.dimTextColor (name ++ "/"))
                             )
                             entries
@@ -1115,7 +1115,7 @@ files browser size =
 
 openSong : Ui.Element UiId.UiId
 openSong =
-    Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.paddingXY 6 3 } (hotkeyLabel "" "O" "pen .mid file")
+    Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.padXY 6 3 } (hotkeyLabel "" "O" "pen .mid file")
 
 
 {-| Playing the song: where it is, and buttons to move about in it.
@@ -1126,7 +1126,7 @@ songControls now model =
         Just song ->
             let
                 button id label =
-                    Ui.button { id = UiId.MidiViewer id, pad = Ui.paddingXY 6 3 } label
+                    Ui.button { id = UiId.MidiViewer id, pad = Ui.padXY 6 3 } label
             in
             Ui.column 4
                 [ Ui.row 6
@@ -1147,11 +1147,11 @@ songControls now model =
                             hotkeyLabel "" "M" "ute"
                         )
                     , Ui.el
-                        { pad = Ui.paddingXY 0 3, style = Ui.NoBorderOrFill }
+                        { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill }
                         (Ui.colorText Color.dimTextColor "Tempo %")
                     , Ui.textInput { id = UiId.MidiViewer TempoInput, style = inputStyle, isValid = True }
                     , Ui.el
-                        { pad = Ui.paddingXY 0 3, style = Ui.NoBorderOrFill }
+                        { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill }
                         (Ui.colorText Color.dimTextColor "Delay s")
                     , Ui.textInput { id = UiId.MidiViewer DelayInput, style = inputStyle, isValid = True }
                     , openSong

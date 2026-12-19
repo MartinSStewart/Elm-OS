@@ -89,12 +89,12 @@ view closeApp windowSize textInput =
     in
     Ui.elWithId
         (UiId.Editor Editor.Types.Window)
-        { pad = Ui.paddingXY 8 8, style = Ui.windowBorderAndFill }
+        { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column
             6
             [ Ui.leftAndRight textStyle.width
                 (App.heading "Text editor")
-                (Ui.button { id = closeApp, pad = Ui.paddingXY 6 3 } (Ui.text "Close"))
+                (Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close"))
             , Ui.textInputMultiline
                 { id = UiId.Editor Editor.Types.Input
                 , style = textStyle

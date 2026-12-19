@@ -1,0 +1,1083 @@
+From f69404eda384a33e80bcba9f22bcf3e288d3e359 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 10:06:56 +0000
+Subject: [PATCH 2/2] Make NaN equal NaN for Float == and /=
+
+`==` on Floats is IEEE equality except that NaN equals NaN, whatever its sign and payload, so `x == x`
+holds for every value and `==` agrees with `compare`, which already put NaN EQ NaN. Before, a value
+holding a NaN was unequal to itself, except when the compiled word test found both sides to be one
+object, so the answer depended on sharing. `Utils::floatEqual` decides every Float slot in the kernel's
+`equal` (direct, boxed or unboxed, nested in tuples, records, customs, lists, Dict and SeqDict keys and
+values, Hashed), the `_Float` kernel exports and Json number equality. `eco.float.eq` lowers to
+`oeq(a, b) | (uno(a, a) & uno(b, b))` and `eco.float.ne` to its negation. The order operators stay IEEE.
+
+Every NaN hashes as one canonical quiet NaN, in ValueHash's `floatValue` and in the inline Float mix of
+`eco.hash`, as -0 already hashed as 0, so a SeqDict, Hashed or LargeData keyed by NaN finds it.
+
+The JavaScript output does the same through two kernel overrides: NaNEquality.js makes
+`_Utils_eqHelp` find NaN equal to NaN, and NaNOrder.js makes `compare` (and so Dict and Set) use
+native's total order. `_Utils_cmp` keeps elm/core's behaviour where elm/core calls it directly.
+
+FloatNaNEqualityTest covers the paths; the tests that expected NaN /= NaN now expect equality.
+---
+ compiler/kernel-overrides/NaNEquality.js      |  22 +++
+ compiler/kernel-overrides/NaNOrder.js         |  39 +++++
+ .../GenerateJs/KernelOverride/Files.elm       |   8 +
+ .../Solver/kernel-license-audit.csv           |  11 ++
+ .../Solver/kernel-license-files.csv           |  74 ++++----
+ design_docs/elm-divergence.md                 |  13 +-
+ design_docs/float-semantics.md                |  11 +-
+ design_docs/invariants.csv                    |   2 +-
+ elm-kernel/src/core/Utils.cpp                 |  10 +-
+ elm-kernel/src/core/Utils.hpp                 |   7 +
+ elm-kernel/src/core/UtilsExports.cpp          |   9 +-
+ runtime/src/allocator/JsonValue.hpp           |   2 +-
+ runtime/src/allocator/ValueHash.cpp           |   1 +
+ runtime/src/codegen/Passes/EcoToLLVMArith.cpp |  34 +++-
+ runtime/src/codegen/dialect/EcoArithOps.td    |   7 +-
+ .../src/FloatIeeeSemanticsTest.elm            |  11 +-
+ .../src/FloatNaNEqualityTest.elm              | 163 ++++++++++++++++++
+ test/eco-elm/src/ListMapTemplateKindsTest.elm |  22 +--
+ .../CompilerIssue2362NanTupleEqualityTest.elm |  15 +-
+ test/elm-conformance/src/FloatEdgeTest.elm    |  11 +-
+ .../src/LinearAlgebraEqualityTest.elm         |   8 +-
+ .../src/ContainerEqualityCustomFloatTest.elm  |  14 +-
+ test/elm/src/ContainerEqualityFloatTest.elm   |  10 +-
+ 23 files changed, 383 insertions(+), 121 deletions(-)
+ create mode 100644 compiler/kernel-overrides/NaNEquality.js
+ create mode 100644 compiler/kernel-overrides/NaNOrder.js
+ create mode 100644 test/eco-divergence/src/FloatNaNEqualityTest.elm
+
+diff --git a/compiler/kernel-overrides/NaNEquality.js b/compiler/kernel-overrides/NaNEquality.js
+new file mode 100644
+index 00000000..7a5d6603
+--- /dev/null
++++ b/compiler/kernel-overrides/NaNEquality.js
+@@ -0,0 +1,22 @@
++/*
++kind kernel
++requires Elm.Kernel.Utils
++package elm/core 1.0.5
++*/
++// eco's native `==` finds NaN equal to NaN (Utils::floatEqual in Utils.cpp), so that `x == x` holds for
++// every value, a NaN nested in a record, list, custom type or Dict key included. elm/core's `_Utils_eqHelp`
++// compares numbers with `===`, which finds NaN unequal to itself; this makes elm/core's JavaScript `==` and
++// `/=` agree with native. A `==` with a literal operand is compiled to `===`, which is already right, since
++// a literal is never NaN. Everything else goes to the function this one replaces, which may be another
++// override's wrapper, so its name is this file's own. `_Utils_eq` and `_Utils_eqHelp` call `_Utils_eqHelp`
++// by name, so NaNs nested in other values go through it too. `_Utils_eqHelp(x, y, depth, stack)` has this
++// contract in every elm/core 1.0.x release.
++var _KernelOverride_nanStockEqHelp = _Utils_eqHelp;
++_Utils_eqHelp = function(x, y, depth, stack)
++{
++	if (x !== x)
++	{
++		return y !== y;
++	}
++	return _KernelOverride_nanStockEqHelp(x, y, depth, stack);
++};
+diff --git a/compiler/kernel-overrides/NaNOrder.js b/compiler/kernel-overrides/NaNOrder.js
+new file mode 100644
+index 00000000..66021652
+--- /dev/null
++++ b/compiler/kernel-overrides/NaNOrder.js
+@@ -0,0 +1,39 @@
++/*
++kind kernel
++requires Elm.Kernel.Utils
++package elm/core 1.0.5
++*/
++// eco's native `compare` is a total order on Floats: NaN equals NaN and is above every number (including
++// Infinity), and -0 equals 0 (Utils::compareFloat, design_docs/float-semantics.md). elm/core's `_Utils_cmp`
++// gives GT whenever a NaN is involved, so `compare 1 nan` and `compare nan nan` are GT, which leaves a Dict
++// or Set with a NaN key ill defined. This makes `compare` (`_Utils_compare`, which Dict and Set use) follow
++// native's order, so it agrees with native and with `==` (NaNEquality.js). Only `compare` changes: `_Utils_cmp`
++// takes native's order only while `_Utils_compare` runs, and keeps elm/core's behaviour where elm/core calls
++// it directly (`<` `<=` `>` `>=` on two non-literal operands, and so `max`, `min` and `clamp`, and
++// `List.sort`), as design_docs/float-semantics.md lists. `_Utils_cmp` calls itself by name for tuples and
++// lists, so NaNs nested in them go through the wrapper too; it never calls Elm code, so the flag cannot
++// leak. `_Utils_cmp(x, y, ord)` and `_Utils_compare` (an F2) have this contract in every elm/core 1.0.x
++// release.
++var _KernelOverride_nanTotalOrder = false;
++var _KernelOverride_nanStockCmp = _Utils_cmp;
++_Utils_cmp = function(x, y, ord)
++{
++	if (_KernelOverride_nanTotalOrder && typeof x === 'number' && (x !== x || y !== y))
++	{
++		return x !== x ? (y !== y ? 0 : 1) : -1;
++	}
++	return _KernelOverride_nanStockCmp(x, y, ord);
++};
++var _KernelOverride_nanStockCompare = _Utils_compare;
++_Utils_compare = F2(function(x, y)
++{
++	_KernelOverride_nanTotalOrder = true;
++	try
++	{
++		return A2(_KernelOverride_nanStockCompare, x, y);
++	}
++	finally
++	{
++		_KernelOverride_nanTotalOrder = false;
++	}
++});
+diff --git a/compiler/src/Compiler/GenerateJs/KernelOverride/Files.elm b/compiler/src/Compiler/GenerateJs/KernelOverride/Files.elm
+index 464ea17c..77f8aff5 100644
+--- a/compiler/src/Compiler/GenerateJs/KernelOverride/Files.elm
++++ b/compiler/src/Compiler/GenerateJs/KernelOverride/Files.elm
+@@ -49,6 +49,14 @@ all =
+       , requires = [ ( "Elm", "JsArray" ) ]
+       , text = "// Adds `unsafeInsert` and `removeIndex` to elm/core's JsArray kernel, which does not define them: eco/system's\n// JsArray module calls them for SeqDict's and Kv's trie nodes (plans/retire-jsarray2.md). The native backend\n// has them as Elm_Kernel_JsArray_unsafeInsert and Elm_Kernel_JsArray_removeIndex (JsArrayExports.cpp). Each\n// returns a new array, built in one pass; `unsafeInsert` puts `val` at `idx`, `removeIndex` leaves `idx` out.\n// Derived from lamdera/containers' JsArray2 kernel (BSD-3-Clause, Copyright (c) 2018, Robin Heggelund Hansen);\n// the licence is in system-kernel/README.md.\nvar _JsArray_unsafeInsert = F3(function(idx, val, arr) {\n    var length = arr.length;\n    var result = new Array(length + 1);\n    for (var i = 0; i < idx; i++) {\n        result[i] = arr[i];\n    }\n    result[idx] = val;\n    for (var i = idx; i < length; i++) {\n        result[i + 1] = arr[i];\n    }\n    return result;\n});\n\nvar _JsArray_removeIndex = F2(function(idx, arr) {\n    var length = arr.length;\n    var result = new Array(length - 1);\n    for (var i = 0; i < idx; i++) {\n        result[i] = arr[i];\n    }\n    for (var i = idx + 1; i < length; i++) {\n        result[i - 1] = arr[i];\n    }\n    return result;\n});\n"
+       }
++    , { file = "NaNEquality.js"
++      , requires = [ ( "Elm", "Utils" ) ]
++      , text = "// eco's native `==` finds NaN equal to NaN (Utils::floatEqual in Utils.cpp), so that `x == x` holds for\n// every value, a NaN nested in a record, list, custom type or Dict key included. elm/core's `_Utils_eqHelp`\n// compares numbers with `===`, which finds NaN unequal to itself; this makes elm/core's JavaScript `==` and\n// `/=` agree with native. A `==` with a literal operand is compiled to `===`, which is already right, since\n// a literal is never NaN. Everything else goes to the function this one replaces, which may be another\n// override's wrapper, so its name is this file's own. `_Utils_eq` and `_Utils_eqHelp` call `_Utils_eqHelp`\n// by name, so NaNs nested in other values go through it too. `_Utils_eqHelp(x, y, depth, stack)` has this\n// contract in every elm/core 1.0.x release.\nvar _KernelOverride_nanStockEqHelp = _Utils_eqHelp;\n_Utils_eqHelp = function(x, y, depth, stack)\n{\n\tif (x !== x)\n\t{\n\t\treturn y !== y;\n\t}\n\treturn _KernelOverride_nanStockEqHelp(x, y, depth, stack);\n};\n"
++      }
++    , { file = "NaNOrder.js"
++      , requires = [ ( "Elm", "Utils" ) ]
++      , text = "// eco's native `compare` is a total order on Floats: NaN equals NaN and is above every number (including\n// Infinity), and -0 equals 0 (Utils::compareFloat, design_docs/float-semantics.md). elm/core's `_Utils_cmp`\n// gives GT whenever a NaN is involved, so `compare 1 nan` and `compare nan nan` are GT, which leaves a Dict\n// or Set with a NaN key ill defined. This makes `compare` (`_Utils_compare`, which Dict and Set use) follow\n// native's order, so it agrees with native and with `==` (NaNEquality.js). Only `compare` changes: `_Utils_cmp`\n// takes native's order only while `_Utils_compare` runs, and keeps elm/core's behaviour where elm/core calls\n// it directly (`<` `<=` `>` `>=` on two non-literal operands, and so `max`, `min` and `clamp`, and\n// `List.sort`), as design_docs/float-semantics.md lists. `_Utils_cmp` calls itself by name for tuples and\n// lists, so NaNs nested in them go through the wrapper too; it never calls Elm code, so the flag cannot\n// leak. `_Utils_cmp(x, y, ord)` and `_Utils_compare` (an F2) have this contract in every elm/core 1.0.x\n// release.\nvar _KernelOverride_nanTotalOrder = false;\nvar _KernelOverride_nanStockCmp = _Utils_cmp;\n_Utils_cmp = function(x, y, ord)\n{\n\tif (_KernelOverride_nanTotalOrder && typeof x === 'number' && (x !== x || y !== y))\n\t{\n\t\treturn x !== x ? (y !== y ? 0 : 1) : -1;\n\t}\n\treturn _KernelOverride_nanStockCmp(x, y, ord);\n};\nvar _KernelOverride_nanStockCompare = _Utils_compare;\n_Utils_compare = F2(function(x, y)\n{\n\t_KernelOverride_nanTotalOrder = true;\n\ttry\n\t{\n\t\treturn A2(_KernelOverride_nanStockCompare, x, y);\n\t}\n\tfinally\n\t{\n\t\t_KernelOverride_nanTotalOrder = false;\n\t}\n});\n"
++      }
+     , { file = "SeqDictEquality.js"
+       , requires = [ ( "Elm", "Utils" ), ( "Eco", "FNV" ) ]
+       , text = "// eco/system's SeqDict keeps its entries in a hash trie and in an insertion-order Array, where removing\n// an entry leaves a hole, so two SeqDicts with the same entries in the same order can differ field by\n// field. eco's native `==` compares two SeqDicts by their entries (seqDictEq in Utils.cpp); this makes\n// elm/core's JavaScript `==` do the same. The wrapper reads both SeqDicts' entries in insertion order as\n// JS arrays and compares the keys and values pairwise, one level deeper; a pair past depth 100 goes to\n// the stock function, which defers it to the stack as for any value. Everything else goes to it\n// unchanged. `_Utils_eq` and `_Utils_eqHelp` call\n// `_Utils_eqHelp` by name, so SeqDicts nested in other values, SeqSets included, go through it too.\n// eco/system's FNV kernel, which every program using SeqDict has, recognises a SeqDict in both build\n// modes and lists its entries (_Eco_FNV_seqDictEntryArray; plans/js-kernel-overrides.md, section 5). `_Utils_eqHelp(x, y, depth,\n// stack)` has this contract in every elm/core 1.0.x release.\nvar _KernelOverride_stockEqHelp = _Utils_eqHelp;\n_Utils_eqHelp = function(x, y, depth, stack)\n{\n\tif (depth <= 100 && typeof x === 'object' && x !== null && y !== null && _Eco_FNV_isSeqDict(x))\n\t{\n\t\tvar xs = _Eco_FNV_seqDictEntryArray(x);\n\t\tvar ys = _Eco_FNV_seqDictEntryArray(y);\n\t\tif (xs.length !== ys.length)\n\t\t{\n\t\t\treturn false;\n\t\t}\n\t\tfor (var i = 0; i < xs.length; i++)\n\t\t{\n\t\t\tif (!_Utils_eqHelp(xs[i].c, ys[i].c, depth + 1, stack) || !_Utils_eqHelp(xs[i].d, ys[i].d, depth + 1, stack))\n\t\t\t{\n\t\t\t\treturn false;\n\t\t\t}\n\t\t}\n\t\treturn true;\n\t}\n\treturn _KernelOverride_stockEqHelp(x, y, depth, stack);\n};\n"
+diff --git a/compiler/src/Compiler/Monomorphize/Solver/kernel-license-audit.csv b/compiler/src/Compiler/Monomorphize/Solver/kernel-license-audit.csv
+index c31a6c4b..bc08038d 100644
+--- a/compiler/src/Compiler/Monomorphize/Solver/kernel-license-audit.csv
++++ b/compiler/src/Compiler/Monomorphize/Solver/kernel-license-audit.csv
+@@ -2849,3 +2849,14 @@ Elm.Http.toFormData,2026-12-16T21:02:47,plans/eco-run-jit-03-symbol-table.md,"re
+ Eco.NativeDriver.lowerAndLink,2026-12-17T04:43:48,plans/eco-run-jit-09-cli.md,"re-audit, plans/eco-run-jit-09-cli.md: NativeDriver.cpp and NativeDriverExports.cpp only gain the three new kernels of eco run (runJit, processId, runSupported: their bodies, entry points and exports, one extern declaration of eco_native_run_jit, the EcoRunLaunch.hpp/vector/unistd includes and two header comment lines); with exactly those additions removed each file hashes to its previous pin (NativeDriver.cpp 676dc94b..., NativeDriverExports.cpp d0277cea...), so this kernel's entry, helpers and payload are byte-identical; the new kernels take and return no function value (Int, String, List String, Unit) and have no KernelSetFacts row; no application, retention, fabrication or type change; B1-B3 unchanged"
+ Eco.NativeDriver.lowerAndLinkBytes,2026-12-17T04:43:48,plans/eco-run-jit-09-cli.md,"re-audit, plans/eco-run-jit-09-cli.md: NativeDriver.cpp and NativeDriverExports.cpp only gain the three new kernels of eco run (runJit, processId, runSupported: their bodies, entry points and exports, one extern declaration of eco_native_run_jit, the EcoRunLaunch.hpp/vector/unistd includes and two header comment lines); with exactly those additions removed each file hashes to its previous pin (NativeDriver.cpp 676dc94b..., NativeDriverExports.cpp d0277cea...), so this kernel's entry, helpers and payload are byte-identical; the new kernels take and return no function value (Int, String, List String, Unit) and have no KernelSetFacts row; no application, retention, fabrication or type change; B1-B3 unchanged"
+ Eco.NativeDriver.lowerToJar,2026-12-17T04:43:48,plans/eco-run-jit-09-cli.md,"re-audit, plans/eco-run-jit-09-cli.md: NativeDriver.cpp and NativeDriverExports.cpp only gain the three new kernels of eco run (runJit, processId, runSupported: their bodies, entry points and exports, one extern declaration of eco_native_run_jit, the EcoRunLaunch.hpp/vector/unistd includes and two header comment lines); with exactly those additions removed each file hashes to its previous pin (NativeDriver.cpp 676dc94b..., NativeDriverExports.cpp d0277cea...), so this kernel's entry, helpers and payload are byte-identical; the new kernels take and return no function value (Int, String, List String, Unit) and have no KernelSetFacts row; no application, retention, fabrication or type change; B1-B3 unchanged"
++Eco.FNV.hash,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
++Eco.FNV.hashed,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
++Elm.List.sortBy,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
++Elm.Utils.append,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
++Elm.Utils.compare,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
++Elm.Utils.equal,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
++Elm.Utils.ge,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
++Elm.Utils.gt,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
++Elm.Utils.le,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
++Elm.Utils.lt,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
++Elm.Utils.notEqual,2026-12-19T11:47:14,,"re-audit: Float == and /= find NaN equal to NaN (Utils::floatEqual in Utils.cpp/UtilsExports.cpp, Json numbersEqual) and every NaN hashes as one quiet NaN (ValueHash.cpp floatValue); only Float comparisons and the hash of a Float change, no function value is applied, retained, fabricated or retyped; B1-B3 unchanged"
+diff --git a/compiler/src/Compiler/Monomorphize/Solver/kernel-license-files.csv b/compiler/src/Compiler/Monomorphize/Solver/kernel-license-files.csv
+index 3c35e3ef..1a7fe75b 100644
+--- a/compiler/src/Compiler/Monomorphize/Solver/kernel-license-files.csv
++++ b/compiler/src/Compiler/Monomorphize/Solver/kernel-license-files.csv
+@@ -1,10 +1,10 @@
+ kernel,file,sha256,audited
+ Eco.Crash.crash,eco-kernel/src/eco-kernel/Crash.cpp,cc5091c127b965ecd548e25a2e9fc9d98964a9d5d0bab41aebd0012ea70063ca,2026-12-08T15:16:18
+ Eco.Crash.crash,eco-kernel/src/eco-kernel/CrashExports.cpp,a4f698ee21a6561772520ab0b6c8a841e7783394defb3d047878e25ff54a69c2,2026-12-08T15:16:18
+-Eco.FNV.hash,runtime/src/allocator/ValueHash.cpp,8cb8286a915028fadf699cac1efc6011c7210c05775afb4639885101a760b5cf,2026-12-16T18:36:46
+-Eco.FNV.hash,system-kernel/src/eco-system/FNV/FNVExports.cpp,9df2e0d9154840c4e46eb92204b3034537ecdc7b03fb3ce1bf94eeb40ffdfcc1,2026-12-16T18:36:46
+-Eco.FNV.hashed,runtime/src/allocator/ValueHash.cpp,8cb8286a915028fadf699cac1efc6011c7210c05775afb4639885101a760b5cf,2026-12-16T18:36:46
+-Eco.FNV.hashed,system-kernel/src/eco-system/FNV/FNVExports.cpp,9df2e0d9154840c4e46eb92204b3034537ecdc7b03fb3ce1bf94eeb40ffdfcc1,2026-12-16T18:36:46
++Eco.FNV.hash,runtime/src/allocator/ValueHash.cpp,531580c5f9852f71a467a7a615b47370a5c5114cc68572b3a9b83fc5c60a2664,2026-12-19T11:47:14
++Eco.FNV.hash,system-kernel/src/eco-system/FNV/FNVExports.cpp,9df2e0d9154840c4e46eb92204b3034537ecdc7b03fb3ce1bf94eeb40ffdfcc1,2026-12-19T11:47:14
++Eco.FNV.hashed,runtime/src/allocator/ValueHash.cpp,531580c5f9852f71a467a7a615b47370a5c5114cc68572b3a9b83fc5c60a2664,2026-12-19T11:47:14
++Eco.FNV.hashed,system-kernel/src/eco-system/FNV/FNVExports.cpp,9df2e0d9154840c4e46eb92204b3034537ecdc7b03fb3ce1bf94eeb40ffdfcc1,2026-12-19T11:47:14
+ Eco.FNV.value,system-kernel/src/eco-system/FNV/FNVExports.cpp,9df2e0d9154840c4e46eb92204b3034537ecdc7b03fb3ce1bf94eeb40ffdfcc1,2026-12-08T20:16:48
+ Eco.MVar.drop,eco-kernel/src/eco-kernel/MVar.cpp,77e3c9f6c8b2bd64341970a9d1214959e9e7d4ca48a4ac7007b874700df0eba2,2026-12-16T21:02:47
+ Eco.MVar.drop,eco-kernel/src/eco-kernel/MVarExports.cpp,9057e9601b1c580b8c21abbe63736229cd5360867eb326a5cd82d58eefc22bee,2026-12-16T21:02:47
+@@ -40,9 +40,9 @@ Elm.Basics.acos,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c9815
+ Elm.Basics.acos,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+ Elm.Basics.add,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-16T11:13:52
+ Elm.Basics.add,runtime/src/allocator/IntArith.hpp,4b80288525c1c9b9d084bc191685a3788682d02157f558261884a45a3251ae38,2026-12-16T11:13:52
++Elm.Basics.and,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
+ Elm.Basics.and,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.and,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+-Elm.Basics.and,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
+ Elm.Basics.asin,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.asin,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+ Elm.Basics.atan,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+@@ -61,24 +61,24 @@ Elm.Basics.floor,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981
+ Elm.Basics.floor,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+ Elm.Basics.idiv,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.idiv,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
++Elm.Basics.isInfinite,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
+ Elm.Basics.isInfinite,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.isInfinite,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+-Elm.Basics.isInfinite,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
++Elm.Basics.isNaN,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
+ Elm.Basics.isNaN,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.isNaN,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+-Elm.Basics.isNaN,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
+ Elm.Basics.log,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.log,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+ Elm.Basics.modBy,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.modBy,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+ Elm.Basics.mul,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-16T11:13:52
+ Elm.Basics.mul,runtime/src/allocator/IntArith.hpp,4b80288525c1c9b9d084bc191685a3788682d02157f558261884a45a3251ae38,2026-12-16T11:13:52
++Elm.Basics.not,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
+ Elm.Basics.not,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.not,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+-Elm.Basics.not,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
++Elm.Basics.or,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
+ Elm.Basics.or,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.or,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+-Elm.Basics.or,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
+ Elm.Basics.pi,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.pi,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+ Elm.Basics.pow,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-16T11:13:52
+@@ -99,9 +99,9 @@ Elm.Basics.toFloat,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c9
+ Elm.Basics.toFloat,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+ Elm.Basics.truncate,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.truncate,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
++Elm.Basics.xor,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
+ Elm.Basics.xor,elm-kernel/src/core/Basics.cpp,89c753470e80777837d8b28d9731c981521546b45107380905d302954c16d4e7,2026-12-08T20:16:48
+ Elm.Basics.xor,elm-kernel/src/core/BasicsExports.cpp,20aa7f707c492b4ea059c997251710a9549fc3f6483ab4c3003032d39215a126,2026-12-08T20:16:48
+-Elm.Basics.xor,elm-kernel/src/ExportHelpers.hpp,5e5398effe91927a71b635d264a23c830e3c11cee3f1234ab133313aca02d512,2026-12-08T20:16:48
+ Elm.Bitwise.and,elm-kernel/src/core/Bitwise.cpp,2780f5dfd17a495f3018bcf596ea9823fbde1cb3cdabbe1ee57406b41a45c00b,2026-11-04T12:50:08
+ Elm.Bitwise.and,elm-kernel/src/core/BitwiseExports.cpp,d3afe39f0f5cbb31e3dcbf52d0c5a1570293e9f10060bf6208482c6397341d12,2026-11-04T12:50:08
+ Elm.Bitwise.complement,elm-kernel/src/core/Bitwise.cpp,2780f5dfd17a495f3018bcf596ea9823fbde1cb3cdabbe1ee57406b41a45c00b,2026-11-04T12:50:08
+@@ -151,12 +151,12 @@ Elm.Char.toLower,elm-kernel/src/core/Char.cpp,5cf22aa841aba9f492c9f3a05ec76cf865
+ Elm.Char.toLower,elm-kernel/src/core/CharExports.cpp,00fd39f709e3c096ae5c53f99b91e904e98ab31b0c3a66c430d6985d25e4cc86,2026-11-04T16:53:40
+ Elm.Char.toUpper,elm-kernel/src/core/Char.cpp,5cf22aa841aba9f492c9f3a05ec76cf865f4c61de2a39e02429d2761082373d9,2026-11-04T16:53:40
+ Elm.Char.toUpper,elm-kernel/src/core/CharExports.cpp,00fd39f709e3c096ae5c53f99b91e904e98ab31b0c3a66c430d6985d25e4cc86,2026-11-04T16:53:40
+-Elm.File.mime,elm-kernel/src/file/FileExports.cpp,5d76e6bd23e82d6b7499f0c7f9780f2d9eea23ad5ea450e35b338b94afb92ef6,2026-11-04T16:53:40
+ Elm.File.mime,elm-kernel/src/NotSupportedNatively.hpp,0581cd48f403c7efdfc723dfed72a7140e68f01712e267a2c2ffa2873ba61f03,2026-11-04T16:53:40
+-Elm.File.name,elm-kernel/src/file/FileExports.cpp,5d76e6bd23e82d6b7499f0c7f9780f2d9eea23ad5ea450e35b338b94afb92ef6,2026-11-04T16:53:40
++Elm.File.mime,elm-kernel/src/file/FileExports.cpp,5d76e6bd23e82d6b7499f0c7f9780f2d9eea23ad5ea450e35b338b94afb92ef6,2026-11-04T16:53:40
+ Elm.File.name,elm-kernel/src/NotSupportedNatively.hpp,0581cd48f403c7efdfc723dfed72a7140e68f01712e267a2c2ffa2873ba61f03,2026-11-04T16:53:40
+-Elm.File.size,elm-kernel/src/file/FileExports.cpp,5d76e6bd23e82d6b7499f0c7f9780f2d9eea23ad5ea450e35b338b94afb92ef6,2026-11-04T16:53:40
++Elm.File.name,elm-kernel/src/file/FileExports.cpp,5d76e6bd23e82d6b7499f0c7f9780f2d9eea23ad5ea450e35b338b94afb92ef6,2026-11-04T16:53:40
+ Elm.File.size,elm-kernel/src/NotSupportedNatively.hpp,0581cd48f403c7efdfc723dfed72a7140e68f01712e267a2c2ffa2873ba61f03,2026-11-04T16:53:40
++Elm.File.size,elm-kernel/src/file/FileExports.cpp,5d76e6bd23e82d6b7499f0c7f9780f2d9eea23ad5ea450e35b338b94afb92ef6,2026-11-04T16:53:40
+ Elm.Http.emptyBody,elm-kernel/src/http/HttpExports.cpp,83adc0c429ae95390c93df877d6a47138e003f76281c4952aea61f00a53f4950,2026-12-16T21:02:47
+ Elm.Http.pair,elm-kernel/src/http/HttpExports.cpp,83adc0c429ae95390c93df877d6a47138e003f76281c4952aea61f00a53f4950,2026-12-16T21:02:47
+ Elm.Http.toFormData,elm-kernel/src/http/HttpExports.cpp,83adc0c429ae95390c93df877d6a47138e003f76281c4952aea61f00a53f4950,2026-12-16T21:02:47
+@@ -164,25 +164,25 @@ Elm.JsArray.appendN,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152
+ Elm.JsArray.empty,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.foldl,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.foldr,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+-Elm.JsArray.indexedMap,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.indexedMap,elm-kernel/src/core/JsArray.hpp,7ec47c7d94f9421779e22c8066fa63da435d34aa8b6042b5c75113d4f4b34fe8,2026-12-08T20:16:48
+-Elm.JsArray.initialize,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
++Elm.JsArray.indexedMap,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.initialize,elm-kernel/src/core/JsArray.hpp,7ec47c7d94f9421779e22c8066fa63da435d34aa8b6042b5c75113d4f4b34fe8,2026-12-08T20:16:48
++Elm.JsArray.initialize,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.initializeFromList,elm-kernel/src/core/JsArray.cpp,b022bf228b3dac47c5b1b798f82db697be2ddaf5ecd0c3151ed50ba049a5a457,2026-12-08T20:16:48
+-Elm.JsArray.initializeFromList,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.initializeFromList,elm-kernel/src/core/JsArray.hpp,7ec47c7d94f9421779e22c8066fa63da435d34aa8b6042b5c75113d4f4b34fe8,2026-12-08T20:16:48
++Elm.JsArray.initializeFromList,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.length,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+-Elm.JsArray.map,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.map,elm-kernel/src/core/JsArray.hpp,7ec47c7d94f9421779e22c8066fa63da435d34aa8b6042b5c75113d4f4b34fe8,2026-12-08T20:16:48
+-Elm.JsArray.push,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
++Elm.JsArray.map,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.push,elm-kernel/src/core/JsArray.hpp,7ec47c7d94f9421779e22c8066fa63da435d34aa8b6042b5c75113d4f4b34fe8,2026-12-08T20:16:48
++Elm.JsArray.push,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.removeIndex,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.singleton,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.slice,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.unsafeGet,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.unsafeInsert,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+-Elm.JsArray.unsafeSet,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.JsArray.unsafeSet,elm-kernel/src/core/JsArray.hpp,7ec47c7d94f9421779e22c8066fa63da435d34aa8b6042b5c75113d4f4b34fe8,2026-12-08T20:16:48
++Elm.JsArray.unsafeSet,elm-kernel/src/core/JsArrayExports.cpp,ae231ae7aaf4b2f712152198abdf72f5f9def97ba52b36549bee5f4f34365948,2026-12-08T20:16:48
+ Elm.Json.addEntry,elm-kernel/src/json/JsonExports.cpp,023268d30cbf5b33d7f07cf7a680347f7fe493518db0b15f5c9cb88aeb7ce8ae,2026-12-16T11:13:52
+ Elm.Json.addField,elm-kernel/src/json/JsonExports.cpp,023268d30cbf5b33d7f07cf7a680347f7fe493518db0b15f5c9cb88aeb7ce8ae,2026-12-16T11:13:52
+ Elm.Json.andThen,elm-kernel/src/json/JsonExports.cpp,023268d30cbf5b33d7f07cf7a680347f7fe493518db0b15f5c9cb88aeb7ce8ae,2026-12-16T11:13:52
+@@ -225,8 +225,8 @@ Elm.List.map2,elm-kernel/src/core/ListExports.cpp,79e7e44328e6c203227f55615dfacb
+ Elm.List.map3,elm-kernel/src/core/ListExports.cpp,79e7e44328e6c203227f55615dfacb50b9b5ef80f14b457e49ef350638c9428d,2026-12-08T20:16:48
+ Elm.List.map4,elm-kernel/src/core/ListExports.cpp,79e7e44328e6c203227f55615dfacb50b9b5ef80f14b457e49ef350638c9428d,2026-12-08T20:16:48
+ Elm.List.map5,elm-kernel/src/core/ListExports.cpp,79e7e44328e6c203227f55615dfacb50b9b5ef80f14b457e49ef350638c9428d,2026-12-08T20:16:48
+-Elm.List.sortBy,elm-kernel/src/core/ListExports.cpp,79e7e44328e6c203227f55615dfacb50b9b5ef80f14b457e49ef350638c9428d,2026-12-16T18:36:46
+-Elm.List.sortBy,elm-kernel/src/core/Utils.cpp,748b7aa2df7f507099a66934435923ac9d4cd05b96db09e2803f5928de76deeb,2026-12-16T18:36:46
++Elm.List.sortBy,elm-kernel/src/core/ListExports.cpp,79e7e44328e6c203227f55615dfacb50b9b5ef80f14b457e49ef350638c9428d,2026-12-19T11:47:14
++Elm.List.sortBy,elm-kernel/src/core/Utils.cpp,2c56da88f42afcfad11609598b8ab42733fc3ff6aee36056a883a3bc9069a16b,2026-12-19T11:47:14
+ Elm.List.sortWith,elm-kernel/src/core/ListExports.cpp,79e7e44328e6c203227f55615dfacb50b9b5ef80f14b457e49ef350638c9428d,2026-12-08T20:16:48
+ Elm.List.toArray,elm-kernel/src/core/ListExports.cpp,79e7e44328e6c203227f55615dfacb50b9b5ef80f14b457e49ef350638c9428d,2026-12-08T20:16:48
+ Elm.Parser.chompBase10,elm-kernel/src/parser/ParserExports.cpp,18239904bb85a25b54e83b290c2ca8824d6943d4a2c2e1db5249748256705618,2026-12-01T16:30:36
+@@ -313,19 +313,19 @@ Elm.Time.getZoneName,elm-kernel/src/time/TimeExports.cpp,29ad61dde0e6bf1f56d47d6
+ Elm.Time.here,elm-kernel/src/time/TimeExports.cpp,29ad61dde0e6bf1f56d47d6183c839ac8a860794b16095c686c46fa50e347f12,2026-12-01T16:30:36
+ Elm.Url.percentDecode,elm-kernel/src/url/UrlExports.cpp,98a43225865ce163483ae596d054b47955d0b20ebf57b8e021e57ed499583429,2026-11-04T16:53:40
+ Elm.Url.percentEncode,elm-kernel/src/url/UrlExports.cpp,98a43225865ce163483ae596d054b47955d0b20ebf57b8e021e57ed499583429,2026-11-04T16:53:40
+-Elm.Utils.append,elm-kernel/src/core/Utils.cpp,748b7aa2df7f507099a66934435923ac9d4cd05b96db09e2803f5928de76deeb,2026-12-16T18:36:46
+-Elm.Utils.append,elm-kernel/src/core/UtilsExports.cpp,5f6d9858e0bc4caeed363ff8d3d10f1a3d475b373352f9fdcf643a8cc2fd6b0d,2026-12-16T18:36:46
+-Elm.Utils.compare,elm-kernel/src/core/Utils.cpp,748b7aa2df7f507099a66934435923ac9d4cd05b96db09e2803f5928de76deeb,2026-12-16T18:36:46
+-Elm.Utils.compare,elm-kernel/src/core/UtilsExports.cpp,5f6d9858e0bc4caeed363ff8d3d10f1a3d475b373352f9fdcf643a8cc2fd6b0d,2026-12-16T18:36:46
+-Elm.Utils.equal,elm-kernel/src/core/Utils.cpp,748b7aa2df7f507099a66934435923ac9d4cd05b96db09e2803f5928de76deeb,2026-12-16T18:36:46
+-Elm.Utils.equal,elm-kernel/src/core/UtilsExports.cpp,5f6d9858e0bc4caeed363ff8d3d10f1a3d475b373352f9fdcf643a8cc2fd6b0d,2026-12-16T18:36:46
+-Elm.Utils.ge,elm-kernel/src/core/Utils.cpp,748b7aa2df7f507099a66934435923ac9d4cd05b96db09e2803f5928de76deeb,2026-12-16T18:36:46
+-Elm.Utils.ge,elm-kernel/src/core/UtilsExports.cpp,5f6d9858e0bc4caeed363ff8d3d10f1a3d475b373352f9fdcf643a8cc2fd6b0d,2026-12-16T18:36:46
+-Elm.Utils.gt,elm-kernel/src/core/Utils.cpp,748b7aa2df7f507099a66934435923ac9d4cd05b96db09e2803f5928de76deeb,2026-12-16T18:36:46
+-Elm.Utils.gt,elm-kernel/src/core/UtilsExports.cpp,5f6d9858e0bc4caeed363ff8d3d10f1a3d475b373352f9fdcf643a8cc2fd6b0d,2026-12-16T18:36:46
+-Elm.Utils.le,elm-kernel/src/core/Utils.cpp,748b7aa2df7f507099a66934435923ac9d4cd05b96db09e2803f5928de76deeb,2026-12-16T18:36:46
+-Elm.Utils.le,elm-kernel/src/core/UtilsExports.cpp,5f6d9858e0bc4caeed363ff8d3d10f1a3d475b373352f9fdcf643a8cc2fd6b0d,2026-12-16T18:36:46
+-Elm.Utils.lt,elm-kernel/src/core/Utils.cpp,748b7aa2df7f507099a66934435923ac9d4cd05b96db09e2803f5928de76deeb,2026-12-16T18:36:46
+-Elm.Utils.lt,elm-kernel/src/core/UtilsExports.cpp,5f6d9858e0bc4caeed363ff8d3d10f1a3d475b373352f9fdcf643a8cc2fd6b0d,2026-12-16T18:36:46
+-Elm.Utils.notEqual,elm-kernel/src/core/Utils.cpp,748b7aa2df7f507099a66934435923ac9d4cd05b96db09e2803f5928de76deeb,2026-12-16T18:36:46
+-Elm.Utils.notEqual,elm-kernel/src/core/UtilsExports.cpp,5f6d9858e0bc4caeed363ff8d3d10f1a3d475b373352f9fdcf643a8cc2fd6b0d,2026-12-16T18:36:46
++Elm.Utils.append,elm-kernel/src/core/Utils.cpp,2c56da88f42afcfad11609598b8ab42733fc3ff6aee36056a883a3bc9069a16b,2026-12-19T11:47:14
++Elm.Utils.append,elm-kernel/src/core/UtilsExports.cpp,76bd486f1a771f3874e4bdbe147fd6ad5c5c98710772ac2bbd75899621c99e03,2026-12-19T11:47:14
++Elm.Utils.compare,elm-kernel/src/core/Utils.cpp,2c56da88f42afcfad11609598b8ab42733fc3ff6aee36056a883a3bc9069a16b,2026-12-19T11:47:14
++Elm.Utils.compare,elm-kernel/src/core/UtilsExports.cpp,76bd486f1a771f3874e4bdbe147fd6ad5c5c98710772ac2bbd75899621c99e03,2026-12-19T11:47:14
++Elm.Utils.equal,elm-kernel/src/core/Utils.cpp,2c56da88f42afcfad11609598b8ab42733fc3ff6aee36056a883a3bc9069a16b,2026-12-19T11:47:14
++Elm.Utils.equal,elm-kernel/src/core/UtilsExports.cpp,76bd486f1a771f3874e4bdbe147fd6ad5c5c98710772ac2bbd75899621c99e03,2026-12-19T11:47:14
++Elm.Utils.ge,elm-kernel/src/core/Utils.cpp,2c56da88f42afcfad11609598b8ab42733fc3ff6aee36056a883a3bc9069a16b,2026-12-19T11:47:14
++Elm.Utils.ge,elm-kernel/src/core/UtilsExports.cpp,76bd486f1a771f3874e4bdbe147fd6ad5c5c98710772ac2bbd75899621c99e03,2026-12-19T11:47:14
++Elm.Utils.gt,elm-kernel/src/core/Utils.cpp,2c56da88f42afcfad11609598b8ab42733fc3ff6aee36056a883a3bc9069a16b,2026-12-19T11:47:14
++Elm.Utils.gt,elm-kernel/src/core/UtilsExports.cpp,76bd486f1a771f3874e4bdbe147fd6ad5c5c98710772ac2bbd75899621c99e03,2026-12-19T11:47:14
++Elm.Utils.le,elm-kernel/src/core/Utils.cpp,2c56da88f42afcfad11609598b8ab42733fc3ff6aee36056a883a3bc9069a16b,2026-12-19T11:47:14
++Elm.Utils.le,elm-kernel/src/core/UtilsExports.cpp,76bd486f1a771f3874e4bdbe147fd6ad5c5c98710772ac2bbd75899621c99e03,2026-12-19T11:47:14
++Elm.Utils.lt,elm-kernel/src/core/Utils.cpp,2c56da88f42afcfad11609598b8ab42733fc3ff6aee36056a883a3bc9069a16b,2026-12-19T11:47:14
++Elm.Utils.lt,elm-kernel/src/core/UtilsExports.cpp,76bd486f1a771f3874e4bdbe147fd6ad5c5c98710772ac2bbd75899621c99e03,2026-12-19T11:47:14
++Elm.Utils.notEqual,elm-kernel/src/core/Utils.cpp,2c56da88f42afcfad11609598b8ab42733fc3ff6aee36056a883a3bc9069a16b,2026-12-19T11:47:14
++Elm.Utils.notEqual,elm-kernel/src/core/UtilsExports.cpp,76bd486f1a771f3874e4bdbe147fd6ad5c5c98710772ac2bbd75899621c99e03,2026-12-19T11:47:14
+diff --git a/design_docs/elm-divergence.md b/design_docs/elm-divergence.md
+index be24ed01..780040ce 100644
+--- a/design_docs/elm-divergence.md
++++ b/design_docs/elm-divergence.md
+@@ -194,10 +194,11 @@ Elm's Float follows IEEE 754 in some code paths and not in others. With `nan = 0
+ 
+ eco treats Float as IEEE 754 binary64 everywhere, and makes every comparison path agree:
+ 
+-- `==` and `/=` on Float follow IEEE: `nan == nan` is `False`, and `0.0 == -0.0` is `True`.
+-  This holds the same way at the top level and inside tuples, records, custom types, lists,
+-  `Dict`, and so on. Equality never takes a shortcut based on pointer identity for values that
+-  may contain a Float. *TODO: check `Utils.cpp` equality for an identity shortcut, and decide.*
++- `==` and `/=` on Float are IEEE except that NaN equals NaN: `nan == nan` is `True`, `nan == 1`
++  is `False`, and `0.0 == -0.0` is `True`. So `x == x` holds for every value, and `==` agrees
++  with `compare` (NaN `EQ` NaN). This holds the same way at the top level and inside tuples,
++  records, custom types, lists, `Dict` and `SeqDict` keys, and so on, and every NaN hashes alike.
++  eco's JavaScript output does the same (compiler/kernel-overrides/NaNEquality.js).
+ - `<`, `<=`, `>`, `>=` follow IEEE: every comparison with NaN is `False`. This is the same
+   whether the operator is applied directly, passed as a function, or used at a polymorphic
+   type after monomorphization.
+@@ -621,8 +622,8 @@ what eco guarantees.*
+ | `1 / toFloat (remainderBy 4 -4)` | `-Infinity` (the Int is `-0`) | `Infinity` |
+ | `round (0/0)` | NaN in an Int | *TODO* (proposed `0`) |
+ | `Char.toUpper 'ß'` | `"SS"` in a Char | `'ß'` |
+-| `nan == nan` | `False` | `False` |
+-| `(nan, nan) == (nan, nan)` | `True` if same object | `False` |
++| `nan == nan` | `False` | `True` |
++| `(nan, nan) == (nan, nan)` | `True` if same object | `True` |
+ | `nan < 1`, `nan > 1` | depends on syntax | `False`, `False` |
+ | `compare nan 1` / `compare 1 nan` | `GT` / `GT` | *proposed* totalOrder: `GT` / `LT` |
+ | `max nan 1` vs `max 1 nan` | differ | both NaN (proposed) |
+diff --git a/design_docs/float-semantics.md b/design_docs/float-semantics.md
+index 09b441eb..2785c26f 100644
+--- a/design_docs/float-semantics.md
++++ b/design_docs/float-semantics.md
+@@ -15,7 +15,7 @@ The tests are the contract:
+ - `test/eco-divergence/src/FloatIeeeSemanticsTest.elm` (native): eco's semantics, every operation and path.
+ - `test/elm-conformance/src/FloatEdgeTest.elm`: rows where eco and Elm agree, recorded from Elm
+   on node and run on both targets.
+-- `test/eco-divergence/src/FloatDivergenceTest.elm`, `FloatNaNOrderTest.elm`,
++- `test/eco-divergence/src/FloatDivergenceTest.elm`, `FloatNaNOrderTest.elm`, `FloatNaNEqualityTest.elm`,
+   `FloatToIntRangeTest.elm`: the cases where eco differs, with eco's results as CHECK lines and
+   Elm's, recorded on node, as `-- ELM:` lines, so each difference stays visible.
+ 
+@@ -23,7 +23,7 @@ The tests are the contract:
+ 
+ | Operation | eco |
+ |---|---|
+-| `==` `/=` | IEEE 754: `nan == x` is False, `nan /= x` is True (`oeq`, `une`). |
++| `==` `/=` | IEEE 754, except that NaN equals NaN: `nan == nan` is True, `nan == 1` is False, `-0 == 0` is True; `/=` is the negation. So `x == x` for every value, and `==` agrees with `compare`. Every NaN hashes alike (Dict, SeqDict, Hashed keys). |
+ | `<` `<=` `>` `>=` | IEEE 754 ordered comparisons: False whenever an operand is NaN, whatever the operands are (literal or not). |
+ | `compare` | A total order: NaN equals NaN and is greater than every number (including +∞); -0 equals +0. |
+ | `<` `<=` `>` `>=` on tuples and lists | By `compare`'s total order, element by element (IEEE has no order on aggregates). |
+@@ -45,6 +45,7 @@ source literal, the JS generator emits the raw JS operator (IEEE); otherwise it
+ | Case | Elm | eco |
+ |---|---|---|
+ | `one > nan`, `nan > one`, `nan >= nan` (no literal operand) | True | False |
++| `nan == nan`, `( nan, 1 ) == ( nan, 1 )` | False (but True for one tuple against itself) | True |
+ | `compare 1 nan` / `compare nan nan` | GT / GT | LT / EQ |
+ | `max 1 nan` / `max nan 1` | 1 / NaN (depends on argument order) | NaN / NaN |
+ | `min 1 nan` / `min nan 1` | NaN / 1 | NaN / NaN |
+@@ -54,7 +55,11 @@ source literal, the JS generator emits the raw JS operator (IEEE); otherwise it
+ | `round nan`, `floor nan`, `round (1/0)` | NaN or Infinity as an "Int" | 0, or the Int bound |
+ | `truncate 3e10` | -64771072 (32-bit wrap) | 30000000000 |
+ 
+-Everything else agrees, including `==` and `/=` with NaN, comparisons with a literal operand,
++eco's JavaScript output matches native for `==`, `/=` and `compare` with NaN
++(compiler/kernel-overrides/NaNEquality.js and NaNOrder.js), but keeps Elm's behaviour for the
++order operators, `max`, `min`, `clamp` and `List.sort`.
++
++Everything else agrees, including `==` and `/=` with a number and NaN, comparisons with a literal operand,
+ `compare` with numbers, and `round`'s ties.
+ 
+ ## Hardware cost
+diff --git a/design_docs/invariants.csv b/design_docs/invariants.csv
+index 897cefbb..cfec8ed1 100644
+--- a/design_docs/invariants.csv
++++ b/design_docs/invariants.csv
+@@ -725,7 +725,7 @@ CGEN_082;MLIR_Codegen;ConstantThunkFolding;enforced;Constant-thunk folding (plan
+ CGEN_083;MLIR_Codegen;EcoSplit;enforced;EcoSplit (plans/mlir-split-backend-05-ecosplit.md): with EmitObjectFile output, parallel-opt cgu or dev, any -O level, no rs4gc-after-opt, a multithreaded MLIRContext, ECO_MLIR_SPLIT not 0 and the shared partition policy giving N > 1, the final llvm-dialect module is partitioned in MLIR instead of translating one llvm::Module - LPT ownership on MLIR op counts, globals at the owner of their first referrer, $cap import copies cloned as available_externally (the Call-bit closure into $cap bodies owned elsewhere, only when the $cap prepass will run), declarations cloned with ALL attributes for every other referenced symbol, llvm.module_flags cloned into every partition plus eco-list-chunks for the one whole-module expansion gate (the get-tag Tag_ConsChunk compare, whose eco_enable_list_chunks call lives only in main). EcoSplit hard-errors in release builds when any declaration or copy does not carry exactly its owner's eco-cap-* facts (01 S6). Each partition is translated on its own thread into its own LLVMContext and lowered by runEcoBackend in partition-worker mode (splitEligible true, splitCodegen 1, own TargetMachine): owned functions referenced from another partition become External + hidden before the $cap prepass, import copies are dropped back to declarations right after it (unconditionally, except leaf import copies and, under parallel-opt cgu unless ECO_SPLIT_KEEP_LEAF_CAP_COPIES=0 (plans/mlir-split-backend-08-partition-invariant-inlining.md step 5), a $cap copy stamped gc-leaf-function, kept like a leaf import copy so the -O2 inliner can inline it where the prepass did not), every local is externalized after the gc-free finish, and no available_externally function may reach RS4GC (hard error, all modes) unless it is stamped gc-leaf-function (a leaf import copy or a kept $cap copy). Leaf import copies (plans/mlir-split-backend-08-partition-invariant-inlining.md option P; only with parallel-opt cgu and ECO_SPLIT_IMPORT_LEAF_MAX_OPS=K > 0, default K = 128, 0 = off): every non-$cap function stamped gc-leaf-function (CGEN_072) with at most K MLIR ops that a partition reaches by direct calls from its own bodies or copies is cloned into it as available_externally; such a copy is kept past the prepass and through RS4GC (it makes only gc-leaf calls, so it gets no statepoint; the post-RS4GC stamped-body scan hard-errors otherwise), may be inlined by the -O2 inliner, and is never emitted; its owner exports it normally, and the (X) join checks it as a declaration. Solo callees (plan 08 §2d; GC-free, not main, exactly one direct call site in the module, no address taken, no non-symbol reference): under parallel-opt cgu every partition definition of one, owned or copied, carries function-inline-threshold = ECO_SPLIT_SOLO_INLINE_THRESHOLD (default 15225 = LLVM's 225 plus its 15,000 last-call-to-local bonus, which an exported callee loses; 0 = off); declarations do not. Whole-module validate twins (01 compute mode, 02 gc-free twin, 03 DCE oracle and address-taken cross-check) are bypassed per partition and run on the translate-whole path (ECO_MLIR_SPLIT=0). Diagnostic files written by workers get a .p<i> suffix. The (X) gc-leaf join runs over the workers' reports. Function bodies equal the translate-whole path's modulo phi incoming order B4 (plans/mlir-split-backend-06-partition-boundaries.md): an owned $cap with no Address or CallMismatch in-edge is exported by its owner only AFTER the prepass and only if it survived it - the prepass mark is computed identically on identical bodies in every partition, so when the owner's AlwaysInliner deleted the body every importer inlined its copies too - and the driver hard-errors if an importer kept a marked copy of a body its owner deleted. Every function body equals the translate-whole path's modulo phi incoming order, with no extra functions. The split is built in two layers: buildSplitFacts computes the whole-module facts once, lowerMlirSplit moves owned definitions into its partitions, and a lazy JIT unit is built by cloneUnitModule, which clones and never changes the source module (CGEN_106, plans/eco-run-jit-05-lazy-engine.md).;EcoSplit.cpp|EcoBackend.cpp|eco-boot.cpp|EcoNativeDriver.cpp|EcoSymbolGraph.cpp|CGEN_072|CGEN_074|CGEN_081
+ CGEN_084;MLIR_Codegen;IntegerDivision;tested;Integer division and remainder are total on all of Int, with wrapping two's-complement results (2026-10-24): x // 0 = 0, x // -1 = 0 - x wrapping (MIN_INT // -1 = MIN_INT), remainderBy 0 x = remainderBy -1 x = 0, modBy -1 x = 0 and modBy 0 x = 0 in the inline lowering. No sdiv/srem with divisor 0, or MIN_INT by -1 (LLVM UB, SIGFPE on x86), is ever emitted: IntDivOpLowering / IntRemainderByOpLowering / IntModByOpLowering map a divisor in {-1, 0} (one unsigned compare d + 1 <=u 1) to 1 and select the special result. The kernel C++ fallbacks (Basics.cpp idiv / remainderBy / modBy) give the same values, modBy 0 x = 0 included (decided 2026-11-04, D1 of plans/kernel-lib-bug-fixes.md; elm/core's JS crashes - a documented divergence, design_docs/elm-divergence.md section 1). The kernel never throws;runtime/src/codegen/Passes/EcoToLLVMArith.cpp|elm-kernel/src/core/Basics.cpp|test/codegen/int_div_rem_min_by_neg1.mlir|test/codegen/int_div_minint.mlir|test/codegen/arithmetic_int_minmax.mlir|test/codegen/arithmetic_remainderby_edge.mlir
+ CGEN_085;MLIR_Codegen;ShiftCount;tested;Bitwise.shiftLeftBy / shiftRightBy / shiftRightZfBy (eco.int.shl / shr / shru) take the shift count modulo 64 (count & 63, so negative counts wrap too), the 64-bit analogue of JavaScript taking it modulo 32 for elm/core's 32-bit Bitwise (eco Bitwise is 64-bit, a known divergence). The inline lowering masks the count before the LLVM shift (a shift by >= 64 is poison) and the kernel C++ Bitwise.cpp path masks identically, so both give e.g. shiftLeftBy 64 1 = 1, shiftLeftBy 65 1 = 2, shiftRightBy 64 -1 = -1, shiftRightZfBy 64 -1 = -1, shiftRightZfBy 65 -1 = 2^63-1;runtime/src/codegen/Passes/EcoToLLVMArith.cpp|elm-kernel/src/core/Bitwise.cpp|test/codegen/shift_by_64.mlir|test/codegen/shift_by_large.mlir
+-CGEN_086;MLIR_Codegen;FloatSemantics;tested;Float has ONE IEEE-consistent semantics on every path (direct, inlined, case-compare, function value, inside tuples/lists, sort/Dict/Set), as design_docs/float-semantics.md defines and WebAssembly chose: (a) == /= < <= > >= are IEEE 754 (oeq, une, olt, ole, ogt, oge) whatever the operands are - no literal-dependent variant; (b) compare is a TOTAL ORDER: NaN EQ NaN and GT every number, -0 EQ +0 (eco.float.cmp_order, EcoCompareCaseRewrite's Float tests, Elm_Kernel_Utils_compare_Float, the kernel cmp Tag_Float arm and compareUnboxableSlot kind 2 must all agree), and the order operators on tuples and lists use it; (c) Float max / min are IEEE 754-2019 maximum / minimum (NaN propagates from either argument, -0 < +0) and clamp lo hi x = minimum(maximum(x, lo), hi), on every path including elm/core's Elm-level max/min/clamp; (d) round is JS Math.round (ties toward +infinity); (e) round/floor/ceiling/truncate to Int saturate (NaN -> 0, out of range -> the i64 bound; truncate is toward zero with no 32-bit wrap), in the lowering and in the kernel Basics functions. Elm on JS differs on purpose (design_docs/float-semantics.md lists each case); the divergences are pinned by XFAIL-NATIVE conformance tests recorded from Elm on node;test/eco-divergence/src/FloatIeeeSemanticsTest.elm|test/elm-conformance/src/FloatEdgeTest.elm|EcoToLLVMArith.cpp|EcoCompareCaseRewrite.cpp|Utils.cpp|UtilsExports.cpp|Basics.cpp|CGEN_075
++CGEN_086;MLIR_Codegen;FloatSemantics;tested;Float has ONE IEEE-consistent semantics on every path (direct, inlined, case-compare, function value, inside tuples/lists, sort/Dict/Set), as design_docs/float-semantics.md defines and WebAssembly chose: (a) < <= > >= are IEEE 754 (olt, ole, ogt, oge) whatever the operands are - no literal-dependent variant; == is IEEE except that NaN equals NaN (oeq | (uno a,a & uno b,b); /= its negation; Utils::floatEqual in the kernel equal on every Float slot and in Json number equality, and every NaN hashes as one canonical quiet NaN in ValueHash floatValue and the inline eco.hash float mix), so x == x for every value and == agrees with compare; (b) compare is a TOTAL ORDER: NaN EQ NaN and GT every number, -0 EQ +0 (eco.float.cmp_order, EcoCompareCaseRewrite's Float tests, Elm_Kernel_Utils_compare_Float, the kernel cmp Tag_Float arm and compareUnboxableSlot kind 2 must all agree), and the order operators on tuples and lists use it; (c) Float max / min are IEEE 754-2019 maximum / minimum (NaN propagates from either argument, -0 < +0) and clamp lo hi x = minimum(maximum(x, lo), hi), on every path including elm/core's Elm-level max/min/clamp; (d) round is JS Math.round (ties toward +infinity); (e) round/floor/ceiling/truncate to Int saturate (NaN -> 0, out of range -> the i64 bound; truncate is toward zero with no 32-bit wrap), in the lowering and in the kernel Basics functions. Elm on JS differs on purpose (design_docs/float-semantics.md lists each case); the divergences are pinned by XFAIL-NATIVE conformance tests recorded from Elm on node;test/eco-divergence/src/FloatIeeeSemanticsTest.elm|test/elm-conformance/src/FloatEdgeTest.elm|EcoToLLVMArith.cpp|EcoCompareCaseRewrite.cpp|Utils.cpp|UtilsExports.cpp|Basics.cpp|CGEN_075
+ CGEN_087;MLIR_Codegen;Constants;enforced;eco.is_constant (Pure, !eco.value -> i1) is true exactly when its operand's ptr_ind bit (bit 2) is set, i.e. the word is an embedded constant (HEAP_014, FORBID_HEAP_001); it lowers to (ptrtoint & 4) != 0. The front end emits it only for the nullary-constructor test of a nullable Maybe-shaped user type (REP_CONSTANT_003), whose field values are never constants. F2 AMENDMENT: the front end no longer emits eco.is_constant (nullable tests use eco.is_word, CGEN_090), the op remains for hand-written MLIR.;runtime/src/codegen/dialect/Ops.td (Eco_IsConstantOp)|runtime/src/codegen/Passes/EcoToLLVMControlFlow.cpp (IsConstantOpLowering)|Compiler.GenerateMlir.Ops (ecoIsConstant)
+ CGEN_088;MLIR_Codegen;ResultPromotion;enforced;CUSTOM SRET (plans/constructor-representation-levels.md S1, repr.sretCtors). A function whose result is a custom type with one constructor of two or three fields may get a $sret worker like a tuple result (CGEN_064): its fields are laid out with Types.computeTupleLayout of the field types, a result-spine leaf is a saturated call of that constructor (built as a value tuple of its fields, no Custom allocated) or a call of a member with the same slot types and constructor, the worker returns the fields, the shim rebuilds the Custom with eco.construct.custom, and a let-bound caller whose uses only read fields through CustomContainer binds the results as SplitCtor. Tuple and custom results never stand for each other: SretInfo.ctor must match.;Compiler.GenerateMlir.Backend (sretInfoOf, sretCtorLeafOk)|Compiler.GenerateMlir.Expr (trySretCtorLeaf, trySretLetBinding)|Compiler.GenerateMlir.Functions (sretShimConstruct)|test/elm/src/SretCtorTest.elm
+ LSS_041;Monomorphization;LambdaSets;implemented;THE LSS FLAGS ARE FIXED AT THEIR DEFAULTS (plans/fix-lss-flags-at-defaults.md, 2026-09-18). 31 of the 32 flags were removed WITH the branch each one gated, so every mechanism this file attributes to a flag - lss.layoutQualMembers, lss.sigFlow, lss.arrowSolverRoots, lss.arrowIdentity, lss.groundStandalones, lss.rootFold, lss.muTie, lss.postSettleDevirt, lss.devirtFnGlobals, lss.instanceQual, lss.stamp.papFast, lss.stamp.flatPeel, lss.keyed, lss.papMembers, lss.regIdentity, lss.refIdentity, lss.refPapSpine, lss.injTotal, lss.rsTop, lss.destrAnno, lss.settle.*, lss.flow.* - is now UNCONDITIONAL under lss.enabled. Those rows stay TRUE; only the flag NAMES in them are historical, exactly as lss.spineArity and lss.callArgFlow already are. LssConfig is 7 fields: enabled, maxSetSize, maxSpecsPerGlobal, report, qCensus, arrowCensus, stamp{maxInstances,census} - one switch, three numeric caps (kept as POLICY, not flags: a cap is read at one site and imposes no boundary), four censuses. CONSEQUENCE: there is no per-mechanism bisection. A deleted ECO_MONO_LSS_* variable is a SILENT NO-OP, so a stale flag-off benchmark row is indistinguishable from a genuinely inert flag; benchmarks/flag-off-lss-{solo,run}.sh and flag-off-lss-loop.md carry expiry banners for that reason. The gate that replaced the flags is benchmarks/mlir-workload-rail.sh - 633 external workloads, MLIR sha256 plus per-workload LSS census;compiler/src/Compiler/Config.elm|benchmarks/mlir-workload-rail.sh|plans/fix-lss-flags-at-defaults.md
+diff --git a/elm-kernel/src/core/Utils.cpp b/elm-kernel/src/core/Utils.cpp
+index a38e8e92..99c15af2 100644
+--- a/elm-kernel/src/core/Utils.cpp
++++ b/elm-kernel/src/core/Utils.cpp
+@@ -165,7 +165,7 @@ static bool seqDictEq(Custom* a, Custom* b, int depth, EqDeferred& deferred);
+ /// Returns whether slots `a` and `b`, of kinds `aKind` and `bKind`, hold equal values, with `depth` the
+ /// nesting depth `eqHelp` bounds and `deferred` the pairs it leaves for `equal`.
+ ///
+-/// Same-kind primitives compare by value, Floats with IEEE `==`. Two boxed slots are decided by
++/// Same-kind primitives compare by value, Floats with `floatEqual` (NaN equals NaN). Two boxed slots are decided by
+ /// `resolveAndCompare`, or by `eqHelp` one level deeper. A boxed slot and an unboxed one are equal when
+ /// the boxed side is a heap Int, Float or Char of the unboxed kind with the same value; any other pair of
+ /// different kinds is unequal.
+@@ -175,7 +175,7 @@ static bool eqUnboxableSlot(Allocator& allocator,
+     if (aKind == bKind) {
+         switch (aKind) {
+             case 1: return a.i == b.i;
+-            case 2: return a.f == b.f;
++            case 2: return floatEqual(a.f, b.f);
+             case 3: return a.c == b.c;
+             default: {
+                 // One word is one value: `eqHelp` answers an object against itself, and `resolveAndCompare` a
+@@ -202,7 +202,7 @@ static bool eqUnboxableSlot(Allocator& allocator,
+             return static_cast<ElmInt*>(boxedPtr)->value == prim.i;
+         }
+         if (hdr->tag == Tag_Float && primKind == 2) {
+-            return static_cast<ElmFloat*>(boxedPtr)->value == prim.f;
++            return floatEqual(static_cast<ElmFloat*>(boxedPtr)->value, prim.f);
+         }
+         if (hdr->tag == Tag_Char && primKind == 3) {
+             return static_cast<ElmChar*>(boxedPtr)->value == prim.c;
+@@ -569,7 +569,7 @@ static bool eqListElem(Elm::Allocator& allocator,
+             return static_cast<ElmInt*>(boxedPtr)->value == prim.i;
+         }
+         if (hdr->tag == Tag_Float && primKind == 2) {
+-            return static_cast<ElmFloat*>(boxedPtr)->value == prim.f;
++            return floatEqual(static_cast<ElmFloat*>(boxedPtr)->value, prim.f);
+         }
+         if (hdr->tag == Tag_Char && primKind == 3) {
+             return static_cast<ElmChar*>(boxedPtr)->value == prim.c;
+@@ -705,7 +705,7 @@ static bool eqHelpGeneral(void* a, void* b, int depth, EqDeferred& deferred) {
+         case Tag_Float: {
+             ElmFloat* af = static_cast<ElmFloat*>(a);
+             ElmFloat* bf = static_cast<ElmFloat*>(b);
+-            return af->value == bf->value;
++            return floatEqual(af->value, bf->value);
+         }
+ 
+         case Tag_Char: {
+diff --git a/elm-kernel/src/core/Utils.hpp b/elm-kernel/src/core/Utils.hpp
+index 7244fab3..6fab22fd 100644
+--- a/elm-kernel/src/core/Utils.hpp
++++ b/elm-kernel/src/core/Utils.hpp
+@@ -81,6 +81,13 @@ HPointer compare(void* a, void* b);
+ /// `a` and `b` must be the addresses of heap or `PermanentSpace` objects, or null. Allocates nothing.
+ int cmp3(void* a, void* b);
+ 
++/// Returns whether Floats `a` and `b` are equal for `==`: IEEE 754 equality, except that NaN equals NaN
++/// (whatever its sign and payload), so that `x == x` holds for every value. -0 equals +0. This is the
++/// equality of `compareFloat`'s total order (it returns 0 exactly when this returns true).
++inline bool floatEqual(double a, double b) {
++    return a == b || (a != a && b != b);
++}
++
+ /// Returns -1, 0 or 1 as `a` is below, equal to or above `b` in Float's total order, in which NaN equals
+ /// NaN and is above every number, and -0 equals +0.
+ ///
+diff --git a/elm-kernel/src/core/UtilsExports.cpp b/elm-kernel/src/core/UtilsExports.cpp
+index de69769b..b5845e9a 100644
+--- a/elm-kernel/src/core/UtilsExports.cpp
++++ b/elm-kernel/src/core/UtilsExports.cpp
+@@ -144,14 +144,15 @@ HPtr Elm_Kernel_Utils_ge(HPtr a, HPtr b) {
+     return HPtr::fromBits(Export::encodeBoxedBool(Utils::ge(Export::toPtr(a.toBits()), Export::toPtr(b.toBits()))));
+ }
+ 
+-// The C++ operators give Elm's results: IEEE 754 comparison for Floats, so a NaN is unequal to itself and
+-// orders with nothing, and code-point order on the low 32 bits for Chars. Each returns True or False.
++// The C++ operators give Elm's results: IEEE 754 comparison for Floats, so a NaN orders with nothing, and
++// code-point order on the low 32 bits for Chars. Each returns True or False. Float `==` and `/=` are the
++// exception: `Utils::floatEqual`, in which NaN equals NaN.
+ HPtr Elm_Kernel_Utils_equal_Int   (int64_t  a, int64_t  b) { return HPtr::fromBits(Export::encodeBoxedBool(a == b)); }
+-HPtr Elm_Kernel_Utils_equal_Float (double   a, double   b) { return HPtr::fromBits(Export::encodeBoxedBool(a == b)); }
++HPtr Elm_Kernel_Utils_equal_Float (double   a, double   b) { return HPtr::fromBits(Export::encodeBoxedBool(Utils::floatEqual(a, b))); }
+ HPtr Elm_Kernel_Utils_equal_Char  (uint64_t a, uint64_t b) { return HPtr::fromBits(Export::encodeBoxedBool((a & 0xFFFFFFFFu) == (b & 0xFFFFFFFFu))); }
+ 
+ HPtr Elm_Kernel_Utils_notEqual_Int  (int64_t  a, int64_t  b) { return HPtr::fromBits(Export::encodeBoxedBool(a != b)); }
+-HPtr Elm_Kernel_Utils_notEqual_Float(double   a, double   b) { return HPtr::fromBits(Export::encodeBoxedBool(a != b)); }
++HPtr Elm_Kernel_Utils_notEqual_Float(double   a, double   b) { return HPtr::fromBits(Export::encodeBoxedBool(!Utils::floatEqual(a, b))); }
+ HPtr Elm_Kernel_Utils_notEqual_Char (uint64_t a, uint64_t b) { return HPtr::fromBits(Export::encodeBoxedBool((a & 0xFFFFFFFFu) != (b & 0xFFFFFFFFu))); }
+ 
+ HPtr Elm_Kernel_Utils_lt_Int  (int64_t  a, int64_t  b) { return HPtr::fromBits(Export::encodeBoxedBool(a < b)); }
+diff --git a/runtime/src/allocator/JsonValue.hpp b/runtime/src/allocator/JsonValue.hpp
+index c12ab386..4b319553 100644
+--- a/runtime/src/allocator/JsonValue.hpp
++++ b/runtime/src/allocator/JsonValue.hpp
+@@ -298,7 +298,7 @@ inline bool jsMemberOrder(const uint32_t* keyId, const uint64_t* index, size_t n
+ /// 0; +-Infinity equals itself).
+ inline bool numbersEqual(bool aIsInt, i64 ai, f64 af, bool bIsInt, i64 bi, f64 bf) {
+     if (aIsInt && bIsInt) return ai == bi;
+-    if (!aIsInt && !bIsInt) return af == bf;
++    if (!aIsInt && !bIsInt) return af == bf || (af != af && bf != bf);  // NaN equals NaN, as Float `==`
+     i64 asInt;
+     const f64 f = aIsInt ? bf : af;
+     const i64 i = aIsInt ? ai : bi;
+diff --git a/runtime/src/allocator/ValueHash.cpp b/runtime/src/allocator/ValueHash.cpp
+index 62323860..09d4ab56 100644
+--- a/runtime/src/allocator/ValueHash.cpp
++++ b/runtime/src/allocator/ValueHash.cpp
+@@ -409,6 +409,7 @@ struct Hasher {
+     void floatValue(f64 f) {
+         mix(kFloat);
+         if (f == 0.0) f = 0.0; // -0.0 == 0.0
++        if (f != f) f = __builtin_nan(""); // every NaN == every other NaN, so all hash as one
+         u64 bits;
+         memcpy(&bits, &f, 8);
+         mix64(bits);
+diff --git a/runtime/src/codegen/Passes/EcoToLLVMArith.cpp b/runtime/src/codegen/Passes/EcoToLLVMArith.cpp
+index 8fe3aa19..b8d02496 100644
+--- a/runtime/src/codegen/Passes/EcoToLLVMArith.cpp
++++ b/runtime/src/codegen/Passes/EcoToLLVMArith.cpp
+@@ -851,7 +851,8 @@ struct FloatGeOpLowering : public OpConversionPattern<FloatGeOp> {
+ };
+ 
+ /**
+- * Lowers Float `==` to the ordered comparison `oeq`.
++ * Lowers Float `==` to `oeq(a, b) | (uno(a, a) & uno(b, b))`: IEEE equality, except that NaN equals NaN
++ * (`Utils::floatEqual`), so `x == x` holds for every Float.
+  */
+ struct FloatEqOpLowering : public OpConversionPattern<FloatEqOp> {
+     using OpConversionPattern::OpConversionPattern;
+@@ -859,15 +860,20 @@ struct FloatEqOpLowering : public OpConversionPattern<FloatEqOp> {
+     LogicalResult
+     matchAndRewrite(FloatEqOp op, OpAdaptor adaptor,
+                     ConversionPatternRewriter &rewriter) const override {
+-        rewriter.replaceOpWithNewOp<arith::CmpFOp>(
+-            op, arith::CmpFPredicate::OEQ, adaptor.getLhs(), adaptor.getRhs());
++        Location loc = op.getLoc();
++        Value a = adaptor.getLhs(), b = adaptor.getRhs();
++        Value eq = arith::CmpFOp::create(rewriter, loc, arith::CmpFPredicate::OEQ, a, b);
++        Value aNaN = arith::CmpFOp::create(rewriter, loc, arith::CmpFPredicate::UNO, a, a);
++        Value bNaN = arith::CmpFOp::create(rewriter, loc, arith::CmpFPredicate::UNO, b, b);
++        Value bothNaN = arith::AndIOp::create(rewriter, loc, aNaN, bNaN);
++        rewriter.replaceOpWithNewOp<arith::OrIOp>(op, eq, bothNaN);
+         return success();
+     }
+ };
+ 
+ /**
+- * Lowers Float `/=` to the unordered comparison `une`, which is true when either operand is NaN: the
+- * negation of `==`, as IEEE 754 defines not-equal and Elm (JS `!==`) behaves.
++ * Lowers Float `/=` to `une(a, b) & (ord(a, a) | ord(b, b))`, the negation of `==`: true when the values
++ * differ, a NaN against a number included, but false for two NaNs.
+  */
+ struct FloatNeOpLowering : public OpConversionPattern<FloatNeOp> {
+     using OpConversionPattern::OpConversionPattern;
+@@ -875,8 +881,13 @@ struct FloatNeOpLowering : public OpConversionPattern<FloatNeOp> {
+     LogicalResult
+     matchAndRewrite(FloatNeOp op, OpAdaptor adaptor,
+                     ConversionPatternRewriter &rewriter) const override {
+-        rewriter.replaceOpWithNewOp<arith::CmpFOp>(
+-            op, arith::CmpFPredicate::UNE, adaptor.getLhs(), adaptor.getRhs());
++        Location loc = op.getLoc();
++        Value a = adaptor.getLhs(), b = adaptor.getRhs();
++        Value ne = arith::CmpFOp::create(rewriter, loc, arith::CmpFPredicate::UNE, a, b);
++        Value aNum = arith::CmpFOp::create(rewriter, loc, arith::CmpFPredicate::ORD, a, a);
++        Value bNum = arith::CmpFOp::create(rewriter, loc, arith::CmpFPredicate::ORD, b, b);
++        Value notBothNaN = arith::OrIOp::create(rewriter, loc, aNum, bNum);
++        rewriter.replaceOpWithNewOp<arith::AndIOp>(op, ne, notBothNaN);
+         return success();
+     }
+ };
+@@ -979,10 +990,15 @@ Value mixPrimitive(OpBuilder &b, Location loc, Value h, Value v, llvm::StringRef
+     if (kind == "int")
+         return mix(b, loc, mix(b, loc, mix(b, loc, h, c32(b, loc, kInt)), lo32(b, loc, v)), hi32(b, loc, v));
+     if (kind == "float") {
+-        // -0.0 hashes as 0.0, since `==` finds them equal.
++        // -0.0 hashes as 0.0, and every NaN as the one quiet NaN (ValueHash.cpp's floatValue), since `==`
++        // finds them equal.
+         Value zero = arith::ConstantFloatOp::create(b, loc, b.getF64Type(), llvm::APFloat(0.0));
+         Value isZero = arith::CmpFOp::create(b, loc, arith::CmpFPredicate::OEQ, v, zero);
+-        Value norm = arith::SelectOp::create(b, loc, isZero, zero, v);
++        Value noZero = arith::SelectOp::create(b, loc, isZero, zero, v);
++        Value nan = arith::ConstantFloatOp::create(b, loc, b.getF64Type(),
++                                                   llvm::APFloat::getQNaN(llvm::APFloat::IEEEdouble()));
++        Value isNaN = arith::CmpFOp::create(b, loc, arith::CmpFPredicate::UNO, v, v);
++        Value norm = arith::SelectOp::create(b, loc, isNaN, nan, noZero);
+         Value bits = arith::BitcastOp::create(b, loc, b.getI64Type(), norm);
+         return mix(b, loc, mix(b, loc, mix(b, loc, h, c32(b, loc, kFloat)), lo32(b, loc, bits)), hi32(b, loc, bits));
+     }
+diff --git a/runtime/src/codegen/dialect/EcoArithOps.td b/runtime/src/codegen/dialect/EcoArithOps.td
+index c4973841..97d7ac60 100644
+--- a/runtime/src/codegen/dialect/EcoArithOps.td
++++ b/runtime/src/codegen/dialect/EcoArithOps.td
+@@ -685,8 +685,8 @@ def Eco_FloatEqOp : Eco_Op<"float.eq", [Pure, Commutative]> {
+   let summary = "Float equality comparison";
+   let description = [{
+     Compare two floats for equality. Returns i1 (Bool).
+-    Returns false if either operand is NaN (ordered comparison).
+-    Note: NaN != NaN per IEEE 754.
++    IEEE 754 equality, except that NaN equals NaN (a NaN against a number is false),
++    so `x == x` holds for every Float. -0 equals +0.
+ 
+     ```mlir
+     %result = eco.float.eq %a, %b : f64
+@@ -701,8 +701,7 @@ def Eco_FloatNeOp : Eco_Op<"float.ne", [Pure, Commutative]> {
+   let summary = "Float not-equal comparison";
+   let description = [{
+     Compare two floats for inequality. Returns i1 (Bool).
+-    Returns true if either operand is NaN (the unordered comparison `une`).
+-    Note: NaN != NaN per IEEE 754.
++    The negation of eco.float.eq: false for two NaNs, true for a NaN against a number.
+ 
+     ```mlir
+     %result = eco.float.ne %a, %b : f64
+diff --git a/test/eco-divergence/src/FloatIeeeSemanticsTest.elm b/test/eco-divergence/src/FloatIeeeSemanticsTest.elm
+index 0a5b596f..690a8c9e 100644
+--- a/test/eco-divergence/src/FloatIeeeSemanticsTest.elm
++++ b/test/eco-divergence/src/FloatIeeeSemanticsTest.elm
+@@ -3,8 +3,9 @@ module FloatIeeeSemanticsTest exposing (main)
+ {-| eco's Float semantics (design_docs/float-semantics.md): one IEEE-consistent model, as
+ WebAssembly chose, in place of Elm's JS-generator-dependent behaviour.
+ 
+-  - `==` `/=` `<` `<=` `>` `>=` are IEEE 754 comparisons whatever the operands are: every
+-    order comparison with a NaN is False, `/=` is the negation of `==`.
++  - `<` `<=` `>` `>=` are IEEE 754 comparisons whatever the operands are: every order
++    comparison with a NaN is False. `==` is IEEE 754 equality except that NaN equals NaN
++    (FloatNaNEqualityTest), and `/=` is the negation of `==`.
+   - `compare` is a total order: NaN equals NaN and is greater than every number, and -0
+     equals +0. `sort`, `Dict` and `Set` use it, and so do the order operators on tuples and
+     lists.
+@@ -35,8 +36,8 @@ formatted by the helpers below, not Debug.toString.
+ -- CHECK: var one >= nan: "False"
+ -- CHECK: var nan > nan: "False"
+ -- CHECK: var nan >= nan: "False"
+--- CHECK: var nan == nan: "False"
+--- CHECK: var nan /= nan: "True"
++-- CHECK: var nan == nan: "True"
++-- CHECK: var nan /= nan: "False"
+ -- CHECK: compare nan 1: "GT"
+ -- CHECK: compare 1 nan: "LT"
+ -- CHECK: compare nan nan: "EQ"
+@@ -55,7 +56,7 @@ formatted by the helpers below, not Debug.toString.
+ -- CHECK: compare list nan: "LT"
+ -- CHECK: tuple nan lt: "False"
+ -- CHECK: list nan gt: "True"
+--- CHECK: tuple nan eq: "False"
++-- CHECK: tuple nan eq: "True"
+ -- CHECK: sort: "1,2,3,NaN,NaN"
+ -- CHECK: sortBy: "1,2,3,NaN,NaN"
+ -- CHECK: dict size: "2"
+diff --git a/test/eco-divergence/src/FloatNaNEqualityTest.elm b/test/eco-divergence/src/FloatNaNEqualityTest.elm
+new file mode 100644
+index 00000000..4bd604f8
+--- /dev/null
++++ b/test/eco-divergence/src/FloatNaNEqualityTest.elm
+@@ -0,0 +1,163 @@
++module FloatNaNEqualityTest exposing (main)
++
++{-| `==` finds NaN equal to NaN, so `x == x` holds for every value: on Floats directly, through a
++variable, a polymorphic function and `(==)` as a function value, and nested in tuples, records,
++lists, custom types, `Maybe`, `Dict` keys and values, `Set`, `SeqDict` and `Json.Value`s. A NaN is
++still unequal to every number, and `/=` is the negation of `==`. `compare` already put NaN equal
++to NaN (FloatIeeeSemanticsTest), so `Dict.get nan` finds a NaN key and `==` agrees with `compare`.
++Elm on JavaScript uses `===`, so every NaN is unequal to itself there. The CHECK lines are eco's
++results and the `-- ELM:` lines Elm's (elm/core 1.0.5 `_Utils_eqHelp`).
++-}
++
++-- DIVERGENCE: deliberate divergence from Elm (design_docs/float-semantics.md, CGEN_086): eco's == finds NaN equal to NaN, Elm's (JS ===) does not
++-- CHECK: nan == nan: "True"
++-- CHECK: nan /= nan: "False"
++-- CHECK: nan == one: "False"
++-- CHECK: nan /= one: "True"
++-- CHECK: one == nan: "False"
++-- CHECK: lit nan == 1: "False"
++-- CHECK: neg nan == nan: "True"
++-- CHECK: poly eq nan: "True"
++-- CHECK: poly neq nan: "False"
++-- CHECK: (==) map2: "True,False,True"
++-- CHECK: tuple: "True"
++-- CHECK: triple: "True"
++-- CHECK: record: "True"
++-- CHECK: record neq: "False"
++-- CHECK: record vs one: "False"
++-- CHECK: list: "True"
++-- CHECK: list neq: "False"
++-- CHECK: custom: "True"
++-- CHECK: custom boxed: "True"
++-- CHECK: maybe: "True"
++-- CHECK: nested: "True"
++-- CHECK: dict keys: "True"
++-- CHECK: dict values: "True"
++-- CHECK: dict get nan: "Just b"
++-- CHECK: set: "True"
++-- CHECK: seqdict: "True"
++-- CHECK: seqdict get nan: "Just b"
++-- CHECK: seqdict size: "2"
++-- CHECK: compare nan nan: "EQ"
++-- ELM: nan == nan: "False"
++-- ELM: nan /= nan: "True"
++-- ELM: nan == one: "False"
++-- ELM: nan /= one: "True"
++-- ELM: one == nan: "False"
++-- ELM: lit nan == 1: "False"
++-- ELM: neg nan == nan: "False"
++-- ELM: poly eq nan: "False"
++-- ELM: poly neq nan: "True"
++-- ELM: (==) map2: "False,False,True"
++-- ELM: tuple: "False"
++-- ELM: triple: "False"
++-- ELM: record: "False"
++-- ELM: record neq: "True"
++-- ELM: record vs one: "False"
++-- ELM: list: "False"
++-- ELM: list neq: "True"
++-- ELM: custom: "False"
++-- ELM: custom boxed: "False"
++-- ELM: maybe: "False"
++-- ELM: nested: "False"
++-- ELM: dict keys: "False"
++-- ELM: dict values: "False"
++-- ELM: dict get nan: "Nothing"
++-- ELM: set: "False"
++-- ELM: seqdict: "False"
++-- ELM: seqdict get nan: "Nothing"
++-- ELM: seqdict size: "3"
++-- ELM: compare nan nan: "GT"
++
++import ConformanceHelp exposing (logAll, worker)
++import Dict
++import SeqDict
++import Set
++
++
++nan : Float
++nan =
++    0 / 0
++
++
++one : Float
++one =
++    1
++
++
++type Shape
++    = Circle Float
++    | Point Float Float
++
++
++type Wrap a
++    = Wrap a
++
++
++poly : a -> a -> Bool
++poly x y =
++    x == y
++
++
++polyNeq : a -> a -> Bool
++polyNeq x y =
++    x /= y
++
++
++b : Bool -> String
++b x =
++    if x then
++        "True"
++
++    else
++        "False"
++
++
++str : Maybe String -> String
++str m =
++    case m of
++        Just s ->
++            "Just " ++ s
++
++        Nothing ->
++            "Nothing"
++
++
++report : ()
++report =
++    logAll
++        [ ( "nan == nan", b (nan == nan) )
++        , ( "nan /= nan", b (nan /= nan) )
++        , ( "nan == one", b (nan == one) )
++        , ( "nan /= one", b (nan /= one) )
++        , ( "one == nan", b (one == nan) )
++        , ( "lit nan == 1", b (nan == 1) )
++        , ( "neg nan == nan", b (negate nan == nan) )
++        , ( "poly eq nan", b (poly nan nan) )
++        , ( "poly neq nan", b (polyNeq nan nan) )
++        , ( "(==) map2", String.join "," (List.map b (List.map2 (==) [ nan, nan, 1 ] [ nan, 1, 1 ])) )
++        , ( "tuple", b (( nan, 1 ) == ( nan, 1 )) )
++        , ( "triple", b (( 1, nan, "x" ) == ( 1, nan, "x" )) )
++        , ( "record", b ({ x = nan, y = 2 } == { x = nan, y = 2 }) )
++        , ( "record neq", b ({ x = nan, y = 2 } /= { x = nan, y = 2 }) )
++        , ( "record vs one", b ({ x = nan, y = 2 } == { x = one, y = 2 }) )
++        , ( "list", b ([ 1, nan, 3 ] == [ 1, nan, 3 ]) )
++        , ( "list neq", b ([ 1, nan, 3 ] /= [ 1, nan, 3 ]) )
++        , ( "custom", b (Point nan 1 == Point nan 1) )
++        , ( "custom boxed", b (Wrap nan == Wrap nan) )
++        , ( "maybe", b (Just nan == Just nan) )
++        , ( "nested", b ([ { s = Circle nan, m = Just ( nan, [ nan ] ) } ] == [ { s = Circle nan, m = Just ( nan, [ nan ] ) } ]) )
++        , ( "dict keys", b (Dict.fromList [ ( nan, "a" ), ( 1, "b" ) ] == Dict.fromList [ ( nan, "a" ), ( 1, "b" ) ]) )
++        , ( "dict values", b (Dict.fromList [ ( 1, nan ) ] == Dict.fromList [ ( 1, nan ) ]) )
++        , ( "dict get nan", str (Dict.get nan (Dict.fromList [ ( nan, "a" ), ( nan, "b" ), ( 1, "c" ) ])) )
++        , ( "set", b (Set.fromList [ nan, 1 ] == Set.fromList [ 1, nan ]) )
++        , ( "seqdict", b (SeqDict.fromList [ ( nan, "a" ), ( 1, "b" ) ] == SeqDict.fromList [ ( nan, "a" ), ( 1, "b" ) ]) )
++        , ( "seqdict get nan", str (SeqDict.get nan (SeqDict.fromList [ ( nan, "a" ), ( nan, "b" ), ( 1, "c" ) ])) )
++        , ( "seqdict size", String.fromInt (SeqDict.size (SeqDict.fromList [ ( nan, "a" ), ( negate nan, "b" ), ( 1, "c" ) ])) )
++        , ( "compare nan nan", Debug.toString (compare nan nan) )
++        ]
++
++
++main : Program () () ()
++main =
++    worker report
+diff --git a/test/eco-elm/src/ListMapTemplateKindsTest.elm b/test/eco-elm/src/ListMapTemplateKindsTest.elm
+index f59c24d6..76f46c1d 100644
+--- a/test/eco-elm/src/ListMapTemplateKindsTest.elm
++++ b/test/eco-elm/src/ListMapTemplateKindsTest.elm
+@@ -2,8 +2,7 @@ module ListMapTemplateKindsTest exposing (main)
+ 
+ {-| Checks that `List.map` agrees with a reference map for callbacks that change
+ the element type, for `Bool` elements and results, for empty and one-element
+-lists, and that a list of NaNs from `List.map` is unequal to one built the same
+-way.
++lists, and that a list of NaNs from `List.map` equals one built the same way.
+ 
+ `refMap` maps with `List.foldl` and `List.reverse` instead of `List.map`, and
+ `agrees f xs` reports whether `List.map f xs` equals `refMap f xs`. The cases
+@@ -14,9 +13,9 @@ checked this way:
+   - `List Bool` as the input and as the result;
+   - an empty list and a one-element list.
+ 
+-NaN is not equal to itself (`nanSelfEq` is `False`), so a list of NaNs produced
+-by `List.map` is not equal to another list built the same way (`nanListEq` is
+-`False`), even though the two have the same structure. `nanCount` checks that
++NaN equals NaN in eco (`nanSelfEq` is `True`; Elm says `False`), so a list of
++NaNs produced by `List.map` equals another list built the same way (`nanListEq`
++is `True`). `nanCount` checks that
+ the mapped list still has three elements.
+ 
+ ## eco
+@@ -36,11 +35,6 @@ fourth primitive kind. The empty and singleton cases make the scratch stack push
+ zero or one entry, and `eco_scratch_finish_fwd`
+ (runtime/src/allocator/RuntimeExports.cpp) take its `n == 0` early return.
+ 
+-The NaN cases guard object identity (CSE_001 in design_docs/invariants.csv): a
+-lowering that shared one Float allocation across mapped results would answer
+-True on a pointer-equality fast path where structural equality must answer
+-False.
+-
+ -}
+ 
+ -- CHECK: intToFloat: True
+@@ -52,8 +46,8 @@ False.
+ -- CHECK: boolOut: True
+ -- CHECK: empty: True
+ -- CHECK: singleton: True
+--- CHECK: nanSelfEq: False
+--- CHECK: nanListEq: False
++-- CHECK: nanSelfEq: True
++-- CHECK: nanListEq: True
+ -- CHECK: nanCount: 3
+ 
+ import Html exposing (text)
+@@ -116,8 +110,8 @@ main =
+         _ =
+             Debug.log "singleton" (agrees (\x -> x + 1) [ 41 ])
+ 
+-        -- A NaN never equals itself, so a list of NaNs never equals another
+-        -- list, even one built the same way.
++        -- NaN equals NaN, so a list of NaNs equals another list built the
++        -- same way.
+         nans =
+             List.map (\x -> nan * toFloat x) [ 1, 2, 3 ]
+ 
+diff --git a/test/elm-bugs/src/CompilerIssue2362NanTupleEqualityTest.elm b/test/elm-bugs/src/CompilerIssue2362NanTupleEqualityTest.elm
+index c64ef369..81f49a5f 100644
+--- a/test/elm-bugs/src/CompilerIssue2362NanTupleEqualityTest.elm
++++ b/test/elm-bugs/src/CompilerIssue2362NanTupleEqualityTest.elm
+@@ -1,18 +1,19 @@
+ module CompilerIssue2362NanTupleEqualityTest exposing (main)
+ 
+-{-| A tuple holding NaN is not equal to anything, including itself.
++{-| A tuple holding NaN equals itself and an equal copy, consistently.
+ 
+ <https://github.com/elm/compiler/issues/2362>
+ 
+-NaN is not equal to itself, so `p == q`, two separately built `( NaN, 1 )` tuples, and `p == p`,
+-one tuple compared with itself, must both be False. Elm 0.19.1 returns False for `p == q` but True
+-for `p == p`, because its equality first checks whether both sides are the same JavaScript object.
++eco finds NaN equal to NaN (design_docs/float-semantics.md), so `p == q`, two separately built
++`( NaN, 1 )` tuples, and `p == p`, one tuple compared with itself, are both True. Elm 0.19.1 returns
++False for `p == q` but True for `p == p`, because its equality first checks whether both sides are
++the same JavaScript object; the point of the issue is that the two must agree.
+ 
+ -}
+ 
+--- CHECK: nan == nan: False
+--- CHECK: p == q: False
+--- CHECK: p == p: False
++-- CHECK: nan == nan: True
++-- CHECK: p == q: True
++-- CHECK: p == p: True
+ 
+ import Html exposing (text)
+ 
+diff --git a/test/elm-conformance/src/FloatEdgeTest.elm b/test/elm-conformance/src/FloatEdgeTest.elm
+index 3db99272..daa8f3d6 100644
+--- a/test/elm-conformance/src/FloatEdgeTest.elm
++++ b/test/elm-conformance/src/FloatEdgeTest.elm
+@@ -7,7 +7,8 @@ Most rows log `Debug.toString` of the result.
+ 
+   - `round` of plus and minus 0.5, 1.5 and 2.5 rounds halves up, towards positive infinity, also
+     when mapped over a list (`map round`).
+-  - NaN is not equal to itself (`==`, `/=`, also inside `Just` and a list) or to 1.
++  - NaN is not equal to 1. (eco finds NaN equal to NaN, Elm does not: FloatNaNEqualityTest in
++    test/eco-divergence.)
+   - `min 1 nan` and `List.foldl min nan [ 1 ]` give NaN.
+   - `compare nan 1` is `GT`, also through a `case` on `compare` (`orderName`) and when the NaN is
+     the first element of a tuple or list; `orderName` also gives `LT` and `EQ` for ordinary
+@@ -23,8 +24,6 @@ Most rows log `Debug.toString` of the result.
+ -- CHECK: round -0.5: "0"
+ -- CHECK: round 1.5: "2"
+ -- CHECK: round -1.5: "-1"
+--- CHECK: nan == nan: "False"
+--- CHECK: nan /= nan: "True"
+ -- CHECK: 1 /= nan: "True"
+ -- CHECK: min 1 nan: "NaN"
+ -- CHECK: compare nan 1: "GT"
+@@ -35,8 +34,6 @@ Most rows log `Debug.toString` of the result.
+ -- CHECK: case compare 2 2: "EQ"
+ -- CHECK: compare tuple nan: "GT"
+ -- CHECK: compare list nan: "GT"
+--- CHECK: just nan == just nan: "False"
+--- CHECK: list nan /= list nan: "True"
+ -- CHECK: truncate nan: "0"
+ -- CHECK: toFloat just: "Just 1.5"
+ -- CHECK: toFloat just eq: "True"
+@@ -85,8 +82,6 @@ report =
+         , ( "round -0.5", show (round -0.5) )
+         , ( "round 1.5", show (round 1.5) )
+         , ( "round -1.5", show (round -1.5) )
+-        , ( "nan == nan", show (nan == nan) )
+-        , ( "nan /= nan", show (nan /= nan) )
+         , ( "1 /= nan", show (1 /= nan) )
+         , ( "min 1 nan", show (min 1 nan) )
+         , ( "compare nan 1", show (compare nan 1) )
+@@ -97,8 +92,6 @@ report =
+         , ( "case compare 2 2", orderName 2 2 )
+         , ( "compare tuple nan", show (compare ( nan, 1 ) ( 1, 1 )) )
+         , ( "compare list nan", show (compare [ nan ] [ 1 ]) )
+-        , ( "just nan == just nan", show (Just nan == Just nan) )
+-        , ( "list nan /= list nan", show ([ nan ] /= [ nan ]) )
+         , ( "truncate nan", show (truncate nan) )
+         , ( "toFloat just", show (String.toFloat "1.5") )
+         , ( "toFloat just eq", show (String.toFloat "1.5" == Just 1.5) )
+diff --git a/test/elm-explorations/src/LinearAlgebraEqualityTest.elm b/test/elm-explorations/src/LinearAlgebraEqualityTest.elm
+index 8eece260..26fc97fd 100644
+--- a/test/elm-explorations/src/LinearAlgebraEqualityTest.elm
++++ b/test/elm-explorations/src/LinearAlgebraEqualityTest.elm
+@@ -2,9 +2,9 @@ module LinearAlgebraEqualityTest exposing (main)
+ 
+ {-| `==` and `/=` on elm-explorations/linear-algebra values, which Elm compares element by element
+ (`_Utils_eqHelp` walks a `Float64Array`'s indices with `===`): equal vectors built separately are
+-equal, unequal ones are not, a vector holding NaN equals itself only when it is the same value (bound
+-to one name), and -0 equals 0. Also inside tuples, lists, records and `Maybe`. The expected output
+-is stock Elm's.
++equal, unequal ones are not, a vector holding NaN equals an equal copy, as NaN equals NaN in eco (stock Elm: only when it
++is the same value, bound to one name), and -0 equals 0. Also inside tuples, lists, records and `Maybe`. The expected output
++is stock Elm's, except for the NaN copy.
+ 
+ -}
+ 
+@@ -19,7 +19,7 @@ is stock Elm's.
+ -- CHECK: mat4 identity itself: True
+ -- CHECK: mat4 unequal: False
+ -- CHECK: nan vector, same name: True
+--- CHECK: nan vector, equal copy: False
++-- CHECK: nan vector, equal copy: True
+ -- CHECK: nan vector /= itself: False
+ -- CHECK: -0 vs 0: True
+ -- CHECK: -0 vs 0, Mat4: True
+diff --git a/test/elm/src/ContainerEqualityCustomFloatTest.elm b/test/elm/src/ContainerEqualityCustomFloatTest.elm
+index 4024836f..0e12f562 100644
+--- a/test/elm/src/ContainerEqualityCustomFloatTest.elm
++++ b/test/elm/src/ContainerEqualityCustomFloatTest.elm
+@@ -3,15 +3,15 @@ module ContainerEqualityCustomFloatTest exposing (main)
+ {-| Checks `==` on custom-type values whose fields are `Float`, including NaN,
+ infinities and negative zero.
+ 
+-A constructor's fields are compared with `Float` equality, so `NaN` is unequal
+-even to itself, `-0.0` equals `0.0`, and the two infinities differ from each
++A constructor's fields are compared with `Float` equality, so `NaN` equals
++`NaN` (in eco; not in Elm), `-0.0` equals `0.0`, and the two infinities differ from each
+ other. Custom types are not `comparable`, so only `==` is used.
+ 
+   - `Point` (two fields): equal, differing in each field, `0.0` against `-0.0`
+-    (True), NaN in either field (False), positive infinity on both sides (True)
++    (True), NaN in either field (True), positive infinity on both sides (True)
+     and opposite infinities (False).
+   - `Triple` (three fields): equal, differing in the middle, zeros of mixed
+-    sign (True), NaN in the middle (False), and infinities with mixed-sign zeros
++    sign (True), NaN in the middle (True), and infinities with mixed-sign zeros
+     (True).
+   - Two different constructors of `Shape` with the same payload (False).
+ 
+@@ -21,14 +21,14 @@ other. Custom types are not `comparable`, so only `==` is used.
+ -- CHECK: ptXDiff: False
+ -- CHECK: ptYDiff: False
+ -- CHECK: ptNegZero: True
+--- CHECK: ptNaNFirst: False
+--- CHECK: ptNaNSecond: False
++-- CHECK: ptNaNFirst: True
++-- CHECK: ptNaNSecond: True
+ -- CHECK: ptPosInf: True
+ -- CHECK: ptInfSign: False
+ -- CHECK: triEqual: True
+ -- CHECK: triMidDiff: False
+ -- CHECK: triAllNegZero: True
+--- CHECK: triNaNMid: False
++-- CHECK: triNaNMid: True
+ -- CHECK: triMixedInf: True
+ -- CHECK: mixedCtorDiff: False
+ 
+diff --git a/test/elm/src/ContainerEqualityFloatTest.elm b/test/elm/src/ContainerEqualityFloatTest.elm
+index 8721b09c..f648853a 100644
+--- a/test/elm/src/ContainerEqualityFloatTest.elm
++++ b/test/elm/src/ContainerEqualityFloatTest.elm
+@@ -4,7 +4,7 @@ module ContainerEqualityFloatTest exposing (main)
+ infinities and negative zero.
+ 
+ `Float` equality inside a container is the same as outside it: `NaN == NaN` is
+-False, so a container holding NaN is unequal even to an identical container;
++True in eco (False in Elm), so a container holding NaN equals an identical container;
+ `-0.0 == 0.0` is True, so `[ 0.0, -0.0 ]` equals `[ -0.0, 0.0 ]`; and
+ `Infinity` equals itself but not `-Infinity`.
+ 
+@@ -21,20 +21,20 @@ False, so a container holding NaN is unequal even to an identical container;
+ -- CHECK: pairFirstDiff: False
+ -- CHECK: pairSecondDiff: False
+ -- CHECK: pairNegZero: True
+--- CHECK: pairNaNFirst: False
+--- CHECK: pairNaNSecond: False
++-- CHECK: pairNaNFirst: True
++-- CHECK: pairNaNSecond: True
+ -- CHECK: pairPosInf: True
+ -- CHECK: pairInfSignDiff: False
+ -- CHECK: tripleEqual: True
+ -- CHECK: tripleMidDiff: False
+ -- CHECK: tripleAllNegZero: True
+--- CHECK: tripleNaNMid: False
++-- CHECK: tripleNaNMid: True
+ -- CHECK: tripleMixedInf: True
+ -- CHECK: listEqual: True
+ -- CHECK: listLenDiff: False
+ -- CHECK: listEmpty: True
+ -- CHECK: listNegZero: True
+--- CHECK: listNaN: False
++-- CHECK: listNaN: True
+ -- CHECK: listInfPair: True
+ -- CHECK: listInfSignDiff: False
+ 
+-- 
+2.43.0
+

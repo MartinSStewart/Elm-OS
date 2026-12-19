@@ -1,6 +1,6 @@
 //! The mouse cursor on a display's cursor plane (a "hardware cursor", which the display
 //! moves without redrawing anything). The cursors' pictures are sprites in the texture
-//! atlas (sprites/cursor-*.webp); Elm says which part of the atlas to show
+//! atlas Elm sends (elm/assets/Sprites/cursor-*.webp); Elm says which part of it to show
 //! (protocol::CursorImage), and this turns it into the plane's image. Both renderers use it: /init's for the CPU one, elmos-gpu's for
 //! the GPU one, which gets the picture from /init as a line of text (`Picture::line`).
 
@@ -123,12 +123,18 @@ mod tests {
     }
 
     #[test]
-    fn the_arrow_comes_out_of_the_atlas() {
-        let arrow = crate::sprites::find("cursor-arrow", 1);
-        let p = Picture::from_atlas(crate::atlas::shared(), arrow.width, arrow.height, arrow.hot_spot, arrow.fill, arrow.outline);
-        // Its tip is outline, the middle of its third row fill.
-        assert_eq!(&p.pixels[0..2], &[255, 0]);
-        let i = 2 * (2 * p.width + 1);
-        assert_eq!(&p.pixels[i..i + 2], &[0, 255]);
+    fn a_picture_comes_out_of_the_atlas() {
+        // A 2 x 2 cursor: its fill at 10, 3600, its outline at 20, 3600.
+        let mut atlas = vec![0u8; ATLAS_W * ATLAS_H];
+        atlas[3600 * ATLAS_W + 11] = 255;
+        atlas[3601 * ATLAS_W + 10] = 128;
+        atlas[3600 * ATLAS_W + 20] = 255;
+        let p = Picture::from_atlas(&atlas, 2, 2, [1, 1], [10, 3600], Some([20, 3600]));
+        assert_eq!(p.pixels, vec![255, 0, 0, 255, 0, 128, 0, 0]);
+        assert_eq!(p.hot, [1, 1]);
+        // Without an outline, and cut to the cursor plane.
+        let q = Picture::from_atlas(&atlas, 100, 1, [99, 0], [10, 3600], None);
+        assert_eq!((q.width, q.hot), (PLANE, [PLANE - 1, 0]));
+        assert_eq!(&q.pixels[..4], &[0, 0, 0, 255]);
     }
 }

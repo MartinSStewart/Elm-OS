@@ -1,8 +1,9 @@
 #!/bin/bash
 # Build eco, the Elm compiler, for Elm OS: eco's source at versions.mk's ECO_COMMIT, with the
-# patches in tools/eco-patched applied, if there are any. There is one: 0001-large-data adds
+# patches in tools/eco-patched applied, if there are any. There are two: 0001-large-data adds
 # eco/system's LargeData (values kept on disk, Elm OS only: eco's master doesn't want it, since in
-# a normal OS the files can vanish). Every earlier patch (string search, parallel object output,
+# a normal OS the files can vanish), and 0002-nan-equals-nan makes `==` find NaN equal to NaN,
+# natively and in the JS output, so `x == x` holds for every value (Elm and eco say NaN /= NaN). Every earlier patch (string search, parallel object output,
 # FlatArray, the split moving functions into their pieces, fused encoder lambdas, skipping unused
 # fused `bytes`) is in eco's master. A new patch goes there as NNNN-name.patch.
 #
@@ -50,8 +51,8 @@ install_bundle() {
     mkdir -p "$b/elmos-bin" "$dir/home"
     cat > "$b/elmos-bin/eco" <<'EOF'
 #!/bin/sh
-# eco for Elm OS, with a package cache of its own (see tools/build-patched-eco.sh): every 0.2.0
-# eco shares ~/.eco/0.2.0, and their cached typed-artifacts.dat files don't read in each other.
+# eco for Elm OS, with a package cache of its own (see tools/build-patched-eco.sh): every eco of one
+# version shares ~/.eco/<version>, and their cached typed-artifacts.dat files don't read in each other.
 d=$(dirname "$(readlink -f "$0")")/..
 HOME=$(cd "$d/home" && pwd) exec "$d/bin/eco" "$@"
 EOF
@@ -129,7 +130,7 @@ fi
 # ---- eco/system in Elm's own package cache (~/.elm, or $ELM_HOME), with its docs.json, where
 # tools that only know the Elm compiler look for the packages elm.json names: editors such as the
 # IntelliJ Elm plugin, and elm-review. Neither elm nor lamdera can install it there themselves.
-sys_src=$dir/share/eco/system/system-kernel-cpp
+sys_src=$dir/share/eco/system/system-kernel
 elm_pkg=${ELM_HOME:-$HOME/.elm}/0.19.1/packages/eco/system/1.0.0
 if [ "$(cat "$dir/.elm-home-built" 2>/dev/null)" != "$key $elm_pkg" ]; then
     log "Copying eco/system into $elm_pkg"
@@ -137,7 +138,7 @@ if [ "$(cat "$dir/.elm-home-built" 2>/dev/null)" != "$key $elm_pkg" ]; then
     cp -r "$sys_src/elm.json" "$sys_src/src" "$tmp/"
     for f in LICENSE README.md docs.json; do [ ! -f "$sys_src/$f" ] || cp "$sys_src/$f" "$tmp/"; done
     # eco's bundle comes with the docs (eco/system's own modules import kernels, which only eco's
-    # build of its docs, system-kernel-cpp/scripts/make-docs-package.js, gets round).
+    # build of its docs, system-kernel/scripts/make-docs-package.js, gets round).
     [ -f "$tmp/docs.json" ] || (cd "$tmp" && "$dir/elmos-bin/eco" make --docs=docs.json >/dev/null 2>&1) || {
         log "build-patched-eco: eco couldn't make eco/system's docs.json"; exit 1; }
     rm -rf "$tmp/eco-stuff" "$tmp/elm-stuff"

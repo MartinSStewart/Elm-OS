@@ -851,7 +851,7 @@ view closeApp screen focused model =
                         "Disconnected (" ++ reason ++ "), trying again…"
     in
     Ui.el
-        { pad = Ui.paddingXY pad pad, style = Ui.windowBorderAndFill }
+        { pad = Ui.padXY pad pad, style = Ui.windowBorderAndFill }
         (Ui.column
             6
             [ Ui.leftAndRight
@@ -865,7 +865,7 @@ view closeApp screen focused model =
                             status
                     )
                 )
-                (Ui.button { id = closeApp, pad = Ui.paddingXY 6 3 } (Ui.text "Close"))
+                (Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close"))
             , Ui.elWithId
                 (AsciiCollab AsciiCollab.Types.GridArea)
                 { pad = Ui.noPadding, style = Ui.NoBorderOrFill }

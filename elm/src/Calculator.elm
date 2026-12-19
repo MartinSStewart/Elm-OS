@@ -637,7 +637,7 @@ view closeApp focused model =
 
         displayBox =
             Ui.el
-                { pad = Ui.paddingXY displayPadding 4
+                { pad = Ui.padXY displayPadding 4
                 , style =
                     Ui.BorderAndFill
                         { borderWidth = 2
@@ -655,10 +655,10 @@ view closeApp focused model =
         title =
             Ui.leftAndRight (Units.ui width)
                 (Ui.text "Calculator")
-                (Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "×"))
+                (Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "×"))
     in
     Ui.elWithId (Calculator Calculator.Types.Panel)
-        { pad = Ui.paddingXY 8 8
+        { pad = Ui.padXY 8 8
         , style = Ui.windowBorderAndFill
         }
         (Ui.column gap (title :: displayBox :: List.map (keyRow model) keys))

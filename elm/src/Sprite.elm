@@ -45,15 +45,14 @@ module Sprite exposing
 
 {-| Turning things into textured triangles for the render port, after town-collab's Sprite.
 
-Every triangle samples the host's texture atlas (host/common/src/atlas.rs, 2048 x 4096
-pixels) and multiplies the sample by its colour:
+Every triangle samples the texture atlas (Atlas.elm, 2048 x 4096 pixels, which Elm makes
+and sends to the host) and multiplies the sample by its colour:
 
   - glyphs of town-collab's 10 x 18 pixel font fill x 0-300, y 0-200, 25 to a row,
     in the order of `asciiChars` below, each at 1, 1 in a 12 x 20 cell
-  - the sprites (sprites/ at the top of the repository), at the bottom: everything
-    that isn't a glyph, such as the solid block for flat colours, the dot grid tile
-    and the cursors, each drawn at UI scale 1 and 2. Sprites.elm (generated) says where
-    each is. Shapes sample a sprite in its 1x picture's pixels (`InSprite`), which
+  - the sprites (elm/assets/Sprites), at the bottom: everything that isn't a glyph,
+    such as the solid block for flat colours, the dot grid tile and the cursors, each
+    drawn at UI scale 1 and 2. Sprites.elm says where each is. Shapes sample a sprite in its 1x picture's pixels (`InSprite`), which
     `toDevice` turns into the picture for the UI scale.
   - Noto Sans, in each style at a few sizes, everywhere else, where NotoSans.elm says
 
@@ -103,7 +102,7 @@ type Triangle units
 
 
 {-| What a triangle's u, v (and tile) are measured in: atlas pixels, or the pixels of a
-sprite's 1x picture (sprites/NAME.1x.webp). `toDevice` turns the second into atlas
+sprite's 1x picture (elm/assets/Sprites/NAME.1x.webp). `toDevice` turns the second into atlas
 pixels in the sprite's picture for the UI scale: at scale 2, the same place in the 2x
 picture, which is twice the size. Anything not made in UI pixels is drawn from the 1x
 picture.
@@ -112,7 +111,7 @@ type UvSpace
     = AtlasPixels
     | InSprite Sprites.Name
       -- Pixels of the image texture rather than the atlas: 2048 x 2048 colour pixels
-      -- that apps write into (Effect.WriteImage), such as a paint program's canvas. The
+      -- that apps write into (Effect.WriteTexture), such as a paint program's canvas. The
       -- triangle's colour multiplies the image's (white shows it as it is).
     | InImage
       -- Pixels of an image chunk (Image.elm), 0 to 32 across and down, before it has a
@@ -425,7 +424,7 @@ toDevice scale triangles =
         |> List.map (inAtlas (Units.scaleInt scale))
 
 
-{-| The middle of the solid block (sprites/solid.1x.webp, 8 x 8), in its pixels. A
+{-| The middle of the solid block (elm/assets/Sprites/solid.1x.webp, 8 x 8), in its pixels. A
 triangle with every corner here is a flat colour.
 -}
 solidTexturePosition : { u : Float, v : Float }
@@ -768,7 +767,7 @@ rectangle color clip position size =
         |> fromSprite Sprites.Solid
 
 
-{-| The dot grid tile (sprites/dot-grid.1x.webp), all of it, in its pixels.
+{-| The dot grid tile (elm/assets/Sprites/dot-grid.1x.webp), all of it, in its pixels.
 -}
 dotGridTile : Tile
 dotGridTile =
@@ -779,7 +778,7 @@ dotGridTile =
     { left = 0, top = 0, width = width, height = height }
 
 
-{-| A rectangle (position, size) covered in the dot grid tile (sprites/dot-grid.\*.webp),
+{-| A rectangle (position, size) covered in the dot grid tile (elm/assets/Sprites/dot-grid.\*.webp),
 repeated from its top left corner, cut to `clip`: two triangles, however big the
 rectangle. Made in UI pixels, so on a 2x screen it shows the 2x picture.
 -}

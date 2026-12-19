@@ -1128,9 +1128,9 @@ title closeApp width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Vector editor")
         (Ui.row 4
-            [ Ui.button { id = VectorEditor T.UndoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Undo")
-            , Ui.button { id = VectorEditor T.RedoButton, pad = Ui.paddingXY 8 0 } (Ui.text "Redo")
-            , Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "×")
+            [ Ui.button { id = VectorEditor T.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
+            , Ui.button { id = VectorEditor T.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
+            , Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "×")
             ]
         )
 
@@ -1148,7 +1148,7 @@ boxSize windowSize =
 view : UiId -> Coord UiPixels -> Model -> Element UiId
 view closeApp windowSize model =
     Ui.el
-        { pad = Ui.paddingXY 8 8, style = Ui.windowBorderAndFill }
+        { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
             [ title closeApp (Coord.xRaw windowSize - 16)
             , Ui.row gap
@@ -1176,17 +1176,17 @@ sidebar windowSize model =
         layerRow ( id, _ ) =
             Ui.row 4
                 [ Ui.selectableButton
-                    { id = VectorEditor (T.LayerButton id), pad = Ui.paddingXY 8 3 }
+                    { id = VectorEditor (T.LayerButton id), pad = Ui.padXY 8 3 }
                     (id == currentId)
                     (Ui.text ("Layer " ++ String.fromInt id))
-                , Ui.button { id = VectorEditor (T.MoveLayerUpButton id), pad = Ui.paddingXY 6 3 } (Ui.text "Up")
-                , Ui.button { id = VectorEditor (T.MoveLayerDownButton id), pad = Ui.paddingXY 6 3 } (Ui.text "Down")
-                , Ui.button { id = VectorEditor (T.RemoveLayerButton id), pad = Ui.paddingXY 6 3 } (Ui.text "×")
+                , Ui.button { id = VectorEditor (T.MoveLayerUpButton id), pad = Ui.padXY 6 3 } (Ui.text "Up")
+                , Ui.button { id = VectorEditor (T.MoveLayerDownButton id), pad = Ui.padXY 6 3 } (Ui.text "Down")
+                , Ui.button { id = VectorEditor (T.RemoveLayerButton id), pad = Ui.padXY 6 3 } (Ui.text "×")
                 ]
 
         colorButton index color =
             Ui.selectableButton
-                { id = VectorEditor (T.ColorButton index), pad = Ui.paddingXY 3 3 }
+                { id = VectorEditor (T.ColorButton index), pad = Ui.padXY 3 3 }
                 (color == currentLayer.color)
                 (Ui.triangles
                     { size = Coord.xy 20 20
@@ -1209,8 +1209,8 @@ sidebar windowSize model =
                 { id = VectorEditor T.LayersViewport, viewportHeight = Units.ui layersHeight }
                 (Ui.column 4 (List.map layerRow (List.reverse model.state.layers)))
              , Ui.row 4
-                [ Ui.button { id = VectorEditor T.AddLayerButton, pad = Ui.paddingXY 8 3 } (Ui.text "Add layer")
-                , Ui.button { id = VectorEditor T.DuplicateButton, pad = Ui.paddingXY 8 3 } (Ui.text "Duplicate")
+                [ Ui.button { id = VectorEditor T.AddLayerButton, pad = Ui.padXY 8 3 } (Ui.text "Add layer")
+                , Ui.button { id = VectorEditor T.DuplicateButton, pad = Ui.padXY 8 3 } (Ui.text "Duplicate")
                 ]
              , Ui.text "Colour of the layer"
              ]
@@ -1219,7 +1219,7 @@ sidebar windowSize model =
                    , Ui.row 4 (List.map (iconSizeButton model) iconSizes)
                    , preview windowSize model
                    , Ui.button
-                        { id = VectorEditor T.MirrorButton, pad = Ui.paddingXY 8 3 }
+                        { id = VectorEditor T.MirrorButton, pad = Ui.padXY 8 3 }
                         (Ui.text "Mirror selected points")
                    ]
             )
@@ -1234,7 +1234,7 @@ iconSizes =
 iconSizeButton : Model -> Int -> Element UiId
 iconSizeButton model size =
     Ui.selectableButton
-        { id = VectorEditor (T.IconSizeButton size), pad = Ui.paddingXY 8 3 }
+        { id = VectorEditor (T.IconSizeButton size), pad = Ui.padXY 8 3 }
         (size == model.iconSize)
         (Ui.text (String.fromInt size))
 

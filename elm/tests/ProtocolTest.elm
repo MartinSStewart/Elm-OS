@@ -75,7 +75,7 @@ effects =
     , Effect.TlsOpen { id = "email", host = "imap.fastmail.com", portNumber = 993 }
     , Effect.TlsSend { id = "email", data = byteList [ 97, 49, 32, 76, 79, 71, 79, 85, 84, 13, 10 ] }
     , Effect.TlsClose "email"
-    , Effect.WriteImage { left = 3, top = 300, width = 2, pixels = byteList [ 255, 0, 0, 255, 0, 0, 255, 128 ] }
+    , Effect.WriteTexture { texture = Effect.ImageTexture, left = 3, top = 300, width = 2, pixels = byteList [ 255, 0, 0, 255, 0, 0, 255, 128 ] }
     , Effect.Build { modules = [ ( "Main.elm", "module Main exposing (main)\n" ), ( "Code/Types.elm", "" ) ], running = [ ( "Main.elm", "module Main exposing (main)\n" ) ] }
     , Effect.ListDisks
     , Effect.Install { disk = "nvme0n1", layout = "3f2a", target = Install.Types.FreeSpace 1048576, keepData = True }
@@ -90,6 +90,7 @@ effects =
     , Effect.AudioSamples { startMs = 1796342400010.5, samples = byteList [ 0, 0, 1, 0 ], more = True }
     , Effect.MountRemovable
     , Effect.ReadFile "/media/sdb1/Songs/Für Elise.mid"
+    , Effect.WriteTexture { texture = Effect.AtlasTexture, left = 5, top = 3600, width = 3, pixels = byteList [ 0, 128, 255, 255, 64, 0 ] }
     , Effect.Render
         (\() ->
             [ { display = 33, triangles = Sprite.atlasRectangle Color.white (Coord.xy 0 0) (Coord.xy 10 10) ( 4, 3588 ) }

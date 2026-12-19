@@ -14,9 +14,11 @@
 //!             /init, when its page flips were queued (our CPU's part done), and the
 //!             vblank it was shown at (DRM's flip event). Or "d\n" for a frame skipped
 //!             because a newer one was already waiting.
-//!   stdin  <- frames: first the writes into the image texture since the last frame
-//!             (u32 count, then for each u32 left, top, width, height and that many
-//!             RGBA pixels: common/src/images.rs), then the scenes (init/src/gpu.rs):
+//!   stdin  <- frames: first the writes into the textures since the last frame (u32
+//!             count, then for each u32 texture, 0 the atlas or 1 the image texture,
+//!             left, top, width, height and that many pixels, a byte each in the atlas
+//!             and RGBA in the image texture: common/src/images.rs), then the scenes
+//!             (init/src/gpu.rs):
 //!             each triangle a Tri (common/src/atlas.rs), with x, y, u, v for each
 //!             corner, an 0xRRGGBBAA colour as Elm sends them, its flags (bilinear,
 //!             image texture) and the rectangle it repeats.
@@ -25,8 +27,8 @@
 //!             "c RGBA W H HX HY PIXELS" redraws it with that fill colour (W H HX HY PIXELS is
 //!             the picture, common::cursor::Picture::line).
 //!
-//! Every triangle samples the texture atlas, which we upload once, or the image
-//! texture, which /init's frames write into.
+//! Every triangle samples the texture atlas or the image texture, which /init's frames
+//! write into (Elm makes both).
 //!
 //! The display path is the standard one (as in kmscube): GBM gives the GPU buffers
 //! that KMS can show, EGL renders into them, and each finished frame is shown with a
@@ -39,8 +41,8 @@
 
 mod ffi;
 
-use common::atlas::{self, Tri, ATLAS_H, ATLAS_W};
-use common::images::{self, IMAGES_H, IMAGES_W};
+use common::atlas::{Tri, ATLAS_H, ATLAS_W};
+use common::images::{Texture, IMAGES_H, IMAGES_W};
 use common::cursor::{Picture, PLANE as CURSOR_PLANE};
 use common::drm;
 use ffi::*;
@@ -380,23 +382,29 @@ fn read_u32(input: &mut File) -> Option<u32> {
     Some(u32::from_ne_bytes(n))
 }
 
-/// Reads one frame from /init: the writes into the image texture, which it makes right
-/// away (`images` is the texture, bound to unit 1), then the number of scenes, and for
+/// Reads one frame from /init: the writes into the textures, which it makes right away
+/// (the atlas is bound to unit 0, the image texture to unit 1), then the number of scenes, and for
 /// each the display's connector id, a count, and that many triangles. None when /init
 /// is gone.
 fn read_frame(input: &mut File, scenes: &mut Vec<(u32, Vec<Tri>)>, pixels: &mut Vec<u8>) -> Option<()> {
     let writes = read_u32(input)?;
     for _ in 0..writes {
+        let texture = Texture::from_id(read_u32(input)?).unwrap_or_else(|| die("write into no texture"));
         let (left, top, width, height) = (read_u32(input)?, read_u32(input)?, read_u32(input)?, read_u32(input)?);
-        if left as usize + width as usize > IMAGES_W || top as usize + height as usize > IMAGES_H {
-            die("image write outside the texture");
+        if left as usize + width as usize > texture.width() || top as usize + height as usize > texture.height() {
+            die("texture write outside the texture");
         }
-        pixels.resize(width as usize * height as usize * 4, 0);
+        pixels.resize(width as usize * height as usize * texture.bytes_per_pixel(), 0);
         input.read_exact(pixels).ok()?;
-        // SAFETY: the image texture is bound to unit 1 and the context is current;
-        // `pixels` holds width x height RGBA pixels.
+        let (unit, format) = match texture {
+            Texture::Atlas => (0, GL_ALPHA),
+            Texture::Images => (1, GL_RGBA),
+        };
+        // SAFETY: the atlas is bound to unit 0 and the image texture to unit 1, and the
+        // context is current; `pixels` holds width x height pixels of the texture's format
+        // (GL_UNPACK_ALIGNMENT is 1, for the atlas's rows of any width).
         unsafe {
-            glActiveTexture(GL_TEXTURE0 + 1);
+            glActiveTexture(GL_TEXTURE0 + unit);
             glTexSubImage2D(
                 GL_TEXTURE_2D,
                 0,
@@ -404,7 +412,7 @@ fn read_frame(input: &mut File, scenes: &mut Vec<(u32, Vec<Tri>)>, pixels: &mut 
                 top as i32,
                 width as i32,
                 height as i32,
-                GL_RGBA,
+                format,
                 GL_UNSIGNED_BYTE,
                 pixels.as_ptr() as *const c_void,
             );
@@ -659,8 +667,9 @@ fn main() {
             std::mem::offset_of!(Vertex, tile) as *const c_void,
         );
 
-        // The atlas, sampled pixel for pixel: Elm puts glyphs on whole pixels.
-        let atlas = atlas::build();
+        // The atlas, sampled pixel for pixel: Elm puts glyphs on whole pixels. Empty
+        // until /init's frames write into it.
+        let atlas = Texture::Atlas.empty();
         let mut tex = 0;
         glGenTextures(1, &mut tex);
         glActiveTexture(GL_TEXTURE0);
@@ -687,7 +696,7 @@ fn main() {
         glGenTextures(1, &mut image_tex);
         glActiveTexture(GL_TEXTURE0 + 1);
         glBindTexture(GL_TEXTURE_2D, image_tex);
-        let empty = images::empty();
+        let empty = Texture::Images.empty();
         glTexImage2D(
             GL_TEXTURE_2D,
             0,

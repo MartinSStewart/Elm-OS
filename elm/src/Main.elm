@@ -19,6 +19,7 @@ import App
 import AsciiCollab
 import AsciiCollab.Types
 import Async
+import Atlas
 import Audio exposing (Audio)
 import BootInfo
 import Bounds exposing (Bounds)
@@ -79,6 +80,7 @@ import ScreenshotViewer
 import ScreenshotViewer.Types
 import Scroll
 import SeqDict exposing (SeqDict)
+import SeqSet exposing (SeqSet)
 import SoundVolume
 import Sprite exposing (Triangle)
 import SpritePictures
@@ -534,7 +536,7 @@ type alias Model =
 
 
 type alias ScreenshotPreview =
-    { mouse : Coord DevicePixels, bounds : Bounds DevicePixels, depth : Int }
+    { display : Display, recording : Ui.ScreenRecording }
 
 
 type PowerAction
@@ -805,12 +807,7 @@ updateHelp msg model =
 
 mousePosition : Model -> Coord DevicePixels
 mousePosition model =
-    case model.takingScreenshot of
-        Just data ->
-            data.mouse
-
-        Nothing ->
-            model.mouse
+    model.mouse
 
 
 step : Input -> Model -> ( Model, List Effect )
@@ -1211,38 +1208,33 @@ step event unnoted =
                         |> paintStroke model
                         |> vectorEditorMoved model
             in
-            case model2.takingScreenshot of
-                Just data ->
-                    updateScreenshotPreview data model2
+            case ( model2.selectingText, model2.uiState.focus ) of
+                ( True, Just focus ) ->
+                    case findInput focus modelOld of
+                        Just ( display, Ui.TextInputType { position } ) ->
+                            -- The mouse in that display's UI pixels, even once it has left it.
+                            ( dragSelect focus (uiMouseOn display model2.mouse) position model2, [] )
 
-                Nothing ->
-                    case ( model2.selectingText, model2.uiState.focus ) of
-                        ( True, Just focus ) ->
-                            case findInput focus modelOld of
-                                Just ( display, Ui.TextInputType { position } ) ->
-                                    -- The mouse in that display's UI pixels, even once it has left it.
-                                    ( dragSelect focus (uiMouseOn display model2.mouse) position model2, [] )
-
-                                Just ( _, Ui.ButtonType _ ) ->
-                                    ( model2, [] )
-
-                                Just ( display, Ui.ViewportType viewport ) ->
-                                    ( { model2
-                                        | uiState =
-                                            Ui.dragScrollbar
-                                                focus
-                                                (uiMouseOn display model2.mouse)
-                                                viewport
-                                                model2.uiState
-                                      }
-                                    , []
-                                    )
-
-                                Nothing ->
-                                    ( model2, [] )
-
-                        _ ->
+                        Just ( _, Ui.ButtonType _ ) ->
                             ( model2, [] )
+
+                        Just ( display, Ui.ViewportType viewport ) ->
+                            ( { model2
+                                | uiState =
+                                    Ui.dragScrollbar
+                                        focus
+                                        (uiMouseOn display model2.mouse)
+                                        viewport
+                                        model2.uiState
+                              }
+                            , []
+                            )
+
+                        Nothing ->
+                            ( model2, [] )
+
+                _ ->
+                    ( model2, [] )
 
         Button 0 True ->
             let
@@ -1280,172 +1272,120 @@ step event unnoted =
                         )
 
             else
-                case model.takingScreenshot of
-                    Just data ->
-                        case model.time of
-                            Just time ->
-                                let
-                                    display : Display
-                                    display =
-                                        mouseDisplay model
+                case hover model of
+                    ( ScreenshotViewer ScreenshotViewer.Types.ImageArea, _ ) :: _ ->
+                        ( { model
+                            | screenshotViewer = ScreenshotViewer.startDragging model.screenshotViewer
+                            , uiState = Ui.setFocus Nothing model.uiState
+                          }
+                        , []
+                        )
 
-                                    displayUi2 : Ui.Element UiId
-                                    displayUi2 =
-                                        displayUi model display
-                                in
-                                case Ui.hoverIdOnly model.uiState (uiMouseOn display data.mouse) displayUi2 of
-                                    ( _, { ui } ) :: _ ->
-                                        ( { model
-                                            | screenshots =
-                                                LargeData.set
-                                                    (Ui.elementToScreenshot
-                                                        time
-                                                        (Display.uiScale display)
-                                                        model.uiState
-                                                        ui
-                                                    )
-                                                    :: model.screenshots
-                                            , screenshotViewer = ScreenshotViewer.screenshotAdded model.screenshotViewer
-                                            , takingScreenshot = Nothing
-                                          }
-                                        , []
-                                        )
+                    ( Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
+                        ( { model
+                            | paint = Paint.startStroke (Coord.minus relativePositionToUi cursor) model.paint
+                            , uiState = Ui.setFocus Nothing model.uiState
+                          }
+                        , []
+                        )
 
-                                    [] ->
-                                        ( { model
-                                            | screenshots =
-                                                LargeData.set
-                                                    (Ui.elementToScreenshot
-                                                        time
-                                                        (Display.uiScale display)
-                                                        model.uiState
-                                                        displayUi2
-                                                    )
-                                                    :: model.screenshots
-                                            , screenshotViewer = ScreenshotViewer.screenshotAdded model.screenshotViewer
-                                            , takingScreenshot = Nothing
-                                          }
-                                        , []
-                                        )
+                    ( VectorEditor VectorEditor.Types.Canvas, { relativePositionToUi } ) :: _ ->
+                        ( { model
+                            | vectorEditor =
+                                VectorEditor.mouseDown
+                                    (appUiSize VectorEditorApp model)
+                                    { ctrl = model.ctrl, shift = model.shift }
+                                    (Coord.minus relativePositionToUi cursor)
+                                    model.vectorEditor
+                            , uiState = Ui.setFocus Nothing model.uiState
+                          }
+                        , []
+                        )
+
+                    ( Paint (Paint.Types.ColorSlider channel), { relativePositionToUi } ) :: _ ->
+                        ( { model
+                            | paint =
+                                Paint.startSlider
+                                    channel
+                                    (Coord.xRaw (Coord.minus relativePositionToUi cursor))
+                                    model.paint
+                            , uiState = Ui.setFocus Nothing model.uiState
+                          }
+                        , []
+                        )
+
+                    ( AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
+                        ( { model
+                            | asciiCollab =
+                                AsciiCollab.clickGrid
+                                    (Coord.minus relativePositionToUi cursor)
+                                    model.asciiCollab
+                            , uiState =
+                                Ui.setFocus
+                                    (Just (AsciiCollab AsciiCollab.Types.GridArea))
+                                    model.uiState
+                          }
+                        , []
+                        )
+
+                    ( HackerNews HackerNews.Types.CommentLink, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                if HackerNews.isExternalLink url then
+                                    openInWebViewer url model
+
+                                else
+                                    ( model, [] )
 
                             Nothing ->
                                 ( model, [] )
 
-                    Nothing ->
-                        case hover model of
-                            ( ScreenshotViewer ScreenshotViewer.Types.ImageArea, _ ) :: _ ->
-                                ( { model
-                                    | screenshotViewer = ScreenshotViewer.startDragging model.screenshotViewer
-                                    , uiState = Ui.setFocus Nothing model.uiState
-                                  }
-                                , []
-                                )
-
-                            ( Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
-                                ( { model
-                                    | paint = Paint.startStroke (Coord.minus relativePositionToUi cursor) model.paint
-                                    , uiState = Ui.setFocus Nothing model.uiState
-                                  }
-                                , []
-                                )
-
-                            ( VectorEditor VectorEditor.Types.Canvas, { relativePositionToUi } ) :: _ ->
-                                ( { model
-                                    | vectorEditor =
-                                        VectorEditor.mouseDown
-                                            (appUiSize VectorEditorApp model)
-                                            { ctrl = model.ctrl, shift = model.shift }
-                                            (Coord.minus relativePositionToUi cursor)
-                                            model.vectorEditor
-                                    , uiState = Ui.setFocus Nothing model.uiState
-                                  }
-                                , []
-                                )
-
-                            ( Paint (Paint.Types.ColorSlider channel), { relativePositionToUi } ) :: _ ->
-                                ( { model
-                                    | paint =
-                                        Paint.startSlider
-                                            channel
-                                            (Coord.xRaw (Coord.minus relativePositionToUi cursor))
-                                            model.paint
-                                    , uiState = Ui.setFocus Nothing model.uiState
-                                  }
-                                , []
-                                )
-
-                            ( AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
-                                ( { model
-                                    | asciiCollab =
-                                        AsciiCollab.clickGrid
-                                            (Coord.minus relativePositionToUi cursor)
-                                            model.asciiCollab
-                                    , uiState =
-                                        Ui.setFocus
-                                            (Just (AsciiCollab AsciiCollab.Types.GridArea))
+                    ( id, { relativePositionToUi, ui } ) :: _ ->
+                        let
+                            model2 : Model
+                            model2 =
+                                { model
+                                    | uiState =
+                                        Ui.onMouseDown
+                                            (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                                            model.shift
+                                            relativePositionToUi
+                                            cursor
+                                            id
+                                            ui
                                             model.uiState
-                                  }
-                                , []
-                                )
+                                }
 
-                            ( HackerNews HackerNews.Types.CommentLink, { relativePositionToUi, ui } ) :: _ ->
-                                case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
-                                    Just url ->
-                                        if HackerNews.isExternalLink url then
-                                            openInWebViewer url model
-
-                                        else
-                                            ( model, [] )
+                            ( model3, effects ) =
+                                click model2 id
+                        in
+                        case ( id, model3.ctrl ) of
+                            ( Code Code.Types.Input, True ) ->
+                                -- Ctrl+click on a name goes to its definition (or from
+                                -- its definition to where it is used).
+                                case
+                                    Code.ctrlClick
+                                        (appUiSize CodeApp model3)
+                                        model3.typeCheck
+                                        model3.uiState
+                                        model3.code
+                                of
+                                    Just ( code, uiState ) ->
+                                        ( { model3 | code = code, uiState = uiState }, effects )
 
                                     Nothing ->
-                                        ( model, [] )
+                                        ( { model3 | selectingText = model3.uiState.focus == Just id }
+                                        , effects
+                                        )
 
-                            ( id, { relativePositionToUi, ui } ) :: _ ->
-                                let
-                                    model2 : Model
-                                    model2 =
-                                        { model
-                                            | uiState =
-                                                Ui.onMouseDown
-                                                    (Maybe.withDefault (Time.millisToPosix 0) model.time)
-                                                    model.shift
-                                                    relativePositionToUi
-                                                    cursor
-                                                    id
-                                                    ui
-                                                    model.uiState
-                                        }
+                            _ ->
+                                -- Only a press on the focused text box itself starts a
+                                -- drag selection (a button that moves the focus to a
+                                -- text box, like the module list, must not).
+                                ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
 
-                                    ( model3, effects ) =
-                                        click model2 id
-                                in
-                                case ( id, model3.ctrl ) of
-                                    ( Code Code.Types.Input, True ) ->
-                                        -- Ctrl+click on a name goes to its definition (or from
-                                        -- its definition to where it is used).
-                                        case
-                                            Code.ctrlClick
-                                                (appUiSize CodeApp model3)
-                                                model3.typeCheck
-                                                model3.uiState
-                                                model3.code
-                                        of
-                                            Just ( code, uiState ) ->
-                                                ( { model3 | code = code, uiState = uiState }, effects )
-
-                                            Nothing ->
-                                                ( { model3 | selectingText = model3.uiState.focus == Just id }
-                                                , effects
-                                                )
-
-                                    _ ->
-                                        -- Only a press on the focused text box itself starts a
-                                        -- drag selection (a button that moves the focus to a
-                                        -- text box, like the module list, must not).
-                                        ( { model3 | selectingText = model3.uiState.focus == Just id }, effects )
-
-                            [] ->
-                                ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
+                    [] ->
+                        ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
 
         Button 0 False ->
             ( { model
@@ -1487,42 +1427,37 @@ step event unnoted =
             ( { model | pressed = down }, [] )
 
         Wheel clicks ->
-            case model.takingScreenshot of
-                Just data ->
-                    updateScreenshotPreview { data | depth = data.depth + clicks } model
+            case paintCanvasUnderMouse model of
+                Just mouse ->
+                    ( { model
+                        | paint =
+                            Paint.wheel
+                                (appUiSize PaintApp model)
+                                mouse
+                                model.ctrl
+                                model.shift
+                                clicks
+                                model.paint
+                      }
+                    , []
+                    )
 
                 Nothing ->
-                    case paintCanvasUnderMouse model of
+                    case vectorCanvasUnderMouse model of
                         Just mouse ->
                             ( { model
-                                | paint =
-                                    Paint.wheel
-                                        (appUiSize PaintApp model)
+                                | vectorEditor =
+                                    VectorEditor.wheel
+                                        (appUiSize VectorEditorApp model)
                                         mouse
-                                        model.ctrl
-                                        model.shift
                                         clicks
-                                        model.paint
+                                        model.vectorEditor
                               }
                             , []
                             )
 
                         Nothing ->
-                            case vectorCanvasUnderMouse model of
-                                Just mouse ->
-                                    ( { model
-                                        | vectorEditor =
-                                            VectorEditor.wheel
-                                                (appUiSize VectorEditorApp model)
-                                                mouse
-                                                clicks
-                                                model.vectorEditor
-                                      }
-                                    , []
-                                    )
-
-                                Nothing ->
-                                    scrollUnderMouse (Scroll.WheelClicks clicks) model
+                            scrollUnderMouse (Scroll.WheelClicks clicks) model
 
         Scroll across pixels pinch ->
             case paintCanvasUnderMouse model of
@@ -1589,21 +1524,29 @@ step event unnoted =
                 ( { model2 | showAppList = not model2.showAppList }, [] )
 
             else if key == PrintScreen then
-                let
-                    display : Display
-                    display =
-                        mouseDisplay model2
-                in
-                ( { model2
-                    | takingScreenshot =
-                        Just
-                            { mouse = model2.mouse
-                            , bounds = Bounds.fromTopLeftAndSize display.position display.size
-                            , depth = 0
-                            }
-                  }
-                , []
-                )
+                case model2.time of
+                    Just time ->
+                        let
+                            display =
+                                mouseDisplay model2
+                        in
+                        ( { model2
+                            | takingScreenshot =
+                                Just
+                                    { display = mouseDisplay model2
+                                    , recording =
+                                        Ui.startRecording
+                                            time
+                                            (uiScale model2)
+                                            model2.uiState
+                                            (displayUi model display)
+                                    }
+                          }
+                        , []
+                        )
+
+                    Nothing ->
+                        ( model2, [] )
 
             else if model2.ctrl && model2.shift && key == Character "Q" && down then
                 ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
@@ -1881,7 +1824,12 @@ step event unnoted =
                 , install = Install.programStarted model.install
               }
             , -- Also to know whether Elm OS started from the USB stick (Install.fromUsbStick).
-              [ Effect.ListDisks ]
+              Effect.ListDisks
+                -- The host's texture atlas is the last program's, or empty: this one's
+                -- own, made from elm/assets.
+                :: List.map
+                    (\w -> Effect.WriteTexture { texture = Effect.AtlasTexture, left = w.left, top = w.top, width = w.width, pixels = w.pixels })
+                    (Atlas.writes ())
             )
 
         BootInfo bootInput ->
@@ -1963,49 +1911,6 @@ step event unnoted =
             ( { model
                 | geoUrl = nonEmpty urls.geoUrl Weather.defaultGeoUrl
                 , weatherUrl = nonEmpty urls.weatherUrl Weather.defaultWeatherUrl
-              }
-            , []
-            )
-
-
-updateScreenshotPreview : ScreenshotPreview -> Model -> ( Model, List Effect )
-updateScreenshotPreview data model =
-    let
-        display : Display
-        display =
-            Display.at model.mouse model.displays |> Maybe.withDefault (mainDisplay model)
-
-        displayUi2 : Ui.Element UiId
-        displayUi2 =
-            displayUi model display
-
-        uiScale2 : UiScale
-        uiScale2 =
-            uiScale model
-
-        mouse : Coord UiPixels
-        mouse =
-            uiMouseOn display model.mouse
-    in
-    case Nonempty.fromList (Ui.hover model.uiState mouse displayUi2) |> Maybe.map (Nonempty.get data.depth) of
-        Just ( _, { relativePositionToUi, ui } ) ->
-            ( { model
-                | takingScreenshot =
-                    Just
-                        { data
-                            | bounds =
-                                Bounds.fromTopLeftAndSize
-                                    (Coord.toDevice uiScale2 relativePositionToUi)
-                                    (Coord.toDevice uiScale2 (Ui.size ui))
-                        }
-              }
-            , []
-            )
-
-        Nothing ->
-            ( { model
-                | takingScreenshot =
-                    Just { data | bounds = Bounds.fromTopLeftAndSize display.position display.size }
               }
             , []
             )
@@ -2272,9 +2177,15 @@ click model id =
             ( { model | showAppList = False }, [] )
 
         AppListStart app ->
-            -- If it is open already, on another display or left out of this one's layout
-            -- for want of room, it is only shown here, as the newest.
-            openApp app (mouseDisplay model) model
+            let
+                display =
+                    mouseDisplay model
+            in
+            if shownOn display app model then
+                closeApp app model
+
+            else
+                openApp app display model
 
         DummyId ->
             ( model, [] )
@@ -2288,12 +2199,18 @@ click model id =
 -}
 openApp : App -> Display -> Model -> ( Model, List Effect )
 openApp app display model =
-    case SeqDict.get app model.appDisplays of
-        Just _ ->
-            closeApp app model
+    let
+        moved : Model
+        moved =
+            { model
+                | appDisplays = SeqDict.remove app model.appDisplays |> SeqDict.insert app display.name
+            }
+    in
+    if appIsOpen app model then
+        ( moved, [] )
 
-        Nothing ->
-            onAppOpen app { model | appDisplays = SeqDict.insert app display.name model.appDisplays }
+    else
+        onAppOpen app moved
 
 
 {-| Closes an app, if it is open, and lets it know (`onAppClose`). Keys stop going to it.
@@ -3984,51 +3901,6 @@ view model cursor display ui =
         display.size
         ui
         ++ uiSourceMapView model display ui
-        ++ (case model.takingScreenshot of
-                Just data ->
-                    let
-                        { topLeft, bottomRight } =
-                            data.bounds
-
-                        size =
-                            display.size
-
-                        color =
-                            Color.rgba255 50 50 50 120
-
-                        bounds : Bounds DevicePixels
-                        bounds =
-                            { topLeft = Coord.origin
-                            , bottomRight = size
-                            }
-                    in
-                    Sprite.rectangle
-                        color
-                        bounds
-                        Coord.origin
-                        (Coord.xy (Coord.xRaw size) (Coord.yRaw topLeft))
-                        ++ Sprite.rectangle
-                            color
-                            bounds
-                            (Coord.xy 0 (Coord.yRaw bottomRight))
-                            (Coord.xy (Coord.xRaw size) (Coord.yRaw size - Coord.yRaw bottomRight))
-                        ++ Sprite.rectangle
-                            color
-                            bounds
-                            (Coord.xy 0 (Coord.yRaw topLeft))
-                            (Coord.xy (Coord.xRaw topLeft) (Coord.yRaw bottomRight - Coord.yRaw topLeft))
-                        ++ Sprite.rectangle
-                            color
-                            bounds
-                            (Coord.xy (Coord.xRaw bottomRight) (Coord.yRaw topLeft))
-                            (Coord.xy
-                                (Coord.xRaw size - Coord.xRaw bottomRight)
-                                (Coord.yRaw bottomRight - Coord.yRaw topLeft)
-                            )
-
-                Nothing ->
-                    []
-           )
         ++ (if Display.contains model.mouse display then
                 Cursor.view
                     (if Maybe.map .hardwareCursor model.renderer == Just True then
@@ -4181,14 +4053,14 @@ uiSourceMapList sources =
             List.map String.length lines |> List.maximum |> Maybe.withDefault 0
     in
     Ui.el
-        { pad = Ui.paddingXY 8 6, style = Ui.windowBorderAndFill }
+        { pad = Ui.padXY 8 6, style = Ui.windowBorderAndFill }
         (Ui.column
             2
             (Ui.text "UI Source Map: the clicked element, then the ones it is in. Click one to open its code."
                 :: List.indexedMap
                     (\index line ->
                         Ui.button
-                            { id = UiSourceMapLine index, pad = Ui.paddingXY 4 1 }
+                            { id = UiSourceMapLine index, pad = Ui.padXY 4 1 }
                             (Ui.monoText (String.padRight width ' ' line))
                     )
                     lines
@@ -4580,7 +4452,7 @@ displayUi model display =
         ++ [ ( Coord.origin
              , if model.showAppList then
                 Ui.el2
-                    { pad = Ui.paddingXY 0 0
+                    { pad = Ui.padXY 0 0
                     , style = Ui.FillOnly (Color.rgba255 0 0 0 150)
                     }
                     (Ui.columnFromTop
@@ -4590,7 +4462,7 @@ displayUi model display =
                         ]
                     )
                     { width = Just (Coord.xRaw displaySize), height = Just (Coord.yRaw displaySize) }
-                    |> Ui.elWithId AppListOverlay { pad = Ui.paddingXY 0 0, style = Ui.NoBorderOrFill }
+                    |> Ui.elWithId AppListOverlay { pad = Ui.padXY 0 0, style = Ui.NoBorderOrFill }
 
                else
                 Ui.empty
@@ -4607,6 +4479,31 @@ displayUi model display =
                     displaySize
                     (Maybe.withDefault (Time.millisToPosix 0) model.time)
                     model.brightness
+           , case ( model.takingScreenshot, model.time ) of
+                ( Just data, Just time ) ->
+                    let
+                        size =
+                            display.size
+
+                        color =
+                            Color.rgba255 50 50 50 120
+
+                        bounds : Bounds DevicePixels
+                        bounds =
+                            { topLeft = Coord.origin
+                            , bottomRight = size
+                            }
+                    in
+                    if Ui.isRecording time data.recording then
+                        ( Coord.origin
+                        , Ui.el { pad = Ui.padXY 8 8, style = Ui.FillOnly (Color.rgb255 255 0 0) } Ui.empty
+                        )
+
+                    else
+                        ( Coord.origin, Ui.empty )
+
+                _ ->
+                    ( Coord.origin, Ui.empty )
            ]
         |> Ui.inFront
 
@@ -4635,7 +4532,7 @@ warnIfWrongSize windowSize appElement =
             [ ( Coord.origin, appElement )
             , ( Coord.origin
               , Ui.el
-                    { pad = Ui.paddingXY 6 3
+                    { pad = Ui.padXY 6 3
                     , style =
                         Ui.BorderAndFill
                             { borderWidth = 2, borderColor = Color.errorColor, fillColor = Color.fillColor }
@@ -5118,7 +5015,7 @@ testFacts model uis =
     , json "calculator" (E.string (Calculator.display model.calculator))
     , -- Each screenshot's time, read through LargeData: a screenshot whose file is gone
       -- stops the program (scripts/test-persist.py).
-      json "screenshots" (E.list (\shot -> E.int (Time.posixToMillis (LargeData.get shot).time)) model.screenshots)
+      json "screenshots" (E.list (\shot -> E.int (Time.posixToMillis (LargeData.get shot).frame.time)) model.screenshots)
     , -- The assets' sizes, read from their files: the MIDI app's songs (bytes) and the first
       -- sprite's 2x picture (pixels) (scripts/test-persist.py).
       json "assets"
@@ -5283,7 +5180,7 @@ clock room model =
         Just time ->
             let
                 box string =
-                    Ui.el { pad = Ui.paddingXY 6 3, style = Ui.defaultElBorderAndFill } (Ui.text string)
+                    Ui.el { pad = Ui.padXY 6 3, style = Ui.defaultElBorderAndFill } (Ui.text string)
 
                 full =
                     box (Clock.toString model.utcOffsetMinutes time)
@@ -5310,7 +5207,7 @@ appOpenList display model width =
             shownOn display app model
 
         small =
-            Ui.paddingXY 12 6
+            Ui.padXY 12 6
 
         row items =
             Ui.centerX width (Ui.row 4 (List.reverse items))
@@ -5354,7 +5251,7 @@ toolbar : Model -> Display -> Ui.Element UiId
 toolbar model display =
     let
         small =
-            Ui.paddingXY 6 3
+            Ui.padXY 6 3
 
         buttons =
             case model.confirmPower of
@@ -5390,7 +5287,7 @@ toolbar model display =
                     ]
     in
     Ui.el2
-        { pad = Ui.paddingXY 8 8, style = Ui.NoBorderOrFill }
+        { pad = Ui.padXY 8 8, style = Ui.NoBorderOrFill }
         (Ui.rowFromLeft
             8
             [ Ui.fixed2 (Ui.row 4 buttons)
@@ -5409,7 +5306,7 @@ toolbar model display =
                                 case battery.percent of
                                     Just percent ->
                                         Ui.el
-                                            { pad = Ui.paddingXY 6 3
+                                            { pad = Ui.padXY 6 3
                                             , style =
                                                 Ui.BorderAndFill
                                                     { borderWidth = 2

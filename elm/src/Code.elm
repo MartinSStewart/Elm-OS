@@ -2586,10 +2586,10 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
             { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing }
 
         button id label =
-            Ui.button { id = UiId.Code id, pad = Ui.paddingXY 6 3 } (Ui.text label)
+            Ui.button { id = UiId.Code id, pad = Ui.padXY 6 3 } (Ui.text label)
 
         closeButton =
-            Ui.button { id = closeApp, pad = Ui.paddingXY 6 3 } (Ui.text "Close")
+            Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close")
 
         ( line, column ) =
             CodeEditor.cursorLineAndColumn input
@@ -3158,7 +3158,7 @@ usagesPanel width ( usages, searching ) =
                     usage.module_ ++ ":" ++ String.fromInt (usage.line + 1) ++ "  "
             in
             Ui.button
-                { id = UiId.Code (UsageButton index), pad = Ui.paddingXY 6 2 }
+                { id = UiId.Code (UsageButton index), pad = Ui.padXY 6 2 }
                 (Ui.customText
                     Sprite.Small
                     [ mono Color.dimTextColor (String.left fits place)
@@ -3216,7 +3216,7 @@ usagesPanel width ( usages, searching ) =
                   }
                 ]
             )
-            (Ui.button { id = UiId.Code UsagesCloseButton, pad = Ui.paddingXY 6 3 } (Ui.text "Close"))
+            (Ui.button { id = UiId.Code UsagesCloseButton, pad = Ui.padXY 6 3 } (Ui.text "Close"))
         , Ui.viewport
             { id = UiId.Code UsagesViewport, viewportHeight = Units.ui (5 * rowHeight) }
             (Ui.column 4 (List.indexedMap row usages.found))
@@ -3225,7 +3225,7 @@ usagesPanel width ( usages, searching ) =
 
 moduleButtonPadding : Ui.Padding
 moduleButtonPadding =
-    Ui.paddingXY 6 3
+    Ui.padXY 6 3
 
 
 moduleButton : Maybe String -> SeqDict String String -> String -> String -> Element UiId.UiId
@@ -3290,7 +3290,7 @@ moduleSearchList open saved ( selected, typed ) =
             (\n name ->
                 if n == selected then
                     Ui.el
-                        { pad = Ui.paddingXY 0 0
+                        { pad = Ui.padXY 0 0
                         , style =
                             Ui.BorderAndFill
                                 { borderWidth = 1
@@ -3302,7 +3302,7 @@ moduleSearchList open saved ( selected, typed ) =
 
                 else
                     Ui.el
-                        { pad = Ui.paddingXY 1 1, style = Ui.NoBorderOrFill }
+                        { pad = Ui.padXY 1 1, style = Ui.NoBorderOrFill }
                         (moduleButton open saved name (fitInSidebar name))
             )
             results
@@ -3447,7 +3447,7 @@ findBar : Quantity Int UiPixels -> Element UiId.UiId
 findBar width =
     let
         button id caption =
-            Ui.button { id = UiId.Code id, pad = Ui.paddingXY 6 3 } (Ui.text caption)
+            Ui.button { id = UiId.Code id, pad = Ui.padXY 6 3 } (Ui.text caption)
 
         findButtons : Element UiId.UiId
         findButtons =
@@ -3463,7 +3463,7 @@ findBar width =
         label text =
             Ui.left
                 (Coord.x (Ui.size (Ui.text "Replace")))
-                (Ui.el { pad = Ui.paddingXY 0 4, style = Ui.NoBorderOrFill } (Ui.text text))
+                (Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.text text))
 
         inputWidth : Int
         inputWidth =
@@ -3578,7 +3578,7 @@ commitView width model =
 
            else
             Ui.button
-                { id = UiId.Code PushButton, pad = Ui.paddingXY 6 3 }
+                { id = UiId.Code PushButton, pad = Ui.padXY 6 3 }
                 (Ui.text "Push")
          ]
             ++ status
@@ -4249,7 +4249,7 @@ actionsMenu typed actions model =
             in
             Ui.left width
                 (Ui.customButton
-                    { id = UiId.Code id, pad = Ui.paddingXY 6 3, inFront = [], style = look, borderAndFillFocus = look }
+                    { id = UiId.Code id, pad = Ui.padXY 6 3, inFront = [], style = look, borderAndFillFocus = look }
                     (Ui.text label)
                 )
 
@@ -4322,7 +4322,7 @@ actionsMenu typed actions model =
                     ]
     in
     Ui.el
-        { pad = Ui.paddingXY 6 6
+        { pad = Ui.padXY 6 6
         , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.highlightColor, fillColor = Color.fillColor }
         }
         (Ui.column 4 content)

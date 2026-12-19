@@ -61,7 +61,7 @@ view lazyCache width height news =
                   , link = Nothing
                   }
                 ]
-                |> Ui.el { pad = Ui.paddingXY 12 0, style = Ui.NoBorderOrFill }
+                |> Ui.el { pad = Ui.padXY 12 0, style = Ui.NoBorderOrFill }
             , case news of
                 NewsNotRequested ->
                     Ui.empty
@@ -184,10 +184,10 @@ daysView width days =
                        )
                     |> Ui.text
                     |> Ui.left (Coord.x (Ui.size body) |> Quantity.minus (Units.ui (headerPaddingX * 2)))
-                    |> Ui.el { pad = Ui.paddingXY headerPaddingX 4, style = Ui.FillOnly dateColor }
+                    |> Ui.el { pad = Ui.padXY headerPaddingX 4, style = Ui.FillOnly dateColor }
                 , body
                 ]
-                |> Ui.el { pad = Ui.paddingXY viewportPadding viewportPadding, style = Ui.NoBorderOrFill }
+                |> Ui.el { pad = Ui.padXY viewportPadding viewportPadding, style = Ui.NoBorderOrFill }
         )
         days
         |> Ui.column 16

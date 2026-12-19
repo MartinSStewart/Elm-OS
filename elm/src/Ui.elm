@@ -1,18 +1,23 @@
 module Ui exposing
     ( Clickable
     , Element
-    , ElementFull
+    , ElementCompact(..)
     , ElementState(..)
+    , Frame
     , InputType(..)
     , LazyCache
     , Model
+    , NodeId
     , Padding
+    , RowColumn
+    , ScreenRecording
     , Screenshot
     , Source
     , Style(..)
     , TargetSize
     , ViewportData
     , ViewportModel
+    , addFrame
     , bigText
     , bottomRight
     , button
@@ -57,6 +62,7 @@ module Ui exposing
     , inFront
     , init
     , insertElement
+    , isRecording
     , lazy2
     , lazy3
     , lazy6
@@ -74,7 +80,7 @@ module Ui exposing
     , onMouseDown
     , onMouseUp
     , onWheel
-    , paddingXY
+    , padXY
     , right
     , row
     , row2
@@ -89,6 +95,7 @@ module Ui exposing
     , size
     , sourced
     , sourcesAt
+    , startRecording
     , stopMomentum
     , text
     , text2
@@ -130,6 +137,8 @@ import Coord exposing (Coord)
 import Cursor exposing (Cursor)
 import Duration exposing (Duration, Seconds)
 import Image exposing (Image)
+import Interned exposing (Interner)
+import NonemptyArray exposing (NonemptyArray)
 import Quantity exposing (Quantity, Rate)
 import Scroll
 import Scrollbar
@@ -147,26 +156,102 @@ type alias RowColumn =
     }
 
 
-type alias ButtonData id lazy =
+type alias ButtonData id =
     { id : id
     , pad : Padding
     , style : Style
     , borderAndFillFocus : Style
     , borderAndFillHover : Style
     , cachedSize : Coord UiPixels
-    , inFront : List (ElementFull id lazy)
+    , inFront : List (Element id)
     }
 
 
-type Element id
-    = Element (ElementFull id (SeqDict id (Element id)))
-
-
+{-| A screenshot: one frame and the nodes it is made of.
+-}
 type alias Screenshot =
-    { time : Time.Posix, uiState : Model Int, uiScale : UiScale, screenshot : ElementFull Int () }
+    { nodes : Interner ElementCompact, frame : Frame }
 
 
-type ElementFull id lazy
+{-| A screen recording: its frames share one table of nodes, so a part of the screen
+that didn't change between frames is kept once.
+-}
+type alias ScreenRecording =
+    { nodes : Interner ElementCompact, frames : NonemptyArray Frame }
+
+
+{-| When a frame was taken, the UI scale of the screen it was taken on, and the id of its
+top node.
+-}
+type alias Frame =
+    { time : Time.Posix, uiScale : UiScale, root : NodeId }
+
+
+{-| A node's id in a `Screenshot`'s or `ScreenRecording`'s `nodes`.
+-}
+type alias NodeId =
+    Int
+
+
+{-| An element as a screenshot keeps it: like `Element`, but each child is the id of a
+node in an `Interner`, which holds every distinct node once (so equal parts of a picture,
+or of the frames of a recording, are one node), and each element with state (text inputs,
+viewports, buttons) holds its state itself instead of an id. Nothing in it is hovered or
+focused, and a `Lazy` or `Sourced` is left out, keeping only what it holds.
+-}
+type ElementCompact
+    = CompactTextInput { state : TextInput.Model, style : TextInput.Style, isValid : Bool }
+    | CompactTextInputMultiline { state : TextInputMultiline.Model, style : TextInputMultiline.Style }
+    | CompactCodeEditor { state : CodeEditor.Model, style : CodeEditor.Style, underlines : CodeEditor.Underlines }
+    | CompactText { fontSize : Sprite.FontSize, segments : List Sprite.Segment, cachedSize : Coord UiPixels }
+    | CompactButton
+        { state : Button.Model
+        , pad : Padding
+        , style : Style
+        , borderAndFillFocus : Style
+        , borderAndFillHover : Style
+        , cachedSize : Coord UiPixels
+        , inFront : List NodeId
+        }
+        NodeId
+    | CompactRow RowColumn (List NodeId)
+    | CompactColumn RowColumn (List NodeId)
+    | CompactSingle { pad : Padding, style : Style, cachedSize : Coord UiPixels, hasId : Bool } NodeId
+    | CompactInFront { cachedSize : Coord UiPixels } (List ( Coord UiPixels, NodeId ))
+    | CompactQuads { size : Coord UiPixels, triangles : List (Triangle UiPixels) }
+    | CompactPicture { size : Coord UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling }
+    | CompactEmpty
+    | CompactViewport { state : ViewportModel, viewportHeight : Quantity Int UiPixels } NodeId
+
+
+{-| A recording whose first frame is a screenshot of `element`.
+-}
+startRecording : Time.Posix -> UiScale -> Model id -> Element id -> ScreenRecording
+startRecording time uiScale model element =
+    let
+        screenshot =
+            elementToScreenshot time uiScale model element
+    in
+    { nodes = screenshot.nodes, frames = NonemptyArray.singleton screenshot.frame }
+
+
+{-| The recording with a screenshot of `element` added as its last frame.
+-}
+addFrame : Time.Posix -> UiScale -> Model id -> Element id -> ScreenRecording -> ScreenRecording
+addFrame time uiScale model element recording =
+    let
+        ( root, nodes ) =
+            compact model element recording.nodes
+    in
+    { nodes = nodes, frames = NonemptyArray.push { time = time, uiScale = uiScale, root = root } recording.frames }
+
+
+isRecording : Time.Posix -> ScreenRecording -> Bool
+isRecording now recording =
+    Duration.from (NonemptyArray.head recording.frames).time now |> Quantity.greaterThan Duration.second
+
+
+type Element id
     = TextInput { id : id, style : TextInput.Style, isValid : Bool }
     | TextInputMultiline
         { id : id
@@ -183,30 +268,30 @@ type ElementFull id lazy
         , cachedSize : Coord UiPixels
         , linkId : Maybe id
         }
-    | Button (ButtonData id lazy) (ElementFull id lazy)
-    | Row RowColumn (List (ElementFull id lazy))
-    | Column RowColumn (List (ElementFull id lazy))
+    | Button (ButtonData id) (Element id)
+    | Row RowColumn (List (Element id))
+    | Column RowColumn (List (Element id))
     | Single
         { pad : Padding
         , style : Style
         , cachedSize : Coord UiPixels
         , id : Maybe id
         }
-        (ElementFull id lazy)
+        (Element id)
       -- Elements on top of each other at the same place, each drawn over the ones before
       -- it. `cachedSize` is the first one's size: the others can reach outside it.
-    | InFront { cachedSize : Coord UiPixels } (List ( Coord UiPixels, ElementFull id lazy ))
+    | InFront { cachedSize : Coord UiPixels } (List ( Coord UiPixels, Element id ))
     | Quads { size : Coord UiPixels, triangles : List (Triangle UiPixels) }
       -- An image (`image`): its triangles are made in `view`, only for the chunks in sight.
     | Picture { size : Coord UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling }
     | Empty
-    | Viewport (ViewportData id) (ElementFull id lazy)
+    | Viewport (ViewportData id) (Element id)
       -- What `lazyKeyed` made: its key (which call it was, with the arguments), and
       -- every `Lazy` inside it by key, so that reusing it reuses them too.
-    | Lazy id lazy (ElementFull id lazy)
+    | Lazy id (SeqDict id (Element id)) (Element id)
       -- Where in the source code the element was made: tools/wire puts each element a Ui
       -- function makes in one (see UiSource.elm), for the outline mode's UI Source Map (`sourcesAt`).
-    | Sourced Source (ElementFull id lazy)
+    | Sourced Source (Element id)
 
 
 type alias ViewportData id =
@@ -254,23 +339,140 @@ type alias ViewportModel =
     }
 
 
-{-| A screenshot of an element, taken on a screen with the given UI scale. Its ids become
-Ints, counted from 0 in the order they come in the tree, and the state of each element with
-state (text inputs, viewports, buttons) is copied from `model` to its Int, so that a
-screenshot doesn't hold the app's id types: those can change in a migration, and the
-screenshot would have to change with them. Nothing in it is hovered or focused.
+{-| A screenshot of an element, taken on a screen with the given UI scale, with the state of
+each element with state (text inputs, viewports, buttons) copied from `model` into its
+node, so that a screenshot doesn't hold the app's id types: those can change in a
+migration, and the screenshot would have to change with them.
 -}
 elementToScreenshot : Time.Posix -> UiScale -> Model id -> Element id -> Screenshot
-elementToScreenshot time uiScale model (Element element) =
+elementToScreenshot time uiScale model element =
     let
-        ( acc, screenshot ) =
-            elementToScreenshotHelper model element { next = 0, uiState = SeqDict.empty }
+        ( root, nodes ) =
+            compact model element Interned.empty
     in
-    { time = time
-    , uiState = { init | uiState = acc.uiState }
-    , uiScale = uiScale
-    , screenshot = screenshot
-    }
+    { nodes = nodes, frame = { time = time, uiScale = uiScale, root = root } }
+
+
+{-| The id of `element`'s node in `nodes`, adding it and the nodes it is made of to `nodes`
+where they aren't in it yet.
+-}
+compact : Model id -> Element id -> Interner ElementCompact -> ( NodeId, Interner ElementCompact )
+compact model element nodes =
+    case element of
+        TextInput data ->
+            intern (CompactTextInput { state = getTextInput data.id model, style = data.style, isValid = data.isValid }) nodes
+
+        TextInputMultiline data ->
+            intern (CompactTextInputMultiline { state = getTextInputMultiline data.id model, style = data.style }) nodes
+
+        CodeEditor data ->
+            intern (CompactCodeEditor { state = getCodeEditor data.id model, style = data.style, underlines = data.underlines }) nodes
+
+        Text data ->
+            intern (CompactText { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize }) nodes
+
+        Button data child ->
+            let
+                ( inFrontIds, nodes2 ) =
+                    compactList model data.inFront nodes
+
+                ( childId, nodes3 ) =
+                    compact model child nodes2
+            in
+            intern
+                (CompactButton
+                    { state = getButton data.id model
+                    , pad = data.pad
+                    , style = data.style
+                    , borderAndFillFocus = data.borderAndFillFocus
+                    , borderAndFillHover = data.borderAndFillHover
+                    , cachedSize = data.cachedSize
+                    , inFront = inFrontIds
+                    }
+                    childId
+                )
+                nodes3
+
+        Row data children ->
+            let
+                ( ids, nodes2 ) =
+                    compactList model children nodes
+            in
+            intern (CompactRow data ids) nodes2
+
+        Column data children ->
+            let
+                ( ids, nodes2 ) =
+                    compactList model children nodes
+            in
+            intern (CompactColumn data ids) nodes2
+
+        Single data child ->
+            let
+                ( childId, nodes2 ) =
+                    compact model child nodes
+            in
+            intern
+                (CompactSingle { pad = data.pad, style = data.style, cachedSize = data.cachedSize, hasId = data.id /= Nothing } childId)
+                nodes2
+
+        InFront data children ->
+            let
+                ( ids, nodes2 ) =
+                    List.foldl
+                        (\( position, child ) ( done, nodesSoFar ) ->
+                            let
+                                ( childId, nodesSoFar2 ) =
+                                    compact model child nodesSoFar
+                            in
+                            ( ( position, childId ) :: done, nodesSoFar2 )
+                        )
+                        ( [], nodes )
+                        children
+            in
+            intern (CompactInFront data (List.reverse ids)) nodes2
+
+        Quads data ->
+            intern (CompactQuads data) nodes
+
+        Picture data ->
+            intern (CompactPicture data) nodes
+
+        Empty ->
+            intern CompactEmpty nodes
+
+        Viewport data child ->
+            let
+                ( childId, nodes2 ) =
+                    compact model child nodes
+            in
+            intern (CompactViewport { state = getViewport data.id model, viewportHeight = data.viewportHeight } childId) nodes2
+
+        Lazy _ _ child ->
+            compact model child nodes
+
+        Sourced _ child ->
+            compact model child nodes
+
+
+compactList : Model id -> List (Element id) -> Interner ElementCompact -> ( List NodeId, Interner ElementCompact )
+compactList model elements nodes =
+    List.foldl
+        (\element ( done, nodesSoFar ) ->
+            let
+                ( id, nodesSoFar2 ) =
+                    compact model element nodesSoFar
+            in
+            ( id :: done, nodesSoFar2 )
+        )
+        ( [], nodes )
+        elements
+        |> Tuple.mapFirst List.reverse
+
+
+intern : ElementCompact -> Interner ElementCompact -> ( NodeId, Interner ElementCompact )
+intern node nodes =
+    Interned.intern node nodes |> Tuple.mapFirst Interned.id
 
 
 {-| The next Int id, and the state of the elements given ids so far.
@@ -296,61 +498,37 @@ screenshotId maybeState acc =
     )
 
 
-screenshotList : Model id -> List (ElementFull id lazy) -> ScreenshotIds -> ( ScreenshotIds, List (ElementFull Int ()) )
-screenshotList model elements acc =
-    List.foldl
-        (\element ( acc2, done ) ->
-            let
-                ( acc3, element2 ) =
-                    elementToScreenshotHelper model element acc2
-            in
-            ( acc3, element2 :: done )
-        )
-        ( acc, [] )
-        elements
-        |> Tuple.mapSecond List.reverse
+{-| A screenshot as an element that `viewList` can draw: its Ints ids are counted from 0 in
+the order they come in the tree, with the state of each element with state under its id.
+-}
+expand : Interner ElementCompact -> NodeId -> ScreenshotIds -> ( ScreenshotIds, Element Int )
+expand nodes nodeId acc =
+    case Interned.byId nodeId nodes |> Maybe.map Interned.value of
+        Just (CompactTextInput data) ->
+            screenshotId (Just (TextInputState data.state)) acc
+                |> Tuple.mapSecond (\id -> TextInput { id = id, style = data.style, isValid = data.isValid })
 
+        Just (CompactTextInputMultiline data) ->
+            screenshotId (Just (TextInputMultilineState data.state)) acc
+                |> Tuple.mapSecond (\id -> TextInputMultiline { id = id, style = data.style })
 
-elementToScreenshotHelper : Model id -> ElementFull id lazy -> ScreenshotIds -> ( ScreenshotIds, ElementFull Int () )
-elementToScreenshotHelper model element acc =
-    case element of
-        TextInput data ->
-            let
-                ( acc2, id ) =
-                    screenshotId (Just (TextInputState (getTextInput data.id model))) acc
-            in
-            ( acc2, TextInput { id = id, style = data.style, isValid = data.isValid } )
+        Just (CompactCodeEditor data) ->
+            screenshotId (Just (CodeEditorState data.state)) acc
+                |> Tuple.mapSecond (\id -> CodeEditor { id = id, style = data.style, underlines = data.underlines })
 
-        TextInputMultiline data ->
+        Just (CompactText data) ->
+            ( acc, Text { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing } )
+
+        Just (CompactButton data child) ->
             let
                 ( acc2, id ) =
-                    screenshotId (Just (TextInputMultilineState (getTextInputMultiline data.id model))) acc
-            in
-            ( acc2, TextInputMultiline { id = id, style = data.style } )
+                    screenshotId (Just (ButtonState data.state)) acc
 
-        CodeEditor data ->
-            let
-                ( acc2, id ) =
-                    screenshotId (Just (CodeEditorState (getCodeEditor data.id model))) acc
-            in
-            ( acc2, CodeEditor { id = id, style = data.style, underlines = data.underlines } )
-
-        Text data ->
-            ( acc
-            , Text
-                { fontSize = data.fontSize, segments = data.segments, cachedSize = data.cachedSize, linkId = Nothing }
-            )
-
-        Button data child ->
-            let
-                ( acc2, id ) =
-                    screenshotId (Just (ButtonState (getButton data.id model))) acc
-
-                ( acc3, inFront2 ) =
-                    screenshotList model data.inFront acc2
+                ( acc3, inFrontElements ) =
+                    expandList nodes data.inFront acc2
 
                 ( acc4, child2 ) =
-                    elementToScreenshotHelper model child acc3
+                    expand nodes child acc3
             in
             ( acc4
             , Button
@@ -360,100 +538,118 @@ elementToScreenshotHelper model element acc =
                 , borderAndFillFocus = data.borderAndFillFocus
                 , borderAndFillHover = data.borderAndFillHover
                 , cachedSize = data.cachedSize
-                , inFront = inFront2
+                , inFront = inFrontElements
                 }
                 child2
             )
 
-        Row data children ->
-            screenshotList model children acc |> Tuple.mapSecond (Row data)
+        Just (CompactRow data children) ->
+            expandList nodes children acc |> Tuple.mapSecond (Row data)
 
-        Column data children ->
-            screenshotList model children acc |> Tuple.mapSecond (Column data)
+        Just (CompactColumn data children) ->
+            expandList nodes children acc |> Tuple.mapSecond (Column data)
 
-        Single data child ->
+        Just (CompactSingle data child) ->
             let
                 ( acc2, maybeId ) =
-                    case data.id of
-                        Just _ ->
-                            screenshotId Nothing acc |> Tuple.mapSecond Just
+                    if data.hasId then
+                        screenshotId Nothing acc |> Tuple.mapSecond Just
 
-                        Nothing ->
-                            ( acc, Nothing )
+                    else
+                        ( acc, Nothing )
 
                 ( acc3, child2 ) =
-                    elementToScreenshotHelper model child acc2
+                    expand nodes child acc2
             in
-            ( acc3
-            , Single
-                { pad = data.pad
-                , style = data.style
-                , cachedSize = data.cachedSize
-                , id = maybeId
-                }
-                child2
-            )
+            ( acc3, Single { pad = data.pad, style = data.style, cachedSize = data.cachedSize, id = maybeId } child2 )
 
-        InFront data children ->
+        Just (CompactInFront data children) ->
             List.foldl
-                (\( position, element2 ) ( acc2, done ) ->
+                (\( position, child ) ( acc2, done ) ->
                     let
-                        ( acc3, element3 ) =
-                            elementToScreenshotHelper model element2 acc2
+                        ( acc3, child2 ) =
+                            expand nodes child acc2
                     in
-                    ( acc3, ( position, element3 ) :: done )
+                    ( acc3, ( position, child2 ) :: done )
                 )
                 ( acc, [] )
                 children
-                |> Tuple.mapSecond (\a -> List.reverse a |> InFront data)
+                |> Tuple.mapSecond (\done -> InFront data (List.reverse done))
 
-        Quads data ->
+        Just (CompactQuads data) ->
             ( acc, Quads data )
 
-        Picture data ->
+        Just (CompactPicture data) ->
             ( acc, Picture data )
 
-        Empty ->
+        Just CompactEmpty ->
             ( acc, Empty )
 
-        Viewport data child ->
+        Just (CompactViewport data child) ->
             let
                 ( acc2, id ) =
-                    screenshotId (Just (ViewportState (getViewport data.id model))) acc
+                    screenshotId (Just (ViewportState data.state)) acc
 
                 ( acc3, child2 ) =
-                    elementToScreenshotHelper model child acc2
+                    expand nodes child acc2
             in
             ( acc3, Viewport { id = id, viewportHeight = data.viewportHeight } child2 )
 
-        Lazy _ _ child ->
-            elementToScreenshotHelper model child acc
+        Nothing ->
+            ( acc, Empty )
 
-        Sourced _ child ->
-            elementToScreenshotHelper model child acc
+
+expandList : Interner ElementCompact -> List NodeId -> ScreenshotIds -> ( ScreenshotIds, List (Element Int) )
+expandList nodes ids acc =
+    List.foldl
+        (\id ( acc2, done ) ->
+            let
+                ( acc3, element ) =
+                    expand nodes id acc2
+            in
+            ( acc3, element :: done )
+        )
+        ( acc, [] )
+        ids
+        |> Tuple.mapSecond List.reverse
+
+
+{-| A screenshot as an element with Int ids, and the state of its elements under them.
+-}
+screenshotElement : Screenshot -> ( Model Int, Element Int )
+screenshotElement screenshot =
+    let
+        ( acc, element ) =
+            expand screenshot.nodes screenshot.frame.root { next = 0, uiState = SeqDict.empty }
+    in
+    ( { init | uiState = acc.uiState }, element )
 
 
 {-| How big a screenshot is, in UI pixels.
 -}
-screenshotSize : ElementFull Int () -> Coord UiPixels
+screenshotSize : Screenshot -> Coord UiPixels
 screenshotSize screenshot =
-    sizeHelper screenshot
+    sizeHelper (Tuple.second (screenshotElement screenshot))
 
 
 {-| What a screenshot looked like, as triangles for a screen with the given UI scale (the
 same ones `view` makes), with its top left corner at 0, 0. Nothing is hovered or focused.
 -}
 screenshotView : Screenshot -> List (Triangle DevicePixels)
-screenshotView { time, uiState, uiScale, screenshot } =
+screenshotView screenshot =
+    let
+        ( uiState, element ) =
+            screenshotElement screenshot
+    in
     viewList
         uiState
-        time
-        uiScale
+        screenshot.frame.time
+        screenshot.frame.uiScale
         False
         Nothing
-        { topLeft = Coord.origin, bottomRight = sizeHelper screenshot }
+        { topLeft = Coord.origin, bottomRight = sizeHelper element }
         Coord.origin
-        screenshot
+        element
 
 
 {-| Stop every glide (a finger touched the touchpad).
@@ -532,7 +728,7 @@ shorter (a list that lost items) would otherwise show blank, scrolled past its e
 -}
 shownViewport :
     { a | id : id, viewportHeight : Quantity Int UiPixels }
-    -> ElementFull id lazy
+    -> Element id
     -> Model id
     -> ViewportModel
 shownViewport data child model =
@@ -645,7 +841,7 @@ fadeScrollbars timeElapsed mouse hovered model =
             List.foldl
                 (\( id, { relativePositionToUi, ui } ) dict ->
                     case ui of
-                        Element (Viewport data child) ->
+                        Viewport data child ->
                             SeqDict.insert
                                 data.id
                                 ( overScrollbar (Coord.minus relativePositionToUi mouse) data.viewportHeight child
@@ -653,7 +849,7 @@ fadeScrollbars timeElapsed mouse hovered model =
                                 )
                                 dict
 
-                        Element (TextInputMultiline data) ->
+                        TextInputMultiline data ->
                             SeqDict.insert
                                 data.id
                                 ( TextInputMultiline.overScrollbar
@@ -664,7 +860,7 @@ fadeScrollbars timeElapsed mouse hovered model =
                                 )
                                 dict
 
-                        Element (CodeEditor data) ->
+                        CodeEditor data ->
                             SeqDict.insert
                                 data.id
                                 ( CodeEditor.overScrollbar
@@ -675,7 +871,7 @@ fadeScrollbars timeElapsed mouse hovered model =
                                 )
                                 dict
 
-                        Element _ ->
+                        _ ->
                             dict
                 )
                 SeqDict.empty
@@ -758,7 +954,7 @@ onMouseDown :
     -> Element id
     -> Model id
     -> Model id
-onMouseDown time shift relativePositionToUi cursor id (Element element) model =
+onMouseDown time shift relativePositionToUi cursor id element model =
     onMouseDownHelper time shift relativePositionToUi cursor id element model
 
 
@@ -768,7 +964,7 @@ onMouseDownHelper :
     -> Coord UiPixels
     -> Coord UiPixels
     -> id
-    -> ElementFull id lazy
+    -> Element id
     -> Model id
     -> Model id
 onMouseDownHelper time shift relativePositionToUi cursor id element model =
@@ -963,11 +1159,11 @@ scrollTo viewportHeight contentSize pixels state =
 
 
 onWheel : id -> Scroll.By -> Element id -> Model id -> Model id
-onWheel id scrollBy (Element element) model =
+onWheel id scrollBy element model =
     onWheelHelper id scrollBy element { model | mouseStill = { at = model.mouseStill.at, seconds = Quantity.zero } }
 
 
-onWheelHelper : id -> Scroll.By -> ElementFull id lazy -> Model id -> Model id
+onWheelHelper : id -> Scroll.By -> Element id -> Model id -> Model id
 onWheelHelper id scrollBy element model =
     case element of
         TextInput _ ->
@@ -1044,7 +1240,7 @@ innermost hovered element that scrolls, so wheeling over a button inside a viewp
 scrolls the viewport.
 -}
 scrolls : Element id -> Bool
-scrolls (Element element) =
+scrolls element =
     case element of
         Viewport _ _ ->
             True
@@ -1089,7 +1285,7 @@ scrolls (Element element) =
             False
 
         Sourced _ child ->
-            scrolls (Element child)
+            scrolls child
 
 
 initViewportModel : ViewportModel
@@ -1153,7 +1349,7 @@ scrolled offset =
 down the right of its inside, when its content scrolls. The scroll bar lies over the
 content there.
 -}
-overScrollbar : Coord UiPixels -> Quantity Int UiPixels -> ElementFull id lazy -> Bool
+overScrollbar : Coord UiPixels -> Quantity Int UiPixels -> Element id -> Bool
 overScrollbar point viewportHeight child =
     let
         childSize : Coord UiPixels
@@ -1187,8 +1383,8 @@ noPadding =
 
 {-| `x` on the left and right, `y` on the top and bottom.
 -}
-paddingXY : Int -> Int -> Padding
-paddingXY x y =
+padXY : Int -> Int -> Padding
+padXY x y =
     { top = y, bottom = y, left = x, right = x }
 
 
@@ -1268,7 +1464,6 @@ customText fontSize segments =
         , cachedSize = Sprite.customTextSize fontSize segments
         , linkId = Nothing
         }
-        |> Element
 
 
 {-| `customText` with word wrap: lines are broken between words so that none is wider
@@ -1280,18 +1475,18 @@ customTextWrapped fontSize maxWidth segments =
         ( wrapped, cachedSize ) =
             Sprite.wrapWithSize fontSize maxWidth segments
     in
-    Text { fontSize = fontSize, segments = wrapped, cachedSize = cachedSize, linkId = Nothing } |> Element
+    Text { fontSize = fontSize, segments = wrapped, cachedSize = cachedSize, linkId = Nothing }
 
 
 {-| Makes the segments of a text that have a `link` hoverable: over one, `hover` finds the
 text with this id, and the mouse cursor is a hand. `linkAt` then says which link. Anything but a text is left as it is.
 -}
 links : id -> Element id -> Element id
-links id (Element element) =
-    linksHelper id element |> Element
+links id element =
+    linksHelper id element
 
 
-linksHelper : id -> ElementFull id lazy -> ElementFull id lazy
+linksHelper : id -> Element id -> Element id
 linksHelper id element =
     case element of
         Text data ->
@@ -1313,11 +1508,11 @@ linksHelper id element =
 point is on one.
 -}
 linkAt : Coord UiPixels -> Element id -> Maybe String
-linkAt point (Element element) =
+linkAt point element =
     linkAtHelper point element
 
 
-linkAtHelper : Coord UiPixels -> ElementFull id lazy -> Maybe String
+linkAtHelper : Coord UiPixels -> Element id -> Maybe String
 linkAtHelper point element =
     case element of
         Text data ->
@@ -1336,21 +1531,21 @@ linkAtHelper point element =
 
 textInput : { id : id, style : TextInput.Style, isValid : Bool } -> Element id
 textInput data =
-    TextInput data |> Element
+    TextInput data
 
 
 {-| A text box with many lines, showing `style.lines` of them from line `scroll`.
 -}
 textInputMultiline : { id : id, style : TextInputMultiline.Style } -> Element id
 textInputMultiline data =
-    TextInputMultiline data |> Element
+    TextInputMultiline data
 
 
 {-| The Code app's text box (CodeEditor.elm).
 -}
 codeEditor : { id : id, style : CodeEditor.Style, underlines : CodeEditor.Underlines } -> Element id
 codeEditor data =
-    CodeEditor data |> Element
+    CodeEditor data
 
 
 
@@ -1359,7 +1554,7 @@ codeEditor data =
 
 empty : Element id
 empty =
-    Element Empty
+    Empty
 
 
 button : { id : id, pad : Padding } -> Element id -> Element id
@@ -1413,18 +1608,17 @@ customButton :
     }
     -> Element id
     -> Element id
-customButton data (Element child) =
+customButton data child =
     Button
         { id = data.id
         , pad = data.pad
-        , inFront = List.map (\(Element a) -> a) data.inFront
+        , inFront = data.inFront
         , style = data.style
         , borderAndFillFocus = data.borderAndFillFocus
         , borderAndFillHover = defaultButtonBorderAndFillHover
         , cachedSize = paddedSize data.pad child
         }
         child
-        |> Element
 
 
 selectableButton : { id : id, pad : Padding } -> Bool -> Element id -> Element id
@@ -1451,7 +1645,7 @@ selectableButton data isSelected child =
 -- LAYOUT
 
 
-paddedSize : Padding -> ElementFull id lazy -> Coord UiPixels
+paddedSize : Padding -> Element id -> Coord UiPixels
 paddedSize pad child =
     Coord.plus (Coord.xy (pad.left + pad.right) (pad.top + pad.bottom)) (sizeHelper child)
 
@@ -1461,7 +1655,7 @@ row data children =
     let
         children2 =
             List.filterMap
-                (\(Element a) ->
+                (\a ->
                     if a == Empty then
                         Nothing
 
@@ -1470,7 +1664,7 @@ row data children =
                 )
                 children
     in
-    Row { gap = data, cachedSize = rowSize data children2 } children2 |> Element
+    Row { gap = data, cachedSize = rowSize data children2 } children2
 
 
 column : Int -> List (Element id) -> Element id
@@ -1478,7 +1672,7 @@ column gap children =
     let
         children2 =
             List.filterMap
-                (\(Element a) ->
+                (\a ->
                     if a == Empty then
                         Nothing
 
@@ -1488,11 +1682,10 @@ column gap children =
                 children
     in
     Column { gap = gap, cachedSize = columnSize gap children2 } children2
-        |> Element
 
 
 el : { pad : Padding, style : Style } -> Element id -> Element id
-el data (Element child) =
+el data child =
     Single
         { pad = data.pad
         , style = data.style
@@ -1500,14 +1693,13 @@ el data (Element child) =
         , id = Nothing
         }
         child
-        |> Element
 
 
 {-| An `el` that `hover` finds, so a click anywhere on it (and not on a button in it) is a
 click on `id`. For windows, so clicking one gives it the keyboard.
 -}
 elWithId : id -> { pad : Padding, style : Style } -> Element id -> Element id
-elWithId id data (Element child) =
+elWithId id data child =
     Single
         { pad = data.pad
         , style = data.style
@@ -1515,7 +1707,6 @@ elWithId id data (Element child) =
         , id = Just id
         }
         child
-        |> Element
 
 
 inFront : List ( Coord UiPixels, Element id ) -> Element id
@@ -1523,17 +1714,16 @@ inFront inFront2 =
     InFront
         { cachedSize =
             List.foldl
-                (\( position, Element a ) coord -> Coord.componentMax coord (Coord.plus position (sizeHelper a)))
+                (\( position, a ) coord -> Coord.componentMax coord (Coord.plus position (sizeHelper a)))
                 Coord.origin
                 inFront2
         }
-        (List.map (\( position, Element a ) -> ( position, a )) inFront2)
-        |> Element
+        inFront2
 
 
 viewport : { id : id, viewportHeight : Quantity Int UiPixels } -> Element id -> Element id
-viewport { id, viewportHeight } (Element child) =
-    Viewport { id = id, viewportHeight = viewportHeight } child |> Element
+viewport { id, viewportHeight } child =
+    Viewport { id = id, viewportHeight = viewportHeight } child
 
 
 
@@ -1581,36 +1771,36 @@ lazyElements elements =
 
 
 lazyParts : Element id -> List (SeqDict id (Element id)) -> List (SeqDict id (Element id))
-lazyParts (Element element) found =
+lazyParts element found =
     case element of
         Lazy key inner child ->
             if SeqDict.isEmpty inner then
                 -- No Lazy inside it: look anyway, as it's quick.
-                lazyParts (Element child) (SeqDict.singleton key (Element element) :: found)
+                lazyParts child (SeqDict.singleton key element :: found)
 
             else
-                SeqDict.insert key (Element element) inner :: found
+                SeqDict.insert key element inner :: found
 
         Button data child ->
-            List.foldl lazyParts (lazyParts (Element child) found) (List.map Element data.inFront)
+            List.foldl lazyParts (lazyParts child found) data.inFront
 
         Row _ children ->
-            List.foldl lazyParts found (List.map Element children)
+            List.foldl lazyParts found children
 
         Column _ children ->
-            List.foldl lazyParts found (List.map Element children)
+            List.foldl lazyParts found children
 
         Single _ child ->
-            lazyParts (Element child) found
+            lazyParts child found
 
         Sourced _ child ->
-            lazyParts (Element child) found
+            lazyParts child found
 
         InFront _ children ->
-            List.foldl lazyParts found (List.map (\( _, a ) -> Element a) children)
+            List.foldl lazyParts found (List.map Tuple.second children)
 
         Viewport _ child ->
-            lazyParts (Element child) found
+            lazyParts child found
 
         TextInput _ ->
             found
@@ -1675,15 +1865,15 @@ lazyKeyed (LazyCache cache) key build =
 
         Nothing ->
             let
-                (Element child) =
+                child =
                     build ()
             in
-            Lazy key (lazyElements [ Element child ]) child |> Element
+            Lazy key (lazyElements [ child ]) child
 
 
 triangles : { size : Coord UiPixels, triangles : List (Triangle UiPixels) } -> Element id
 triangles data =
-    Quads data |> Element
+    Quads data
 
 
 {-| An image (Image.elm), `scale` UI pixels to an image pixel, cut off at `size`. Unlike
@@ -1692,12 +1882,12 @@ the chunks in sight are drawn, however big the image is.
 -}
 image : { size : Coord UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling } -> Element id
 image data =
-    Picture data |> Element
+    Picture data
 
 
 {-| Put a child somewhere in an area of the given size. `fx` and `fy` go from 0 (left, top) to 2 (right, bottom).
 -}
-align : Int -> Int -> Coord UiPixels -> ElementFull id lazy -> ElementFull id lazy
+align : Int -> Int -> Coord UiPixels -> Element id -> Element id
 align fx fy areaSize child =
     let
         ( sizeX, sizeY ) =
@@ -1729,29 +1919,29 @@ align fx fy areaSize child =
 {-| A child at the left of a space at least `width` wide, for lining things up in columns.
 -}
 left : Quantity Int UiPixels -> Element id -> Element id
-left width (Element child) =
-    align 0 0 ( Quantity.max width (Coord.x (sizeHelper child)), Coord.y (sizeHelper child) ) child |> Element
+left width child =
+    align 0 0 ( Quantity.max width (Coord.x (sizeHelper child)), Coord.y (sizeHelper child) ) child
 
 
 centerX : Quantity Int UiPixels -> Element id -> Element id
-centerX width (Element child) =
-    align 1 0 ( Quantity.max width (Coord.x (sizeHelper child)), Coord.y (sizeHelper child) ) child |> Element
+centerX width child =
+    align 1 0 ( Quantity.max width (Coord.x (sizeHelper child)), Coord.y (sizeHelper child) ) child
 
 
 {-| Two children in a row at least `width` wide: one at the left, the other at the right.
 -}
 leftAndRight : Quantity Int UiPixels -> Element id -> Element id -> Element id
-leftAndRight width leftChild (Element rightChild) =
-    row 0 [ left (width |> Quantity.minus (Coord.x (sizeHelper rightChild))) leftChild, Element rightChild ]
+leftAndRight width leftChild rightChild =
+    row 0 [ left (width |> Quantity.minus (Coord.x (sizeHelper rightChild))) leftChild, rightChild ]
 
 
 center : { size : Coord UiPixels } -> Element id -> Element id
-center data (Element child) =
-    align 1 1 data.size child |> Element
+center data child =
+    align 1 1 data.size child
 
 
 center2 : Element id -> TargetSize -> Element id
-center2 (Element child) targetSize =
+center2 child targetSize =
     let
         childSize =
             sizeHelper child
@@ -1764,30 +1954,29 @@ center2 (Element child) targetSize =
             (Maybe.withDefault (Coord.yRaw childSize) targetSize.height)
         )
         child
-        |> Element
 
 
 right : { width : Quantity Int UiPixels } -> Element id -> Element id
-right data (Element child) =
-    align 2 0 ( data.width, Coord.y (sizeHelper child) ) child |> Element
+right data child =
+    align 2 0 ( data.width, Coord.y (sizeHelper child) ) child
 
 
 topRight : { size : Coord UiPixels } -> Element id -> Element id
-topRight data (Element child) =
-    align 2 0 data.size child |> Element
+topRight data child =
+    align 2 0 data.size child
 
 
 bottomRight : { size : Coord UiPixels } -> Element id -> Element id
-bottomRight data (Element child) =
-    align 2 2 data.size child |> Element
+bottomRight data child =
+    align 2 2 data.size child
 
 
 size : Element id -> Coord UiPixels
-size (Element element) =
+size element =
     sizeHelper element
 
 
-sizeHelper : ElementFull id lazy -> Coord UiPixels
+sizeHelper : Element id -> Coord UiPixels
 sizeHelper element =
     case element of
         TextInput data ->
@@ -1836,7 +2025,7 @@ sizeHelper element =
             sizeHelper child
 
 
-viewportSize : { id : id, viewportHeight : Quantity Int UiPixels } -> ElementFull id lazy -> Coord UiPixels
+viewportSize : { id : id, viewportHeight : Quantity Int UiPixels } -> Element id -> Coord UiPixels
 viewportSize data child =
     ( Coord.x (sizeHelper child)
     , data.viewportHeight
@@ -1856,7 +2045,7 @@ contentPosition data =
 viewportInside :
     Coord UiPixels
     -> { a | viewportHeight : Quantity Int UiPixels }
-    -> ElementFull id lazy
+    -> Element id
     -> Bounds UiPixels
 viewportInside position data child =
     { topLeft = position
@@ -1870,7 +2059,7 @@ viewportInside position data child =
     }
 
 
-rowSize : Int -> List (ElementFull id lazy) -> Coord UiPixels
+rowSize : Int -> List (Element id) -> Coord UiPixels
 rowSize gap children =
     let
         ( w, h ) =
@@ -1889,7 +2078,7 @@ rowSize gap children =
         h
 
 
-columnSize : Int -> List (ElementFull id lazy) -> Coord UiPixels
+columnSize : Int -> List (Element id) -> Coord UiPixels
 columnSize gap children =
     let
         ( w, h ) =
@@ -1914,8 +2103,8 @@ childPositions :
     Bool
     -> Int
     -> Coord UiPixels
-    -> List (ElementFull id lazy)
-    -> List ( Coord UiPixels, ElementFull id lazy )
+    -> List (Element id)
+    -> List ( Coord UiPixels, Element id )
 childPositions isRow gap position children =
     List.foldl
         (\child ( at, acc ) ->
@@ -1984,7 +2173,7 @@ type alias TargetSize =
 side that is `Just`.
 -}
 fitTo : TargetSize -> Element id -> Element id
-fitTo target (Element child) =
+fitTo target child =
     let
         ( width, height ) =
             Coord.toTuple (sizeHelper child)
@@ -1998,7 +2187,7 @@ fitTo target (Element child) =
             Maybe.withDefault height target.height
     in
     if targetWidth == width && targetHeight == height then
-        Element child
+        child
 
     else
         Single
@@ -2008,7 +2197,6 @@ fitTo target (Element child) =
             , id = Nothing
             }
             child
-            |> Element
 
 
 {-| The target inside some padding.
@@ -2278,14 +2466,14 @@ type alias Source =
 (see there).
 -}
 sourced : Source -> Element id -> Element id
-sourced source (Element element) =
+sourced source element =
     case element of
         -- `row` and `column` leave out an `empty`, which they can only see if it's bare.
         Empty ->
-            Element Empty
+            Empty
 
         _ ->
-            Element (Sourced source element)
+            Sourced source element
 
 
 {-| For the outline mode's UI Source Map: the elements under `point` that know where they
@@ -2296,7 +2484,7 @@ the point to see (an `el` with no border or fill, or the gap between a row's chi
 is seen through, as is a viewport's scroll bar.
 -}
 sourcesAt : Model id -> Coord UiPixels -> Element id -> List { source : Source, bounds : Bounds UiPixels }
-sourcesAt model point (Element element) =
+sourcesAt model point element =
     sourcesAtHelper
         model
         point
@@ -2312,7 +2500,7 @@ sourcesAtHelper :
     -> Coord UiPixels
     -> Bounds UiPixels
     -> Coord UiPixels
-    -> ElementFull id lazy
+    -> Element id
     -> List { source : Source, bounds : Bounds UiPixels }
     -> Maybe (List { source : Source, bounds : Bounds UiPixels })
 sourcesAtHelper model point clip position element found =
@@ -2324,7 +2512,7 @@ sourcesAtHelper model point clip position element found =
         -- What the first of `children` (each at its position) that has something at the
         -- point found.
         firstOf :
-            List ( Coord UiPixels, ElementFull id lazy )
+            List ( Coord UiPixels, Element id )
             -> Maybe (List { source : Source, bounds : Bounds UiPixels })
         firstOf children =
             findFirst (\( at, child ) -> sourcesAtHelper model point clip at child found) children
@@ -2470,7 +2658,7 @@ whether it has the keyboard focus. Only
 the QEMU tests use it, to click things by what they say (Main.testFacts).
 -}
 buttons : Model id -> Element id -> List Clickable
-buttons model (Element element) =
+buttons model element =
     buttonsHelper
         model
         { topLeft = Coord.xy -100000 -100000, bottomRight = Coord.xy 100000 100000 }
@@ -2484,7 +2672,7 @@ type alias Clickable =
     { label : String, textBox : Bool, focused : Bool, bounds : Bounds UiPixels }
 
 
-buttonsHelper : Model id -> Bounds UiPixels -> Coord UiPixels -> ElementFull id lazy -> List Clickable -> List Clickable
+buttonsHelper : Model id -> Bounds UiPixels -> Coord UiPixels -> Element id -> List Clickable -> List Clickable
 buttonsHelper model clip position element found =
     let
         add : id -> Bool -> String -> List Clickable
@@ -2571,7 +2759,7 @@ buttonsHelper model clip position element found =
 
 {-| The texts in an element, in order, before `found`.
 -}
-textsIn : ElementFull id lazy -> List String -> List String
+textsIn : Element id -> List String -> List String
 textsIn element found =
     case element of
         Text data ->
@@ -2629,9 +2817,8 @@ hover :
     -> Coord UiPixels
     -> Element id
     -> List ( Maybe id, { relativePositionToUi : Coord UiPixels, ui : Element id } )
-hover uiState point (Element element) =
+hover uiState point element =
     hoverHelper uiState [] point Coord.origin element
-        |> List.map (\( a, b ) -> ( a, { relativePositionToUi = b.relativePositionToUi, ui = Element b.ui } ))
 
 
 {-| All of the elements with ids that contain the given point (usually the mouse cursor position).
@@ -2665,13 +2852,13 @@ cursorAt uiState point element =
     case hoverIdOnly uiState point element of
         ( id, { relativePositionToUi, ui } ) :: _ ->
             case ui of
-                Element (Button _ _) ->
+                Button _ _ ->
                     Cursor.Pointer
 
-                Element (TextInput _) ->
+                TextInput _ ->
                     Cursor.Text
 
-                Element (TextInputMultiline data) ->
+                TextInputMultiline data ->
                     if
                         TextInputMultiline.overScrollbar
                             data.style
@@ -2683,7 +2870,7 @@ cursorAt uiState point element =
                     else
                         Cursor.Text
 
-                Element (CodeEditor data) ->
+                CodeEditor data ->
                     if
                         CodeEditor.overScrollbar
                             data.style
@@ -2695,38 +2882,38 @@ cursorAt uiState point element =
                     else
                         Cursor.Text
 
-                Element (Text _) ->
+                Text _ ->
                     -- Only a text with links over the link has an id.
                     Cursor.Pointer
 
-                Element (Row _ _) ->
+                Row _ _ ->
                     Cursor.Arrow
 
-                Element (Column _ _) ->
+                Column _ _ ->
                     Cursor.Arrow
 
-                Element (Single _ _) ->
+                Single _ _ ->
                     Cursor.Arrow
 
-                Element (InFront _ _) ->
+                InFront _ _ ->
                     Cursor.Arrow
 
-                Element (Quads _) ->
+                Quads _ ->
                     Cursor.Arrow
 
-                Element (Picture _) ->
+                Picture _ ->
                     Cursor.Arrow
 
-                Element Empty ->
+                Empty ->
                     Cursor.Arrow
 
-                Element (Viewport _ _) ->
+                Viewport _ _ ->
                     Cursor.Arrow
 
-                Element (Lazy _ _ _) ->
+                Lazy _ _ _ ->
                     Cursor.Arrow
 
-                Element (Sourced _ _) ->
+                Sourced _ _ ->
                     Cursor.Arrow
 
         [] ->
@@ -2750,11 +2937,11 @@ contains point position size2 =
 
 hoverHelper :
     Model id
-    -> List ( Maybe id, { relativePositionToUi : Coord UiPixels, ui : ElementFull id lazy } )
+    -> List ( Maybe id, { relativePositionToUi : Coord UiPixels, ui : Element id } )
     -> Coord UiPixels
     -> Coord UiPixels
-    -> ElementFull id lazy
-    -> List ( Maybe id, { relativePositionToUi : Coord UiPixels, ui : ElementFull id lazy } )
+    -> Element id
+    -> List ( Maybe id, { relativePositionToUi : Coord UiPixels, ui : Element id } )
 hoverHelper model hovers point position element =
     if contains point position (sizeHelper element) then
         case element of
@@ -2852,11 +3039,11 @@ type InputType id
 
 
 findInput : Model id -> id -> Element id -> Maybe (InputType id)
-findInput uiState id (Element element) =
+findInput uiState id element =
     findInputHelper uiState id Coord.origin element
 
 
-findInputHelper : Model id -> id -> Coord UiPixels -> ElementFull id lazy -> Maybe (InputType id)
+findInputHelper : Model id -> id -> Coord UiPixels -> Element id -> Maybe (InputType id)
 findInputHelper model id position element =
     case element of
         TextInput data ->
@@ -2971,7 +3158,7 @@ view :
     -> Coord DevicePixels
     -> Element id
     -> List (Triangle DevicePixels)
-view uiState time scale showUiBorder maybeHover screenSize (Element element) =
+view uiState time scale showUiBorder maybeHover screenSize element =
     viewList
         uiState
         time
@@ -2991,7 +3178,7 @@ viewList :
     -> Maybe id
     -> Bounds UiPixels
     -> Coord UiPixels
-    -> ElementFull id lazy
+    -> Element id
     -> List (Triangle DevicePixels)
 viewList model time scale showUiBorder maybeHover clipBounds position element =
     case

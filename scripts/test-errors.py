@@ -17,6 +17,14 @@ copy of build/data-empty.img:
      built-in build, which must save nothing (persist::stop_saving): the snapshot
      that build left (one the built-in build can't read) and the LargeData file it
      names stay as they were, and the Debug app says nothing is being saved.
+  6. A runaway: a program that draws, then allocates without end (as eco's native code
+     does in a recursive loop that builds a list, over a gigabyte a second). The
+     Elm cgroup's memory limit (memory.rs) must get it stopped within seconds, said as
+     running out of memory, with the messages it got since its last frame skipped,
+     rather than the computer stalling.
+  7. A hang the computer is turned off in: a program that draws, then stops answering.
+     After 5 s the messages it got since its last frame go to /data/suspects; after a
+     power cut, the next boot must move them to /data/skipped.
 
 The test programs are built here with musl-gcc, statically.
 
@@ -177,6 +185,35 @@ def frame(data):
     return f"{len(data)} {zlib.crc32(data):08x} ".encode() + data + b"\n"
 
 
+DRAWS_THEN = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+static int read_all(int fd, unsigned char *b, size_t n) {
+    while (n) { ssize_t r = read(fd, b, n); if (r <= 0) return 0; b += r; n -= (size_t)r; }
+    return 1;
+}
+int main(void) {
+    /* host/protocol link framing: a kind byte, the length (u32 LE), the bytes. An
+       empty Render: one effect (1), Effect::Render (variant 0), no scenes (0). */
+    static const unsigned char render[] = {1, 3, 0, 0, 0, 1, 0, 0};
+    static unsigned char buf[1 << 20];
+    time_t start = time(NULL);
+    for (;;) {
+        unsigned char head[5];
+        if (!read_all(3, head, 5)) return 0;
+        unsigned len = head[1] | head[2] << 8 | head[3] << 16 | (unsigned)head[4] << 24;
+        while (len) { unsigned n = len < sizeof buf ? len : sizeof buf; if (!read_all(3, buf, n)) return 0; len -= n; }
+        if (time(NULL) - start >= 3) break;
+        if (write(3, render, sizeof render) != sizeof render) return 0;
+    }
+    %s
+    return 0;
+}
+"""
+
 put_programs({
     "crash": r"""
 #include <signal.h>
@@ -189,6 +226,10 @@ int main(void) {
     return 0;
 }
 """,
+    # Answers each message from the host with an empty Render (so it has drawn), and
+    # after 3 s either allocates without end ("runaway") or stops reading ("stuck").
+    "runaway": DRAWS_THEN % "for (;;) { char *p = malloc(64 << 20); if (p) memset(p, 1, 64 << 20); }",
+    "stuck": DRAWS_THEN % 'fprintf(stderr, "stuck test: not answering\\n"); for (;;) pause();',
     "hang": r"""
 #include <stdio.h>
 #include <unistd.h>
@@ -291,4 +332,41 @@ if disk_file("large/keepme") != b"a picture":
 if disk_file("snapshot-unreadable") is not None:
     fail("the built-in build wrote snapshot-unreadable")
 print("fallback: the built-in build ran, saved nothing, and said so in the Debug app")
+
+# ---- 6. a runaway that fills the memory
+
+debugfs_write(["rm programs/current", "rm snapshot"])
+boot("ELMOS_ELM=/data/test/runaway")
+wait_for("the Elm program may use")
+wait_for("ran out of memory", timeout=120)
+wait_for("leaving the")
+wait_for("crashed 5 times running", timeout=240)
+log = serial()
+if "hasn't answered a frame for 30 s" in log:
+    fail("the watchdog stopped the runaway: the memory limit didn't")
+check_error_screen("runaway")
+power_cut()
+print("runaway: the kernel stopped it at its memory limit, its messages were skipped, the error screen came up")
+
+# ---- 7. a hang the computer is turned off in
+
+debugfs_write(["rm skipped"])
+boot("ELMOS_ELM=/data/test/stuck", "ELMOS_HANG_SECS=600")
+wait_for("stuck test: not answering")
+wait_for("as suspects", timeout=60)
+time.sleep(2)
+power_cut()
+suspects = disk_file("suspects")
+if not suspects:
+    fail("/data/suspects isn't there after the power cut")
+boot("ELMOS_ELM=/data/test/stuck", "ELMOS_HANG_SECS=600")
+wait_for("the last boot ended while the Elm program was stuck on logged messages")
+time.sleep(3)
+power_cut()
+skipped = set((disk_file("skipped") or b"").split())
+if not set(suspects.split()) <= skipped:
+    fail(f"the suspects {suspects!r} aren't all in /data/skipped {skipped!r}")
+if disk_file("suspects") is not None:
+    fail("/data/suspects is still there after the boot that read it")
+print("hang then power cut: the suspects were kept, and the next boot skipped them")
 print("PASS")

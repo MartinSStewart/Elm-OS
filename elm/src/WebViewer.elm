@@ -761,12 +761,12 @@ view closeApp windowSize model =
 
         close : Element UiId
         close =
-            Ui.button { id = closeApp, pad = Ui.paddingXY 6 0 } (Ui.text "Close")
+            Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "Close")
 
         modeButton : Types.UiId -> Mode -> String -> Element UiId
         modeButton id mode label =
             Ui.selectableButton
-                { id = WebViewer id, pad = Ui.paddingXY 6 0 }
+                { id = WebViewer id, pad = Ui.padXY 6 0 }
                 (model.mode == mode)
                 (Ui.text label)
 
@@ -781,7 +781,7 @@ view closeApp windowSize model =
                 , Ui.row
                     gap
                     [ Ui.textInput { id = WebViewer Types.UrlInput, style = urlStyle windowSize, isValid = True }
-                    , Ui.button { id = WebViewer Types.GoButton, pad = Ui.paddingXY 6 0 } (Ui.text "Go")
+                    , Ui.button { id = WebViewer Types.GoButton, pad = Ui.padXY 6 0 } (Ui.text "Go")
                     ]
                 , Ui.row
                     gap
@@ -812,7 +812,7 @@ view closeApp windowSize model =
                             wrapped width Color.textColor Mono page.html
     in
     Ui.el
-        { pad = Ui.paddingXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.column
             gap
             [ header

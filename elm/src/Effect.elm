@@ -4,6 +4,7 @@ port module Effect exposing
     , HttpRequest
     , HttpResponse
     , PowerAction(..)
+    , Texture(..)
     , badBody
     , bodyToString
     , encode
@@ -122,11 +123,11 @@ type Effect
     | TlsOpen { id : String, host : String, portNumber : Int }
     | TlsSend { id : String, data : Bytes }
     | TlsClose String
-      -- RGBA pixels (4 bytes each, red first, not premultiplied) into the image
-      -- texture (2048 x 2048, see Sprite.InImage), `width` to a row, as many rows as
-      -- `pixels` holds, with the top left one at left, top. It is empty at every boot.
-      -- ImageCache.elm decides what goes where (apps draw images with Sprite.image).
-    | WriteImage { left : Int, top : Int, width : Int, pixels : Bytes }
+      -- Pixels into one of the textures (see Texture), `width` to a row, as many rows
+      -- as `pixels` holds, with the top left one at left, top. What falls outside it
+      -- is dropped. The textures are empty when a program starts; the host keeps what
+      -- it is sent.
+    | WriteTexture { texture : Texture, left : Int, top : Int, width : Int, pixels : Bytes }
       -- Builds Elm OS again from these modules (each its path under elm/src and its
       -- text) and switches to the new build (host/init/src/build.rs), which carries
       -- the Model over. `running` is the running build's (SourceCode.sourceCode): when
@@ -169,6 +170,19 @@ type Effect
     | MountRemovable
       -- A whole file (at most 16 MiB), answered with HostMessage.File.
     | ReadFile String
+
+
+{-| The textures triangles sample (Sprite.elm), which Elm fills with WriteTexture.
+
+  - AtlasTexture: 2048 x 4096, coverage, one byte a pixel (0 to 255). Main writes all
+    of it as each program starts (Atlas.elm); glyphs and sprites come from it.
+  - ImageTexture: 2048 x 2048, RGBA, 4 bytes a pixel (red first, not premultiplied).
+    ImageCache.elm decides what goes where (apps draw images with Sprite.image).
+
+-}
+type Texture
+    = AtlasTexture
+    | ImageTexture
 
 
 type PowerAction
@@ -420,10 +434,10 @@ encode effect =
         TlsClose id ->
             Postcard.variant 24 [ Postcard.string id ]
 
-        WriteImage { left, top, width, pixels } ->
+        WriteTexture { texture, left, top, width, pixels } ->
             Postcard.variant
                 25
-                [ Postcard.unsigned left, Postcard.unsigned top, Postcard.unsigned width, Postcard.bytes pixels ]
+                [ encodeTexture texture, Postcard.unsigned left, Postcard.unsigned top, Postcard.unsigned width, Postcard.bytes pixels ]
 
         Build { modules, running } ->
             let
@@ -501,3 +515,13 @@ encode effect =
 
         ReadFile path ->
             Postcard.variant 37 [ Postcard.string path ]
+
+
+encodeTexture : Texture -> BE.Encoder
+encodeTexture texture =
+    case texture of
+        AtlasTexture ->
+            Postcard.variant 0 []
+
+        ImageTexture ->
+            Postcard.variant 1 []

@@ -40,11 +40,6 @@ type alias Options =
     -- Build even when the Model's types have changed since the newest frozen version
     -- (`make run`, `make test`): see `draftVersion`.
     , draft : Bool
-
-    -- The paths of the source files that are asset modules (elm/assets, see `assetsIn`),
-    -- and the keys the last run of AssetGen.elm gave their values, by "Module.name".
-    , assets : Set String
-    , assetKeys : Dict String String
     }
 
 
@@ -126,6 +121,8 @@ builtins =
         , ( ( "Dict", "Dict" ), Builtin "Wire.encodeDict" "Wire.decodeDict" [ 0, 1 ] )
         , ( ( "SeqSet", "SeqSet" ), Builtin "Wire.encodeSeqSet" "Wire.decodeSeqSet" [ 0 ] )
         , ( ( "SeqDict", "SeqDict" ), Builtin "Wire.encodeSeqDict" "Wire.decodeSeqDict" [ 0, 1 ] )
+        , ( ( "Kv", "Kv" ), Builtin "Wire.encodeKv" "Wire.decodeKv" [ 0, 1 ] )
+        , ( ( "Interned", "Interner" ), Builtin "Wire.encodeInterner" "Wire.decodeInterner" [ 0 ] )
         , ( ( "Maybe", "Maybe" ), Builtin "Wire.encodeMaybe" "Wire.decodeMaybe" [ 0 ] )
         , ( ( "Result", "Result" ), Builtin "Wire.encodeResult" "Wire.decodeResult" [ 0, 1 ] )
         , ( ( "Quantity", "Quantity" ), Builtin "Wire.encodeQuantity" "Wire.decodeQuantity" [ 0 ] )
@@ -191,41 +188,23 @@ generate options parsed files =
                         -- but Generated/ModelTree.elm as written here: the Code app shows
                         -- the program's sources as it was built, and a build made on the
                         -- computer (host/init/src/build.rs) brings this one back to it.
-                        -- The asset modules (elm/assets) aren't among them: a build on the
-                        -- computer goes by the modules tools/wire wrote for them, as they
-                        -- were built (`assetFiles`), and the assets that were made then.
                         let
-                            inSrcPath path =
-                                if String.startsWith (assetsPrefix ++ "/") path then
-                                    assetsInSrc ++ path
-
-                                else
-                                    path
-
                             builtText s =
-                                if s.path == modelTreePath || isAssetOutput s.path then
-                                    List.filter (\f -> f.path == inSrcPath s.path) result.files
+                                if s.path == modelTreePath then
+                                    List.filter (\f -> f.path == s.path) result.files
                                         |> List.head
                                         |> Maybe.map .source
                                         |> Maybe.withDefault s.source
 
                                 else
                                     s.source
-
-                            programFiles =
-                                List.filter (\s -> not (Set.member s.path options.assets)) files
-
-                            assetOutputs =
-                                result.files
-                                    |> List.filter (\f -> (String.startsWith assetsInSrc f.path || f.path == assetKeysModule ++ ".elm") && not (List.any (\s -> inSrcPath s.path == f.path) programFiles))
-                                    |> List.map (\f -> { f | path = String.replace assetsInSrc "" f.path })
                         in
                         { result
                             | files =
                                 List.map
                                     (\f ->
                                         if f.path == "SourceCode.elm" then
-                                            { f | source = Source.sourceCodeModule (List.map (\s -> ( s.path, builtText s )) programFiles ++ List.map (\a -> ( a.path, a.source )) assetOutputs) }
+                                            { f | source = Source.sourceCodeModule (List.map (\s -> ( s.path, builtText s )) files) }
 
                                         else
                                             f
@@ -688,46 +667,15 @@ generateWith options modules modelKey msgKey configKey =
             Set.union snapshotReached lamderaReached
 
         clashes =
-            [ options.entry, largeDataModule, fuzzModule, assetGenModule ]
+            [ options.entry, largeDataModule, fuzzModule ]
                 |> List.filter (\name -> Dict.member name modules)
                 |> List.map (\name -> "there is already a module called " ++ name ++ ", and tools/wire writes one with that name")
-
-        ( assets, assetProblems ) =
-            assetsIn options modules
-
-        -- Without the asset modules, the types of the assets kept (see keptAssetErrors).
-        rootAssets =
-            if Set.isEmpty options.assets then
-                List.map
-                    (\( where_, ty, _ ) ->
-                        { moduleName = String.dropLeft (String.length assetsPrefix + 1) (String.join "." (List.reverse (List.drop 1 (List.reverse (String.split "." where_)))))
-                        , name = String.split "." where_ |> List.reverse |> List.head |> Maybe.withDefault where_
-                        , ty = ty
-                        }
-                    )
-                    (keptAssets modules)
-
-            else
-                assets
-
-        assetRoots =
-            List.concatMap (\a -> walk defs used (a.moduleName ++ "." ++ a.name) a.ty ( [], [] ) |> Tuple.first) rootAssets
-
-        ( assetReached, assetErrors ) =
-            reach defs used assetRoots Set.empty (List.concatMap (\a -> walk defs used (a.moduleName ++ "." ++ a.name) a.ty ( [], [] ) |> Tuple.second) rootAssets)
-
-        keptErrors =
-            if Set.isEmpty options.assets then
-                keptAssetErrors modules defs used
-
-            else
-                []
     in
-    if not (List.isEmpty (rootErrors ++ clashes ++ assetProblems ++ keptErrors)) then
-        Err (rootErrors ++ clashes ++ assetProblems ++ keptErrors)
+    if not (List.isEmpty (rootErrors ++ clashes)) then
+        Err (rootErrors ++ clashes)
 
-    else if not (List.isEmpty (reachErrors ++ assetErrors)) then
-        Err (List.reverse reachErrors ++ List.reverse assetErrors)
+    else if not (List.isEmpty reachErrors) then
+        Err (List.reverse reachErrors)
 
     else if local /= Nothing && not (Dict.member localMigrationModule modules && Dict.member (localNewKey modelKey) defs) then
         Err [ "there are types frozen on the computer (Evergreen.Local), but no migration from them (" ++ localMigrationModule ++ ") or no copy of the new ones (Evergreen.LocalNew)." ]
@@ -755,7 +703,7 @@ generateWith options modules modelKey msgKey configKey =
                         Err problems
 
                     [] ->
-                        generateFiles options modules defs used modelKey msgKey configKey versions local warnings stubs (Set.union snapshotReached assetReached) lamderaReached largeData rootAssets
+                        generateFiles options modules defs used modelKey msgKey configKey versions local warnings stubs snapshotReached lamderaReached largeData
 
 
 {-| The rest of `generateWith`, once the types are known to be savable.
@@ -775,9 +723,8 @@ generateFiles :
     -> Set Key
     -> Set Key
     -> LargeDataPlan
-    -> List Asset
     -> Result (List String) { files : List SourceFile, warnings : List String }
-generateFiles options modules defs used modelKey msgKey configKey versions local warnings stubs snapshotReached lamderaReached largeData assets =
+generateFiles options modules defs used modelKey msgKey configKey versions local warnings stubs snapshotReached lamderaReached largeData =
     let
         reached =
             Set.union snapshotReached lamderaReached
@@ -883,7 +830,7 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
     in
     Ok
         { files =
-            List.filter (\f -> f.path /= modelTreePath && not (isAssetOutput f.path && not (List.isEmpty assets))) outputs
+            List.filter (\f -> f.path /= modelTreePath) outputs
                 ++ [ { path = modelTreePath, source = modelTreeModule modules defs used modelKey }
                    , { path = String.replace "." "/" options.entry ++ ".elm"
                      , source = entryModule options configKey modelKey msgKey shapes
@@ -891,7 +838,6 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
                    , { path = largeDataModule ++ ".elm", source = largeDataFile largeData }
                    , { path = fuzzModule ++ ".elm", source = fuzzFile ctx modules snapshotReached versions modelKey }
                    ]
-                ++ assetFiles options ctx modules (not (Set.isEmpty options.assets)) assets
                 ++ [ { path = "model-shape", source = modelShapeFile shapes shapes.named }
                    , { path = "model-structure", source = modelShapeFile shapes shapes.structure }
                    , { path = "version-structures", source = versionStructuresFile (List.map (\k -> ( k, rootStructure defs used (frozenKey k modelKey) )) versions) }
@@ -1279,506 +1225,6 @@ largeDataFile plan =
 
 
 
--- ASSETS
-
-
-{-| A value of an asset module: a module in elm/assets, whose exposed values are made
-when Elm OS is built, not when it runs. tools/wire writes `Assets.<Module>`, with each
-as a `LargeData` of its type, which reads it from a file of the build's when it is
-first used (Wire.asset), and AssetGen.elm, which `make` runs (in Node) to make the
-values and write those files; the keys it gives are AssetKeys.elm's, the next time
-tools/wire runs. So the values, and the code and files (AssetFiles) they are made
-from, are never in the program itself.
--}
-type alias Asset =
-    { moduleName : String, name : String, ty : Ty }
-
-
-assetsPrefix : String
-assetsPrefix =
-    "Assets"
-
-
-assetGenModule : String
-assetGenModule =
-    "AssetGen"
-
-
-assetKeysModule : String
-assetKeysModule =
-    "AssetKeys"
-
-
-{-| The asset modules' exposed values, and what's wrong with them.
--}
-assetsIn : Options -> Dict String Module -> ( List Asset, List String )
-assetsIn options modules =
-    let
-        assetModules =
-            modules |> Dict.values |> List.filter (\m -> Set.member m.path options.assets)
-
-        names =
-            Set.fromList (List.map .name assetModules)
-
-        ofModule m =
-            let
-                exposed name =
-                    case Syntax.exposingList (Syntax.value m.file.moduleDefinition) of
-                        All _ ->
-                            True
-
-                        Explicit items ->
-                            List.any (\item -> Syntax.value item == FunctionExpose name) items
-
-                imports =
-                    m.file.imports
-                        |> List.map (\i -> String.join "." (Syntax.value (Syntax.value i).moduleName))
-                        |> List.filter (\i -> String.startsWith (assetsPrefix ++ ".") i || i == assetKeysModule)
-                        |> List.map (\i -> m.path ++ ": an asset module can't import " ++ i ++ ": assets are made before the program, from the program's other modules and elm/assets/files")
-
-                values =
-                    m.file.declarations
-                        |> List.filterMap
-                            (\decl ->
-                                case Syntax.value decl of
-                                    FunctionDeclaration f ->
-                                        let
-                                            name =
-                                                Syntax.value (Syntax.value f.declaration).name
-
-                                            where_ =
-                                                m.name ++ "." ++ name
-                                        in
-                                        if not (exposed name) then
-                                            Nothing
-
-                                        else
-                                            case f.signature of
-                                                Nothing ->
-                                                    Just (Err (where_ ++ ": an asset needs a type annotation"))
-
-                                                Just sig ->
-                                                    let
-                                                        ty =
-                                                            canonical m (Syntax.value (Syntax.value sig).typeAnnotation)
-                                                    in
-                                                    if not (Set.isEmpty (tyVars ty)) then
-                                                        Just (Err (where_ ++ ": an asset's type can't have type variables"))
-
-                                                    else if mentionsLargeData ty then
-                                                        Just (Err (where_ ++ ": an asset is a LargeData already, so it can't have one in it"))
-
-                                                    else
-                                                        Just (Ok { moduleName = m.name, name = name, ty = ty })
-
-                                    _ ->
-                                        Nothing
-                            )
-            in
-            ( List.filterMap Result.toMaybe values
-            , imports
-                ++ List.filterMap
-                    (\r ->
-                        case r of
-                            Err e ->
-                                Just e
-
-                            Ok _ ->
-                                Nothing
-                    )
-                    values
-            )
-
-        results =
-            List.map ofModule assetModules
-    in
-    ( List.concatMap Tuple.first results
-    , List.concatMap Tuple.second results
-        ++ (if Set.member assetGenModule names || Set.member assetKeysModule names then
-                [ "an asset module can't be called " ++ assetGenModule ++ " or " ++ assetKeysModule ]
-
-            else
-                []
-           )
-    )
-
-
-{-| Where tools/wire writes elm/src's copies of the Assets.* modules (`assetFiles`), in its
-output (tools/assets/step.sh copies them to elm/src).
--}
-assetsInSrc : String
-assetsInSrc =
-    "AssetsInSrc/"
-
-
-{-| Whether a file is one `assetFiles` writes: their copies in elm/src (checked in, like
-ModelTree.elm, so elm-review and the Code app see them) are replaced.
--}
-isAssetOutput : String -> Bool
-isAssetOutput path =
-    String.startsWith (assetsPrefix ++ "/") path || path == assetKeysModule ++ ".elm" || path == assetGenModule ++ ".elm"
-
-
-{-| The keys in the AssetKeys.elm among the sources (elm/src's), by name: what a build
-that doesn't run AssetGen.elm (the Code app's on the computer, when the assets haven't
-changed) goes by.
--}
-sourceAssetKeys : Dict String Module -> Dict String String
-sourceAssetKeys modules =
-    case Dict.get assetKeysModule modules of
-        Just m ->
-            m.source
-                |> String.lines
-                |> List.foldl
-                    (\line ( pending, acc ) ->
-                        case ( pending, String.words line ) of
-                            ( _, [ name, "=" ] ) ->
-                                ( Just name, acc )
-
-                            ( Just name, [ literal ] ) ->
-                                if String.startsWith "\"" literal && String.endsWith "\"" literal then
-                                    ( Nothing, Dict.insert name (String.slice 1 -1 literal) acc )
-
-                                else
-                                    ( Nothing, acc )
-
-                            _ ->
-                                ( Nothing, acc )
-                    )
-                    ( Nothing, Dict.empty )
-                |> Tuple.second
-
-        Nothing ->
-            Dict.empty
-
-
-{-| A hash of an asset's type's structure (as `rootStructure`'s, so not of the names of
-its types), which the module tools/wire writes for it records: a build without the asset
-modules (the Code app's, on the computer) keeps the assets it was given, so their types
-mustn't have changed (`keptAssetErrors`).
--}
-assetStructure : Dict Key Def -> Dict Key (List Bool) -> Ty -> Int
-assetStructure defs used ty =
-    let
-        order =
-            structureOrder defs used (namedIn ty) Set.empty []
-
-        index =
-            order |> List.indexedMap (\i k -> ( k, "@" ++ String.fromInt i )) |> Dict.fromList
-
-        name k =
-            Dict.get k index |> Maybe.withDefault (keyName k)
-    in
-    formatHash
-        (renderTy name False ty
-            ++ ";"
-            ++ String.join ";" (List.map (\k -> Dict.get k defs |> Maybe.map (shapeWith used name byName) |> Maybe.withDefault "?") order)
-        )
-
-
-{-| In a build without the asset modules, the assets' modules (Assets.*, as a build with
-them wrote them) whose types have changed since: their files were made with the old ones.
--}
-keptAssetErrors : Dict String Module -> Dict Key Def -> Dict Key (List Bool) -> List String
-keptAssetErrors modules defs used =
-    keptAssets modules
-        |> List.filterMap
-            (\( where_, ty, recorded ) ->
-                if recorded == Just (assetStructure defs used ty) then
-                    Nothing
-
-                else
-                    Just (where_ ++ ": its type has changed since the assets were made, which a build here can't do yet: build it on a computer (make)")
-            )
-
-
-{-| The assets of the Assets.* modules among the sources: where each is, its type, and
-the structure of the type it was made with.
--}
-keptAssets : Dict String Module -> List ( String, Ty, Maybe Int )
-keptAssets modules =
-    modules
-        |> Dict.values
-        |> List.filter (\m -> String.startsWith (assetsPrefix ++ ".") m.name)
-        |> List.concatMap
-            (\m ->
-                m.file.declarations
-                    |> List.filterMap
-                        (\decl ->
-                            case Syntax.value decl of
-                                FunctionDeclaration f ->
-                                    f.signature
-                                        |> Maybe.andThen
-                                            (\sig ->
-                                                let
-                                                    name =
-                                                        Syntax.value (Syntax.value sig).name
-
-                                                    recorded =
-                                                        m.source
-                                                            |> String.split ("." ++ name ++ " (structure ")
-                                                            |> List.drop 1
-                                                            |> List.head
-                                                            |> Maybe.andThen (String.split ")" >> List.head)
-                                                            |> Maybe.andThen String.toInt
-                                                in
-                                                case canonical m (Syntax.value (Syntax.value sig).typeAnnotation) of
-                                                    TNamed ( "LargeData", "LargeData" ) [ ty ] ->
-                                                        Just ( m.name ++ "." ++ name, ty, recorded )
-
-                                                    _ ->
-                                                        Nothing
-                                            )
-
-                                _ ->
-                                    Nothing
-                        )
-            )
-
-
-tyVars : Ty -> Set String
-tyVars ty =
-    case ty of
-        TVar v ->
-            Set.singleton v
-
-        TTuple items ->
-            List.foldl (\t acc -> Set.union (tyVars t) acc) Set.empty items
-
-        TRecord fields ->
-            List.foldl (\( _, t ) acc -> Set.union (tyVars t) acc) Set.empty fields
-
-        TNamed _ args ->
-            List.foldl (\t acc -> Set.union (tyVars t) acc) Set.empty args
-
-        _ ->
-            Set.empty
-
-
-{-| The name of an asset's key in AssetKeys.elm.
--}
-assetKeyName : Asset -> String
-assetKeyName a =
-    "k_" ++ String.replace "." "_" a.moduleName ++ "_" ++ a.name
-
-
-{-| `Assets.<Module>` for each asset module, AssetKeys.elm and AssetGen.elm (see `Asset`);
-nothing when there are no assets. With `fresh` False, the assets are the ones elm/src's
-Assets.* modules keep (`keptAssets`): no AssetGen.elm, as they aren't made again.
-
-Each Assets.<Module> is written twice: as the program uses it, reading its values with
-their types' decoders, and, under `assetsInSrc`, as elm/src's copy of it (checked in, so
-the Code app's type checker and elm-review see the assets), which reads them with
-`Wire.fail`, since those decoders are only in what tools/wire writes. Elm/src's copy is
-never built: tools/wire always writes the program's from it.
--}
-assetFiles : Options -> Ctx -> Dict String Module -> Bool -> List Asset -> List SourceFile
-assetFiles options ctx modules fresh assets =
-    if List.isEmpty assets then
-        []
-
-    else
-        let
-            candidates =
-                Dict.keys modules ++ packageModules
-
-            -- A module with no imports of its own, so `qualify` writes full names.
-            writer name =
-                Dict.values modules
-                    |> List.head
-                    |> Maybe.map
-                        (\m ->
-                            let
-                                file =
-                                    m.file
-                            in
-                            { m | name = name, file = { file | imports = [] } }
-                        )
-
-            byModule =
-                assets
-                    |> List.foldr (\a acc -> Dict.update a.moduleName (\l -> Just (a :: Maybe.withDefault [] l)) acc) Dict.empty
-                    |> Dict.toList
-
-            assetModule inSrc ( moduleName, values ) =
-                let
-                    name =
-                        assetsPrefix ++ "." ++ moduleName
-
-                    doc a =
-                        "{-| elm/assets' "
-                            ++ moduleName
-                            ++ "."
-                            ++ a.name
-                            ++ " (structure "
-                            ++ String.fromInt (assetStructure ctx.defs ctx.used a.ty)
-                            ++ ").\n-}\n"
-
-                    value a =
-                        case writer name of
-                            Just m ->
-                                a.name
-                                    ++ " : LargeData "
-                                    ++ renderTy packageRef True a.ty
-                                    ++ "\n"
-                                    ++ a.name
-                                    ++ " =\n    Wire.asset "
-                                    ++ stringLiteral (largeDataTypeName a.ty)
-                                    ++ " "
-                                    ++ (if inSrc then
-                                            "Wire.fail"
-
-                                        else
-                                            decFn ctx m ( name, "" ) 2 a.ty
-                                       )
-                                    ++ " "
-                                    ++ assetKeysModule
-                                    ++ "."
-                                    ++ assetKeyName a
-
-                            Nothing ->
-                                ""
-
-                    code =
-                        String.join "\n\n\n" (List.map value values)
-
-                    body =
-                        String.join "\n\n\n" (List.map (\a -> doc a ++ value a) values)
-                in
-                { path =
-                    (if inSrc then
-                        assetsInSrc
-
-                     else
-                        ""
-                    )
-                        ++ String.replace "." "/" name
-                        ++ ".elm"
-                , source =
-                    String.join "\n"
-                        ([ "module " ++ name ++ " exposing (" ++ String.join ", " (List.map .name values) ++ ")"
-                         , ""
-                         , "{-| Written by tools/wire: the values of elm/assets' " ++ moduleName ++ ", made when the program was"
-                         , "built, each read from its file the first time it is used."
-                         , "-}"
-                         , ""
-                         ]
-                            ++ List.map
-                                (\i ->
-                                    if i == "LargeData" then
-                                        "import LargeData exposing (LargeData)"
-
-                                    else
-                                        "import " ++ i
-                                )
-                                (List.sort (Set.toList (Set.fromList ([ assetKeysModule, "LargeData", "Wire" ] ++ importsIn code candidates))))
-                            ++ [ "", "", body, "" ]
-                        )
-                }
-
-            fromSource =
-                sourceAssetKeys modules
-
-            keyOf a =
-                case Dict.get (a.moduleName ++ "." ++ a.name) options.assetKeys of
-                    Just key ->
-                        key
-
-                    Nothing ->
-                        Dict.get (assetKeyName a) fromSource |> Maybe.withDefault ""
-
-            keysFile =
-                { path = assetKeysModule ++ ".elm"
-                , source =
-                    String.join "\n"
-                        ([ "module " ++ assetKeysModule ++ " exposing (" ++ String.join ", " (List.map assetKeyName assets) ++ ")"
-                         , ""
-                         , "{-| Written by tools/wire: the keys of the assets' files, as AssetGen.elm gave them"
-                         , "(empty before it has run)."
-                         , "-}"
-                         ]
-                            ++ List.concatMap
-                                (\a ->
-                                    [ ""
-                                    , ""
-                                    , assetKeyName a ++ " : String"
-                                    , assetKeyName a ++ " ="
-                                    , "    " ++ stringLiteral (keyOf a)
-                                    ]
-                                )
-                                assets
-                            ++ [ "" ]
-                        )
-                }
-
-            genLine a =
-                case writer assetGenModule of
-                    Just m ->
-                        stringLiteral (a.moduleName ++ "." ++ a.name ++ " ")
-                            ++ " ++ Wire.assetKey "
-                            ++ stringLiteral (largeDataTypeName a.ty)
-                            ++ " "
-                            ++ String.fromInt (moduleFormat ctx m)
-                            ++ " "
-                            ++ encFn ctx m 2 a.ty
-                            ++ " "
-                            ++ decFn ctx m ( assetGenModule, "" ) 2 a.ty
-                            ++ " "
-                            ++ a.moduleName
-                            ++ "."
-                            ++ a.name
-
-                    Nothing ->
-                        ""
-
-            genBody =
-                "keys : List String\nkeys =\n    [ " ++ String.join "\n    , " (List.map genLine assets) ++ "\n    ]"
-
-            genFile =
-                { path = assetGenModule ++ ".elm"
-                , source =
-                    String.join "\n"
-                        ([ "port module " ++ assetGenModule ++ " exposing (main)"
-                         , ""
-                         , "{-| Written by tools/wire: makes the values of the asset modules (elm/assets) and"
-                         , "writes each to its file, in $ECO_LARGE_DATA_DIR (LargeData.store), then sends their"
-                         , "keys, a line each (tools/assets/run.js, which `make` runs in Node)."
-                         , "-}"
-                         , ""
-                         ]
-                            ++ List.map (\i -> "import " ++ i) (List.sort (Set.toList (Set.fromList ("Wire" :: importsIn genBody (candidates ++ List.map .moduleName assets)))))
-                            ++ [ ""
-                               , ""
-                               , "port assetKeys : String -> Cmd msg"
-                               , ""
-                               , ""
-                               , "main : Program () () ()"
-                               , "main ="
-                               , "    Platform.worker"
-                               , "        { init = \\_ -> ( (), assetKeys (String.join \"\\n\" keys) )"
-                               , "        , update = \\_ model -> ( model, Cmd.none )"
-                               , "        , subscriptions = \\_ -> Sub.none"
-                               , "        }"
-                               , ""
-                               , ""
-                               , genBody
-                               , ""
-                               ]
-                        )
-                }
-        in
-        List.map (assetModule False) byModule
-            ++ List.map (assetModule True) byModule
-            ++ keysFile
-            :: (if fresh then
-                    [ genFile ]
-
-                else
-                    []
-               )
-
-
-
 -- FUZZING
 
 
@@ -1905,6 +1351,29 @@ fuzzFile ctx modules snapshotReached versions modelKey =
                , "items : Int -> Int -> Fuzzer Bytes.Encode.Encoder -> Fuzzer Bytes.Encode.Encoder"
                , "items depth most item ="
                , "    Fuzz.map (Wire.encodeList identity) (upTo depth most item)"
+               , ""
+               , ""
+               , "{-| A type argument's fuzzer: Nothing when the type is used with Never there, so"
+               , "nothing can be made of it."
+               , "-}"
+               , "present : Maybe (Fuzzer Bytes.Encode.Encoder) -> Fuzzer Bytes.Encode.Encoder"
+               , "present fuzzer ="
+               , "    Maybe.withDefault (Fuzz.invalid \"a value of type Never\") fuzzer"
+               , ""
+               , ""
+               , "{-| `fuzzer`, unless one of `needs` is Nothing (a Never)."
+               , "-}"
+               , "when : List (Maybe (Fuzzer Bytes.Encode.Encoder)) -> Fuzzer Bytes.Encode.Encoder -> Maybe (Fuzzer Bytes.Encode.Encoder)"
+               , "when needs fuzzer ="
+               , "    case needs of"
+               , "        [] ->"
+               , "            Just fuzzer"
+               , ""
+               , "        (Just _) :: rest ->"
+               , "            when rest fuzzer"
+               , ""
+               , "        Nothing :: _ ->"
+               , "            Nothing"
                , ""
                , ""
                , "maybe : Int -> Fuzzer Bytes.Encode.Encoder -> Fuzzer Bytes.Encode.Encoder"
@@ -2312,10 +1781,16 @@ projTy ctx old new =
                 ( "SeqSet", "SeqSet" ) ->
                     copy ("(Wire.decodeList " ++ one ++ ")") "(Wire.encodeList identity)"
 
+                ( "Interned", "Interner" ) ->
+                    copy ("(Wire.decodeList " ++ one ++ ")") "(Wire.encodeList identity)"
+
                 ( "Dict", "Dict" ) ->
                     copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
 
                 ( "SeqDict", "SeqDict" ) ->
+                    copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
+
+                ( "Kv", "Kv" ) ->
                     copy ("(Wire.decodeList (Bytes.Decode.map Bytes.Encode.sequence (decodeAll [ " ++ String.join ", " args ++ " ])))") "(Wire.encodeList identity)"
 
                 ( "Maybe", "Maybe" ) ->
@@ -2353,7 +1828,7 @@ fuzzDef ctx modules def =
         signature =
             fuzzName key
                 ++ " : Int -> "
-                ++ String.concat (List.map (\_ -> "Fuzzer Bytes.Encode.Encoder -> ") params)
+                ++ String.concat (List.map (\_ -> "Maybe (Fuzzer Bytes.Encode.Encoder) -> ") params)
                 ++ "Fuzzer Bytes.Encode.Encoder"
 
         unsaved =
@@ -2374,25 +1849,48 @@ fuzzDef ctx modules def =
 
                     else
                         let
-                            variant ( ctor, tys ) =
+                            fuzzer ( ctor, tys ) =
                                 if List.isEmpty tys then
                                     "Fuzz.constant (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ " [])"
 
                                 else
                                     "Fuzz.map (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ ") (Fuzz.sequence [ " ++ String.join ", " (List.map (fuzzTy ctx) tys) ++ " ])"
 
+                            -- A variant that holds a Never (such as one whose type
+                            -- argument is Never) has no values, so it is left out.
+                            anyNeeds =
+                                List.any (\( _, tys ) -> not (List.isEmpty (List.concatMap fuzzNeeds tys))) variants
+
+                            variant ( ctor, tys ) =
+                                if anyNeeds then
+                                    case List.concatMap fuzzNeeds tys of
+                                        [] ->
+                                            "Just (" ++ fuzzer ( ctor, tys ) ++ ")"
+
+                                        needs ->
+                                            "when [ " ++ String.join ", " needs ++ " ] (" ++ fuzzer ( ctor, tys ) ++ ")"
+
+                                else
+                                    fuzzer ( ctor, tys )
+
+                            oneOf list =
+                                if anyNeeds then
+                                    "Fuzz.oneOf (List.filterMap identity [ " ++ String.join ", " (List.map variant list) ++ " ])"
+
+                                else
+                                    "Fuzz.oneOf [ " ++ String.join ", " (List.map variant list) ++ " ]"
+
                             base =
                                 List.filter (\( _, tys ) -> not (List.any leadsBack tys)) variants
                         in
                         if List.isEmpty base || List.length base == List.length variants then
-                            "Fuzz.oneOf [ " ++ String.join ", " (List.map variant variants) ++ " ]"
+                            oneOf variants
 
                         else
-                            "if depth >= fuzzDepth then\n        Fuzz.oneOf [ "
-                                ++ String.join ", " (List.map variant base)
-                                ++ " ]\n\n    else\n        Fuzz.oneOf [ "
-                                ++ String.join ", " (List.map variant variants)
-                                ++ " ]"
+                            "if depth >= fuzzDepth then\n        "
+                                ++ oneOf base
+                                ++ "\n\n    else\n        "
+                                ++ oneOf variants
 
                 Alias ty ->
                     fuzzTy ctx ty
@@ -2427,7 +1925,7 @@ directRefs ty =
 
 emptyable : List Key
 emptyable =
-    [ ( "List", "List" ), ( "Array", "Array" ), ( "Set", "Set" ), ( "Dict", "Dict" ), ( "SeqSet", "SeqSet" ), ( "SeqDict", "SeqDict" ), ( "Maybe", "Maybe" ) ]
+    [ ( "List", "List" ), ( "Array", "Array" ), ( "Set", "Set" ), ( "Dict", "Dict" ), ( "SeqSet", "SeqSet" ), ( "SeqDict", "SeqDict" ), ( "Kv", "Kv" ), ( "Interned", "Interner" ), ( "Maybe", "Maybe" ) ]
 
 
 reachableFrom : Dict Key (Set Key) -> Key -> Set Key
@@ -2448,6 +1946,56 @@ reachableFrom graph start =
     go (Set.toList (Dict.get start graph |> Maybe.withDefault Set.empty)) Set.empty
 
 
+{-| What a value of `ty` can't be made without, as expressions of type
+`Maybe (Fuzzer Bytes.Encode.Encoder)`: `Nothing` for a Never, and the fuzzer of each type
+variable it holds (Nothing when the type is used with Never there). A List, a Maybe and
+the like can be empty, and the program's own types are taken to have a variant without
+it, so what they hold isn't counted.
+-}
+fuzzNeeds : Ty -> List String
+fuzzNeeds ty =
+    case ty of
+        TVar v ->
+            [ "fz_p_" ++ v ]
+
+        TTuple items ->
+            List.concatMap fuzzNeeds items
+
+        TRecord fields ->
+            List.concatMap (Tuple.second >> fuzzNeeds) fields
+
+        TNamed ( "Basics", "Never" ) _ ->
+            [ "Nothing" ]
+
+        TNamed key args ->
+            if List.member key emptyable then
+                []
+
+            else if Dict.member key builtins then
+                List.concatMap fuzzNeeds args
+
+            else
+                []
+
+        _ ->
+            []
+
+
+{-| A type argument passed on to a type's fuzzer: Nothing for a Never.
+-}
+fuzzArg : Ctx -> Ty -> String
+fuzzArg ctx ty =
+    case ty of
+        TVar v ->
+            "fz_p_" ++ v
+
+        TNamed ( "Basics", "Never" ) _ ->
+            "Nothing"
+
+        _ ->
+            "(Just " ++ fuzzTy ctx ty ++ ")"
+
+
 {-| A fuzzer of what the codecs write for a `ty`, as an expression (with `depth` in scope).
 -}
 fuzzTy : Ctx -> Ty -> String
@@ -2458,10 +2006,25 @@ fuzzTy ctx ty =
 
         args key list =
             dataArgs ctx.used key list
+
+        -- A List, Maybe... of something that has no values is always empty.
+        orEmpty items empty fuzzer =
+            case List.concatMap fuzzNeeds items of
+                [] ->
+                    fuzzer
+
+                needs ->
+                    "(Maybe.withDefault (Fuzz.constant " ++ empty ++ ") (when [ " ++ String.join ", " needs ++ " ] " ++ fuzzer ++ "))"
+
+        emptyList =
+            "(Wire.encodeList identity [])"
     in
     case ty of
         TVar v ->
-            "fz_p_" ++ v
+            "(present fz_p_" ++ v ++ ")"
+
+        TNamed ( "Basics", "Never" ) _ ->
+            "(present Nothing)"
 
         TUnit ->
             "(Fuzz.constant (Wire.encodeUnit ()))"
@@ -2517,32 +2080,38 @@ fuzzTy ctx ty =
                     "(Fuzz.map (Quantity.unsafe >> Wire.encodeQuantity Wire.encodeFloat) Fuzz.niceFloat)"
 
                 ( ( "List", "List" ), [ item ] ) ->
-                    "(items depth 2 " ++ fuzzTy ctx item ++ ")"
+                    orEmpty [ item ] emptyList ("(items depth 2 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "Array", "Array" ), [ item ] ) ->
-                    "(items depth 2 " ++ fuzzTy ctx item ++ ")"
+                    orEmpty [ item ] emptyList ("(items depth 2 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "Set", "Set" ), [ item ] ) ->
-                    "(items depth 1 " ++ fuzzTy ctx item ++ ")"
+                    orEmpty [ item ] emptyList ("(items depth 1 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "SeqSet", "SeqSet" ), [ item ] ) ->
-                    "(items depth 1 " ++ fuzzTy ctx item ++ ")"
+                    orEmpty [ item ] emptyList ("(items depth 1 " ++ fuzzTy ctx item ++ ")")
+
+                ( ( "Interned", "Interner" ), [ item ] ) ->
+                    orEmpty [ item ] emptyList ("(items depth 1 " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "Dict", "Dict" ), [ k, v ] ) ->
-                    "(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))"
+                    orEmpty [ k, v ] emptyList ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))")
 
                 ( ( "SeqDict", "SeqDict" ), [ k, v ] ) ->
-                    "(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))"
+                    orEmpty [ k, v ] emptyList ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))")
+
+                ( ( "Kv", "Kv" ), [ k, v ] ) ->
+                    orEmpty [ k, v ] emptyList ("(items depth 1 (Fuzz.map Bytes.Encode.sequence (Fuzz.sequence [ " ++ fuzzTy ctx k ++ ", " ++ fuzzTy ctx v ++ " ])))")
 
                 ( ( "Maybe", "Maybe" ), [ item ] ) ->
-                    "(maybe depth " ++ fuzzTy ctx item ++ ")"
+                    orEmpty [ item ] "(Wire.encodeMaybe identity Nothing)" ("(maybe depth " ++ fuzzTy ctx item ++ ")")
 
                 ( ( "Result", "Result" ), [ e, a ] ) ->
                     "(result " ++ fuzzTy ctx e ++ " " ++ fuzzTy ctx a ++ ")"
 
                 ( _, dataTys ) ->
                     if Dict.member key ctx.defs then
-                        "(Fuzz.lazy (\\() -> " ++ fuzzName key ++ " (depth + 1)" ++ String.concat (List.map (\t -> " " ++ fuzzTy ctx t) dataTys) ++ "))"
+                        "(Fuzz.lazy (\\() -> " ++ fuzzName key ++ " (depth + 1)" ++ String.concat (List.map (\t -> " " ++ fuzzArg ctx t) dataTys) ++ "))"
 
                     else
                         "(Fuzz.invalid " ++ stringLiteral ("no fuzzer for " ++ keyName key) ++ ")"
@@ -5836,6 +5405,44 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
                             (Set.union needsK needs)
                         )
 
+            ( ( "Kv", "Kv" ), [ oldK, oldV ], [ newK, newV ] ) ->
+                let
+                    ( fk, sameK, needsK ) =
+                        convFn env depth oldK newK
+
+                    ( f, isSame, needs ) =
+                        convFn env depth oldV newV
+
+                    pair =
+                        "w3_p" ++ String.fromInt depth
+                in
+                if sameK && isSame then
+                    Just (sameConv value)
+
+                else if sameK then
+                    Just (changedConv ("Kv.map (\\_ -> " ++ f ++ ") " ++ value) needs)
+
+                else
+                    Just
+                        (changedConv
+                            ("Kv.fromList (Kv.foldUnordered (\\" ++ pair ++ "_k " ++ pair ++ "_v " ++ pair ++ "_acc -> ( " ++ applyFn fk (pair ++ "_k") ++ ", " ++ applyFn f (pair ++ "_v") ++ " ) :: " ++ pair ++ "_acc) [] " ++ value ++ ")")
+                            (Set.union needsK needs)
+                        )
+
+            ( ( "Interned", "Interner" ), [ o ], [ n ] ) ->
+                let
+                    ( _, isSame, _ ) =
+                        convFn env depth o n
+                in
+                if isSame then
+                    Just (sameConv value)
+
+                else
+                    -- Converted values can turn out equal, and then interning them
+                    -- again would renumber the rest: the ids kept elsewhere would point
+                    -- at the wrong values. Left to the migration's author.
+                    Nothing
+
             ( ( "SeqSet", "SeqSet" ), [ o ], [ n ] ) ->
                 let
                     ( f, isSame, needs ) =
@@ -6509,6 +6116,9 @@ builtinTree ( moduleName, name ) =
 
         ( "Json.Decode", "Value" ) ->
             "json"
+
+        ( "Interned", "Interner" ) ->
+            "interner"
 
         _ ->
             -- Int -> int, SeqDict -> seqDict

@@ -124,10 +124,12 @@ suite =
                     screenshot =
                         Ui.elementToScreenshot (Time.millisToPosix 0) (Units.scaleFor (Coord.x screen)) Ui.init (view Ui.noLazyCache commentsModel)
                 in
+                -- (`==` can't compare the Interners: they hold Kvs.)
                 Ui.w3_encode_Screenshot screenshot
                     |> Wire.toBytes
                     |> Wire.fromBytes Ui.w3_decode_Screenshot
-                    |> Expect.equal (Just screenshot)
+                    |> Maybe.map (\loaded -> latin1 (Wire.toBytes (Ui.w3_encode_Screenshot loaded)))
+                    |> Expect.equal (Just (latin1 (Wire.toBytes (Ui.w3_encode_Screenshot screenshot))))
             )
         , Test.test "hovering the second comment's toggle finds it, with the elements around it"
             (\() ->

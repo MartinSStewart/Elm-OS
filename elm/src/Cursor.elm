@@ -3,9 +3,9 @@ module Cursor exposing (Cursor(..), Image, all, encode, image, view)
 {-| The mouse cursor's shapes, the usual set a desktop has: which one shows is up to
 `Ui.cursorAt` (a hand over buttons, an I-beam over text inputs) and Main.
 
-Each shape is a sprite, sprites/cursor-NAME.1x.webp and .2x.webp: a black outline
-around a white fill, which is drawn in the cursor's colour, and a hot spot, the pixel
-that points (sprites/hot-spots.txt). The host draws it on the display's cursor plane
+Each shape is a sprite, elm/assets/Sprites/cursor-NAME.1x.webp and .2x.webp: a black
+outline around a white fill, which is drawn in the cursor's colour, and a hot spot, the
+pixel that points (Sprites.all). The host draws it on the display's cursor plane
 (host/common/src/cursor.rs) from the atlas, where `encode` says it is; where there is no
 cursor plane, `view` draws it.
 

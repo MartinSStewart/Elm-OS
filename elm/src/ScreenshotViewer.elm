@@ -259,10 +259,10 @@ fit scale area screenshot model =
 -}
 pictureSize : Ui.Screenshot -> ( Float, Float )
 pictureSize screenshot =
-    Coord.toTuple (Ui.screenshotSize screenshot.screenshot)
+    Coord.toTuple (Ui.screenshotSize screenshot)
         |> Tuple.mapBoth
-            (\w -> toFloat (w * Units.scaleInt screenshot.uiScale))
-            (\h -> toFloat (h * Units.scaleInt screenshot.uiScale))
+            (\w -> toFloat (w * Units.scaleInt screenshot.frame.uiScale))
+            (\h -> toFloat (h * Units.scaleInt screenshot.frame.uiScale))
 
 
 uiPerScreenPixel : UiScale -> Float
@@ -322,7 +322,7 @@ view closeApp scale window screenshots model =
                     , headerButton Types.ActualSizeButton "100%"
                     , headerButton Types.FitButton "Fit"
                     , Ui.el
-                        { pad = Ui.paddingXY 6 3, style = Ui.NoBorderOrFill }
+                        { pad = Ui.padXY 6 3, style = Ui.NoBorderOrFill }
                         (text
                             (case model.selected of
                                 Just _ ->
@@ -337,7 +337,7 @@ view closeApp scale window screenshots model =
                 (closeButton closeApp)
     in
     Ui.el
-        { pad = Ui.paddingXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
+        { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.column
             gap
             [ header
@@ -350,12 +350,12 @@ view closeApp scale window screenshots model =
 
 headerButton : Types.UiId -> String -> Element UiId
 headerButton id label =
-    Ui.button { id = ScreenshotViewer id, pad = Ui.paddingXY 6 3 } (text label)
+    Ui.button { id = ScreenshotViewer id, pad = Ui.padXY 6 3 } (text label)
 
 
 closeButton : UiId -> Element UiId
 closeButton closeApp =
-    Ui.button { id = closeApp, pad = Ui.paddingXY 6 3 } (text "Close")
+    Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (text "Close")
 
 
 text : String -> Element UiId
@@ -373,7 +373,7 @@ previewList scale height screenshots model =
             gap
             (if List.isEmpty screenshots then
                 [ Ui.el
-                    { pad = Ui.paddingXY buttonPadding buttonPadding, style = Ui.NoBorderOrFill }
+                    { pad = Ui.padXY buttonPadding buttonPadding, style = Ui.NoBorderOrFill }
                     (Ui.customTextWrapped Sprite.Small
                         (Units.ui (Coord.xRaw previewSize))
                         [ { text = "No screenshots yet. Press Print Screen, then click what to capture."
@@ -410,7 +410,7 @@ preview scale model index screenshot =
             Coord.xy (ceiling (w * zoom * uiPerScreenPixel scale)) (ceiling (h * zoom * uiPerScreenPixel scale))
     in
     Ui.selectableButton
-        { id = ScreenshotViewer (Types.Preview index), pad = Ui.paddingXY buttonPadding buttonPadding }
+        { id = ScreenshotViewer (Types.Preview index), pad = Ui.padXY buttonPadding buttonPadding }
         (model.selected == Just index)
         (Ui.triangles
             { size = size

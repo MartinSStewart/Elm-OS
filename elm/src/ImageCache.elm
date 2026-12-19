@@ -80,7 +80,7 @@ place (ImageCache cache) scenes =
                             in
                             ( { state2
                                 | places = Dict.insert chunk.hash { place = place_, shown = frame } state2.places
-                                , writes = Effect.WriteImage { left = left, top = top, width = Image.chunkSize, pixels = chunk.pixels } :: state2.writes
+                                , writes = Effect.WriteTexture { texture = Effect.ImageTexture, left = left, top = top, width = Image.chunkSize, pixels = chunk.pixels } :: state2.writes
                               }
                             , Sprite.fromImageTexture ( left, top ) triangle :: kept
                             )

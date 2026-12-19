@@ -25,7 +25,7 @@ ui =
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
         (Ui.row 0
             [ Ui.textInput { id = Name, style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 200, masked = False }, isValid = True }
-            , Ui.button { id = OkButton, pad = Ui.paddingXY 10 10 } (Ui.text "OK")
+            , Ui.button { id = OkButton, pad = Ui.padXY 10 10 } (Ui.text "OK")
             ]
         )
 

@@ -3,8 +3,6 @@ module Wire exposing
     , Value
     , andMap
     , asset
-    , assetFile
-    , assetKey
     , decodeArray
     , decodeBool
     , decodeBytes
@@ -14,7 +12,9 @@ module Wire exposing
     , decodeDict
     , decodeFloat
     , decodeInt
+    , decodeInterner
     , decodeJson
+    , decodeKv
     , decodeLargeData
     , decodeList
     , decodeMaybe
@@ -41,7 +41,9 @@ module Wire exposing
     , encodeDict
     , encodeFloat
     , encodeInt
+    , encodeInterner
     , encodeJson
+    , encodeKv
     , encodeLargeData
     , encodeList
     , encodeMaybe
@@ -85,8 +87,10 @@ transcription of it) writes each kind of value:
     code point, as an Int
   - Bytes are their length, as an Int, then themselves
   - a List, an Array, a Set (ascending) and a SeqSet (in insertion order) are their
-    length, as an Int, then each item; a Dict and a SeqDict the same, with each key
-    and then its value
+    length, as an Int, then each item; a Dict, a SeqDict and a Kv (in no particular
+    order) the same, with each key and then its value; an Interner the same as a List
+    of its values in id order, which interning them again in that order gives the
+    same ids
   - Maybe is a byte, 0 for Nothing or 1 and the value; Result is 0 and the Ok value,
     or 1 and the Err value
   - a tuple is its items one after the other, and () is nothing
@@ -118,8 +122,10 @@ import Bytes.Decode as BD
 import Bytes.Encode as BE
 import Date exposing (Date)
 import Dict exposing (Dict)
+import Interned exposing (Interner)
 import Json.Decode as D
 import Json.Encode as E
+import Kv exposing (Kv)
 import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
@@ -305,6 +311,14 @@ encodeDict encKey encValue dict =
 encodeSeqDict : (k -> Value) -> (v -> Value) -> SeqDict k v -> Value
 encodeSeqDict encKey encValue dict =
     encodeList (encodeTuple2 encKey encValue) (SeqDict.toList dict)
+
+
+{-| In the order Kv.foldUnordered visits the entries, which differs between the native and the
+JavaScript build: the bytes may differ, but each decodes to the same Kv.
+-}
+encodeKv : (k -> Value) -> (v -> Value) -> Kv k v -> Value
+encodeKv encKey encValue kv =
+    encodeList (encodeTuple2 encKey encValue) (Kv.foldUnordered (\k v acc -> ( k, v ) :: acc) [] kv)
 
 
 encodeMaybe : (a -> Value) -> Maybe a -> Value
@@ -515,29 +529,13 @@ decodeLargeData typeName format older dec =
             )
 
 
-{-| An asset (an exposed value of a module in elm/assets, see tools/wire's Generate.elm):
-the value its build stored under `key` (`assetKey`), read with `dec` when it is first used.
+{-| A file of elm/assets (tools/assets/gen.js writes the Assets modules, made of these):
+`key` names its copy in the build's assets, saved as `encodeBytes` writes it, read with
+`dec` when it is first used.
 -}
 asset : String -> Decoder a -> String -> LargeData a
 asset typeName dec key =
     LargeData.asset typeName (BD.decode dec) key
-
-
-{-| A file of elm/assets/files, for asset modules (AssetFiles.elm, which
-tools/assets/run.js writes when the program is built, is made of these): `key` names
-its copy in the build's assets, saved as `encodeBytes` writes it.
--}
-assetFile : String -> Bytes
-assetFile key =
-    LargeData.get (asset "Bytes.Bytes" decodeBytes key)
-
-
-{-| Stores an asset's value when the program is built (AssetGen.elm, which tools/wire
-writes): its key, which `asset` reads it back with.
--}
-assetKey : String -> Int -> (a -> Value) -> Decoder a -> a -> String
-assetKey typeName format enc dec value =
-    LargeData.store typeName format (\v -> BE.encode (enc v)) dec (LargeData.set value)
 
 
 decodeBool : Decoder Bool
@@ -629,6 +627,27 @@ decodeDict decKey decValue =
 decodeSeqDict : Decoder k -> Decoder v -> Decoder (SeqDict k v)
 decodeSeqDict decKey decValue =
     BD.map SeqDict.fromList (decodeList (decodeTuple2 decKey decValue))
+
+
+encodeInterner : (a -> Value) -> Interner a -> Value
+encodeInterner enc interner =
+    encodeList enc
+        (List.filterMap
+            (\i -> Interned.byId i interner |> Maybe.map Interned.value)
+            (List.range 0 (Interned.size interner - 1))
+        )
+
+
+{-| A list of distinct values, interned in order, so that each gets back its id.
+-}
+decodeInterner : Decoder a -> Decoder (Interner a)
+decodeInterner dec =
+    BD.map (List.foldl (\a interner -> Tuple.second (Interned.intern a interner)) Interned.empty) (decodeList dec)
+
+
+decodeKv : Decoder k -> Decoder v -> Decoder (Kv k v)
+decodeKv decKey decValue =
+    BD.map Kv.fromList (decodeList (decodeTuple2 decKey decValue))
 
 
 decodeMaybe : Decoder a -> Decoder (Maybe a)

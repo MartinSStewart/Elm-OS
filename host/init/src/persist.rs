@@ -21,7 +21,11 @@
 //!
 //! Messages that a program hung or crashed on (elm.rs, `skip_suspects`) are listed in
 //! /data/skipped, one number a line, and left out of every replay, so the next program
-//! doesn't do it again. Numbers the log no longer has are dropped from it.
+//! doesn't do it again. Numbers the log no longer has are dropped from it. While a
+//! program is stuck (a frame unanswered for a few seconds), the messages it may be stuck
+//! on are kept in /data/suspects (`note_suspects`) until it answers: if the computer is
+//! turned off first (the program had filled the memory, say, or the person gave up), the
+//! next boot adds them to /data/skipped, rather than replaying them into the same hang.
 //!
 //! and other files with readFiles (files.rs), appendFile and writeFile:
 //!
@@ -68,6 +72,8 @@ const MOUNT_POINT: &str = "/data";
 const SYNC_DELAY: Duration = Duration::from_secs(1);
 /// The list of logged messages that replays leave out.
 const SKIPPED: &str = "skipped";
+/// The logged messages a program was stuck on when the computer went off (`note_suspects`).
+const SUSPECTS: &str = "suspects";
 /// How often `watch_storage` looks at the free space.
 const STORAGE_EVERY: Duration = Duration::from_secs(5);
 
@@ -104,6 +110,13 @@ pub fn start() {
                         NEXT_SEQ.store(log.next(), Ordering::SeqCst);
                         LOGGING.store(true, Ordering::SeqCst);
                         writer.skipped = read_skipped();
+                        let suspects = read_numbers(SUSPECTS);
+                        if !suspects.is_empty() {
+                            log!("persist", "the last boot ended while the Elm program was stuck on logged messages {suspects:?}; replays leave them out");
+                            writer.skipped.extend(suspects);
+                            writer.write_skipped();
+                            Disk(&mut writer).remove(SUSPECTS);
+                        }
                         if !writer.skipped.is_empty() {
                             log!("persist", "replays leave out logged messages {:?}", writer.skipped);
                         }
@@ -333,9 +346,39 @@ pub fn skip(seqs: Vec<u64>) {
     })));
 }
 
+/// The Elm program has left a frame unanswered for a while, and these logged messages
+/// went to it since the last frame it drew (elm.rs): kept in /data/suspects until
+/// `clear_suspects`, so that if the computer goes off before the program answers or the
+/// watchdog stops it, the next boot leaves them out of replays (`start`).
+pub fn note_suspects(seqs: Vec<u64>) {
+    send(Op::Run(Box::new(move |w: &mut Writer| {
+        if w.failed || seqs.is_empty() {
+            return;
+        }
+        // The log first, so the numbers are in it before this names them.
+        w.sync();
+        let text: String = seqs.iter().map(|seq| format!("{seq}\n")).collect();
+        w.write(&Disk::path(SUSPECTS), text.as_bytes());
+    })));
+}
+
+/// The program answered after all (or the suspects went to `skip`).
+pub fn clear_suspects() {
+    send(Op::Run(Box::new(|w: &mut Writer| {
+        if !w.failed {
+            Disk(w).remove(SUSPECTS);
+        }
+    })));
+}
+
 /// /data/skipped, as `skip` wrote it.
 fn read_skipped() -> BTreeSet<u64> {
-    std::fs::read_to_string(Disk::path(SKIPPED))
+    read_numbers(SKIPPED)
+}
+
+/// A file in /data of one number a line.
+fn read_numbers(name: &str) -> BTreeSet<u64> {
+    std::fs::read_to_string(Disk::path(name))
         .map(|text| text.lines().filter_map(|line| line.trim().parse().ok()).collect())
         .unwrap_or_default()
 }

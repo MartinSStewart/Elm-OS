@@ -26,7 +26,7 @@
 #                   STICK=0 boots without the stick, from that disk. Delete both to start afresh.
 #   make test-install  install Elm OS from the USB image onto a disk with Linux Mint on it, in
 #                   QEMU, and boot that disk without the stick (scripts/test-install.py)
-#   make atlas      build/atlas.png, the texture atlas (pixel font, cursor, Noto Sans) to look at
+#   make atlas      build/atlas.png, the texture atlas Elm makes (Noto Sans, pixel font, sprites) to look at
 #   make format     format every Elm source (tools/format); make format-check fails if one isn't formatted
 #   make review     run elm-review on the Elm code (elm/review, compiled with eco; needs npx)
 #   make review-tests  run the tests of the custom review rules
@@ -89,7 +89,7 @@ export ECO_SPLIT_CODEGEN := 16
 export ECO_PARALLEL_OPT := dev
 export ECO_OPT_LEVEL := 1
 # elmos-bin/eco runs bin/eco with a package cache of its own (ECO_DIR/home/.eco), not
-# ~/.eco, which every other 0.2.0 eco shares and fills with files this one can't read.
+# ~/.eco, which every other eco of the same version shares and fills with files this one can't read.
 ECO        := $(ECO_DIR)/elmos-bin/eco
 export PATH := $(ECO_DIR)/elmos-bin:$(PATH)
 # Not for the goals that don't need eco (usb-write does: it builds the image first).
@@ -134,7 +134,7 @@ BUILD      ?= build
 GPU        ?= 1
 ALPINE     := $(BUILD)/alpine
 # Reproducible builds: every timestamp that ends up in the output is the last commit's
-# time, so two builds of the same commit give the same bytes (see README).
+# time, so two builds of the same commit give the same bytes (see docs/builds.md).
 ifeq ($(origin SOURCE_DATE_EPOCH),undefined)
 SOURCE_DATE_EPOCH := $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 endif
@@ -305,35 +305,24 @@ $(BUILD)/elm.o: $(BUILD)/wire/.done $(BUILD)/eco-setting $(BUILD)/eco-backend | 
 WIRE_FLAGS := --runtime elm/src/Wire.elm --entry ElmOs \
               --config Main.persistConfig --model Main.Model --msg Main.Msg
 
-# Where each sprite (sprites/) is in the atlas, for Elm: checked in like NotoSans.elm, and
-# written again whenever a sprite or the packing changes (host/common/src/sprites.rs).
-SPRITES := $(wildcard sprites/*)
-# The same run writes elm/src/SpritePictures.elm, the sprites' pixels for the paint program,
-# and elm/assets/SpritePixels.elm, those pixels as an asset (on disk until Paint opens one).
-elm/src/Sprites.elm elm/src/SpritePictures.elm elm/assets/SpritePixels.elm &: $(SPRITES) host/common/src/sprites.rs host/common/src/atlas.rs \
-                     host/common/build.rs host/common/examples/sprites-elm.rs
-	$(CARGO) run -q --manifest-path host/Cargo.toml -p common --example sprites-elm \
-	  --target-dir $(abspath $(BUILD)/cargo-tools) -- $(abspath elm/src/Sprites.elm) $(abspath elm/src/SpritePictures.elm) \
-	  $(abspath elm/assets/SpritePixels.elm)
-
 # .done gets the time wire started, not finished, so a file saved while wire runs (say an
 # editor's elm-format pass, a moment after the save that started `make dev`'s rebuild) is
 # still newer and is copied by the next build, rather than left stale in build/wire. The
 # directories are here too, so a file deleted, or renamed or moved in (which keeps its
 # time), also counts as a change.
 #
-# Assets (elm/assets, see elm/src/WireGen/Generate.elm's "ASSETS"): when there are any, wire
-# also writes AssetGen.elm, which makes them, and tools/assets/step.sh runs it.
-ASSET_FLAGS := --assets elm/assets --asset-keys $(BUILD)/assets/keys
+# Assets: every file under elm/assets is Assets.<Folder>.<file_name> : LargeData Bytes.
+# tools/assets/gen.js writes those modules into elm/src (checked in, like ModelTree.elm, with
+# .started's time so they don't count as a change to elm/src) and the files, named by their
+# SHA-256, into $(BUILD)/assets/assets, which the program reads them from.
 $(BUILD)/wire/.done: $(BUILD)/wire-tool elm/elm.json $(shell find elm/src -name "*.elm" -o -type d) \
-                     $(shell find elm/assets 2>/dev/null) elm/src/Sprites.elm $(BUILD)/BuildInfo.elm \
-                     tools/assets/run.js tools/assets/step.sh
+                     $(shell find elm/assets 2>/dev/null) $(BUILD)/BuildInfo.elm tools/assets/gen.js
 	@mkdir -p $(BUILD)/wire
 	@touch $@.started
+	node tools/assets/gen.js elm/assets elm/src $(BUILD)/assets/assets
+	find elm/src/Assets -newer $@.started -exec touch -r $@.started {} +
 	cmp -s elm/elm.json $(BUILD)/wire/elm.json || cp elm/elm.json $(BUILD)/wire/elm.json
-	$(call WIRE,$(BUILD)/wire,--src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) $(ASSET_FLAGS) --draft yes --cache $(BUILD)/wire-cache)
-	tools/assets/step.sh $(BUILD) $(ECO_BIN) $@.started $(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire/src \
-	  $(WIRE_FLAGS) $(ASSET_FLAGS) --draft yes --cache $(BUILD)/wire-cache
+	$(call WIRE,$(BUILD)/wire,--src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --draft yes --cache $(BUILD)/wire-cache)
 	@# The Model viewer's tree (elm/src/Generated/ModelTree.elm) is checked in, so elm-review
 	@# sees what it uses: copied back when the Model's types change it, with .started's time
 	@# so it doesn't count as a change to elm/src.
@@ -470,33 +459,15 @@ test-largedata: eco
 
 # tools/wire's own test: a program whose Model has every kind of type it handles
 # (tools/wire/test), whose generated code must compile and read back what it writes.
-WIRE_TEST_ASSETS = --assets tools/wire/test/assets --asset-keys $(BUILD)/wire-test/assets/keys
 test-wire: $(BUILD)/wire-tool | check-deps
 	rm -rf $(BUILD)/wire-test && mkdir -p $(BUILD)/wire-test/in
 	cp -r elm/src/. $(BUILD)/wire-test/in/ && rm -r $(BUILD)/wire-test/in/Main.elm $(BUILD)/wire-test/in/Evergreen
 	cp -r tools/wire/test/src/. $(BUILD)/wire-test/in/
 	cp -r elm/elm.json tools/wire/test/tests $(BUILD)/wire-test/
 	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/src --runtime elm/src/Wire.elm \
-	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg $(WIRE_TEST_ASSETS)
-	# Its assets (tools/wire/test/assets, tests/AssetTest.elm): made, then wire again with their keys.
-	node tools/assets/run.js $(ECO_BIN) $(BUILD)/wire-test/src tools/wire/test/assets/files $(BUILD)/wire-test/assets
-	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/src --runtime elm/src/Wire.elm \
-	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg $(WIRE_TEST_ASSETS)
-	# A build without the asset modules (the Code app's, on the computer) keeps the assets'
-	# modules it is given, so the tests below read the assets that way; but not once an
-	# asset's type has changed.
-	mkdir -p $(BUILD)/wire-test/in/Assets && cp $(BUILD)/wire-test/src/Assets/*.elm $(BUILD)/wire-test/in/Assets/
-	cp $(BUILD)/wire-test/src/AssetKeys.elm $(BUILD)/wire-test/in/
-	cp -r $(BUILD)/wire-test/in $(BUILD)/wire-test/in-changed
-	sed -i 's/^    | Delta$$/    | Delta\n    | Gamma/' $(BUILD)/wire-test/in-changed/WireApp.elm
-	! $(BUILD)/wire-tool --src $(BUILD)/wire-test/in-changed --out $(BUILD)/wire-test/out-changed --runtime elm/src/Wire.elm \
-	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg --draft yes 2> $(BUILD)/wire-test/changed.txt
-	grep -q "Assets.Shapes.kinds: its type has changed" $(BUILD)/wire-test/changed.txt
-	$(BUILD)/wire-tool --src $(BUILD)/wire-test/in --out $(BUILD)/wire-test/src --runtime elm/src/Wire.elm \
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg
 	cd $(BUILD)/wire-test && $(ECO) make src/ElmOs.elm --output=/dev/null && \
-	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/wire-test/assets/assets) \
-	  npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
+	  ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/wire-test/large) npx --yes elm-test@0.19.1-revision16 --compiler $(ECO_BIN)
 	# Freezing a parent module and its child modules (tools/wire/test/freeze) must give
 	# frozen modules that import only what they use, or they can import each other.
 	rm -rf $(BUILD)/wire-freeze-test && cp -r tools/wire/test/freeze $(BUILD)/wire-freeze-test
@@ -603,7 +574,7 @@ release: check-migration
 # assembly, which cargo compiles with musl-gcc.
 CARGO       ?= cargo
 RUST_TARGET := x86_64-unknown-linux-musl
-HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu -name '*.rs' -o -name '*.rle' -o -name '*.js' -o -name Cargo.toml) $(wildcard sprites/*)
+HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu -name '*.rs' -o -name '*.js' -o -name Cargo.toml)
 # Paths to this checkout and to cargo's crate sources end up in panic messages and in
 # ring's C code; map them to fixed names so the output doesn't depend on where they are.
 CARGO_HOME_DIR := $(or $(CARGO_HOME),$(HOME)/.cargo)
@@ -758,12 +729,11 @@ $(BUILD)/eco-backend: FORCE
 
 # /usr/share/licenses/elmos: Elm OS's LICENSE, THIRD_PARTY.md, and the license texts of
 # everything built into the image (licenses/, Linux's and wpa_supplicant's from their
-# sources, Noto Sans's, and the Rust crates' from tools/rust-licenses.py).
-$(BUILD)/licenses/.done: LICENSE THIRD_PARTY.md $(wildcard licenses/*) host/common/src/noto-sans-OFL.txt \
+# sources, and the Rust crates' from tools/rust-licenses.py).
+$(BUILD)/licenses/.done: LICENSE THIRD_PARTY.md $(wildcard licenses/*) \
     tools/rust-licenses.py host/Cargo.lock $(BUILD)/kernel-version $(BUILD)/src/wpa_supplicant-$(HOSTAP_VER).tar.gz
 	rm -rf $(BUILD)/licenses && mkdir -p $(BUILD)/licenses/elmos
 	cp LICENSE THIRD_PARTY.md licenses/* $(BUILD)/licenses/elmos/
-	cp host/common/src/noto-sans-OFL.txt $(BUILD)/licenses/elmos/noto-sans-OFL.txt
 	cp $(KERNEL_SRC)/COPYING $(BUILD)/licenses/elmos/linux-COPYING
 	cp $(KERNEL_SRC)/LICENSES/preferred/GPL-2.0 $(BUILD)/licenses/elmos/linux-GPL-2.0
 	cp $(KERNEL_SRC)/LICENSES/exceptions/Linux-syscall-note $(BUILD)/licenses/elmos/linux-syscall-note
@@ -1048,7 +1018,7 @@ bench-audio: $(BUILD)/wire/.done
 # written in Elm (eco's parser and its port of elm-format's printer; it writes what
 # elm-format 0.8.8 writes; see tools/format/README.md). `make migration` formats what it writes.
 
-ELM_DIRS := elm/src elm/assets elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli
+ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/atlas/src
 FORMAT = node tools/format/format.js $(BUILD)/format.js
 
 format: $(BUILD)/format.js
@@ -1078,7 +1048,7 @@ test-format: $(BUILD)/format.js
 # test-typecheck checks every module in elm/src, which eco compiles, so it must find no
 # problem, and that PackageInterfaces.elm is up to date.
 
-ECO_PACKAGES := $(ECO_DIR)/home/.eco/0.2.0/packages
+ECO_PACKAGES := $(ECO_DIR)/home/.eco/0.3.0/packages
 TYPECHECK = node tools/typecheck/typecheck.js $(BUILD)/typecheck.js $(ECO_PACKAGES)
 TYPECHECK_SRC := tools/typecheck/elm.json $(shell find elm/src tools/typecheck/cli -name "*.elm")
 
@@ -1095,7 +1065,7 @@ test-typecheck: $(BUILD)/typecheck.js
 
 # ---- elm-review (rules in elm/review; review/suppressed lists the findings left for later)
 
-review: elm/src/Sprites.elm $(BUILD)/wire/.done
+review: $(BUILD)/wire/.done
 	cd elm && npx --yes elm-review --compiler $(ECO_BIN)
 	@echo "passed: review" $(SAY)
 
@@ -1138,12 +1108,16 @@ check:
 	+$(MAKE) -j1 check-migration format-check test-format test-typecheck review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
-# The texture atlas as an image. The host builds it in memory at boot (atlas::build),
-# so it is never in build/ otherwise.
-atlas:
-	@mkdir -p $(BUILD)
-	$(CARGO) run -q --manifest-path host/Cargo.toml -p common --example atlas-png \
-	  --target-dir $(abspath $(BUILD)/cargo-tools) -- $(abspath $(BUILD)/atlas.png)
+# The texture atlas as an image. Elm makes it as each program starts (elm/src/Atlas.elm)
+# and sends it to the host, so it is never in build/ otherwise: tools/atlas runs Atlas.elm
+# in Node and writes what it makes as a PNG.
+atlas: $(BUILD)/wire/.done
+	@mkdir -p $(BUILD)/atlas
+	python3 -I -c 'import json,sys; d=json.load(open("elm/elm.json")); d["source-directories"]=[sys.argv[1],sys.argv[2]]; json.dump(d,open(sys.argv[3],"w"),indent=4)' \
+	  $(abspath elm/src) $(abspath tools/atlas/src) $(BUILD)/atlas/elm.json
+	cd $(BUILD)/atlas && $(ECO) make $(abspath tools/atlas/src/AtlasPng.elm) --output=atlas.js
+	ECO_LARGE_DATA_ASSETS=$(abspath $(BUILD)/assets/assets) ECO_LARGE_DATA_DIR=$(abspath $(BUILD)/atlas/large) \
+	  node tools/atlas/run.js $(BUILD)/atlas/atlas.js $(BUILD)/atlas.png
 	@echo "Wrote $(BUILD)/atlas.png" $(SAY)
 
 clean:

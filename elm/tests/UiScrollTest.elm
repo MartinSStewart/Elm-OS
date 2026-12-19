@@ -3,6 +3,7 @@ module UiScrollTest exposing (suite)
 import Coord
 import Duration
 import Expect
+import Interned
 import Quantity
 import Scroll
 import SeqDict
@@ -192,8 +193,8 @@ suite =
                     screenshot =
                         Ui.elementToScreenshot (Time.millisToPosix 0) (Units.scaleFor (Quantity.Quantity 1280)) scrolled viewport
                 in
-                case SeqDict.get 0 screenshot.uiState.uiState of
-                    Just (Ui.ViewportState state) ->
+                case Interned.byId screenshot.frame.root screenshot.nodes |> Maybe.map Interned.value of
+                    Just (Ui.CompactViewport { state } _) ->
                         Expect.all
                             [ \_ -> Quantity.unwrap state.offset |> Expect.within (Expect.Absolute 1.0e-9) (offset scrolled)
                             , \_ -> offset scrolled |> Expect.notWithin (Expect.Absolute 1.0e-9) 0
@@ -201,6 +202,6 @@ suite =
                             ()
 
                     _ ->
-                        Expect.fail "no viewport state under id 0"
+                        Expect.fail "the screenshot's top node isn't a viewport"
             )
         ]
