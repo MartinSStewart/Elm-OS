@@ -134,7 +134,7 @@ BUILD      ?= build
 GPU        ?= 1
 ALPINE     := $(BUILD)/alpine
 # Reproducible builds: every timestamp that ends up in the output is the last commit's
-# time, so two builds of the same commit give the same bytes (see README).
+# time, so two builds of the same commit give the same bytes (see docs/builds.md).
 ifeq ($(origin SOURCE_DATE_EPOCH),undefined)
 SOURCE_DATE_EPOCH := $(shell git log -1 --format=%ct 2>/dev/null || echo 0)
 endif
