@@ -269,7 +269,7 @@ history =
                 ]
                     |> List.map place
                     |> Expect.equal
-                        [ ( Just "B", 0 )
+                        [ ( Just "B", 9 )
                         , ( Just "A", 102 )
                         , ( Just "A", 0 )
                         , ( Just "A", 0 )
@@ -283,7 +283,7 @@ history =
                     |> step Code.cursorForward
                     |> step Code.cursorForward
                     |> place
-                    |> Expect.equal ( Just "B", 0 )
+                    |> Expect.equal ( Just "B", 9 )
             )
         , Test.test "a small step is not a jump"
             (\_ ->
@@ -388,7 +388,7 @@ navigation =
                     |> open "TextInputMultiline"
                     |> clickOn "Scrollbar.marks"
                     |> place
-                    |> Expect.equal ( Just "Scrollbar", 0 )
+                    |> Expect.equal ( Just "Scrollbar", 35 )
             )
         , Test.test "on a saved picture's function: its definition in Drawings"
             (\_ ->
@@ -403,9 +403,9 @@ navigation =
             )
         , Test.test "on a name from a package: nothing"
             (\_ ->
-                ( start, Ui.init )
+                ( { start | saved = SeqDict.insert "TextInputMultiline" "module TextInputMultiline exposing (x)\n\n\nx =\n    String.length \"\"\n" start.saved }, Ui.init )
                     |> open "TextInputMultiline"
-                    |> clickOn "exposing"
+                    |> clickOn "length"
                     |> (\( model, _ ) -> ( model.module_, model.usages ))
                     |> Expect.equal ( Just "TextInputMultiline", Nothing )
             )

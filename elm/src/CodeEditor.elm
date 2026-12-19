@@ -9,6 +9,8 @@ module CodeEditor exposing
     , caretPosition
     , completeBeforeCursor
     , cursorLineAndColumn
+    , declaresCustomType
+    , exposed
     , header
     , init
     , insertAtLines
@@ -62,6 +64,7 @@ Ctrl+A, C, X, Z, Y and Shift+Z. Shift with any move selects.
 
 import Bounds exposing (Bounds)
 import CodeEditor.Document
+import CodeEditor.Header
 import Color exposing (Color)
 import Coord exposing (Coord)
 import ElmSyntax
@@ -223,7 +226,7 @@ init =
 withText : String -> Model
 withText string =
     { document = CodeEditor.Document.fromString string
-    , cursorPosition = 0
+    , cursorPosition = shownStart (CodeEditor.Document.fromString string)
     , cursorSize = 0
     , undoHistory = []
     , redoHistory = []
@@ -469,7 +472,7 @@ moveTo extend index model =
     let
         clamped : Int
         clamped =
-            clamp 0 (CodeEditor.Document.length model.document) index
+            clamp (shownStart model.document) (CodeEditor.Document.length model.document) index
     in
     if extend then
         { model | cursorPosition = clamped, cursorSize = model.cursorPosition + model.cursorSize - clamped }
@@ -497,10 +500,10 @@ select style start end model =
             CodeEditor.Document.length model.document
 
         a =
-            clamp 0 length start
+            clamp (shownStart model.document) length start
 
         b =
-            clamp 0 length end
+            clamp (shownStart model.document) length end
     in
     { model | cursorPosition = b, cursorSize = a - b, goalX = Nothing }
         |> scrollToCursor style
@@ -629,7 +632,7 @@ replaceAll style string model =
 
             newLine : Int
             newLine =
-                min line (CodeEditor.Document.lineCount replaced - 1)
+                min (line - hiddenLines model.document + hiddenLines replaced) (CodeEditor.Document.lineCount replaced - 1)
 
             cursor : Int
             cursor =
@@ -707,16 +710,20 @@ nextMatch index model =
         found =
             List.map .index (CodeEditor.Document.allMatches model.document)
 
+        shownMatches : List Int
+        shownMatches =
+            List.filter (\start -> start >= shownStart model.document) found
+
         size_ : Int
         size_ =
             CodeEditor.Document.matchLength model.document
     in
-    (case List.filter (\start -> start >= index) found of
+    (case List.filter (\start -> start >= index) shownMatches of
         first :: _ ->
             Just first
 
         [] ->
-            List.head found
+            List.head shownMatches
     )
         |> Maybe.map (\start -> ( start, start + size_ ))
 
@@ -728,7 +735,9 @@ previousMatch index model =
     let
         found : List Int
         found =
-            List.map .index (CodeEditor.Document.allMatches model.document) |> List.reverse
+            List.map .index (CodeEditor.Document.allMatches model.document)
+                |> List.filter (\start -> start >= shownStart model.document)
+                |> List.reverse
 
         size_ : Int
         size_ =
@@ -769,7 +778,7 @@ fitted style model =
 
 rowCount : Style -> Model -> Int
 rowCount style model =
-    CodeEditor.Document.rowCount (columns style model.document) model.document
+    CodeEditor.Document.rowCount (columns style model.document) model.document - hiddenRows (columns style model.document) model.document
 
 
 {-| The row (from 0) caret `index` is on: where a line wraps, the start of the next row.
@@ -784,7 +793,11 @@ rowOfIndex style document index =
         ( line, column ) =
             CodeEditor.Document.position index document
     in
-    CodeEditor.Document.firstRowOf c line document + CodeEditor.Document.rowInLine c (CodeEditor.Document.line line document).length column
+    max 0
+        (CodeEditor.Document.firstRowOf c line document
+            + CodeEditor.Document.rowInLine c (CodeEditor.Document.line line document).length column
+            - hiddenRows c document
+        )
 
 
 {-| Where the cursor shows in the box, as it is scrolled now, in UI pixels from the box's
@@ -811,7 +824,7 @@ cursorRow style model =
 -}
 rowAt : Style -> CodeEditor.Document.Document -> Int -> CodeEditor.Document.Row
 rowAt style document n =
-    CodeEditor.Document.rows (columns style document) n 1 document
+    CodeEditor.Document.rows (columns style document) (n + hiddenRows (columns style document) document) 1 document
         |> List.head
         |> Maybe.withDefault
             { line = 0
@@ -827,6 +840,85 @@ rowAt style document n =
 rowEnd : CodeEditor.Document.Row -> Int
 rowEnd row =
     row.index + String.length row.text
+
+
+
+-- THE HIDDEN HEADER
+
+
+{-| How many lines at the top of the text are hidden: the module's header, which is the
+`module` line, the module's doc comment, the imports and the blank lines after them. The
+Code app writes the header itself (the imports from the names the code uses, the exposing
+list from Alt+Enter), so the box shows only the declarations. The rows, the cursor and the
+selection start after it.
+
+The last line always shows, so an empty module has a line to type on.
+
+-}
+hiddenLines : CodeEditor.Document.Document -> Int
+hiddenLines document =
+    min (CodeEditor.Document.lineCount document - 1) (CodeEditor.Header.length (lineOf document))
+
+
+{-| Line `n` of the text, if there is one.
+-}
+lineOf : CodeEditor.Document.Document -> Int -> Maybe String
+lineOf document n =
+    if n >= 0 && n < CodeEditor.Document.lineCount document then
+        Just (CodeEditor.Document.line n document).text
+
+    else
+        Nothing
+
+
+{-| What the module exposes, as its `module` line says.
+-}
+exposed : Model -> CodeEditor.Header.Exposing
+exposed model =
+    CodeEditor.Header.exposing_ (lineOf model.document)
+
+
+{-| Whether the text declares a custom type `name` (`type name`, not `type alias name`).
+-}
+declaresCustomType : String -> Model -> Bool
+declaresCustomType name model =
+    let
+        line : String
+        line =
+            "type " ++ name
+
+        find : Int -> Bool
+        find n =
+            if n >= CodeEditor.Document.lineCount model.document then
+                False
+
+            else
+                let
+                    text_ : String
+                    text_ =
+                        (CodeEditor.Document.line n model.document).text
+                in
+                if text_ == line || String.startsWith (line ++ " ") text_ then
+                    True
+
+                else
+                    find (n + 1)
+    in
+    find (hiddenLines model.document)
+
+
+{-| Where the text after the hidden header starts.
+-}
+shownStart : CodeEditor.Document.Document -> Int
+shownStart document =
+    CodeEditor.Document.lineStart (hiddenLines document) document
+
+
+{-| How many rows the hidden header would take, with `c` columns.
+-}
+hiddenRows : Int -> CodeEditor.Document.Document -> Int
+hiddenRows c document =
+    CodeEditor.Document.firstRowOf c (hiddenLines document) document
 
 
 indent : Style -> CodeEditor.Document.Row -> Int
@@ -1208,7 +1300,7 @@ keyMsg style ctrl shift key model0 =
 
         toRow target =
             if target < 0 then
-                0
+                shownStart document
 
             else if target > lastRow then
                 length
@@ -1228,7 +1320,7 @@ keyMsg style ctrl shift key model0 =
                 edit (deleteSelection model)
 
             else
-                edit (deleteRange (min to model.cursorPosition) (max to model.cursorPosition) model)
+                edit (deleteRange (max (shownStart document) (min to model.cursorPosition)) (max to model.cursorPosition) model)
 
         collapsed =
             model.cursorSize == 0
@@ -1251,7 +1343,7 @@ keyMsg style ctrl shift key model0 =
                 edit (redo model)
 
             Keyboard.Character "a" ->
-                ( { model | cursorPosition = length, cursorSize = negate length }, TextInput.NoOutMsg )
+                ( { model | cursorPosition = length, cursorSize = shownStart document - length }, TextInput.NoOutMsg )
 
             Keyboard.Character "J" ->
                 if shift then
@@ -1261,7 +1353,7 @@ keyMsg style ctrl shift key model0 =
                     ( model, TextInput.NoOutMsg )
 
             Keyboard.Home ->
-                move 0
+                move (shownStart document)
 
             Keyboard.End ->
                 move length
@@ -1364,7 +1456,7 @@ keyMsg style ctrl shift key model0 =
                 if not collapsed then
                     edit (deleteSelection model)
 
-                else if model.cursorPosition > 0 then
+                else if model.cursorPosition > shownStart document then
                     edit (deleteRange (model.cursorPosition - 1) model.cursorPosition model)
 
                 else
@@ -1482,7 +1574,7 @@ indexAt style mousePosition position model =
             floor ((toFloat (my - pad) + scrolledPixels style model) / toFloat (lineHeight style))
     in
     if row < 0 then
-        0
+        shownStart model.document
 
     else if row >= rowCount style model then
         CodeEditor.Document.length model.document
@@ -1713,7 +1805,7 @@ view scale viewport style offset hasFocus underlines model =
 
         visible : List ( Int, CodeEditor.Document.Row )
         visible =
-            CodeEditor.Document.rows c first (style.lines + 1) document
+            CodeEditor.Document.rows c (first + hiddenRows c document) (style.lines + 1) document
                 |> List.indexedMap (\n row -> ( first + n, row ))
 
         top n =
@@ -1932,6 +2024,10 @@ view scale viewport style offset hasFocus underlines model =
             { text = Sprite.wrapMarker, color = Color.wrapMarkerColor, font = Sprite.Mono, decorations = [], link = Nothing }
 
         -- Each line in view coloured once, for all of its rows.
+        exposure : CodeEditor.Header.Exposing
+        exposure =
+            CodeEditor.Header.exposing_ (lineOf document)
+
         coloredRows : List ( Int, CodeEditor.Document.Row, List Sprite.Segment )
         coloredRows =
             List.foldl
@@ -1944,10 +2040,10 @@ view scale viewport style offset hasFocus underlines model =
                                         lineSegments
 
                                     else
-                                        colored row.lineData
+                                        colored exposure row.lineData
 
                                 Nothing ->
-                                    colored row.lineData
+                                    colored exposure row.lineData
 
                         shown =
                             if row.first && row.last then
@@ -2014,7 +2110,16 @@ view scale viewport style offset hasFocus underlines model =
                             viewport
                             (Coord.plus (scrollbarPosition style) offset)
                             geometry
-                            (List.map (\row -> row * height) (CodeEditor.Document.matchRows c document))
+                            (List.filterMap
+                                (\row ->
+                                    if row >= hiddenRows c document then
+                                        Just ((row - hiddenRows c document) * height)
+
+                                    else
+                                        Nothing
+                                )
+                                (CodeEditor.Document.matchRows c document)
+                            )
 
                     else
                         []
@@ -2052,12 +2157,15 @@ view scale viewport style offset hasFocus underlines model =
 
         -- The row (from 0) a line starts on.
         lineRow n =
-            CodeEditor.Document.firstRowOf c n document
+            max 0 (CodeEditor.Document.firstRowOf c n document - hiddenRows c document)
 
         -- The row (from 0) a problem starts on.
         problemRow region =
-            CodeEditor.Document.firstRowOf c (region.startLine - 1) document
-                + CodeEditor.Document.rowInLine c (CodeEditor.Document.line (region.startLine - 1) document).length (region.startColumn - 1)
+            max 0
+                (CodeEditor.Document.firstRowOf c (region.startLine - 1) document
+                    + CodeEditor.Document.rowInLine c (CodeEditor.Document.line (region.startLine - 1) document).length (region.startColumn - 1)
+                    - hiddenRows c document
+                )
     in
     Sprite.toDevice scale (box ++ cursorLine ++ marks ++ selection ++ problemMarks)
         ++ List.concatMap
@@ -2071,11 +2179,114 @@ view scale viewport style offset hasFocus underlines model =
 
 {-| A line in pieces of one colour.
 -}
-colored : CodeEditor.Document.Line -> List Sprite.Segment
-colored line =
-    ElmSyntax.highlightLine line.start line.text
-        |> Tuple.first
-        |> List.map (\( kind, string ) -> { text = string, color = kindColor kind, font = Sprite.Mono, decorations = [], link = Nothing })
+colored : CodeEditor.Header.Exposing -> CodeEditor.Document.Line -> List Sprite.Segment
+colored exposure line =
+    let
+        segments : List Sprite.Segment
+        segments =
+            ElmSyntax.highlightLine line.start line.text
+                |> Tuple.first
+                |> List.map (\( kind, string ) -> { text = string, color = kindColor kind, font = Sprite.Mono, decorations = [], link = Nothing })
+    in
+    case declaredName line of
+        Just ( start, name, isType ) ->
+            case exposedColor exposure isType name of
+                Just color ->
+                    sliceSegments 0 start segments
+                        ++ { text = name, color = color, font = Sprite.Mono, decorations = [], link = Nothing }
+                        :: sliceSegments (start + String.length name) line.length segments
+
+                Nothing ->
+                    segments
+
+        Nothing ->
+            segments
+
+
+{-| The top level name a line declares (where it starts, the name, and whether it is a
+type's): `name :` or `name args =` at the start of the line, `type Name`,
+`type alias Name` or `port name`.
+-}
+declaredName : CodeEditor.Document.Line -> Maybe ( Int, String, Bool )
+declaredName line =
+    let
+        nameAt : Int -> String
+        nameAt start =
+            String.dropLeft start line.text
+                |> String.toList
+                |> takeWhileList (\char -> Char.isAlphaNum char || char == '_')
+                |> String.fromList
+
+        found : Int -> Bool -> Maybe ( Int, String, Bool )
+        found start isType =
+            case nameAt start of
+                "" ->
+                    Nothing
+
+                name ->
+                    Just ( start, name, isType )
+    in
+    if line.start /= ElmSyntax.Normal then
+        Nothing
+
+    else if String.startsWith "type alias " line.text then
+        found 11 True
+
+    else if String.startsWith "type " line.text then
+        found 5 True
+
+    else if String.startsWith "port " line.text then
+        found 5 False
+
+    else
+        case String.uncons line.text of
+            Just ( first, _ ) ->
+                if Char.isLower first && not (List.member (nameAt 0) [ "module", "import", "infix", "effect", "port", "type" ]) then
+                    found 0 False
+
+                else
+                    Nothing
+
+            Nothing ->
+                Nothing
+
+
+takeWhileList : (a -> Bool) -> List a -> List a
+takeWhileList keep list =
+    case list of
+        x :: rest ->
+            if keep x then
+                x :: takeWhileList keep rest
+
+            else
+                []
+
+        [] ->
+            []
+
+
+{-| The colour of a declaration's name that the module exposes: exposed, or a type exposed
+with its variants.
+-}
+exposedColor : CodeEditor.Header.Exposing -> Bool -> String -> Maybe Color
+exposedColor exposure isType name =
+    case exposure of
+        CodeEditor.Header.ExposingAll ->
+            if isType then
+                Just Color.codeExposedVariantsColor
+
+            else
+                Just Color.codeExposedColor
+
+        CodeEditor.Header.ExposingNames names ->
+            if List.member ( name, True ) names then
+                Just Color.codeExposedVariantsColor
+
+            else if List.member ( name, False ) names then
+                Just Color.codeExposedColor
+
+            else
+                Nothing
 
 
 {-| The parts of `segments` (one line, one after another) from character `from` to `to`.

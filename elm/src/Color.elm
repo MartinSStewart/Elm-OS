@@ -2,6 +2,8 @@ module Color exposing
     ( Color
     , black
     , codeCommentColor
+    , codeExposedColor
+    , codeExposedVariantsColor
     , codeKeywordColor
     , codeNumberColor
     , codeOperatorColor
@@ -312,6 +314,21 @@ codeCommentColor =
 codeOperatorColor : Color
 codeOperatorColor =
     rgb255 220 200 150
+
+
+{-| The name of a top level declaration the module exposes, where it is declared.
+-}
+codeExposedColor : Color
+codeExposedColor =
+    rgb255 255 225 70
+
+
+{-| The name of a custom type the module exposes with its variants (`Type(..)`), where it
+is declared.
+-}
+codeExposedVariantsColor : Color
+codeExposedVariantsColor =
+    rgb255 255 120 80
 
 
 {-| The History app's lines and tags: lane `n` of the commit graph, going round a few

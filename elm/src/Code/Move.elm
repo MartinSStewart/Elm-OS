@@ -1,4 +1,4 @@
-module Code.Move exposing (Declaration, declarationAt, move, movesWith, rename)
+module Code.Move exposing (Declaration, Uses, declarationAt, move, movesWith, rename, usesOf)
 
 {-| Moving a top level declaration (a function, a custom type or a type alias) from one
 module to another, for the Code app's Alt+Enter menu: what has to go with it, and the new
@@ -304,6 +304,69 @@ addTypeNames item dict =
 
         PortItem ->
             dict
+
+
+{-| What a module's code uses and gives, for writing its imports and exposing list
+(Code.Imports): its lines (as `Formatter.flat` makes them), the qualifiers its declarations
+write, the types they use unqualified that it doesn't declare, its declarations (with
+whether each is a custom type), its imports and its exposing list (`Nothing` for
+`exposing (..)`, else each name with whether it is `Type(..)`).
+-}
+type alias Uses =
+    { lines : List String
+    , qualifiers : List String
+    , unqualifiedTypes : List String
+    , declarations : List ( String, Bool )
+    , imports : List { module_ : String, alias_ : Maybe String, exposing_ : Maybe (List ( String, Bool )), first : Int, last : Int }
+    , exposing_ : Maybe (List ( String, Bool ))
+    }
+
+
+usesOf : String -> String -> Maybe Uses
+usesOf name text =
+    parse name text
+        |> Maybe.map
+            (\parsed ->
+                let
+                    refs : List Ref
+                    refs =
+                        List.concatMap .refs parsed.items
+
+                    exposingList : Exposing -> Maybe (List ( String, Bool ))
+                    exposingList exposing_ =
+                        case exposing_ of
+                            Open ->
+                                Nothing
+
+                            Items items ->
+                                Just
+                                    (List.map
+                                        (\x ->
+                                            case x of
+                                                ExposedType n withVariants ->
+                                                    ( n, withVariants )
+
+                                                _ ->
+                                                    ( exposedName x, False )
+                                        )
+                                        items
+                                    )
+                in
+                { lines = Array.toList parsed.lines
+                , qualifiers = List.filterMap .qualifier refs |> dedupe
+                , unqualifiedTypes =
+                    refs
+                        |> List.filter (\ref -> ref.namespace == TypeName && ref.qualifier == Nothing && not (Dict.member ref.name parsed.types))
+                        |> List.map .name
+                        |> dedupe
+                , declarations = List.map (\item -> ( item.name, isUnion item )) parsed.items
+                , imports =
+                    List.map
+                        (\i -> { module_ = i.module_, alias_ = i.alias_, exposing_ = exposingList i.exposing_, first = i.first, last = i.last })
+                        parsed.imports
+                , exposing_ = exposingList parsed.exposing_
+                }
+            )
 
 
 {-| The line a declaration starts on, moved up over the `--` comments written just above it.

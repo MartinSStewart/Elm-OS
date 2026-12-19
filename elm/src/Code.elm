@@ -76,12 +76,14 @@ import Bytes exposing (Bytes)
 import Code.Annotate
 import Code.Fields
 import Code.GitHub
+import Code.Imports
 import Code.Index
 import Code.Locals
 import Code.Move
 import Code.Suggest
 import Code.Types
 import CodeEditor
+import CodeEditor.Header
 import Color exposing (Color)
 import Compiler.Checker
 import Compiler.Core.Annotation
@@ -320,8 +322,10 @@ uncommittedChanges model =
         List.filter (\( name, _ ) -> not (isLocalMigrationModule name)) changes
 
 
-{-| Saves the text box's text, formatted (Formatter) when it parses, and shows the
-formatted text in the box (one change to undo).
+{-| Saves the text box's text, with its imports and exposing list written again
+(Code.Imports) and formatted (Formatter) when it parses, and shows that text in the box
+(one change to undo). An import that would make modules import each other in a circle is
+left out, and said by the cursor.
 -}
 saveShown : CodeEditor.Style -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
 saveShown boxStyle uiState model =
@@ -330,15 +334,32 @@ saveShown boxStyle uiState model =
         editor =
             Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
 
-        text : String
-        text =
-            CodeEditor.text editor
+        organized : Code.Imports.Organized
+        organized =
+            organizeImports (CodeEditor.text editor) model
 
         formatted : String
         formatted =
-            Formatter.format text |> Maybe.withDefault (Formatter.flat text)
+            Formatter.format organized.text |> Maybe.withDefault (Formatter.flat organized.text)
+
+        withMessage : Model
+        withMessage =
+            case ( model.module_, organized.circles ) of
+                ( Just name, circle :: _ ) ->
+                    { model
+                        | actions =
+                            Just
+                                { module_ = name
+                                , declaration = ""
+                                , unannotated = False
+                                , step = Code.Types.ActionMessage False ("Not imported, as modules would import each other in a circle: " ++ String.join " → " circle ++ ".")
+                                }
+                    }
+
+                _ ->
+                    model
     in
-    ( saveText formatted model
+    ( saveText formatted withMessage
     , Ui.insertElement
         (UiId.Code Code.Types.Input)
         (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle formatted editor |> CodeEditor.markSaved))
@@ -353,7 +374,35 @@ goes on top of the commit it was made from).
 -}
 save : String -> Model -> Model
 save text model =
-    saveText (Formatter.format text |> Maybe.withDefault (Formatter.flat text)) model
+    let
+        organized : String
+        organized =
+            (organizeImports text model).text
+    in
+    saveText (Formatter.format organized |> Maybe.withDefault (Formatter.flat organized)) model
+
+
+{-| The open module's text with its imports and exposing list written again (Code.Imports).
+-}
+organizeImports : String -> Model -> Code.Imports.Organized
+organizeImports text model =
+    case model.module_ of
+        Just name ->
+            Code.Imports.organize
+                (\other ->
+                    if other == name then
+                        Code.Index.imports text |> List.map .module_
+
+                    else
+                        moduleText other model
+                            |> Maybe.map (\otherText -> Code.Index.imports otherText |> List.map .module_)
+                            |> Maybe.withDefault []
+                )
+                name
+                text
+
+        Nothing ->
+            { text = text, circles = [] }
 
 
 saveText : String -> Model -> Model
@@ -3667,23 +3716,73 @@ type Action
     = Annotate
     | Move
     | Rename
+      -- Exposing it from its module, with its variants (a custom type's) or without.
+    | Expose Bool
+    | Unexpose
 
 
 {-| What the menu offers to do with a declaration, in order (ActionButton's numbers): a type
 annotation first for a function without one, as that's what it's most likely opened for.
 -}
-actionsFor : Code.Types.Actions -> List Action
-actionsFor actions =
-    if actions.unannotated then
+actionsFor : CodeEditor.Model -> Code.Types.Actions -> List Action
+actionsFor editor actions =
+    (if actions.unannotated then
         [ Annotate, Move, Rename ]
 
-    else
+     else
         [ Move, Rename ]
+    )
+        ++ exposeActions editor actions.declaration
 
 
-actionLabel : String -> Action -> String
-actionLabel declaration action =
+{-| What can change about how the module exposes `name` (nothing while it exposes
+everything with `exposing (..)`).
+-}
+exposeActions : CodeEditor.Model -> String -> List Action
+exposeActions editor name =
+    case CodeEditor.exposed editor of
+        CodeEditor.Header.ExposingAll ->
+            []
+
+        CodeEditor.Header.ExposingNames names ->
+            let
+                customType : Bool
+                customType =
+                    CodeEditor.declaresCustomType name editor
+            in
+            if List.member ( name, True ) names then
+                [ Expose False, Unexpose ]
+
+            else if List.member ( name, False ) names then
+                if customType then
+                    [ Expose True, Unexpose ]
+
+                else
+                    [ Unexpose ]
+
+            else if customType then
+                [ Expose False, Expose True ]
+
+            else
+                [ Expose False ]
+
+
+actionLabel : CodeEditor.Model -> String -> Action -> String
+actionLabel editor declaration action =
     case action of
+        Expose False ->
+            if exposesVariants editor declaration then
+                "Expose " ++ declaration ++ " without its variants"
+
+            else
+                "Expose " ++ declaration
+
+        Expose True ->
+            "Expose " ++ declaration ++ " with its variants"
+
+        Unexpose ->
+            "Stop exposing " ++ declaration
+
         Annotate ->
             "Add type annotation"
 
@@ -3692,6 +3791,18 @@ actionLabel declaration action =
 
         Rename ->
             "Rename " ++ declaration ++ "…"
+
+
+{-| Whether the module exposes custom type `name` with its variants.
+-}
+exposesVariants : CodeEditor.Model -> String -> Bool
+exposesVariants editor name =
+    case CodeEditor.exposed editor of
+        CodeEditor.Header.ExposingAll ->
+            True
+
+        CodeEditor.Header.ExposingNames names ->
+            List.member ( name, True ) names
 
 
 {-| The menu, if it shows: only over the code of the module it was opened in.
@@ -3788,7 +3899,7 @@ actionsKey boxStyle typeCheck key uiState model =
                                             { actions
                                                 | step =
                                                     Code.Types.ChoosingAction
-                                                        (min (List.length (actionsFor actions) - 1) (selected + 1))
+                                                        (min (List.length (actionsFor (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) actions) - 1) (selected + 1))
                                             }
                                   }
                                 , uiState
@@ -3830,9 +3941,15 @@ doAction : CodeEditor.Style -> TypeCheck.TypeCheckCache -> Int -> Ui.Model UiId 
 doAction boxStyle typeCheck index uiState model =
     case shownActions model of
         Just actions ->
-            case List.drop index (actionsFor actions) |> List.head of
+            case List.drop index (actionsFor (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) actions) |> List.head of
                 Just Annotate ->
                     annotate boxStyle typeCheck actions uiState model
+
+                Just (Expose withVariants) ->
+                    expose boxStyle (Just withVariants) actions uiState model
+
+                Just Unexpose ->
+                    expose boxStyle Nothing actions uiState model
 
                 Just Move ->
                     startMove actions uiState model
@@ -3892,6 +4009,63 @@ annotate boxStyle typeCheck actions uiState model =
 
         Nothing ->
             problem "The type check hasn't finished yet. Try again in a moment."
+
+
+{-| "Expose" and "Stop exposing": changes the `module` line's exposing list, which the box
+hides, as a change to the text in the box (one to undo), not saved. `Nothing` stops
+exposing it; `Just withVariants` exposes it, a custom type with its variants or without.
+-}
+expose : CodeEditor.Style -> Maybe Bool -> Code.Types.Actions -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+expose boxStyle exposure actions uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+    in
+    case CodeEditor.exposed editor of
+        CodeEditor.Header.ExposingNames names ->
+            let
+                others : List ( String, Bool )
+                others =
+                    List.filter (\( n, _ ) -> n /= actions.declaration) names
+
+                items : List ( String, Bool )
+                items =
+                    case exposure of
+                        Just withVariants ->
+                            if List.any (\( n, _ ) -> n == actions.declaration) names then
+                                List.map
+                                    (\( n, v ) ->
+                                        if n == actions.declaration then
+                                            ( n, withVariants )
+
+                                        else
+                                            ( n, v )
+                                    )
+                                    names
+
+                            else
+                                names ++ [ ( actions.declaration, withVariants ) ]
+
+                        Nothing ->
+                            others
+            in
+            if List.isEmpty items then
+                ( { model | actions = Just { actions | step = Code.Types.ActionMessage False "A module has to expose something, so it can't stop exposing its last name." } }
+                , uiState
+                )
+
+            else
+                ( { model | actions = Nothing }
+                , Ui.insertElement (UiId.Code Code.Types.Input)
+                    (Ui.CodeEditorState
+                        (CodeEditor.replaceAll boxStyle (CodeEditor.Header.withExposing items (CodeEditor.text editor)) editor)
+                    )
+                    (Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState)
+                )
+
+        CodeEditor.Header.ExposingAll ->
+            ( model, uiState )
 
 
 {-| "Rename": a box with the name in it, all selected, so typing replaces it.
@@ -4283,8 +4457,8 @@ namesList names =
 {-| The menu, as big as it is: the declaration, then the actions, or the box for the
 module to move to with the modules for what's typed in it, or how it went.
 -}
-actionsMenu : String -> Code.Types.Actions -> Model -> Ui.Element UiId
-actionsMenu typed actions model =
+actionsMenu : CodeEditor.Model -> String -> Code.Types.Actions -> Model -> Ui.Element UiId
+actionsMenu editor typed actions model =
     let
         width : Quantity Int Units.UiPixels
         width =
@@ -4332,9 +4506,9 @@ actionsMenu typed actions model =
                     wrapped Color.dimTextColor actions.declaration
                         :: List.indexedMap
                             (\n action ->
-                                option (Code.Types.ActionButton n) (n == selected) (actionLabel actions.declaration action)
+                                option (Code.Types.ActionButton n) (n == selected) (actionLabel editor actions.declaration action)
                             )
-                            (actionsFor actions)
+                            (actionsFor editor actions)
 
                 Code.Types.ChoosingModule selected others ->
                     [ wrapped Color.dimTextColor ("Move " ++ actions.declaration ++ " to the module")
@@ -4555,7 +4729,7 @@ withActionsMenu boxStyle input typed model box =
             let
                 menu : Ui.Element UiId
                 menu =
-                    actionsMenu typed actions model
+                    actionsMenu input typed actions model
 
                 ( menuW, menuH ) =
                     Coord.toTuple (Ui.size menu)
