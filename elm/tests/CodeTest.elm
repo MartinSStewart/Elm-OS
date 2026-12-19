@@ -5,6 +5,7 @@ import Code
 import Code.Types exposing (BuildStatus(..), GitStatus(..), UiId(..))
 import CodeEditor
 import Coord
+import Drawing
 import Effect
 import Expect
 import Keyboard
@@ -388,6 +389,17 @@ navigation =
                     |> clickOn "Scrollbar.marks"
                     |> place
                     |> Expect.equal ( Just "Scrollbar", 0 )
+            )
+        , Test.test "on a saved picture's function: its definition in Drawings"
+            (\_ ->
+                ( Code.changeDrawings (\_ -> [ { kind = Drawing.Painted, name = "My cat", key = "abc-u-0", width = 3, height = 4 } ])
+                    { start | saved = SeqDict.insert "TextInputMultiline" "module TextInputMultiline exposing (x)\n\nimport Drawings\n\nx =\n    Drawings.sprite_My_cat\n" start.saved }
+                , Ui.init
+                )
+                    |> open "TextInputMultiline"
+                    |> clickOn "sprite_My_cat"
+                    |> place
+                    |> Expect.equal ( Just "Drawings", 453 )
             )
         , Test.test "on a name from a package: nothing"
             (\_ ->
