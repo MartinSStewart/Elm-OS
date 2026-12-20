@@ -11,7 +11,6 @@ module CodeEditor exposing
     , cursorLineAndColumn
     , declaresCustomType
     , exposed
-    , header
     , init
     , insertAtLines
     , isSaved
@@ -256,7 +255,8 @@ selectedText model =
     CodeEditor.Document.slice (selectionMin model) (selectionMax model) model.document
 
 
-{-| The text of the cursor's line before the cursor ("" when there is a selection).
+{-| The text of the cursor's line up to the end of the name the cursor is in ("" when there is
+a selection), as if the cursor was at its end.
 -}
 textBeforeCursor : Model -> String
 textBeforeCursor model =
@@ -268,37 +268,42 @@ textBeforeCursor model =
             ( line, column ) =
                 CodeEditor.Document.position model.cursorPosition model.document
         in
-        String.left column (CodeEditor.Document.line line model.document).text
+        String.left (column + restOfWord model.cursorPosition model) (CodeEditor.Document.line line model.document).text
 
 
-{-| The first lines of the text, up to the last `import` among them: the module's imports.
+{-| How many characters of the name the cursor is in come after it (0 if it is at the end).
 -}
-header : Model -> String
-header model =
+restOfWord : Int -> Model -> Int
+restOfWord position model =
     let
-        lines : List String
-        lines =
-            List.range 0 (min 199 (CodeEditor.Document.lineCount model.document - 1))
-                |> List.map (\n -> (CodeEditor.Document.line n model.document).text)
-
-        lastImport : Int
-        lastImport =
-            lines
-                |> List.indexedMap Tuple.pair
-                |> List.filter (\( _, line ) -> String.startsWith "import " line)
-                |> List.map Tuple.first
-                |> List.maximum
-                |> Maybe.withDefault -1
+        ( line, column ) =
+            CodeEditor.Document.position position model.document
     in
-    String.join "\n" (List.take (lastImport + 1) lines)
+    String.dropLeft column (CodeEditor.Document.line line model.document).text
+        |> String.toList
+        |> List.foldl
+            (\c ( n, going ) ->
+                if going && (Char.isAlphaNum c || c == '_') then
+                    ( n + 1, True )
+
+                else
+                    ( n, False )
+            )
+            ( 0, True )
+        |> Tuple.first
 
 
-{-| Replaces the `length` characters before the cursor with `replacement`, as one change to
+{-| Replaces the `length` characters before the end of the name the cursor is in with `replacement`, as one change to
 undo.
 -}
 completeBeforeCursor : Style -> Int -> String -> Model -> Model
 completeBeforeCursor style length replacement model =
-    replaceRanges style replacement [ ( model.cursorPosition - length, model.cursorPosition ) ] model
+    let
+        end : Int
+        end =
+            model.cursorPosition + restOfWord model.cursorPosition model
+    in
+    replaceRanges style replacement [ ( end - length, end ) ] model
 
 
 {-| The cursor's line and column (from 0).

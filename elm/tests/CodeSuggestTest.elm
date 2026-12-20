@@ -5,11 +5,6 @@ import Expect
 import Test exposing (Test)
 
 
-header : String
-header =
-    "module Main exposing (main)\n\nimport Code.Index\nimport Dict as D exposing (Dict)\nimport Ui"
-
-
 source : String -> Maybe String
 source name =
     case name of
@@ -27,9 +22,8 @@ suggest : String -> List ( String, Int )
 suggest before =
     Code.Suggest.suggest
         { before = before
-        , header = header
         , thisModule = "Main"
-        , moduleNames = [ "Code", "Code.Index", "Dict", "Ui" ]
+        , moduleNames = [ "Code", "Code.Index", "Main", "Ui" ]
         , textOf = source
         }
         |> List.map (\item -> ( item.text, item.replace ))
@@ -51,18 +45,9 @@ suite =
             (\_ ->
                 suggest "x = Ui." |> Expect.equal [ ( "Click", 0 ), ( "Element", 0 ), ( "Hover", 0 ), ( "Msg", 0 ), ( "text", 0 ), ( "textInput", 0 ) ]
             )
-        , Test.test "a module's alias"
-            (\_ ->
-                suggest "x = D.fo" |> Expect.equal []
-            )
-        , Test.test "imported module names"
-            (\_ ->
-                suggest "x = Co" |> Expect.equal [ ( "Code.Index", 2 ) ]
-            )
-        , Test.test "import line"
-            (\_ ->
-                suggest "import Co" |> Expect.equal [ ( "Code", 2 ), ( "Code.Index", 2 ) ]
-            )
+        , Test.test "module names, written in full" (\_ -> suggest "x = Code.I" |> Expect.equal [ ( "Code.Index", 6 ) ])
+        , Test.test "the start of a module name" (\_ -> suggest "x = Co" |> Expect.equal [ ( "Code", 2 ), ( "Code.Index", 2 ) ])
+        , Test.test "a name that isn't a module" (\_ -> suggest "x = D.fo" |> Expect.equal [])
         , Test.test "the module's own functions"
             (\_ ->
                 suggest "    ma" |> Expect.equal [ ( "main", 2 ), ( "mapAll", 2 ) ]

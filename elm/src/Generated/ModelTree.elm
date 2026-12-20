@@ -870,7 +870,7 @@ choose_Calculator_Types_UiId put _ =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "local", "module_", "saved", "build", "showErrors", "committing", "git", "finding", "back", "forward", "lastPlace", "moduleSearch", "lastShift", "lastKey", "usages", "actions", "checkedOut", "removed" ] (field_Code_Model put value)
+    ModelTree.record [ "local", "module_", "saved", "build", "showErrors", "committing", "git", "finding", "back", "forward", "lastPlace", "moduleSearch", "lastShift", "lastKey", "usages", "actions", "suggestion", "checkedOut", "removed" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
@@ -924,6 +924,9 @@ field_Code_Model put value i =
             ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
 
         16 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | suggestion = x })) value.suggestion
+
+        17 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | checkedOut = x })) value.checkedOut
 
         _ ->

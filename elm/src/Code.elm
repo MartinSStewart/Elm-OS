@@ -29,6 +29,7 @@ module Code exposing
     , moduleSearchText
     , moduleSearchTyped
     , modulesToCommit
+    , moveSuggestion
     , moveTargetKey
     , moveTargetText
     , moveTargetTyped
@@ -40,6 +41,7 @@ module Code exposing
     , programStarted
     , reloadShown
     , renameKey
+    , resetSuggestion
     , runningCommit
     , save
     , saveShown
@@ -158,6 +160,9 @@ type alias Model =
     -- The Alt+Enter menu, by the cursor.
     , actions : Maybe Code.Types.Actions
 
+    -- Which of the autocomplete's suggestions Tab takes (from 0), moved by Ctrl+Up and Down.
+    , suggestion : Int
+
     -- The commit whose modules `saved` holds, when the History app's "Go to this commit"
     -- put them there: the next build says it was made from that commit (BuildInfo), and
     -- `removed` are the running build's modules that commit hasn't, which it leaves out.
@@ -184,6 +189,7 @@ init =
     , lastKey = Nothing
     , usages = Nothing
     , actions = Nothing
+    , suggestion = 0
     , checkedOut = Nothing
     , removed = []
     }
@@ -4584,7 +4590,6 @@ suggestions codeFocused input model =
             if codeFocused && not model.showErrors && not model.committing && shownActions model == Nothing then
                 Code.Suggest.suggest
                     { before = CodeEditor.textBeforeCursor input
-                    , header = CodeEditor.header input
                     , thisModule = thisModule
                     , moduleNames = moduleNames model.saved
                     , textOf = \name -> moduleText name model
@@ -4607,16 +4612,40 @@ acceptSuggestion boxStyle uiState model =
         editor =
             Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
     in
-    case suggestions True editor model of
-        first :: _ ->
+    case List.drop model.suggestion (suggestions True editor model) |> List.head of
+        Just first ->
             Just
                 (Ui.insertElement (UiId.Code Code.Types.Input)
                     (Ui.CodeEditorState (CodeEditor.completeBeforeCursor boxStyle first.replace first.text editor))
                     uiState
                 )
 
-        [] ->
+        Nothing ->
             Nothing
+
+
+{-| Ctrl+Up or Down: the previous or next suggestion is the one Tab takes. Nothing when
+none show (the key goes on to the box).
+-}
+moveSuggestion : Int -> Ui.Model UiId -> Model -> Maybe Model
+moveSuggestion by uiState model =
+    let
+        count : Int
+        count =
+            List.length (suggestions True (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) model)
+    in
+    if count == 0 then
+        Nothing
+
+    else
+        Just { model | suggestion = clamp 0 (count - 1) (model.suggestion + by) }
+
+
+{-| Any other key: Tab takes the first suggestion again.
+-}
+resetSuggestion : Model -> Model
+resetSuggestion model =
+    { model | suggestion = 0 }
 
 
 {-| The code box with the suggestions under the cursor (above it when there isn't room),
@@ -4632,7 +4661,7 @@ withSuggestions boxStyle input codeFocused model box =
             let
                 menu : Ui.Element UiId
                 menu =
-                    suggestionsMenu items
+                    suggestionsMenu model.suggestion items
 
                 ( menuW, menuH ) =
                     Coord.toTuple (Ui.size menu)
@@ -4657,8 +4686,8 @@ withSuggestions boxStyle input codeFocused model box =
                 ]
 
 
-suggestionsMenu : List Code.Suggest.Item -> Ui.Element UiId
-suggestionsMenu items =
+suggestionsMenu : Int -> List Code.Suggest.Item -> Ui.Element UiId
+suggestionsMenu selected items =
     Ui.el
         { pad = Ui.padXY 4 4
         , style = Ui.BorderAndFill { borderWidth = 1, borderColor = Color.highlightColor, fillColor = Color.fillColor }
@@ -4670,7 +4699,7 @@ suggestionsMenu items =
                     Ui.el
                         { pad = Ui.padXY 4 1
                         , style =
-                            if n == 0 then
+                            if n == selected then
                                 Ui.BorderAndFill
                                     { borderWidth = 1, borderColor = Color.focusedUiColor, fillColor = Color.highlightColor }
 
@@ -4689,16 +4718,6 @@ suggestionsMenu items =
                         )
                 )
                 items
-                ++ [ Ui.customText
-                        Sprite.Small
-                        [ { text = "Tab picks the first"
-                          , color = Color.dimTextColor
-                          , font = Sprite.Sans Sprite.Regular
-                          , decorations = []
-                          , link = Nothing
-                          }
-                        ]
-                   ]
             )
         )
 

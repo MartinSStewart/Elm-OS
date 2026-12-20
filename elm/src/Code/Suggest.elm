@@ -1,7 +1,7 @@
 module Code.Suggest exposing (Input, Item, namesOf, suggest)
 
 {-| Autocomplete for the Code app: what could be typed where the cursor is. Module names
-(after `import`, and as the start of a qualified name) and what a module defines (after
+(as the start of a qualified name, as modules are written in full: `Json.Encode.string`) and what a module defines (after
 `Module.`, or a name typed in the module itself).
 
 A module's names are found by looking at its lines for what starts at the left edge
@@ -10,8 +10,6 @@ A module's names are found by looking at its lines for what starts at the left e
 look at what a module exposes: everything it defines is offered.
 
 -}
-
-import Code.Index
 
 
 {-| A suggestion: the text that replaces the `replace` characters before the cursor.
@@ -25,8 +23,6 @@ type alias Item =
 type alias Input =
     { -- The cursor's line, up to the cursor.
       before : String
-    , -- The module's `import` lines (and what is above them).
-      header : String
     , thisModule : String
     , moduleNames : List String
     , textOf : String -> Maybe String
@@ -56,16 +52,6 @@ suggest input =
     if String.startsWith "--" trimmed || inString input.before then
         []
 
-    else if String.startsWith "import " trimmed then
-        if String.contains " as " trimmed || String.contains " exposing" trimmed || String.contains " " (String.trim (String.dropLeft 7 trimmed)) then
-            []
-
-        else
-            input.moduleNames
-                |> List.filter (\name -> String.startsWith typed name && name /= typed)
-                |> List.take maxItems
-                |> List.map (\name -> { text = name, replace = String.length typed })
-
     else
         let
             parts : List String
@@ -79,10 +65,6 @@ suggest input =
             qualifier : List String
             qualifier =
                 List.take (List.length parts - 1) parts
-
-            imports : List Code.Index.Import
-            imports =
-                Code.Index.imports input.header
         in
         if not (List.all startsUpper qualifier) then
             []
@@ -96,27 +78,11 @@ suggest input =
                     local : List String
                     local =
                         input.textOf input.thisModule |> Maybe.map namesOf |> Maybe.withDefault []
-
-                    exposedNames : List String
-                    exposedNames =
-                        List.concatMap
-                            (\import_ ->
-                                case import_.exposing_ of
-                                    Code.Index.ExposesSome names _ ->
-                                        names
-
-                                    Code.Index.ExposesAll ->
-                                        input.textOf import_.module_ |> Maybe.map namesOf |> Maybe.withDefault []
-
-                                    Code.Index.ExposesNone ->
-                                        []
-                            )
-                            imports
                 in
                 finish
                     typed
-                    (List.map (\name -> { text = name, replace = String.length prefix }) (local ++ exposedNames)
-                        ++ importedNames imports typed
+                    (List.map (\name -> { text = name, replace = String.length prefix }) local
+                        ++ moduleItems input.moduleNames typed
                     )
 
         else
@@ -127,17 +93,16 @@ suggest input =
 
                 defined : List String
                 defined =
-                    case List.filter (\import_ -> usedAs import_ == qualified) imports of
-                        import_ :: _ ->
-                            input.textOf import_.module_ |> Maybe.map namesOf |> Maybe.withDefault []
+                    if List.member qualified input.moduleNames then
+                        input.textOf qualified |> Maybe.map namesOf |> Maybe.withDefault []
 
-                        [] ->
-                            []
+                    else
+                        []
             in
             finish
                 typed
                 (List.map (\name -> { text = name, replace = String.length prefix }) defined
-                    ++ importedNames imports typed
+                    ++ moduleItems input.moduleNames typed
                 )
 
 
@@ -167,19 +132,13 @@ dedupe items =
             items
 
 
-{-| The imported modules (by the name they are used by) that `typed` is the start of.
+{-| The modules (by their full names) that `typed` is the start of.
 -}
-importedNames : List Code.Index.Import -> String -> List Item
-importedNames imports typed =
-    imports
-        |> List.map usedAs
+moduleItems : List String -> String -> List Item
+moduleItems moduleNames typed =
+    moduleNames
         |> List.filter (\name -> String.startsWith typed name)
         |> List.map (\name -> { text = name, replace = String.length typed })
-
-
-usedAs : Code.Index.Import -> String
-usedAs import_ =
-    Maybe.withDefault import_.module_ import_.alias_
 
 
 {-| The name or dotted name being typed: the letters, digits, `_` and dots before the end.

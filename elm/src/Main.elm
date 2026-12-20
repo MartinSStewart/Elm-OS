@@ -3856,11 +3856,34 @@ and the rest go to the text box.
 -}
 codeKey : Keyboard.Key -> Model -> ( Model, List Effect )
 codeKey key model =
+    let
+        moved : Maybe Code.Model
+        moved =
+            if model.ctrl && key == Keyboard.ArrowUp then
+                Code.moveSuggestion -1 model.uiState model.code
+
+            else if model.ctrl && key == Keyboard.ArrowDown then
+                Code.moveSuggestion 1 model.uiState model.code
+
+            else
+                Nothing
+    in
+    case moved of
+        Just code ->
+            -- Ctrl+Up and Down pick a suggestion while any show (plain arrows never do).
+            ( { model | code = code }, [] )
+
+        Nothing ->
+            codeKeyAfterSuggestions key { model | code = Code.resetSuggestion model.code }
+
+
+codeKeyAfterSuggestions : Keyboard.Key -> Model -> ( Model, List Effect )
+codeKeyAfterSuggestions key model =
     if model.alt && key == Keyboard.Enter then
         ( { model | code = Code.openActions model.uiState model.code }, [] )
 
     else if key == Keyboard.Tab && not model.ctrl && not model.alt && not model.shift then
-        -- Tab takes the top suggestion if there is one (the arrows never touch them).
+        -- Tab takes the picked suggestion if there is one.
         case Code.acceptSuggestion (codeStyle model) model.uiState model.code of
             Just uiState ->
                 ( { model | uiState = uiState }, [] )
