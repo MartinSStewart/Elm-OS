@@ -12,10 +12,13 @@
 //! out the messages it was on). Without the limit it filled the RAM and the swap, and
 //! the whole computer stalled, /init's hang watchdog included, until it was turned off.
 //!
-//! Then, every second, it reads /proc/meminfo, and tells the Elm program
-//! (`ToElm::Memory`) when memory runs low and again when it no longer is: Elm shows a
-//! warning. Running low also stops a native compile (build.rs), the biggest thing
-//! Elm OS runs; the quick build stays. A worker the OOM killer kills anyway is
+//! Then, every second, it reads /proc/meminfo and the Elm cgroup's swap use, and tells
+//! the Elm program (`ToElm::Memory`) when memory runs low and again when it no longer
+//! is: Elm shows a warning and drops its LargeData values. Low is either the whole
+//! computer short (`is_low`) or the Elm cgroup near its own limit (`elm_cgroup_low`),
+//! which comes first when the Elm program is what grows. The computer running low also
+//! stops a native compile (build.rs), the biggest thing Elm OS runs; the quick build
+//! stays. The Elm cgroup alone doesn't: the compile runs outside it. A worker the OOM killer kills anyway is
 //! workers.rs's `AsyncOutOfMemory`.
 
 use std::time::Duration;
@@ -81,6 +84,27 @@ fn is_low(info: MemInfo, was_low: bool) -> bool {
     ram_low && swap_low
 }
 
+/// Whether the Elm cgroup is near its limit, from its memory.swap.current and
+/// memory.swap.max: more than half its swap in use, and once low, until under a
+/// quarter. The kernel only swaps out the cgroup's pages once it is at memory.max (or
+/// the whole computer is short), and stops its processes once the swap is full too, so
+/// this fires well before that, while dropping LargeData can still help.
+fn elm_cgroup_swap_low(swap: u64, max: u64, was_low: bool) -> bool {
+    max > 0 && swap > max / if was_low { 4 } else { 2 }
+}
+
+/// `elm_cgroup_swap_low` for `ELM_CGROUP`; false without it or without its swap files.
+fn elm_cgroup_low(was_low: bool) -> bool {
+    let read = |name: &str| -> Option<u64> {
+        std::fs::read_to_string(std::path::Path::new(ELM_CGROUP).join(name)).ok()?.trim().parse().ok()
+    };
+    // memory.swap.max reads "max" when unlimited: no parse, not low.
+    match (read("memory.swap.current"), read("memory.swap.max")) {
+        (Some(swap), Some(max)) => elm_cgroup_swap_low(swap, max, was_low),
+        _ => false,
+    }
+}
+
 /// How many bytes of LargeData values the Elm program may keep in memory
 /// (ECO_LARGE_DATA_RAM; the rest wait in their files): a quarter of the RAM, at least
 /// 64 MiB. Generous, because when memory runs low Elm drops them all
@@ -103,27 +127,34 @@ pub fn start() {
         }
     }
     let spawned = std::thread::Builder::new().name("memory".into()).spawn(|| {
-        let mut low = false;
-        elm::send(&ToElm::Memory { low });
+        // The whole computer, and the Elm cgroup, each with its own hysteresis.
+        let mut computer_low = false;
+        let mut cgroup_low = false;
+        elm::send(&ToElm::Memory { low: false });
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let Some(info) = read_meminfo() else { continue };
-            let now = is_low(info, low);
-            if now != low {
-                low = now;
+            let was_low = computer_low || cgroup_low;
+            let computer_now = is_low(info, computer_low);
+            cgroup_low = elm_cgroup_low(cgroup_low);
+            if computer_now && !computer_low {
+                // Only the computer running low: the compile is outside the Elm cgroup.
+                crate::build::stop_native_for_memory();
+            }
+            computer_low = computer_now;
+            let low = computer_low || cgroup_low;
+            if low != was_low {
                 log!(
                     "memory",
-                    "{}: {} MiB of {} available, swap {} of {} MiB free",
+                    "{}{}: {} MiB of {} available, swap {} of {} MiB free",
                     if low { "low" } else { "no longer low" },
+                    if cgroup_low && !computer_low { " (the Elm program near its limit)" } else { "" },
                     info.available / 1024,
                     info.total / 1024,
                     info.swap_free / 1024,
                     info.swap_total / 1024
                 );
                 elm::send(&ToElm::Memory { low });
-                if low {
-                    crate::build::stop_native_for_memory();
-                }
             }
         }
     });
@@ -250,6 +281,17 @@ mod tests {
         assert!(!is_low(info(250, 50), true));
         // No swap: RAM alone decides.
         assert!(is_low(MemInfo { total: 1000, available: 50, swap_total: 0, swap_free: 0 }, false));
+    }
+
+    #[test]
+    fn elm_cgroup_is_low_past_half_its_swap_until_under_a_quarter() {
+        assert!(!elm_cgroup_swap_low(0, 400, false));
+        assert!(!elm_cgroup_swap_low(200, 400, false));
+        assert!(elm_cgroup_swap_low(201, 400, false));
+        assert!(elm_cgroup_swap_low(150, 400, true));
+        assert!(!elm_cgroup_swap_low(100, 400, true));
+        // No swap allowed: never low this way.
+        assert!(!elm_cgroup_swap_low(0, 0, false));
     }
 
     #[test]
