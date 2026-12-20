@@ -3874,7 +3874,12 @@ codeKey key model =
             ( { model | code = code }, [] )
 
         Nothing ->
-            codeKeyAfterSuggestions key { model | code = Code.resetSuggestion model.code }
+            if key == Keyboard.Tab then
+                -- Tab takes the picked suggestion, so it mustn't reset it first.
+                codeKeyAfterSuggestions key model
+
+            else
+                codeKeyAfterSuggestions key { model | code = Code.resetSuggestion model.code }
 
 
 codeKeyAfterSuggestions : Keyboard.Key -> Model -> ( Model, List Effect )
@@ -3886,10 +3891,10 @@ codeKeyAfterSuggestions key model =
         -- Tab takes the picked suggestion if there is one.
         case Code.acceptSuggestion (codeStyle model) model.uiState model.code of
             Just uiState ->
-                ( { model | uiState = uiState }, [] )
+                ( { model | uiState = uiState, code = Code.resetSuggestion model.code }, [] )
 
             Nothing ->
-                ( codeEditorKey (codeStyle model) key model, [] )
+                ( codeEditorKey (codeStyle model) key { model | code = Code.resetSuggestion model.code }, [] )
 
     else if model.ctrl && key == Keyboard.Character "s" then
         let
