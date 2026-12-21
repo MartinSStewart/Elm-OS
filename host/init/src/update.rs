@@ -177,7 +177,19 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
     //    unknown commit, such as one never pushed, is replaced.)
     let base = base_commit(&running, &mine);
     if !base.is_empty() && base.chars().all(|c| c.is_ascii_hexdigit()) {
-        if let Ok(compare) = get_json(&format!("{api}/repos/{repo}/compare/{commit}...{base}")) {
+        // Page 2 of one commit a page: GitHub lists the changed files on the first page
+        // only, and with them the answer for a few weeks of commits passes get_json's
+        // 1 MiB limit (1.4 MB for 94 commits on 2026-12-21). Then the comparison failed,
+        // and a stick newer than deployed was told to reflash for an older build.
+        let compared = get_json(&format!("{api}/repos/{repo}/compare/{commit}...{base}?per_page=1&page=2"));
+        if let Err(e) = &compared {
+            if !e.ends_with("status 404") {
+                // Not "GitHub doesn't know our commit": try again at the next check,
+                // rather than take deployed for newer.
+                return Err(format!("comparing deployed with this build's commit: {e}"));
+            }
+        }
+        if let Ok(compare) = compared {
             if let Some(status @ ("ahead" | "diverged")) = compare.get("status").and_then(|s| s.as_str()) {
                 given_up.insert(name.to_owned());
                 let why = if status == "ahead" {
