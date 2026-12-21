@@ -2202,16 +2202,26 @@ drawingAt uiState model =
 
 {-| Where code uses a function of Drawings (not Drawings itself, which Elm OS writes).
 -}
-drawingUsages : String -> Model -> List Code.Index.Usage
-drawingUsages name model =
-    case moduleText "Drawings" model of
+drawingUsages : String -> SeqDict String String -> List Code.Index.Usage
+drawingUsages name saved =
+    let
+        textOf : String -> Maybe String
+        textOf module_ =
+            case SeqDict.get module_ saved of
+                Just text ->
+                    Just text
+
+                Nothing ->
+                    SeqDict.get module_ builtFrom
+    in
+    case textOf "Drawings" of
         Just drawings ->
             case List.filter (\declaration -> declaration.name == name) (Code.Index.declarations drawings) of
                 declaration :: _ ->
-                    moduleNames model.saved
+                    moduleNames saved
                         |> List.filter (\other -> shownModule other && other /= "Drawings")
                         |> List.filterMap
-                            (\other -> moduleText other model |> Maybe.map (\text -> { name = other, text = text }))
+                            (\other -> textOf other |> Maybe.map (\text -> { name = other, text = text }))
                         |> Code.Index.usages { module_ = "Drawings", name = name, position = declaration.start }
 
                 [] ->

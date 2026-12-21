@@ -17,6 +17,7 @@ module Paint exposing
     , redo
     , save
     , scrolledBy
+    , sidebarWidth
     , slideBy
     , startPan
     , startSlider
@@ -49,7 +50,6 @@ in are in the box. Choosing another size keeps the canvas' top left part.
 import App
 import Array exposing (Array)
 import Bytes exposing (Bytes)
-import Code.Index
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
@@ -1373,7 +1373,7 @@ title closeApp model width =
 {-| The window: the title, and under it the sidebar and the canvas, which has all the
 space that's left.
 -}
-view : UiId -> Coord Units.UiPixels -> Maybe (List Code.Index.Usage) -> Model -> Ui.Element UiId
+view : UiId -> Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
 view closeApp windowSize usages model =
     let
         box =
@@ -1427,7 +1427,7 @@ canvasView box model =
 
 {-| The colours and tools, one under the other.
 -}
-sidebar : Maybe (List Code.Index.Usage) -> Model -> Ui.Element UiId
+sidebar : Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
 sidebar usages model =
     let
         row3 =
@@ -1464,16 +1464,8 @@ sidebar usages model =
                    ]
                 ++ List.map (\pair -> Ui.row 4 (List.map (sizeButton model) pair)) (chunksOf 2 sizes)
                 ++ (case usages of
-                        Just found ->
-                            [ Ui.text "Used in code"
-                            , Drawing.usagesList
-                                { viewport = UiId.Paint Paint.Types.UsagesViewport
-                                , button = \index -> UiId.Paint (Paint.Types.UsageButton index)
-                                , width = sidebarWidth
-                                , height = 90
-                                , found = found
-                                }
-                            ]
+                        Just box ->
+                            [ Ui.text "Used in code", box ]
 
                         Nothing ->
                             []

@@ -3303,7 +3303,7 @@ choose_Install_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "drawingUsages", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "openedDrawing", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -3348,7 +3348,7 @@ field_Main_Model put value i =
             ModelTree.opaqueTree "ImageCache.ImageCache (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | imageCache = x })) value.imageCache
 
         13 ->
-            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "kind", \() -> tree_Drawing_Kind (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | kind = x1 })) value1.kind ), ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ), ( "found", \() -> ModelTree.list tree_Code_Index_Usage (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | found = x1 })) value1.found ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | drawingUsages = x })) value.drawingUsages
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "kind", \() -> tree_Drawing_Kind (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | kind = x1 })) value1.kind ), ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | openedDrawing = x })) value.openedDrawing
 
         14 ->
             ModelTree.opaqueTree "TypeCheck.TypeCheckCache (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | typeCheck = x })) value.typeCheck

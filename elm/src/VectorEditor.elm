@@ -19,6 +19,7 @@ module VectorEditor exposing
     , redo
     , save
     , scrolledBy
+    , sidebarWidth
     , startPan
     , undoOrRedo
     , view
@@ -44,7 +45,6 @@ import App
 import Bytes
 import Bytes.Decode
 import Bytes.Encode
-import Code.Index
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Drawing
@@ -1170,7 +1170,7 @@ boxSize windowSize =
         (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title UiId.DummyId 1000)) - gap))
 
 
-view : UiId -> Coord Units.UiPixels -> Maybe (List Code.Index.Usage) -> Model -> Ui.Element UiId
+view : UiId -> Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
 view closeApp windowSize usages model =
     Ui.el
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
@@ -1189,7 +1189,7 @@ layersHeight =
     120
 
 
-sidebar : Coord Units.UiPixels -> Maybe (List Code.Index.Usage) -> Model -> Ui.Element UiId
+sidebar : Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
 sidebar windowSize usages model =
     let
         ( currentId, _ ) =
@@ -1250,16 +1250,8 @@ sidebar windowSize usages model =
                    , savedList model
                    ]
                 ++ (case usages of
-                        Just found ->
-                            [ Ui.text "Used in code"
-                            , Drawing.usagesList
-                                { viewport = UiId.VectorEditor VectorEditor.Types.UsagesViewport
-                                , button = \index -> UiId.VectorEditor (VectorEditor.Types.UsageButton index)
-                                , width = sidebarWidth
-                                , height = 90
-                                , found = found
-                                }
-                            ]
+                        Just box ->
+                            [ Ui.text "Used in code", box ]
 
                         Nothing ->
                             []

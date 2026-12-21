@@ -32,7 +32,6 @@ import Calculator.Types
 import Clock
 import Code
 import Code.GitHub
-import Code.Index
 import Code.Types
 import CodeEditor
 import Color exposing (Color)
@@ -457,9 +456,9 @@ type alias Model =
     , -- Where the image chunks on screen are in the image texture: never saved (tools/wire
       -- saves it as empty).
       imageCache : ImageCache
-    , -- Where code uses the picture last opened in Paint or the Vector editor (Ctrl+click on its
-      -- Drawings function, or opening it there), which they list.
-      drawingUsages : Maybe { kind : Drawing.Kind, name : String, found : List Code.Index.Usage }
+    , -- The picture last opened in Paint or the Vector editor (Ctrl+click on its Drawings
+      -- function, or opening it there), whose uses in code they list.
+      openedDrawing : Maybe { kind : Drawing.Kind, name : String }
     , -- The Code app's type check: never saved (tools/wire saves it as empty)...
       typeCheck : TypeCheck.TypeCheckCache
     , -- ...but what it found is (TypeCheck.toSave), for after a restart or a switch.
@@ -599,7 +598,7 @@ init =
     , frames = 0
     , lazyCache = Ui.noLazyCache
     , imageCache = ImageCache.empty
-    , drawingUsages = Nothing
+    , openedDrawing = Nothing
     , typeCheck = TypeCheck.emptyCache
     , typeCheckSaved = Bytes.Encode.encode (Bytes.Encode.sequence [])
     , shift = False
@@ -3293,7 +3292,15 @@ openDrawing function model =
 -}
 openUsage : Int -> Model -> ( Model, List Effect )
 openUsage index model =
-    case model.drawingUsages |> Maybe.andThen (\drawing -> List.drop index drawing.found |> List.head) of
+    case
+        model.openedDrawing
+            |> Maybe.andThen
+                (\drawing ->
+                    Code.drawingUsages (Drawing.identifier drawing.name) model.code.saved
+                        |> List.drop index
+                        |> List.head
+                )
+    of
         Just usage ->
             let
                 ( opened, effects ) =
@@ -3308,25 +3315,54 @@ openUsage index model =
             ( model, [] )
 
 
-{-| Remembers where code uses a picture, for the editor that has it open.
+{-| Remembers the picture opened, for the editor that has it open.
 -}
-withDrawingUsages : Drawing.Kind -> String -> Model -> Model
-withDrawingUsages kind name model =
-    { model
-        | drawingUsages =
-            Just { kind = kind, name = name, found = Code.drawingUsages (Drawing.identifier name) model.code }
-    }
+withOpenedDrawing : Drawing.Kind -> String -> Model -> Model
+withOpenedDrawing kind name model =
+    { model | openedDrawing = Just { kind = kind, name = name } }
+
+
+{-| The box of where code uses a picture, found only when the picture or the code changes.
+-}
+usagesBox : Drawing.Kind -> String -> SeqDict String String -> Ui.Element UiId
+usagesBox kind name saved =
+    Drawing.usagesList
+        { viewport =
+            case kind of
+                Drawing.Painted ->
+                    UiId.Paint Paint.Types.UsagesViewport
+
+                Drawing.Vector ->
+                    UiId.VectorEditor VectorEditor.Types.UsagesViewport
+        , button =
+            \index ->
+                case kind of
+                    Drawing.Painted ->
+                        UiId.Paint (Paint.Types.UsageButton index)
+
+                    Drawing.Vector ->
+                        UiId.VectorEditor (VectorEditor.Types.UsageButton index)
+        , width =
+            case kind of
+                Drawing.Painted ->
+                    Paint.sidebarWidth
+
+                Drawing.Vector ->
+                    VectorEditor.sidebarWidth
+        , height = 90
+        , found = Code.drawingUsages (Drawing.identifier name) saved
+        }
 
 
 {-| What an editor of this kind lists: where code uses the picture last opened, if it is
 one of its own.
 -}
-shownUsages : Drawing.Kind -> Model -> Maybe (List Code.Index.Usage)
+shownUsages : Drawing.Kind -> Model -> Maybe (Ui.Element UiId)
 shownUsages kind model =
-    case model.drawingUsages of
+    case model.openedDrawing of
         Just drawing ->
             if drawing.kind == kind then
-                Just drawing.found
+                Just (Ui.lazy3 model.lazyCache usagesBox drawing.kind drawing.name model.code.saved)
 
             else
                 Nothing
@@ -3371,7 +3407,7 @@ paintClick uiId model =
         paint.saved
         (case uiId of
             Paint.Types.SavedButton name ->
-                withDrawingUsages Drawing.Painted name { model | paint = paint, uiState = uiState }
+                withOpenedDrawing Drawing.Painted name { model | paint = paint, uiState = uiState }
 
             _ ->
                 { model | paint = paint, uiState = uiState }
@@ -3413,7 +3449,7 @@ vectorEditorClick uiId model =
         vectorEditor.saved
         (case uiId of
             VectorEditor.Types.SavedButton name ->
-                withDrawingUsages Drawing.Vector name { model | vectorEditor = vectorEditor, uiState = uiState }
+                withOpenedDrawing Drawing.Vector name { model | vectorEditor = vectorEditor, uiState = uiState }
 
             _ ->
                 { model | vectorEditor = vectorEditor, uiState = uiState }
