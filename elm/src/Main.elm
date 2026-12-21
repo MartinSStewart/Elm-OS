@@ -71,6 +71,7 @@ import Network.Ipv4
 import Network.Types
 import News
 import News.Types
+import NonemptyArray
 import Paint
 import Paint.Types
 import Persist
@@ -811,6 +812,48 @@ updateHelp msg model =
                     ( model, [ Effect.Log ("couldn't read a message from the host: " ++ error) ] )
 
 
+{-| PrintScreen was pressed: takes a picture of the display the mouse is on.
+-}
+startScreenshot : Model -> Model
+startScreenshot model =
+    case model.time of
+        Just time ->
+            let
+                display : Display
+                display =
+                    mouseDisplay model
+            in
+            { model
+                | takingScreenshot =
+                    Just
+                        { display = display
+                        , recording = Ui.startRecording time (uiScale model) model.uiState (displayUi model display)
+                        }
+            }
+
+        Nothing ->
+            model
+
+
+{-| PrintScreen was let go: keeps the picture taken when it was pressed. A recording has only
+that one frame so far, so holding the key longer keeps the same picture.
+-}
+saveScreenshot : Model -> Model
+saveScreenshot model =
+    case model.takingScreenshot of
+        Just { recording } ->
+            { model
+                | takingScreenshot = Nothing
+                , screenshots =
+                    LargeData.set { nodes = recording.nodes, frame = NonemptyArray.head recording.frames }
+                        :: model.screenshots
+                , screenshotViewer = ScreenshotViewer.screenshotAdded model.screenshotViewer
+            }
+
+        Nothing ->
+            model
+
+
 mousePosition : Model -> Coord Units.DevicePixels
 mousePosition model =
     model.mouse
@@ -1526,29 +1569,14 @@ step event unnoted =
                 ( { model2 | showAppList = not model2.showAppList }, [] )
 
             else if key == Keyboard.PrintScreen then
-                case model2.time of
-                    Just time ->
-                        let
-                            display =
-                                mouseDisplay model2
-                        in
-                        ( { model2
-                            | takingScreenshot =
-                                Just
-                                    { display = mouseDisplay model2
-                                    , recording =
-                                        Ui.startRecording
-                                            time
-                                            (uiScale model2)
-                                            model2.uiState
-                                            (displayUi model display)
-                                    }
-                          }
-                        , []
-                        )
+                if repeat then
+                    ( model2, [] )
 
-                    Nothing ->
-                        ( model2, [] )
+                else if down then
+                    ( startScreenshot model2, [] )
+
+                else
+                    ( saveScreenshot model2, [] )
 
             else if model2.ctrl && model2.shift && key == Keyboard.Character "Q" && down then
                 ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )

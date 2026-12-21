@@ -139,13 +139,16 @@ def press(label):
 
 
 def app_list(show):
-    """Presses the Windows key, which shows or hides the app list (Main.showAppList): the
-    buttons that open apps, and Restart, are only there. Waits until it has done so."""
-    cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
-    if show:
-        facts.button("Power off")
-    else:
-        facts.wait("buttons", lambda bs: not any(b["label"] == "Power off" for b in bs), "the app list to close")
+    """Shows or hides the app list (Main.showAppList): the buttons that open apps, and
+    Restart, are only there. The Windows key switches it, so it is pressed only if the list
+    isn't that way already: it is shown when Elm OS first starts, and a restored Model has it
+    as it was. Waits until it has done so."""
+    def shown(buttons):
+        return any(b["label"] == "Power off" for b in buttons)
+
+    if shown(facts.wait("buttons", lambda _: True, "the buttons")) != show:
+        cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
+        facts.wait("buttons", lambda bs: shown(bs) == show, f"the app list to {'open' if show else 'close'}")
 
 
 def open_app(label):
@@ -213,7 +216,7 @@ def wait_for_after(start, text, timeout=180):
 
 boot()
 w, h = screen_size()
-open_app("Text editor")
+open_app("Editor")
 # The keyboard and the mouse are separate devices: keys sent after a click can reach Elm
 # before it, so wait for the click to have given the editor the focus.
 facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the editor to have the focus")

@@ -924,24 +924,28 @@ fn switch(expected: Option<&Build>, name: String) -> bool {
             // the build before it may not read its Model (its types changed), and the
             // native build may never come (too little memory).
             state().switch = None;
-            if programs::set_current(&Some(name.clone())) {
+            let saved = programs::set_current(&Some(name.clone()));
+            programs::drop_kept_snapshot();
+            programs::remove_all_but(&Some(name.clone()));
+            // Last, as test-switch.py cuts the power once it says so.
+            if saved {
                 log!("host", "switched to build {name}, for now");
             } else {
                 log!("host", "switched to build {name}, for now, but couldn't save that; the next boot runs {}", programs::describe(&from));
             }
-            programs::drop_kept_snapshot();
-            programs::remove_all_but(&Some(name.clone()));
             true
         }
         Some(true) => {
             state().switch = None;
-            if programs::set_current(&Some(name.clone())) {
+            let saved = programs::set_current(&Some(name.clone()));
+            programs::drop_kept_snapshot();
+            programs::remove_all_but(&Some(name.clone()));
+            // Last, as test-switch.py cuts the power once it says so.
+            if saved {
                 log!("host", "switched to build {name}");
             } else {
                 log!("host", "switched to build {name}, but couldn't save that; the next boot runs {}", programs::describe(&from));
             }
-            programs::drop_kept_snapshot();
-            programs::remove_all_but(&Some(name.clone()));
             true
         }
         Some(false) => false,
