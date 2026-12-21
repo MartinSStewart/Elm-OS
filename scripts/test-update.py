@@ -9,7 +9,8 @@ build/data-empty.img, with wired networking (QEMU's) and no simulated wifi:
      switch to it, and programs/current must name it afterwards.
   3. A build made on this computer (local-..., as the Code app's Build makes) is
      running: the host must leave it, until the Code app's "Back to deployed build"
-     is pressed; then it must switch to the deployed build.
+     is pressed; then it must refuse a deployed build that can't read the Model, and
+     switch to one that can.
 
 Whether Elm shows a notice comes from the facts it writes to the serial log with
 ELMOS_TEST=1 (scripts/testfacts.py, Main.testFacts), not from the screen.
@@ -44,7 +45,7 @@ assets_gz = gzip.compress(b"".join(
 host_version = open(f"{ROOT}/build/host-version").read().strip()
 model_version = int(open(f"{ROOT}/build/model-version").read().strip())
 model_structure = open(f"{ROOT}/build/wire/src/model-structure").read()
-BAD, GOOD = "a" * 40, "b" * 40
+BAD, GOOD, OTHER = "a" * 40, "b" * 40, "c" * 40
 builds = {
     BAD[:12]: {"commit": BAD, "hostVersion": "0" * 64, "modelVersion": model_version,
                "elmSha256": hashlib.sha256(program).hexdigest()},
@@ -52,6 +53,11 @@ builds = {
                 "elmSha256": hashlib.sha256(program).hexdigest(), "elmGz": True,
                 "modelStructure": model_structure,
                 "assets": len(asset_names)},
+    # A build that can't read this Model: neither its types nor those it migrates from.
+    OTHER[:12]: {"commit": OTHER, "hostVersion": host_version, "modelVersion": model_version,
+                 "elmSha256": hashlib.sha256(program).hexdigest(),
+                 "modelStructure": f"{model_version}\nstructure;other\n",
+                 "versionStructures": "1 structure;older\n"},
 }
 deployed = [BAD]
 downloads = []
@@ -67,7 +73,9 @@ class GitHub(http.server.BaseHTTPRequestHandler):
             if self.path.startswith(prefix):
                 name, _, file = self.path[len(prefix):].partition("/")
                 if name in builds and file == "manifest.json":
-                    body = json.dumps(builds[name]).encode()
+                    body = json.dumps({k: v for k, v in builds[name].items() if k != "versionStructures"}).encode()
+                elif name in builds and file == "version-structures.gz" and builds[name].get("versionStructures"):
+                    body = gzip.compress(builds[name]["versionStructures"].encode(), mtime=0)
                 elif name in builds and file == "elm" and not builds[name].get("elmGz"):
                     body = program
                     downloads.append(name)
@@ -180,10 +188,12 @@ print(f"followed deployed to build {GOOD[:12]}: downloaded, checked, switched, a
 
 # ---- 3. a build made on this computer
 
+# Its manifest says typesChanged, wrongly (its types are the deployed build's): the host
+# goes by the types.
 LOCAL = "local-0123456789ab"
 manifest = os.path.join(tmp, "manifest.json")
 json.dump({"commit": f"{GOOD[:12]}-local", "builtIn": open(f"{ROOT}/build/commit").read().strip(),
-           "hostVersion": host_version, "modelVersion": model_version,
+           "hostVersion": host_version, "modelVersion": model_version, "typesChanged": True,
            "modelShape": open(f"{ROOT}/build/wire/src/model-shape").read(),
            "modelStructure": model_structure}, open(manifest, "w"))
 name_file = os.path.join(tmp, "current")
@@ -252,15 +262,30 @@ time.sleep(10)  # several of the updater's checks
 if downloads or "switching from" in serial():
     fail("the host left the build made on this computer by itself")
 print("a build made on this computer: left alone")
-# The Windows key shows the app list (Main.showAppList), where the Code button is; a
-# second press hides it again.
-qmp_cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
+# The Code button is in the app list (Main.showAppList), which the Windows key shows and
+# hides. Elm OS starts with it shown, and the restored Model keeps it as it was.
+def list_shown():
+    return any(b["label"] == "Power off" for b in facts.get("buttons") or [])
+
+
+if not list_shown():
+    qmp_cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
 click("Code")
 # The keyboard and the mouse are separate devices: wait for the click to open the Code app
 # before the Windows key hides the list, or the key could reach Elm first.
 facts.wait("windows", lambda open_: "Code" in sum(open_, []), "the Code button to open the Code app")
-qmp_cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
+if list_shown():
+    qmp_cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
 facts.wait("buttons", lambda bs: not any(b["label"] == "Power off" for b in bs), "the app list to close")
+deployed[0] = OTHER
+click("Back to deployed build")
+wait_for(f"build {OTHER[:12]} is deployed, but it can't read this build's Model", timeout=60)
+if downloads or "switching from" in serial():
+    fail("the host downloaded or switched to a build that can't read the Model")
+print("\"Back to deployed build\": refused for a build that can't read the Model")
+# The Code app shows why, in place of the code and its buttons.
+click("Back to code")
+deployed[0] = GOOD
 click("Back to deployed build")
 wait_for(f"[host] switched to build {GOOD[:12]}", timeout=120)
 if f"switching from build {LOCAL} to build {GOOD[:12]}" not in serial():
