@@ -841,8 +841,22 @@ fn after_switch(build: &Build, drawn: bool) -> bool {
 /// Replaces the running program with build `name` (see the top). Returns once the new
 /// build has drawn its first frame (true), or the old one is back (false).
 pub fn switch_to(name: String) -> bool {
+    switch(None, name)
+}
+
+/// `switch_to`, but only if the program running is still build `running`: false, with
+/// nothing done, if it was replaced meanwhile.
+pub fn switch_from(running: &Build, name: String) -> bool {
+    switch(Some(running), name)
+}
+
+fn switch(expected: Option<&Build>, name: String) -> bool {
     let from = {
         let mut s = state();
+        if expected.is_some_and(|build| *build != s.build) {
+            log!("host", "not switching to build {name}: another build runs now");
+            return false;
+        }
         if s.switch.is_some() || s.to_elm.is_none() || !s.drawn {
             log!("host", "not switching to build {name}: the running program isn't ready for it");
             return false;

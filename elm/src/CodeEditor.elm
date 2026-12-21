@@ -43,6 +43,7 @@ module CodeEditor exposing
     , text
     , textBeforeCursor
     , view
+    , withDeclarations
     , withText
     )
 
@@ -951,6 +952,19 @@ text changes (see CodeEditor.Declarations).
 declarations : Model -> List CodeEditor.Declarations.Declaration
 declarations model =
     CodeEditor.Declarations.list (CodeEditor.Document.declarations model.document)
+
+
+{-| The model with its declarations worked out, or nothing when they already are. They
+aren't saved with the Model, so after a restart `declarations` would parse the whole text
+each time it is asked, until the text first changes.
+-}
+withDeclarations : Model -> Maybe Model
+withDeclarations model =
+    if CodeEditor.Document.builtDeclarations model.document == CodeEditor.Declarations.empty then
+        Just { model | document = CodeEditor.Document.withDeclarations model.document }
+
+    else
+        Nothing
 
 
 {-| Whether the text declares a custom type `name` (`type name`, not `type alias name`).

@@ -1,9 +1,11 @@
 module CodeTest exposing (annotating, checkingOut, forgetting, history, localNavigation, moduleSearch, navigation, reopening, running, suite)
 
+import BuildInfo
 import Bytes.Encode
 import Code
 import Code.Types
 import CodeEditor
+import CodeEditor.Declarations
 import Coord
 import Drawing
 import Effect exposing (Effect)
@@ -120,12 +122,37 @@ running =
 
         model =
             Code.init
+
+        -- A deployed build, with Color pushed with this text since.
+        pushedOnTop : String -> Code.Model
+        pushedOnTop text =
+            { model
+                | module_ = Just "Color"
+                , saved = SeqDict.fromList [ ( "Color", text ) ]
+                , git = { git | from = BuildInfo.commit, base = "ccc", branch = "dev", pushed = SeqDict.fromList [ ( "Color", text ) ] }
+            }
     in
     Test.describe "Running a build made here"
         [ Test.test "saving the text the build was made from keeps it as a change to commit"
             (\_ -> (Code.save builtColor { model | local = True, module_ = Just "Color" }).saved |> SeqDict.keys |> Expect.equal [ "Color" ])
         , Test.test "on a deployed build it is no change"
             (\_ -> (Code.save builtColor { model | module_ = Just "Color" }).saved |> SeqDict.keys |> Expect.equal [])
+        , Test.test "a pushed module put back as built is a change to commit"
+            (\_ ->
+                (Code.save builtColor (pushedOnTop "module Color exposing (a)\n")).saved
+                    |> SeqDict.toList
+                    |> Expect.equal [ ( "Color", builtColor ) ]
+            )
+        , Test.test "the same with Back to built-in"
+            (\_ ->
+                Code.onClick [] TypeCheck.emptyCache TestEvent.event Code.Types.RevertButton (pushedOnTop "module Color exposing (a)\n")
+                    |> Tuple.first
+                    |> Code.modulesToCommit
+                    |> SeqDict.toList
+                    |> Expect.equal [ ( "Color", builtColor ) ]
+            )
+        , Test.test "a module pushed as built is no change"
+            (\_ -> (Code.save builtColor (pushedOnTop builtColor)).saved |> SeqDict.keys |> Expect.equal [])
         , Test.test "the push is awaited when every saved module is as pushed"
             (\_ ->
                 Code.awaitedCommit { model | local = True, git = pushedModel.git, saved = SeqDict.fromList [ ( "Color", builtColor ) ] }
@@ -551,6 +578,26 @@ reopening =
             )
         , Test.test "an emptied box shows the module again as a program starts"
             (\_ -> boxText (Code.reloadShown emptied start) |> Expect.equal "module A exposing (a)\n")
+        , Test.test "after a restart the box works out its syntax tree once"
+            (\_ ->
+                let
+                    editor =
+                        CodeEditor.withText "module A exposing (a)\n\n\na =\n    1\n"
+
+                    document =
+                        editor.document
+
+                    -- As the Model is saved: without the declarations.
+                    restarted =
+                        Ui.insertElement (UiId.Code Code.Types.Input)
+                            (Ui.CodeEditorState { editor | document = { document | declarations = CodeEditor.Declarations.empty } })
+                            Ui.init
+
+                    synced =
+                        Code.syncDeclarations start restarted |> Ui.getCodeEditor (UiId.Code Code.Types.Input)
+                in
+                Expect.equal ( editor, Nothing ) ( synced, CodeEditor.withDeclarations synced )
+            )
         ]
 
 

@@ -39,6 +39,7 @@ module Code exposing
     , shiftPressed
     , style
     , syncChanges
+    , syncDeclarations
     , syncSearch
     , testFact
     , typeCheckAnswer
@@ -278,6 +279,13 @@ isEdited name saved =
     SeqDict.member name saved
 
 
+{-| Whether the module was saved here with another text than the running build was made from.
+-}
+differsFromBuilt : String -> Model -> Bool
+differsFromBuilt name model =
+    moduleText name model /= SeqDict.get name builtFrom
+
+
 {-| Whether a saved module differs from what the running build was made from
 (SourceCode.elm, which a build made here has too): if none does, building would only
 make the running program again.
@@ -463,13 +471,33 @@ saveText text model =
             model
 
 
+{-| Keeps `text` as the module's, or forgets the change if it is the text the running build
+was made from. Not when the next commit goes on top of a push that has another text for it
+(Code.GitHub.startingPoint): putting the module back is a change to that one.
+-}
 saveModule : String -> String -> Model -> Model
 saveModule name text model =
-    if SeqDict.get name builtFrom == Just text && not model.local then
+    if SeqDict.get name builtFrom == Just text && not model.local && not (pushedDiffers name text model) then
         { model | saved = SeqDict.remove name model.saved }
 
     else
         { model | saved = SeqDict.insert name text model.saved }
+
+
+{-| Whether the push that the next commit goes on top of has another text for the module.
+-}
+pushedDiffers : String -> String -> Model -> Bool
+pushedDiffers name text model =
+    if model.git.from == BuildInfo.commit then
+        case SeqDict.get name model.git.pushed of
+            Just pushed ->
+                pushed /= text
+
+            Nothing ->
+                False
+
+    else
+        False
 
 
 {-| What the Code app asks of the OS.
@@ -722,7 +750,15 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
         Code.Types.RevertButton ->
             case model.module_ of
                 Just name ->
-                    load name uiState { model | saved = SeqDict.remove name model.saved }
+                    load name
+                        uiState
+                        (case SeqDict.get name builtFrom of
+                            Just text ->
+                                saveModule name text model
+
+                            Nothing ->
+                                { model | saved = SeqDict.remove name model.saved }
+                        )
 
                 Nothing ->
                     ( model, uiState, [] )
@@ -1040,6 +1076,25 @@ syncChanges model uiState =
 
             else
                 Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState synced) uiState
+
+        Nothing ->
+            uiState
+
+
+{-| After every event while the app is open: the text box keeps the module's syntax tree,
+which isn't saved with the Model, so that after a restart it is worked out once and not for
+every frame (the suggestions ask for it).
+-}
+syncDeclarations : Model -> Ui.Model UiId -> Ui.Model UiId
+syncDeclarations model uiState =
+    case model.module_ of
+        Just _ ->
+            case CodeEditor.withDeclarations (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) of
+                Just editor ->
+                    Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState editor) uiState
+
+                Nothing ->
+                    uiState
 
         Nothing ->
             uiState
@@ -3054,8 +3109,11 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                     , if unsaved then
                         segment Color.textColor "Not saved (Ctrl+S saves)"
 
-                      else if isEdited name model.saved then
+                      else if differsFromBuilt name model then
                         segment Color.successColor "Saved, changed from the built-in code"
+
+                      else if Maybe.map (\text -> pushedDiffers name text model) (moduleText name model) == Just True then
+                        segment Color.successColor "Saved, as built but not as last pushed"
 
                       else
                         segment Color.dimTextColor "As built"
@@ -3151,7 +3209,7 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                      else
                         []
                     )
-                        ++ (if isEdited name model.saved then
+                        ++ (if differsFromBuilt name model then
                                 [ button Code.Types.RevertButton "Back to built-in" ]
 
                             else

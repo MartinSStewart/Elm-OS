@@ -43,12 +43,14 @@ assets_gz = gzip.compress(b"".join(
     + open(f"{assets_dir}/{n}", "rb").read() for n in asset_names), mtime=0)
 host_version = open(f"{ROOT}/build/host-version").read().strip()
 model_version = int(open(f"{ROOT}/build/model-version").read().strip())
+model_structure = open(f"{ROOT}/build/wire/src/model-structure").read()
 BAD, GOOD = "a" * 40, "b" * 40
 builds = {
     BAD[:12]: {"commit": BAD, "hostVersion": "0" * 64, "modelVersion": model_version,
                "elmSha256": hashlib.sha256(program).hexdigest()},
     GOOD[:12]: {"commit": GOOD, "hostVersion": host_version, "modelVersion": model_version,
                 "elmSha256": hashlib.sha256(program).hexdigest(), "elmGz": True,
+                "modelStructure": model_structure,
                 "assets": len(asset_names)},
 }
 deployed = [BAD]
@@ -183,7 +185,7 @@ manifest = os.path.join(tmp, "manifest.json")
 json.dump({"commit": f"{GOOD[:12]}-local", "builtIn": open(f"{ROOT}/build/commit").read().strip(),
            "hostVersion": host_version, "modelVersion": model_version,
            "modelShape": open(f"{ROOT}/build/wire/src/model-shape").read(),
-           "modelStructure": open(f"{ROOT}/build/wire/src/model-structure").read()}, open(manifest, "w"))
+           "modelStructure": model_structure}, open(manifest, "w"))
 name_file = os.path.join(tmp, "current")
 open(name_file, "w").write(LOCAL + "\n")
 # With the running build's assets, as build.rs copies them.

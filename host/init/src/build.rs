@@ -163,6 +163,23 @@ fn queue() -> std::sync::MutexGuard<'static, Queue> {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether a build is being made or switched to.
+pub fn going() -> bool {
+    queue().building
+}
+
+/// Does `f` unless a build is going, and keeps one from starting until it is done, so `f`
+/// must be quick: update.rs removes old builds with this, which could be the one a build
+/// has just put on the disk. Says whether it did it.
+pub fn unless_going(f: impl FnOnce()) -> bool {
+    let q = queue();
+    if q.building {
+        return false;
+    }
+    f();
+    true
+}
+
 /// Starts a build on a thread of its own. One asked for while another is going waits
 /// for it, except that it stops that one's native half (see the top).
 pub fn request(modules: Vec<(String, String)>, running: Vec<(String, String)>) {

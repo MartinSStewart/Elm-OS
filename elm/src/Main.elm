@@ -795,7 +795,15 @@ updateHelp msg model =
                             (\next ->
                                 { next
                                     | code = Code.afterEvent next.uiState next.code
-                                    , uiState = Code.syncSearch next.code next.uiState |> Code.syncChanges next.code
+                                    , uiState =
+                                        Code.syncSearch next.code next.uiState
+                                            |> Code.syncChanges next.code
+                                            |> (if appIsOpen UiId.CodeApp next then
+                                                    Code.syncDeclarations next.code
+
+                                                else
+                                                    identity
+                                               )
                                 }
                             )
 

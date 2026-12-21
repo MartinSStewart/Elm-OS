@@ -189,16 +189,6 @@ pub fn model_structure(build: &Build) -> Option<String> {
     }
 }
 
-/// Whether a true/false field of a disk build's manifest is true (never for the built-in build).
-pub fn manifest_bool(build: &Build, field: &str) -> bool {
-    let Some(name) = build.as_ref() else { return false };
-    std::fs::read_to_string(persist::Disk::path(&format!("programs/{name}/manifest.json")))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|manifest| manifest.get(field)?.as_bool())
-        .unwrap_or(false)
-}
-
 /// A text field of a disk build's manifest (none for the built-in build).
 pub fn manifest_value(build: &Build, field: &str) -> Option<String> {
     let name = build.as_ref()?;
