@@ -10,6 +10,7 @@ import Evergreen.V1.Nest.Inner
 import Evergreen.V2.Nest
 import Evergreen.V2.Nest.Inner
 import Evergreen.V2.Nest.Leaf
+import Interned exposing (Interner)
 import Quantity
 
 
@@ -18,7 +19,15 @@ model old =
     { inner = inner old.inner
     , leaf = leaf old.leaf
     , duration = Quantity.unsafe (Quantity.unwrap old.duration)
+    , inners = inners old.inners
     }
+
+
+inners : Interner Evergreen.V1.Nest.Inner.Inner -> Interner Evergreen.V2.Nest.Inner.Inner
+inners old =
+    List.range 0 (Interned.size old - 1)
+        |> List.filterMap (\i -> Interned.byId i old)
+        |> List.foldl (\v acc -> Tuple.second (Interned.intern (inner (Interned.value v)) acc)) Interned.empty
 
 
 inner : Evergreen.V1.Nest.Inner.Inner -> Evergreen.V2.Nest.Inner.Inner

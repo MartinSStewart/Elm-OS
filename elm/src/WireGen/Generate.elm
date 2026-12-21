@@ -5434,17 +5434,42 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
 
             ( ( "Interned", "Interner" ), [ o ], [ n ] ) ->
                 let
-                    ( _, isSame, _ ) =
+                    ( f, isSame, needs ) =
                         convFn env depth o n
+
+                    p =
+                        "w3_p" ++ String.fromInt depth
                 in
                 if isSame then
                     Just (sameConv value)
 
                 else
-                    -- Converted values can turn out equal, and then interning them
-                    -- again would renumber the rest: the ids kept elsewhere would point
-                    -- at the wrong values. Left to the migration's author.
-                    Nothing
+                    -- Each value converted and interned again in id order, so each keeps
+                    -- its id and the ids kept elsewhere (a recording's frames, a node's
+                    -- children) still point at it. Unless two different old values
+                    -- convert to equal ones: then the ids after the second move down.
+                    Just
+                        (changedConv
+                            ("List.foldl (\\"
+                                ++ p
+                                ++ "_v "
+                                ++ p
+                                ++ "_acc -> Tuple.second (Interned.intern ("
+                                ++ applyFn f ("(Interned.value " ++ p ++ "_v)")
+                                ++ ") "
+                                ++ p
+                                ++ "_acc)) Interned.empty (List.filterMap (\\"
+                                ++ p
+                                ++ "_i -> Interned.byId "
+                                ++ p
+                                ++ "_i "
+                                ++ value
+                                ++ ") (List.range 0 (Interned.size "
+                                ++ value
+                                ++ " - 1)))"
+                            )
+                            needs
+                        )
 
             ( ( "SeqSet", "SeqSet" ), [ o ], [ n ] ) ->
                 let

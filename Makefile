@@ -480,6 +480,7 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	test -e $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
 	test ! -e $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Leaf.elm
 	grep -q "leaf = old.leaf" $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
+	grep -q "Interned.intern" $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	cd $(BUILD)/wire-freeze-test && $(ECO) make src/Evergreen/Migrate/V2.elm --output=/dev/null
 	# A migration that calls a function of Nest.Leaf that version 1's copy doesn't have
 	# gets a supplement (version 2's Nest.Leaf, with only that function), and its names
