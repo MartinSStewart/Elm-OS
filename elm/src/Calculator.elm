@@ -9,6 +9,8 @@ module Calculator exposing
     , init
     , onAppClose
     , onAppOpen
+    , onClick
+    , onKey
     , press
     , view
     )
@@ -29,6 +31,7 @@ import App
 import Calculator.Types
 import Color
 import Coord exposing (Coord)
+import Effect exposing (Effect)
 import Keyboard
 import Quantity
 import Sprite
@@ -592,18 +595,49 @@ appSize =
     App.fixed (Ui.size (view UiId.DummyId False init))
 
 
-{-| The window opened.
+{-| The window opened: keys go to it.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    model
+onAppOpen : App.Event -> Model -> App.Update Model Effect
+onAppOpen event model =
+    App.unchanged event model |> App.focus (Just panelId)
 
 
-{-| The window closed.
+onAppClose : App.Event -> Model -> App.Update Model Effect
+onAppClose event model =
+    App.unchanged event model
+
+
+{-| A click anywhere on the calculator gives it the keys.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    model
+onClick : App.Event -> Calculator.Types.UiId -> Model -> App.Update Model Effect
+onClick event id model =
+    case id of
+        Calculator.Types.KeyButton key ->
+            App.unchanged event (press key model) |> App.focus (Just panelId)
+
+        Calculator.Types.Panel ->
+            App.unchanged event model |> App.focus (Just panelId)
+
+
+{-| The keys of the calculator's buttons press them. Only Backspace repeats.
+-}
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+onKey event { key, repeat } model =
+    case fromKeyboard key of
+        Just key2 ->
+            if event.ctrl || (repeat && key2 /= Calculator.Types.Backspace) then
+                App.unchanged event model
+
+            else
+                App.unchanged event (press key2 model)
+
+        Nothing ->
+            App.unchanged event model
+
+
+panelId : UiId
+panelId =
+    UiId.Calculator Calculator.Types.Panel
 
 
 {-| The calculator's App. `focused` when keys go to it: then its display has the

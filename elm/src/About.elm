@@ -1,9 +1,10 @@
-module About exposing (Info, limits, view)
+module About exposing (Info, limits, onAppClose, onAppOpen, onClick, onKey, view)
 
 {-| The About app: what Elm OS is, and what it is running on.
 -}
 
 import App
+import Effect exposing (Effect)
 import Sprite
 import Ui
 import UiId exposing (UiId)
@@ -84,3 +85,25 @@ view closeApp info =
             , Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close")
             ]
         )
+
+
+{-| The app keeps nothing of its own, so its Model is `()`.
+-}
+onAppOpen : App.Event -> () -> App.Update () Effect
+onAppOpen =
+    App.unchanged
+
+
+onAppClose : App.Event -> () -> App.Update () Effect
+onAppClose =
+    App.unchanged
+
+
+onClick : App.Event -> Never -> () -> App.Update () Effect
+onClick =
+    App.ignoreClick
+
+
+onKey : App.Event -> App.KeyPress -> () -> App.Update () Effect
+onKey =
+    App.ignoreKey

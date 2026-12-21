@@ -1,4 +1,4 @@
-module Editor exposing (limits, style, view)
+module Editor exposing (limits, onAppClose, onAppOpen, onClick, onKey, style, view)
 
 {-| The text editor: a title and a Close button, the text, and where the cursor is. The
 text stays when the window closes, until Elm OS restarts.
@@ -8,6 +8,7 @@ import App
 import Color
 import Coord exposing (Coord)
 import Editor.Types
+import Effect exposing (Effect)
 import Quantity
 import Sprite
 import TextInputMultiline
@@ -125,3 +126,41 @@ view closeApp windowSize textInput =
                 )
             ]
         )
+
+
+{-| The text lives in its text box's state (Ui), so the app's own Model is `()`. It opens
+ready to type in.
+-}
+onAppOpen : App.Event -> () -> App.Update () Effect
+onAppOpen event model =
+    App.unchanged event model |> App.focus (Just inputId)
+
+
+onAppClose : App.Event -> () -> App.Update () Effect
+onAppClose =
+    App.unchanged
+
+
+onClick : App.Event -> Editor.Types.UiId -> () -> App.Update () Effect
+onClick event id model =
+    case id of
+        Editor.Types.Input ->
+            App.unchanged event model
+
+        Editor.Types.Window ->
+            -- A click on the window around the text still types into it.
+            App.unchanged event model |> App.focus (Just inputId)
+
+
+onKey : App.Event -> App.KeyPress -> () -> App.Update () Effect
+onKey event key model =
+    if event.uiState.focus == Just inputId then
+        App.multilineKey (style event.size) inputId event key model
+
+    else
+        App.unchanged event model
+
+
+inputId : UiId
+inputId =
+    UiId.Editor Editor.Types.Input

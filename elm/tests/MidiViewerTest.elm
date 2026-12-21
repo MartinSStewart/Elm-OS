@@ -7,6 +7,7 @@ import MidiViewer
 import MidiViewer.Midi
 import MidiViewer.Types
 import Test exposing (Test)
+import TestEvent
 import Time
 
 
@@ -118,8 +119,8 @@ suite =
         , Test.test "Clear lets go of held keys"
             (\_ ->
                 play [ ( 0, [ 0x90, 60, 100 ] ) ]
-                    |> MidiViewer.onClick Nothing MidiViewer.Types.ClearButton
-                    |> Tuple.first
+                    |> MidiViewer.onClick TestEvent.event MidiViewer.Types.ClearButton
+                    |> .model
                     |> .held
                     |> Expect.equal []
             )

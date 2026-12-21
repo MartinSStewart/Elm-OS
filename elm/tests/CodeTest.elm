@@ -6,16 +6,17 @@ import Code.Types
 import CodeEditor
 import Coord
 import Drawing
-import Effect
+import Effect exposing (Effect)
 import Expect
 import Keyboard
 import SeqDict exposing (SeqDict)
 import SourceCode
 import Test exposing (Test)
+import TestEvent
 import TypeCheck
 import TypeCheckWorker
 import Ui
-import UiId
+import UiId exposing (UiId)
 
 
 {-| The Code app fills its window whatever it shows: the code, the list of modules or a
@@ -226,7 +227,7 @@ history =
         click name ( model, uiState ) =
             let
                 ( model2, uiState2, _ ) =
-                    Code.onClick [] (Code.Types.ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
+                    clickCode (Code.Types.ModuleButton name) uiState model
             in
             ( Code.afterEvent uiState2 model2, uiState2 )
 
@@ -328,7 +329,7 @@ navigation =
         open name ( model, uiState ) =
             let
                 ( model2, uiState2, _ ) =
-                    Code.onClick [] (Code.Types.ModuleButton name) (boxStyle model) TypeCheck.emptyCache uiState model
+                    clickCode (Code.Types.ModuleButton name) uiState model
             in
             ( Code.afterEvent uiState2 model2, uiState2 )
 
@@ -431,7 +432,7 @@ localNavigation =
             Code.style window model
 
         opened =
-            Code.onClick [] (Code.Types.ModuleButton "Counter") (boxStyle start) TypeCheck.emptyCache Ui.init start
+            clickCode (Code.Types.ModuleButton "Counter") Ui.init start
                 |> (\( model, uiState, _ ) -> ( Code.afterEvent uiState model, uiState ))
 
         at needle =
@@ -531,7 +532,7 @@ reopening =
             (\_ ->
                 let
                     ( model, _, _ ) =
-                        Code.onClick [] (Code.Types.ModuleButton "B") (Code.style window start) TypeCheck.emptyCache emptied start
+                        clickCode (Code.Types.ModuleButton "B") emptied start
                 in
                 SeqDict.get "A" model.saved |> Expect.equal (Just "module A exposing (a)\n")
             )
@@ -544,7 +545,7 @@ reopening =
                             Ui.init
 
                     ( model, _, _ ) =
-                        Code.onClick [] (Code.Types.ModuleButton "B") (Code.style window start) TypeCheck.emptyCache edited start
+                        clickCode (Code.Types.ModuleButton "B") edited start
                 in
                 SeqDict.get "A" model.saved |> Maybe.map (String.contains "exposing (a, b)") |> Expect.equal (Just True)
             )
@@ -637,9 +638,6 @@ build of 3c0c660 had the old MidiViewer.Songs).
 checkingOut : Test
 checkingOut =
     let
-        window =
-            Coord.xy 832 1035
-
         builtColor =
             SeqDict.get "Color" SourceCode.sourceCode |> Maybe.withDefault ""
 
@@ -683,7 +681,7 @@ checkingOut =
             (\_ ->
                 let
                     ( _, _, effects ) =
-                        Code.onClick [] Code.Types.BuildButton (Code.style window checkedOut) TypeCheck.emptyCache uiState checkedOut
+                        clickCode Code.Types.BuildButton uiState checkedOut
                 in
                 builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )
@@ -691,8 +689,22 @@ checkingOut =
             (\_ ->
                 let
                     ( _, _, effects ) =
-                        Code.onClick [] Code.Types.BuildButton (Code.style window checkedOut) TypeCheck.emptyCache boxBefore checkedOut
+                        clickCode Code.Types.BuildButton boxBefore checkedOut
                 in
                 builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )
         ]
+
+
+{-| A click in the Code app: its Model, the UI's state and the effects after it.
+-}
+clickCode : Code.Types.UiId -> Ui.Model UiId -> Code.Model -> ( Code.Model, Ui.Model UiId, List Effect )
+clickCode id uiState model =
+    let
+        event =
+            TestEvent.sized (Coord.xy 832 1035)
+
+        clicked =
+            Code.onClick [] TypeCheck.emptyCache { event | uiState = uiState } id model
+    in
+    ( clicked.model, clicked.uiState, clicked.effects )

@@ -6,6 +6,8 @@ module TicTacToe exposing
     , init
     , onAppClose
     , onAppOpen
+    , onClick
+    , onKey
     , press
     , status
     , view
@@ -21,6 +23,7 @@ The board is a list of nine squares, top row first, each empty or holding a mark
 import App
 import Color
 import Coord exposing (Coord)
+import Effect exposing (Effect)
 import Sprite
 import TicTacToe.Types
 import Ui
@@ -178,16 +181,39 @@ sans =
 
 {-| The window opened.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    model
+onAppOpen : App.Event -> Model -> App.Update Model Effect
+onAppOpen event model =
+    App.unchanged event model |> App.focus (Just panelId)
 
 
 {-| The window closed.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    model
+onAppClose : App.Event -> Model -> App.Update Model Effect
+onAppClose event model =
+    App.unchanged event model
+
+
+onClick : App.Event -> TicTacToe.Types.UiId -> Model -> App.Update Model Effect
+onClick event id model =
+    case id of
+        TicTacToe.Types.NewGameButton ->
+            App.unchanged event init |> App.focus (Just panelId)
+
+        TicTacToe.Types.Square i ->
+            App.unchanged event (press i model) |> App.focus (Just panelId)
+
+        TicTacToe.Types.Panel ->
+            App.unchanged event model |> App.focus (Just panelId)
+
+
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+onKey =
+    App.ignoreKey
+
+
+panelId : UiId
+panelId =
+    UiId.TicTacToe TicTacToe.Types.Panel
 
 
 {-| The game's window: its title, what to do next, the board and a button to start again.

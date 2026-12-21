@@ -7,13 +7,13 @@ module Email exposing
     , Session
     , Stage(..)
     , Summary
+    , fieldStyle
     , init
-    , inputStyle
     , link
     , onAppClose
     , onAppOpen
     , onClick
-    , passwordStyle
+    , onKey
     , serverFor
     , tick
     , tlsClosed
@@ -36,6 +36,7 @@ own, and Outlook.com has turned that off for many accounts.
 
 -}
 
+import App
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Color exposing (Color)
@@ -43,6 +44,7 @@ import Coord exposing (Coord)
 import Effect exposing (Effect)
 import Email.Imap
 import Email.Types
+import Keyboard
 import Quantity exposing (Quantity)
 import Sprite
 import TextInput
@@ -212,20 +214,129 @@ link account model =
 
 {-| The window opened.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    model
+onAppOpen : App.Event -> Model -> App.Update Model Effect
+onAppOpen =
+    App.unchanged
 
 
 {-| The window closed.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    model
+onAppClose : App.Event -> Model -> App.Update Model Effect
+onAppClose =
+    App.unchanged
 
 
-onClick : Email.Types.UiId -> Model -> ( Model, List Effect )
-onClick uiId model =
+{-| A click on one of the app's elements. The form's boxes and Link button need the text
+typed in them, which Ui keeps.
+-}
+onClick : App.Event -> Email.Types.UiId -> Model -> App.Update Model Effect
+onClick event uiId model =
+    case uiId of
+        Email.Types.InputField _ ->
+            App.unchanged event model |> App.focus (Just (UiId.Email uiId))
+
+        Email.Types.LinkButton ->
+            linkTyped event model
+
+        _ ->
+            click uiId model |> App.updated event
+
+
+{-| A key typed in the form's box that has the focus: Enter links the account, Tab goes
+to the next box.
+-}
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+onKey event press model =
+    case event.uiState.focus of
+        Just (UiId.Email (Email.Types.InputField field)) ->
+            fieldKey field event press model
+
+        _ ->
+            App.unchanged event model
+
+
+fieldKey : Email.Types.Field -> App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+fieldKey field event press model =
+    let
+        nextField : Email.Types.Field
+        nextField =
+            case field of
+                Email.Types.AddressField ->
+                    Email.Types.PasswordField
+
+                Email.Types.PasswordField ->
+                    Email.Types.ServerField
+
+                Email.Types.ServerField ->
+                    Email.Types.AddressField
+    in
+    if event.ctrl then
+        App.singleLineKey { secret = field == Email.Types.PasswordField } (UiId.Email (Email.Types.InputField field)) event press model
+
+    else
+        case press.key of
+            Keyboard.Enter ->
+                linkTyped event model
+
+            Keyboard.Tab ->
+                App.unchanged event model |> App.focus (Just (UiId.Email (Email.Types.InputField nextField)))
+
+            _ ->
+                App.singleLineKey { secret = field == Email.Types.PasswordField } (UiId.Email (Email.Types.InputField field)) event press model
+
+
+{-| Links the account the form describes, if the address and password are filled in.
+-}
+linkTyped : App.Event -> Model -> App.Update Model Effect
+linkTyped event model =
+    let
+        typed : Email.Types.Field -> String
+        typed field =
+            Ui.getTextInput (UiId.Email (Email.Types.InputField field)) event.uiState |> .current |> .text |> String.trim
+
+        address : String
+        address =
+            typed Email.Types.AddressField
+
+        password : String
+        password =
+            Ui.getTextInput (UiId.Email (Email.Types.InputField Email.Types.PasswordField)) event.uiState
+                |> .current
+                |> .text
+    in
+    if String.contains "@" address && not (String.isEmpty password) then
+        link
+            { server =
+                case typed Email.Types.ServerField of
+                    "" ->
+                        serverFor address
+
+                    server ->
+                        server
+            , address = address
+            , password = password
+            }
+            model
+            |> App.updated event
+
+    else
+        App.unchanged event { model | error = Just "Type your email address and an app password." }
+
+
+{-| The style of the form's box `field`.
+-}
+fieldStyle : Email.Types.Field -> TextInput.Style
+fieldStyle field =
+    case field of
+        Email.Types.PasswordField ->
+            passwordStyle
+
+        _ ->
+            inputStyle
+
+
+click : Email.Types.UiId -> Model -> ( Model, List Effect )
+click uiId model =
     case uiId of
         Email.Types.RefreshButton ->
             startSession ListInbox { model | page = InboxPage }

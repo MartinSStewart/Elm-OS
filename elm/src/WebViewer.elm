@@ -16,6 +16,7 @@ module WebViewer exposing
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
     , pageText
     , requestIdToString
     , stringToRequestId
@@ -33,12 +34,14 @@ process (Workers.elm), as that takes a while, and kept as LargeData.
 
 -}
 
+import App
 import Array exposing (Array)
 import Bytes exposing (Bytes)
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Effect
 import HtmlParser
+import Keyboard
 import LargeData exposing (LargeData)
 import Sprite
 import TextInput
@@ -133,23 +136,74 @@ init =
 
 {-| The window opened.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    model
+onAppOpen : App.Event -> Model -> App.Update Model Next
+onAppOpen =
+    App.unchanged
 
 
 {-| The window closed.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    model
+onAppClose : App.Event -> Model -> App.Update Model Next
+onAppClose =
+    App.unchanged
 
 
-{-| A click on one of the app's elements, other than the Go button (Main knows the
-address typed).
+{-| A click on one of the app's elements. The Go button loads the address typed in the
+box, which Ui keeps.
 -}
-onClick : WebViewer.Types.UiId -> Model -> Model
-onClick uiId model =
+onClick : App.Event -> WebViewer.Types.UiId -> Model -> App.Update Model Next
+onClick event uiId model =
+    case uiId of
+        WebViewer.Types.UrlInput ->
+            App.unchanged event model |> App.focus (Just urlInputId)
+
+        WebViewer.Types.GoButton ->
+            goTyped event model
+
+        _ ->
+            App.unchanged event (click uiId model)
+
+
+{-| A key typed in the address box: Enter loads the page.
+-}
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Next
+onKey event press model =
+    if event.uiState.focus /= Just urlInputId then
+        App.unchanged event model
+
+    else if press.key == Keyboard.Enter && not event.ctrl then
+        goTyped event model
+
+    else
+        App.singleLineKey { secret = False } urlInputId event press model
+
+
+{-| Loads the page whose address is in the box.
+-}
+goTyped : App.Event -> Model -> App.Update Model Next
+goTyped event model =
+    let
+        ( model2, request ) =
+            go (Ui.getTextInput urlInputId event.uiState |> .current |> .text) model
+    in
+    App.unchanged event model2
+        |> App.withEffects
+            (case request of
+                Just ( request2, url ) ->
+                    [ Fetch request2 url ]
+
+                Nothing ->
+                    []
+            )
+
+
+urlInputId : UiId
+urlInputId =
+    UiId.WebViewer WebViewer.Types.UrlInput
+
+
+click : WebViewer.Types.UiId -> Model -> Model
+click uiId model =
     case uiId of
         WebViewer.Types.TextModeButton ->
             { model | mode = TextMode }

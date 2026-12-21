@@ -11,6 +11,7 @@ import LargeData
 import SeqDict
 import Sprite
 import Test exposing (Test)
+import TestEvent
 import Time
 import Ui
 import UiId exposing (UiId)
@@ -23,7 +24,7 @@ import Wire
 openPosts : Int -> HackerNews.Model -> HackerNews.Model
 openPosts n model =
     List.range 1 n
-        |> List.foldl (\i acc -> HackerNews.onClick (HackerNews.Types.PostButton (HackerNews.Types.PostId (String.fromInt i))) acc |> Tuple.first) model
+        |> List.foldl (\i acc -> (HackerNews.onClick TestEvent.event (HackerNews.Types.PostButton (HackerNews.Types.PostId (String.fromInt i))) acc).model) model
 
 
 respond : HackerNews.HttpRequestId -> String -> HackerNews.Model -> HackerNews.Model
@@ -69,10 +70,10 @@ suite =
         , Test.test "opening a post again keeps it"
             (\() ->
                 openPosts 10 HackerNews.init
-                    |> HackerNews.onClick (HackerNews.Types.PostButton (HackerNews.Types.PostId "1"))
-                    |> Tuple.first
-                    |> HackerNews.onClick (HackerNews.Types.PostButton (HackerNews.Types.PostId "11"))
-                    |> Tuple.first
+                    |> HackerNews.onClick TestEvent.event (HackerNews.Types.PostButton (HackerNews.Types.PostId "1"))
+                    |> .model
+                    |> HackerNews.onClick TestEvent.event (HackerNews.Types.PostButton (HackerNews.Types.PostId "11"))
+                    |> .model
                     |> .comments
                     |> SeqDict.member (HackerNews.Types.PostId "1")
                     |> Expect.equal True
@@ -95,8 +96,8 @@ suite =
                     saved : String
                     saved =
                         HackerNews.init
-                            |> HackerNews.onClick (HackerNews.Types.PostButton (HackerNews.Types.PostId "5"))
-                            |> Tuple.first
+                            |> HackerNews.onClick TestEvent.event (HackerNews.Types.PostButton (HackerNews.Types.PostId "5"))
+                            |> .model
                             |> respond (HackerNews.GetPostRequest (HackerNews.Types.PostId "5")) commentsPage
                             |> HackerNews.w3_encode_Model
                             |> Wire.toBytes
@@ -112,7 +113,7 @@ suite =
             (\() ->
                 let
                     collapsed =
-                        HackerNews.onClick (HackerNews.Types.CommentToggle 0) commentsModel |> Tuple.first
+                        (HackerNews.onClick TestEvent.event (HackerNews.Types.CommentToggle 0) commentsModel).model
                 in
                 draw (HackerNews.view (Ui.lazyCache [ view Ui.noLazyCache commentsModel ]) uiScreen collapsed)
                     |> Expect.equal (draw (view Ui.noLazyCache collapsed))
@@ -156,8 +157,8 @@ suite =
 commentsModel : HackerNews.Model
 commentsModel =
     HackerNews.init
-        |> HackerNews.onClick (HackerNews.Types.PostButton (HackerNews.Types.PostId "5"))
-        |> Tuple.first
+        |> HackerNews.onClick TestEvent.event (HackerNews.Types.PostButton (HackerNews.Types.PostId "5"))
+        |> .model
         |> respond (HackerNews.GetPostRequest (HackerNews.Types.PostId "5")) commentsPage
 
 

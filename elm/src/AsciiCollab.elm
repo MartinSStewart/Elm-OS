@@ -5,10 +5,10 @@ module AsciiCollab exposing
     , clickGrid
     , gotRandomBytes
     , init
-    , key
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
     , randomBytesPath
     , scrollPixels
     , socketId
@@ -49,6 +49,7 @@ back on the next connection, so this computer stays the same user.
 
 -}
 
+import App
 import Array
 import AsciiCollab.Grid
 import AsciiCollab.LocalGrid
@@ -160,23 +161,36 @@ randomBytesPath =
 
 {-| The window opened: connect to the server.
 -}
-onAppOpen : Model -> ( Model, List Effect )
-onAppOpen model =
-    connect model
+onAppOpen : App.Event -> Model -> App.Update Model Effect
+onAppOpen event model =
+    connect model |> App.updated event
 
 
 {-| The window closed: see `close`.
 -}
-onAppClose : Model -> ( Model, List Effect )
-onAppClose model =
-    close model
+onAppClose : App.Event -> Model -> App.Update Model Effect
+onAppClose event model =
+    close model |> App.updated event
 
 
-onClick : AsciiCollab.Types.UiId -> Model -> ( Model, List Effect )
-onClick uiId model =
+{-| A click on the grid gives it the keys.
+-}
+onClick : App.Event -> AsciiCollab.Types.UiId -> Model -> App.Update Model Effect
+onClick event uiId model =
     case uiId of
         AsciiCollab.Types.GridArea ->
-            ( model, [] )
+            App.unchanged event model |> App.focus (Just (UiId.AsciiCollab AsciiCollab.Types.GridArea))
+
+
+{-| Keys type on the grid while it has the focus.
+-}
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+onKey event press model =
+    if event.uiState.focus == Just (UiId.AsciiCollab AsciiCollab.Types.GridArea) then
+        key event.size event.ctrl press.key model |> App.updated event
+
+    else
+        App.unchanged event model
 
 
 {-| Sends what was typed, closes the connection, and forgets the grid: it is saved with

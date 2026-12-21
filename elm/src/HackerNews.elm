@@ -13,6 +13,7 @@ module HackerNews exposing
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
     , postIdToString
     , stringToHttpRequestId
     , view
@@ -25,6 +26,7 @@ and replies are hidden at first under a comment with more than 8 of them.
 
 -}
 
+import App
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
@@ -174,8 +176,13 @@ stringToHttpRequestId list =
 
 {-| The window opened: load the posts again, unless they are being loaded already.
 -}
-onAppOpen : Model -> ( Model, List Effect )
-onAppOpen model =
+onAppOpen : App.Event -> Model -> App.Update Model Effect
+onAppOpen event model =
+    loadPosts model |> App.updated event
+
+
+loadPosts : Model -> ( Model, List Effect )
+loadPosts model =
     case model.data of
         Loading _ ->
             ( model, [] )
@@ -198,13 +205,23 @@ onAppOpen model =
 
 {-| The window closed.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    model
+onAppClose : App.Event -> Model -> App.Update Model Effect
+onAppClose =
+    App.unchanged
 
 
-onClick : HackerNews.Types.UiId -> Model -> ( Model, List Effect )
-onClick uiId model =
+onClick : App.Event -> HackerNews.Types.UiId -> Model -> App.Update Model Effect
+onClick event uiId model =
+    click uiId model |> App.updated event
+
+
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+onKey =
+    App.ignoreKey
+
+
+click : HackerNews.Types.UiId -> Model -> ( Model, List Effect )
+click uiId model =
     case uiId of
         HackerNews.Types.PostsViewport ->
             ( model, [] )

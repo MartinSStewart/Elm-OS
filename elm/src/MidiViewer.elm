@@ -8,7 +8,6 @@ module MidiViewer exposing
     , devicesChanged
     , expire
     , fileRead
-    , hotkey
     , init
     , inputStyle
     , isMediaPath
@@ -18,6 +17,7 @@ module MidiViewer exposing
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
     , positionAt
     , received
     , scrolled
@@ -200,10 +200,83 @@ keepNotes =
     2000
 
 
+{-| A click on one of the app's buttons. Its Tempo and Delay boxes take the keys.
+-}
+onClick : App.Event -> MidiViewer.Types.UiId -> Model -> App.Update Model Effect
+onClick appEvent id model =
+    let
+        clicked : App.Update Model Effect
+        clicked =
+            click appEvent.time id model |> App.updated appEvent
+    in
+    if isInput id then
+        App.focus (Just (UiId.MidiViewer id)) clicked
+
+    else
+        clicked
+
+
+{-| A key, for the Tempo or Delay box if one has the focus (Enter leaves it, and what it
+says sets the speed and the delay). Otherwise Space goes back to the start point, and the
+buttons' hotkeys press them.
+-}
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+onKey appEvent press model =
+    if List.any (\id -> appEvent.uiState.focus == Just (UiId.MidiViewer id)) [ MidiViewer.Types.TempoInput, MidiViewer.Types.DelayInput ] then
+        inputKey appEvent press model
+
+    else if press.key == Keyboard.Spacebar && model.song /= Nothing then
+        App.unchanged appEvent (spacebar appEvent.time model)
+
+    else if appEvent.ctrl || appEvent.alt || press.repeat then
+        App.unchanged appEvent model
+
+    else
+        case hotkey press.key model of
+            Just id ->
+                click appEvent.time id model |> App.updated appEvent
+
+            Nothing ->
+                App.unchanged appEvent model
+
+
+isInput : MidiViewer.Types.UiId -> Bool
+isInput id =
+    id == MidiViewer.Types.TempoInput || id == MidiViewer.Types.DelayInput
+
+
+inputKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+inputKey appEvent press model =
+    let
+        typed : App.Update Model Effect
+        typed =
+            if press.key == Keyboard.Enter then
+                App.unchanged appEvent model |> App.focus Nothing
+
+            else
+                case appEvent.uiState.focus of
+                    Just focus ->
+                        App.singleLineKey { secret = False } focus appEvent press model
+
+                    Nothing ->
+                        App.unchanged appEvent model
+
+        text : MidiViewer.Types.UiId -> String
+        text id =
+            Ui.getTextInput (UiId.MidiViewer id) typed.uiState |> .current |> .text
+    in
+    { typed
+        | model =
+            settingsTyped appEvent.time
+                { tempo = text MidiViewer.Types.TempoInput, delay = text MidiViewer.Types.DelayInput }
+                typed.model
+    }
+
+
 {-| A click on one of the app's buttons, at wall-clock time `now`.
 -}
-onClick : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> ( Model, List Effect )
-onClick now id model =
+click : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> ( Model, List Effect )
+click now id model =
     case id of
         MidiViewer.Types.OpenFileButton ->
             ( { model
@@ -410,16 +483,16 @@ fileRead path data model =
 
 {-| The window opened.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    model
+onAppOpen : App.Event -> Model -> App.Update Model Effect
+onAppOpen =
+    App.unchanged
 
 
 {-| The window closed: the song stops playing.
 -}
-onAppClose : Maybe Time.Posix -> Model -> Model
-onAppClose now model =
-    { model | song = Maybe.map (pause now) model.song }
+onAppClose : App.Event -> Model -> App.Update Model Effect
+onAppClose appEvent model =
+    App.unchanged appEvent { model | song = Maybe.map (pause appEvent.time) model.song }
 
 
 onClickModel : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> Model

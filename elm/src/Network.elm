@@ -1,5 +1,6 @@
 module Network exposing
     ( Network
+    , Out(..)
     , WifiDevice(..)
     , WifiNetwork
     , WifiSecurity(..)
@@ -7,7 +8,6 @@ module Network exposing
     , WifiStatus
     , WiredLink
     , WiredState(..)
-    , connect
     , gotDevice
     , gotScan
     , gotStatus
@@ -15,15 +15,16 @@ module Network exposing
     , init
     , isOnline
     , isWiredConnected
+    , limitPassword
     , limits
     , onAppClose
     , onAppOpen
+    , onClick
+    , onKey
+    , passwordId
     , passwordStyle
     , reconnect
-    , refresh
-    , select
-    , selectedNeedsPassword
-    , toggleShowPassword
+    , typedPassword
     , view
     )
 
@@ -36,6 +37,7 @@ import App
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Effect exposing (Effect)
+import Keyboard
 import Network.Ipv4
 import Network.Types
 import Network.Wpa2Password
@@ -325,16 +327,141 @@ limits =
 
 {-| The window opened.
 -}
-onAppOpen : Network -> Network
-onAppOpen model =
-    model
+onAppOpen : App.Event -> Network -> App.Update Network Out
+onAppOpen =
+    App.unchanged
 
 
 {-| The window closed.
 -}
-onAppClose : Network -> Network
-onAppClose model =
-    model
+onAppClose : App.Event -> Network -> App.Update Network Out
+onAppClose =
+    App.unchanged
+
+
+{-| What the network app asks of the OS.
+-}
+type Out
+    = Host Effect
+    | -- Wifi is about to go, or to change networks: what needed it (the weather) goes
+      -- too, unless a cable keeps the computer online.
+      LeavingWifi
+
+
+onClick : App.Event -> Network.Types.UiId -> Network -> App.Update Network Out
+onClick event id model =
+    case id of
+        Network.Types.RefreshButton ->
+            App.unchanged event (refresh model) |> App.withEffects [ Host Effect.WifiScan ]
+
+        Network.Types.NetworkButton ssid ->
+            case select ssid model of
+                Just network ->
+                    App.unchanged event network
+                        |> App.focus
+                            (if selectedNeedsPassword network then
+                                Just passwordId
+
+                             else
+                                Nothing
+                            )
+
+                Nothing ->
+                    App.unchanged event model
+
+        Network.Types.PasswordInput ->
+            App.unchanged event model |> App.focus (Just passwordId)
+
+        Network.Types.ShowPasswordButton ->
+            App.unchanged event (toggleShowPassword model)
+
+        Network.Types.ConnectButton ->
+            connectTyped event model
+
+        Network.Types.NetworkListViewport ->
+            App.unchanged event model
+
+        Network.Types.DisconnectButton ->
+            App.unchanged event model |> App.withEffects [ LeavingWifi, Host Effect.WifiDisconnect ]
+
+
+{-| A key typed in the password box: Enter connects. What is copied out of it goes on the
+clipboard only while the password shows.
+-}
+onKey : App.Event -> App.KeyPress -> Network -> App.Update Network Out
+onKey event press model =
+    if event.uiState.focus /= Just passwordId then
+        App.unchanged event model
+
+    else if press.key == Keyboard.Enter && not event.ctrl then
+        connectTyped event model
+
+    else
+        let
+            typed : App.Update Network Out
+            typed =
+                App.singleLineKey { secret = not model.showPassword } passwordId event press model
+        in
+        { typed
+            | uiState =
+                Ui.insertElement passwordId
+                    (Ui.TextInputState (limitPassword (Ui.getTextInput passwordId typed.uiState)))
+                    typed.uiState
+        }
+
+
+{-| Connects to the network picked, with the password typed.
+-}
+connectTyped : App.Event -> Network -> App.Update Network Out
+connectTyped event model =
+    let
+        ( network, effects ) =
+            connect (typedPassword event.uiState) model
+    in
+    App.unchanged event network
+        |> App.withEffects
+            (if List.isEmpty effects then
+                []
+
+             else
+                LeavingWifi :: List.map Host effects
+            )
+
+
+{-| What is typed in the password box, if anything has been.
+-}
+typedPassword : Ui.Model UiId -> Maybe String
+typedPassword uiState =
+    case SeqDict.get passwordId uiState.uiState of
+        Just (Ui.TextInputState password) ->
+            Just password.current.text
+
+        _ ->
+            Nothing
+
+
+passwordId : UiId
+passwordId =
+    UiId.Network Network.Types.PasswordInput
+
+
+{-| WPA passphrases have at most 63 characters.
+-}
+limitPassword : TextInput.Model -> TextInput.Model
+limitPassword textInput =
+    if String.length textInput.current.text > 63 then
+        TextInput.replaceState
+            (\state ->
+                { state
+                    | text = String.left 63 state.text
+                    , cursorPosition = min 63 state.cursorPosition
+                    , cursorSize = 0
+                }
+            )
+            textInput
+
+    else
+        textInput
 
 
 view : UiId -> Network -> Coord Units.UiPixels -> Ui.Element UiId

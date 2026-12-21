@@ -1,4 +1,4 @@
-module App exposing (App, Limits, Range, bodySize, em, fixed, heading, headingSize, layout, sans, smallWindow, smallWindow2)
+module App exposing (App, Event, Handlers, KeyPress, Limits, Range, Update, bodySize, em, fixed, focus, heading, headingSize, ignoreClick, ignoreKey, layout, multilineKey, sans, singleLineKey, smallWindow, smallWindow2, unchanged, updated, withEffects)
 
 {-| What the OS needs to know about an app to name it, size its window and draw it: the
 same for every app, so Main has one place that builds this for each.
@@ -10,8 +10,12 @@ Each field is fixed per app, except `view`, which is drawn every frame.
 import Bounds exposing (Bounds)
 import Color
 import Coord exposing (Coord)
+import Keyboard
 import Quantity exposing (Quantity)
 import Sprite
+import TextInput
+import TextInputMultiline
+import Time
 import Ui
 import UiId exposing (UiId)
 import Units
@@ -26,6 +30,198 @@ type alias App =
     , -- How big its window can be. A constant: the layout doesn't change as the app does.
       limits : Limits
     }
+
+
+{-| What happens in an app, as each app module handles it. Every app module has these
+four functions, with these types (`Model` and `UiId` its own, `effect` usually Effect), and
+Main wires them up the same way for every app (Main's `AppWiring`):
+
+    onAppOpen : App.Event -> Model -> App.Update Model effect
+    onAppClose : App.Event -> Model -> App.Update Model effect
+    onClick : App.Event -> UiId -> Model -> App.Update Model effect
+    onKey : App.Event -> App.KeyPress -> Model -> App.Update Model effect
+
+  - `onAppOpen`: the app's window opened (it wasn't open).
+  - `onAppClose`: its window closed.
+  - `onClick`: one of its elements was pressed with the left mouse button. The focus is on
+    that element already (Ui.onMouseDown).
+  - `onKey`: a key went down (or repeated) while the focus is on one of its elements, or,
+    with nothing focused, while the mouse is over its window. The keys the OS keeps for
+    itself (Ctrl, Shift, the brightness and volume keys, Print Screen...) don't come here.
+
+An app that needs more than this, like what another app has, takes it in arguments before
+the Event, which Main gives when it wires the app up.
+
+-}
+type alias Handlers model id effect =
+    { onAppOpen : Event -> model -> Update model effect
+    , onAppClose : Event -> model -> Update model effect
+    , onClick : Event -> id -> model -> Update model effect
+    , onKey : Event -> KeyPress -> model -> Update model effect
+    }
+
+
+{-| What every event handler of every app is told, besides what happened.
+-}
+type alias Event =
+    { ctrl : Bool
+    , shift : Bool
+    , alt : Bool
+    , -- The wall clock, once the host has said it.
+      time : Maybe Time.Posix
+    , -- The size of the app's window.
+      size : Coord Units.UiPixels
+    , -- The state of every element (text boxes' text, the focus...), of every app.
+      uiState : Ui.Model UiId
+    , clipboard : String
+    }
+
+
+type alias KeyPress =
+    { key : Keyboard.Key
+    , -- Held down long enough that it types again.
+      repeat : Bool
+    }
+
+
+{-| What an event handler gives back: the app's Model, the elements' state and the
+clipboard (as they were in the Event if it didn't change them), and what else to do.
+-}
+type alias Update model effect =
+    { model : model
+    , uiState : Ui.Model UiId
+    , clipboard : String
+    , effects : List effect
+    }
+
+
+{-| The app's Model is now this, and nothing else changed.
+-}
+unchanged : Event -> model -> Update model effect
+unchanged event model =
+    { model = model, uiState = event.uiState, clipboard = event.clipboard, effects = [] }
+
+
+{-| The app's Model and what else to do, as many of the apps' own functions give them;
+the elements' state and the clipboard didn't change.
+-}
+updated : Event -> ( model, List effect ) -> Update model effect
+updated event ( model, effects ) =
+    { model = model, uiState = event.uiState, clipboard = event.clipboard, effects = effects }
+
+
+withEffects : List effect -> Update model effect -> Update model effect
+withEffects effects update =
+    { update | effects = update.effects ++ effects }
+
+
+{-| Moves the focus (Nothing: to nothing).
+-}
+focus : Maybe UiId -> Update model effect -> Update model effect
+focus id update =
+    { update | uiState = Ui.setFocus id update.uiState }
+
+
+{-| For an app whose elements do nothing when clicked.
+-}
+ignoreClick : Event -> id -> model -> Update model effect
+ignoreClick event _ model =
+    unchanged event model
+
+
+{-| For an app that takes no keys.
+-}
+ignoreKey : Event -> KeyPress -> model -> Update model effect
+ignoreKey event _ model =
+    unchanged event model
+
+
+{-| A key typed in the one-line text box `id`: Escape leaves it, Ctrl+V pastes (on one
+line), and the rest edits it. What is copied out of a `secret` box (a password) doesn't go
+on the clipboard.
+-}
+singleLineKey : { secret : Bool } -> UiId -> Event -> KeyPress -> model -> Update model effect
+singleLineKey box id event press model =
+    let
+        same : Update model effect
+        same =
+            unchanged event model
+    in
+    if not event.ctrl && press.key == Keyboard.Escape then
+        focus Nothing same
+
+    else if event.ctrl && press.key == Keyboard.Character "v" then
+        { same
+            | uiState =
+                Ui.insertElement id
+                    (Ui.TextInputState
+                        (TextInput.paste
+                            (String.replace "\n" " " event.clipboard)
+                            (Ui.getTextInput id event.uiState)
+                        )
+                    )
+                    event.uiState
+        }
+
+    else
+        let
+            ( state, outMsg ) =
+                TextInput.keyMsg event.ctrl event.shift press.key (Ui.getTextInput id event.uiState)
+        in
+        { same
+            | uiState = Ui.insertElement id (Ui.TextInputState state) event.uiState
+            , clipboard =
+                case outMsg of
+                    TextInput.CopyText text ->
+                        if box.secret then
+                            event.clipboard
+
+                        else
+                            text
+
+                    TextInput.NoOutMsg ->
+                        event.clipboard
+        }
+
+
+{-| A key typed in the text box with many lines `id`: Escape leaves it, Ctrl+V pastes, and
+the rest edits it.
+-}
+multilineKey : TextInputMultiline.Style -> UiId -> Event -> KeyPress -> model -> Update model effect
+multilineKey style id event press model =
+    let
+        same : Update model effect
+        same =
+            unchanged event model
+    in
+    if not event.ctrl && press.key == Keyboard.Escape then
+        focus Nothing same
+
+    else if event.ctrl && press.key == Keyboard.Character "v" then
+        { same
+            | uiState =
+                Ui.insertElement id
+                    (Ui.TextInputMultilineState
+                        (TextInputMultiline.paste style event.clipboard (Ui.getTextInputMultiline id event.uiState))
+                    )
+                    event.uiState
+        }
+
+    else
+        let
+            ( editor, outMsg ) =
+                TextInputMultiline.keyMsg style event.ctrl event.shift press.key (Ui.getTextInputMultiline id event.uiState)
+        in
+        { same
+            | uiState = Ui.insertElement id (Ui.TextInputMultilineState editor) event.uiState
+            , clipboard =
+                case outMsg of
+                    TextInput.CopyText text ->
+                        text
+
+                    TextInput.NoOutMsg ->
+                        event.clipboard
+        }
 
 
 {-| How big an app's window can be, in UI pixels.

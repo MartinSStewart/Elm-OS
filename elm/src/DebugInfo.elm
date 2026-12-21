@@ -1,4 +1,4 @@
-module DebugInfo exposing (Info, limits, notices, view)
+module DebugInfo exposing (Info, limits, notices, onAppClose, onAppOpen, onClick, onKey, view)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
@@ -13,6 +13,7 @@ import Color
 import Coord exposing (Coord)
 import DebugInfo.Types
 import Display exposing (Display)
+import Effect exposing (Effect)
 import HostMessage
 import Quantity
 import SoundVolume
@@ -555,3 +556,25 @@ snapshotText model =
 
                 Nothing ->
                     kilobytes
+
+
+{-| The app keeps nothing of its own, so its Model is `()`.
+-}
+onAppOpen : App.Event -> () -> App.Update () Effect
+onAppOpen =
+    App.unchanged
+
+
+onAppClose : App.Event -> () -> App.Update () Effect
+onAppClose =
+    App.unchanged
+
+
+onClick : App.Event -> DebugInfo.Types.UiId -> () -> App.Update () Effect
+onClick =
+    App.ignoreClick
+
+
+onKey : App.Event -> App.KeyPress -> () -> App.Update () Effect
+onKey =
+    App.ignoreKey

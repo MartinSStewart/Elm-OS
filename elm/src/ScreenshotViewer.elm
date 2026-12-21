@@ -1,11 +1,11 @@
 module ScreenshotViewer exposing
     ( Model
-    , areaSize
     , dragged
     , init
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
     , screenshotAdded
     , scrolledBy
     , startDragging
@@ -26,8 +26,10 @@ blocks they are; below that, they are blended (`Sprite.Linear`).
 
 -}
 
+import App
 import Color
 import Coord exposing (Coord)
+import Effect exposing (Effect)
 import LargeData exposing (LargeData)
 import ScreenshotViewer.Types
 import Sprite
@@ -134,23 +136,33 @@ screenshotAdded model =
 
 {-| The window opened: a drag doesn't carry over from before it closed.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    { model | dragging = False }
+onAppOpen : App.Event -> Model -> App.Update Model Effect
+onAppOpen event model =
+    App.unchanged event { model | dragging = False }
 
 
 {-| The window closed: a drag in progress ends.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    { model | dragging = False }
+onAppClose : App.Event -> Model -> App.Update Model Effect
+onAppClose event model =
+    App.unchanged event { model | dragging = False }
 
 
 {-| A click on one of the viewer's buttons. Takes the UI scale of the screen the viewer is
-on, the area the picture is in, and the screenshots.
+on and the screenshots.
 -}
-onClick : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> ScreenshotViewer.Types.UiId -> Model -> Model
-onClick scale area screenshots id model =
+onClick : Units.UiScale -> List (LargeData Ui.Screenshot) -> App.Event -> ScreenshotViewer.Types.UiId -> Model -> App.Update Model Effect
+onClick scale screenshots event id model =
+    App.unchanged event (click scale (areaSize event.size) screenshots id model)
+
+
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+onKey =
+    App.ignoreKey
+
+
+click : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> ScreenshotViewer.Types.UiId -> Model -> Model
+click scale area screenshots id model =
     case id of
         ScreenshotViewer.Types.PreviewList ->
             model

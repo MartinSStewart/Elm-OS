@@ -1,6 +1,7 @@
 module Weather exposing
     ( Day
     , Forecast
+    , Out(..)
     , Place
     , WeatherState(..)
     , decodeForecast
@@ -10,6 +11,10 @@ module Weather exposing
     , fixed
     , forecastUrl
     , limits
+    , onAppClose
+    , onAppOpen
+    , onClick
+    , onKey
     , view
     )
 
@@ -480,3 +485,32 @@ weekday date =
 
         _ ->
             date
+
+
+{-| What the weather app asks of the OS.
+-}
+type Out
+    = -- Find where this computer is and get the forecast for there again.
+      Refresh
+
+
+onAppOpen : App.Event -> WeatherState -> App.Update WeatherState Out
+onAppOpen =
+    App.unchanged
+
+
+onAppClose : App.Event -> WeatherState -> App.Update WeatherState Out
+onAppClose =
+    App.unchanged
+
+
+onClick : App.Event -> Weather.Types.UiId -> WeatherState -> App.Update WeatherState Out
+onClick event id model =
+    case id of
+        Weather.Types.RefreshButton ->
+            App.unchanged event model |> App.withEffects [ Refresh ]
+
+
+onKey : App.Event -> App.KeyPress -> WeatherState -> App.Update WeatherState Out
+onKey =
+    App.ignoreKey

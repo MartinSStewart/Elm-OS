@@ -15,6 +15,7 @@ module History exposing
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
     , parseTime
     , relativeTime
     , requestId
@@ -80,20 +81,30 @@ requestId generation i =
 
 {-| The window opened: ask for the branches again.
 -}
-onAppOpen : Request -> History.Types.Model -> ( History.Types.Model, List Effect )
-onAppOpen request model =
-    refresh request model
+onAppOpen : Request -> App.Event -> History.Types.Model -> App.Update History.Types.Model Effect
+onAppOpen request event model =
+    refresh request model |> App.updated event
 
 
 {-| The window closed.
 -}
-onAppClose : History.Types.Model -> History.Types.Model
-onAppClose model =
-    model
+onAppClose : App.Event -> History.Types.Model -> App.Update History.Types.Model Effect
+onAppClose =
+    App.unchanged
 
 
-onClick : History.Types.UiId -> Request -> History.Types.Model -> ( History.Types.Model, List Effect )
-onClick id request model =
+onClick : Request -> App.Event -> History.Types.UiId -> History.Types.Model -> App.Update History.Types.Model Effect
+onClick request event id model =
+    click id request model |> App.updated event
+
+
+onKey : App.Event -> App.KeyPress -> History.Types.Model -> App.Update History.Types.Model Effect
+onKey =
+    App.ignoreKey
+
+
+click : History.Types.UiId -> Request -> History.Types.Model -> ( History.Types.Model, List Effect )
+click id request model =
     case id of
         History.Types.PullButton ->
             let

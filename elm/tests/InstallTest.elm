@@ -5,6 +5,7 @@ import Expect
 import Install
 import Install.Types
 import Test exposing (Test)
+import TestEvent
 
 
 gib : Int
@@ -41,14 +42,14 @@ stick =
 listed : Install.Model
 listed =
     Install.init
-        |> Install.onAppOpen
-        |> Tuple.first
+        |> Install.onAppOpen TestEvent.event
+        |> .model
         |> Install.disksListed [ nvme, stick ]
 
 
 click : Install.Types.UiId -> Install.Model -> Install.Model
 click id model =
-    Install.onClick id model |> Tuple.first
+    (Install.onClick TestEvent.event id model).model
 
 
 suite : Test
@@ -65,14 +66,14 @@ suite =
                 Expect.equal False (Install.fromUsbStick installed)
             )
         , Test.test "opening it lists the disks"
-            (\_ -> Install.onAppOpen Install.init |> Tuple.second |> Expect.equal [ Effect.ListDisks ])
+            (\_ -> (Install.onAppOpen TestEvent.event Install.init).effects |> Expect.equal [ Effect.ListDisks ])
         , Test.test "installing in free space sends the disk's layout back"
             (\_ ->
                 listed
                     |> click (Install.Types.RegionButton "nvme0n1" (1048576 + gib // 2 + 50 * gib))
                     |> click Install.Types.InstallButton
-                    |> Install.onClick Install.Types.ConfirmButton
-                    |> Tuple.second
+                    |> Install.onClick TestEvent.event Install.Types.ConfirmButton
+                    |> .effects
                     |> Expect.equal
                         [ Effect.Install { disk = "nvme0n1", layout = "abc", target = Install.Types.FreeSpace (1048576 + gib // 2 + 50 * gib), keepData = True } ]
             )
@@ -95,8 +96,8 @@ suite =
             (\_ ->
                 listed
                     |> click (Install.Types.WholeDiskButton "nvme0n1")
-                    |> Install.onClick Install.Types.ConfirmButton
-                    |> Tuple.second
+                    |> Install.onClick TestEvent.event Install.Types.ConfirmButton
+                    |> .effects
                     |> Expect.equal []
             )
         , Test.test "sizes read like a disk's label"

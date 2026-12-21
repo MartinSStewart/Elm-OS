@@ -1,5 +1,6 @@
 module MidiFileTest exposing (suite)
 
+import App
 import Audio
 import Bytes exposing (Bytes)
 import Bytes.Encode
@@ -11,6 +12,7 @@ import MidiViewer.MidiFile
 import MidiViewer.Songs
 import MidiViewer.Types
 import Test exposing (Test)
+import TestEvent
 import Time
 
 
@@ -84,7 +86,7 @@ position now model =
 
 click : Maybe Time.Posix -> MidiViewer.Types.UiId -> MidiViewer.Model -> MidiViewer.Model
 click now id model =
-    MidiViewer.onClick now id model |> Tuple.first
+    (MidiViewer.onClick (timed now) id model).model
 
 
 {-| Opening a file from a stick: the effects of each click, and the model after.
@@ -94,8 +96,11 @@ browse steps =
     List.foldl
         (\( id, answer ) ( effects, model ) ->
             let
+                clickedUpdate =
+                    MidiViewer.onClick (timed (at 0)) id model
+
                 ( clicked, new ) =
-                    MidiViewer.onClick (at 0) id model
+                    ( clickedUpdate.model, clickedUpdate.effects )
             in
             ( effects ++ [ new ]
             , case answer of
@@ -260,3 +265,12 @@ suite =
                     |> Expect.equal (Err "This isn't a MIDI file (it doesn't start with MThd).")
             )
         ]
+
+
+timed : Maybe Time.Posix -> App.Event
+timed now =
+    let
+        event =
+            TestEvent.event
+    in
+    { event | time = now }

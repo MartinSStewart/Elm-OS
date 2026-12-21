@@ -1,6 +1,5 @@
 module Code exposing
     ( Model
-    , acceptSuggestion
     , actionsKey
     , afterEvent
     , appSize
@@ -8,16 +7,11 @@ module Code exposing
     , buildUpdate
     , changeDrawings
     , checkoutCommit
-    , closeActions
     , ctrlClick
     , cursorBack
     , cursorForward
     , drawingAt
     , drawingUsages
-    , findChanged
-    , findKeyDown
-    , findShown
-    , findText
     , forgetPushed
     , githubToken
     , goToLine
@@ -27,27 +21,19 @@ module Code exposing
     , keyTyped
     , localTypes
     , migrationNeeded
-    , moduleSearchKey
     , moduleSearchResults
     , moduleSearchText
-    , moduleSearchTyped
     , modulesToCommit
-    , moveSuggestion
-    , moveTargetKey
     , moveTargetText
-    , moveTargetTyped
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
     , openActions
-    , openFind
     , programStarted
     , reloadShown
-    , renameKey
-    , resetSuggestion
     , runningCommit
     , save
-    , saveShown
     , shiftPressed
     , style
     , syncChanges
@@ -112,6 +98,7 @@ import Set exposing (Set)
 import SourceCode
 import Sprite
 import TextInput
+import Time
 import TypeCheck
 import TypeCheck.Run
 import Ui
@@ -486,27 +473,246 @@ saveModule name text model =
 
 {-| The window opened: keys go to the text box, if a module is shown.
 -}
-onAppOpen : Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
-onAppOpen uiState model =
+onAppOpen : App.Event -> Model -> App.Update Model Effect
+onAppOpen event model =
     case model.module_ of
         Just _ ->
-            ( model, Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState )
+            App.unchanged event model |> App.focus (Just (UiId.Code Code.Types.Input))
 
         Nothing ->
-            ( model, uiState )
+            App.unchanged event model
 
 
 {-| The window closed.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    model
+onAppClose : App.Event -> Model -> App.Update Model Effect
+onAppClose =
+    App.unchanged
 
 
-{-| A click on one of the app's elements. Opening a module puts its text in the text
-box, so this takes and gives the UI's state too, and the text box's current text.
+{-| A click on one of the app's elements. Takes the pictures Paint and the Vector editor
+saved, and the type check.
 -}
-onClick :
+onClick : List Drawing.Saved -> TypeCheck.TypeCheckCache -> App.Event -> Code.Types.UiId -> Model -> App.Update Model Effect
+onClick pictures typeCheck event id model =
+    let
+        ( code, uiState, effects ) =
+            click pictures id (style event.size model) typeCheck event.uiState model
+    in
+    { model = code, uiState = uiState, clipboard = event.clipboard, effects = effects }
+
+
+{-| A key typed in one of the app's boxes. Takes the type check.
+-}
+onKey : TypeCheck.TypeCheckCache -> App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+onKey typeCheck event press model =
+    let
+        boxStyle : CodeEditor.Style
+        boxStyle =
+            style event.size model
+
+        focused : Code.Types.UiId -> Bool
+        focused id =
+            event.uiState.focus == Just (UiId.Code id)
+
+        -- What a key the box's own handling (the menu's, the search's...) left does: it
+        -- edits the box.
+        typed : Code.Types.UiId -> { secret : Bool } -> App.Update Model Effect
+        typed id secret =
+            App.singleLineKey secret (UiId.Code id) event press model
+
+        handled : Maybe ( Model, Ui.Model UiId ) -> (() -> App.Update Model Effect) -> App.Update Model Effect
+        handled maybe otherwise =
+            case maybe of
+                Just ( code, uiState ) ->
+                    { model = code, uiState = uiState, clipboard = event.clipboard, effects = [] }
+
+                Nothing ->
+                    otherwise ()
+    in
+    if focused Code.Types.Input then
+        handled (actionsKey boxStyle typeCheck press.key event.uiState model)
+            (\() -> textBoxKey typeCheck boxStyle event press.key (closeActions model))
+
+    else if focused Code.Types.MoveTargetInput then
+        handled (moveTargetKey boxStyle press.key event.uiState model)
+            (\() ->
+                let
+                    update =
+                        typed Code.Types.MoveTargetInput { secret = False }
+                in
+                { update | model = moveTargetTyped update.model }
+            )
+
+    else if focused Code.Types.ModuleSearchInput then
+        handled (moduleSearchKey press.key event.uiState model)
+            (\() ->
+                let
+                    update =
+                        typed Code.Types.ModuleSearchInput { secret = False }
+                in
+                { update | model = moduleSearchTyped update.model }
+            )
+
+    else if focused Code.Types.RenameInput then
+        handled (renameKey boxStyle press.key event.uiState model)
+            (\() -> typed Code.Types.RenameInput { secret = False })
+
+    else if findShown model && (focused Code.Types.FindInput || focused Code.Types.ReplaceInput) then
+        findBoxKey boxStyle (focused Code.Types.FindInput) event press model
+
+    else if model.committing && focused Code.Types.TokenInput then
+        typed Code.Types.TokenInput { secret = True }
+
+    else if model.committing && focused Code.Types.MessageInput then
+        typed Code.Types.MessageInput { secret = False }
+
+    else
+        App.unchanged event model
+
+
+{-| A key typed in the find or replace box: the bar's own keys (Escape, Enter), and for the
+rest the box's, going on to the next match when the find box's text changes.
+-}
+findBoxKey : CodeEditor.Style -> Bool -> App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+findBoxKey boxStyle inFindBox event press model =
+    case findKeyDown boxStyle inFindBox event.shift press.key model event.uiState of
+        Just ( code, uiState ) ->
+            { model = code, uiState = uiState, clipboard = event.clipboard, effects = [] }
+
+        Nothing ->
+            let
+                box : Code.Types.UiId
+                box =
+                    if inFindBox then
+                        Code.Types.FindInput
+
+                    else
+                        Code.Types.ReplaceInput
+
+                typed : App.Update Model Effect
+                typed =
+                    App.singleLineKey { secret = False } (UiId.Code box) event press model
+            in
+            if inFindBox && findText typed.uiState /= findText event.uiState then
+                { typed | uiState = findChanged boxStyle typed.uiState }
+
+            else
+                typed
+
+
+{-| A key for the code (with the Alt+Enter menu closed): Ctrl+Up and Down pick a
+suggestion while any show, Tab takes it, Ctrl+S saves, Ctrl+F finds, Alt+Enter shows the
+menu, Alt+Shift+Left and Right go through the cursor's history, and the rest go to the
+text box.
+-}
+textBoxKey : TypeCheck.TypeCheckCache -> CodeEditor.Style -> App.Event -> Keyboard.Key -> Model -> App.Update Model Effect
+textBoxKey typeCheck boxStyle event key model =
+    let
+        moved : Maybe Model
+        moved =
+            if event.ctrl && key == Keyboard.ArrowUp then
+                moveSuggestion -1 typeCheck event.uiState model
+
+            else if event.ctrl && key == Keyboard.ArrowDown then
+                moveSuggestion 1 typeCheck event.uiState model
+
+            else
+                Nothing
+
+        withUiState : ( Model, Ui.Model UiId ) -> App.Update Model Effect
+        withUiState ( code, uiState ) =
+            { model = code, uiState = uiState, clipboard = event.clipboard, effects = [] }
+
+        -- The suggestion picked goes back to the first after any other key.
+        reset : Model
+        reset =
+            resetSuggestion model
+    in
+    case moved of
+        Just code ->
+            App.unchanged event code
+
+        Nothing ->
+            if event.alt && key == Keyboard.Enter then
+                App.unchanged event (openActions event.uiState reset)
+
+            else if key == Keyboard.Tab && not event.ctrl && not event.alt && not event.shift then
+                case acceptSuggestion boxStyle typeCheck event.uiState model of
+                    Just uiState ->
+                        withUiState ( reset, uiState )
+
+                    Nothing ->
+                        editorKey boxStyle event key reset
+
+            else if event.ctrl && key == Keyboard.Character "s" then
+                withUiState (saveShown boxStyle event.uiState reset)
+
+            else if event.ctrl && key == Keyboard.Character "f" then
+                withUiState (openFind event.size event.uiState reset)
+
+            else if event.alt && event.shift && key == Keyboard.ArrowLeft then
+                -- Back to where the cursor was before it last jumped (and Right goes on again).
+                withUiState (cursorBack boxStyle event.uiState reset)
+
+            else if event.alt && event.shift && key == Keyboard.ArrowRight then
+                withUiState (cursorForward boxStyle event.uiState reset)
+
+            else
+                editorKey boxStyle event key reset
+
+
+{-| A key for the text box itself. Its copies go in the same clipboard as the other
+boxes'.
+-}
+editorKey : CodeEditor.Style -> App.Event -> Keyboard.Key -> Model -> App.Update Model Effect
+editorKey boxStyle event key model =
+    let
+        id : UiId
+        id =
+            UiId.Code Code.Types.Input
+
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor id event.uiState
+
+        now : Time.Posix
+        now =
+            Maybe.withDefault (Time.millisToPosix 0) event.time
+
+        unchanged : App.Update Model Effect
+        unchanged =
+            App.unchanged event model
+    in
+    if not event.ctrl && key == Keyboard.Escape then
+        App.focus Nothing unchanged
+
+    else if event.ctrl && key == Keyboard.Character "v" then
+        { unchanged
+            | uiState =
+                Ui.insertElement id
+                    (Ui.CodeEditorState (CodeEditor.chunkEdit now editor (CodeEditor.paste boxStyle event.clipboard editor)))
+                    event.uiState
+        }
+
+    else
+        let
+            ( typedRaw, outMsg ) =
+                CodeEditor.keyMsg boxStyle event.ctrl event.shift key editor
+        in
+        { unchanged
+            | uiState = Ui.insertElement id (Ui.CodeEditorState (CodeEditor.chunkEdit now editor typedRaw)) event.uiState
+            , clipboard =
+                case outMsg of
+                    TextInput.CopyText text ->
+                        text
+
+                    TextInput.NoOutMsg ->
+                        event.clipboard
+        }
+
+
+click :
     List Drawing.Saved
     -> Code.Types.UiId
     -> CodeEditor.Style
@@ -514,7 +720,7 @@ onClick :
     -> Ui.Model UiId
     -> Model
     -> ( Model, Ui.Model UiId, List Effect )
-onClick pictures id boxStyle typeCheck uiState model =
+click pictures id boxStyle typeCheck uiState model =
     let
         -- A click anywhere but in the Alt+Enter menu closes it.
         inMenu : Bool

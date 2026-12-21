@@ -1,6 +1,7 @@
 module Paint exposing
     ( Canvas
     , Model
+    , Out(..)
     , Saved
     , Stroke
     , chooseColor
@@ -12,6 +13,7 @@ module Paint exposing
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
     , panBy
     , pixelAt
     , redo
@@ -24,7 +26,6 @@ module Paint exposing
     , startStroke
     , strokeBy
     , undo
-    , undoOrRedo
     , view
     , wheel
     )
@@ -56,6 +57,7 @@ import Dict exposing (Dict)
 import Drawing
 import Hex
 import Image exposing (Image)
+import Keyboard
 import LargeData
 import Paint.ColorSpace
 import Paint.Types
@@ -1165,20 +1167,81 @@ openPicture windowSize width height pixels model =
 
 {-| The window opened: no stroke or pan carries over from before it closed.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    { model | stroke = Nothing, panning = False }
+onAppOpen : App.Event -> Model -> App.Update Model Out
+onAppOpen event model =
+    App.unchanged event { model | stroke = Nothing, panning = False }
 
 
 {-| The window closed: a stroke or pan in progress ends.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    { model | stroke = Nothing, panning = False }
+onAppClose : App.Event -> Model -> App.Update Model Out
+onAppClose event model =
+    App.unchanged event { model | stroke = Nothing, panning = False }
 
 
-onClick : Coord Units.UiPixels -> Paint.Types.UiId -> Model -> Model
-onClick windowSize id model =
+{-| What Paint asks of the OS.
+-}
+type Out
+    = -- Show the place the open picture is used at (in its list of them) in the Code app.
+      OpenUsage Int
+
+
+{-| A click on one of the app's elements. Save saves the picture with the name typed in
+the name box, which Ui keeps.
+-}
+onClick : App.Event -> Paint.Types.UiId -> Model -> App.Update Model Out
+onClick event id model =
+    case id of
+        Paint.Types.SaveButton ->
+            App.unchanged event (save (Ui.getTextInput nameId event.uiState |> .current |> .text) model)
+
+        Paint.Types.NameInput ->
+            App.unchanged event model |> App.focus (Just nameId)
+
+        Paint.Types.SavedButton name ->
+            let
+                opened : App.Update Model Out
+                opened =
+                    App.unchanged event (click event.size id model)
+            in
+            { opened | uiState = Ui.insertElement nameId (Ui.TextInputState (TextInput.withText name)) opened.uiState }
+
+        Paint.Types.UsageButton index ->
+            App.unchanged event model |> App.withEffects [ OpenUsage index ]
+
+        _ ->
+            App.unchanged event (click event.size id model)
+
+
+{-| A key: in the name box, Enter saves; otherwise Ctrl+Z undoes and Ctrl+Y (or
+Ctrl+Shift+Z) redoes.
+-}
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Out
+onKey event press model =
+    if event.uiState.focus == Just nameId then
+        if press.key == Keyboard.Enter && not event.ctrl then
+            onClick event Paint.Types.SaveButton model |> App.focus Nothing
+
+        else
+            App.singleLineKey { secret = False } nameId event press model
+
+    else if event.ctrl && (press.key == Keyboard.Character "z" || press.key == Keyboard.Character "Z") then
+        App.unchanged event (undoOrRedo event.shift model)
+
+    else if event.ctrl && (press.key == Keyboard.Character "y" || press.key == Keyboard.Character "Y") then
+        App.unchanged event (redo model)
+
+    else
+        App.unchanged event model
+
+
+nameId : UiId
+nameId =
+    UiId.Paint Paint.Types.NameInput
+
+
+click : Coord Units.UiPixels -> Paint.Types.UiId -> Model -> Model
+click windowSize id model =
     case id of
         Paint.Types.SaveButton ->
             -- Main saves, with the name typed in NameInput.

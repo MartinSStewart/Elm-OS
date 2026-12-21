@@ -1,6 +1,10 @@
 module News exposing
     ( decoder
     , lastDays
+    , onAppClose
+    , onAppOpen
+    , onClick
+    , onKey
     , parseWikitext
     , request
     , view
@@ -24,6 +28,7 @@ Main asks the host for it with `request`, and `decoder` reads the answer's body.
 
 -}
 
+import App
 import Color exposing (Color)
 import Coord
 import Date exposing (Date)
@@ -1084,3 +1089,55 @@ mergeText parts =
 
         [] ->
             []
+
+
+{-| The window opened: asks for the last two days' news, as the request `requestId`,
+showing the ones there are until they come.
+-}
+onAppOpen : String -> App.Event -> News.Types.NewsState -> App.Update News.Types.NewsState Effect
+onAppOpen requestId event model =
+    case model of
+        News.Types.LoadingNews _ ->
+            App.unchanged event model
+
+        News.Types.LoadedNews days ->
+            load requestId (Just days) event
+
+        News.Types.NewsNotRequested ->
+            load requestId Nothing event
+
+        News.Types.NewsFailed _ ->
+            load requestId Nothing event
+
+
+load : String -> Maybe (List News.Types.Day) -> App.Event -> App.Update News.Types.NewsState Effect
+load requestId old event =
+    App.unchanged event (News.Types.LoadingNews old)
+        |> App.withEffects
+            (case event.time of
+                Just time ->
+                    [ request
+                        requestId
+                        [ Date.fromPosix Time.utc time
+                        , Date.fromPosix Time.utc time |> Date.add Date.Days -1
+                        ]
+                    ]
+
+                Nothing ->
+                    []
+            )
+
+
+onAppClose : App.Event -> News.Types.NewsState -> App.Update News.Types.NewsState Effect
+onAppClose =
+    App.unchanged
+
+
+onClick : App.Event -> News.Types.UiId -> News.Types.NewsState -> App.Update News.Types.NewsState Effect
+onClick =
+    App.ignoreClick
+
+
+onKey : App.Event -> App.KeyPress -> News.Types.NewsState -> App.Update News.Types.NewsState Effect
+onKey =
+    App.ignoreKey

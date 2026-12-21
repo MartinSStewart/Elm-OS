@@ -8,6 +8,7 @@ module Install exposing
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
     , programStarted
     , sizeText
     , statusUpdate
@@ -78,20 +79,30 @@ minimumBytes =
 
 {-| The window opened: list the disks again.
 -}
-onAppOpen : Model -> ( Model, List Effect )
-onAppOpen model =
-    ( model, [ Effect.ListDisks ] )
+onAppOpen : App.Event -> Model -> App.Update Model Effect
+onAppOpen event model =
+    App.unchanged event model |> App.withEffects [ Effect.ListDisks ]
 
 
 {-| The window closed: an install waiting to be confirmed is not.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    { model | confirming = False }
+onAppClose : App.Event -> Model -> App.Update Model Effect
+onAppClose event model =
+    App.unchanged event { model | confirming = False }
 
 
-onClick : Install.Types.UiId -> Model -> ( Model, List Effect )
-onClick id model =
+onClick : App.Event -> Install.Types.UiId -> Model -> App.Update Model Effect
+onClick event id model =
+    click id model |> App.updated event
+
+
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+onKey =
+    App.ignoreKey
+
+
+click : Install.Types.UiId -> Model -> ( Model, List Effect )
+click id model =
     case id of
         Install.Types.RefreshButton ->
             ( { model | confirming = False }, [ Effect.ListDisks ] )

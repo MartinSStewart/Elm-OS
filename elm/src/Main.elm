@@ -37,7 +37,6 @@ import CodeEditor
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Cursor exposing (Cursor)
-import Date
 import DebugInfo
 import DebugInfo.Types
 import Display exposing (Display)
@@ -1549,13 +1548,13 @@ step event unnoted =
             else if Keyboard.isShift code then
                 if down && not repeat && appIsOpen UiId.CodeApp model2 && model2.uiState.focus == Just (UiId.Code Code.Types.Input) then
                     let
-                        ( codeApp, uiState ) =
+                        ( shifted, uiState ) =
                             Code.shiftPressed
                                 (Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) model2.time))
                                 model2.uiState
                                 model2.code
                     in
-                    ( { model2 | shift = down, code = codeApp, uiState = uiState }, [] )
+                    ( { model2 | shift = down, code = shifted, uiState = uiState }, [] )
 
                 else
                     ( { model2 | shift = down }, [] )
@@ -1607,183 +1606,13 @@ step event unnoted =
             else if model2.takingScreenshot /= Nothing && key == Keyboard.Escape then
                 ( { model2 | takingScreenshot = Nothing }, [] )
 
-            else if model2.uiState.focus == Just (UiId.Network Network.Types.PasswordInput) then
-                typeKey key model2
-
-            else if
-                model2.uiState.focus
-                    == Just (UiId.ModelViewer ModelViewer.Types.EditInput)
-                    && appIsOpen UiId.ModelViewerApp model2
-            then
-                ( modelViewerKey key model2, [] )
-
-            else if model2.uiState.focus == Just (UiId.Editor Editor.Types.Input) then
-                ( multilineKey (UiId.Editor Editor.Types.Input) (Editor.style (appUiSize UiId.EditorApp model2)) key model2, [] )
-
-            else if model2.uiState.focus == Just (UiId.Code Code.Types.Input) && appIsOpen UiId.CodeApp model2 then
-                case Code.actionsKey (codeStyle model2) model2.typeCheck key model2.uiState model2.code of
-                    Just ( codeApp, uiState ) ->
-                        ( { model2 | code = codeApp, uiState = uiState }, [] )
-
-                    Nothing ->
-                        codeKey key { model2 | code = Code.closeActions model2.code }
-
-            else if model2.uiState.focus == Just (UiId.Code Code.Types.MoveTargetInput) && appIsOpen UiId.CodeApp model2 then
-                case Code.moveTargetKey (codeStyle model2) key model2.uiState model2.code of
-                    Just ( codeApp, uiState ) ->
-                        ( { model2 | code = codeApp, uiState = uiState }, [] )
-
-                    Nothing ->
-                        let
-                            typed : Model
-                            typed =
-                                singleLineKey (UiId.Code Code.Types.MoveTargetInput) False key model2
-                        in
-                        ( { typed | code = Code.moveTargetTyped typed.code }, [] )
-
-            else if model2.uiState.focus == Just (UiId.Code Code.Types.ModuleSearchInput) && appIsOpen UiId.CodeApp model2 then
-                case Code.moduleSearchKey key model2.uiState model2.code of
-                    Just ( codeApp, uiState ) ->
-                        ( { model2 | code = codeApp, uiState = uiState }, [] )
-
-                    Nothing ->
-                        let
-                            typed : Model
-                            typed =
-                                singleLineKey (UiId.Code Code.Types.ModuleSearchInput) False key model2
-                        in
-                        ( { typed | code = Code.moduleSearchTyped typed.code }, [] )
-
-            else if model2.uiState.focus == Just (UiId.Code Code.Types.RenameInput) && appIsOpen UiId.CodeApp model2 then
-                case Code.renameKey (codeStyle model2) key model2.uiState model2.code of
-                    Just ( codeApp, uiState ) ->
-                        ( { model2 | code = codeApp, uiState = uiState }, [] )
-
-                    Nothing ->
-                        ( singleLineKey (UiId.Code Code.Types.RenameInput) False key model2, [] )
-
-            else if
-                appIsOpen UiId.CodeApp model2
-                    && Code.findShown model2.code
-                    && (model2.uiState.focus
-                            == Just (UiId.Code Code.Types.FindInput)
-                            || model2.uiState.focus
-                            == Just (UiId.Code Code.Types.ReplaceInput)
-                       )
-            then
-                ( codeFindKey key model2, [] )
-
-            else if
-                appIsOpen UiId.CodeApp model2
-                    && model2.code.committing
-                    && (model2.uiState.focus
-                            == Just (UiId.Code Code.Types.TokenInput)
-                            || model2.uiState.focus
-                            == Just (UiId.Code Code.Types.MessageInput)
-                       )
-            then
-                case model2.uiState.focus of
-                    Just focus ->
-                        ( singleLineKey focus (model2.uiState.focus == Just (UiId.Code Code.Types.TokenInput)) key model2
-                        , []
-                        )
-
-                    Nothing ->
-                        ( model2, [] )
-
-            else if model2.uiState.focus == Just (UiId.WebViewer WebViewer.Types.UrlInput) && appIsOpen UiId.WebViewerApp model2 then
-                webViewerKey key model2
-
-            else if emailFieldFocused model2 /= Nothing then
-                case emailFieldFocused model2 of
-                    Just field ->
-                        emailKey field key model2
-
-                    Nothing ->
-                        ( model2, [] )
-
-            else if
-                model2.uiState.focus
-                    == Just (UiId.AsciiCollab AsciiCollab.Types.GridArea)
-                    && appIsOpen UiId.AsciiCollabApp model2
-            then
-                AsciiCollab.key (appUiSize UiId.AsciiCollabApp model2) model2.ctrl key model2.asciiCollab
-                    |> Tuple.mapFirst (\a -> { model2 | asciiCollab = a })
-
-            else if midiInputFocused model2 then
-                ( midiInputKey key model2, [] )
-
-            else if drawingNameFocused model2 then
-                ( drawingNameKey key model2, [] )
-
-            else if key == Keyboard.Spacebar && midiSpacebar model2 then
-                ( { model2 | midiViewer = MidiViewer.spacebar model2.time model2.midiViewer }, [] )
-
-            else if
-                midiKeysGo model2
-                    && not model2.ctrl
-                    && not model2.alt
-                    && not repeat
-                    && MidiViewer.hotkey key model2.midiViewer
-                    /= Nothing
-            then
-                case MidiViewer.hotkey key model2.midiViewer of
-                    Just id ->
-                        MidiViewer.onClick model2.time id model2.midiViewer
-                            |> Tuple.mapFirst (\midiViewer -> { model2 | midiViewer = midiViewer })
-
-                    Nothing ->
-                        ( model2, [] )
-
-            else if model2.uiState.focus == Just (UiId.Calculator Calculator.Types.Panel) then
-                case ( model2.ctrl, Calculator.fromKeyboard key ) of
-                    ( False, Just key2 ) ->
-                        if repeat && key2 /= Calculator.Types.Backspace then
-                            ( model2, [] )
-
-                        else
-                            ( { model2 | calculator = Calculator.press key2 model2.calculator }, [] )
-
-                    _ ->
-                        ( model2, [] )
-
-            else if
-                appIsOpen UiId.VectorEditorApp model2
-                    && model2.ctrl
-                    && (key == Keyboard.Character "z" || key == Keyboard.Character "Z")
-                    && vectorCanvasUnderMouse model2
-                    /= Nothing
-            then
-                ( { model2 | vectorEditor = VectorEditor.undoOrRedo model2.shift model2.vectorEditor }, [] )
-
-            else if
-                appIsOpen UiId.VectorEditorApp model2
-                    && model2.ctrl
-                    && (key == Keyboard.Character "y" || key == Keyboard.Character "Y")
-                    && vectorCanvasUnderMouse model2
-                    /= Nothing
-            then
-                ( { model2 | vectorEditor = VectorEditor.redo model2.vectorEditor }, [] )
-
-            else if appIsOpen UiId.VectorEditorApp model2 && key == Keyboard.Delete && model2.uiState.focus == Nothing then
-                ( { model2 | vectorEditor = VectorEditor.deleteSelected model2.vectorEditor }, [] )
-
-            else if
-                appIsOpen UiId.PaintApp model2
-                    && model2.ctrl
-                    && (key == Keyboard.Character "z" || key == Keyboard.Character "Z")
-            then
-                ( { model2 | paint = Paint.undoOrRedo model2.shift model2.paint }, [] )
-
-            else if
-                appIsOpen UiId.PaintApp model2
-                    && model2.ctrl
-                    && (key == Keyboard.Character "y" || key == Keyboard.Character "Y")
-            then
-                ( { model2 | paint = Paint.redo model2.paint }, [] )
-
             else
-                ( model2, [] )
+                case keyTarget model2 of
+                    Just app ->
+                        signalApp (AppKey { key = key, repeat = repeat }) app model2
+
+                    Nothing ->
+                        ( model2, [] )
 
         Renderer renderer ->
             ( { model | renderer = Just renderer }, [] )
@@ -1803,7 +1632,7 @@ step event unnoted =
             reconnect { model | network = Network.gotScan networks model.network }
 
         WifiStatus status ->
-            whenOnline model { model | network = Network.gotStatus (passwordText model) status model.network }
+            whenOnline model { model | network = Network.gotStatus (Network.typedPassword model.uiState) status model.network }
 
         WiredLinks links ->
             whenOnline model { model | network = Network.gotWired links model.network }
@@ -1971,34 +1800,62 @@ it there if it is open on another one.
 click : Model -> UiId -> ( Model, List Effect )
 click model id =
     case id of
-        UiId.Network networkId ->
-            clickNetwork model networkId
+        UiId.Network appId ->
+            clickApp (networkApp model) appId model
 
-        UiId.Weather weatherId ->
-            case weatherId of
-                Weather.Types.RefreshButton ->
-                    fetchWeather model
+        UiId.Weather appId ->
+            clickApp (weatherApp model) appId model
 
-        UiId.Editor editorId ->
-            case editorId of
-                Editor.Types.Input ->
-                    ( model, [] )
+        UiId.Editor appId ->
+            clickApp (editorApp model) appId model
 
-                Editor.Types.Window ->
-                    -- A click on the window around the text still types into it.
-                    ( { model | uiState = Ui.setFocus (Just (UiId.Editor Editor.Types.Input)) model.uiState }, [] )
+        UiId.Code appId ->
+            clickApp (codeApp model) appId model
 
-        UiId.Code codeId ->
-            let
-                ( code, uiState, effects ) =
-                    Code.onClick (model.paint.saved ++ model.vectorEditor.saved) codeId (codeStyle model) model.typeCheck model.uiState model.code
-            in
-            ( { model | code = code, uiState = uiState }, effects )
+        UiId.DebugInfo appId ->
+            clickApp (debugApp model) appId model
 
-        UiId.DebugInfo debugId ->
-            case debugId of
-                DebugInfo.Types.RowsViewport ->
-                    ( model, [] )
+        UiId.Calculator appId ->
+            clickApp (calculatorApp model) appId model
+
+        UiId.TicTacToe appId ->
+            clickApp (ticTacToeApp model) appId model
+
+        UiId.News appId ->
+            clickApp (newsApp model) appId model
+
+        UiId.AsciiCollab appId ->
+            clickApp (asciiCollabApp model) appId model
+
+        UiId.HackerNews appId ->
+            clickApp (hackerNewsApp model) appId model
+
+        UiId.Email appId ->
+            clickApp (emailApp model) appId model
+
+        UiId.WebViewer appId ->
+            clickApp (webViewerApp model) appId model
+
+        UiId.Paint appId ->
+            clickApp (paintApp model) appId model
+
+        UiId.VectorEditor appId ->
+            clickApp (vectorEditorApp model) appId model
+
+        UiId.Install appId ->
+            clickApp (installApp model) appId model
+
+        UiId.History appId ->
+            clickApp (historyApp model) appId model
+
+        UiId.ModelViewer appId ->
+            clickApp (modelViewerApp model) appId model
+
+        UiId.MidiViewer appId ->
+            clickApp (midiViewerApp model) appId model
+
+        UiId.ScreenshotViewer appId ->
+            clickApp (screenshotViewerApp model) appId model
 
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
@@ -2067,111 +1924,8 @@ click model id =
               ]
             )
 
-        UiId.Calculator calculatorId ->
-            case calculatorId of
-                Calculator.Types.KeyButton key ->
-                    ( { model
-                        | calculator = Calculator.press key model.calculator
-                        , uiState = Ui.setFocus (Just (UiId.Calculator Calculator.Types.Panel)) model.uiState
-                      }
-                    , []
-                    )
-
-                Calculator.Types.Panel ->
-                    ( { model | uiState = Ui.setFocus (Just (UiId.Calculator Calculator.Types.Panel)) model.uiState }, [] )
-
-        UiId.TicTacToe ticTacToeId ->
-            case ticTacToeId of
-                TicTacToe.Types.NewGameButton ->
-                    ( { model
-                        | ticTacToe = TicTacToe.init
-                        , uiState = Ui.setFocus (Just (UiId.TicTacToe TicTacToe.Types.Panel)) model.uiState
-                      }
-                    , []
-                    )
-
-                TicTacToe.Types.Square i ->
-                    ( { model
-                        | ticTacToe = TicTacToe.press i model.ticTacToe
-                        , uiState = Ui.setFocus (Just (UiId.TicTacToe TicTacToe.Types.Panel)) model.uiState
-                      }
-                    , []
-                    )
-
-                TicTacToe.Types.Panel ->
-                    ( { model | uiState = Ui.setFocus (Just (UiId.TicTacToe TicTacToe.Types.Panel)) model.uiState }, [] )
-
-        UiId.News _ ->
-            ( model, [] )
-
         UiId.Lazy _ ->
             ( model, [] )
-
-        UiId.AsciiCollab asciiCollabId ->
-            asciiCollabClick asciiCollabId model model.uiState
-
-        UiId.HackerNews uiId2 ->
-            hackerNewsClick uiId2 model
-
-        UiId.Email uiId2 ->
-            emailClick uiId2 model
-
-        UiId.WebViewer uiId2 ->
-            webViewerClick uiId2 model
-
-        UiId.Paint (Paint.Types.UsageButton index) ->
-            openUsage Drawing.Painted index model
-
-        UiId.Paint uiId2 ->
-            ( paintClick uiId2 model, [] )
-
-        UiId.VectorEditor (VectorEditor.Types.UsageButton index) ->
-            openUsage Drawing.Vector index model
-
-        UiId.VectorEditor uiId2 ->
-            ( vectorEditorClick uiId2 model, [] )
-
-        UiId.Install uiId2 ->
-            Install.onClick uiId2 model.install |> Tuple.mapFirst (\install -> { model | install = install })
-
-        UiId.History uiId2 ->
-            History.onClick uiId2 (historyRequest model) model.history
-                |> Tuple.mapFirst (\history -> { model | history = history })
-
-        UiId.ModelViewer uiId2 ->
-            ( modelViewerClick uiId2 model, [] )
-
-        UiId.MidiViewer uiId2 ->
-            MidiViewer.onClick model.time uiId2 model.midiViewer
-                |> Tuple.mapFirst
-                    (\midiViewer ->
-                        { model
-                            | midiViewer = midiViewer
-                            , uiState =
-                                case uiId2 of
-                                    MidiViewer.Types.TempoInput ->
-                                        Ui.setFocus (Just (UiId.MidiViewer uiId2)) model.uiState
-
-                                    MidiViewer.Types.DelayInput ->
-                                        Ui.setFocus (Just (UiId.MidiViewer uiId2)) model.uiState
-
-                                    _ ->
-                                        model.uiState
-                        }
-                    )
-
-        UiId.ScreenshotViewer uiId2 ->
-            ( { model
-                | screenshotViewer =
-                    ScreenshotViewer.onClick
-                        (Display.uiScale (displayOf UiId.ScreenshotViewerApp model))
-                        (screenshotViewerArea model)
-                        model.screenshots
-                        uiId2
-                        model.screenshotViewer
-              }
-            , []
-            )
 
         UiId.UiSourceMapLine _ ->
             -- Its click goes to `openSource`, before any element's.
@@ -2242,180 +1996,14 @@ closeApp app model =
 -}
 onAppOpen : UiId.App -> Model -> ( Model, List Effect )
 onAppOpen app model =
-    case app of
-        UiId.AboutApp ->
-            ( model, [] )
-
-        UiId.NewsApp ->
-            case model.news of
-                News.Types.LoadingNews _ ->
-                    ( model, [] )
-
-                News.Types.LoadedNews days ->
-                    loadNews (Just days) model
-
-                News.Types.NewsNotRequested ->
-                    loadNews Nothing model
-
-                News.Types.NewsFailed _ ->
-                    loadNews Nothing model
-
-        UiId.HackerNewsApp ->
-            HackerNews.onAppOpen model.hackerNews
-                |> Tuple.mapBoth (\hackerNews -> { model | hackerNews = hackerNews }) (List.map hackerNewsEffect)
-
-        UiId.EmailApp ->
-            ( { model | email = Email.onAppOpen model.email }, [] )
-
-        UiId.WebViewerApp ->
-            ( { model | webViewer = WebViewer.onAppOpen model.webViewer }, [] )
-
-        UiId.AsciiCollabApp ->
-            AsciiCollab.onAppOpen model.asciiCollab
-                |> Tuple.mapFirst (\asciiCollab -> { model | asciiCollab = asciiCollab })
-
-        UiId.CalculatorApp ->
-            ( { model
-                | calculator = Calculator.onAppOpen model.calculator
-                , uiState = Ui.setFocus (Just (UiId.Calculator Calculator.Types.Panel)) model.uiState
-              }
-            , []
-            )
-
-        UiId.TicTacToeApp ->
-            ( { model
-                | ticTacToe = TicTacToe.onAppOpen model.ticTacToe
-                , uiState = Ui.setFocus (Just (UiId.TicTacToe TicTacToe.Types.Panel)) model.uiState
-              }
-            , []
-            )
-
-        UiId.PaintApp ->
-            ( { model | paint = Paint.onAppOpen model.paint }, [] )
-
-        UiId.VectorEditorApp ->
-            ( { model | vectorEditor = VectorEditor.onAppOpen model.vectorEditor }, [] )
-
-        UiId.EditorApp ->
-            ( { model | uiState = Ui.setFocus (Just (UiId.Editor Editor.Types.Input)) model.uiState }, [] )
-
-        UiId.CodeApp ->
-            let
-                ( code, uiState ) =
-                    Code.onAppOpen model.uiState model.code
-            in
-            ( { model | code = code, uiState = uiState }, [] )
-
-        UiId.ScreenshotViewerApp ->
-            ( { model | screenshotViewer = ScreenshotViewer.onAppOpen model.screenshotViewer }, [] )
-
-        UiId.InstallApp ->
-            Install.onAppOpen model.install |> Tuple.mapFirst (\install -> { model | install = install })
-
-        UiId.HistoryApp ->
-            History.onAppOpen (historyRequest model) model.history
-                |> Tuple.mapFirst (\history -> { model | history = history })
-
-        UiId.ModelViewerApp ->
-            ( { model | modelViewer = ModelViewer.onAppOpen model.modelViewer }, [] )
-
-        UiId.MidiViewerApp ->
-            ( { model | midiViewer = MidiViewer.onAppOpen model.midiViewer }, [] )
-
-        UiId.DebugApp ->
-            ( model, [] )
-
-        UiId.NetworkApp ->
-            ( { model | network = Network.onAppOpen model.network }, [] )
-
-        UiId.WeatherApp ->
-            ( model, [] )
-
-
-{-| Asks for the last two days' news, showing the `old` ones until they come.
--}
-loadNews : Maybe (List News.Types.Day) -> Model -> ( Model, List Effect )
-loadNews old model =
-    ( { model | news = News.Types.LoadingNews old }
-    , case model.time of
-        Just time ->
-            [ News.request
-                "news"
-                [ Date.fromPosix Time.utc time
-                , Date.fromPosix Time.utc time |> Date.add Date.Days -1
-                ]
-            ]
-
-        Nothing ->
-            []
-    )
+    signalApp AppOpened app model
 
 
 {-| What an app does as it closes. It is out of appDisplays already.
 -}
 onAppClose : UiId.App -> Model -> ( Model, List Effect )
 onAppClose app model =
-    case app of
-        UiId.AboutApp ->
-            ( model, [] )
-
-        UiId.NewsApp ->
-            ( model, [] )
-
-        UiId.HackerNewsApp ->
-            ( { model | hackerNews = HackerNews.onAppClose model.hackerNews }, [] )
-
-        UiId.EmailApp ->
-            ( { model | email = Email.onAppClose model.email }, [] )
-
-        UiId.WebViewerApp ->
-            ( { model | webViewer = WebViewer.onAppClose model.webViewer }, [] )
-
-        UiId.AsciiCollabApp ->
-            AsciiCollab.onAppClose model.asciiCollab
-                |> Tuple.mapFirst (\asciiCollab -> { model | asciiCollab = asciiCollab })
-
-        UiId.CalculatorApp ->
-            ( { model | calculator = Calculator.onAppClose model.calculator }, [] )
-
-        UiId.TicTacToeApp ->
-            ( { model | ticTacToe = TicTacToe.onAppClose model.ticTacToe }, [] )
-
-        UiId.PaintApp ->
-            ( { model | paint = Paint.onAppClose model.paint }, [] )
-
-        UiId.VectorEditorApp ->
-            ( { model | vectorEditor = VectorEditor.onAppClose model.vectorEditor }, [] )
-
-        UiId.EditorApp ->
-            ( model, [] )
-
-        UiId.CodeApp ->
-            ( { model | code = Code.onAppClose model.code }, [] )
-
-        UiId.ScreenshotViewerApp ->
-            ( { model | screenshotViewer = ScreenshotViewer.onAppClose model.screenshotViewer }, [] )
-
-        UiId.InstallApp ->
-            ( { model | install = Install.onAppClose model.install }, [] )
-
-        UiId.HistoryApp ->
-            ( { model | history = History.onAppClose model.history }, [] )
-
-        UiId.ModelViewerApp ->
-            ( { model | modelViewer = ModelViewer.onAppClose model.modelViewer }, [] )
-
-        UiId.MidiViewerApp ->
-            ( { model | midiViewer = MidiViewer.onAppClose model.time model.midiViewer }, [] )
-
-        UiId.DebugApp ->
-            ( model, [] )
-
-        UiId.NetworkApp ->
-            ( { model | network = Network.onAppClose model.network }, [] )
-
-        UiId.WeatherApp ->
-            ( model, [] )
+    signalApp AppClosed app model
 
 
 {-| The app an element belongs to, if any.
@@ -2552,37 +2140,6 @@ appIsOpen app model =
     SeqDict.member app model.appDisplays
 
 
-emailFieldFocused : Model -> Maybe Email.Types.Field
-emailFieldFocused model =
-    case model.uiState.focus of
-        Just (UiId.Email (Email.Types.InputField field)) ->
-            Just field
-
-        _ ->
-            Nothing
-
-
-{-| A click on one of the ASCII collab app's elements.
--}
-asciiCollabClick : AsciiCollab.Types.UiId -> Model -> Ui.Model UiId -> ( Model, List Effect )
-asciiCollabClick uiId model uiState =
-    let
-        ( asciiCollab, effects ) =
-            AsciiCollab.onClick uiId model.asciiCollab
-    in
-    ( { model
-        | asciiCollab = asciiCollab
-        , uiState =
-            if appIsOpen UiId.AsciiCollabApp model then
-                Ui.setFocus (Just (UiId.AsciiCollab AsciiCollab.Types.GridArea)) uiState
-
-            else
-                uiState
-      }
-    , effects
-    )
-
-
 {-| A link that is not to Hacker News opens in the website viewer, which opens if it
 isn't already.
 -}
@@ -2618,158 +2175,11 @@ openInWebViewer url model =
     )
 
 
-{-| A click on one of the Hacker News app's elements.
--}
-hackerNewsClick : HackerNews.Types.UiId -> Model -> ( Model, List Effect )
-hackerNewsClick uiId model =
-    HackerNews.onClick uiId model.hackerNews
-        |> Tuple.mapBoth (\hackerNews -> { model | hackerNews = hackerNews }) (List.map hackerNewsEffect)
-
-
 hackerNewsEffect : HackerNews.Effect -> Effect
 hackerNewsEffect effect =
     case effect of
         HackerNews.HttpRequest requestId url ->
             httpGet (HackerNewsRequest requestId) url
-
-
-{-| A click on one of the website viewer's elements. The address box and Go button
-need the text typed in the box, which Ui keeps.
--}
-webViewerClick : WebViewer.Types.UiId -> Model -> ( Model, List Effect )
-webViewerClick uiId model =
-    case uiId of
-        WebViewer.Types.UrlInput ->
-            ( { model | uiState = Ui.setFocus (Just (UiId.WebViewer uiId)) model.uiState }, [] )
-
-        WebViewer.Types.GoButton ->
-            webViewerGo model
-
-        _ ->
-            ( { model | webViewer = WebViewer.onClick uiId model.webViewer }, [] )
-
-
-{-| Loads the page whose address is in the box.
--}
-webViewerGo : Model -> ( Model, List Effect )
-webViewerGo model =
-    let
-        typed : String
-        typed =
-            Ui.getTextInput (UiId.WebViewer WebViewer.Types.UrlInput) model.uiState |> .current |> .text
-
-        ( webViewer, request ) =
-            WebViewer.go typed model.webViewer
-    in
-    ( { model | webViewer = webViewer }
-    , case request of
-        Just ( request2, url ) ->
-            [ httpGet (WebViewerRequest request2) url ]
-
-        Nothing ->
-            []
-    )
-
-
-{-| A key typed in the website viewer's address box.
--}
-webViewerKey : Keyboard.Key -> Model -> ( Model, List Effect )
-webViewerKey key model =
-    let
-        id : UiId
-        id =
-            UiId.WebViewer WebViewer.Types.UrlInput
-    in
-    case ( model.ctrl, key ) of
-        ( False, Keyboard.Enter ) ->
-            webViewerGo model
-
-        ( False, Keyboard.Escape ) ->
-            ( { model | uiState = Ui.setFocus Nothing model.uiState }, [] )
-
-        ( True, Keyboard.Character "v" ) ->
-            ( { model
-                | uiState =
-                    Ui.updateElement
-                        id
-                        (\maybe ->
-                            TextInput.paste
-                                model.clipboard
-                                (case maybe of
-                                    Just (Ui.TextInputState state) ->
-                                        state
-
-                                    _ ->
-                                        TextInput.init
-                                )
-                                |> Ui.TextInputState
-                                |> Just
-                        )
-                        model.uiState
-              }
-            , []
-            )
-
-        _ ->
-            let
-                ( state, outMsg ) =
-                    TextInput.keyMsg model.ctrl model.shift key (Ui.getTextInput id model.uiState)
-            in
-            ( { model
-                | uiState = Ui.insertElement id (Ui.TextInputState state) model.uiState
-                , clipboard =
-                    case outMsg of
-                        TextInput.CopyText text ->
-                            text
-
-                        TextInput.NoOutMsg ->
-                            model.clipboard
-              }
-            , []
-            )
-
-
-{-| A key typed in the one-line text box `id`: Escape leaves it, Ctrl+V pastes, and the
-rest edits it. What's copied out of a `secret` box (a token) doesn't go on the clipboard.
--}
-singleLineKey : UiId -> Bool -> Keyboard.Key -> Model -> Model
-singleLineKey id secret key model =
-    case ( model.ctrl, key ) of
-        ( False, Keyboard.Escape ) ->
-            { model | uiState = Ui.setFocus Nothing model.uiState }
-
-        ( True, Keyboard.Character "v" ) ->
-            { model
-                | uiState =
-                    Ui.insertElement id
-                        (Ui.TextInputState
-                            (TextInput.paste
-                                (String.replace "\n" " " model.clipboard)
-                                (Ui.getTextInput id model.uiState)
-                            )
-                        )
-                        model.uiState
-            }
-
-        _ ->
-            let
-                ( state, outMsg ) =
-                    TextInput.keyMsg model.ctrl model.shift key (Ui.getTextInput id model.uiState)
-            in
-            { model
-                | uiState = Ui.insertElement id (Ui.TextInputState state) model.uiState
-                , clipboard =
-                    case outMsg of
-                        TextInput.CopyText text ->
-                            if secret then
-                                model.clipboard
-
-                            else
-                                text
-
-                        TextInput.NoOutMsg ->
-                            model.clipboard
-            }
 
 
 dragSelectWebViewer : UiId -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
@@ -2795,154 +2205,6 @@ dragSelectWebViewer focus mouse position model =
                 )
                 model.uiState
     }
-
-
-{-| A click on one of the email app's elements. The form's boxes and Link button need
-the text typed in them, which Ui keeps.
--}
-emailClick : Email.Types.UiId -> Model -> ( Model, List Effect )
-emailClick uiId model =
-    case uiId of
-        Email.Types.InputField _ ->
-            ( { model | uiState = Ui.setFocus (Just (UiId.Email uiId)) model.uiState }, [] )
-
-        Email.Types.LinkButton ->
-            linkEmail model
-
-        _ ->
-            Email.onClick uiId model.email |> Tuple.mapFirst (\email -> { model | email = email })
-
-
-{-| Links the account the form describes, if the address and password are filled in.
--}
-linkEmail : Model -> ( Model, List Effect )
-linkEmail model =
-    let
-        typed : Email.Types.Field -> String
-        typed field =
-            Ui.getTextInput (UiId.Email (Email.Types.InputField field)) model.uiState |> .current |> .text |> String.trim
-
-        address : String
-        address =
-            typed Email.Types.AddressField
-
-        password : String
-        password =
-            Ui.getTextInput (UiId.Email (Email.Types.InputField Email.Types.PasswordField)) model.uiState
-                |> .current
-                |> .text
-    in
-    if String.contains "@" address && not (String.isEmpty password) then
-        Email.link
-            { server =
-                case typed Email.Types.ServerField of
-                    "" ->
-                        Email.serverFor address
-
-                    server ->
-                        server
-            , address = address
-            , password = password
-            }
-            model.email
-            |> Tuple.mapFirst (\email -> { model | email = email })
-
-    else
-        let
-            email : Email.Model
-            email =
-                model.email
-        in
-        ( { model | email = { email | error = Just "Type your email address and an app password." } }, [] )
-
-
-emailStyle : Email.Types.Field -> TextInput.Style
-emailStyle field =
-    case field of
-        Email.Types.PasswordField ->
-            Email.passwordStyle
-
-        _ ->
-            Email.inputStyle
-
-
-{-| A key typed in the email form's box `field`.
--}
-emailKey : Email.Types.Field -> Keyboard.Key -> Model -> ( Model, List Effect )
-emailKey field key model =
-    let
-        id : UiId
-        id =
-            UiId.Email (Email.Types.InputField field)
-
-        nextField : Email.Types.Field
-        nextField =
-            case field of
-                Email.Types.AddressField ->
-                    Email.Types.PasswordField
-
-                Email.Types.PasswordField ->
-                    Email.Types.ServerField
-
-                Email.Types.ServerField ->
-                    Email.Types.AddressField
-    in
-    case ( model.ctrl, key ) of
-        ( False, Keyboard.Enter ) ->
-            linkEmail model
-
-        ( False, Keyboard.Tab ) ->
-            ( { model | uiState = Ui.setFocus (Just (UiId.Email (Email.Types.InputField nextField))) model.uiState }
-            , []
-            )
-
-        ( False, Keyboard.Escape ) ->
-            ( { model | uiState = Ui.setFocus Nothing model.uiState }, [] )
-
-        ( True, Keyboard.Character "v" ) ->
-            ( { model
-                | uiState =
-                    Ui.updateElement
-                        id
-                        (\maybe ->
-                            TextInput.paste
-                                model.clipboard
-                                (case maybe of
-                                    Just (Ui.TextInputState state) ->
-                                        state
-
-                                    _ ->
-                                        TextInput.init
-                                )
-                                |> Ui.TextInputState
-                                |> Just
-                        )
-                        model.uiState
-              }
-            , []
-            )
-
-        _ ->
-            let
-                ( state, outMsg ) =
-                    TextInput.keyMsg model.ctrl model.shift key (Ui.getTextInput id model.uiState)
-            in
-            ( { model
-                | uiState = Ui.insertElement id (Ui.TextInputState state) model.uiState
-                , clipboard =
-                    case outMsg of
-                        TextInput.CopyText text ->
-                            if field == Email.Types.PasswordField then
-                                model.clipboard
-
-                            else
-                                text
-
-                        TextInput.NoOutMsg ->
-                            model.clipboard
-              }
-            , []
-            )
 
 
 dragSelectMidi : UiId -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
@@ -2980,7 +2242,7 @@ dragSelectEmail focus mouse position model =
                         focus
                         (\maybe ->
                             TextInput.mouseDownMove
-                                (emailStyle field)
+                                (Email.fieldStyle field)
                                 mouse
                                 position
                                 (case maybe of
@@ -3268,17 +2530,23 @@ openDrawing function model =
     case ( named model.paint.saved, named model.vectorEditor.saved ) of
         ( Just name, _ ) ->
             let
-                ( opened, effects ) =
+                ( opened, openEffects ) =
                     openApp UiId.PaintApp (mouseDisplay model) model
+
+                ( shown, effects ) =
+                    clickApp (paintApp opened) (Paint.Types.SavedButton name) opened
             in
-            Just ( paintClick (Paint.Types.SavedButton name) opened, effects )
+            Just ( shown, openEffects ++ effects )
 
         ( Nothing, Just name ) ->
             let
-                ( opened, effects ) =
+                ( opened, openEffects ) =
                     openApp UiId.VectorEditorApp (mouseDisplay model) model
+
+                ( shown, effects ) =
+                    clickApp (vectorEditorApp opened) (VectorEditor.Types.SavedButton name) opened
             in
-            Just ( vectorEditorClick (VectorEditor.Types.SavedButton name) opened, effects )
+            Just ( shown, openEffects ++ effects )
 
         ( Nothing, Nothing ) ->
             Nothing
@@ -3376,79 +2644,6 @@ shownUsages kind model =
         |> Maybe.map (\name -> Ui.lazy3 model.lazyCache usagesBox kind name model.code.saved)
 
 
-{-| A click in Paint. Save keeps the canvas under the name typed (and opening a saved
-picture puts its name there), and Drawings follows the saved pictures.
--}
-paintClick : Paint.Types.UiId -> Model -> Model
-paintClick uiId model =
-    let
-        nameId : UiId
-        nameId =
-            UiId.Paint Paint.Types.NameInput
-
-        paint : Paint.Model
-        paint =
-            case uiId of
-                Paint.Types.SaveButton ->
-                    Paint.save (Ui.getTextInput nameId model.uiState |> .current |> .text) model.paint
-
-                _ ->
-                    Paint.onClick (appUiSize UiId.PaintApp model) uiId model.paint
-
-        uiState : Ui.Model UiId
-        uiState =
-            case uiId of
-                Paint.Types.NameInput ->
-                    Ui.setFocus (Just nameId) model.uiState
-
-                Paint.Types.SavedButton name ->
-                    Ui.insertElement nameId (Ui.TextInputState (TextInput.withText name)) model.uiState
-
-                _ ->
-                    model.uiState
-    in
-    drawingsChanged Drawing.Painted
-        model.paint.saved
-        paint.saved
-        { model | paint = paint, uiState = uiState }
-
-
-{-| A click in the Vector editor, like `paintClick`.
--}
-vectorEditorClick : VectorEditor.Types.UiId -> Model -> Model
-vectorEditorClick uiId model =
-    let
-        nameId : UiId
-        nameId =
-            UiId.VectorEditor VectorEditor.Types.NameInput
-
-        vectorEditor : VectorEditor.Model
-        vectorEditor =
-            case uiId of
-                VectorEditor.Types.SaveButton ->
-                    VectorEditor.save (Ui.getTextInput nameId model.uiState |> .current |> .text) model.vectorEditor
-
-                _ ->
-                    VectorEditor.onClick uiId model.vectorEditor
-
-        uiState : Ui.Model UiId
-        uiState =
-            case uiId of
-                VectorEditor.Types.NameInput ->
-                    Ui.setFocus (Just nameId) model.uiState
-
-                VectorEditor.Types.SavedButton name ->
-                    Ui.insertElement nameId (Ui.TextInputState (TextInput.withText name)) model.uiState
-
-                _ ->
-                    model.uiState
-    in
-    drawingsChanged Drawing.Vector
-        model.vectorEditor.saved
-        vectorEditor.saved
-        { model | vectorEditor = vectorEditor, uiState = uiState }
-
-
 {-| After Paint or the Vector editor saved or deleted pictures (`before` to `after`): the
 module Drawings has a function for each saved one (Code.changeDrawings), and the Code app
 shows it again if it is open on it.
@@ -3481,39 +2676,6 @@ drawingsChanged kind before after model =
         { model | code = code, uiState = Code.reloadShown model.uiState code }
 
 
-{-| The name box of Paint or the Vector editor has the focus.
--}
-drawingNameFocused : Model -> Bool
-drawingNameFocused model =
-    case model.uiState.focus of
-        Just (UiId.Paint Paint.Types.NameInput) ->
-            appIsOpen UiId.PaintApp model
-
-        Just (UiId.VectorEditor VectorEditor.Types.NameInput) ->
-            appIsOpen UiId.VectorEditorApp model
-
-        _ ->
-            False
-
-
-{-| A key typed in the name box of Paint or the Vector editor: Enter saves.
--}
-drawingNameKey : Keyboard.Key -> Model -> Model
-drawingNameKey key model =
-    case ( model.uiState.focus, key ) of
-        ( Just (UiId.Paint Paint.Types.NameInput), Keyboard.Enter ) ->
-            paintClick Paint.Types.SaveButton { model | uiState = Ui.setFocus Nothing model.uiState }
-
-        ( Just (UiId.VectorEditor VectorEditor.Types.NameInput), Keyboard.Enter ) ->
-            vectorEditorClick VectorEditor.Types.SaveButton { model | uiState = Ui.setFocus Nothing model.uiState }
-
-        ( Just focus, _ ) ->
-            singleLineKey focus False key model
-
-        ( Nothing, _ ) ->
-            model
-
-
 {-| The mouse dragging in a one-line text box with this style: it selects.
 -}
 dragSelectSingleLine : TextInput.Style -> UiId -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
@@ -3539,233 +2701,6 @@ dragSelectSingleLine style focus mouse position model =
                 )
                 model.uiState
     }
-
-
-{-| The Tempo or Delay box of the MIDI app has the focus.
--}
-midiInputFocused : Model -> Bool
-midiInputFocused model =
-    appIsOpen UiId.MidiViewerApp model
-        && (case model.uiState.focus of
-                Just (UiId.MidiViewer MidiViewer.Types.TempoInput) ->
-                    True
-
-                Just (UiId.MidiViewer MidiViewer.Types.DelayInput) ->
-                    True
-
-                _ ->
-                    False
-           )
-
-
-{-| A key typed in the MIDI app's Tempo or Delay box: Enter leaves it, and what it says
-sets the speed and the delay.
--}
-midiInputKey : Keyboard.Key -> Model -> Model
-midiInputKey key model =
-    case model.uiState.focus of
-        Just focus ->
-            let
-                typed : Model
-                typed =
-                    if key == Keyboard.Enter then
-                        { model | uiState = Ui.setFocus Nothing model.uiState }
-
-                    else
-                        singleLineKey focus False key model
-
-                text id =
-                    Ui.getTextInput (UiId.MidiViewer id) typed.uiState |> .current |> .text
-            in
-            { typed
-                | midiViewer =
-                    MidiViewer.settingsTyped model.time
-                        { tempo = text MidiViewer.Types.TempoInput, delay = text MidiViewer.Types.DelayInput }
-                        typed.midiViewer
-            }
-
-        Nothing ->
-            model
-
-
-{-| Whether the MIDI app's hotkeys work: it is open, and it or nothing has the focus.
--}
-midiKeysGo : Model -> Bool
-midiKeysGo model =
-    appIsOpen UiId.MidiViewerApp model
-        && (case model.uiState.focus of
-                Just (UiId.MidiViewer _) ->
-                    True
-
-                Just _ ->
-                    False
-
-                Nothing ->
-                    True
-           )
-
-
-{-| Whether Space goes back to the MIDI app's start point: the app has a song open, and
-it or nothing has the focus.
--}
-midiSpacebar : Model -> Bool
-midiSpacebar model =
-    appIsOpen UiId.MidiViewerApp model
-        && (model.midiViewer.song /= Nothing)
-        && (case model.uiState.focus of
-                Just (UiId.MidiViewer _) ->
-                    True
-
-                Just _ ->
-                    False
-
-                Nothing ->
-                    True
-           )
-
-
-{-| What is typed in the password box, if anything has been.
--}
-passwordText : Model -> Maybe String
-passwordText model =
-    case SeqDict.get passwordId model.uiState.uiState of
-        Just (Ui.TextInputState password) ->
-            Just password.current.text
-
-        _ ->
-            Nothing
-
-
-passwordId : UiId
-passwordId =
-    UiId.Network Network.Types.PasswordInput
-
-
-clickNetwork : Model -> Network.Types.UiId -> ( Model, List Effect )
-clickNetwork model id =
-    case id of
-        Network.Types.RefreshButton ->
-            ( { model | network = Network.refresh model.network }, [ Effect.WifiScan ] )
-
-        Network.Types.NetworkButton ssid ->
-            case Network.select ssid model.network of
-                Just network ->
-                    ( { model
-                        | network = network
-                        , uiState =
-                            Ui.setFocus
-                                (if Network.selectedNeedsPassword network then
-                                    Just passwordId
-
-                                 else
-                                    Nothing
-                                )
-                                model.uiState
-                      }
-                    , []
-                    )
-
-                Nothing ->
-                    ( model, [] )
-
-        Network.Types.PasswordInput ->
-            ( { model | uiState = Ui.setFocus (Just passwordId) model.uiState }, [] )
-
-        Network.Types.ShowPasswordButton ->
-            ( { model | network = Network.toggleShowPassword model.network }, [] )
-
-        Network.Types.ConnectButton ->
-            connect model
-
-        Network.Types.NetworkListViewport ->
-            ( model, [] )
-
-        Network.Types.DisconnectButton ->
-            ( { model
-                | weather = weatherWithoutWifi model
-              }
-            , [ Effect.WifiDisconnect ]
-            )
-
-
-connect : Model -> ( Model, List Effect )
-connect model =
-    let
-        ( network, effects ) =
-            Network.connect (passwordText model) model.network
-    in
-    ( { model
-        | network = network
-        , weather =
-            if List.isEmpty effects then
-                model.weather
-
-            else
-                weatherWithoutWifi model
-      }
-    , effects
-    )
-
-
-typeKey : Keyboard.Key -> Model -> ( Model, List Effect )
-typeKey key model =
-    case ( model.ctrl, key ) of
-        ( False, Keyboard.Enter ) ->
-            connect model
-
-        ( False, Keyboard.Escape ) ->
-            ( { model | uiState = Ui.setFocus Nothing model.uiState }, [] )
-
-        ( True, Keyboard.Character "v" ) ->
-            ( { model
-                | uiState =
-                    Ui.updateElement
-                        passwordId
-                        (\maybe ->
-                            TextInput.paste
-                                model.clipboard
-                                (case maybe of
-                                    Just (Ui.TextInputState password) ->
-                                        password
-
-                                    _ ->
-                                        TextInput.init
-                                )
-                                |> limitPassword
-                                |> Ui.TextInputState
-                                |> Just
-                        )
-                        model.uiState
-              }
-            , []
-            )
-
-        _ ->
-            let
-                ( password, outMsg ) =
-                    TextInput.keyMsg
-                        model.ctrl
-                        model.shift
-                        key
-                        (Ui.getTextInput passwordId model.uiState)
-            in
-            ( { model
-                | uiState =
-                    Ui.insertElement passwordId (Ui.TextInputState (limitPassword password)) model.uiState
-                , clipboard =
-                    case outMsg of
-                        TextInput.CopyText text ->
-                            if model.network.showPassword then
-                                text
-
-                            else
-                                model.clipboard
-
-                        TextInput.NoOutMsg ->
-                            model.clipboard
-              }
-            , []
-            )
 
 
 {-| Selects in the text box with many lines `id` while the mouse drags.
@@ -3806,7 +2741,7 @@ dragSelect focus mouse position model =
             { model
                 | uiState =
                     Ui.updateElement
-                        passwordId
+                        Network.passwordId
                         (\maybe ->
                             TextInput.mouseDownMove
                                 (Network.passwordStyle model.network)
@@ -3819,7 +2754,7 @@ dragSelect focus mouse position model =
                                     _ ->
                                         TextInput.init
                                 )
-                                |> limitPassword
+                                |> Network.limitPassword
                                 |> Ui.TextInputState
                                 |> Just
                         )
@@ -3998,196 +2933,6 @@ dragSelectCode style mouse position model =
                 (Ui.CodeEditorState (CodeEditor.mouseDownMove style mouse position (Ui.getCodeEditor id model.uiState)))
                 model.uiState
     }
-
-
-{-| A key for the Code app's code (with the Alt+Enter menu closed): Ctrl+S saves, Ctrl+F
-finds, Alt+Enter shows the menu, Alt+Shift+Left and Right go through the cursor's history,
-and the rest go to the text box.
--}
-codeKey : Keyboard.Key -> Model -> ( Model, List Effect )
-codeKey key model =
-    let
-        moved : Maybe Code.Model
-        moved =
-            if model.ctrl && key == Keyboard.ArrowUp then
-                Code.moveSuggestion -1 model.typeCheck model.uiState model.code
-
-            else if model.ctrl && key == Keyboard.ArrowDown then
-                Code.moveSuggestion 1 model.typeCheck model.uiState model.code
-
-            else
-                Nothing
-    in
-    case moved of
-        Just code ->
-            -- Ctrl+Up and Down pick a suggestion while any show (plain arrows never do).
-            ( { model | code = code }, [] )
-
-        Nothing ->
-            if key == Keyboard.Tab then
-                -- Tab takes the picked suggestion, so it mustn't reset it first.
-                codeKeyAfterSuggestions key model
-
-            else
-                codeKeyAfterSuggestions key { model | code = Code.resetSuggestion model.code }
-
-
-codeKeyAfterSuggestions : Keyboard.Key -> Model -> ( Model, List Effect )
-codeKeyAfterSuggestions key model =
-    if model.alt && key == Keyboard.Enter then
-        ( { model | code = Code.openActions model.uiState model.code }, [] )
-
-    else if key == Keyboard.Tab && not model.ctrl && not model.alt && not model.shift then
-        -- Tab takes the picked suggestion if there is one.
-        case Code.acceptSuggestion (codeStyle model) model.typeCheck model.uiState model.code of
-            Just uiState ->
-                ( { model | uiState = uiState, code = Code.resetSuggestion model.code }, [] )
-
-            Nothing ->
-                ( codeEditorKey (codeStyle model) key { model | code = Code.resetSuggestion model.code }, [] )
-
-    else if model.ctrl && key == Keyboard.Character "s" then
-        let
-            ( savedCode, uiState ) =
-                Code.saveShown (codeStyle model) model.uiState model.code
-        in
-        ( { model | code = savedCode, uiState = uiState }, [] )
-
-    else if model.ctrl && key == Keyboard.Character "f" then
-        let
-            ( codeApp, uiState ) =
-                Code.openFind (appUiSize UiId.CodeApp model) model.uiState model.code
-        in
-        ( { model | code = codeApp, uiState = uiState }, [] )
-
-    else if model.alt && model.shift && key == Keyboard.ArrowLeft then
-        -- Back to where the cursor was before it last jumped (and Right goes on again).
-        codeCursorHistory Code.cursorBack model
-
-    else if model.alt && model.shift && key == Keyboard.ArrowRight then
-        codeCursorHistory Code.cursorForward model
-
-    else
-        ( codeEditorKey (codeStyle model) key model, [] )
-
-
-{-| A key for the Code app's text box. Its copies go in the same clipboard as the other
-boxes'.
--}
-codeEditorKey : CodeEditor.Style -> Keyboard.Key -> Model -> Model
-codeEditorKey style key model =
-    let
-        id : UiId
-        id =
-            UiId.Code Code.Types.Input
-
-        editor : CodeEditor.Model
-        editor =
-            Ui.getCodeEditor id model.uiState
-    in
-    case ( model.ctrl, key ) of
-        ( False, Keyboard.Escape ) ->
-            { model | uiState = Ui.setFocus Nothing model.uiState }
-
-        ( True, Keyboard.Character "v" ) ->
-            { model
-                | uiState =
-                    Ui.insertElement
-                        id
-                        (Ui.CodeEditorState (CodeEditor.chunkEdit (Maybe.withDefault (Time.millisToPosix 0) model.time) editor (CodeEditor.paste style model.clipboard editor)))
-                        model.uiState
-            }
-
-        _ ->
-            let
-                ( typedRaw, outMsg ) =
-                    CodeEditor.keyMsg style model.ctrl model.shift key editor
-
-                typed =
-                    CodeEditor.chunkEdit (Maybe.withDefault (Time.millisToPosix 0) model.time) editor typedRaw
-            in
-            { model
-                | uiState = Ui.insertElement id (Ui.CodeEditorState typed) model.uiState
-                , clipboard =
-                    case outMsg of
-                        TextInput.CopyText text ->
-                            text
-
-                        TextInput.NoOutMsg ->
-                            model.clipboard
-            }
-
-
-{-| A key for a text box with many lines (the text editor's), `id`.
-Its copies go in the same clipboard as the password box's.
--}
-multilineKey : UiId -> TextInputMultiline.Style -> Keyboard.Key -> Model -> Model
-multilineKey id style key model =
-    case ( model.ctrl, key ) of
-        ( False, Keyboard.Escape ) ->
-            { model | uiState = Ui.setFocus Nothing model.uiState }
-
-        ( True, Keyboard.Character "v" ) ->
-            { model
-                | uiState =
-                    Ui.updateElement
-                        id
-                        (\maybe ->
-                            TextInputMultiline.paste
-                                style
-                                model.clipboard
-                                (case maybe of
-                                    Just (Ui.TextInputMultilineState editor) ->
-                                        editor
-
-                                    _ ->
-                                        TextInputMultiline.init
-                                )
-                                |> Ui.TextInputMultilineState
-                                |> Just
-                        )
-                        model.uiState
-            }
-
-        _ ->
-            let
-                ( editor, outMsg ) =
-                    TextInputMultiline.keyMsg
-                        style
-                        model.ctrl
-                        model.shift
-                        key
-                        (Ui.getTextInputMultiline id model.uiState)
-            in
-            { model
-                | uiState = Ui.insertElement id (Ui.TextInputMultilineState editor) model.uiState
-                , clipboard =
-                    case outMsg of
-                        TextInput.CopyText text ->
-                            text
-
-                        TextInput.NoOutMsg ->
-                            model.clipboard
-            }
-
-
-{-| WPA passphrases have at most 63 characters.
--}
-limitPassword : TextInput.Model -> TextInput.Model
-limitPassword textInput =
-    if String.length textInput.current.text > 63 then
-        TextInput.replaceState
-            (\state ->
-                { state
-                    | text = String.left 63 state.text
-                    , cursorPosition = min 63 state.cursorPosition
-                    , cursorSize = 0
-                }
-            )
-            textInput
-
-    else
-        textInput
 
 
 cursorColor : Model -> Color
@@ -4547,13 +3292,6 @@ uiMouse model =
 uiMouseOn : Display -> Coord Units.DevicePixels -> Coord Units.UiPixels
 uiMouseOn display point =
     Coord.toUi (Display.uiScale display) (Display.local display point)
-
-
-{-| The size of the area the screenshot viewer shows its picture in, in UI pixels.
--}
-screenshotViewerArea : Model -> Coord Units.UiPixels
-screenshotViewerArea model =
-    ScreenshotViewer.areaSize (appUiSize UiId.ScreenshotViewerApp model)
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: moves a screenshot
@@ -4942,6 +3680,445 @@ shownOn display app model =
 windowGap : Int
 windowGap =
     8
+
+
+
+-- APPS' EVENTS
+
+
+{-| How Main reaches an app: where its Model is in Main's, what to do with what its event
+handlers (App.Handlers) ask of the OS, and the handlers. Each app has one, made the same
+way: a new app needs its own, and a line in `signalApp` and in `click`.
+-}
+type alias AppWiring appModel id effect =
+    { app : UiId.App
+    , get : Model -> appModel
+    , set : appModel -> Model -> Model
+    , -- Does what the app asks: for most apps, an Effect for the host (`hostEffect`).
+      perform : effect -> Model -> ( Model, List Effect )
+    , handlers : App.Handlers appModel id effect
+    }
+
+
+{-| The events that every app's handlers take the same way, whichever its element ids are.
+-}
+type AppSignal
+    = AppOpened
+    | AppClosed
+    | AppKey App.KeyPress
+
+
+{-| Lets an app know about an event.
+-}
+signalApp : AppSignal -> UiId.App -> Model -> ( Model, List Effect )
+signalApp signal app model =
+    case app of
+        UiId.AboutApp ->
+            runApp (aboutApp model) (signalHandler signal) model
+
+        UiId.NewsApp ->
+            runApp (newsApp model) (signalHandler signal) model
+
+        UiId.HackerNewsApp ->
+            runApp (hackerNewsApp model) (signalHandler signal) model
+
+        UiId.EmailApp ->
+            runApp (emailApp model) (signalHandler signal) model
+
+        UiId.WebViewerApp ->
+            runApp (webViewerApp model) (signalHandler signal) model
+
+        UiId.AsciiCollabApp ->
+            runApp (asciiCollabApp model) (signalHandler signal) model
+
+        UiId.CalculatorApp ->
+            runApp (calculatorApp model) (signalHandler signal) model
+
+        UiId.TicTacToeApp ->
+            runApp (ticTacToeApp model) (signalHandler signal) model
+
+        UiId.PaintApp ->
+            runApp (paintApp model) (signalHandler signal) model
+
+        UiId.VectorEditorApp ->
+            runApp (vectorEditorApp model) (signalHandler signal) model
+
+        UiId.EditorApp ->
+            runApp (editorApp model) (signalHandler signal) model
+
+        UiId.CodeApp ->
+            runApp (codeApp model) (signalHandler signal) model
+
+        UiId.ScreenshotViewerApp ->
+            runApp (screenshotViewerApp model) (signalHandler signal) model
+
+        UiId.InstallApp ->
+            runApp (installApp model) (signalHandler signal) model
+
+        UiId.HistoryApp ->
+            runApp (historyApp model) (signalHandler signal) model
+
+        UiId.ModelViewerApp ->
+            runApp (modelViewerApp model) (signalHandler signal) model
+
+        UiId.MidiViewerApp ->
+            runApp (midiViewerApp model) (signalHandler signal) model
+
+        UiId.DebugApp ->
+            runApp (debugApp model) (signalHandler signal) model
+
+        UiId.NetworkApp ->
+            runApp (networkApp model) (signalHandler signal) model
+
+        UiId.WeatherApp ->
+            runApp (weatherApp model) (signalHandler signal) model
+
+
+signalHandler : AppSignal -> App.Handlers appModel id effect -> App.Event -> appModel -> App.Update appModel effect
+signalHandler signal handlers =
+    case signal of
+        AppOpened ->
+            handlers.onAppOpen
+
+        AppClosed ->
+            handlers.onAppClose
+
+        AppKey press ->
+            \event -> handlers.onKey event press
+
+
+{-| One of an app's elements was clicked.
+-}
+clickApp : AppWiring appModel id effect -> id -> Model -> ( Model, List Effect )
+clickApp wiring id model =
+    runApp wiring (\handlers event -> handlers.onClick event id) model
+
+
+{-| Runs one of an app's event handlers, and does what it asks.
+-}
+runApp :
+    AppWiring appModel id effect
+    -> (App.Handlers appModel id effect -> App.Event -> appModel -> App.Update appModel effect)
+    -> Model
+    -> ( Model, List Effect )
+runApp wiring handler model =
+    let
+        handled : App.Update appModel effect
+        handled =
+            handler wiring.handlers (appEvent wiring.app model) (wiring.get model)
+    in
+    List.foldl
+        (\effect ( soFar, effects ) -> wiring.perform effect soFar |> Tuple.mapSecond (\more -> effects ++ more))
+        ( wiring.set handled.model { model | uiState = handled.uiState, clipboard = handled.clipboard }, [] )
+        handled.effects
+
+
+appEvent : UiId.App -> Model -> App.Event
+appEvent app model =
+    { ctrl = model.ctrl
+    , shift = model.shift
+    , alt = model.alt
+    , time = model.time
+    , size = appUiSize app model
+    , uiState = model.uiState
+    , clipboard = model.clipboard
+    }
+
+
+{-| The app keys go to: the one an element of has the focus, or with nothing focused, the
+one under the mouse.
+-}
+keyTarget : Model -> Maybe UiId.App
+keyTarget model =
+    (case model.uiState.focus of
+        Just focus ->
+            appOf focus
+
+        Nothing ->
+            List.filterMap (\( id, _ ) -> appOf id) (hover model) |> List.head
+    )
+        |> Maybe.andThen
+            (\app ->
+                if appIsOpen app model then
+                    Just app
+
+                else
+                    Nothing
+            )
+
+
+hostEffect : Effect -> Model -> ( Model, List Effect )
+hostEffect effect model =
+    ( model, [ effect ] )
+
+
+aboutApp : Model -> AppWiring () Never Effect
+aboutApp _ =
+    { app = UiId.AboutApp
+    , get = \_ -> ()
+    , set = \() model -> model
+    , perform = hostEffect
+    , handlers = { onAppOpen = About.onAppOpen, onAppClose = About.onAppClose, onClick = About.onClick, onKey = About.onKey }
+    }
+
+
+debugApp : Model -> AppWiring () DebugInfo.Types.UiId Effect
+debugApp _ =
+    { app = UiId.DebugApp
+    , get = \_ -> ()
+    , set = \() model -> model
+    , perform = hostEffect
+    , handlers = { onAppOpen = DebugInfo.onAppOpen, onAppClose = DebugInfo.onAppClose, onClick = DebugInfo.onClick, onKey = DebugInfo.onKey }
+    }
+
+
+editorApp : Model -> AppWiring () Editor.Types.UiId Effect
+editorApp _ =
+    { app = UiId.EditorApp
+    , get = \_ -> ()
+    , set = \() model -> model
+    , perform = hostEffect
+    , handlers = { onAppOpen = Editor.onAppOpen, onAppClose = Editor.onAppClose, onClick = Editor.onClick, onKey = Editor.onKey }
+    }
+
+
+newsApp : Model -> AppWiring News.Types.NewsState News.Types.UiId Effect
+newsApp _ =
+    { app = UiId.NewsApp
+    , get = .news
+    , set = \news model -> { model | news = news }
+    , perform = hostEffect
+    , handlers =
+        { onAppOpen = News.onAppOpen (httpRequestIdToString NewsRequest)
+        , onAppClose = News.onAppClose
+        , onClick = News.onClick
+        , onKey = News.onKey
+        }
+    }
+
+
+weatherApp : Model -> AppWiring Weather.WeatherState Weather.Types.UiId Weather.Out
+weatherApp _ =
+    { app = UiId.WeatherApp
+    , get = .weather
+    , set = \weather model -> { model | weather = weather }
+    , perform =
+        \out model ->
+            case out of
+                Weather.Refresh ->
+                    fetchWeather model
+    , handlers = { onAppOpen = Weather.onAppOpen, onAppClose = Weather.onAppClose, onClick = Weather.onClick, onKey = Weather.onKey }
+    }
+
+
+networkApp : Model -> AppWiring Network Network.Types.UiId Network.Out
+networkApp _ =
+    { app = UiId.NetworkApp
+    , get = .network
+    , set = \network model -> { model | network = network }
+    , perform =
+        \out model ->
+            case out of
+                Network.Host effect ->
+                    ( model, [ effect ] )
+
+                Network.LeavingWifi ->
+                    ( { model | weather = weatherWithoutWifi model }, [] )
+    , handlers = { onAppOpen = Network.onAppOpen, onAppClose = Network.onAppClose, onClick = Network.onClick, onKey = Network.onKey }
+    }
+
+
+hackerNewsApp : Model -> AppWiring HackerNews.Model HackerNews.Types.UiId HackerNews.Effect
+hackerNewsApp _ =
+    { app = UiId.HackerNewsApp
+    , get = .hackerNews
+    , set = \hackerNews model -> { model | hackerNews = hackerNews }
+    , perform = \effect model -> ( model, [ hackerNewsEffect effect ] )
+    , handlers = { onAppOpen = HackerNews.onAppOpen, onAppClose = HackerNews.onAppClose, onClick = HackerNews.onClick, onKey = HackerNews.onKey }
+    }
+
+
+emailApp : Model -> AppWiring Email.Model Email.Types.UiId Effect
+emailApp _ =
+    { app = UiId.EmailApp
+    , get = .email
+    , set = \email model -> { model | email = email }
+    , perform = hostEffect
+    , handlers = { onAppOpen = Email.onAppOpen, onAppClose = Email.onAppClose, onClick = Email.onClick, onKey = Email.onKey }
+    }
+
+
+webViewerApp : Model -> AppWiring WebViewer.Model WebViewer.Types.UiId WebViewer.Next
+webViewerApp _ =
+    { app = UiId.WebViewerApp
+    , get = .webViewer
+    , set = \webViewer model -> { model | webViewer = webViewer }
+    , perform = \next model -> ( model, [ webViewerNext next ] )
+    , handlers = { onAppOpen = WebViewer.onAppOpen, onAppClose = WebViewer.onAppClose, onClick = WebViewer.onClick, onKey = WebViewer.onKey }
+    }
+
+
+asciiCollabApp : Model -> AppWiring AsciiCollab.Model AsciiCollab.Types.UiId Effect
+asciiCollabApp _ =
+    { app = UiId.AsciiCollabApp
+    , get = .asciiCollab
+    , set = \asciiCollab model -> { model | asciiCollab = asciiCollab }
+    , perform = hostEffect
+    , handlers = { onAppOpen = AsciiCollab.onAppOpen, onAppClose = AsciiCollab.onAppClose, onClick = AsciiCollab.onClick, onKey = AsciiCollab.onKey }
+    }
+
+
+calculatorApp : Model -> AppWiring Calculator.Model Calculator.Types.UiId Effect
+calculatorApp _ =
+    { app = UiId.CalculatorApp
+    , get = .calculator
+    , set = \calculator model -> { model | calculator = calculator }
+    , perform = hostEffect
+    , handlers = { onAppOpen = Calculator.onAppOpen, onAppClose = Calculator.onAppClose, onClick = Calculator.onClick, onKey = Calculator.onKey }
+    }
+
+
+ticTacToeApp : Model -> AppWiring TicTacToe.Model TicTacToe.Types.UiId Effect
+ticTacToeApp _ =
+    { app = UiId.TicTacToeApp
+    , get = .ticTacToe
+    , set = \ticTacToe model -> { model | ticTacToe = ticTacToe }
+    , perform = hostEffect
+    , handlers = { onAppOpen = TicTacToe.onAppOpen, onAppClose = TicTacToe.onAppClose, onClick = TicTacToe.onClick, onKey = TicTacToe.onKey }
+    }
+
+
+{-| Paint. What it saves becomes functions of the module Drawings, which the Code app
+shows (`drawingsChanged`).
+-}
+paintApp : Model -> AppWiring Paint.Model Paint.Types.UiId Paint.Out
+paintApp _ =
+    { app = UiId.PaintApp
+    , get = .paint
+    , set = \paint model -> drawingsChanged Drawing.Painted model.paint.saved paint.saved { model | paint = paint }
+    , perform =
+        \out model ->
+            case out of
+                Paint.OpenUsage index ->
+                    openUsage Drawing.Painted index model
+    , handlers = { onAppOpen = Paint.onAppOpen, onAppClose = Paint.onAppClose, onClick = Paint.onClick, onKey = Paint.onKey }
+    }
+
+
+{-| The Vector editor, like Paint.
+-}
+vectorEditorApp : Model -> AppWiring VectorEditor.Model VectorEditor.Types.UiId VectorEditor.Out
+vectorEditorApp _ =
+    { app = UiId.VectorEditorApp
+    , get = .vectorEditor
+    , set =
+        \vectorEditor model ->
+            drawingsChanged Drawing.Vector model.vectorEditor.saved vectorEditor.saved { model | vectorEditor = vectorEditor }
+    , perform =
+        \out model ->
+            case out of
+                VectorEditor.OpenUsage index ->
+                    openUsage Drawing.Vector index model
+    , handlers =
+        { onAppOpen = VectorEditor.onAppOpen
+        , onAppClose = VectorEditor.onAppClose
+        , onClick = VectorEditor.onClick
+        , onKey = VectorEditor.onKey
+        }
+    }
+
+
+codeApp : Model -> AppWiring Code.Model Code.Types.UiId Effect
+codeApp model =
+    { app = UiId.CodeApp
+    , get = .code
+    , set = \code model2 -> { model2 | code = code }
+    , perform = hostEffect
+    , handlers =
+        { onAppOpen = Code.onAppOpen
+        , onAppClose = Code.onAppClose
+        , onClick = Code.onClick (model.paint.saved ++ model.vectorEditor.saved) model.typeCheck
+        , onKey = Code.onKey model.typeCheck
+        }
+    }
+
+
+screenshotViewerApp : Model -> AppWiring ScreenshotViewer.Model ScreenshotViewer.Types.UiId Effect
+screenshotViewerApp model =
+    { app = UiId.ScreenshotViewerApp
+    , get = .screenshotViewer
+    , set = \screenshotViewer model2 -> { model2 | screenshotViewer = screenshotViewer }
+    , perform = hostEffect
+    , handlers =
+        { onAppOpen = ScreenshotViewer.onAppOpen
+        , onAppClose = ScreenshotViewer.onAppClose
+        , onClick = ScreenshotViewer.onClick (Display.uiScale (displayOf UiId.ScreenshotViewerApp model)) model.screenshots
+        , onKey = ScreenshotViewer.onKey
+        }
+    }
+
+
+installApp : Model -> AppWiring Install.Model Install.Types.UiId Effect
+installApp _ =
+    { app = UiId.InstallApp
+    , get = .install
+    , set = \install model -> { model | install = install }
+    , perform = hostEffect
+    , handlers = { onAppOpen = Install.onAppOpen, onAppClose = Install.onAppClose, onClick = Install.onClick, onKey = Install.onKey }
+    }
+
+
+historyApp : Model -> AppWiring History.Types.Model History.Types.UiId Effect
+historyApp model =
+    { app = UiId.HistoryApp
+    , get = .history
+    , set = \history model2 -> { model2 | history = history }
+    , perform = hostEffect
+    , handlers =
+        { onAppOpen = History.onAppOpen (historyRequest model)
+        , onAppClose = History.onAppClose
+        , onClick = History.onClick (historyRequest model)
+        , onKey = History.onKey
+        }
+    }
+
+
+{-| The Model viewer shows and edits the whole Model.
+-}
+modelViewerApp : Model -> AppWiring ModelViewer.Model ModelViewer.Types.UiId (ModelViewer.Out Model)
+modelViewerApp model =
+    { app = UiId.ModelViewerApp
+    , get = .modelViewer
+    , set = \modelViewer model2 -> { model2 | modelViewer = modelViewer }
+    , perform =
+        \out current ->
+            case out of
+                ModelViewer.Replace changed ->
+                    -- `changed` was made from the Model before the viewer's own state
+                    -- and the focus changed.
+                    ( { changed
+                        | modelViewer = current.modelViewer
+                        , uiState = Ui.setFocus current.uiState.focus changed.uiState
+                      }
+                    , []
+                    )
+    , handlers =
+        { onAppOpen = ModelViewer.onAppOpen
+        , onAppClose = ModelViewer.onAppClose
+        , onClick = ModelViewer.onClick (modelTree model)
+        , onKey = ModelViewer.onKey (modelTree model)
+        }
+    }
+
+
+midiViewerApp : Model -> AppWiring MidiViewer.Model MidiViewer.Types.UiId Effect
+midiViewerApp _ =
+    { app = UiId.MidiViewerApp
+    , get = .midiViewer
+    , set = \midiViewer model -> { model | midiViewer = midiViewer }
+    , perform = hostEffect
+    , handlers = { onAppOpen = MidiViewer.onAppOpen, onAppClose = MidiViewer.onAppClose, onClick = MidiViewer.onClick, onKey = MidiViewer.onKey }
+    }
 
 
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
@@ -5719,139 +4896,9 @@ codeStyle model =
     Code.style (appUiSize UiId.CodeApp model) model.code
 
 
-{-| A key typed in the Code app's find or replace box: the bar's own keys (Escape, Enter),
-and for the rest the box's, going on to the next match when the find box's text changes.
--}
-codeFindKey : Keyboard.Key -> Model -> Model
-codeFindKey key model =
-    case model.uiState.focus of
-        Just focus ->
-            let
-                inFindBox : Bool
-                inFindBox =
-                    focus == UiId.Code Code.Types.FindInput
-            in
-            case Code.findKeyDown (codeStyle model) inFindBox model.shift key model.code model.uiState of
-                Just ( code, uiState ) ->
-                    { model | code = code, uiState = uiState }
-
-                Nothing ->
-                    let
-                        typed : Model
-                        typed =
-                            singleLineKey focus False key model
-                    in
-                    if inFindBox && Code.findText typed.uiState /= Code.findText model.uiState then
-                        { typed | uiState = Code.findChanged (codeStyle typed) typed.uiState }
-
-                    else
-                        typed
-
-        Nothing ->
-            model
-
-
-{-| Alt+Shift+Left or Right in the Code app's text box: moves the cursor back or forward
-through the places it jumped from, which can be in another module.
--}
-codeCursorHistory :
-    (CodeEditor.Style -> Ui.Model UiId -> Code.Model -> ( Code.Model, Ui.Model UiId ))
-    -> Model
-    -> ( Model, List Effect )
-codeCursorHistory move model =
-    let
-        ( code, uiState ) =
-            move (codeStyle model) model.uiState model.code
-    in
-    ( { model | code = code, uiState = uiState }, [] )
-
-
 {-| The Model as a tree, for the Model viewer (Generated/ModelTree.elm, which tools/wire
 writes from the Model's types).
 -}
 modelTree : Model -> ModelTree.Node Model
 modelTree model =
     Generated.ModelTree.model (ModelTree.Put identity) model
-
-
-modelViewerClick : ModelViewer.Types.UiId -> Model -> Model
-modelViewerClick id model =
-    let
-        viewer =
-            model.modelViewer
-    in
-    case id of
-        ModelViewer.Types.Row path ->
-            case ModelViewer.clickRow path (modelTree model) viewer of
-                ( viewer2, Just text ) ->
-                    { model
-                        | modelViewer = viewer2
-                        , uiState =
-                            model.uiState
-                                |> Ui.insertElement
-                                    (UiId.ModelViewer ModelViewer.Types.EditInput)
-                                    (Ui.TextInputState (TextInput.withText text))
-                                |> Ui.setFocus (Just (UiId.ModelViewer ModelViewer.Types.EditInput))
-                    }
-
-                ( viewer2, Nothing ) ->
-                    { model | modelViewer = viewer2 }
-
-        ModelViewer.Types.Choice path choice ->
-            ModelViewer.choose path choice (modelTree model) |> Maybe.withDefault model
-
-        ModelViewer.Types.SaveButton ->
-            modelViewerSave model
-
-        ModelViewer.Types.CancelButton ->
-            modelViewerCancel model
-
-        ModelViewer.Types.EditInput ->
-            model
-
-        ModelViewer.Types.ListViewport ->
-            model
-
-
-{-| A key typed in the Model viewer's edit box: Enter saves, Escape cancels.
--}
-modelViewerKey : Keyboard.Key -> Model -> Model
-modelViewerKey key model =
-    case ( model.ctrl, key ) of
-        ( False, Keyboard.Enter ) ->
-            modelViewerSave model
-
-        ( False, Keyboard.Escape ) ->
-            modelViewerCancel model
-
-        _ ->
-            singleLineKey (UiId.ModelViewer ModelViewer.Types.EditInput) False key model
-
-
-{-| The Model with the value being edited changed to what the edit box says. The new
-Model is made from this one, so the viewer's own state and the focus are set on it after.
--}
-modelViewerSave : Model -> Model
-modelViewerSave model =
-    let
-        text =
-            Ui.getTextInput (UiId.ModelViewer ModelViewer.Types.EditInput) model.uiState |> .current |> .text
-    in
-    case ModelViewer.save text (modelTree model) model.modelViewer of
-        Ok changed ->
-            modelViewerCancel changed
-
-        Err viewer ->
-            { model | modelViewer = viewer }
-
-
-modelViewerCancel : Model -> Model
-modelViewerCancel model =
-    let
-        viewer =
-            model.modelViewer
-    in
-    { model
-        | modelViewer = { viewer | editing = Nothing }
-        , uiState = Ui.setFocus Nothing model.uiState
-    }

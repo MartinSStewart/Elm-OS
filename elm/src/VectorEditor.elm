@@ -5,7 +5,7 @@ module VectorEditor exposing
     , Modifiers
     , Node
     , NodeId
-    , deleteSelected
+    , Out(..)
     , endPan
     , init
     , limits
@@ -16,12 +16,10 @@ module VectorEditor exposing
     , onAppClose
     , onAppOpen
     , onClick
-    , redo
-    , save
+    , onKey
     , scrolledBy
     , sidebarWidth
     , startPan
-    , undoOrRedo
     , view
     , wheel
     )
@@ -49,6 +47,7 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Drawing
 import Image exposing (Image)
+import Keyboard
 import LargeData
 import Sprite
 import TextInput
@@ -1031,20 +1030,84 @@ mirror model =
 
 {-| The window opened: no drag carries over from before it closed.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    { model | mouseDownAt = Nothing, placing = Nothing, panning = False }
+onAppOpen : App.Event -> Model -> App.Update Model Out
+onAppOpen event model =
+    App.unchanged event { model | mouseDownAt = Nothing, placing = Nothing, panning = False }
 
 
 {-| The window closed: a drag in progress ends.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    { model | mouseDownAt = Nothing, placing = Nothing, panning = False }
+onAppClose : App.Event -> Model -> App.Update Model Out
+onAppClose event model =
+    App.unchanged event { model | mouseDownAt = Nothing, placing = Nothing, panning = False }
 
 
-onClick : VectorEditor.Types.UiId -> Model -> Model
-onClick id model =
+{-| What VectorEditor asks of the OS.
+-}
+type Out
+    = -- Show the place the open picture is used at (in its list of them) in the Code app.
+      OpenUsage Int
+
+
+{-| A click on one of the app's elements. Save saves the picture with the name typed in
+the name box, which Ui keeps.
+-}
+onClick : App.Event -> VectorEditor.Types.UiId -> Model -> App.Update Model Out
+onClick event id model =
+    case id of
+        VectorEditor.Types.SaveButton ->
+            App.unchanged event (save (Ui.getTextInput nameId event.uiState |> .current |> .text) model)
+
+        VectorEditor.Types.NameInput ->
+            App.unchanged event model |> App.focus (Just nameId)
+
+        VectorEditor.Types.SavedButton name ->
+            let
+                opened : App.Update Model Out
+                opened =
+                    App.unchanged event (click id model)
+            in
+            { opened | uiState = Ui.insertElement nameId (Ui.TextInputState (TextInput.withText name)) opened.uiState }
+
+        VectorEditor.Types.UsageButton index ->
+            App.unchanged event model |> App.withEffects [ OpenUsage index ]
+
+        _ ->
+            App.unchanged event (click id model)
+
+
+{-| A key: in the name box, Enter saves; otherwise Ctrl+Z undoes and Ctrl+Y (or
+Ctrl+Shift+Z) redoes, and Delete deletes what is selected.
+-}
+onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Out
+onKey event press model =
+    if event.uiState.focus == Just nameId then
+        if press.key == Keyboard.Enter && not event.ctrl then
+            onClick event VectorEditor.Types.SaveButton model |> App.focus Nothing
+
+        else
+            App.singleLineKey { secret = False } nameId event press model
+
+    else if event.ctrl && (press.key == Keyboard.Character "z" || press.key == Keyboard.Character "Z") then
+        App.unchanged event (undoOrRedo event.shift model)
+
+    else if event.ctrl && (press.key == Keyboard.Character "y" || press.key == Keyboard.Character "Y") then
+        App.unchanged event (redo model)
+
+    else if press.key == Keyboard.Delete then
+        App.unchanged event (deleteSelected model)
+
+    else
+        App.unchanged event model
+
+
+nameId : UiId
+nameId =
+    UiId.VectorEditor VectorEditor.Types.NameInput
+
+
+click : VectorEditor.Types.UiId -> Model -> Model
+click id model =
     case id of
         VectorEditor.Types.Canvas ->
             model
