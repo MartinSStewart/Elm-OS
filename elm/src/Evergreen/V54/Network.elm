@@ -1,0 +1,74 @@
+module Evergreen.V54.Network exposing (..)
+
+{-| The network app (wired Ethernet: plug in a cable; wifi: pick a network, type its
+password) and what the host's networking threads (host/init/src/net) tell Elm about the
+cards. The ids of its elements are in Network/Types.elm.
+-}
+
+import Evergreen.V29.Color exposing (Color)
+import Evergreen.V29.Coord exposing (Coord)
+import Evergreen.V29.Effect
+import Evergreen.V29.Network.Ipv4
+import Evergreen.V29.Network.Wpa2Password
+import Evergreen.V45.Sprite
+import Evergreen.V51.Network.Types
+import Evergreen.V53.UiId exposing (UiId)
+import Evergreen.V54.TextInput
+import Evergreen.V54.Ui
+import Evergreen.V54.Units
+import Quantity exposing (Quantity)
+import SeqDict exposing (SeqDict)
+
+
+type alias Network =
+    { wifiDevice : WifiDevice
+    , networks : List WifiNetwork
+    , scanning : Bool
+    , wifiStatus : WifiStatus
+    , wired : List WiredLink -- empty until the host says, and on computers without a wired card
+    , selected : Maybe WifiNetwork
+    , -- save passwords here for networks that have been connected to before
+      savedWifiPasswords : SeqDict Evergreen.V51.Network.Types.Ssid Evergreen.V29.Network.Wpa2Password.Wpa2Password
+    , showPassword : Bool
+    }
+
+
+type WifiDevice
+    = Unknown
+    | NoCard
+    | Card String
+
+
+type WifiSecurity
+    = Open
+    | Wpa
+    | Enterprise
+    | Wep
+    | Wpa3 -- WPA3 only: wpa_supplicant is built without the crypto it needs (see Makefile)
+
+
+type alias WifiNetwork =
+    { ssid : Evergreen.V51.Network.Types.Ssid, signal : Int, security : WifiSecurity }
+
+
+type WifiState
+    = Idle
+    | Connecting
+    | Dhcp
+    | Connected
+    | Failed
+
+
+type alias WifiStatus =
+    { state : WifiState, ssid : Evergreen.V51.Network.Types.Ssid, ip : Maybe Evergreen.V29.Network.Ipv4.Ipv4, error : String }
+
+
+type WiredState
+    = WiredNoCable
+    | WiredDhcp
+    | WiredConnected
+    | WiredFailed
+
+
+type alias WiredLink =
+    { name : String, state : WiredState, ip : Maybe Evergreen.V29.Network.Ipv4.Ipv4 }
