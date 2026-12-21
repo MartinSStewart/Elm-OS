@@ -1,7 +1,7 @@
 module TestEvent exposing (event, sized)
 
 {-| What an app's event handlers (App.Handlers) are told, for the tests: no modifier keys
-held, no clock, nothing focused or typed, an empty clipboard.
+held, no clock, nothing focused or typed.
 -}
 
 import App
@@ -25,5 +25,4 @@ sized size =
     , time = Nothing
     , size = size
     , uiState = Ui.init
-    , clipboard = ""
     }

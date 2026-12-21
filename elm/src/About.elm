@@ -1,10 +1,9 @@
-module About exposing (Info, limits, onAppClose, onAppOpen, onClick, onKey, view)
+module About exposing (Info, OutMsg(..), limits, onAppClose, onAppOpen, onClick, onKey, onTextInput, view)
 
 {-| The About app: what Elm OS is, and what it is running on.
 -}
 
 import App
-import Effect exposing (Effect)
 import Sprite
 import Ui
 import UiId exposing (UiId)
@@ -87,23 +86,32 @@ view closeApp info =
         )
 
 
-{-| The app keeps nothing of its own, so its Model is `()`.
+{-| The app keeps nothing of its own, so its Model is `()`, and asks nothing of the OS.
 -}
-onAppOpen : App.Event -> () -> App.Update () Effect
-onAppOpen =
-    App.unchanged
+type OutMsg
+    = NoOutMsg
 
 
-onAppClose : App.Event -> () -> App.Update () Effect
-onAppClose =
-    App.unchanged
+onAppOpen : App.Event -> () -> ( (), OutMsg )
+onAppOpen _ model =
+    ( model, NoOutMsg )
 
 
-onClick : App.Event -> Never -> () -> App.Update () Effect
-onClick =
-    App.ignoreClick
+onAppClose : App.Event -> () -> ( (), OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> () -> App.Update () Effect
-onKey =
-    App.ignoreKey
+onClick : App.Event -> Never -> () -> ( (), OutMsg )
+onClick _ _ model =
+    ( model, NoOutMsg )
+
+
+onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> Never -> String -> () -> ( (), OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )

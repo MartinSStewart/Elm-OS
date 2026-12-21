@@ -1,6 +1,6 @@
 module Network exposing
     ( Network
-    , Out(..)
+    , OutMsg(..)
     , WifiDevice(..)
     , WifiNetwork
     , WifiSecurity(..)
@@ -15,12 +15,12 @@ module Network exposing
     , init
     , isOnline
     , isWiredConnected
-    , limitPassword
     , limits
     , onAppClose
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , passwordId
     , passwordStyle
     , reconnect
@@ -325,107 +325,93 @@ limits =
     App.fixed ( em 28, Units.ui 400 )
 
 
-{-| The window opened.
--}
-onAppOpen : App.Event -> Network -> App.Update Network Out
-onAppOpen =
-    App.unchanged
-
-
-{-| The window closed.
--}
-onAppClose : App.Event -> Network -> App.Update Network Out
-onAppClose =
-    App.unchanged
-
-
 {-| What the network app asks of the OS.
 -}
-type Out
-    = Host Effect
-    | -- Wifi is about to go, or to change networks: what needed it (the weather) goes
-      -- too, unless a cable keeps the computer online.
-      LeavingWifi
+type OutMsg
+    = NoOutMsg
+    | -- Look for wifi networks.
+      Scan
+    | Disconnect
+    | -- Join a network (the host effects). Wifi is about to go or change networks, so
+      -- what needed it (the weather) goes too, unless a cable keeps the computer online.
+      Connect (List Effect)
+    | -- The password box takes the keys.
+      TypePassword
+    | LeavePassword
 
 
-onClick : App.Event -> Network.Types.UiId -> Network -> App.Update Network Out
+onAppOpen : App.Event -> Network -> ( Network, OutMsg )
+onAppOpen _ model =
+    ( model, NoOutMsg )
+
+
+onAppClose : App.Event -> Network -> ( Network, OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
+
+
+onClick : App.Event -> Network.Types.UiId -> Network -> ( Network, OutMsg )
 onClick event id model =
     case id of
         Network.Types.RefreshButton ->
-            App.unchanged event (refresh model) |> App.withEffects [ Host Effect.WifiScan ]
+            ( refresh model, Scan )
 
         Network.Types.NetworkButton ssid ->
             case select ssid model of
                 Just network ->
-                    App.unchanged event network
-                        |> App.focus
-                            (if selectedNeedsPassword network then
-                                Just passwordId
+                    ( network
+                    , if selectedNeedsPassword network then
+                        TypePassword
 
-                             else
-                                Nothing
-                            )
+                      else
+                        LeavePassword
+                    )
 
                 Nothing ->
-                    App.unchanged event model
+                    ( model, NoOutMsg )
 
         Network.Types.PasswordInput ->
-            App.unchanged event model |> App.focus (Just passwordId)
+            ( model, NoOutMsg )
 
         Network.Types.ShowPasswordButton ->
-            App.unchanged event (toggleShowPassword model)
+            ( toggleShowPassword model, NoOutMsg )
 
         Network.Types.ConnectButton ->
             connectTyped event model
 
         Network.Types.NetworkListViewport ->
-            App.unchanged event model
+            ( model, NoOutMsg )
 
         Network.Types.DisconnectButton ->
-            App.unchanged event model |> App.withEffects [ LeavingWifi, Host Effect.WifiDisconnect ]
+            ( model, Disconnect )
 
 
-{-| A key typed in the password box: Enter connects. What is copied out of it goes on the
-clipboard only while the password shows.
+{-| Enter in the password box connects.
 -}
-onKey : App.Event -> App.KeyPress -> Network -> App.Update Network Out
+onKey : App.Event -> App.KeyPress -> Network -> ( Network, OutMsg )
 onKey event press model =
-    if event.uiState.focus /= Just passwordId then
-        App.unchanged event model
-
-    else if press.key == Keyboard.Enter && not event.ctrl then
+    if event.uiState.focus == Just passwordId && press.key == Keyboard.Enter && not event.ctrl then
         connectTyped event model
 
     else
-        let
-            typed : App.Update Network Out
-            typed =
-                App.singleLineKey { secret = not model.showPassword } passwordId event press model
-        in
-        { typed
-            | uiState =
-                Ui.insertElement passwordId
-                    (Ui.TextInputState (limitPassword (Ui.getTextInput passwordId typed.uiState)))
-                    typed.uiState
-        }
+        ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> Network.Types.UiId -> String -> Network -> ( Network, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| Connects to the network picked, with the password typed.
 -}
-connectTyped : App.Event -> Network -> App.Update Network Out
+connectTyped : App.Event -> Network -> ( Network, OutMsg )
 connectTyped event model =
-    let
-        ( network, effects ) =
-            connect (typedPassword event.uiState) model
-    in
-    App.unchanged event network
-        |> App.withEffects
-            (if List.isEmpty effects then
-                []
+    case connect (typedPassword event.uiState) model of
+        ( network, [] ) ->
+            ( network, NoOutMsg )
 
-             else
-                LeavingWifi :: List.map Host effects
-            )
+        ( network, effects ) ->
+            ( network, Connect effects )
 
 
 {-| What is typed in the password box, if anything has been.
@@ -445,30 +431,14 @@ passwordId =
     UiId.Network Network.Types.PasswordInput
 
 
-{-| WPA passphrases have at most 63 characters.
+{-| `passwordValid`: what is typed in the password box can be a password (WPA's have at
+most 63 characters).
 -}
-limitPassword : TextInput.Model -> TextInput.Model
-limitPassword textInput =
-    if String.length textInput.current.text > 63 then
-        TextInput.replaceState
-            (\state ->
-                { state
-                    | text = String.left 63 state.text
-                    , cursorPosition = min 63 state.cursorPosition
-                    , cursorSize = 0
-                }
-            )
-            textInput
-
-    else
-        textInput
-
-
-view : UiId -> Network -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp network size =
+view : UiId -> Bool -> Network -> Coord Units.UiPixels -> Ui.Element UiId
+view closeApp passwordValid network size =
     App.smallWindow2
         { title = "Network", close = closeApp }
-        (rows network)
+        (rows passwordValid network)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
 
@@ -477,8 +447,8 @@ small =
     Ui.padXY 6 3
 
 
-rows : Network -> Ui.TargetSize -> Ui.Element UiId
-rows model =
+rows : Bool -> Network -> Ui.TargetSize -> Ui.Element UiId
+rows passwordValid model =
     let
         title : String
         title =
@@ -584,7 +554,7 @@ rows model =
                     else
                         Ui.viewport2
                             (uiId Network.Types.NetworkListViewport)
-                            (Ui.column2 4 (List.map (\network -> networkRow model network) model.networks))
+                            (Ui.column2 4 (List.map (\network -> networkRow passwordValid model network) model.networks))
 
                 Unknown ->
                     Ui.fixed2 Ui.empty
@@ -605,8 +575,8 @@ rows model =
             ]
 
 
-joinRows : Network -> Ui.TargetSize -> Ui.Element UiId
-joinRows model =
+joinRows : Bool -> Network -> Ui.TargetSize -> Ui.Element UiId
+joinRows passwordValid model =
     case model.selected of
         Just selected ->
             if
@@ -630,7 +600,7 @@ joinRows model =
                             6
                             [ -- lined up with the text in the box, which is inset by its pad
                               Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.text "Password")
-                            , passwordInput model
+                            , passwordInput passwordValid model
                             , Ui.button { id = uiId Network.Types.ShowPasswordButton, pad = small }
                                 (Ui.text
                                     (if model.showPassword then
@@ -664,12 +634,12 @@ passwordStyle model =
     { font = sans, fontSize = bodySize, width = em 14, masked = not model.showPassword }
 
 
-passwordInput : Network -> Ui.Element UiId
-passwordInput model =
+passwordInput : Bool -> Network -> Ui.Element UiId
+passwordInput passwordValid model =
     Ui.textInput
         { id = uiId Network.Types.PasswordInput
         , style = passwordStyle model
-        , isValid = True
+        , isValid = passwordValid
         }
 
 
@@ -739,8 +709,8 @@ connectedColor =
     Color.successColor
 
 
-networkRow : Network -> WifiNetwork -> Ui.TargetSize -> Ui.Element UiId
-networkRow model network =
+networkRow : Bool -> Network -> WifiNetwork -> Ui.TargetSize -> Ui.Element UiId
+networkRow passwordValid model network =
     let
         connectedHere =
             model.wifiStatus.ssid == network.ssid && model.wifiStatus.state == Connected
@@ -784,7 +754,7 @@ networkRow model network =
         , case model.selected of
             Just selected ->
                 if selected.ssid == network.ssid then
-                    Ui.el2 { pad = Ui.padXY 8 4, style = Ui.NoBorderOrFill } (joinRows model)
+                    Ui.el2 { pad = Ui.padXY 8 4, style = Ui.NoBorderOrFill } (joinRows passwordValid model)
 
                 else
                     Ui.fixed2 Ui.empty

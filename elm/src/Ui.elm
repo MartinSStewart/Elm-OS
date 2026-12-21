@@ -101,6 +101,7 @@ module Ui exposing
     , textInputMultiline
     , topRight
     , triangles
+    , typeKey
     , updateElement
     , view
     , viewport
@@ -137,6 +138,7 @@ import Cursor exposing (Cursor)
 import Duration exposing (Duration)
 import Image exposing (Image)
 import Interned
+import Keyboard
 import NonemptyArray exposing (NonemptyArray)
 import Quantity exposing (Quantity)
 import Scroll
@@ -3183,6 +3185,235 @@ findInputHelper model id position element =
 
         Sourced _ child ->
             findInputHelper model id position child
+
+
+{-| A key for the text box that has the focus, if one has: Escape leaves it, Ctrl+V pastes
+`clipboard` (on one line in a one-line box), and the rest edit it. Gives the new state,
+the box's text if the key changed it, and the text copied out of it (Ctrl+C, Ctrl+X), if
+any: never out of a masked box (a password). Nothing when the focus isn't on a text box
+in `element`.
+-}
+typeKey :
+    { ctrl : Bool, shift : Bool, time : Time.Posix, clipboard : String }
+    -> Keyboard.Key
+    -> Element id
+    -> Model id
+    -> Maybe { model : Model id, changedText : Maybe String, copied : Maybe String }
+typeKey keys key element model =
+    case model.focus of
+        Just id ->
+            case findElement id element of
+                Just (TextInput data) ->
+                    let
+                        before : TextInput.Model
+                        before =
+                            getTextInput id model
+
+                        ( after, outMsg ) =
+                            if keys.ctrl && key == Keyboard.Character "v" then
+                                ( TextInput.paste (String.replace "\n" " " keys.clipboard) before, TextInput.NoOutMsg )
+
+                            else
+                                TextInput.keyMsg keys.ctrl keys.shift key before
+                    in
+                    typed id
+                        key
+                        (TextInputState after)
+                        (changed before.current.text after.current.text)
+                        (if data.style.masked then
+                            Nothing
+
+                         else
+                            copiedText outMsg
+                        )
+                        model
+                        |> Just
+
+                Just (TextInputMultiline data) ->
+                    let
+                        before : TextInputMultiline.Model
+                        before =
+                            getTextInputMultiline id model
+
+                        ( after, outMsg ) =
+                            if keys.ctrl && key == Keyboard.Character "v" then
+                                ( TextInputMultiline.paste data.style keys.clipboard before, TextInput.NoOutMsg )
+
+                            else
+                                TextInputMultiline.keyMsg data.style keys.ctrl keys.shift key before
+                    in
+                    typed id
+                        key
+                        (TextInputMultilineState after)
+                        (changed before.input.current.text after.input.current.text)
+                        (copiedText outMsg)
+                        model
+                        |> Just
+
+                Just (CodeEditor data) ->
+                    let
+                        before : CodeEditor.Model
+                        before =
+                            getCodeEditor id model
+
+                        ( edited, outMsg ) =
+                            if keys.ctrl && key == Keyboard.Character "v" then
+                                ( CodeEditor.paste data.style keys.clipboard before, TextInput.NoOutMsg )
+
+                            else
+                                CodeEditor.keyMsg data.style keys.ctrl keys.shift key before
+
+                        after : CodeEditor.Model
+                        after =
+                            CodeEditor.chunkEdit keys.time before edited
+                    in
+                    typed id
+                        key
+                        (CodeEditorState after)
+                        (changed (CodeEditor.text before) (CodeEditor.text after))
+                        (copiedText outMsg)
+                        model
+                        |> Just
+
+                Just (Button _ _) ->
+                    Nothing
+
+                Just (Row _ _) ->
+                    Nothing
+
+                Just (Column _ _) ->
+                    Nothing
+
+                Just (Single _ _) ->
+                    Nothing
+
+                Just (InFront _ _) ->
+                    Nothing
+
+                Just (Text _) ->
+                    Nothing
+
+                Just (Quads _) ->
+                    Nothing
+
+                Just (Picture _) ->
+                    Nothing
+
+                Just Empty ->
+                    Nothing
+
+                Just (Viewport _ _) ->
+                    Nothing
+
+                Just (Lazy _ _ _) ->
+                    Nothing
+
+                Just (Sourced _ _) ->
+                    Nothing
+
+                Nothing ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
+typed : id -> Keyboard.Key -> ElementState -> Maybe String -> Maybe String -> Model id -> { model : Model id, changedText : Maybe String, copied : Maybe String }
+typed id key state changedText copied model =
+    if key == Keyboard.Escape then
+        { model = setFocus Nothing model, changedText = Nothing, copied = Nothing }
+
+    else
+        { model = insertElement id state model, changedText = changedText, copied = copied }
+
+
+changed : String -> String -> Maybe String
+changed before after =
+    if before == after then
+        Nothing
+
+    else
+        Just after
+
+
+copiedText : TextInput.OutMsg -> Maybe String
+copiedText outMsg =
+    case outMsg of
+        TextInput.CopyText copied ->
+            Just copied
+
+        TextInput.NoOutMsg ->
+            Nothing
+
+
+{-| The element with this id, if it is in `element`.
+-}
+findElement : id -> Element id -> Maybe (Element id)
+findElement id element =
+    let
+        found : { a | id : id } -> Maybe (Element id)
+        found data =
+            if data.id == id then
+                Just element
+
+            else
+                Nothing
+    in
+    case element of
+        TextInput data ->
+            found data
+
+        TextInputMultiline data ->
+            found data
+
+        CodeEditor data ->
+            found data
+
+        Button data child ->
+            case found data of
+                Just _ ->
+                    Just element
+
+                Nothing ->
+                    findElement id child
+
+        Row _ children ->
+            findFirst (findElement id) children
+
+        Column _ children ->
+            findFirst (findElement id) children
+
+        Single _ child ->
+            findElement id child
+
+        InFront _ children ->
+            findFirst (\( _, child ) -> findElement id child) children
+
+        Text _ ->
+            Nothing
+
+        Quads _ ->
+            Nothing
+
+        Picture _ ->
+            Nothing
+
+        Empty ->
+            Nothing
+
+        Viewport data child ->
+            case found data of
+                Just _ ->
+                    Just element
+
+                Nothing ->
+                    findElement id child
+
+        Lazy _ _ child ->
+            findElement id child
+
+        Sourced _ child ->
+            findElement id child
 
 
 findFirst : (a -> Maybe b) -> List a -> Maybe b

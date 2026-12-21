@@ -1,4 +1,4 @@
-module Editor exposing (limits, onAppClose, onAppOpen, onClick, onKey, style, view)
+module Editor exposing (OutMsg(..), limits, onAppClose, onAppOpen, onClick, onKey, onTextInput, style, view)
 
 {-| The text editor: a title and a Close button, the text, and where the cursor is. The
 text stays when the window closes, until Elm OS restarts.
@@ -8,7 +8,6 @@ import App
 import Color
 import Coord exposing (Coord)
 import Editor.Types
-import Effect exposing (Effect)
 import Quantity
 import Sprite
 import TextInputMultiline
@@ -128,39 +127,44 @@ view closeApp windowSize textInput =
         )
 
 
-{-| The text lives in its text box's state (Ui), so the app's own Model is `()`. It opens
-ready to type in.
+{-| The text lives in its text box's state (Ui), so the app's own Model is `()`.
 -}
-onAppOpen : App.Event -> () -> App.Update () Effect
-onAppOpen event model =
-    App.unchanged event model |> App.focus (Just inputId)
+type OutMsg
+    = NoOutMsg
+    | -- Keys go to the text box.
+      FocusText
 
 
-onAppClose : App.Event -> () -> App.Update () Effect
-onAppClose =
-    App.unchanged
+{-| It opens ready to type in.
+-}
+onAppOpen : App.Event -> () -> ( (), OutMsg )
+onAppOpen _ model =
+    ( model, FocusText )
 
 
-onClick : App.Event -> Editor.Types.UiId -> () -> App.Update () Effect
-onClick event id model =
+onAppClose : App.Event -> () -> ( (), OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
+
+
+onClick : App.Event -> Editor.Types.UiId -> () -> ( (), OutMsg )
+onClick _ id model =
     case id of
         Editor.Types.Input ->
-            App.unchanged event model
+            ( model, NoOutMsg )
 
         Editor.Types.Window ->
             -- A click on the window around the text still types into it.
-            App.unchanged event model |> App.focus (Just inputId)
+            ( model, FocusText )
 
 
-onKey : App.Event -> App.KeyPress -> () -> App.Update () Effect
-onKey event key model =
-    if event.uiState.focus == Just inputId then
-        App.multilineKey (style event.size) inputId event key model
-
-    else
-        App.unchanged event model
+{-| Keys go to the text box.
+-}
+onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
 
 
-inputId : UiId
-inputId =
-    UiId.Editor Editor.Types.Input
+onTextInput : App.Event -> Editor.Types.UiId -> String -> () -> ( (), OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )

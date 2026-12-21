@@ -1801,61 +1801,61 @@ click : Model -> UiId -> ( Model, List Effect )
 click model id =
     case id of
         UiId.Network appId ->
-            clickApp (networkApp model) appId model
+            elementApp (networkApp model) Clicked appId model
 
         UiId.Weather appId ->
-            clickApp (weatherApp model) appId model
+            elementApp (weatherApp model) Clicked appId model
 
         UiId.Editor appId ->
-            clickApp (editorApp model) appId model
+            elementApp (editorApp model) Clicked appId model
 
         UiId.Code appId ->
-            clickApp (codeApp model) appId model
+            elementApp (codeApp model) Clicked appId model
 
         UiId.DebugInfo appId ->
-            clickApp (debugApp model) appId model
+            elementApp (debugApp model) Clicked appId model
 
         UiId.Calculator appId ->
-            clickApp (calculatorApp model) appId model
+            elementApp (calculatorApp model) Clicked appId model
 
         UiId.TicTacToe appId ->
-            clickApp (ticTacToeApp model) appId model
+            elementApp (ticTacToeApp model) Clicked appId model
 
         UiId.News appId ->
-            clickApp (newsApp model) appId model
+            elementApp (newsApp model) Clicked appId model
 
         UiId.AsciiCollab appId ->
-            clickApp (asciiCollabApp model) appId model
+            elementApp (asciiCollabApp model) Clicked appId model
 
         UiId.HackerNews appId ->
-            clickApp (hackerNewsApp model) appId model
+            elementApp (hackerNewsApp model) Clicked appId model
 
         UiId.Email appId ->
-            clickApp (emailApp model) appId model
+            elementApp (emailApp model) Clicked appId model
 
         UiId.WebViewer appId ->
-            clickApp (webViewerApp model) appId model
+            elementApp (webViewerApp model) Clicked appId model
 
         UiId.Paint appId ->
-            clickApp (paintApp model) appId model
+            elementApp (paintApp model) Clicked appId model
 
         UiId.VectorEditor appId ->
-            clickApp (vectorEditorApp model) appId model
+            elementApp (vectorEditorApp model) Clicked appId model
 
         UiId.Install appId ->
-            clickApp (installApp model) appId model
+            elementApp (installApp model) Clicked appId model
 
         UiId.History appId ->
-            clickApp (historyApp model) appId model
+            elementApp (historyApp model) Clicked appId model
 
         UiId.ModelViewer appId ->
-            clickApp (modelViewerApp model) appId model
+            elementApp (modelViewerApp model) Clicked appId model
 
         UiId.MidiViewer appId ->
-            clickApp (midiViewerApp model) appId model
+            elementApp (midiViewerApp model) Clicked appId model
 
         UiId.ScreenshotViewer appId ->
-            clickApp (screenshotViewerApp model) appId model
+            elementApp (screenshotViewerApp model) Clicked appId model
 
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
@@ -1950,6 +1950,123 @@ click model id =
 
         UiId.CloseApp app ->
             closeApp app model
+
+
+{-| A text box of an app's has new text (typed, pasted...).
+-}
+textChanged : UiId -> String -> Model -> ( Model, List Effect )
+textChanged id text model =
+    case id of
+        UiId.Network appId ->
+            elementApp (networkApp model) (TextChanged text) appId model
+
+        UiId.Weather appId ->
+            elementApp (weatherApp model) (TextChanged text) appId model
+
+        UiId.Editor appId ->
+            elementApp (editorApp model) (TextChanged text) appId model
+
+        UiId.Code appId ->
+            elementApp (codeApp model) (TextChanged text) appId model
+
+        UiId.DebugInfo appId ->
+            elementApp (debugApp model) (TextChanged text) appId model
+
+        UiId.Calculator appId ->
+            elementApp (calculatorApp model) (TextChanged text) appId model
+
+        UiId.TicTacToe appId ->
+            elementApp (ticTacToeApp model) (TextChanged text) appId model
+
+        UiId.News appId ->
+            elementApp (newsApp model) (TextChanged text) appId model
+
+        UiId.AsciiCollab appId ->
+            elementApp (asciiCollabApp model) (TextChanged text) appId model
+
+        UiId.HackerNews appId ->
+            elementApp (hackerNewsApp model) (TextChanged text) appId model
+
+        UiId.Email appId ->
+            elementApp (emailApp model) (TextChanged text) appId model
+
+        UiId.WebViewer appId ->
+            elementApp (webViewerApp model) (TextChanged text) appId model
+
+        UiId.Paint appId ->
+            elementApp (paintApp model) (TextChanged text) appId model
+
+        UiId.VectorEditor appId ->
+            elementApp (vectorEditorApp model) (TextChanged text) appId model
+
+        UiId.Install appId ->
+            elementApp (installApp model) (TextChanged text) appId model
+
+        UiId.History appId ->
+            elementApp (historyApp model) (TextChanged text) appId model
+
+        UiId.ModelViewer appId ->
+            elementApp (modelViewerApp model) (TextChanged text) appId model
+
+        UiId.MidiViewer appId ->
+            elementApp (midiViewerApp model) (TextChanged text) appId model
+
+        UiId.ScreenshotViewer appId ->
+            elementApp (screenshotViewerApp model) (TextChanged text) appId model
+
+        UiId.PowerOffButton ->
+            ( model, [] )
+
+        UiId.RestartButton ->
+            ( model, [] )
+
+        UiId.CancelPowerButton ->
+            ( model, [] )
+
+        UiId.RetryJobButton _ ->
+            ( model, [] )
+
+        UiId.StopJobButton _ ->
+            ( model, [] )
+
+        UiId.BrightnessDownButton ->
+            ( model, [] )
+
+        UiId.BrightnessUpButton ->
+            ( model, [] )
+
+        UiId.VolumeDownButton ->
+            ( model, [] )
+
+        UiId.VolumeUpButton ->
+            ( model, [] )
+
+        UiId.MuteButton ->
+            ( model, [] )
+
+        UiId.TestSoundButton ->
+            ( model, [] )
+
+        UiId.ConfirmPowerButton ->
+            ( model, [] )
+
+        UiId.Lazy _ ->
+            ( model, [] )
+
+        UiId.UiSourceMapLine _ ->
+            ( model, [] )
+
+        UiId.AppListOverlay ->
+            ( model, [] )
+
+        UiId.AppListStart _ ->
+            ( model, [] )
+
+        UiId.DummyId ->
+            ( model, [] )
+
+        UiId.CloseApp _ ->
+            ( model, [] )
 
 
 {-| Opens an app on a display, as the newest window there, and lets it know
@@ -2534,7 +2651,7 @@ openDrawing function model =
                     openApp UiId.PaintApp (mouseDisplay model) model
 
                 ( shown, effects ) =
-                    clickApp (paintApp opened) (Paint.Types.SavedButton name) opened
+                    elementApp (paintApp opened) Clicked (Paint.Types.SavedButton name) opened
             in
             Just ( shown, openEffects ++ effects )
 
@@ -2544,7 +2661,7 @@ openDrawing function model =
                     openApp UiId.VectorEditorApp (mouseDisplay model) model
 
                 ( shown, effects ) =
-                    clickApp (vectorEditorApp opened) (VectorEditor.Types.SavedButton name) opened
+                    elementApp (vectorEditorApp opened) Clicked (VectorEditor.Types.SavedButton name) opened
             in
             Just ( shown, openEffects ++ effects )
 
@@ -2754,7 +2871,6 @@ dragSelect focus mouse position model =
                                     _ ->
                                         TextInput.init
                                 )
-                                |> Network.limitPassword
                                 |> Ui.TextInputState
                                 |> Just
                         )
@@ -3693,17 +3809,20 @@ windowGap =
 -- APPS' EVENTS
 
 
-{-| How Main reaches an app: where its Model is in Main's, what to do with what its event
-handlers (App.Handlers) ask of the OS, and the handlers. Each app has one, made the same
-way: a new app needs its own, and a line in `signalApp` and in `click`.
+{-| How Main reaches an app: where its Model is in Main's, its event handlers
+(App.Handlers), and what to do with the `OutMsg` they give. Each app has one, made the same
+way: a new app needs its own, and a line in `signalApp`, `click` and `textChanged`.
 -}
-type alias AppWiring appModel id effect =
+type alias AppWiring appModel id outMsg =
     { app : UiId.App
     , get : Model -> appModel
     , set : appModel -> Model -> Model
-    , -- Does what the app asks: for most apps, an Effect for the host (`hostEffect`).
-      perform : effect -> Model -> ( Model, List Effect )
-    , handlers : App.Handlers appModel id effect
+    , -- The app's OutMsg that asks for nothing. After a key, it also means the key goes
+      -- to the focused text box.
+      noOutMsg : outMsg
+    , -- Does what the app asks.
+      perform : outMsg -> Model -> ( Model, List Effect )
+    , handlers : App.Handlers appModel id outMsg
     }
 
 
@@ -3715,109 +3834,176 @@ type AppSignal
     | AppKey App.KeyPress
 
 
+{-| What happened to one of an app's elements.
+-}
+type ElementEvent
+    = Clicked
+    | -- A text box's text is now this.
+      TextChanged String
+
+
 {-| Lets an app know about an event.
 -}
 signalApp : AppSignal -> UiId.App -> Model -> ( Model, List Effect )
 signalApp signal app model =
     case app of
         UiId.AboutApp ->
-            runApp (aboutApp model) (signalHandler signal) model
+            runSignal (aboutApp model) signal model
 
         UiId.NewsApp ->
-            runApp (newsApp model) (signalHandler signal) model
+            runSignal (newsApp model) signal model
 
         UiId.HackerNewsApp ->
-            runApp (hackerNewsApp model) (signalHandler signal) model
+            runSignal (hackerNewsApp model) signal model
 
         UiId.EmailApp ->
-            runApp (emailApp model) (signalHandler signal) model
+            runSignal (emailApp model) signal model
 
         UiId.WebViewerApp ->
-            runApp (webViewerApp model) (signalHandler signal) model
+            runSignal (webViewerApp model) signal model
 
         UiId.AsciiCollabApp ->
-            runApp (asciiCollabApp model) (signalHandler signal) model
+            runSignal (asciiCollabApp model) signal model
 
         UiId.CalculatorApp ->
-            runApp (calculatorApp model) (signalHandler signal) model
+            runSignal (calculatorApp model) signal model
 
         UiId.TicTacToeApp ->
-            runApp (ticTacToeApp model) (signalHandler signal) model
+            runSignal (ticTacToeApp model) signal model
 
         UiId.PaintApp ->
-            runApp (paintApp model) (signalHandler signal) model
+            runSignal (paintApp model) signal model
 
         UiId.VectorEditorApp ->
-            runApp (vectorEditorApp model) (signalHandler signal) model
+            runSignal (vectorEditorApp model) signal model
 
         UiId.EditorApp ->
-            runApp (editorApp model) (signalHandler signal) model
+            runSignal (editorApp model) signal model
 
         UiId.CodeApp ->
-            runApp (codeApp model) (signalHandler signal) model
+            runSignal (codeApp model) signal model
 
         UiId.ScreenshotViewerApp ->
-            runApp (screenshotViewerApp model) (signalHandler signal) model
+            runSignal (screenshotViewerApp model) signal model
 
         UiId.InstallApp ->
-            runApp (installApp model) (signalHandler signal) model
+            runSignal (installApp model) signal model
 
         UiId.HistoryApp ->
-            runApp (historyApp model) (signalHandler signal) model
+            runSignal (historyApp model) signal model
 
         UiId.ModelViewerApp ->
-            runApp (modelViewerApp model) (signalHandler signal) model
+            runSignal (modelViewerApp model) signal model
 
         UiId.MidiViewerApp ->
-            runApp (midiViewerApp model) (signalHandler signal) model
+            runSignal (midiViewerApp model) signal model
 
         UiId.DebugApp ->
-            runApp (debugApp model) (signalHandler signal) model
+            runSignal (debugApp model) signal model
 
         UiId.NetworkApp ->
-            runApp (networkApp model) (signalHandler signal) model
+            runSignal (networkApp model) signal model
 
         UiId.WeatherApp ->
-            runApp (weatherApp model) (signalHandler signal) model
+            runSignal (weatherApp model) signal model
 
 
-signalHandler : AppSignal -> App.Handlers appModel id effect -> App.Event -> appModel -> App.Update appModel effect
-signalHandler signal handlers =
+runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
+runSignal wiring signal model =
     case signal of
         AppOpened ->
-            handlers.onAppOpen
+            runApp wiring .onAppOpen noEffects model
 
         AppClosed ->
-            handlers.onAppClose
+            runApp wiring .onAppClose noEffects model
 
         AppKey press ->
-            \event -> handlers.onKey event press
+            runApp wiring (\handlers event -> handlers.onKey event press) (typeKey wiring.app press.key) model
 
 
-{-| One of an app's elements was clicked.
+{-| Lets an app know about something that happened to one of its elements.
 -}
-clickApp : AppWiring appModel id effect -> id -> Model -> ( Model, List Effect )
-clickApp wiring id model =
-    runApp wiring (\handlers event -> handlers.onClick event id) model
+elementApp : AppWiring appModel id outMsg -> ElementEvent -> id -> Model -> ( Model, List Effect )
+elementApp wiring elementEvent id model =
+    case elementEvent of
+        Clicked ->
+            runApp wiring (\handlers event -> handlers.onClick event id) noEffects model
+
+        TextChanged text ->
+            runApp wiring (\handlers event -> handlers.onTextInput event id text) noEffects model
 
 
-{-| Runs one of an app's event handlers, and does what it asks.
+{-| Runs one of an app's event handlers, and does what its OutMsg asks: `orElse` when it
+asks for nothing.
 -}
 runApp :
-    AppWiring appModel id effect
-    -> (App.Handlers appModel id effect -> App.Event -> appModel -> App.Update appModel effect)
+    AppWiring appModel id outMsg
+    -> (App.Handlers appModel id outMsg -> App.Event -> appModel -> ( appModel, outMsg ))
+    -> (Model -> ( Model, List Effect ))
     -> Model
     -> ( Model, List Effect )
-runApp wiring handler model =
+runApp wiring handler orElse model =
     let
-        handled : App.Update appModel effect
-        handled =
+        ( appModel, outMsg ) =
             handler wiring.handlers (appEvent wiring.app model) (wiring.get model)
+
+        handled : Model
+        handled =
+            wiring.set appModel model
     in
-    List.foldl
-        (\effect ( soFar, effects ) -> wiring.perform effect soFar |> Tuple.mapSecond (\more -> effects ++ more))
-        ( wiring.set handled.model { model | uiState = handled.uiState, clipboard = handled.clipboard }, [] )
-        handled.effects
+    if outMsg == wiring.noOutMsg then
+        orElse handled
+
+    else
+        wiring.perform outMsg handled
+
+
+noEffects : Model -> ( Model, List Effect )
+noEffects model =
+    ( model, [] )
+
+
+{-| A key the app didn't use goes to its text box that has the focus, if one has it.
+-}
+typeKey : UiId.App -> Keyboard.Key -> Model -> ( Model, List Effect )
+typeKey app key model =
+    let
+        -- The box typed in (Escape takes the focus away from it).
+        focusBefore : Maybe UiId
+        focusBefore =
+            model.uiState.focus
+    in
+    case
+        Ui.typeKey
+            { ctrl = model.ctrl
+            , shift = model.shift
+            , time = Maybe.withDefault (Time.millisToPosix 0) model.time
+            , clipboard = model.clipboard
+            }
+            key
+            ((appConfig app model).view (appUiSize app model))
+            model.uiState
+    of
+        Just result ->
+            let
+                typed : Model
+                typed =
+                    { model | uiState = result.model, clipboard = Maybe.withDefault model.clipboard result.copied }
+            in
+            case result.changedText of
+                Just text ->
+                    case focusBefore of
+                        Just focus ->
+                            textChanged focus text typed
+
+                        Nothing ->
+                            ( typed, [] )
+
+                Nothing ->
+                    ( typed, [] )
+
+        Nothing ->
+            ( model, [] )
 
 
 appEvent : UiId.App -> Model -> App.Event
@@ -3828,7 +4014,6 @@ appEvent app model =
     , time = model.time
     , size = appUiSize app model
     , uiState = model.uiState
-    , clipboard = model.clipboard
     }
 
 
@@ -3854,277 +4039,548 @@ keyTarget model =
             )
 
 
-hostEffect : Effect -> Model -> ( Model, List Effect )
-hostEffect effect model =
-    ( model, [ effect ] )
+focusOn : Maybe UiId -> Model -> ( Model, List Effect )
+focusOn focus model =
+    ( { model | uiState = Ui.setFocus focus model.uiState }, [] )
 
 
-aboutApp : Model -> AppWiring () Never Effect
+{-| Puts `text` in a text box (as if it was typed there) and gives it the focus.
+-}
+showText : UiId -> String -> Model -> ( Model, List Effect )
+showText id text model =
+    focusOn (Just id) { model | uiState = Ui.insertElement id (Ui.TextInputState (TextInput.withText text)) model.uiState }
+
+
+aboutApp : Model -> AppWiring () Never About.OutMsg
 aboutApp _ =
     { app = UiId.AboutApp
     , get = \_ -> ()
     , set = \() model -> model
-    , perform = hostEffect
-    , handlers = { onAppOpen = About.onAppOpen, onAppClose = About.onAppClose, onClick = About.onClick, onKey = About.onKey }
+    , noOutMsg = About.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                About.NoOutMsg ->
+                    ( model, [] )
+    , handlers =
+        { onAppOpen = About.onAppOpen
+        , onAppClose = About.onAppClose
+        , onClick = About.onClick
+        , onKey = About.onKey
+        , onTextInput = About.onTextInput
+        }
     }
 
 
-debugApp : Model -> AppWiring () DebugInfo.Types.UiId Effect
+debugApp : Model -> AppWiring () DebugInfo.Types.UiId DebugInfo.OutMsg
 debugApp _ =
     { app = UiId.DebugApp
     , get = \_ -> ()
     , set = \() model -> model
-    , perform = hostEffect
-    , handlers = { onAppOpen = DebugInfo.onAppOpen, onAppClose = DebugInfo.onAppClose, onClick = DebugInfo.onClick, onKey = DebugInfo.onKey }
+    , noOutMsg = DebugInfo.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                DebugInfo.NoOutMsg ->
+                    ( model, [] )
+    , handlers =
+        { onAppOpen = DebugInfo.onAppOpen
+        , onAppClose = DebugInfo.onAppClose
+        , onClick = DebugInfo.onClick
+        , onKey = DebugInfo.onKey
+        , onTextInput = DebugInfo.onTextInput
+        }
     }
 
 
-editorApp : Model -> AppWiring () Editor.Types.UiId Effect
+editorApp : Model -> AppWiring () Editor.Types.UiId Editor.OutMsg
 editorApp _ =
     { app = UiId.EditorApp
     , get = \_ -> ()
     , set = \() model -> model
-    , perform = hostEffect
-    , handlers = { onAppOpen = Editor.onAppOpen, onAppClose = Editor.onAppClose, onClick = Editor.onClick, onKey = Editor.onKey }
+    , noOutMsg = Editor.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Editor.NoOutMsg ->
+                    ( model, [] )
+
+                Editor.FocusText ->
+                    focusOn (Just (UiId.Editor Editor.Types.Input)) model
+    , handlers =
+        { onAppOpen = Editor.onAppOpen
+        , onAppClose = Editor.onAppClose
+        , onClick = Editor.onClick
+        , onKey = Editor.onKey
+        , onTextInput = Editor.onTextInput
+        }
     }
 
 
-newsApp : Model -> AppWiring News.Types.NewsState News.Types.UiId Effect
+newsApp : Model -> AppWiring News.Types.NewsState News.Types.UiId News.OutMsg
 newsApp _ =
     { app = UiId.NewsApp
     , get = .news
     , set = \news model -> { model | news = news }
-    , perform = hostEffect
+    , noOutMsg = News.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                News.NoOutMsg ->
+                    ( model, [] )
+
+                News.Fetch effect ->
+                    ( model, [ effect ] )
     , handlers =
         { onAppOpen = News.onAppOpen (httpRequestIdToString NewsRequest)
         , onAppClose = News.onAppClose
         , onClick = News.onClick
         , onKey = News.onKey
+        , onTextInput = News.onTextInput
         }
     }
 
 
-weatherApp : Model -> AppWiring Weather.WeatherState Weather.Types.UiId Weather.Out
+weatherApp : Model -> AppWiring Weather.WeatherState Weather.Types.UiId Weather.OutMsg
 weatherApp _ =
     { app = UiId.WeatherApp
     , get = .weather
     , set = \weather model -> { model | weather = weather }
+    , noOutMsg = Weather.NoOutMsg
     , perform =
-        \out model ->
-            case out of
+        \outMsg model ->
+            case outMsg of
+                Weather.NoOutMsg ->
+                    ( model, [] )
+
                 Weather.Refresh ->
                     fetchWeather model
-    , handlers = { onAppOpen = Weather.onAppOpen, onAppClose = Weather.onAppClose, onClick = Weather.onClick, onKey = Weather.onKey }
+    , handlers =
+        { onAppOpen = Weather.onAppOpen
+        , onAppClose = Weather.onAppClose
+        , onClick = Weather.onClick
+        , onKey = Weather.onKey
+        , onTextInput = Weather.onTextInput
+        }
     }
 
 
-networkApp : Model -> AppWiring Network Network.Types.UiId Network.Out
+networkApp : Model -> AppWiring Network Network.Types.UiId Network.OutMsg
 networkApp _ =
     { app = UiId.NetworkApp
     , get = .network
     , set = \network model -> { model | network = network }
+    , noOutMsg = Network.NoOutMsg
     , perform =
-        \out model ->
-            case out of
-                Network.Host effect ->
-                    ( model, [ effect ] )
+        \outMsg model ->
+            case outMsg of
+                Network.NoOutMsg ->
+                    ( model, [] )
 
-                Network.LeavingWifi ->
-                    ( { model | weather = weatherWithoutWifi model }, [] )
-    , handlers = { onAppOpen = Network.onAppOpen, onAppClose = Network.onAppClose, onClick = Network.onClick, onKey = Network.onKey }
+                Network.Scan ->
+                    ( model, [ Effect.WifiScan ] )
+
+                Network.Disconnect ->
+                    ( { model | weather = weatherWithoutWifi model }, [ Effect.WifiDisconnect ] )
+
+                Network.Connect effects ->
+                    ( { model | weather = weatherWithoutWifi model }, effects )
+
+                Network.TypePassword ->
+                    focusOn (Just Network.passwordId) model
+
+                Network.LeavePassword ->
+                    focusOn Nothing model
+    , handlers =
+        { onAppOpen = Network.onAppOpen
+        , onAppClose = Network.onAppClose
+        , onClick = Network.onClick
+        , onKey = Network.onKey
+        , onTextInput = Network.onTextInput
+        }
     }
 
 
-hackerNewsApp : Model -> AppWiring HackerNews.Model HackerNews.Types.UiId HackerNews.Effect
+hackerNewsApp : Model -> AppWiring HackerNews.Model HackerNews.Types.UiId HackerNews.OutMsg
 hackerNewsApp _ =
     { app = UiId.HackerNewsApp
     , get = .hackerNews
     , set = \hackerNews model -> { model | hackerNews = hackerNews }
-    , perform = \effect model -> ( model, [ hackerNewsEffect effect ] )
-    , handlers = { onAppOpen = HackerNews.onAppOpen, onAppClose = HackerNews.onAppClose, onClick = HackerNews.onClick, onKey = HackerNews.onKey }
+    , noOutMsg = HackerNews.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                HackerNews.NoOutMsg ->
+                    ( model, [] )
+
+                HackerNews.Requests effects ->
+                    ( model, List.map hackerNewsEffect effects )
+    , handlers =
+        { onAppOpen = HackerNews.onAppOpen
+        , onAppClose = HackerNews.onAppClose
+        , onClick = HackerNews.onClick
+        , onKey = HackerNews.onKey
+        , onTextInput = HackerNews.onTextInput
+        }
     }
 
 
-emailApp : Model -> AppWiring Email.Model Email.Types.UiId Effect
+emailApp : Model -> AppWiring Email.Model Email.Types.UiId Email.OutMsg
 emailApp _ =
     { app = UiId.EmailApp
     , get = .email
     , set = \email model -> { model | email = email }
-    , perform = hostEffect
-    , handlers = { onAppOpen = Email.onAppOpen, onAppClose = Email.onAppClose, onClick = Email.onClick, onKey = Email.onKey }
+    , noOutMsg = Email.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Email.NoOutMsg ->
+                    ( model, [] )
+
+                Email.Host effects ->
+                    ( model, effects )
+
+                Email.FocusField field ->
+                    focusOn (Just (UiId.Email (Email.Types.InputField field))) model
+    , handlers =
+        { onAppOpen = Email.onAppOpen
+        , onAppClose = Email.onAppClose
+        , onClick = Email.onClick
+        , onKey = Email.onKey
+        , onTextInput = Email.onTextInput
+        }
     }
 
 
-webViewerApp : Model -> AppWiring WebViewer.Model WebViewer.Types.UiId WebViewer.Next
+webViewerApp : Model -> AppWiring WebViewer.Model WebViewer.Types.UiId WebViewer.OutMsg
 webViewerApp _ =
     { app = UiId.WebViewerApp
     , get = .webViewer
     , set = \webViewer model -> { model | webViewer = webViewer }
-    , perform = \next model -> ( model, [ webViewerNext next ] )
-    , handlers = { onAppOpen = WebViewer.onAppOpen, onAppClose = WebViewer.onAppClose, onClick = WebViewer.onClick, onKey = WebViewer.onKey }
+    , noOutMsg = WebViewer.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                WebViewer.NoOutMsg ->
+                    ( model, [] )
+
+                WebViewer.Load request url ->
+                    ( model, [ webViewerNext (WebViewer.Fetch request url) ] )
+    , handlers =
+        { onAppOpen = WebViewer.onAppOpen
+        , onAppClose = WebViewer.onAppClose
+        , onClick = WebViewer.onClick
+        , onKey = WebViewer.onKey
+        , onTextInput = WebViewer.onTextInput
+        }
     }
 
 
-asciiCollabApp : Model -> AppWiring AsciiCollab.Model AsciiCollab.Types.UiId Effect
+asciiCollabApp : Model -> AppWiring AsciiCollab.Model AsciiCollab.Types.UiId AsciiCollab.OutMsg
 asciiCollabApp _ =
     { app = UiId.AsciiCollabApp
     , get = .asciiCollab
     , set = \asciiCollab model -> { model | asciiCollab = asciiCollab }
-    , perform = hostEffect
-    , handlers = { onAppOpen = AsciiCollab.onAppOpen, onAppClose = AsciiCollab.onAppClose, onClick = AsciiCollab.onClick, onKey = AsciiCollab.onKey }
+    , noOutMsg = AsciiCollab.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                AsciiCollab.NoOutMsg ->
+                    ( model, [] )
+
+                AsciiCollab.Host effects ->
+                    ( model, effects )
+    , handlers =
+        { onAppOpen = AsciiCollab.onAppOpen
+        , onAppClose = AsciiCollab.onAppClose
+        , onClick = AsciiCollab.onClick
+        , onKey = AsciiCollab.onKey
+        , onTextInput = AsciiCollab.onTextInput
+        }
     }
 
 
-calculatorApp : Model -> AppWiring Calculator.Model Calculator.Types.UiId Effect
+calculatorApp : Model -> AppWiring Calculator.Model Calculator.Types.UiId Calculator.OutMsg
 calculatorApp _ =
     { app = UiId.CalculatorApp
     , get = .calculator
     , set = \calculator model -> { model | calculator = calculator }
-    , perform = hostEffect
-    , handlers = { onAppOpen = Calculator.onAppOpen, onAppClose = Calculator.onAppClose, onClick = Calculator.onClick, onKey = Calculator.onKey }
+    , noOutMsg = Calculator.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Calculator.NoOutMsg ->
+                    ( model, [] )
+
+                Calculator.TakeFocus ->
+                    focusOn (Just (UiId.Calculator Calculator.Types.Panel)) model
+    , handlers =
+        { onAppOpen = Calculator.onAppOpen
+        , onAppClose = Calculator.onAppClose
+        , onClick = Calculator.onClick
+        , onKey = Calculator.onKey
+        , onTextInput = Calculator.onTextInput
+        }
     }
 
 
-ticTacToeApp : Model -> AppWiring TicTacToe.Model TicTacToe.Types.UiId Effect
+ticTacToeApp : Model -> AppWiring TicTacToe.Model TicTacToe.Types.UiId TicTacToe.OutMsg
 ticTacToeApp _ =
     { app = UiId.TicTacToeApp
     , get = .ticTacToe
     , set = \ticTacToe model -> { model | ticTacToe = ticTacToe }
-    , perform = hostEffect
-    , handlers = { onAppOpen = TicTacToe.onAppOpen, onAppClose = TicTacToe.onAppClose, onClick = TicTacToe.onClick, onKey = TicTacToe.onKey }
+    , noOutMsg = TicTacToe.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                TicTacToe.NoOutMsg ->
+                    ( model, [] )
+
+                TicTacToe.TakeFocus ->
+                    focusOn (Just (UiId.TicTacToe TicTacToe.Types.Panel)) model
+    , handlers =
+        { onAppOpen = TicTacToe.onAppOpen
+        , onAppClose = TicTacToe.onAppClose
+        , onClick = TicTacToe.onClick
+        , onKey = TicTacToe.onKey
+        , onTextInput = TicTacToe.onTextInput
+        }
     }
 
 
 {-| Paint. What it saves becomes functions of the module Drawings, which the Code app
 shows (`drawingsChanged`).
 -}
-paintApp : Model -> AppWiring Paint.Model Paint.Types.UiId Paint.Out
+paintApp : Model -> AppWiring Paint.Model Paint.Types.UiId Paint.OutMsg
 paintApp _ =
     { app = UiId.PaintApp
     , get = .paint
     , set = \paint model -> drawingsChanged Drawing.Painted model.paint.saved paint.saved { model | paint = paint }
+    , noOutMsg = Paint.NoOutMsg
     , perform =
-        \out model ->
-            case out of
+        \outMsg model ->
+            case outMsg of
+                Paint.NoOutMsg ->
+                    ( model, [] )
+
                 Paint.OpenUsage index ->
                     openUsage Drawing.Painted index model
-    , handlers = { onAppOpen = Paint.onAppOpen, onAppClose = Paint.onAppClose, onClick = Paint.onClick, onKey = Paint.onKey }
+
+                Paint.ShowName name ->
+                    showText (UiId.Paint Paint.Types.NameInput) name model
+
+                Paint.LeaveName ->
+                    focusOn Nothing model
+    , handlers =
+        { onAppOpen = Paint.onAppOpen
+        , onAppClose = Paint.onAppClose
+        , onClick = Paint.onClick
+        , onKey = Paint.onKey
+        , onTextInput = Paint.onTextInput
+        }
     }
 
 
 {-| The Vector editor, like Paint.
 -}
-vectorEditorApp : Model -> AppWiring VectorEditor.Model VectorEditor.Types.UiId VectorEditor.Out
+vectorEditorApp : Model -> AppWiring VectorEditor.Model VectorEditor.Types.UiId VectorEditor.OutMsg
 vectorEditorApp _ =
     { app = UiId.VectorEditorApp
     , get = .vectorEditor
     , set =
         \vectorEditor model ->
             drawingsChanged Drawing.Vector model.vectorEditor.saved vectorEditor.saved { model | vectorEditor = vectorEditor }
+    , noOutMsg = VectorEditor.NoOutMsg
     , perform =
-        \out model ->
-            case out of
+        \outMsg model ->
+            case outMsg of
+                VectorEditor.NoOutMsg ->
+                    ( model, [] )
+
                 VectorEditor.OpenUsage index ->
                     openUsage Drawing.Vector index model
+
+                VectorEditor.ShowName name ->
+                    showText (UiId.VectorEditor VectorEditor.Types.NameInput) name model
+
+                VectorEditor.LeaveName ->
+                    focusOn Nothing model
     , handlers =
         { onAppOpen = VectorEditor.onAppOpen
         , onAppClose = VectorEditor.onAppClose
         , onClick = VectorEditor.onClick
         , onKey = VectorEditor.onKey
+        , onTextInput = VectorEditor.onTextInput
         }
     }
 
 
-codeApp : Model -> AppWiring Code.Model Code.Types.UiId Effect
+codeApp : Model -> AppWiring Code.Model Code.Types.UiId Code.OutMsg
 codeApp model =
     { app = UiId.CodeApp
     , get = .code
     , set = \code model2 -> { model2 | code = code }
-    , perform = hostEffect
+    , noOutMsg = Code.NoOutMsg
+    , perform =
+        \outMsg model2 ->
+            case outMsg of
+                Code.NoOutMsg ->
+                    ( model2, [] )
+
+                Code.KeyUsed ->
+                    ( model2, [] )
+
+                Code.Changed uiState effects ->
+                    ( { model2 | uiState = uiState }, effects )
     , handlers =
         { onAppOpen = Code.onAppOpen
         , onAppClose = Code.onAppClose
         , onClick = Code.onClick (model.paint.saved ++ model.vectorEditor.saved) model.typeCheck
         , onKey = Code.onKey model.typeCheck
+        , onTextInput = Code.onTextInput
         }
     }
 
 
-screenshotViewerApp : Model -> AppWiring ScreenshotViewer.Model ScreenshotViewer.Types.UiId Effect
+screenshotViewerApp : Model -> AppWiring ScreenshotViewer.Model ScreenshotViewer.Types.UiId ScreenshotViewer.OutMsg
 screenshotViewerApp model =
     { app = UiId.ScreenshotViewerApp
     , get = .screenshotViewer
     , set = \screenshotViewer model2 -> { model2 | screenshotViewer = screenshotViewer }
-    , perform = hostEffect
+    , noOutMsg = ScreenshotViewer.NoOutMsg
+    , perform =
+        \outMsg model2 ->
+            case outMsg of
+                ScreenshotViewer.NoOutMsg ->
+                    ( model2, [] )
     , handlers =
         { onAppOpen = ScreenshotViewer.onAppOpen
         , onAppClose = ScreenshotViewer.onAppClose
         , onClick = ScreenshotViewer.onClick (Display.uiScale (displayOf UiId.ScreenshotViewerApp model)) model.screenshots
         , onKey = ScreenshotViewer.onKey
+        , onTextInput = ScreenshotViewer.onTextInput
         }
     }
 
 
-installApp : Model -> AppWiring Install.Model Install.Types.UiId Effect
+installApp : Model -> AppWiring Install.Model Install.Types.UiId Install.OutMsg
 installApp _ =
     { app = UiId.InstallApp
     , get = .install
     , set = \install model -> { model | install = install }
-    , perform = hostEffect
-    , handlers = { onAppOpen = Install.onAppOpen, onAppClose = Install.onAppClose, onClick = Install.onClick, onKey = Install.onKey }
+    , noOutMsg = Install.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Install.NoOutMsg ->
+                    ( model, [] )
+
+                Install.Host effects ->
+                    ( model, effects )
+    , handlers =
+        { onAppOpen = Install.onAppOpen
+        , onAppClose = Install.onAppClose
+        , onClick = Install.onClick
+        , onKey = Install.onKey
+        , onTextInput = Install.onTextInput
+        }
     }
 
 
-historyApp : Model -> AppWiring History.Types.Model History.Types.UiId Effect
+historyApp : Model -> AppWiring History.Types.Model History.Types.UiId History.OutMsg
 historyApp model =
     { app = UiId.HistoryApp
     , get = .history
     , set = \history model2 -> { model2 | history = history }
-    , perform = hostEffect
+    , noOutMsg = History.NoOutMsg
+    , perform =
+        \outMsg model2 ->
+            case outMsg of
+                History.NoOutMsg ->
+                    ( model2, [] )
+
+                History.Host effects ->
+                    ( model2, effects )
     , handlers =
         { onAppOpen = History.onAppOpen (historyRequest model)
         , onAppClose = History.onAppClose
         , onClick = History.onClick (historyRequest model)
         , onKey = History.onKey
+        , onTextInput = History.onTextInput
         }
     }
 
 
 {-| The Model viewer shows and edits the whole Model.
 -}
-modelViewerApp : Model -> AppWiring ModelViewer.Model ModelViewer.Types.UiId (ModelViewer.Out Model)
+modelViewerApp : Model -> AppWiring ModelViewer.Model ModelViewer.Types.UiId (ModelViewer.OutMsg Model)
 modelViewerApp model =
     { app = UiId.ModelViewerApp
     , get = .modelViewer
     , set = \modelViewer model2 -> { model2 | modelViewer = modelViewer }
+    , noOutMsg = ModelViewer.NoOutMsg
     , perform =
-        \out current ->
-            case out of
+        \outMsg current ->
+            case outMsg of
+                ModelViewer.NoOutMsg ->
+                    ( current, [] )
+
                 ModelViewer.Replace changed ->
-                    -- `changed` was made from the Model before the viewer's own state
-                    -- and the focus changed.
-                    ( { changed
-                        | modelViewer = current.modelViewer
-                        , uiState = Ui.setFocus current.uiState.focus changed.uiState
-                      }
-                    , []
-                    )
+                    ( replaceModel changed current, [] )
+
+                ModelViewer.StartEditing text ->
+                    showText (UiId.ModelViewer ModelViewer.Types.EditInput) text current
+
+                ModelViewer.StopEditing ->
+                    focusOn Nothing current
+
+                ModelViewer.Saved changed ->
+                    focusOn Nothing (replaceModel changed current)
     , handlers =
         { onAppOpen = ModelViewer.onAppOpen
         , onAppClose = ModelViewer.onAppClose
         , onClick = ModelViewer.onClick (modelTree model)
         , onKey = ModelViewer.onKey (modelTree model)
+        , onTextInput = ModelViewer.onTextInput
         }
     }
 
 
-midiViewerApp : Model -> AppWiring MidiViewer.Model MidiViewer.Types.UiId Effect
+{-| The Model the Model viewer edited. It was made from the Model before the viewer's own
+state and the focus changed.
+-}
+replaceModel : Model -> Model -> Model
+replaceModel changed current =
+    { changed
+        | modelViewer = current.modelViewer
+        , uiState = Ui.setFocus current.uiState.focus changed.uiState
+    }
+
+
+midiViewerApp : Model -> AppWiring MidiViewer.Model MidiViewer.Types.UiId MidiViewer.OutMsg
 midiViewerApp _ =
     { app = UiId.MidiViewerApp
     , get = .midiViewer
     , set = \midiViewer model -> { model | midiViewer = midiViewer }
-    , perform = hostEffect
-    , handlers = { onAppOpen = MidiViewer.onAppOpen, onAppClose = MidiViewer.onAppClose, onClick = MidiViewer.onClick, onKey = MidiViewer.onKey }
+    , noOutMsg = MidiViewer.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                MidiViewer.NoOutMsg ->
+                    ( model, [] )
+
+                MidiViewer.Host effects ->
+                    ( model, effects )
+
+                MidiViewer.LeaveBox ->
+                    focusOn Nothing model
+    , handlers =
+        { onAppOpen = MidiViewer.onAppOpen
+        , onAppClose = MidiViewer.onAppClose
+        , onClick = MidiViewer.onClick
+        , onKey = MidiViewer.onKey
+        , onTextInput = MidiViewer.onTextInput
+        }
     }
 
 
@@ -4199,7 +4655,7 @@ appConfig app model =
                 \_ ->
                     Calculator.view
                         closeButton
-                        (model.uiState.focus == Just (UiId.Calculator Calculator.Types.Panel))
+                        (Maybe.andThen appOf model.uiState.focus == Just UiId.CalculatorApp)
                         model.calculator
             , limits = Calculator.appSize
             }
@@ -4257,7 +4713,11 @@ appConfig app model =
 
         UiId.NetworkApp ->
             { name = "Network"
-            , view = Network.view closeButton model.network
+            , view =
+                Network.view
+                    closeButton
+                    (String.length (Maybe.withDefault "" (Network.typedPassword model.uiState)) <= 63)
+                    model.network
             , limits = Network.limits
             }
 

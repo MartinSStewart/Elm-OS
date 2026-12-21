@@ -1,4 +1,4 @@
-module DebugInfo exposing (Info, limits, notices, onAppClose, onAppOpen, onClick, onKey, view)
+module DebugInfo exposing (Info, OutMsg(..), limits, notices, onAppClose, onAppOpen, onClick, onKey, onTextInput, view)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
@@ -13,7 +13,6 @@ import Color
 import Coord exposing (Coord)
 import DebugInfo.Types
 import Display exposing (Display)
-import Effect exposing (Effect)
 import HostMessage
 import Quantity
 import SoundVolume
@@ -558,23 +557,32 @@ snapshotText model =
                     kilobytes
 
 
-{-| The app keeps nothing of its own, so its Model is `()`.
+{-| The app keeps nothing of its own, so its Model is `()`, and asks nothing of the OS.
 -}
-onAppOpen : App.Event -> () -> App.Update () Effect
-onAppOpen =
-    App.unchanged
+type OutMsg
+    = NoOutMsg
 
 
-onAppClose : App.Event -> () -> App.Update () Effect
-onAppClose =
-    App.unchanged
+onAppOpen : App.Event -> () -> ( (), OutMsg )
+onAppOpen _ model =
+    ( model, NoOutMsg )
 
 
-onClick : App.Event -> DebugInfo.Types.UiId -> () -> App.Update () Effect
-onClick =
-    App.ignoreClick
+onAppClose : App.Event -> () -> ( (), OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> () -> App.Update () Effect
-onKey =
-    App.ignoreKey
+onClick : App.Event -> DebugInfo.Types.UiId -> () -> ( (), OutMsg )
+onClick _ _ model =
+    ( model, NoOutMsg )
+
+
+onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> DebugInfo.Types.UiId -> String -> () -> ( (), OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )

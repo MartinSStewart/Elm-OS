@@ -43,13 +43,13 @@ listed : Install.Model
 listed =
     Install.init
         |> Install.onAppOpen TestEvent.event
-        |> .model
+        |> Tuple.first
         |> Install.disksListed [ nvme, stick ]
 
 
 click : Install.Types.UiId -> Install.Model -> Install.Model
 click id model =
-    (Install.onClick TestEvent.event id model).model
+    Tuple.first (Install.onClick TestEvent.event id model)
 
 
 suite : Test
@@ -66,16 +66,16 @@ suite =
                 Expect.equal False (Install.fromUsbStick installed)
             )
         , Test.test "opening it lists the disks"
-            (\_ -> (Install.onAppOpen TestEvent.event Install.init).effects |> Expect.equal [ Effect.ListDisks ])
+            (\_ -> Tuple.second (Install.onAppOpen TestEvent.event Install.init) |> Expect.equal (Install.Host [ Effect.ListDisks ]))
         , Test.test "installing in free space sends the disk's layout back"
             (\_ ->
                 listed
                     |> click (Install.Types.RegionButton "nvme0n1" (1048576 + gib // 2 + 50 * gib))
                     |> click Install.Types.InstallButton
                     |> Install.onClick TestEvent.event Install.Types.ConfirmButton
-                    |> .effects
+                    |> Tuple.second
                     |> Expect.equal
-                        [ Effect.Install { disk = "nvme0n1", layout = "abc", target = Install.Types.FreeSpace (1048576 + gib // 2 + 50 * gib), keepData = True } ]
+                        (Install.Host [ Effect.Install { disk = "nvme0n1", layout = "abc", target = Install.Types.FreeSpace (1048576 + gib // 2 + 50 * gib), keepData = True } ])
             )
         , Test.test "picking a partition targets it by number"
             (\_ ->
@@ -97,8 +97,8 @@ suite =
                 listed
                     |> click (Install.Types.WholeDiskButton "nvme0n1")
                     |> Install.onClick TestEvent.event Install.Types.ConfirmButton
-                    |> .effects
-                    |> Expect.equal []
+                    |> Tuple.second
+                    |> Expect.equal Install.NoOutMsg
             )
         , Test.test "sizes read like a disk's label"
             (\_ -> List.map Install.sizeText [ 1000204886016, 8000000000, 512000000 ] |> Expect.equal [ "1 TB", "8 GB", "512 MB" ])

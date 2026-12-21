@@ -4,6 +4,7 @@ module WebViewer exposing
     , Mode(..)
     , Model
     , Next(..)
+    , OutMsg(..)
     , Page(..)
     , PageImage
     , Picture
@@ -17,6 +18,7 @@ module WebViewer exposing
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , pageText
     , requestIdToString
     , stringToRequestId
@@ -134,67 +136,63 @@ init =
 -- UPDATE
 
 
-{-| The window opened.
+{-| What the website viewer asks of the OS.
 -}
-onAppOpen : App.Event -> Model -> App.Update Model Next
-onAppOpen =
-    App.unchanged
+type OutMsg
+    = NoOutMsg
+    | -- Get the page at this address.
+      Load RequestId String
 
 
-{-| The window closed.
--}
-onAppClose : App.Event -> Model -> App.Update Model Next
-onAppClose =
-    App.unchanged
+onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    ( model, NoOutMsg )
+
+
+onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
 
 
 {-| A click on one of the app's elements. The Go button loads the address typed in the
 box, which Ui keeps.
 -}
-onClick : App.Event -> WebViewer.Types.UiId -> Model -> App.Update Model Next
+onClick : App.Event -> WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event uiId model =
     case uiId of
-        WebViewer.Types.UrlInput ->
-            App.unchanged event model |> App.focus (Just urlInputId)
-
         WebViewer.Types.GoButton ->
             goTyped event model
 
         _ ->
-            App.unchanged event (click uiId model)
+            ( click uiId model, NoOutMsg )
 
 
-{-| A key typed in the address box: Enter loads the page.
+{-| Enter in the address box loads the page.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Next
+onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
-    if event.uiState.focus /= Just urlInputId then
-        App.unchanged event model
-
-    else if press.key == Keyboard.Enter && not event.ctrl then
+    if event.uiState.focus == Just urlInputId && press.key == Keyboard.Enter && not event.ctrl then
         goTyped event model
 
     else
-        App.singleLineKey { secret = False } urlInputId event press model
+        ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> WebViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| Loads the page whose address is in the box.
 -}
-goTyped : App.Event -> Model -> App.Update Model Next
+goTyped : App.Event -> Model -> ( Model, OutMsg )
 goTyped event model =
-    let
-        ( model2, request ) =
-            go (Ui.getTextInput urlInputId event.uiState |> .current |> .text) model
-    in
-    App.unchanged event model2
-        |> App.withEffects
-            (case request of
-                Just ( request2, url ) ->
-                    [ Fetch request2 url ]
+    case go (Ui.getTextInput urlInputId event.uiState |> .current |> .text) model of
+        ( model2, Just ( request, url ) ) ->
+            ( model2, Load request url )
 
-                Nothing ->
-                    []
-            )
+        ( model2, Nothing ) ->
+            ( model2, NoOutMsg )
 
 
 urlInputId : UiId

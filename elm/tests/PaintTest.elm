@@ -22,7 +22,7 @@ suite =
             (\_ ->
                 let
                     biggest =
-                        (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton 60 36) Paint.init).model
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton 60 36) Paint.init)
 
                     stroke i model =
                         model
@@ -60,13 +60,13 @@ suite =
                         Paint.save "" drawn
 
                     cleared =
-                        (Paint.onClick (TestEvent.sized window) Paint.Types.ClearButton saved).model
+                        Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.ClearButton saved)
 
                     opened =
-                        (Paint.onClick (TestEvent.sized window) (Paint.Types.SavedButton "Picture 1") cleared).model
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SavedButton "Picture 1") cleared)
 
                     deleted =
-                        (Paint.onClick (TestEvent.sized window) (Paint.Types.DeleteButton "Picture 1") cleared).model
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.DeleteButton "Picture 1") cleared)
                 in
                 Expect.equal
                     { names = [ "Picture 1" ], cleared = False, opened = True, undone = False, forgotten = [], chunksKept = True }
@@ -75,17 +75,17 @@ suite =
                     , opened = black opened 100 100
                     , undone = black (Paint.undo opened) 100 100
                     , forgotten = List.map .name deleted.saved
-                    , chunksKept = Dict.size saved.pixels == Dict.size (Paint.onClick (TestEvent.sized window) Paint.Types.ClearButton saved).model.pixels
+                    , chunksKept = Dict.size saved.pixels == Dict.size (Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.ClearButton saved)).pixels
                     }
             )
         , Test.test "a sprite opens as the canvas, keeping its transparent pixels, and the canvas grows to fit it"
             (\_ ->
                 let
                     big =
-                        (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton 60 36) Paint.init).model
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton 60 36) Paint.init)
 
                     sprite =
-                        (Paint.onClick (TestEvent.sized window) (Paint.Types.SpriteButton Sprites.CursorArrow 2) big).model
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SpriteButton Sprites.CursorArrow 2) big)
 
                     alpha x y model =
                         Paint.pixelAt ( x, y ) model |> Maybe.map (\pixel -> Bitwise.and pixel 0xFF)
@@ -122,7 +122,7 @@ suite =
                             |> Paint.endStroke
 
                     size across down =
-                        (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton across down) drawn).model
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton across down) drawn)
 
                     black model x y =
                         Paint.pixelAt ( x, y ) model == Just (Color.toInt Color.black)

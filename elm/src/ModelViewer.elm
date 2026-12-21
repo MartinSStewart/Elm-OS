@@ -1,12 +1,13 @@
 module ModelViewer exposing
     ( Model
-    , Out(..)
+    , OutMsg(..)
     , appSize
     , init
     , onAppClose
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , view
     )
 
@@ -153,99 +154,98 @@ small =
     Ui.padXY 6 3
 
 
-{-| The window opened.
+{-| What the Model viewer asks of the OS.
 -}
-onAppOpen : App.Event -> Model -> App.Update Model (Out root)
-onAppOpen =
-    App.unchanged
+type OutMsg root
+    = NoOutMsg
+    | -- The whole Model (`root`) is now this one, edited.
+      Replace root
+    | -- The edit box says this (the value to edit) and takes the keys.
+      StartEditing String
+    | -- The edit box lets go of the keys.
+      StopEditing
+    | -- `Replace`, then `StopEditing`.
+      Saved root
+
+
+onAppOpen : App.Event -> Model -> ( Model, OutMsg root )
+onAppOpen _ model =
+    ( model, NoOutMsg )
 
 
 {-| The window closed: an edit in progress is dropped.
 -}
-onAppClose : App.Event -> Model -> App.Update Model (Out root)
-onAppClose event model =
-    App.unchanged event { model | editing = Nothing }
-
-
-{-| What the Model viewer asks of the OS.
--}
-type Out root
-    = -- The whole Model (`root`) is now this one, edited.
-      Replace root
+onAppClose : App.Event -> Model -> ( Model, OutMsg root )
+onAppClose _ model =
+    ( { model | editing = Nothing }, NoOutMsg )
 
 
 {-| A click in the viewer. Takes the whole Model, as a tree, to show and edit.
 -}
-onClick : ModelTree.Node root -> App.Event -> ModelViewer.Types.UiId -> Model -> App.Update Model (Out root)
+onClick : ModelTree.Node root -> App.Event -> ModelViewer.Types.UiId -> Model -> ( Model, OutMsg root )
 onClick root event id model =
     case id of
         ModelViewer.Types.Row path ->
             case clickRow path root model of
                 ( viewer, Just text ) ->
-                    let
-                        update : App.Update Model (Out root)
-                        update =
-                            App.unchanged event viewer
-                    in
-                    { update | uiState = Ui.insertElement editId (Ui.TextInputState (TextInput.withText text)) update.uiState }
-                        |> App.focus (Just editId)
+                    ( viewer, StartEditing text )
 
                 ( viewer, Nothing ) ->
-                    App.unchanged event viewer
+                    ( viewer, NoOutMsg )
 
         ModelViewer.Types.Choice path choice ->
             case choose path choice root of
                 Just changed ->
-                    App.unchanged event model |> App.withEffects [ Replace changed ]
+                    ( model, Replace changed )
 
                 Nothing ->
-                    App.unchanged event model
+                    ( model, NoOutMsg )
 
         ModelViewer.Types.SaveButton ->
             saveTyped root event model
 
         ModelViewer.Types.CancelButton ->
-            cancel event model
+            ( { model | editing = Nothing }, StopEditing )
 
         ModelViewer.Types.EditInput ->
-            App.unchanged event model
+            ( model, NoOutMsg )
 
         ModelViewer.Types.ListViewport ->
-            App.unchanged event model
+            ( model, NoOutMsg )
 
 
 {-| A key typed in the edit box: Enter saves, Escape cancels.
 -}
-onKey : ModelTree.Node root -> App.Event -> App.KeyPress -> Model -> App.Update Model (Out root)
+onKey : ModelTree.Node root -> App.Event -> App.KeyPress -> Model -> ( Model, OutMsg root )
 onKey root event press model =
-    if event.uiState.focus /= Just editId then
-        App.unchanged event model
+    if event.uiState.focus /= Just editId || event.ctrl then
+        ( model, NoOutMsg )
 
-    else if not event.ctrl && press.key == Keyboard.Enter then
+    else if press.key == Keyboard.Enter then
         saveTyped root event model
 
-    else if not event.ctrl && press.key == Keyboard.Escape then
-        cancel event model
+    else if press.key == Keyboard.Escape then
+        ( { model | editing = Nothing }, StopEditing )
 
     else
-        App.singleLineKey { secret = False } editId event press model
+        ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> ModelViewer.Types.UiId -> String -> Model -> ( Model, OutMsg root )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| The value being edited changes to what the edit box says.
 -}
-saveTyped : ModelTree.Node root -> App.Event -> Model -> App.Update Model (Out root)
+saveTyped : ModelTree.Node root -> App.Event -> Model -> ( Model, OutMsg root )
 saveTyped root event model =
     case save (Ui.getTextInput editId event.uiState |> .current |> .text) root model of
         Ok changed ->
-            cancel event model |> App.withEffects [ Replace changed ]
+            ( { model | editing = Nothing }, Saved changed )
 
         Err viewer ->
-            App.unchanged event viewer
-
-
-cancel : App.Event -> Model -> App.Update Model (Out root)
-cancel event model =
-    App.unchanged event { model | editing = Nothing } |> App.focus Nothing
+            ( viewer, NoOutMsg )
 
 
 editId : UiId

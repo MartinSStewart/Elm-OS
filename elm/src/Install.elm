@@ -1,6 +1,7 @@
 module Install exposing
     ( Choice(..)
     , Model
+    , OutMsg(..)
     , appSize
     , disksListed
     , fromUsbStick
@@ -9,6 +10,7 @@ module Install exposing
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , programStarted
     , sizeText
     , statusUpdate
@@ -77,28 +79,45 @@ minimumBytes =
     2304 * 1024 * 1024
 
 
+{-| What the Install app asks of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+    | Host (List Effect)
+
+
 {-| The window opened: list the disks again.
 -}
-onAppOpen : App.Event -> Model -> App.Update Model Effect
-onAppOpen event model =
-    App.unchanged event model |> App.withEffects [ Effect.ListDisks ]
+onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    ( model, Host [ Effect.ListDisks ] )
 
 
 {-| The window closed: an install waiting to be confirmed is not.
 -}
-onAppClose : App.Event -> Model -> App.Update Model Effect
-onAppClose event model =
-    App.unchanged event { model | confirming = False }
+onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose _ model =
+    ( { model | confirming = False }, NoOutMsg )
 
 
-onClick : App.Event -> Install.Types.UiId -> Model -> App.Update Model Effect
-onClick event id model =
-    click id model |> App.updated event
+onClick : App.Event -> Install.Types.UiId -> Model -> ( Model, OutMsg )
+onClick _ id model =
+    case click id model of
+        ( clicked, [] ) ->
+            ( clicked, NoOutMsg )
+
+        ( clicked, effects ) ->
+            ( clicked, Host effects )
 
 
-onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
-onKey =
-    App.ignoreKey
+onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> Install.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 click : Install.Types.UiId -> Model -> ( Model, List Effect )

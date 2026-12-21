@@ -120,7 +120,7 @@ suite =
             (\_ ->
                 play [ ( 0, [ 0x90, 60, 100 ] ) ]
                     |> MidiViewer.onClick TestEvent.event MidiViewer.Types.ClearButton
-                    |> .model
+                    |> Tuple.first
                     |> .held
                     |> Expect.equal []
             )

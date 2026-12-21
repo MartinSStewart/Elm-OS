@@ -1,6 +1,7 @@
 module TicTacToe exposing
     ( Mark(..)
     , Model
+    , OutMsg(..)
     , Status(..)
     , appSize
     , init
@@ -8,6 +9,7 @@ module TicTacToe exposing
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , press
     , status
     , view
@@ -23,7 +25,6 @@ The board is a list of nine squares, top row first, each empty or holding a mark
 import App
 import Color
 import Coord exposing (Coord)
-import Effect exposing (Effect)
 import Sprite
 import TicTacToe.Types
 import Ui
@@ -179,41 +180,49 @@ sans =
     Sprite.Sans Sprite.Regular
 
 
+{-| What the game asks of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+    | -- The game's window has the focus.
+      TakeFocus
+
+
 {-| The window opened.
 -}
-onAppOpen : App.Event -> Model -> App.Update Model Effect
-onAppOpen event model =
-    App.unchanged event model |> App.focus (Just panelId)
+onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    ( model, TakeFocus )
 
 
 {-| The window closed.
 -}
-onAppClose : App.Event -> Model -> App.Update Model Effect
-onAppClose event model =
-    App.unchanged event model
+onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
 
 
-onClick : App.Event -> TicTacToe.Types.UiId -> Model -> App.Update Model Effect
-onClick event id model =
+onClick : App.Event -> TicTacToe.Types.UiId -> Model -> ( Model, OutMsg )
+onClick _ id model =
     case id of
         TicTacToe.Types.NewGameButton ->
-            App.unchanged event init |> App.focus (Just panelId)
+            ( init, NoOutMsg )
 
         TicTacToe.Types.Square i ->
-            App.unchanged event (press i model) |> App.focus (Just panelId)
+            ( press i model, NoOutMsg )
 
         TicTacToe.Types.Panel ->
-            App.unchanged event model |> App.focus (Just panelId)
+            ( model, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
-onKey =
-    App.ignoreKey
+onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
 
 
-panelId : UiId
-panelId =
-    UiId.TicTacToe TicTacToe.Types.Panel
+onTextInput : App.Event -> TicTacToe.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| The game's window: its title, what to do next, the board and a button to start again.

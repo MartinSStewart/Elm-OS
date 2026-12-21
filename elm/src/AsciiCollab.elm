@@ -1,6 +1,7 @@
 module AsciiCollab exposing
     ( Connection(..)
     , Model
+    , OutMsg(..)
     , State(..)
     , clickGrid
     , gotRandomBytes
@@ -9,6 +10,7 @@ module AsciiCollab exposing
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , randomBytesPath
     , scrollPixels
     , socketId
@@ -159,38 +161,59 @@ randomBytesPath =
 -- OPENING AND CLOSING
 
 
+{-| What the app asks of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+    | Host (List Effect)
+
+
+toOutMsg : ( Model, List Effect ) -> ( Model, OutMsg )
+toOutMsg ( model, effects ) =
+    ( model
+    , if List.isEmpty effects then
+        NoOutMsg
+
+      else
+        Host effects
+    )
+
+
 {-| The window opened: connect to the server.
 -}
-onAppOpen : App.Event -> Model -> App.Update Model Effect
-onAppOpen event model =
-    connect model |> App.updated event
+onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    connect model |> toOutMsg
 
 
 {-| The window closed: see `close`.
 -}
-onAppClose : App.Event -> Model -> App.Update Model Effect
-onAppClose event model =
-    close model |> App.updated event
+onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose _ model =
+    close model |> toOutMsg
 
 
-{-| A click on the grid gives it the keys.
--}
-onClick : App.Event -> AsciiCollab.Types.UiId -> Model -> App.Update Model Effect
-onClick event uiId model =
+onClick : App.Event -> AsciiCollab.Types.UiId -> Model -> ( Model, OutMsg )
+onClick _ uiId model =
     case uiId of
         AsciiCollab.Types.GridArea ->
-            App.unchanged event model |> App.focus (Just (UiId.AsciiCollab AsciiCollab.Types.GridArea))
+            ( model, NoOutMsg )
 
 
 {-| Keys type on the grid while it has the focus.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
+onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     if event.uiState.focus == Just (UiId.AsciiCollab AsciiCollab.Types.GridArea) then
-        key event.size event.ctrl press.key model |> App.updated event
+        key event.size event.ctrl press.key model |> toOutMsg
 
     else
-        App.unchanged event model
+        ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> AsciiCollab.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| Sends what was typed, closes the connection, and forgets the grid: it is saved with

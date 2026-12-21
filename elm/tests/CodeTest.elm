@@ -704,7 +704,15 @@ clickCode id uiState model =
         event =
             TestEvent.sized (Coord.xy 832 1035)
 
-        clicked =
+        ( clicked, outMsg ) =
             Code.onClick [] TypeCheck.emptyCache { event | uiState = uiState } id model
     in
-    ( clicked.model, clicked.uiState, clicked.effects )
+    case outMsg of
+        Code.Changed changedUiState effects ->
+            ( clicked, changedUiState, effects )
+
+        Code.KeyUsed ->
+            ( clicked, uiState, [] )
+
+        Code.NoOutMsg ->
+            ( clicked, uiState, [] )

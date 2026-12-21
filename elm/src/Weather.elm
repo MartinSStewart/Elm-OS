@@ -1,7 +1,7 @@
 module Weather exposing
     ( Day
     , Forecast
-    , Out(..)
+    , OutMsg(..)
     , Place
     , WeatherState(..)
     , decodeForecast
@@ -15,6 +15,7 @@ module Weather exposing
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , view
     )
 
@@ -489,28 +490,34 @@ weekday date =
 
 {-| What the weather app asks of the OS.
 -}
-type Out
-    = -- Find where this computer is and get the forecast for there again.
+type OutMsg
+    = NoOutMsg
+    | -- Find where this computer is and get the forecast for there again.
       Refresh
 
 
-onAppOpen : App.Event -> WeatherState -> App.Update WeatherState Out
-onAppOpen =
-    App.unchanged
+onAppOpen : App.Event -> WeatherState -> ( WeatherState, OutMsg )
+onAppOpen _ model =
+    ( model, NoOutMsg )
 
 
-onAppClose : App.Event -> WeatherState -> App.Update WeatherState Out
-onAppClose =
-    App.unchanged
+onAppClose : App.Event -> WeatherState -> ( WeatherState, OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
 
 
-onClick : App.Event -> Weather.Types.UiId -> WeatherState -> App.Update WeatherState Out
-onClick event id model =
+onClick : App.Event -> Weather.Types.UiId -> WeatherState -> ( WeatherState, OutMsg )
+onClick _ id model =
     case id of
         Weather.Types.RefreshButton ->
-            App.unchanged event model |> App.withEffects [ Refresh ]
+            ( model, Refresh )
 
 
-onKey : App.Event -> App.KeyPress -> WeatherState -> App.Update WeatherState Out
-onKey =
-    App.ignoreKey
+onKey : App.Event -> App.KeyPress -> WeatherState -> ( WeatherState, OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> Weather.Types.UiId -> String -> WeatherState -> ( WeatherState, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )

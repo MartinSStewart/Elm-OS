@@ -1,7 +1,7 @@
 module Paint exposing
     ( Canvas
     , Model
-    , Out(..)
+    , OutMsg(..)
     , Saved
     , Stroke
     , chooseColor
@@ -14,6 +14,7 @@ module Paint exposing
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , panBy
     , pixelAt
     , redo
@@ -1165,74 +1166,72 @@ openPicture windowSize width height pixels model =
 -- CLICKS
 
 
-{-| The window opened: no stroke or pan carries over from before it closed.
--}
-onAppOpen : App.Event -> Model -> App.Update Model Out
-onAppOpen event model =
-    App.unchanged event { model | stroke = Nothing, panning = False }
-
-
-{-| The window closed: a stroke or pan in progress ends.
--}
-onAppClose : App.Event -> Model -> App.Update Model Out
-onAppClose event model =
-    App.unchanged event { model | stroke = Nothing, panning = False }
-
-
 {-| What Paint asks of the OS.
 -}
-type Out
-    = -- Show the place the open picture is used at (in its list of them) in the Code app.
+type OutMsg
+    = NoOutMsg
+    | -- Show the place the open picture is used at (in its list of them) in the Code app.
       OpenUsage Int
+    | -- The name box says this name (of the picture just opened).
+      ShowName String
+    | -- The name box lets go of the keys.
+      LeaveName
+
+
+onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    ( { model | stroke = Nothing, panning = False }, NoOutMsg )
+
+
+onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose _ model =
+    ( { model | stroke = Nothing, panning = False }, NoOutMsg )
 
 
 {-| A click on one of the app's elements. Save saves the picture with the name typed in
 the name box, which Ui keeps.
 -}
-onClick : App.Event -> Paint.Types.UiId -> Model -> App.Update Model Out
+onClick : App.Event -> Paint.Types.UiId -> Model -> ( Model, OutMsg )
 onClick event id model =
     case id of
         Paint.Types.SaveButton ->
-            App.unchanged event (save (Ui.getTextInput nameId event.uiState |> .current |> .text) model)
-
-        Paint.Types.NameInput ->
-            App.unchanged event model |> App.focus (Just nameId)
+            ( save (Ui.getTextInput nameId event.uiState |> .current |> .text) model, NoOutMsg )
 
         Paint.Types.SavedButton name ->
-            let
-                opened : App.Update Model Out
-                opened =
-                    App.unchanged event (click event.size id model)
-            in
-            { opened | uiState = Ui.insertElement nameId (Ui.TextInputState (TextInput.withText name)) opened.uiState }
+            ( click event.size id model, ShowName name )
 
         Paint.Types.UsageButton index ->
-            App.unchanged event model |> App.withEffects [ OpenUsage index ]
+            ( model, OpenUsage index )
 
         _ ->
-            App.unchanged event (click event.size id model)
+            ( click event.size id model, NoOutMsg )
 
 
-{-| A key: in the name box, Enter saves; otherwise Ctrl+Z undoes and Ctrl+Y (or
-Ctrl+Shift+Z) redoes.
+{-| A key: in the name box, Enter saves, and the rest type in it; otherwise Ctrl+Z undoes
+and Ctrl+Y (or Ctrl+Shift+Z) redoes.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Out
+onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     if event.uiState.focus == Just nameId then
         if press.key == Keyboard.Enter && not event.ctrl then
-            onClick event Paint.Types.SaveButton model |> App.focus Nothing
+            ( Tuple.first (onClick event Paint.Types.SaveButton model), LeaveName )
 
         else
-            App.singleLineKey { secret = False } nameId event press model
+            ( model, NoOutMsg )
 
     else if event.ctrl && (press.key == Keyboard.Character "z" || press.key == Keyboard.Character "Z") then
-        App.unchanged event (undoOrRedo event.shift model)
+        ( undoOrRedo event.shift model, NoOutMsg )
 
     else if event.ctrl && (press.key == Keyboard.Character "y" || press.key == Keyboard.Character "Y") then
-        App.unchanged event (redo model)
+        ( redo model, NoOutMsg )
 
     else
-        App.unchanged event model
+        ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> Paint.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 nameId : UiId

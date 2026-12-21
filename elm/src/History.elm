@@ -1,5 +1,6 @@
 module History exposing
-    ( Request
+    ( OutMsg(..)
+    , Request
     , appSize
     , baseRequestId
     , checkedOut
@@ -16,6 +17,7 @@ module History exposing
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , parseTime
     , relativeTime
     , requestId
@@ -79,28 +81,49 @@ requestId generation i =
     "history_" ++ String.fromInt generation ++ "_" ++ String.fromInt i
 
 
+{-| What the History app asks of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+    | Host (List Effect)
+
+
+toOutMsg : ( model, List Effect ) -> ( model, OutMsg )
+toOutMsg ( model, effects ) =
+    ( model
+    , if List.isEmpty effects then
+        NoOutMsg
+
+      else
+        Host effects
+    )
+
+
 {-| The window opened: ask for the branches again.
 -}
-onAppOpen : Request -> App.Event -> History.Types.Model -> App.Update History.Types.Model Effect
-onAppOpen request event model =
-    refresh request model |> App.updated event
+onAppOpen : Request -> App.Event -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onAppOpen request _ model =
+    refresh request model |> toOutMsg
 
 
-{-| The window closed.
--}
-onAppClose : App.Event -> History.Types.Model -> App.Update History.Types.Model Effect
-onAppClose =
-    App.unchanged
+onAppClose : App.Event -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
 
 
-onClick : Request -> App.Event -> History.Types.UiId -> History.Types.Model -> App.Update History.Types.Model Effect
-onClick request event id model =
-    click id request model |> App.updated event
+onClick : Request -> App.Event -> History.Types.UiId -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onClick request _ id model =
+    click id request model |> toOutMsg
 
 
-onKey : App.Event -> App.KeyPress -> History.Types.Model -> App.Update History.Types.Model Effect
-onKey =
-    App.ignoreKey
+onKey : App.Event -> App.KeyPress -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> History.Types.UiId -> String -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 click : History.Types.UiId -> Request -> History.Types.Model -> ( History.Types.Model, List Effect )

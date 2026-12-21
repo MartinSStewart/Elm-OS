@@ -4,6 +4,7 @@ module HackerNews exposing
     , HackerNewsState(..)
     , HttpRequestId(..)
     , Model
+    , OutMsg(..)
     , Page
     , gotHttpRequest
     , httpRequestIdToString
@@ -14,6 +15,7 @@ module HackerNews exposing
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , postIdToString
     , stringToHttpRequestId
     , view
@@ -174,11 +176,29 @@ stringToHttpRequestId list =
             Nothing
 
 
+{-| What the Hacker News app asks of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+    | Requests (List Effect)
+
+
+toOutMsg : ( Model, List Effect ) -> ( Model, OutMsg )
+toOutMsg ( model, effects ) =
+    ( model
+    , if List.isEmpty effects then
+        NoOutMsg
+
+      else
+        Requests effects
+    )
+
+
 {-| The window opened: load the posts again, unless they are being loaded already.
 -}
-onAppOpen : App.Event -> Model -> App.Update Model Effect
-onAppOpen event model =
-    loadPosts model |> App.updated event
+onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    loadPosts model |> toOutMsg
 
 
 loadPosts : Model -> ( Model, List Effect )
@@ -205,19 +225,24 @@ loadPosts model =
 
 {-| The window closed.
 -}
-onAppClose : App.Event -> Model -> App.Update Model Effect
-onAppClose =
-    App.unchanged
+onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
 
 
-onClick : App.Event -> HackerNews.Types.UiId -> Model -> App.Update Model Effect
-onClick event uiId model =
-    click uiId model |> App.updated event
+onClick : App.Event -> HackerNews.Types.UiId -> Model -> ( Model, OutMsg )
+onClick _ uiId model =
+    click uiId model |> toOutMsg
 
 
-onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
-onKey =
-    App.ignoreKey
+onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> HackerNews.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 click : HackerNews.Types.UiId -> Model -> ( Model, List Effect )

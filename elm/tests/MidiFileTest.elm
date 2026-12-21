@@ -86,7 +86,7 @@ position now model =
 
 click : Maybe Time.Posix -> MidiViewer.Types.UiId -> MidiViewer.Model -> MidiViewer.Model
 click now id model =
-    (MidiViewer.onClick (timed now) id model).model
+    Tuple.first (MidiViewer.onClick (timed now) id model)
 
 
 {-| Opening a file from a stick: the effects of each click, and the model after.
@@ -96,11 +96,9 @@ browse steps =
     List.foldl
         (\( id, answer ) ( effects, model ) ->
             let
-                clickedUpdate =
-                    MidiViewer.onClick (timed (at 0)) id model
-
                 ( clicked, new ) =
-                    ( clickedUpdate.model, clickedUpdate.effects )
+                    MidiViewer.onClick (timed (at 0)) id model
+                        |> Tuple.mapSecond hostEffects
             in
             ( effects ++ [ new ]
             , case answer of
@@ -274,3 +272,18 @@ timed now =
             TestEvent.event
     in
     { event | time = now }
+
+
+{-| The host effects a MidiViewer event asks for.
+-}
+hostEffects : MidiViewer.OutMsg -> List Effect
+hostEffects outMsg =
+    case outMsg of
+        MidiViewer.Host effects ->
+            effects
+
+        MidiViewer.NoOutMsg ->
+            []
+
+        MidiViewer.LeaveBox ->
+            []

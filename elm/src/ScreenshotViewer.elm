@@ -1,11 +1,13 @@
 module ScreenshotViewer exposing
     ( Model
+    , OutMsg(..)
     , dragged
     , init
     , onAppClose
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , screenshotAdded
     , scrolledBy
     , startDragging
@@ -29,7 +31,6 @@ blocks they are; below that, they are blended (`Sprite.Linear`).
 import App
 import Color
 import Coord exposing (Coord)
-import Effect exposing (Effect)
 import LargeData exposing (LargeData)
 import ScreenshotViewer.Types
 import Sprite
@@ -134,31 +135,42 @@ screenshotAdded model =
     { model | selected = Maybe.map ((+) 1) model.selected }
 
 
+{-| The screenshot viewer asks nothing of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+
+
 {-| The window opened: a drag doesn't carry over from before it closed.
 -}
-onAppOpen : App.Event -> Model -> App.Update Model Effect
-onAppOpen event model =
-    App.unchanged event { model | dragging = False }
+onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    ( { model | dragging = False }, NoOutMsg )
 
 
 {-| The window closed: a drag in progress ends.
 -}
-onAppClose : App.Event -> Model -> App.Update Model Effect
-onAppClose event model =
-    App.unchanged event { model | dragging = False }
+onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose _ model =
+    ( { model | dragging = False }, NoOutMsg )
 
 
 {-| A click on one of the viewer's buttons. Takes the UI scale of the screen the viewer is
 on and the screenshots.
 -}
-onClick : Units.UiScale -> List (LargeData Ui.Screenshot) -> App.Event -> ScreenshotViewer.Types.UiId -> Model -> App.Update Model Effect
+onClick : Units.UiScale -> List (LargeData Ui.Screenshot) -> App.Event -> ScreenshotViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onClick scale screenshots event id model =
-    App.unchanged event (click scale (areaSize event.size) screenshots id model)
+    ( click scale (areaSize event.size) screenshots id model, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> Model -> App.Update Model Effect
-onKey =
-    App.ignoreKey
+onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> ScreenshotViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 click : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> ScreenshotViewer.Types.UiId -> Model -> Model

@@ -1,10 +1,12 @@
 module News exposing
-    ( decoder
+    ( OutMsg(..)
+    , decoder
     , lastDays
     , onAppClose
     , onAppOpen
     , onClick
     , onKey
+    , onTextInput
     , parseWikitext
     , request
     , view
@@ -1091,14 +1093,22 @@ mergeText parts =
             []
 
 
+{-| What the News app asks of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+    | -- Fetch a day's pages (`request`).
+      Fetch Effect
+
+
 {-| The window opened: asks for the last two days' news, as the request `requestId`,
 showing the ones there are until they come.
 -}
-onAppOpen : String -> App.Event -> News.Types.NewsState -> App.Update News.Types.NewsState Effect
+onAppOpen : String -> App.Event -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
 onAppOpen requestId event model =
     case model of
         News.Types.LoadingNews _ ->
-            App.unchanged event model
+            ( model, NoOutMsg )
 
         News.Types.LoadedNews days ->
             load requestId (Just days) event
@@ -1110,34 +1120,39 @@ onAppOpen requestId event model =
             load requestId Nothing event
 
 
-load : String -> Maybe (List News.Types.Day) -> App.Event -> App.Update News.Types.NewsState Effect
+load : String -> Maybe (List News.Types.Day) -> App.Event -> ( News.Types.NewsState, OutMsg )
 load requestId old event =
-    App.unchanged event (News.Types.LoadingNews old)
-        |> App.withEffects
-            (case event.time of
-                Just time ->
-                    [ request
-                        requestId
-                        [ Date.fromPosix Time.utc time
-                        , Date.fromPosix Time.utc time |> Date.add Date.Days -1
-                        ]
+    ( News.Types.LoadingNews old
+    , case event.time of
+        Just time ->
+            Fetch
+                (request
+                    requestId
+                    [ Date.fromPosix Time.utc time
+                    , Date.fromPosix Time.utc time |> Date.add Date.Days -1
                     ]
+                )
 
-                Nothing ->
-                    []
-            )
-
-
-onAppClose : App.Event -> News.Types.NewsState -> App.Update News.Types.NewsState Effect
-onAppClose =
-    App.unchanged
+        Nothing ->
+            NoOutMsg
+    )
 
 
-onClick : App.Event -> News.Types.UiId -> News.Types.NewsState -> App.Update News.Types.NewsState Effect
-onClick =
-    App.ignoreClick
+onAppClose : App.Event -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
 
 
-onKey : App.Event -> App.KeyPress -> News.Types.NewsState -> App.Update News.Types.NewsState Effect
-onKey =
-    App.ignoreKey
+onClick : App.Event -> News.Types.UiId -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onClick _ _ model =
+    ( model, NoOutMsg )
+
+
+onKey : App.Event -> App.KeyPress -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> News.Types.UiId -> String -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
