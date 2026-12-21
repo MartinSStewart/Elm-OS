@@ -456,9 +456,6 @@ type alias Model =
     , -- Where the image chunks on screen are in the image texture: never saved (tools/wire
       -- saves it as empty).
       imageCache : ImageCache
-    , -- The picture last opened in Paint or the Vector editor (Ctrl+click on its Drawings
-      -- function, or opening it there), whose uses in code they list.
-      openedDrawing : Maybe { kind : Drawing.Kind, name : String }
     , -- The Code app's type check: never saved (tools/wire saves it as empty)...
       typeCheck : TypeCheck.TypeCheckCache
     , -- ...but what it found is (TypeCheck.toSave), for after a restart or a switch.
@@ -598,7 +595,6 @@ init =
     , frames = 0
     , lazyCache = Ui.noLazyCache
     , imageCache = ImageCache.empty
-    , openedDrawing = Nothing
     , typeCheck = TypeCheck.emptyCache
     , typeCheckSaved = Bytes.Encode.encode (Bytes.Encode.sequence [])
     , shift = False
@@ -2124,13 +2120,13 @@ click model id =
             webViewerClick uiId2 model
 
         UiId.Paint (Paint.Types.UsageButton index) ->
-            openUsage index model
+            openUsage Drawing.Painted index model
 
         UiId.Paint uiId2 ->
             ( paintClick uiId2 model, [] )
 
         UiId.VectorEditor (VectorEditor.Types.UsageButton index) ->
-            openUsage index model
+            openUsage Drawing.Vector index model
 
         UiId.VectorEditor uiId2 ->
             ( vectorEditorClick uiId2 model, [] )
@@ -3290,13 +3286,13 @@ openDrawing function model =
 
 {-| Shows a place where the open picture is used, in the Code app.
 -}
-openUsage : Int -> Model -> ( Model, List Effect )
-openUsage index model =
+openUsage : Drawing.Kind -> Int -> Model -> ( Model, List Effect )
+openUsage kind index model =
     case
-        model.openedDrawing
+        shownDrawing kind model
             |> Maybe.andThen
-                (\drawing ->
-                    Code.drawingUsages (Drawing.identifier drawing.name) model.code.saved
+                (\name ->
+                    Code.drawingUsages (Drawing.identifier name) model.code.saved
                         |> List.drop index
                         |> List.head
                 )
@@ -3313,13 +3309,6 @@ openUsage index model =
 
         Nothing ->
             ( model, [] )
-
-
-{-| Remembers the picture opened, for the editor that has it open.
--}
-withOpenedDrawing : Drawing.Kind -> String -> Model -> Model
-withOpenedDrawing kind name model =
-    { model | openedDrawing = Just { kind = kind, name = name } }
 
 
 {-| The box of where code uses a picture, found only when the picture or the code changes.
@@ -3354,21 +3343,37 @@ usagesBox kind name saved =
         }
 
 
-{-| What an editor of this kind lists: where code uses the picture last opened, if it is
-one of its own.
+{-| The picture an editor has "open": the one saved under the name in its name box (opening
+a saved picture puts its name there, and so does Save), if there is one.
+-}
+shownDrawing : Drawing.Kind -> Model -> Maybe String
+shownDrawing kind model =
+    let
+        ( nameId, saved ) =
+            case kind of
+                Drawing.Painted ->
+                    ( UiId.Paint Paint.Types.NameInput, List.map .name model.paint.saved )
+
+                Drawing.Vector ->
+                    ( UiId.VectorEditor VectorEditor.Types.NameInput, List.map .name model.vectorEditor.saved )
+
+        typed : String
+        typed =
+            String.trim (Ui.getTextInput nameId model.uiState |> .current |> .text)
+    in
+    if List.member typed saved then
+        Just typed
+
+    else
+        Nothing
+
+
+{-| What an editor of this kind lists: where code uses the picture it has open.
 -}
 shownUsages : Drawing.Kind -> Model -> Maybe (Ui.Element UiId)
 shownUsages kind model =
-    case model.openedDrawing of
-        Just drawing ->
-            if drawing.kind == kind then
-                Just (Ui.lazy3 model.lazyCache usagesBox drawing.kind drawing.name model.code.saved)
-
-            else
-                Nothing
-
-        Nothing ->
-            Nothing
+    shownDrawing kind model
+        |> Maybe.map (\name -> Ui.lazy3 model.lazyCache usagesBox kind name model.code.saved)
 
 
 {-| A click in Paint. Save keeps the canvas under the name typed (and opening a saved
@@ -3405,13 +3410,7 @@ paintClick uiId model =
     drawingsChanged Drawing.Painted
         model.paint.saved
         paint.saved
-        (case uiId of
-            Paint.Types.SavedButton name ->
-                withOpenedDrawing Drawing.Painted name { model | paint = paint, uiState = uiState }
-
-            _ ->
-                { model | paint = paint, uiState = uiState }
-        )
+        { model | paint = paint, uiState = uiState }
 
 
 {-| A click in the Vector editor, like `paintClick`.
@@ -3447,13 +3446,7 @@ vectorEditorClick uiId model =
     drawingsChanged Drawing.Vector
         model.vectorEditor.saved
         vectorEditor.saved
-        (case uiId of
-            VectorEditor.Types.SavedButton name ->
-                withOpenedDrawing Drawing.Vector name { model | vectorEditor = vectorEditor, uiState = uiState }
-
-            _ ->
-                { model | vectorEditor = vectorEditor, uiState = uiState }
-        )
+        { model | vectorEditor = vectorEditor, uiState = uiState }
 
 
 {-| After Paint or the Vector editor saved or deleted pictures (`before` to `after`): the
