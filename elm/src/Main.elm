@@ -3546,6 +3546,13 @@ displayUi model display =
         (\( app, bounds ) ->
             ( bounds.topLeft
             , (appConfig app model).view (Coord.minus bounds.topLeft bounds.bottomRight)
+                |> (if Maybe.andThen appOf model.uiState.focus == Just app then
+                        -- The focus is in it: its outline is a focused text box's.
+                        Ui.withOutlineColor Color.highlightColor
+
+                    else
+                        identity
+                   )
                 |> warnIfWrongSize (Coord.minus bounds.topLeft bounds.bottomRight)
             )
         )

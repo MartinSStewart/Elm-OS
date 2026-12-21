@@ -106,6 +106,7 @@ module Ui exposing
     , viewport
     , viewport2
     , windowBorderAndFill
+    , withOutlineColor
     )
 
 {-| town-collab's UI framework (src/Ui.elm in github.com/MartinSStewart/town-collab),
@@ -2253,6 +2254,77 @@ ellipsisText2 { color, font } text3 target =
           }
         ]
         |> fitTo target
+
+
+{-| The element with its outermost border (an `el`'s, inside nothing but other wrappers
+of the same size) in this colour: an app's window with the focus in it.
+-}
+withOutlineColor : Color -> Element id -> Element id
+withOutlineColor color element =
+    case element of
+        Single data child ->
+            Single { data | style = styleWithBorderColor color data.style } child
+
+        Sourced source child ->
+            Sourced source (withOutlineColor color child)
+
+        TextInput _ ->
+            element
+
+        TextInputMultiline _ ->
+            element
+
+        CodeEditor _ ->
+            element
+
+        Text _ ->
+            element
+
+        Button _ _ ->
+            element
+
+        Row _ _ ->
+            element
+
+        Column _ _ ->
+            element
+
+        InFront _ _ ->
+            element
+
+        Quads _ ->
+            element
+
+        Picture _ ->
+            element
+
+        Empty ->
+            element
+
+        Viewport _ _ ->
+            element
+
+        Lazy _ _ _ ->
+            element
+
+
+styleWithBorderColor : Color -> Style -> Style
+styleWithBorderColor color style =
+    case style of
+        NoBorderOrFill ->
+            style
+
+        BorderOnly data ->
+            BorderOnly { data | borderColor = color }
+
+        FillOnly _ ->
+            style
+
+        BorderAndFill data ->
+            BorderAndFill { data | borderColor = color }
+
+        BorderFillAndDots data ->
+            BorderFillAndDots { data | borderColor = color }
 
 
 {-| `el` whose child is given the target less the padding.
