@@ -3128,7 +3128,7 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                              )
                                 ++ [ Ui.codeEditor { id = UiId.Code Code.Types.Input, style = boxStyle, underlines = underlines }
                                         |> withActionsMenu boxStyle input moveTarget model
-                                        |> withSuggestions boxStyle input codeFocused model
+                                        |> withSuggestions boxStyle typeCheck input codeFocused model
                                    ]
                                 ++ (case model.usages of
                                         Just usages ->
@@ -4747,12 +4747,29 @@ actionsMenu editor typed actions model =
 {-| What could be typed where the cursor is (Code.Suggest), in the code only: not while the
 Alt+Enter menu shows, and not without the box's focus.
 -}
-suggestions : Bool -> CodeEditor.Model -> Model -> List Code.Suggest.Item
-suggestions codeFocused input model =
+suggestions : TypeCheck.TypeCheckCache -> Bool -> CodeEditor.Model -> Model -> List Code.Suggest.Item
+suggestions typeCheck codeFocused input model =
     case model.module_ of
-        Just _ ->
+        Just thisModule ->
             if codeFocused && not model.showErrors && not model.committing && shownActions model == Nothing then
                 let
+                    -- The open module's as it is now, the others' as last checked.
+                    fieldNames : () -> List String
+                    fieldNames () =
+                        (List.map .name (Code.Locals.find syntax).fields
+                            ++ List.concatMap
+                                (\known ->
+                                    if known.module_ == thisModule then
+                                        []
+
+                                    else
+                                        known.fields
+                                )
+                                (TypeCheck.knownAliases typeCheck)
+                        )
+                            |> Set.fromList
+                            |> Set.toList
+
                     ( line, column ) =
                         CodeEditor.cursorLineAndColumn input
 
@@ -4762,6 +4779,7 @@ suggestions codeFocused input model =
                 in
                 Code.Suggest.suggest
                     { before = CodeEditor.textBeforeCursor input
+                    , fieldNames = fieldNames
                     , localNames =
                         List.map .name (Code.Locals.definitions syntax)
                             ++ Code.Locals.scopeAt ( line + 1, column + 1 ) syntax
@@ -4781,14 +4799,14 @@ suggestions codeFocused input model =
 {-| Tab in the code: puts the first suggestion in place of what is typed. Nothing when there
 is none (Tab goes on to indent).
 -}
-acceptSuggestion : CodeEditor.Style -> Ui.Model UiId -> Model -> Maybe (Ui.Model UiId)
-acceptSuggestion boxStyle uiState model =
+acceptSuggestion : CodeEditor.Style -> TypeCheck.TypeCheckCache -> Ui.Model UiId -> Model -> Maybe (Ui.Model UiId)
+acceptSuggestion boxStyle typeCheck uiState model =
     let
         editor : CodeEditor.Model
         editor =
             Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
     in
-    case List.drop model.suggestion (suggestions True editor model) |> List.head of
+    case List.drop model.suggestion (suggestions typeCheck True editor model) |> List.head of
         Just first ->
             Just
                 (Ui.insertElement (UiId.Code Code.Types.Input)
@@ -4803,12 +4821,12 @@ acceptSuggestion boxStyle uiState model =
 {-| Ctrl+Up or Down: the previous or next suggestion is the one Tab takes. Nothing when
 none show (the key goes on to the box).
 -}
-moveSuggestion : Int -> Ui.Model UiId -> Model -> Maybe Model
-moveSuggestion by uiState model =
+moveSuggestion : Int -> TypeCheck.TypeCheckCache -> Ui.Model UiId -> Model -> Maybe Model
+moveSuggestion by typeCheck uiState model =
     let
         count : Int
         count =
-            List.length (suggestions True (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) model)
+            List.length (suggestions typeCheck True (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) model)
     in
     if count == 0 then
         Nothing
@@ -4827,9 +4845,9 @@ resetSuggestion model =
 {-| The code box with the suggestions under the cursor (above it when there isn't room),
 the one Tab picks first. The arrow keys don't touch them.
 -}
-withSuggestions : CodeEditor.Style -> CodeEditor.Model -> Bool -> Model -> Ui.Element UiId -> Ui.Element UiId
-withSuggestions boxStyle input codeFocused model box =
-    case suggestions codeFocused input model of
+withSuggestions : CodeEditor.Style -> TypeCheck.TypeCheckCache -> CodeEditor.Model -> Bool -> Model -> Ui.Element UiId -> Ui.Element UiId
+withSuggestions boxStyle typeCheck input codeFocused model box =
+    case suggestions typeCheck codeFocused input model of
         [] ->
             box
 

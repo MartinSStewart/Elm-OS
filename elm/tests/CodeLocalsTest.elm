@@ -11,8 +11,8 @@ import Test exposing (Test)
 suite : Test
 suite =
     Test.describe "Names in the Code app's module, from its syntax tree"
-        [ Test.test "top level definitions, with the annotation's name" <|
-            \_ ->
+        [ Test.test "top level definitions, with the annotation's name"
+            (\_ ->
                 Code.Locals.definitions (declarations sample)
                     |> List.map (\name -> ( name.name, start name.region ))
                     |> Expect.equal
@@ -23,9 +23,13 @@ suite =
                         , ( "update", ( 9, 1 ) )
                         , ( "count", ( 23, 1 ) )
                         , ( "half", ( 27, 1 ) )
+                        , ( "Model", ( 30, 12 ) )
+                        , ( "bump", ( 34, 1 ) )
+                        , ( "bump", ( 35, 1 ) )
                         ]
-        , Test.test "uses of top level names, not of locals spelled the same" <|
-            \_ ->
+            )
+        , Test.test "uses of top level names, not of locals spelled the same"
+            (\_ ->
                 (Code.Locals.find (declarations sample)).free
                     |> List.filter (\name -> List.member name.name [ "count", "Click", "Key", "Msg" ])
                     |> List.map (\name -> ( name.name, start name.region ))
@@ -35,24 +39,42 @@ suite =
                         , ( "Key", ( 16, 17 ) )
                         , ( "Msg", ( 8, 10 ) )
                         ]
-        , Test.test "local names in scope at a place" <|
-            \_ ->
+            )
+        , Test.test "local names in scope at a place"
+            (\_ ->
                 Code.Locals.scopeAt ( 17, 23 ) (declarations sample)
                     |> List.sort
                     |> Expect.equal [ "count", "model", "msg", "other" ]
-        , Test.test "a local is found in a module that doesn't parse, over a top level name spelled the same" <|
-            \_ ->
+            )
+        , Test.test "a local is found in a module that doesn't parse, over a top level name spelled the same"
+            (\_ ->
                 Code.Locals.find (declarations sample)
                     |> .locals
                     |> Code.Locals.at ( 14, 22 )
                     |> Maybe.map (\( local, isDefinition ) -> ( local.name, start local.definition, isDefinition ))
                     |> Expect.equal (Just ( "count", ( 11, 9 ), False ))
-        , Test.test "a function being typed is still defined" <|
-            \_ ->
+            )
+        , Test.test "the other places of a local"
+            (\_ ->
+                occurrences ( 14, 22 ) |> Expect.equal [ ( 11, 9 ) ]
+            )
+        , Test.test "the other places of a top level name"
+            (\_ ->
+                occurrences ( 13, 18 ) |> Expect.equal [ ( 4, 7 ) ]
+            )
+        , Test.test "the other places of a field"
+            (\_ ->
+                Expect.equal
+                    [ [ ( 36, 15 ), ( 36, 30 ) ], [ ( 31, 7 ), ( 36, 30 ) ] ]
+                    [ occurrences ( 31, 8 ), occurrences ( 36, 16 ) ]
+            )
+        , Test.test "a function being typed is still defined"
+            (\_ ->
                 Code.Locals.definitions (declarations sample)
                     |> List.map .name
                     |> List.member "half"
                     |> Expect.equal True
+            )
         ]
 
 
@@ -61,6 +83,11 @@ declarations text =
     CodeEditor.Document.fromString text
         |> CodeEditor.Document.declarations
         |> CodeEditor.Declarations.list
+
+
+occurrences : ( Int, Int ) -> List ( Int, Int )
+occurrences place =
+    Code.Locals.occurrences place (declarations sample) |> List.map start |> List.sort
 
 
 start : Compiler.Core.Annotation.Region -> ( Int, Int )
@@ -97,4 +124,13 @@ count =
 
 
 half x = x /
+
+
+type alias Model =
+    { count : Int }
+
+
+bump : Model -> Model
+bump model =
+    { model | count = model.count + 1 }
 """

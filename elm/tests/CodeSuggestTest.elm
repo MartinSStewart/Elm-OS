@@ -22,7 +22,8 @@ suggest : String -> List ( String, Int )
 suggest before =
     Code.Suggest.suggest
         { before = before
-        , thisModule = "Main"
+        , localNames = [ "main", "mapAll" ]
+        , fieldNames = \() -> [ "count", "countdown", "text" ]
         , moduleNames = [ "Code", "Code.Index", "Main", "Ui" ]
         , textOf = source
         , packageModules = [ "List", "Json.Encode" ]
@@ -66,8 +67,20 @@ suite =
             (\_ ->
                 Expect.equal [ [], [], [] ] [ suggest "-- Ui.te", suggest "\"Ui.te", suggest "m" ]
             )
-        , Test.test "not after a record"
+        , Test.test "a record's fields after its dot"
             (\_ ->
-                suggest "model.te" |> Expect.equal []
+                Expect.equal
+                    [ [ ( "text", 2 ) ], [ ( "count", 0 ), ( "countdown", 0 ), ( "text", 0 ) ], [ ( "countdown", 5 ) ] ]
+                    [ suggest "model.te", suggest "    model.", suggest "List.map .count" ]
+            )
+        , Test.test "fields in a record or an update"
+            (\_ ->
+                Expect.equal
+                    [ [ ( "count", 1 ), ( "countdown", 1 ) ], [ ( "text", 1 ) ], [ ( "count", 2 ), ( "countdown", 2 ) ] ]
+                    [ suggest "{ model | c", suggest "x = { t", suggest "    , co" ]
+            )
+        , Test.test "not a field after `||`"
+            (\_ ->
+                suggest "a || ma" |> Expect.equal [ ( "main", 2 ), ( "mapAll", 2 ) ]
             )
         ]

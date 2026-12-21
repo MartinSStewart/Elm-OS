@@ -27,6 +27,9 @@ type alias Input =
     , -- The names that can be written unqualified here: what the module defines and the
       -- local names in scope.
       localNames : List String
+    , -- The record fields this could be (asked only after a dot that isn't a module's, or
+      -- where a record's field name goes).
+      fieldNames : () -> List String
     , moduleNames : List String
     , textOf : String -> Maybe String
     , -- The packages' modules (core's too), and what one exposes.
@@ -41,8 +44,9 @@ maxItems =
 
 
 {-| What to offer for the name being typed before the cursor, best first (Tab picks the
-first). Nothing is offered in a comment or a string, after a record's dot, or for one
-letter of an unqualified name.
+first). After a record's dot (`model.`, `.`), and after the `{`, `|` or `,` of a record or
+an update (`{ model | `), that is a record field. Nothing is offered in a comment or a
+string, or for one letter of an unqualified name that isn't a field.
 -}
 suggest : Input -> List Item
 suggest input =
@@ -73,18 +77,37 @@ suggest input =
                 List.take (List.length parts - 1) parts
         in
         if not (List.all startsUpper qualifier) then
-            []
+            -- A record's field: `model.count`, `.count`, `(f x).count`.
+            finish typed (fieldItems input prefix)
 
         else if List.isEmpty qualifier then
-            if String.length prefix < 2 || not (startsLetter prefix) then
-                []
+            let
+                beforeWord : String
+                beforeWord =
+                    String.dropRight (String.length typed) input.before |> String.trimRight
+
+                names : List Item
+                names =
+                    if String.length prefix < 2 || not (startsLetter prefix) then
+                        []
+
+                    else
+                        List.map (\name -> { text = name, replace = String.length prefix }) input.localNames
+                            ++ moduleItems (input.moduleNames ++ input.packageModules) typed
+            in
+            if not (startsLower prefix) then
+                finish typed names
+
+            else if (String.endsWith "|" beforeWord && not (String.endsWith "||" beforeWord)) || String.endsWith "{" beforeWord then
+                -- A field of a record or an update: `{ count`, `{ model | count`.
+                finish typed (fieldItems input prefix)
+
+            else if String.endsWith "," beforeWord then
+                -- A record's or an update's next field, or a list's or a tuple's next item.
+                finish typed (fieldItems input prefix ++ names)
 
             else
-                finish
-                    typed
-                    (List.map (\name -> { text = name, replace = String.length prefix }) input.localNames
-                        ++ moduleItems (input.moduleNames ++ input.packageModules) typed
-                    )
+                finish typed names
 
         else
             let
@@ -138,6 +161,15 @@ dedupe items =
             items
 
 
+{-| The fields that `prefix` is the start of.
+-}
+fieldItems : Input -> String -> List Item
+fieldItems input prefix =
+    input.fieldNames ()
+        |> List.filter (\name -> String.startsWith prefix name)
+        |> List.map (\name -> { text = name, replace = String.length prefix })
+
+
 {-| The modules (by their full names) that `typed` is the start of.
 -}
 moduleItems : List String -> String -> List Item
@@ -173,6 +205,16 @@ startsUpper text =
     case String.uncons text of
         Just ( c, _ ) ->
             Char.isUpper c
+
+        Nothing ->
+            False
+
+
+startsLower : String -> Bool
+startsLower text =
+    case String.uncons text of
+        Just ( c, _ ) ->
+            Char.isLower c
 
         Nothing ->
             False

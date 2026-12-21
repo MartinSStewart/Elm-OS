@@ -4,6 +4,7 @@ module CodeEditor.Document exposing
     , Line
     , Row
     , allMatches
+    , builtDeclarations
     , declarations
     , firstRowOf
     , fromString
@@ -26,6 +27,7 @@ module CodeEditor.Document exposing
     , slice
     , toString
     , withColumns
+    , withDeclarations
     )
 
 {-| The Code app's text, kept in a form that the code editor (CodeEditor.elm) can draw a
@@ -201,6 +203,27 @@ chunkLines chunk =
 
 
 -- ASKING
+
+
+{-| The document with its declarations worked out (cheap when they already are): after a
+restart they aren't, until this or a change.
+-}
+withDeclarations : Document -> Document
+withDeclarations document =
+    if document.declarations == CodeEditor.Declarations.empty then
+        { document | declarations = declarations document }
+
+    else
+        document
+
+
+{-| The declarations as they are kept, which are none (`CodeEditor.Declarations.empty`) after
+a restart until `withDeclarations` or a change: for what draws a frame, which shouldn't
+parse a whole module each time.
+-}
+builtDeclarations : Document -> CodeEditor.Declarations.Declarations
+builtDeclarations document =
+    document.declarations
 
 
 {-| The top-level declarations, parsed: see CodeEditor.Declarations. After a restart

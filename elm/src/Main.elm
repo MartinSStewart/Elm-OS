@@ -3981,10 +3981,10 @@ codeKey key model =
         moved : Maybe Code.Model
         moved =
             if model.ctrl && key == Keyboard.ArrowUp then
-                Code.moveSuggestion -1 model.uiState model.code
+                Code.moveSuggestion -1 model.typeCheck model.uiState model.code
 
             else if model.ctrl && key == Keyboard.ArrowDown then
-                Code.moveSuggestion 1 model.uiState model.code
+                Code.moveSuggestion 1 model.typeCheck model.uiState model.code
 
             else
                 Nothing
@@ -4010,7 +4010,7 @@ codeKeyAfterSuggestions key model =
 
     else if key == Keyboard.Tab && not model.ctrl && not model.alt && not model.shift then
         -- Tab takes the picked suggestion if there is one.
-        case Code.acceptSuggestion (codeStyle model) model.uiState model.code of
+        case Code.acceptSuggestion (codeStyle model) model.typeCheck model.uiState model.code of
             Just uiState ->
                 ( { model | uiState = uiState, code = Code.resetSuggestion model.code }, [] )
 
