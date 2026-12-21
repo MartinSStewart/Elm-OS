@@ -1679,7 +1679,7 @@ field_CodeEditor_Selection put value i =
 
 
 tree_CodeEditor_Step put value =
-    ModelTree.record [ "changes", "before", "after", "revisionBefore", "revisionAfter" ] (field_CodeEditor_Step put value)
+    ModelTree.record [ "changes", "before", "after", "revisionBefore", "revisionAfter", "time" ] (field_CodeEditor_Step put value)
 
 
 field_CodeEditor_Step put value i =
@@ -1696,8 +1696,11 @@ field_CodeEditor_Step put value i =
         3 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revisionBefore = x })) value.revisionBefore
 
-        _ ->
+        4 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revisionAfter = x })) value.revisionAfter
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | time = x })) value.time
 
 
 tree_CodeEditor_Style put value =

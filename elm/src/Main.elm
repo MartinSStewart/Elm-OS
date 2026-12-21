@@ -3944,14 +3944,17 @@ codeEditorKey style key model =
                 | uiState =
                     Ui.insertElement
                         id
-                        (Ui.CodeEditorState (CodeEditor.paste style model.clipboard editor))
+                        (Ui.CodeEditorState (CodeEditor.chunkEdit (Maybe.withDefault (Time.millisToPosix 0) model.time) editor (CodeEditor.paste style model.clipboard editor)))
                         model.uiState
             }
 
         _ ->
             let
-                ( typed, outMsg ) =
+                ( typedRaw, outMsg ) =
                     CodeEditor.keyMsg style model.ctrl model.shift key editor
+
+                typed =
+                    CodeEditor.chunkEdit (Maybe.withDefault (Time.millisToPosix 0) model.time) editor typedRaw
             in
             { model
                 | uiState = Ui.insertElement id (Ui.CodeEditorState typed) model.uiState

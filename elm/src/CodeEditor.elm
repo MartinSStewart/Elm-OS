@@ -7,6 +7,7 @@ module CodeEditor exposing
     , Style
     , Underlines
     , caretPosition
+    , chunkEdit
     , completeBeforeCursor
     , cursorLineAndColumn
     , declaresCustomType
@@ -193,6 +194,7 @@ type alias Step =
     , after : Selection
     , revisionBefore : Int
     , revisionAfter : Int
+    , time : Int
     }
 
 
@@ -393,6 +395,7 @@ changeHelper ranges after model =
             , after = after
             , revisionBefore = model.revision
             , revisionAfter = model.nextRevision
+            , time = 0
             }
     in
     { model
@@ -405,6 +408,54 @@ changeHelper ranges after model =
         , nextRevision = model.nextRevision + 1
         , goalX = Nothing
     }
+
+
+{-| How long after one edit another still joins its undo step, in milliseconds.
+-}
+chunkGap : Int
+chunkGap =
+    1000
+
+
+{-| Call with the model before and after a key or a paste at `time`. If that made a new undo
+step and the last edit was less than `chunkGap` ago, the two become one step, so typing a
+word (or a few edits close together) undoes and redoes at once. Otherwise the new step just
+remembers when it was made.
+-}
+chunkEdit : Time.Posix -> Model -> Model -> Model
+chunkEdit time before after =
+    if after.nextRevision == before.nextRevision then
+        after
+
+    else
+        case after.undoHistory of
+            newStep :: previous :: rest ->
+                let
+                    now : Int
+                    now =
+                        Time.posixToMillis time
+                in
+                if previous.time > 0 && now - previous.time >= 0 && now - previous.time < chunkGap && previous.revisionAfter == newStep.revisionBefore then
+                    { after
+                        | undoHistory =
+                            { changes = previous.changes ++ newStep.changes
+                            , before = previous.before
+                            , after = newStep.after
+                            , revisionBefore = previous.revisionBefore
+                            , revisionAfter = newStep.revisionAfter
+                            , time = now
+                            }
+                                :: rest
+                    }
+
+                else
+                    { after | undoHistory = { newStep | time = now } :: previous :: rest }
+
+            [ newStep ] ->
+                { after | undoHistory = [ { newStep | time = Time.posixToMillis time } ] }
+
+            [] ->
+                after
 
 
 {-| The changes of a step made again (`redo`), in the order they were made.

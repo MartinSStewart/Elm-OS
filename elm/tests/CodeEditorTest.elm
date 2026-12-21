@@ -9,6 +9,7 @@ import History.Diff
 import Keyboard
 import Sprite
 import Test exposing (Test)
+import Time
 import Units
 
 
@@ -283,6 +284,33 @@ editing =
                 in
                 ( CodeEditor.text undone, CodeEditor.isSaved undone )
                     |> Expect.equal ( initial, True )
+            )
+        , Test.test "edits close together in time undo as one step"
+            (\_ ->
+                let
+                    typeAt : Int -> String -> CodeEditor.Model -> CodeEditor.Model
+                    typeAt millis character editor =
+                        CodeEditor.keyMsg style False False (Keyboard.Character character) editor
+                            |> Tuple.first
+                            |> CodeEditor.chunkEdit (Time.millisToPosix millis) editor
+
+                    typed : CodeEditor.Model
+                    typed =
+                        CodeEditor.withText ""
+                            |> typeAt 10000 "a"
+                            |> typeAt 10300 "b"
+                            |> typeAt 10600 "c"
+                            |> typeAt 12000 "d"
+
+                    undoOnce : CodeEditor.Model -> CodeEditor.Model
+                    undoOnce editor =
+                        CodeEditor.keyMsg style True False (Keyboard.Character "z") editor |> Tuple.first
+                in
+                ( CodeEditor.text typed
+                , CodeEditor.text (undoOnce typed)
+                , CodeEditor.text (undoOnce (undoOnce typed))
+                )
+                    |> Expect.equal ( "abcd", "abc", "" )
             )
         , Test.test "typing at the end of a long text after Ctrl+End"
             (\_ ->
