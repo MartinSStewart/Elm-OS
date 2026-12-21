@@ -44,6 +44,7 @@ import App
 import Bytes
 import Bytes.Decode
 import Bytes.Encode
+import Code.Index
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Drawing
@@ -1079,6 +1080,13 @@ onClick id model =
         VectorEditor.Types.SavedViewport ->
             model
 
+        VectorEditor.Types.UsagesViewport ->
+            model
+
+        VectorEditor.Types.UsageButton _ ->
+            -- Main shows the place in Code.
+            model
+
         VectorEditor.Types.SavedButton name ->
             openSaved name model
 
@@ -1162,14 +1170,14 @@ boxSize windowSize =
         (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title UiId.DummyId 1000)) - gap))
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : UiId -> Coord Units.UiPixels -> Maybe (List Code.Index.Usage) -> Model -> Ui.Element UiId
+view closeApp windowSize usages model =
     Ui.el
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
             [ title closeApp (Coord.xRaw windowSize - 16)
             , Ui.row gap
-                [ sidebar windowSize model
+                [ sidebar windowSize usages model
                 , canvasView windowSize model
                 ]
             ]
@@ -1181,8 +1189,8 @@ layersHeight =
     120
 
 
-sidebar : Coord Units.UiPixels -> Model -> Ui.Element UiId
-sidebar windowSize model =
+sidebar : Coord Units.UiPixels -> Maybe (List Code.Index.Usage) -> Model -> Ui.Element UiId
+sidebar windowSize usages model =
     let
         ( currentId, _ ) =
             getLayer model.state
@@ -1241,6 +1249,21 @@ sidebar windowSize model =
                    , Ui.text "Saved drawings"
                    , savedList model
                    ]
+                ++ (case usages of
+                        Just found ->
+                            [ Ui.text "Used in code"
+                            , Drawing.usagesList
+                                { viewport = UiId.VectorEditor VectorEditor.Types.UsagesViewport
+                                , button = \index -> UiId.VectorEditor (VectorEditor.Types.UsageButton index)
+                                , width = sidebarWidth
+                                , height = 90
+                                , found = found
+                                }
+                            ]
+
+                        Nothing ->
+                            []
+                   )
             )
         )
 
@@ -1676,7 +1699,7 @@ limits : App.Limits
 limits =
     let
         sidebarHeight =
-            Coord.yRaw (Ui.size (sidebar (Coord.xy 1100 800) init))
+            Coord.yRaw (Ui.size (sidebar (Coord.xy 1100 800) Nothing init))
 
         titleHeight =
             Coord.yRaw (Ui.size (title UiId.DummyId 1000))

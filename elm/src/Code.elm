@@ -12,6 +12,8 @@ module Code exposing
     , ctrlClick
     , cursorBack
     , cursorForward
+    , drawingAt
+    , drawingUsages
     , findChanged
     , findKeyDown
     , findShown
@@ -19,6 +21,7 @@ module Code exposing
     , forgetPushed
     , githubToken
     , goToLine
+    , goToUsage
     , httpResponse
     , init
     , keyTyped
@@ -2168,6 +2171,64 @@ ctrlClick windowSize typeCheck uiState model =
 
         Nothing ->
             Nothing
+
+
+{-| The function of Drawings the cursor is on (`sprite_My_cat`, written alone in Drawings
+or as `Drawings.sprite_My_cat` elsewhere): Ctrl+click opens that picture in Paint or the
+Vector editor, which lists where code uses it.
+-}
+drawingAt : Ui.Model UiId -> Model -> Maybe String
+drawingAt uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+    in
+    case Code.Index.wordAt editor.cursorPosition (CodeEditor.text editor) of
+        Just word ->
+            if
+                String.startsWith "sprite_" word.name
+                    && (word.qualifier == [ "Drawings" ] || (List.isEmpty word.qualifier && model.module_ == Just "Drawings"))
+            then
+                Just word.name
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| Where code uses a function of Drawings (not Drawings itself, which Elm OS writes).
+-}
+drawingUsages : String -> Model -> List Code.Index.Usage
+drawingUsages name model =
+    case moduleText "Drawings" model of
+        Just drawings ->
+            case List.filter (\declaration -> declaration.name == name) (Code.Index.declarations drawings) of
+                declaration :: _ ->
+                    moduleNames model.saved
+                        |> List.filter (\other -> shownModule other && other /= "Drawings")
+                        |> List.filterMap
+                            (\other -> moduleText other model |> Maybe.map (\text -> { name = other, text = text }))
+                        |> Code.Index.usages { module_ = "Drawings", name = name, position = declaration.start }
+
+                [] ->
+                    []
+
+        Nothing ->
+            []
+
+
+{-| Shows a place in code (one of `drawingUsages`).
+-}
+goToUsage : Coord Units.UiPixels -> Code.Index.Usage -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+goToUsage windowSize usage uiState model =
+    jump
+        (style windowSize model)
+        { module_ = usage.module_, position = usage.position, line = usage.line }
+        uiState
+        model
 
 
 ctrlClickWord :

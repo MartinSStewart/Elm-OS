@@ -49,6 +49,7 @@ in are in the box. Choosing another size keeps the canvas' top left part.
 import App
 import Array exposing (Array)
 import Bytes exposing (Bytes)
+import Code.Index
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
@@ -1192,6 +1193,13 @@ onClick windowSize id model =
         Paint.Types.PicturesViewport ->
             model
 
+        Paint.Types.UsagesViewport ->
+            model
+
+        Paint.Types.UsageButton _ ->
+            -- Main shows the place in Code.
+            model
+
         Paint.Types.SavedButton name ->
             openSaved windowSize name model
 
@@ -1365,8 +1373,8 @@ title closeApp model width =
 {-| The window: the title, and under it the sidebar and the canvas, which has all the
 space that's left.
 -}
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : UiId -> Coord Units.UiPixels -> Maybe (List Code.Index.Usage) -> Model -> Ui.Element UiId
+view closeApp windowSize usages model =
     let
         box =
             boxSize windowSize
@@ -1376,7 +1384,7 @@ view closeApp windowSize model =
         (Ui.column gap
             [ title closeApp model (Coord.xRaw windowSize - 16)
             , Ui.row gap
-                [ sidebar model
+                [ sidebar usages model
                 , if model.picking then
                     picker box model
 
@@ -1419,8 +1427,8 @@ canvasView box model =
 
 {-| The colours and tools, one under the other.
 -}
-sidebar : Model -> Ui.Element UiId
-sidebar model =
+sidebar : Maybe (List Code.Index.Usage) -> Model -> Ui.Element UiId
+sidebar usages model =
     let
         row3 =
             List.range 0 2 |> List.map (colorSlider model)
@@ -1455,6 +1463,21 @@ sidebar model =
                    , Ui.text "Canvas size"
                    ]
                 ++ List.map (\pair -> Ui.row 4 (List.map (sizeButton model) pair)) (chunksOf 2 sizes)
+                ++ (case usages of
+                        Just found ->
+                            [ Ui.text "Used in code"
+                            , Drawing.usagesList
+                                { viewport = UiId.Paint Paint.Types.UsagesViewport
+                                , button = \index -> UiId.Paint (Paint.Types.UsageButton index)
+                                , width = sidebarWidth
+                                , height = 90
+                                , found = found
+                                }
+                            ]
+
+                        Nothing ->
+                            []
+                   )
             )
         )
 
@@ -1697,7 +1720,7 @@ limits : App.Limits
 limits =
     let
         sidebarHeight =
-            Coord.yRaw (Ui.size (sidebar init))
+            Coord.yRaw (Ui.size (sidebar Nothing init))
 
         titleHeight =
             Coord.yRaw (Ui.size (title UiId.DummyId init 1000))
