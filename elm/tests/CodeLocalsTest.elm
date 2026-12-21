@@ -68,6 +68,23 @@ suite =
                     [ [ ( 36, 15 ), ( 36, 30 ) ], [ ( 31, 7 ), ( 36, 30 ) ] ]
                     [ occurrences ( 31, 8 ), occurrences ( 36, 16 ) ]
             )
+        , Test.test "what isn't used"
+            (\_ ->
+                CodeEditor.Document.fromString unusedSample
+                    |> CodeEditor.Document.declarations
+                    |> CodeEditor.Declarations.unused
+                    |> List.map (\unused -> ( unused.name, ( unused.line, unused.from, unused.to ) ))
+                    |> List.sort
+                    |> Expect.equal
+                        [ ( "A", ( 7, 6, 7 ) )
+                        , ( "Unused", ( 4, 6, 12 ) )
+                        , ( "a", ( 10, 6, 7 ) )
+                        , ( "main", ( 16, 0, 4 ) )
+                        , ( "never", ( 13, 18, 23 ) )
+                        , ( "unusedFn", ( 28, 0, 8 ) )
+                        , ( "y", ( 22, 8, 9 ) )
+                        ]
+            )
         , Test.test "a function being typed is still defined"
             (\_ ->
                 Code.Locals.definitions (declarations sample)
@@ -133,4 +150,39 @@ type alias Model =
 bump : Model -> Model
 bump model =
     { model | count = model.count + 1 }
+"""
+
+
+unusedSample : String
+unusedSample =
+    """module Main exposing (Model, Shown(..), main)
+
+type Hidden
+    = Used
+    | Unused
+
+type Shown
+    = A
+
+type alias Model =
+    { a : Int }
+
+type alias Private =
+    { read : Int, never : Int }
+
+
+main =
+    helper Used
+
+
+helper x =
+    let
+        y =
+            1
+    in
+    x
+
+
+unusedFn p =
+    p.read
 """

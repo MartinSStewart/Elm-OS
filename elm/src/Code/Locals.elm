@@ -1,4 +1,4 @@
-module Code.Locals exposing (Found, Local, Name, at, definitions, find, occurrences, scopeAt, within)
+module Code.Locals exposing (Declaration, Found, Local, Name, Owner(..), Usage, at, definitions, find, occurrences, scopeAt, usage, within)
 
 {-| The names in the Code app's module, from its syntax tree (CodeEditor.Declarations), which
 is there even while code is half typed: what the module defines at its top level, its local
@@ -14,11 +14,23 @@ rows are moved down by its first line.
 
 -}
 
-import CodeEditor.Declarations
 import Compiler.Core.Annotation
 import Compiler.IR.Source
 import Compiler.Parse.Declaration
 import Dict exposing (Dict)
+import Set exposing (Set)
+
+
+{-| A declaration of the module (CodeEditor.Declarations.Declaration): its syntax tree, whose
+rows count from 1 at its first line (from 0), how many lines it has and its text.
+-}
+type alias Declaration a =
+    { a
+        | firstLine : Int
+        , lineCount : Int
+        , text : String
+        , syntax : List (Compiler.IR.Source.C2 Compiler.Parse.Declaration.Decl)
+    }
 
 
 {-| A local name: where it is defined (its name, in the pattern or the `let`) and where it
@@ -68,13 +80,14 @@ type alias Walk =
     { locals : Dict Key Local
     , free : List Name
     , fields : List Name
+    , typeFields : List Name
     , scope : Maybe Env
     }
 
 
 {-| The module's locals, and the uses of other names.
 -}
-find : List CodeEditor.Declarations.Declaration -> Found
+find : List (Declaration a) -> Found
 find declarations =
     List.foldl
         (\declaration found ->
@@ -93,7 +106,7 @@ find declarations =
                 )
                     ++ found.locals
             , free = List.map (\name -> { name | region = shift name.region }) walked.free ++ found.free
-            , fields = List.map (\name -> { name | region = shift name.region }) walked.fields ++ found.fields
+            , fields = List.map (\name -> { name | region = shift name.region }) (walked.fields ++ walked.typeFields) ++ found.fields
             }
         )
         { locals = [], free = [], fields = [] }
@@ -103,7 +116,7 @@ find declarations =
 {-| The local names in scope at a place (a row and a column, from 1): only the declaration
 there is looked at.
 -}
-scopeAt : ( Int, Int ) -> List CodeEditor.Declarations.Declaration -> List String
+scopeAt : ( Int, Int ) -> List (Declaration a) -> List String
 scopeAt ( row, column ) declarations =
     case List.filter (\declaration -> row > declaration.firstLine && row <= declaration.firstLine + declaration.lineCount) declarations of
         declaration :: _ ->
@@ -117,11 +130,11 @@ scopeAt ( row, column ) declarations =
 
 {-| `place` is in the declaration's own rows.
 -}
-walkDeclaration : Maybe ( Int, Int ) -> CodeEditor.Declarations.Declaration -> Walk
+walkDeclaration : Maybe ( Int, Int ) -> Declaration a -> Walk
 walkDeclaration place declaration =
     List.foldl
         (\( _, decl ) soFar -> declarationWalk place decl soFar)
-        { locals = Dict.empty, free = [], fields = [], scope = Nothing }
+        { locals = Dict.empty, free = [], fields = [], typeFields = [], scope = Nothing }
         declaration.syntax
 
 
@@ -135,7 +148,7 @@ the place isn't on a name.
 Only the declarations whose text has the name are looked at, as those are all it can be in.
 
 -}
-occurrences : ( Int, Int ) -> List CodeEditor.Declarations.Declaration -> List Compiler.Core.Annotation.Region
+occurrences : ( Int, Int ) -> List (Declaration a) -> List Compiler.Core.Annotation.Region
 occurrences ( row, column ) declarations =
     case List.filter (\declaration -> row > declaration.firstLine && row <= declaration.firstLine + declaration.lineCount) declarations of
         declaration :: _ ->
@@ -152,7 +165,7 @@ occurrences ( row, column ) declarations =
                 others regions =
                     List.filter (\region -> not (within ( row, column ) region)) regions
 
-                everywhere : (CodeEditor.Declarations.Declaration -> Walk -> List Name) -> String -> List Compiler.Core.Annotation.Region
+                everywhere : (Declaration a -> Walk -> List Name) -> String -> List Compiler.Core.Annotation.Region
                 everywhere namesOf name =
                     List.concatMap
                         (\other ->
@@ -167,7 +180,7 @@ occurrences ( row, column ) declarations =
                         declarations
                         |> others
 
-                topLevel : CodeEditor.Declarations.Declaration -> Walk -> List Name
+                topLevel : Declaration a -> Walk -> List Name
                 topLevel other otherWalk =
                     List.concatMap (\( _, decl ) -> definitionsOf decl) other.syntax ++ otherWalk.free
             in
@@ -181,14 +194,107 @@ occurrences ( row, column ) declarations =
                             everywhere topLevel name.name
 
                         [] ->
-                            case List.filter (\name -> within place name.region) walked.fields of
+                            case List.filter (\name -> within place name.region) (walked.fields ++ walked.typeFields) of
                                 field :: _ ->
-                                    everywhere (\_ otherWalk -> otherWalk.fields) field.name
+                                    everywhere (\_ otherWalk -> otherWalk.fields ++ otherWalk.typeFields) field.name
 
                                 [] ->
                                     []
 
         [] ->
+            []
+
+
+{-| What a definition `usage` gives belongs to, which says whether other modules could use
+it: a local can't; a top level value can if the module exposes it, a constructor if it
+exposes its type with `(..)`, and a field if it exposes its type alias.
+-}
+type Owner
+    = OwnLocal
+    | TopLevel
+    | ConstructorOf String
+    | FieldOf String
+
+
+{-| What a declaration's syntax tree (as `Declaration`'s, its rows from 1) defines and uses,
+for finding what isn't used: its locals that are never used, its definitions (values,
+constructors and the fields of a type alias's record) with what each belongs to, and the
+names and fields it uses (not counting a field in a record type).
+-}
+type alias Usage =
+    { unusedLocals : List Name
+    , defined : List ( Name, Owner )
+    , used : Set String
+    , usedFields : Set String
+    }
+
+
+usage : List (Compiler.IR.Source.C2 Compiler.Parse.Declaration.Decl) -> Usage
+usage syntax =
+    let
+        walked : Walk
+        walked =
+            List.foldl (\( _, decl ) soFar -> declarationWalk Nothing decl soFar) { locals = Dict.empty, free = [], fields = [], typeFields = [], scope = Nothing } syntax
+    in
+    { unusedLocals =
+        Dict.values walked.locals
+            |> List.filter (\local -> List.isEmpty local.uses)
+            |> List.map (\local -> { name = local.name, region = local.definition })
+    , defined = List.concatMap (\( _, decl ) -> ownedDefinitions decl) syntax
+    , used = Set.fromList (List.map .name walked.free)
+    , usedFields = Set.fromList (List.map .name walked.fields)
+    }
+
+
+ownedDefinitions : Compiler.Parse.Declaration.Decl -> List ( Name, Owner )
+ownedDefinitions decl =
+    case decl of
+        Compiler.Parse.Declaration.Value _ _ ->
+            List.map (\name -> ( name, TopLevel )) (definitionsOf decl)
+
+        Compiler.Parse.Declaration.Union _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Union ( _, Compiler.Core.Annotation.At _ typeName ) _ ( _, first ) rest)) ->
+            List.map (\( Compiler.Core.Annotation.At region ctor, _ ) -> ( { name = ctor, region = region }, ConstructorOf typeName )) (first :: List.map Tuple.second rest)
+
+        Compiler.Parse.Declaration.Alias _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
+            let
+                (Compiler.Core.Annotation.At _ aliasName) =
+                    Tuple.second alias.name
+
+                (Compiler.Core.Annotation.At _ tipe) =
+                    Compiler.IR.Source.c1Value alias.tipe
+            in
+            case tipe of
+                Compiler.IR.Source.TRecord fields _ ->
+                    List.map (\( _, ( ( _, Compiler.Core.Annotation.At region name ), _ ) ) -> ( { name = name, region = region }, FieldOf aliasName )) fields
+
+                Compiler.IR.Source.TRecordExt _ _ _ _ ->
+                    []
+
+                Compiler.IR.Source.TLambda _ _ ->
+                    []
+
+                Compiler.IR.Source.TVar _ ->
+                    []
+
+                Compiler.IR.Source.TType _ _ _ ->
+                    []
+
+                Compiler.IR.Source.TTypeQual _ _ _ _ ->
+                    []
+
+                Compiler.IR.Source.TUnit ->
+                    []
+
+                Compiler.IR.Source.TTuple _ _ _ ->
+                    []
+
+                Compiler.IR.Source.TParens _ ->
+                    []
+
+        Compiler.Parse.Declaration.Port _ _ ->
+            []
+
+        Compiler.Parse.Declaration.BadSyntax _ ->
             []
 
 
@@ -203,7 +309,7 @@ moveDown rows (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Positio
 the annotation's name too), ports, types, type aliases and constructors. A declaration that
 doesn't parse but starts with a name, as a function being typed does, defines that name.
 -}
-definitions : List CodeEditor.Declarations.Declaration -> List Name
+definitions : List (Declaration a) -> List Name
 definitions declarations =
     List.concatMap
         (\declaration ->
@@ -385,7 +491,7 @@ declarationWalk place decl walk =
 -}
 withType : Compiler.IR.Source.Type -> Walk -> Walk
 withType tipe walk =
-    { walk | free = typeUses tipe ++ walk.free, fields = typeFields tipe ++ walk.fields }
+    { walk | free = typeUses tipe ++ walk.free, typeFields = typeFields tipe ++ walk.typeFields }
 
 
 {-| The record fields a type has, at any depth.

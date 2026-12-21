@@ -49,6 +49,7 @@ module Color exposing
     , successColor
     , textColor
     , toInt
+    , unusedNameColor
     , white
     , wrapMarkerColor
     )
@@ -223,6 +224,13 @@ than a search's matches.
 sameNameColor : Color
 sameNameColor =
     rgba255 232 226 220 28
+
+
+{-| A name in the code editor that is defined but never used: darker than code.
+-}
+unusedNameColor : Color
+unusedNameColor =
+    rgb255 118 112 106
 
 
 {-| A button that does something that can't be undone, such as powering off.

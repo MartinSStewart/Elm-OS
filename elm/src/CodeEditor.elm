@@ -71,6 +71,7 @@ import CodeEditor.Header
 import Color exposing (Color)
 import Compiler.Core.Annotation
 import Coord exposing (Coord)
+import Dict exposing (Dict)
 import ElmSyntax
 import Formatter
 import History.Diff
@@ -2141,6 +2142,14 @@ view scale viewport style offset hasFocus underlines model =
         exposure =
             CodeEditor.Header.exposing_ (lineOf document)
 
+        -- What the module defines but doesn't use, and other modules can't (not exposed), by
+        -- line.
+        unusedRanges : Dict Int (List ( Int, Int ))
+        unusedRanges =
+            CodeEditor.Declarations.unused (CodeEditor.Document.builtDeclarations document)
+                |> List.filter (\name -> not (exposedName exposure name))
+                |> List.foldl (\name soFar -> Dict.update name.line (\ranges -> Just (( name.from, name.to ) :: Maybe.withDefault [] ranges)) soFar) Dict.empty
+
         coloredRows : List ( Int, CodeEditor.Document.Row, List Sprite.Segment )
         coloredRows =
             List.foldl
@@ -2153,10 +2162,10 @@ view scale viewport style offset hasFocus underlines model =
                                         lineSegments
 
                                     else
-                                        colored exposure row.lineData
+                                        colored exposure row.lineData |> dimUnused (Dict.get row.line unusedRanges)
 
                                 Nothing ->
-                                    colored exposure row.lineData
+                                    colored exposure row.lineData |> dimUnused (Dict.get row.line unusedRanges)
 
                         shown =
                             if row.first && row.last then
@@ -2311,6 +2320,54 @@ colored exposure line =
 
                 Nothing ->
                     segments
+
+        Nothing ->
+            segments
+
+
+{-| Whether another module could use a name, from what the module exposes.
+-}
+exposedName : CodeEditor.Header.Exposing -> CodeEditor.Declarations.Unused -> Bool
+exposedName exposure unused =
+    case unused.owner of
+        Code.Locals.OwnLocal ->
+            False
+
+        Code.Locals.TopLevel ->
+            exposes exposure (\( name, _ ) -> name == unused.name)
+
+        Code.Locals.ConstructorOf typeName ->
+            exposes exposure (\entry -> entry == ( typeName, True ))
+
+        Code.Locals.FieldOf aliasName ->
+            exposes exposure (\( name, _ ) -> name == aliasName)
+
+
+exposes : CodeEditor.Header.Exposing -> (( String, Bool ) -> Bool) -> Bool
+exposes exposure isIt =
+    case exposure of
+        CodeEditor.Header.ExposingAll ->
+            True
+
+        CodeEditor.Header.ExposingNames names ->
+            List.any isIt names
+
+
+{-| A line's segments with the names in these ranges (columns from 0, the end just past
+the name) in the colour of what isn't used.
+-}
+dimUnused : Maybe (List ( Int, Int )) -> List Sprite.Segment -> List Sprite.Segment
+dimUnused maybeRanges segments =
+    case maybeRanges of
+        Just ranges ->
+            List.foldl
+                (\( from, to ) soFar ->
+                    sliceSegments 0 from soFar
+                        ++ List.map (\segment -> { segment | color = Color.unusedNameColor }) (sliceSegments from to soFar)
+                        ++ sliceSegments to (from + 100000) soFar
+                )
+                segments
+                ranges
 
         Nothing ->
             segments

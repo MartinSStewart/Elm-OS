@@ -3,9 +3,11 @@ module CodeEditor.Declarations exposing
     , Declaration
     , Declarations
     , Line
+    , Unused
     , build
     , empty
     , list
+    , unused
     , update
     )
 
@@ -30,6 +32,7 @@ The rows in a declaration's syntax tree count from 1 at its first line (`firstLi
 
 -}
 
+import Code.Locals
 import CodeEditor.Header
 import Compiler.Core.Annotation
 import Compiler.IR.Source
@@ -39,6 +42,7 @@ import Compiler.Parse.Error
 import Compiler.Parse.Module
 import Compiler.Parse.Space
 import ElmSyntax
+import Set exposing (Set)
 
 
 {-| The declarations, or none worked out yet (`empty`): the Model isn't saved with them
@@ -53,15 +57,31 @@ type Declarations
 type alias Data =
     { header : Int
     , declarations : List Parsed
+    , unused : List Unused
     }
 
 
-{-| One declaration: its lines and how many there are, and its syntax tree.
+{-| One declaration: its lines and how many there are, its syntax tree, and what it
+defines and uses (Code.Locals.usage).
 -}
 type alias Parsed =
     { lineCount : Int
     , text : String
     , syntax : List (Compiler.IR.Source.C2 Compiler.Parse.Declaration.Decl)
+    , usage : Code.Locals.Usage
+    }
+
+
+{-| A name that is defined but not used in the module: the name, on a line (from 0) from a column to
+just before another (from 0), and what it belongs to: whether another module could use it
+depends on what the module exposes.
+-}
+type alias Unused =
+    { name : String
+    , line : Int
+    , from : Int
+    , to : Int
+    , owner : Code.Locals.Owner
     }
 
 
@@ -105,10 +125,71 @@ build lines =
         header =
             headerLength lines
     in
+    withUnused header (split (List.drop header lines) |> List.map (parse []))
+
+
+{-| The declarations after the header, with what of theirs isn't used.
+-}
+withUnused : Int -> List Parsed -> Declarations
+withUnused header declarations =
+    let
+        used : Set String
+        used =
+            List.foldl (\d soFar -> Set.union d.usage.used soFar) Set.empty declarations
+
+        usedFields : Set String
+        usedFields =
+            List.foldl (\d soFar -> Set.union d.usage.usedFields soFar) Set.empty declarations
+
+        isUsed : ( Code.Locals.Name, Code.Locals.Owner ) -> Bool
+        isUsed ( name, owner ) =
+            case owner of
+                Code.Locals.FieldOf _ ->
+                    Set.member name.name usedFields
+
+                Code.Locals.OwnLocal ->
+                    False
+
+                Code.Locals.TopLevel ->
+                    Set.member name.name used
+
+                Code.Locals.ConstructorOf _ ->
+                    Set.member name.name used
+
+        unusedIn : Int -> Parsed -> List Unused
+        unusedIn firstLine d =
+            (List.map (\name -> ( name, Code.Locals.OwnLocal )) d.usage.unusedLocals
+                ++ List.filter (\definition -> not (isUsed definition)) d.usage.defined
+            )
+                |> List.map
+                    (\( name, owner ) ->
+                        let
+                            (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row column) (Compiler.Core.Annotation.Position _ endColumn)) =
+                                name.region
+                        in
+                        { name = name.name, line = firstLine + row - 1, from = column - 1, to = endColumn - 1, owner = owner }
+                    )
+    in
     Declarations
         { header = header
-        , declarations = split (List.drop header lines) |> List.map (parse [])
+        , declarations = declarations
+        , unused =
+            List.foldl (\d ( at, acc ) -> ( at + d.lineCount, unusedIn at d ++ acc )) ( header, [] ) declarations
+                |> Tuple.second
         }
+
+
+{-| The names the module defines but doesn't use: its locals, and the top level values,
+constructors and type alias fields it might expose.
+-}
+unused : Declarations -> List Unused
+unused declarations =
+    case declarations of
+        Declarations data ->
+            data.unused
+
+        NotBuilt ->
+            []
 
 
 headerLength : List (Line a) -> Int
@@ -145,7 +226,7 @@ update change lineCount getLines declarations =
                 build (getLines 0 lineCount)
 
             else
-                Declarations { data | declarations = updateDeclarations change lineCount getLines data }
+                withUnused data.header (updateDeclarations change lineCount getLines data)
 
         NotBuilt ->
             build (getLines 0 lineCount)
@@ -458,9 +539,15 @@ parse old lines =
             { same | lineCount = List.length lines }
 
         [] ->
+            let
+                syntax : List (Compiler.IR.Source.C2 Compiler.Parse.Declaration.Decl)
+                syntax =
+                    parseText text
+            in
             { lineCount = List.length lines
             , text = text
-            , syntax = parseText text
+            , syntax = syntax
+            , usage = Code.Locals.usage syntax
             }
 
 
