@@ -1,0 +1,100 @@
+module CodeLocalsTest exposing (suite)
+
+import Code.Locals
+import CodeEditor.Declarations
+import CodeEditor.Document
+import Compiler.Core.Annotation
+import Expect
+import Test exposing (Test)
+
+
+suite : Test
+suite =
+    Test.describe "Names in the Code app's module, from its syntax tree"
+        [ Test.test "top level definitions, with the annotation's name" <|
+            \_ ->
+                Code.Locals.definitions (declarations sample)
+                    |> List.map (\name -> ( name.name, start name.region ))
+                    |> Expect.equal
+                        [ ( "Msg", ( 3, 6 ) )
+                        , ( "Click", ( 4, 7 ) )
+                        , ( "Key", ( 5, 7 ) )
+                        , ( "update", ( 8, 1 ) )
+                        , ( "update", ( 9, 1 ) )
+                        , ( "count", ( 23, 1 ) )
+                        , ( "half", ( 27, 1 ) )
+                        ]
+        , Test.test "uses of top level names, not of locals spelled the same" <|
+            \_ ->
+                (Code.Locals.find (declarations sample)).free
+                    |> List.filter (\name -> List.member name.name [ "count", "Click", "Key", "Msg" ])
+                    |> List.map (\name -> ( name.name, start name.region ))
+                    |> List.sort
+                    |> Expect.equal
+                        [ ( "Click", ( 13, 17 ) )
+                        , ( "Key", ( 16, 17 ) )
+                        , ( "Msg", ( 8, 10 ) )
+                        ]
+        , Test.test "local names in scope at a place" <|
+            \_ ->
+                Code.Locals.scopeAt ( 17, 23 ) (declarations sample)
+                    |> List.sort
+                    |> Expect.equal [ "count", "model", "msg", "other" ]
+        , Test.test "a local is found in a module that doesn't parse, over a top level name spelled the same" <|
+            \_ ->
+                Code.Locals.find (declarations sample)
+                    |> .locals
+                    |> Code.Locals.at ( 14, 22 )
+                    |> Maybe.map (\( local, isDefinition ) -> ( local.name, start local.definition, isDefinition ))
+                    |> Expect.equal (Just ( "count", ( 11, 9 ), False ))
+        , Test.test "a function being typed is still defined" <|
+            \_ ->
+                Code.Locals.definitions (declarations sample)
+                    |> List.map .name
+                    |> List.member "half"
+                    |> Expect.equal True
+        ]
+
+
+declarations : String -> List CodeEditor.Declarations.Declaration
+declarations text =
+    CodeEditor.Document.fromString text
+        |> CodeEditor.Document.declarations
+        |> CodeEditor.Declarations.list
+
+
+start : Compiler.Core.Annotation.Region -> ( Int, Int )
+start (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row column) _) =
+    ( row, column )
+
+
+sample : String
+sample =
+    """module Main exposing (..)
+
+type Msg
+    = Click
+    | Key String
+
+
+update : Msg -> Int -> Int
+update msg model =
+    let
+        count =
+            case msg of
+                Click ->
+                    count + 1
+
+                Key other ->
+                    other ++
+
+    in
+    model
+
+
+count =
+    1
+
+
+half x = x /
+"""

@@ -10,6 +10,7 @@ module CodeEditor exposing
     , chunkEdit
     , completeBeforeCursor
     , cursorLineAndColumn
+    , declarations
     , declaresCustomType
     , exposed
     , init
@@ -63,6 +64,7 @@ Ctrl+A, C, X, Z, Y and Shift+Z. Shift with any move selects.
 -}
 
 import Bounds exposing (Bounds)
+import CodeEditor.Declarations
 import CodeEditor.Document
 import CodeEditor.Header
 import Color exposing (Color)
@@ -937,6 +939,14 @@ lineOf document n =
 exposed : Model -> CodeEditor.Header.Exposing
 exposed model =
     CodeEditor.Header.exposing_ (lineOf model.document)
+
+
+{-| The text's top-level declarations, each with its syntax tree, kept up to date as the
+text changes (see CodeEditor.Declarations).
+-}
+declarations : Model -> List CodeEditor.Declarations.Declaration
+declarations model =
+    CodeEditor.Declarations.list (CodeEditor.Document.declarations model.document)
 
 
 {-| Whether the text declares a custom type `name` (`type name`, not `type alias name`).

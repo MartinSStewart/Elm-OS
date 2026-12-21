@@ -1,17 +1,22 @@
-module Code.Locals exposing (Local, at, locals, within)
+module Code.Locals exposing (Found, Local, Name, at, definitions, find, scopeAt, within)
 
-{-| The local names in a module, for the Code app's Ctrl+click: the functions and values
-defined in a `let`, and the arguments and pattern variables of functions, lambdas and
-`case` branches. Each with where it is defined and every place it is used.
+{-| The names in the Code app's module, from its syntax tree (CodeEditor.Declarations), which
+is there even while code is half typed: what the module defines at its top level, its local
+names (the functions and values defined in a `let`, and the arguments and pattern variables
+of functions, lambdas and `case` branches) with where each is defined and used, the uses of
+names that no local defines (`find`), and the local names in scope at a place (`scopeAt`).
 
-This reads the module as eco's parser gives it (Compiler.Parse.Module), keeping track of
-which names are in scope where, so a local is never mixed up with a top level definition
-or another local spelled the same in another function.
+It keeps track of which names are in scope where, so a local is never mixed up with a top
+level definition or another local spelled the same in another function. Regions are as
+eco's regions count them (rows and columns from 1), in the whole text: a declaration's own
+rows are moved down by its first line.
 
 -}
 
+import CodeEditor.Declarations
 import Compiler.Core.Annotation
 import Compiler.IR.Source
+import Compiler.Parse.Declaration
 import Dict exposing (Dict)
 
 
@@ -25,6 +30,24 @@ type alias Local =
     }
 
 
+{-| A name and where it is written.
+-}
+type alias Name =
+    { name : String
+    , region : Compiler.Core.Annotation.Region
+    }
+
+
+{-| What `find` finds: every local, and every use of a name that no local defines (a top
+level name, the module's own or an imported one, written without a qualifier: values,
+constructors and types).
+-}
+type alias Found =
+    { locals : List Local
+    , free : List Name
+    }
+
+
 {-| A local is known by where its definition starts.
 -}
 type alias Key =
@@ -35,22 +58,164 @@ type alias Env =
     Dict String Key
 
 
-{-| Every local of the module, in no particular order.
+{-| What a declaration's walk has found so far: `scope` is the names in scope at the place,
+once an expression around it is reached (the innermost one's, as those are reached last).
 -}
-locals : Compiler.IR.Source.Module -> List Local
-locals (Compiler.IR.Source.Module data) =
+type alias Walk =
+    { locals : Dict Key Local
+    , free : List Name
+    , scope : Maybe Env
+    }
+
+
+{-| The module's locals, and the uses of other names.
+-}
+find : List CodeEditor.Declarations.Declaration -> Found
+find declarations =
     List.foldl
-        (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Value value)) found ->
+        (\declaration found ->
             let
-                ( env, withArgs ) =
-                    bindAll (List.concatMap (\arg -> binders (Compiler.IR.Source.c1Value arg)) value.args) Dict.empty found
+                walked : Walk
+                walked =
+                    walkDeclaration Nothing declaration
+
+                shift : Compiler.Core.Annotation.Region -> Compiler.Core.Annotation.Region
+                shift =
+                    moveDown declaration.firstLine
             in
-            expr env (Compiler.IR.Source.c1Value value.body) withArgs
+            { locals =
+                (Dict.values walked.locals
+                    |> List.map (\local -> { name = local.name, definition = shift local.definition, uses = List.reverse (List.map shift local.uses) })
+                )
+                    ++ found.locals
+            , free = List.map (\name -> { name | region = shift name.region }) walked.free ++ found.free
+            }
         )
-        Dict.empty
-        data.values
-        |> Dict.values
-        |> List.map (\local -> { local | uses = List.reverse local.uses })
+        { locals = [], free = [] }
+        declarations
+
+
+{-| The local names in scope at a place (a row and a column, from 1): only the declaration
+there is looked at.
+-}
+scopeAt : ( Int, Int ) -> List CodeEditor.Declarations.Declaration -> List String
+scopeAt ( row, column ) declarations =
+    case List.filter (\declaration -> row > declaration.firstLine && row <= declaration.firstLine + declaration.lineCount) declarations of
+        declaration :: _ ->
+            (walkDeclaration (Just ( row - declaration.firstLine, column )) declaration).scope
+                |> Maybe.map Dict.keys
+                |> Maybe.withDefault []
+
+        [] ->
+            []
+
+
+{-| `place` is in the declaration's own rows.
+-}
+walkDeclaration : Maybe ( Int, Int ) -> CodeEditor.Declarations.Declaration -> Walk
+walkDeclaration place declaration =
+    List.foldl
+        (\( _, decl ) soFar -> declarationWalk place decl soFar)
+        { locals = Dict.empty, free = [], scope = Nothing }
+        declaration.syntax
+
+
+moveDown : Int -> Compiler.Core.Annotation.Region -> Compiler.Core.Annotation.Region
+moveDown rows (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position startRow startColumn) (Compiler.Core.Annotation.Position endRow endColumn)) =
+    Compiler.Core.Annotation.Region
+        (Compiler.Core.Annotation.Position (startRow + rows) startColumn)
+        (Compiler.Core.Annotation.Position (endRow + rows) endColumn)
+
+
+{-| What the module defines at its top level, and where each name is written: values (and
+the annotation's name too), ports, types, type aliases and constructors. A declaration that
+doesn't parse but starts with a name, as a function being typed does, defines that name.
+-}
+definitions : List CodeEditor.Declarations.Declaration -> List Name
+definitions declarations =
+    List.concatMap
+        (\declaration ->
+            List.concatMap (\( _, decl ) -> definitionsOf decl) declaration.syntax
+                |> List.map (\name -> { name | region = moveDown declaration.firstLine name.region })
+        )
+        declarations
+
+
+definitionsOf : Compiler.Parse.Declaration.Decl -> List Name
+definitionsOf decl =
+    case decl of
+        Compiler.Parse.Declaration.Value _ (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region start _) (Compiler.IR.Source.Value value)) ->
+            let
+                (Compiler.Core.Annotation.At region name) =
+                    Compiler.IR.Source.c1Value value.name
+
+                definition : Name
+                definition =
+                    { name = name, region = region }
+            in
+            case value.tipe of
+                Just _ ->
+                    [ nameAt start name, definition ]
+
+                Nothing ->
+                    [ definition ]
+
+        Compiler.Parse.Declaration.Union _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Union ( _, Compiler.Core.Annotation.At region name ) _ ( _, first ) rest)) ->
+            { name = name, region = region }
+                :: List.map (\( Compiler.Core.Annotation.At ctorRegion ctor, _ ) -> { name = ctor, region = ctorRegion }) (first :: List.map Tuple.second rest)
+
+        Compiler.Parse.Declaration.Alias _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
+            let
+                (Compiler.Core.Annotation.At region name) =
+                    Tuple.second alias.name
+            in
+            [ { name = name, region = region } ]
+
+        Compiler.Parse.Declaration.Port _ (Compiler.IR.Source.Port _ ( _, Compiler.Core.Annotation.At region name ) _) ->
+            [ { name = name, region = region } ]
+
+        Compiler.Parse.Declaration.BadSyntax (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region start _) text) ->
+            let
+                name : String
+                name =
+                    String.left 100 text |> String.toList |> takeName |> String.fromList
+            in
+            if startsLower name && not (List.member name [ "type", "port", "module", "import", "infix", "effect" ]) then
+                [ nameAt start name ]
+
+            else
+                []
+
+
+nameAt : Compiler.Core.Annotation.Position -> String -> Name
+nameAt ((Compiler.Core.Annotation.Position row column) as start) name =
+    { name = name
+    , region = Compiler.Core.Annotation.Region start (Compiler.Core.Annotation.Position row (column + String.length name))
+    }
+
+
+takeName : List Char -> List Char
+takeName chars =
+    case chars of
+        c :: rest ->
+            if Char.isAlphaNum c || c == '_' then
+                c :: takeName rest
+
+            else
+                []
+
+        [] ->
+            []
+
+
+startsLower : String -> Bool
+startsLower name =
+    case String.uncons name of
+        Just ( c, _ ) ->
+            Char.isLower c
+
+        Nothing ->
+            False
 
 
 {-| The local whose definition or one of whose uses is at a place (a row and a column,
@@ -79,26 +244,149 @@ keyOf (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row co
     ( row, column )
 
 
-bindAll : List ( String, Compiler.Core.Annotation.Region ) -> Env -> Dict Key Local -> ( Env, Dict Key Local )
-bindAll names env found =
+{-| Binds the names (each a new local) for what comes after, and notes the constructors
+the patterns use.
+-}
+bindPatterns : List Compiler.IR.Source.Pattern -> Env -> Walk -> ( Env, Walk )
+bindPatterns patterns env walk =
     List.foldl
-        (\( name, region ) ( envSoFar, foundSoFar ) ->
+        (\( name, region ) ( envSoFar, soFar ) ->
             ( Dict.insert name (keyOf region) envSoFar
-            , Dict.insert (keyOf region) { name = name, definition = region, uses = [] } foundSoFar
+            , { soFar | locals = Dict.insert (keyOf region) { name = name, definition = region, uses = [] } soFar.locals }
             )
         )
-        ( env, found )
-        names
+        ( env, { walk | free = List.concatMap patternUses patterns ++ walk.free } )
+        (List.concatMap binders patterns)
 
 
-use : Env -> String -> Compiler.Core.Annotation.Region -> Dict Key Local -> Dict Key Local
-use env name region found =
+use : Env -> String -> Compiler.Core.Annotation.Region -> Walk -> Walk
+use env name region walk =
     case Dict.get name env of
         Just key ->
-            Dict.update key (Maybe.map (\local -> { local | uses = region :: local.uses })) found
+            { walk | locals = Dict.update key (Maybe.map (\local -> { local | uses = region :: local.uses })) walk.locals }
 
         Nothing ->
-            found
+            { walk | free = { name = name, region = region } :: walk.free }
+
+
+declarationWalk : Maybe ( Int, Int ) -> Compiler.Parse.Declaration.Decl -> Walk -> Walk
+declarationWalk place decl walk =
+    case decl of
+        Compiler.Parse.Declaration.Value _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Value value)) ->
+            let
+                ( env, withArgs ) =
+                    bindPatterns (List.map Compiler.IR.Source.c1Value value.args) Dict.empty walk
+
+                withType : Walk
+                withType =
+                    case value.tipe of
+                        Just ( _, ( _, tipe ) ) ->
+                            { withArgs | free = typeUses tipe ++ withArgs.free }
+
+                        Nothing ->
+                            withArgs
+            in
+            expr place env (Compiler.IR.Source.c1Value value.body) withType
+
+        Compiler.Parse.Declaration.Union _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Union _ _ ( _, first ) rest)) ->
+            { walk
+                | free =
+                    List.concatMap (\( _, args ) -> List.concatMap (\( _, arg ) -> typeUses arg) args) (first :: List.map Tuple.second rest)
+                        ++ walk.free
+            }
+
+        Compiler.Parse.Declaration.Alias _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
+            { walk | free = typeUses (Compiler.IR.Source.c1Value alias.tipe) ++ walk.free }
+
+        Compiler.Parse.Declaration.Port _ (Compiler.IR.Source.Port _ _ tipe) ->
+            { walk | free = typeUses tipe ++ walk.free }
+
+        Compiler.Parse.Declaration.BadSyntax _ ->
+            walk
+
+
+{-| The types a type names without a qualifier.
+-}
+typeUses : Compiler.IR.Source.Type -> List Name
+typeUses (Compiler.Core.Annotation.At _ tipe) =
+    case tipe of
+        Compiler.IR.Source.TLambda ( _, from ) ( _, to ) ->
+            typeUses from ++ typeUses to
+
+        Compiler.IR.Source.TVar _ ->
+            []
+
+        Compiler.IR.Source.TType region name args ->
+            { name = name, region = region } :: List.concatMap (\( _, arg ) -> typeUses arg) args
+
+        Compiler.IR.Source.TTypeQual _ _ _ args ->
+            List.concatMap (\( _, arg ) -> typeUses arg) args
+
+        Compiler.IR.Source.TRecord fields _ ->
+            List.concatMap (\( _, ( _, ( _, field ) ) ) -> typeUses field) fields
+
+        Compiler.IR.Source.TRecordExt _ ( _, ( _, ( _, first ) ) ) rest _ ->
+            typeUses first ++ List.concatMap (\( _, ( _, ( _, field ) ) ) -> typeUses field) rest
+
+        Compiler.IR.Source.TUnit ->
+            []
+
+        Compiler.IR.Source.TTuple ( _, a ) ( _, b ) rest ->
+            List.concatMap typeUses (a :: b :: List.map Tuple.second rest)
+
+        Compiler.IR.Source.TParens ( _, inner ) ->
+            typeUses inner
+
+
+{-| The constructors a pattern names without a qualifier.
+-}
+patternUses : Compiler.IR.Source.Pattern -> List Name
+patternUses (Compiler.Core.Annotation.At _ pattern) =
+    case pattern of
+        Compiler.IR.Source.PCtor region name args ->
+            { name = name, region = region } :: List.concatMap (\( _, arg ) -> patternUses arg) args
+
+        Compiler.IR.Source.PCtorQual _ _ _ args ->
+            List.concatMap (\( _, arg ) -> patternUses arg) args
+
+        Compiler.IR.Source.PAlias ( _, inner ) _ ->
+            patternUses inner
+
+        Compiler.IR.Source.PTuple ( _, a ) ( _, b ) rest ->
+            List.concatMap patternUses (a :: b :: List.map Tuple.second rest)
+
+        Compiler.IR.Source.PList ( _, items ) ->
+            List.concatMap (\( _, item ) -> patternUses item) items
+
+        Compiler.IR.Source.PCons ( _, head ) ( _, tail ) ->
+            patternUses head ++ patternUses tail
+
+        Compiler.IR.Source.PParens ( _, inner ) ->
+            patternUses inner
+
+        Compiler.IR.Source.PAnything _ ->
+            []
+
+        Compiler.IR.Source.PVar _ ->
+            []
+
+        Compiler.IR.Source.PRecord _ ->
+            []
+
+        Compiler.IR.Source.PBadSyntax _ ->
+            []
+
+        Compiler.IR.Source.PUnit _ ->
+            []
+
+        Compiler.IR.Source.PChr _ ->
+            []
+
+        Compiler.IR.Source.PStr _ _ ->
+            []
+
+        Compiler.IR.Source.PInt _ _ ->
+            []
 
 
 {-| The names a pattern defines, with where each is written.
@@ -152,19 +440,32 @@ binders (Compiler.Core.Annotation.At region pattern) =
             []
 
 
-expr : Env -> Compiler.IR.Source.Expr -> Dict Key Local -> Dict Key Local
-expr env (Compiler.Core.Annotation.At region node) found =
+expr : Maybe ( Int, Int ) -> Env -> Compiler.IR.Source.Expr -> Walk -> Walk
+expr place env (Compiler.Core.Annotation.At region node) walk =
     let
-        exprs : List Compiler.IR.Source.Expr -> Dict Key Local -> Dict Key Local
+        found : Walk
+        found =
+            case place of
+                Just inside ->
+                    if within inside region then
+                        { walk | scope = Just env }
+
+                    else
+                        walk
+
+                Nothing ->
+                    walk
+
+        exprs : List Compiler.IR.Source.Expr -> Walk -> Walk
         exprs list soFar =
-            List.foldl (expr env) soFar list
+            List.foldl (expr place env) soFar list
     in
     case node of
         Compiler.IR.Source.Var Compiler.IR.Source.LowVar name ->
             use env name region found
 
-        Compiler.IR.Source.Var Compiler.IR.Source.CapVar _ ->
-            found
+        Compiler.IR.Source.Var Compiler.IR.Source.CapVar name ->
+            { found | free = { name = name, region = region } :: found.free }
 
         Compiler.IR.Source.VarQual _ _ _ ->
             found
@@ -176,7 +477,7 @@ expr env (Compiler.Core.Annotation.At region node) found =
             found
 
         Compiler.IR.Source.Negate inner ->
-            expr env inner found
+            expr place env inner found
 
         Compiler.IR.Source.Binops ( first, _ ) rest final ->
             exprs (first :: List.map Tuple.first rest ++ [ final ]) found
@@ -184,9 +485,9 @@ expr env (Compiler.Core.Annotation.At region node) found =
         Compiler.IR.Source.Lambda ( _, patterns ) ( _, body ) ->
             let
                 ( inner, withArgs ) =
-                    bindAll (List.concatMap (\arg -> binders (Compiler.IR.Source.c1Value arg)) patterns) env found
+                    bindPatterns (List.map Compiler.IR.Source.c1Value patterns) env found
             in
-            expr inner body withArgs
+            expr place inner body withArgs
 
         Compiler.IR.Source.Call function ( _, argument ) arguments ->
             exprs (function :: argument :: List.map Compiler.IR.Source.c1Value arguments) found
@@ -204,61 +505,69 @@ expr env (Compiler.Core.Annotation.At region node) found =
             let
                 -- Every definition of the `let` can use the others.
                 ( letEnv, withDefs ) =
-                    bindAll
-                        (List.concatMap
-                            (\( _, Compiler.Core.Annotation.At _ def ) ->
-                                case def of
-                                    Compiler.IR.Source.Define (Compiler.Core.Annotation.At nameRegion name) _ _ _ ->
-                                        [ ( name, nameRegion ) ]
+                    List.foldl
+                        (\( _, Compiler.Core.Annotation.At _ def ) ( envSoFar, soFar ) ->
+                            case def of
+                                Compiler.IR.Source.Define (Compiler.Core.Annotation.At nameRegion name) _ _ _ ->
+                                    ( Dict.insert name (keyOf nameRegion) envSoFar
+                                    , { soFar | locals = Dict.insert (keyOf nameRegion) { name = name, definition = nameRegion, uses = [] } soFar.locals }
+                                    )
 
-                                    Compiler.IR.Source.Destruct pattern _ ->
-                                        binders pattern
+                                Compiler.IR.Source.Destruct pattern _ ->
+                                    bindPatterns [ pattern ] envSoFar soFar
 
-                                    Compiler.IR.Source.BadDefinition _ ->
-                                        []
-                            )
-                            defs
+                                Compiler.IR.Source.BadDefinition _ ->
+                                    ( envSoFar, soFar )
                         )
-                        env
-                        found
+                        ( env, found )
+                        defs
             in
             List.foldl
                 (\( _, Compiler.Core.Annotation.At _ def ) soFar ->
                     case def of
-                        Compiler.IR.Source.Define _ args ( _, value ) _ ->
+                        Compiler.IR.Source.Define _ args ( _, value ) annotation ->
                             let
                                 ( inner, withArgs ) =
-                                    bindAll (List.concatMap (\arg -> binders (Compiler.IR.Source.c1Value arg)) args) letEnv soFar
+                                    bindPatterns (List.map Compiler.IR.Source.c1Value args) letEnv soFar
+
+                                withType : Walk
+                                withType =
+                                    case annotation of
+                                        Just ( _, ( _, tipe ) ) ->
+                                            { withArgs | free = typeUses tipe ++ withArgs.free }
+
+                                        Nothing ->
+                                            withArgs
                             in
-                            expr inner value withArgs
+                            expr place inner value withType
 
                         Compiler.IR.Source.Destruct _ ( _, value ) ->
-                            expr letEnv value soFar
+                            expr place letEnv value soFar
 
                         Compiler.IR.Source.BadDefinition _ ->
                             soFar
                 )
                 withDefs
                 defs
-                |> expr letEnv body
+                |> expr place letEnv body
 
         Compiler.IR.Source.Case _ ( _, subject ) branches ->
             List.foldl
                 (\( ( _, pattern ), ( _, body ) ) soFar ->
                     let
                         ( inner, withPattern ) =
-                            bindAll (binders pattern) env soFar
+                            bindPatterns [ pattern ] env soFar
                     in
-                    expr inner body withPattern
+                    expr place inner body withPattern
                 )
-                (expr env subject found)
+                (expr place env subject found)
                 branches
 
         Compiler.IR.Source.Accessor _ ->
             found
 
         Compiler.IR.Source.Access record _ ->
-            expr env record found
+            expr place env record found
 
         Compiler.IR.Source.Update ( _, record ) ( _, ( first, rest ) ) ->
             exprs (record :: List.map (\( _, ( _, ( _, value ) ) ) -> value) (first :: rest)) found
@@ -276,7 +585,7 @@ expr env (Compiler.Core.Annotation.At region node) found =
             found
 
         Compiler.IR.Source.Parens ( _, inner ) ->
-            expr env inner found
+            expr place env inner found
 
         Compiler.IR.Source.Chr _ ->
             found
