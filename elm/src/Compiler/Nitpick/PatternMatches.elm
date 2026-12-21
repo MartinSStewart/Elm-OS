@@ -471,6 +471,9 @@ checkExpr (A.At region exprInfo) errors =
         Can.Shader _ _ ->
             errors
 
+        Can.Hole ->
+            errors
+
 
 
 -- ====== CHECK FIELD ======

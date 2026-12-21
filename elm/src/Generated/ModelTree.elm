@@ -1752,7 +1752,7 @@ field_CodeEditor_Document_Chunk put value i =
 
 
 tree_CodeEditor_Document_Document put value =
-    ModelTree.record [ "chunks", "length", "lineCount", "needle", "columns" ] (field_CodeEditor_Document_Document put value)
+    ModelTree.record [ "chunks", "length", "lineCount", "needle", "columns", "declarations" ] (field_CodeEditor_Document_Document put value)
 
 
 field_CodeEditor_Document_Document put value i =
@@ -1769,8 +1769,11 @@ field_CodeEditor_Document_Document put value i =
         3 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | needle = x })) value.needle
 
-        _ ->
+        4 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | columns = x })) value.columns
+
+        _ ->
+            ModelTree.opaqueTree "CodeEditor.Declarations.Declarations (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | declarations = x })) value.declarations
 
 
 tree_CodeEditor_Document_Line put value =

@@ -332,7 +332,7 @@ canonicalizeNode env state0 region expression =
             canonicalizeWithIds env stateAfterCase (Src.c2Value expr)
                 |> ReportingResult.andThen
                     (\( cexpr, stateAfterScrutinee ) ->
-                        traverseCaseBranchesWithIds env stateAfterScrutinee (List.map (Tuple.mapBoth Src.c2Value Src.c1Value) branches)
+                        traverseCaseBranchesWithIds env stateAfterScrutinee (List.filterMap parsedBranch branches)
                             |> ReportingResult.map
                                 (\( cBranches, finalState ) ->
                                     let
@@ -435,6 +435,13 @@ canonicalizeNode env state0 region expression =
 
         Src.Parens ( _, expr ) ->
             canonicalizeWithIds env state0 expr
+
+        Src.BadSyntax _ ->
+            let
+                ( holeId, newState ) =
+                    Ids.allocId state0
+            in
+            ReportingResult.ok ( A.At region { id = holeId, node = Can.Hole }, newState )
 
 
 {-| Canonicalizes the elements of a tuple after its second: none, or a third
@@ -641,6 +648,19 @@ canonicalizeCaseBranchWithIds env state ( pattern, expr ) =
                             )
                 )
         )
+
+
+{-| A `case` branch as its pattern and expression, or Nothing for one that didn't parse
+(`Src.PBadSyntax`), which the type checker leaves out.
+-}
+parsedBranch : ( Src.C2 Src.Pattern, Src.C1 Src.Expr ) -> Maybe ( Src.Pattern, Src.Expr )
+parsedBranch ( ( _, pattern ), ( _, body ) ) =
+    case pattern of
+        A.At _ (Src.PBadSyntax _) ->
+            Nothing
+
+        _ ->
+            Just ( pattern, body )
 
 
 {-| Canonicalizes each case branch in order, threading the id state from one to
@@ -976,6 +996,9 @@ addBindings (A.At _ def) andThenings =
         Src.Destruct pattern _ ->
             addBindingsHelp andThenings pattern
 
+        Src.BadDefinition _ ->
+            andThenings
+
 
 {-| Adds every name `pattern` binds, each with its region, to the tracker of
 duplicates.
@@ -1029,6 +1052,9 @@ addBindingsHelp andThenings (A.At region pattern) =
 
         Src.PParens ( _, parensPattern ) ->
             addBindingsHelp andThenings parensPattern
+
+        Src.PBadSyntax _ ->
+            andThenings
 
 
 {-| A node of the `let` dependency graph: the binding, the key that names it,
@@ -1110,6 +1136,10 @@ addDefNodesWithIds env state nodes (A.At _ def) =
                                                 ReportingResult.RErr (Utils.dictUnionWith combineUses freeLocals fs) warnings errors
                             )
                     )
+
+        Src.BadDefinition _ ->
+            -- A definition that didn't parse binds nothing.
+            ReportingResult.ok ( nodes, state )
 
 
 {-| Canonicalizes a `let` definition whose parameter count is within
@@ -1314,6 +1344,9 @@ getPatternNames names (A.At region pattern) =
 
         Src.PParens ( _, parensPattern ) ->
             getPatternNames names parensPattern
+
+        Src.PBadSyntax _ ->
+            names
 
 
 {-| Canonicalizes the parameter patterns `srcArgs` of the annotated definition

@@ -76,19 +76,35 @@ checkWith recording projectType pkg ifaces text =
     in
     case Parse.fromByteString projectType text of
         Err err ->
-            ( { name = "", imports = [], problems = problems (NE.singleton (SyntaxError.toReport source err)), interface = Nothing, annotations = Dict.empty, source = Nothing }, [] )
+            let
+                syntaxProblems =
+                    problems (NE.singleton (SyntaxError.toReport source err))
+            in
+            -- The rest is still checked, with what didn't parse as holes (Src.BadSyntax),
+            -- so that the problems elsewhere still show while code is being typed.
+            case Parse.fromByteStringRecovering projectType text of
+                Ok modul ->
+                    checkParsed recording pkg ifaces text source problems modul
+                        |> Tuple.mapFirst (\result -> { result | problems = syntaxProblems ++ result.problems })
+
+                Err _ ->
+                    ( { name = "", imports = [], problems = syntaxProblems, interface = Nothing, annotations = Dict.empty, source = Nothing }, [] )
 
         Ok modul ->
-            let
-                base =
-                    { name = Src.getName modul, imports = List.map Src.getImportName (srcImports modul), problems = [], interface = Nothing, annotations = Dict.empty, source = Just modul }
-            in
-            case missingImports ifaces modul of
-                first :: others ->
-                    ( { base | problems = problems (NE.map (ImportError.toReport source) (NE.Nonempty first others)) }, [] )
+            checkParsed recording pkg ifaces text source problems modul
 
-                [] ->
-                    canonicalizeAndCheck recording text source problems base pkg ifaces modul
+
+checkParsed recording pkg ifaces text source problems modul =
+    let
+        base =
+            { name = Src.getName modul, imports = List.map Src.getImportName (srcImports modul), problems = [], interface = Nothing, annotations = Dict.empty, source = Just modul }
+    in
+    case missingImports ifaces modul of
+        first :: others ->
+            ( { base | problems = problems (NE.map (ImportError.toReport source) (NE.Nonempty first others)) }, [] )
+
+        [] ->
+            canonicalizeAndCheck recording text source problems base pkg ifaces modul
 
 
 canonicalizeAndCheck recording text source problems base pkg ifaces modul =
@@ -418,6 +434,9 @@ sitesOfExpr rows (A.At region info) acc =
             acc
 
         Can.Shader _ _ ->
+            acc
+
+        Can.Hole ->
             acc
 
 

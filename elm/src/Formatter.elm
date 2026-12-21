@@ -288,6 +288,9 @@ declBreaks longRows decl breaks =
         Compiler.Parse.Declaration.Port _ (Compiler.IR.Source.Port _ _ tipe) ->
             typeBreaks longRows tipe breaks
 
+        Compiler.Parse.Declaration.BadSyntax _ ->
+            breaks
+
 
 annotationBreaks : Set Int -> Maybe (Compiler.IR.Source.C1 (Compiler.IR.Source.C2 Compiler.IR.Source.Type)) -> Dict Int Int -> Dict Int Int
 annotationBreaks longRows annotation breaks =
@@ -408,6 +411,9 @@ exprBreaks longRows (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Regio
         Compiler.IR.Source.Parens ( _, inner ) ->
             exprBreaks longRows inner breaks
 
+        Compiler.IR.Source.BadSyntax _ ->
+            breaks
+
 
 fieldParts : Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 value ) -> ( Compiler.Core.Annotation.Located String, value )
 fieldParts ( _, ( ( _, name ), ( _, value ) ) ) =
@@ -422,6 +428,9 @@ defBreaks longRows def breaks =
 
         Compiler.IR.Source.Destruct _ ( _, body ) ->
             exprBreaks longRows body breaks
+
+        Compiler.IR.Source.BadDefinition _ ->
+            breaks
 
 
 typeBreaks : Set Int -> Compiler.IR.Source.Type -> Dict Int Int -> Dict Int Int

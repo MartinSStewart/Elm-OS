@@ -349,7 +349,7 @@ fromModule text modu =
     in
     { moduleDefinition = moduleDefinition text modu.header
     , imports = List.map (\( _, i ) -> fromImport text i) imports
-    , declarations = List.map (\( _, d ) -> fromDecl text d) modu.decls
+    , declarations = List.filterMap (\( _, d ) -> fromDecl text d) modu.decls
     , comments =
         case modu.header of
             Just header ->
@@ -530,7 +530,7 @@ exposingRange text after region =
     }
 
 
-fromDecl : Text -> Decl.Decl -> Node Declaration
+fromDecl : Text -> Decl.Decl -> Maybe (Node Declaration)
 fromDecl text decl =
     case decl of
         Decl.Value docs (A.At region (Src.Value v)) ->
@@ -576,8 +576,9 @@ fromDecl text decl =
                         ( Nothing, Nothing ) ->
                             (range implementation).start
             in
-            Node { start = start, end = (fromRegion region).end }
-                (FunctionDeclaration { documentation = documentation, signature = signature, declaration = implementation })
+            Just <|
+                Node { start = start, end = (fromRegion region).end }
+                    (FunctionDeclaration { documentation = documentation, signature = signature, declaration = implementation })
 
         Decl.Union docs (A.At region (Src.Union ( _, A.At nameRegion name ) generics ( _, first ) rest)) ->
             let
@@ -602,14 +603,15 @@ fromDecl text decl =
                 documentation =
                     Maybe.map docNode docs
             in
-            Node (withDocs documentation region)
-                (CustomTypeDeclaration
-                    { documentation = documentation
-                    , name = Node (fromRegion nameRegion) name
-                    , generics = List.map (\( _, A.At r g ) -> Node (fromRegion r) g) generics
-                    , constructors = constructors
-                    }
-                )
+            Just <|
+                Node (withDocs documentation region)
+                    (CustomTypeDeclaration
+                        { documentation = documentation
+                        , name = Node (fromRegion nameRegion) name
+                        , generics = List.map (\( _, A.At r g ) -> Node (fromRegion r) g) generics
+                        , constructors = constructors
+                        }
+                    )
 
         Decl.Alias docs (A.At region (Src.Alias a)) ->
             let
@@ -622,14 +624,15 @@ fromDecl text decl =
                 documentation =
                     Maybe.map docNode docs
             in
-            Node (withDocs documentation region)
-                (AliasDeclaration
-                    { documentation = documentation
-                    , name = Node (fromRegion nameRegion) name
-                    , generics = List.map (\( _, A.At r g ) -> Node (fromRegion r) g) a.args
-                    , typeAnnotation = fromType text tipe
-                    }
-                )
+            Just <|
+                Node (withDocs documentation region)
+                    (AliasDeclaration
+                        { documentation = documentation
+                        , name = Node (fromRegion nameRegion) name
+                        , generics = List.map (\( _, A.At r g ) -> Node (fromRegion r) g) a.args
+                        , typeAnnotation = fromType text tipe
+                        }
+                    )
 
         Decl.Port _ (Src.Port _ ( _, A.At nameRegion name ) tipe) ->
             let
@@ -639,8 +642,13 @@ fromDecl text decl =
                 nameRange =
                     fromRegion nameRegion
             in
-            Node { start = { row = nameRange.start.row, column = 1 }, end = (range t).end }
-                (PortDeclaration { name = Node nameRange name, typeAnnotation = t })
+            Just <|
+                Node { start = { row = nameRange.start.row, column = 1 }, end = (range t).end }
+                    (PortDeclaration { name = Node nameRange name, typeAnnotation = t })
+
+        Decl.BadSyntax _ ->
+            -- Only a recovering parse makes these, and this one doesn't recover.
+            Nothing
 
 
 withDocs : Maybe (Node String) -> A.Region -> Range
@@ -887,6 +895,9 @@ fromExpr text (A.At region expr) =
 
                                     Src.Destruct _ ( _, defBody ) ->
                                         Node (fromRegion defRegion) (LetDestructuring (fromExpr_ defBody))
+
+                                    Src.BadDefinition _ ->
+                                        Node (fromRegion defRegion) (LetDestructuring (Node (fromRegion defRegion) (Other [])))
                             )
                             defs
                     , expression = fromExpr_ body
@@ -921,6 +932,9 @@ fromExpr text (A.At region expr) =
 
         Src.Parens ( _, e ) ->
             Node r (ParenthesizedExpression (fromExpr_ e))
+
+        Src.BadSyntax _ ->
+            other []
 
 
 

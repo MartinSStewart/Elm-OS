@@ -136,6 +136,9 @@ binders (Compiler.Core.Annotation.At region pattern) =
         Compiler.IR.Source.PAnything _ ->
             []
 
+        Compiler.IR.Source.PBadSyntax _ ->
+            []
+
         Compiler.IR.Source.PUnit _ ->
             []
 
@@ -210,6 +213,9 @@ expr env (Compiler.Core.Annotation.At region node) found =
 
                                     Compiler.IR.Source.Destruct pattern _ ->
                                         binders pattern
+
+                                    Compiler.IR.Source.BadDefinition _ ->
+                                        []
                             )
                             defs
                         )
@@ -228,6 +234,9 @@ expr env (Compiler.Core.Annotation.At region node) found =
 
                         Compiler.IR.Source.Destruct _ ( _, value ) ->
                             expr letEnv value soFar
+
+                        Compiler.IR.Source.BadDefinition _ ->
+                            soFar
                 )
                 withDefs
                 defs
@@ -279,4 +288,7 @@ expr env (Compiler.Core.Annotation.At region node) found =
             found
 
         Compiler.IR.Source.Float _ _ ->
+            found
+
+        Compiler.IR.Source.BadSyntax _ ->
             found

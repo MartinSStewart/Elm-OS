@@ -562,6 +562,9 @@ expr (Compiler.Core.Annotation.At region e) found =
         Compiler.IR.Source.Unit ->
             found
 
+        Compiler.IR.Source.BadSyntax _ ->
+            found
+
 
 def : Compiler.Core.Annotation.Located Compiler.IR.Source.Def -> Found -> Found
 def (Compiler.Core.Annotation.At _ d) found =
@@ -575,6 +578,9 @@ def (Compiler.Core.Annotation.At _ d) found =
 
         Compiler.IR.Source.Destruct p ( _, body ) ->
             found |> pattern p |> expr body
+
+        Compiler.IR.Source.BadDefinition _ ->
+            found
 
 
 maybeType : Maybe Compiler.IR.Source.Type -> Found -> Found
@@ -636,6 +642,9 @@ pattern (Compiler.Core.Annotation.At _ p) found =
 
         Compiler.IR.Source.PParens ( _, inner ) ->
             pattern inner found
+
+        Compiler.IR.Source.PBadSyntax _ ->
+            found
 
 
 types : List Compiler.IR.Source.Type -> Found -> Found

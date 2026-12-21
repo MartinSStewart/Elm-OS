@@ -255,6 +255,12 @@ canonicalizeWithIds env state0 (A.At region pattern) =
             ReportingResult.ok (Can.PInt int)
                 |> ReportingResult.map (\pattern_ -> makePattern region state0 pattern_)
 
+        Src.PBadSyntax _ ->
+            -- A `case` branch that didn't parse. Compiler.Canonicalize.Expression leaves
+            -- those out, so this is never reached; it binds nothing, as `_` doesn't.
+            logVar_ Can.PAnything
+                |> ReportingResult.map (\pattern_ -> makePattern region state0 pattern_)
+
         Src.PParens ( _, pattern_ ) ->
             canonicalizeWithIds env state0 pattern_
 

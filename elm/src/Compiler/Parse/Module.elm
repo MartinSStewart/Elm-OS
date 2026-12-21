@@ -1,7 +1,7 @@
 module Compiler.Parse.Module exposing
-    ( fromByteString
+    ( fromByteString, fromByteStringRecovering
     , Module, Header, ProjectType(..), Effects(..)
-    , chompModule, chompImports
+    , chompModule, chompImports, chompDecls
     , isKernel
     )
 
@@ -45,7 +45,7 @@ reverse order, followed by the file's own imports in source order.
 
 # Parsing Entry Point
 
-@docs fromByteString
+@docs fromByteString, fromByteStringRecovering
 
 
 # Module Structure
@@ -55,7 +55,7 @@ reverse order, followed by the file's own imports in source order.
 
 # Parsers
 
-@docs chompModule, chompImports
+@docs chompModule, chompImports, chompDecls
 
 
 # Utilities
@@ -236,7 +236,7 @@ because the parser before it has already required one.
 -}
 chompDecls : P.Parser E.Decl (List (Src.C2 Decl.Decl))
 chompDecls =
-    Decl.declaration
+    Decl.recoveringDeclaration
         |> P.andThen (\( decl, _ ) -> P.loop chompDeclsHelp [ decl ])
 
 
@@ -250,7 +250,7 @@ chompDeclsHelp decls =
         [ Space.checkFreshLine E.DeclStart
             |> P.andThen
                 (\_ ->
-                    Decl.declaration
+                    Decl.recoveringDeclaration
                         |> P.map (\( decl, _ ) -> P.Loop (decl :: decls))
                 )
         ]
@@ -1038,7 +1038,25 @@ is `E.KernelImportAlias` for the first import of a kernel module written with
 -}
 fromByteString : ProjectType -> String -> Result E.Error Src.Module
 fromByteString projectType source =
-    case P.fromByteStringWithRows (chompModule projectType) E.ModuleBadEnd source of
+    fromModule projectType (P.fromByteStringWithRows (chompModule projectType) E.ModuleBadEnd source)
+
+
+{-| `fromByteString`, keeping the parts of declarations, and whole declarations, that
+don't parse in the module as `Src.BadSyntax` and the like
+(`P.fromByteStringRecovering`), for the Code app's type check of code being typed. A
+declaration that doesn't parse at all is left out, or, when it starts with a lower-case
+name, kept as a value of that name with the whole text as its body, so that the type
+checker takes the name as a hole where it is used. The header and the imports must
+still parse.
+-}
+fromByteStringRecovering : ProjectType -> String -> Result E.Error Src.Module
+fromByteStringRecovering projectType source =
+    fromModule projectType (P.fromByteStringRecovering (chompModule projectType) E.ModuleBadEnd source)
+
+
+fromModule : ProjectType -> Result E.Module Module -> Result E.Error Src.Module
+fromModule projectType parsed =
+    case parsed of
         Ok modul ->
             checkKernelImports projectType modul
                 |> Result.andThen (\() -> checkModule projectType modul)
@@ -1237,6 +1255,61 @@ categorizeDecls values unions aliases ports decls =
                 Decl.Port _ port_ ->
                     categorizeDecls values unions aliases (port_ :: ports) otherDecls
 
+                Decl.BadSyntax bad ->
+                    case badValue bad of
+                        Just value ->
+                            categorizeDecls (value :: values) unions aliases ports otherDecls
+
+                        Nothing ->
+                            categorizeDecls values unions aliases ports otherDecls
+
+
+{-| A declaration that didn't parse, as a value of the name it starts with, if that is a
+lower-case name, whose body is the whole text as a `Src.BadSyntax`: the type checker
+then takes the name as a hole wherever it is used, instead of reporting it missing.
+-}
+badValue : A.Located String -> Maybe (A.Located Src.Value)
+badValue (A.At ((A.Region ((A.Position row col) as start) _) as region) text) =
+    let
+        name : String
+        name =
+            String.left 200 text |> String.toList |> takeWhileList (\c -> Char.isAlphaNum c || c == '_') [] |> String.fromList
+    in
+    case String.uncons name of
+        Just ( first, _ ) ->
+            if Char.isLower first && not (List.member name [ "type", "port", "module", "import", "infix", "effect" ]) then
+                Just
+                    (A.At region
+                        (Src.Value
+                            { comments = []
+                            , name = ( [], A.At (A.Region start (A.Position row (col + String.length name))) name )
+                            , args = []
+                            , body = ( [], A.At region (Src.BadSyntax text) )
+                            , tipe = Nothing
+                            }
+                        )
+                    )
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+takeWhileList : (a -> Bool) -> List a -> List a -> List a
+takeWhileList keep revKept list =
+    case list of
+        x :: rest ->
+            if keep x then
+                takeWhileList keep (x :: revKept) rest
+
+            else
+                List.reverse revKept
+
+        [] ->
+            List.reverse revKept
+
 
 {-| Builds the module's docs from the module doc comment, or the region where
 it was missing, and the doc comments of `decls`.
@@ -1273,6 +1346,9 @@ getComments decls comments =
 
                 Decl.Port c (Src.Port _ ( _, n ) _) ->
                     getComments otherDecls (addComment c n comments)
+
+                Decl.BadSyntax _ ->
+                    getComments otherDecls comments
 
 
 {-| Pushes `name` paired with the comment onto `comments` when there is a

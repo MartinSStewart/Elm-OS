@@ -224,8 +224,13 @@ init =
 -}
 withText : String -> Model
 withText string =
-    { document = CodeEditor.Document.fromString string
-    , cursorPosition = shownStart (CodeEditor.Document.fromString string)
+    let
+        document : CodeEditor.Document.Document
+        document =
+            CodeEditor.Document.fromString string
+    in
+    { document = document
+    , cursorPosition = shownStart document
     , cursorSize = 0
     , undoHistory = []
     , redoHistory = []

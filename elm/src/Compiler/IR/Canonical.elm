@@ -185,6 +185,9 @@ tuple, if any.
 attributes, uniforms and varyings, in the forms `Compiler.IR.Source.Shader`
 describes.
 
+`Hole` is text that didn't parse (`Compiler.IR.Source.BadSyntax`): it may have any
+type, and the type checker finds no fault with it.
+
 -}
 type Expr_
     = VarLocal Name
@@ -215,6 +218,7 @@ type Expr_
     | Unit
     | Tuple Expr Expr (Maybe Expr)
     | Shader Shader.Source Shader.Types
+    | Hole
 
 
 {-| One branch of a `case` expression: its pattern and the expression it
