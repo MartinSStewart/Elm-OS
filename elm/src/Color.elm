@@ -230,11 +230,11 @@ scrollbarColor alpha =
     rgba255 232 226 220 alpha
 
 
-{-| The bars on a scroll bar's track that show which lines differ from the last commit.
+{-| The bars on a scroll bar's track that show which lines differ from the last commit, faint so the other marks read over them.
 -}
 scrollbarChangedMarkColor : Color
 scrollbarChangedMarkColor =
-    rgb255 92 170 255
+    rgba255 92 170 255 90
 
 
 {-| The bars on a scroll bar's track that show where the problems of a check are.

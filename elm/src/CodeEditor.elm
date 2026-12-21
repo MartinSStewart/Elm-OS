@@ -2165,6 +2165,22 @@ view scale viewport style offset hasFocus underlines model =
                 geometry
                 (scrolledPixels style model)
                 model
+                ++ (if model.changes.revision == model.revision then
+                        Scrollbar.marks
+                            Color.scrollbarChangedMarkColor
+                            viewport
+                            (Coord.plus (scrollbarPosition style) offset)
+                            geometry
+                            (model.changes.ranges
+                                |> List.concatMap
+                                    (\( fromLine, toLine ) ->
+                                        [ lineRow fromLine * height, lineRow toLine * height ]
+                                    )
+                            )
+
+                    else
+                        []
+                   )
                 ++ (if matchSize > 0 then
                         Scrollbar.marks
                             Color.scrollbarMarkColor
@@ -2180,22 +2196,6 @@ view scale viewport style offset hasFocus underlines model =
                                         Nothing
                                 )
                                 (CodeEditor.Document.matchRows c document)
-                            )
-
-                    else
-                        []
-                   )
-                ++ (if model.changes.revision == model.revision then
-                        Scrollbar.marks
-                            Color.scrollbarChangedMarkColor
-                            viewport
-                            (Coord.plus (scrollbarPosition style) offset)
-                            geometry
-                            (model.changes.ranges
-                                |> List.concatMap
-                                    (\( fromLine, toLine ) ->
-                                        [ lineRow fromLine * height, lineRow toLine * height ]
-                                    )
                             )
 
                     else
