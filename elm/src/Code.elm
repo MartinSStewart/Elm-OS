@@ -12,6 +12,8 @@ module Code exposing
     , ctrlClick
     , cursorBack
     , cursorForward
+    , drawingAt
+    , drawingUsages
     , findChanged
     , findKeyDown
     , findShown
@@ -19,6 +21,7 @@ module Code exposing
     , forgetPushed
     , githubToken
     , goToLine
+    , goToUsage
     , httpResponse
     , init
     , keyTyped
@@ -85,6 +88,7 @@ import Code.Move
 import Code.Suggest
 import Code.Types
 import CodeEditor
+import CodeEditor.Declarations
 import CodeEditor.Header
 import Color exposing (Color)
 import Compiler.Checker
@@ -2170,6 +2174,64 @@ ctrlClick windowSize typeCheck uiState model =
             Nothing
 
 
+{-| The function of Drawings the cursor is on (`sprite_My_cat`, written alone in Drawings
+or as `Drawings.sprite_My_cat` elsewhere): Ctrl+click opens that picture in Paint or the
+Vector editor, which lists where code uses it.
+-}
+drawingAt : Ui.Model UiId -> Model -> Maybe String
+drawingAt uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+    in
+    case Code.Index.wordAt editor.cursorPosition (CodeEditor.text editor) of
+        Just word ->
+            if
+                String.startsWith "sprite_" word.name
+                    && (word.qualifier == [ "Drawings" ] || (List.isEmpty word.qualifier && model.module_ == Just "Drawings"))
+            then
+                Just word.name
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| Where code uses a function of Drawings (not Drawings itself, which Elm OS writes).
+-}
+drawingUsages : String -> Model -> List Code.Index.Usage
+drawingUsages name model =
+    case moduleText "Drawings" model of
+        Just drawings ->
+            case List.filter (\declaration -> declaration.name == name) (Code.Index.declarations drawings) of
+                declaration :: _ ->
+                    moduleNames model.saved
+                        |> List.filter (\other -> shownModule other && other /= "Drawings")
+                        |> List.filterMap
+                            (\other -> moduleText other model |> Maybe.map (\text -> { name = other, text = text }))
+                        |> Code.Index.usages { module_ = "Drawings", name = name, position = declaration.start }
+
+                [] ->
+                    []
+
+        Nothing ->
+            []
+
+
+{-| Shows a place in code (one of `drawingUsages`).
+-}
+goToUsage : Coord Units.UiPixels -> Code.Index.Usage -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+goToUsage windowSize usage uiState model =
+    jump
+        (style windowSize model)
+        { module_ = usage.module_, position = usage.position, line = usage.line }
+        uiState
+        model
+
+
 ctrlClickWord :
     Coord Units.UiPixels
     -> TypeCheck.TypeCheckCache
@@ -2255,32 +2317,76 @@ ctrlClickTopLevel windowSize thisModule state word uiState model =
             else
                 moduleText name model
 
+        syntax : List CodeEditor.Declarations.Declaration
+        syntax =
+            CodeEditor.declarations (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
+
+        starts : Array Int
+        starts =
+            lineStarts text
+
+        startOf : Compiler.Core.Annotation.Region -> Int
+        startOf (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row column) _) =
+            offsetOf starts ( row, column )
+
+        -- The open module's from its syntax tree, the others' from their text.
         declarationsOf : String -> List Code.Index.Declaration
         declarationsOf name =
-            textOf name |> Maybe.map Code.Index.declarations |> Maybe.withDefault []
+            if name == thisModule then
+                Code.Locals.definitions syntax |> List.map (\definition -> { name = definition.name, start = startOf definition.region })
+
+            else
+                textOf name |> Maybe.map Code.Index.declarations |> Maybe.withDefault []
     in
     if
         List.isEmpty word.qualifier
             && List.any (\declaration -> declaration.start == word.nameStart) (declarationsOf thisModule)
     then
-        -- A definition: where it is used.
+        -- A definition: where it is used. In the open module, the names that no local
+        -- defines (from its syntax tree); in the others, its name where they import it.
         let
             target : Code.Index.Target
             target =
                 { module_ = thisModule, name = word.name, position = word.nameStart }
 
-            sources : List { name : String, text : String }
-            sources =
+            own : List Code.Index.Usage
+            own =
+                (Code.Locals.find syntax).free
+                    |> List.filter (\use -> use.name == word.name)
+                    |> List.map
+                        (\use ->
+                            let
+                                (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row _) _) =
+                                    use.region
+                            in
+                            { module_ = thisModule
+                            , position = startOf use.region
+                            , line = row - 1
+                            , text = lineText text starts row
+                            }
+                        )
+                    |> List.sortBy .position
+
+            found : List Code.Index.Usage
+            found =
                 moduleNames model.saved
                     |> List.filter shownModule
-                    |> List.filterMap
-                        (\name -> textOf name |> Maybe.map (\moduleText_ -> { name = name, text = moduleText_ }))
+                    |> List.concatMap
+                        (\name ->
+                            if name == thisModule then
+                                own
+
+                            else
+                                moduleText name model
+                                    |> Maybe.map (\moduleText_ -> Code.Index.usages target [ { name = name, text = moduleText_ } ])
+                                    |> Maybe.withDefault []
+                        )
         in
         Just
             (showUsages
                 windowSize
                 state
-                { module_ = thisModule, name = word.name, found = Code.Index.usages target sources }
+                { module_ = thisModule, name = word.name, found = found }
                 uiState
                 model
             )
@@ -2351,6 +2457,10 @@ ctrlClickLocal :
     -> Maybe ( Model, Ui.Model UiId )
 ctrlClickLocal windowSize typeCheck revision thisModule state word uiState model =
     let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+
         text : String
         text =
             state.text
@@ -2400,44 +2510,35 @@ ctrlClickLocal windowSize typeCheck revision thisModule state word uiState model
                 { module_ = module_, position = offsetOf moduleStarts ( row, column ), line = row - 1 }
                 uiState
                 model
-
-        lineText : Int -> String
-        lineText row =
-            String.slice
-                (Array.get (row - 1) starts |> Maybe.withDefault 0)
-                (Array.get row starts |> Maybe.map (\next -> next - 1) |> Maybe.withDefault (String.length flat))
-                flat
-                |> String.trim
-                |> String.left 200
     in
-    case Compiler.Parse.Module.fromByteString Compiler.Parse.Module.Application flat of
-        Ok parsed ->
-            case Code.Locals.at place (Code.Locals.locals parsed) of
-                Just ( local, True ) ->
-                    Just
-                        (showUsages windowSize
-                            state
-                            { module_ = thisModule
-                            , name = local.name
-                            , found =
-                                List.map
-                                    (\(Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row column) _) ->
-                                        { module_ = thisModule
-                                        , position = offsetOf starts ( row, column )
-                                        , line = row - 1
-                                        , text = lineText row
-                                        }
-                                    )
-                                    local.uses
-                            }
-                            uiState
-                            model
-                        )
+    case Code.Locals.at place (Code.Locals.find (CodeEditor.declarations editor)).locals of
+        Just ( local, True ) ->
+            Just
+                (showUsages windowSize
+                    state
+                    { module_ = thisModule
+                    , name = local.name
+                    , found =
+                        List.map
+                            (\(Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row column) _) ->
+                                { module_ = thisModule
+                                , position = offsetOf starts ( row, column )
+                                , line = row - 1
+                                , text = lineText flat starts row
+                                }
+                            )
+                            local.uses
+                    }
+                    uiState
+                    model
+                )
 
-                Just ( local, False ) ->
-                    Just (goTo_ thisModule starts local.definition)
+        Just ( local, False ) ->
+            Just (goTo_ thisModule starts local.definition)
 
-                Nothing ->
+        Nothing ->
+            case Compiler.Parse.Module.fromByteString Compiler.Parse.Module.Application flat of
+                Ok parsed ->
                     case Code.Fields.definitionAt place thisModule parsed of
                         Just target ->
                             -- Looked for a module a frame (typeCheckFrame).
@@ -2462,8 +2563,8 @@ ctrlClickLocal windowSize typeCheck revision thisModule state word uiState model
                             else
                                 orElse fieldUse (topLevel ())
 
-        Err _ ->
-            topLevel ()
+                Err _ ->
+                    topLevel ()
 
 
 {-| `first`, or if that is nothing, `other`'s.
@@ -2558,6 +2659,19 @@ ctrlClickField typeCheck revision thisModule flat parsed place goTo_ model =
 lineStarts : String -> Array Int
 lineStarts text =
     Array.fromList (0 :: List.map ((+) 1) (String.indexes "\n" text))
+
+
+{-| Row `row` (from 1) of a text whose lines start at `starts`, trimmed, for a list of
+usages.
+-}
+lineText : String -> Array Int -> Int -> String
+lineText text starts row =
+    String.slice
+        (Array.get (row - 1) starts |> Maybe.withDefault 0)
+        (Array.get row starts |> Maybe.map (\next -> next - 1) |> Maybe.withDefault (String.length text))
+        text
+        |> String.trim
+        |> String.left 200
 
 
 {-| A position in a text as a row and a column, both from 1 (as eco's regions count them).
@@ -3014,7 +3128,7 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                              )
                                 ++ [ Ui.codeEditor { id = UiId.Code Code.Types.Input, style = boxStyle, underlines = underlines }
                                         |> withActionsMenu boxStyle input moveTarget model
-                                        |> withSuggestions boxStyle input codeFocused model
+                                        |> withSuggestions boxStyle typeCheck input codeFocused model
                                    ]
                                 ++ (case model.usages of
                                         Just usages ->
@@ -4633,14 +4747,42 @@ actionsMenu editor typed actions model =
 {-| What could be typed where the cursor is (Code.Suggest), in the code only: not while the
 Alt+Enter menu shows, and not without the box's focus.
 -}
-suggestions : Bool -> CodeEditor.Model -> Model -> List Code.Suggest.Item
-suggestions codeFocused input model =
+suggestions : TypeCheck.TypeCheckCache -> Bool -> CodeEditor.Model -> Model -> List Code.Suggest.Item
+suggestions typeCheck codeFocused input model =
     case model.module_ of
         Just thisModule ->
             if codeFocused && not model.showErrors && not model.committing && shownActions model == Nothing then
+                let
+                    -- The open module's as it is now, the others' as last checked.
+                    fieldNames : () -> List String
+                    fieldNames () =
+                        (List.map .name (Code.Locals.find syntax).fields
+                            ++ List.concatMap
+                                (\known ->
+                                    if known.module_ == thisModule then
+                                        []
+
+                                    else
+                                        known.fields
+                                )
+                                (TypeCheck.knownAliases typeCheck)
+                        )
+                            |> Set.fromList
+                            |> Set.toList
+
+                    ( line, column ) =
+                        CodeEditor.cursorLineAndColumn input
+
+                    syntax : List CodeEditor.Declarations.Declaration
+                    syntax =
+                        CodeEditor.declarations input
+                in
                 Code.Suggest.suggest
                     { before = CodeEditor.textBeforeCursor input
-                    , thisModule = thisModule
+                    , fieldNames = fieldNames
+                    , localNames =
+                        List.map .name (Code.Locals.definitions syntax)
+                            ++ Code.Locals.scopeAt ( line + 1, column + 1 ) syntax
                     , moduleNames = moduleNames model.saved
                     , textOf = \name -> moduleText name model
                     , packageModules = Set.toList packageModules
@@ -4657,14 +4799,14 @@ suggestions codeFocused input model =
 {-| Tab in the code: puts the first suggestion in place of what is typed. Nothing when there
 is none (Tab goes on to indent).
 -}
-acceptSuggestion : CodeEditor.Style -> Ui.Model UiId -> Model -> Maybe (Ui.Model UiId)
-acceptSuggestion boxStyle uiState model =
+acceptSuggestion : CodeEditor.Style -> TypeCheck.TypeCheckCache -> Ui.Model UiId -> Model -> Maybe (Ui.Model UiId)
+acceptSuggestion boxStyle typeCheck uiState model =
     let
         editor : CodeEditor.Model
         editor =
             Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
     in
-    case List.drop model.suggestion (suggestions True editor model) |> List.head of
+    case List.drop model.suggestion (suggestions typeCheck True editor model) |> List.head of
         Just first ->
             Just
                 (Ui.insertElement (UiId.Code Code.Types.Input)
@@ -4679,12 +4821,12 @@ acceptSuggestion boxStyle uiState model =
 {-| Ctrl+Up or Down: the previous or next suggestion is the one Tab takes. Nothing when
 none show (the key goes on to the box).
 -}
-moveSuggestion : Int -> Ui.Model UiId -> Model -> Maybe Model
-moveSuggestion by uiState model =
+moveSuggestion : Int -> TypeCheck.TypeCheckCache -> Ui.Model UiId -> Model -> Maybe Model
+moveSuggestion by typeCheck uiState model =
     let
         count : Int
         count =
-            List.length (suggestions True (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) model)
+            List.length (suggestions typeCheck True (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) model)
     in
     if count == 0 then
         Nothing
@@ -4703,9 +4845,9 @@ resetSuggestion model =
 {-| The code box with the suggestions under the cursor (above it when there isn't room),
 the one Tab picks first. The arrow keys don't touch them.
 -}
-withSuggestions : CodeEditor.Style -> CodeEditor.Model -> Bool -> Model -> Ui.Element UiId -> Ui.Element UiId
-withSuggestions boxStyle input codeFocused model box =
-    case suggestions codeFocused input model of
+withSuggestions : CodeEditor.Style -> TypeCheck.TypeCheckCache -> CodeEditor.Model -> Bool -> Model -> Ui.Element UiId -> Ui.Element UiId
+withSuggestions boxStyle typeCheck input codeFocused model box =
+    case suggestions typeCheck codeFocused input model of
         [] ->
             box
 

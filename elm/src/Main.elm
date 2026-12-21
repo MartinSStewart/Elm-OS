@@ -32,6 +32,7 @@ import Calculator.Types
 import Clock
 import Code
 import Code.GitHub
+import Code.Index
 import Code.Types
 import CodeEditor
 import Color exposing (Color)
@@ -456,6 +457,9 @@ type alias Model =
     , -- Where the image chunks on screen are in the image texture: never saved (tools/wire
       -- saves it as empty).
       imageCache : ImageCache
+    , -- Where code uses the picture last opened in Paint or the Vector editor (Ctrl+click on its
+      -- Drawings function, or opening it there), which they list.
+      drawingUsages : Maybe { kind : Drawing.Kind, name : String, found : List Code.Index.Usage }
     , -- The Code app's type check: never saved (tools/wire saves it as empty)...
       typeCheck : TypeCheck.TypeCheckCache
     , -- ...but what it found is (TypeCheck.toSave), for after a restart or a switch.
@@ -595,6 +599,7 @@ init =
     , frames = 0
     , lazyCache = Ui.noLazyCache
     , imageCache = ImageCache.empty
+    , drawingUsages = Nothing
     , typeCheck = TypeCheck.emptyCache
     , typeCheckSaved = Bytes.Encode.encode (Bytes.Encode.sequence [])
     , shift = False
@@ -1361,21 +1366,17 @@ step event unnoted =
                         case ( id, model3.ctrl ) of
                             ( UiId.Code Code.Types.Input, True ) ->
                                 -- Ctrl+click on a name goes to its definition (or from
-                                -- its definition to where it is used).
+                                -- its definition to where it is used), and on a picture of
+                                -- Drawings opens it in Paint or the Vector editor.
                                 case
-                                    Code.ctrlClick
-                                        (appUiSize UiId.CodeApp model3)
-                                        model3.typeCheck
-                                        model3.uiState
-                                        model3.code
+                                    Code.drawingAt model3.uiState model3.code
+                                        |> Maybe.andThen (\function -> openDrawing function model3)
                                 of
-                                    Just ( code, uiState ) ->
-                                        ( { model3 | code = code, uiState = uiState }, effects )
+                                    Just ( model4, openEffects ) ->
+                                        ( model4, effects ++ openEffects )
 
                                     Nothing ->
-                                        ( { model3 | selectingText = model3.uiState.focus == Just id }
-                                        , effects
-                                        )
+                                        ctrlClickName id model3 effects
 
                             _ ->
                                 -- Only a press on the focused text box itself starts a
@@ -2123,8 +2124,14 @@ click model id =
         UiId.WebViewer uiId2 ->
             webViewerClick uiId2 model
 
+        UiId.Paint (Paint.Types.UsageButton index) ->
+            openUsage index model
+
         UiId.Paint uiId2 ->
             ( paintClick uiId2 model, [] )
+
+        UiId.VectorEditor (VectorEditor.Types.UsageButton index) ->
+            openUsage index model
 
         UiId.VectorEditor uiId2 ->
             ( vectorEditorClick uiId2 model, [] )
@@ -3232,6 +3239,102 @@ takeCheckout model =
             ( model, [] )
 
 
+{-| An ordinary Ctrl+click in the Code app: goes to a name's definition or usages, and
+else is a click that starts a drag selection.
+-}
+ctrlClickName : UiId -> Model -> List Effect -> ( Model, List Effect )
+ctrlClickName id model effects =
+    case
+        Code.ctrlClick
+            (appUiSize UiId.CodeApp model)
+            model.typeCheck
+            model.uiState
+            model.code
+    of
+        Just ( code, uiState ) ->
+            ( { model | code = code, uiState = uiState }, effects )
+
+        Nothing ->
+            ( { model | selectingText = model.uiState.focus == Just id }, effects )
+
+
+{-| Opens the picture a function of Drawings draws, in Paint or the Vector editor (whichever
+saved it), which then list where code uses it. Nothing if neither has it saved.
+-}
+openDrawing : String -> Model -> Maybe ( Model, List Effect )
+openDrawing function model =
+    let
+        named : List { a | name : String } -> Maybe String
+        named saved =
+            List.filter (\picture -> Drawing.identifier picture.name == function) saved
+                |> List.head
+                |> Maybe.map .name
+    in
+    case ( named model.paint.saved, named model.vectorEditor.saved ) of
+        ( Just name, _ ) ->
+            let
+                ( opened, effects ) =
+                    openApp UiId.PaintApp (mouseDisplay model) model
+            in
+            Just ( paintClick (Paint.Types.SavedButton name) opened, effects )
+
+        ( Nothing, Just name ) ->
+            let
+                ( opened, effects ) =
+                    openApp UiId.VectorEditorApp (mouseDisplay model) model
+            in
+            Just ( vectorEditorClick (VectorEditor.Types.SavedButton name) opened, effects )
+
+        ( Nothing, Nothing ) ->
+            Nothing
+
+
+{-| Shows a place where the open picture is used, in the Code app.
+-}
+openUsage : Int -> Model -> ( Model, List Effect )
+openUsage index model =
+    case model.drawingUsages |> Maybe.andThen (\drawing -> List.drop index drawing.found |> List.head) of
+        Just usage ->
+            let
+                ( opened, effects ) =
+                    openApp UiId.CodeApp (mouseDisplay model) model
+
+                ( code, uiState ) =
+                    Code.goToUsage (appUiSize UiId.CodeApp opened) usage opened.uiState opened.code
+            in
+            ( { opened | code = code, uiState = uiState }, effects )
+
+        Nothing ->
+            ( model, [] )
+
+
+{-| Remembers where code uses a picture, for the editor that has it open.
+-}
+withDrawingUsages : Drawing.Kind -> String -> Model -> Model
+withDrawingUsages kind name model =
+    { model
+        | drawingUsages =
+            Just { kind = kind, name = name, found = Code.drawingUsages (Drawing.identifier name) model.code }
+    }
+
+
+{-| What an editor of this kind lists: where code uses the picture last opened, if it is
+one of its own.
+-}
+shownUsages : Drawing.Kind -> Model -> Maybe (List Code.Index.Usage)
+shownUsages kind model =
+    case model.drawingUsages of
+        Just drawing ->
+            if drawing.kind == kind then
+                Just drawing.found
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
 {-| A click in Paint. Save keeps the canvas under the name typed (and opening a saved
 picture puts its name there), and Drawings follows the saved pictures.
 -}
@@ -3263,7 +3366,16 @@ paintClick uiId model =
                 _ ->
                     model.uiState
     in
-    drawingsChanged Drawing.Painted model.paint.saved paint.saved { model | paint = paint, uiState = uiState }
+    drawingsChanged Drawing.Painted
+        model.paint.saved
+        paint.saved
+        (case uiId of
+            Paint.Types.SavedButton name ->
+                withDrawingUsages Drawing.Painted name { model | paint = paint, uiState = uiState }
+
+            _ ->
+                { model | paint = paint, uiState = uiState }
+        )
 
 
 {-| A click in the Vector editor, like `paintClick`.
@@ -3296,7 +3408,16 @@ vectorEditorClick uiId model =
                 _ ->
                     model.uiState
     in
-    drawingsChanged Drawing.Vector model.vectorEditor.saved vectorEditor.saved { model | vectorEditor = vectorEditor, uiState = uiState }
+    drawingsChanged Drawing.Vector
+        model.vectorEditor.saved
+        vectorEditor.saved
+        (case uiId of
+            VectorEditor.Types.SavedButton name ->
+                withDrawingUsages Drawing.Vector name { model | vectorEditor = vectorEditor, uiState = uiState }
+
+            _ ->
+                { model | vectorEditor = vectorEditor, uiState = uiState }
+        )
 
 
 {-| After Paint or the Vector editor saved or deleted pictures (`before` to `after`): the
@@ -3860,10 +3981,10 @@ codeKey key model =
         moved : Maybe Code.Model
         moved =
             if model.ctrl && key == Keyboard.ArrowUp then
-                Code.moveSuggestion -1 model.uiState model.code
+                Code.moveSuggestion -1 model.typeCheck model.uiState model.code
 
             else if model.ctrl && key == Keyboard.ArrowDown then
-                Code.moveSuggestion 1 model.uiState model.code
+                Code.moveSuggestion 1 model.typeCheck model.uiState model.code
 
             else
                 Nothing
@@ -3889,7 +4010,7 @@ codeKeyAfterSuggestions key model =
 
     else if key == Keyboard.Tab && not model.ctrl && not model.alt && not model.shift then
         -- Tab takes the picked suggestion if there is one.
-        case Code.acceptSuggestion (codeStyle model) model.uiState model.code of
+        case Code.acceptSuggestion (codeStyle model) model.typeCheck model.uiState model.code of
             Just uiState ->
                 ( { model | uiState = uiState, code = Code.resetSuggestion model.code }, [] )
 
@@ -4878,13 +4999,13 @@ appConfig app model =
 
         UiId.PaintApp ->
             { name = "Paint"
-            , view = \size -> Paint.view closeButton size model.paint
+            , view = \size -> Paint.view closeButton size (shownUsages Drawing.Painted model) model.paint
             , limits = Paint.limits
             }
 
         UiId.VectorEditorApp ->
             { name = "VectorEditor"
-            , view = \size -> VectorEditor.view closeButton size model.vectorEditor
+            , view = \size -> VectorEditor.view closeButton size (shownUsages Drawing.Vector model) model.vectorEditor
             , limits = VectorEditor.limits
             }
 

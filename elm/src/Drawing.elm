@@ -12,6 +12,7 @@ module Drawing exposing
     , painted
     , save
     , size
+    , usagesList
     , vector
     , view
     , withSaved
@@ -35,6 +36,8 @@ elm/assets/Drawings (`assetPath`). So the same Drawings works before and after a
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
+import Code.Index
+import Color
 import Coord exposing (Coord)
 import Image exposing (Image)
 import LargeData exposing (LargeData)
@@ -183,6 +186,37 @@ vectorLayers =
                     Nothing ->
                         Wire.fail
             )
+
+
+{-| Where code uses a picture (`Code.drawingUsages`), one use to a line: a button that
+goes there, in a viewport `height` tall and `width` wide. Both editors show it.
+-}
+usagesList :
+    { viewport : id, button : Int -> id, width : Int, height : Int, found : List Code.Index.Usage }
+    -> Ui.Element id
+usagesList config =
+    Ui.viewport
+        { id = config.viewport, viewportHeight = Units.ui config.height }
+        (Ui.column 4
+            (if List.isEmpty config.found then
+                [ Ui.colorText Color.dimTextColor "Not used in code" ]
+
+             else
+                List.indexedMap
+                    (\index usage ->
+                        Ui.button { id = config.button index, pad = Ui.padXY 8 3 }
+                            (Ui.text
+                                (Sprite.ellipsis
+                                    Sprite.Small
+                                    (Sprite.Sans Sprite.Regular)
+                                    (Units.ui (config.width - 24))
+                                    (usage.module_ ++ ":" ++ String.fromInt (usage.line + 1) ++ "  " ++ usage.text)
+                                )
+                            )
+                    )
+                    config.found
+            )
+        )
 
 
 

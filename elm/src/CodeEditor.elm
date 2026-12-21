@@ -10,6 +10,7 @@ module CodeEditor exposing
     , chunkEdit
     , completeBeforeCursor
     , cursorLineAndColumn
+    , declarations
     , declaresCustomType
     , exposed
     , init
@@ -63,9 +64,12 @@ Ctrl+A, C, X, Z, Y and Shift+Z. Shift with any move selects.
 -}
 
 import Bounds exposing (Bounds)
+import Code.Locals
+import CodeEditor.Declarations
 import CodeEditor.Document
 import CodeEditor.Header
 import Color exposing (Color)
+import Compiler.Core.Annotation
 import Coord exposing (Coord)
 import ElmSyntax
 import Formatter
@@ -830,11 +834,12 @@ markerWidth style =
     Coord.xRaw (Sprite.textSize style.fontSize Sprite.Mono Sprite.wrapMarker)
 
 
-{-| The document with its rows counted for the box (cheap when they already are).
+{-| The document with its rows counted for the box and its declarations worked out (cheap
+when they already are).
 -}
 fitted : Style -> Model -> Model
 fitted style model =
-    { model | document = CodeEditor.Document.withColumns (columns style model.document) model.document }
+    { model | document = CodeEditor.Document.withColumns (columns style model.document) model.document |> CodeEditor.Document.withDeclarations }
 
 
 rowCount : Style -> Model -> Int
@@ -937,6 +942,14 @@ lineOf document n =
 exposed : Model -> CodeEditor.Header.Exposing
 exposed model =
     CodeEditor.Header.exposing_ (lineOf model.document)
+
+
+{-| The text's top-level declarations, each with its syntax tree, kept up to date as the
+text changes (see CodeEditor.Declarations).
+-}
+declarations : Model -> List CodeEditor.Declarations.Declaration
+declarations model =
+    CodeEditor.Declarations.list (CodeEditor.Document.declarations model.document)
 
 
 {-| Whether the text declares a custom type `name` (`type name`, not `type alias name`).
@@ -2037,6 +2050,45 @@ view scale viewport style offset hasFocus underlines model =
                     )
                     visible
 
+        -- The other places the name under the cursor is written (Code.Locals.occurrences).
+        sameNames =
+            if model.cursorSize /= 0 then
+                []
+
+            else
+                let
+                    ( caretLine, caretColumn ) =
+                        CodeEditor.Document.position model.cursorPosition document
+
+                    ranges : List ( Int, Int )
+                    ranges =
+                        Code.Locals.occurrences ( caretLine + 1, caretColumn + 1 ) (CodeEditor.Declarations.list (CodeEditor.Document.builtDeclarations document))
+                            |> List.map
+                                (\(Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position startLine startColumn) (Compiler.Core.Annotation.Position endLine endColumn)) ->
+                                    ( place startLine startColumn, place endLine endColumn )
+                                )
+                in
+                List.concatMap
+                    (\( n, row ) ->
+                        List.concatMap
+                            (\( rangeFrom, rangeTo ) ->
+                                let
+                                    from =
+                                        max rangeFrom row.index
+
+                                    to =
+                                        min rangeTo (rowEnd row)
+                                in
+                                if from < to then
+                                    band Color.sameNameColor n row from to 0
+
+                                else
+                                    []
+                            )
+                            ranges
+                    )
+                    visible
+
         -- The search's matches on each row.
         marks =
             List.concatMap
@@ -2228,7 +2280,7 @@ view scale viewport style offset hasFocus underlines model =
                     - hiddenRows c document
                 )
     in
-    Sprite.toDevice scale (box ++ cursorLine ++ marks ++ selection ++ problemMarks)
+    Sprite.toDevice scale (box ++ cursorLine ++ sameNames ++ marks ++ selection ++ problemMarks)
         ++ List.concatMap
             (\( n, _, segments ) ->
                 Sprite.customText scale style.fontSize textArea segments (Coord.xy textLeft (top n))

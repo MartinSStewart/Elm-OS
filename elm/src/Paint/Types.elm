@@ -46,6 +46,9 @@ type UiId
       -- A saved picture, by its name: opens it.
     | SavedButton String
     | DeleteButton String
+      -- A place in code where the open picture is used, by its place in the list: shows it in Code.
+    | UsagesViewport
+    | UsageButton Int
       -- A sprite of the texture atlas at a UI scale (1 or 2): opens it.
     | SpriteButton Sprites.Name Int
       -- A colour slider, by its channel (0 to 2).

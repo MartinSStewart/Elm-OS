@@ -40,6 +40,7 @@ module Color exposing
     , rgb
     , rgb255
     , rgba255
+    , sameNameColor
     , scrollbarChangedMarkColor
     , scrollbarColor
     , scrollbarErrorMarkColor
@@ -214,6 +215,14 @@ its own colour on.
 findMatchColor : Color
 findMatchColor =
     rgba255 255 214 60 90
+
+
+{-| Behind the other places the name under the code editor's cursor is written: fainter
+than a search's matches.
+-}
+sameNameColor : Color
+sameNameColor =
+    rgba255 232 226 220 28
 
 
 {-| A button that does something that can't be undone, such as powering off.
