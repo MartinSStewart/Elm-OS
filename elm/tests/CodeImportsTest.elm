@@ -14,7 +14,7 @@ format text =
 
 organized : String -> Code.Imports.Organized
 organized text =
-    Code.Imports.organize importsOf "A" text
+    Code.Imports.organize { importsOf = importsOf, isModule = \m -> m /= "Missing" } "A" text
         |> (\o -> { o | text = format o.text })
 
 
@@ -46,6 +46,11 @@ suite =
                         { text = format "module A exposing (a)\n\nimport Dict exposing (Dict)\nimport Json.Encode\n\n\na : Dict Int Json.Encode.Value\na =\n    Dict.map (\\_ v -> Json.Encode.int v) Dict.empty\n"
                         , circles = []
                         }
+            )
+        , Test.test "a qualifier that is no module's isn't imported, so the type check says so where it is"
+            (\_ ->
+                (organized "module A exposing (a)\n\n\na =\n    Missing.empty\n").text
+                    |> Expect.equal (format "module A exposing (a)\n\n\na =\n    Missing.empty\n")
             )
         , Test.test "default modules and types need no import"
             (\_ ->

@@ -96,11 +96,13 @@ import Dict
 import Drawing
 import Effect exposing (Effect)
 import Formatter
+import Generated.PackageInterfaces
 import Json.Encode
 import Keyboard
 import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
+import Set exposing (Set)
 import SourceCode
 import Sprite
 import TextInput
@@ -388,6 +390,13 @@ save text model =
     saveText (Formatter.format organized |> Maybe.withDefault (Formatter.flat organized)) model
 
 
+{-| The modules of the packages Elm OS uses (Generated/PackageInterfaces.elm).
+-}
+packageModules : Set String
+packageModules =
+    Set.fromList (List.map Tuple.first Generated.PackageInterfaces.interfaces)
+
+
 {-| The open module's text with its imports and exposing list written again (Code.Imports).
 -}
 organizeImports : String -> Model -> Code.Imports.Organized
@@ -395,15 +404,17 @@ organizeImports text model =
     case model.module_ of
         Just name ->
             Code.Imports.organize
-                (\other ->
-                    if other == name then
-                        Code.Index.imports text |> List.map .module_
+                { importsOf =
+                    \other ->
+                        if other == name then
+                            Code.Index.imports text |> List.map .module_
 
-                    else
-                        moduleText other model
-                            |> Maybe.map (\otherText -> Code.Index.imports otherText |> List.map .module_)
-                            |> Maybe.withDefault []
-                )
+                        else
+                            moduleText other model
+                                |> Maybe.map (\otherText -> Code.Index.imports otherText |> List.map .module_)
+                                |> Maybe.withDefault []
+                , isModule = \module_ -> Set.member module_ packageModules || moduleText module_ model /= Nothing
+                }
                 name
                 text
 

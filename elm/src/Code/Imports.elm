@@ -30,20 +30,22 @@ type alias Organized =
 
 
 {-| `importsOf` gives the modules a module (of the project) imports, `[]` for one that
-isn't the project's. The text is unchanged if it doesn't parse.
+isn't the project's, and `isModule` whether a module exists (the project's or a package's).
+A qualifier that is no module's isn't imported, so the type check says so where it is
+written, not at an import the box hides. The text is unchanged if it doesn't parse.
 -}
-organize : (String -> List String) -> String -> String -> Organized
-organize importsOf name text =
+organize : { importsOf : String -> List String, isModule : String -> Bool } -> String -> String -> Organized
+organize modules name text =
     case Code.Move.usesOf name text of
         Just uses ->
-            organizeUses importsOf name uses
+            organizeUses modules name uses
 
         Nothing ->
             { text = text, circles = [] }
 
 
-organizeUses : (String -> List String) -> String -> Code.Move.Uses -> Organized
-organizeUses importsOf name uses =
+organizeUses : { importsOf : String -> List String, isModule : String -> Bool } -> String -> Code.Move.Uses -> Organized
+organizeUses modules name uses =
     let
         written : List { module_ : String, alias_ : Maybe String, exposing_ : Maybe (List ( String, Bool )), first : Int, last : Int }
         written =
@@ -82,14 +84,14 @@ organizeUses importsOf name uses =
 
         qualified : List String
         qualified =
-            List.filter (\q -> q /= name && not (Set.member q defaultQualifiers) && not (Set.member q keptQualifiers)) uses.qualifiers
+            List.filter (\q -> q /= name && not (Set.member q defaultQualifiers) && not (Set.member q keptQualifiers) && modules.isModule q) uses.qualifiers
 
         ownTypes : List String
         ownTypes =
             case keptExposed of
                 Just names ->
                     List.filter
-                        (\t -> not (Set.member t defaultTypes) && not (Set.member t names) && not (Set.member t declared) && t /= name)
+                        (\t -> not (Set.member t defaultTypes) && not (Set.member t names) && not (Set.member t declared) && t /= name && modules.isModule t)
                         uses.unqualifiedTypes
 
                 Nothing ->
@@ -109,7 +111,7 @@ organizeUses importsOf name uses =
                 Nothing
 
             else
-                pathTo importsOf name [ module_, name ] (Set.singleton module_) module_
+                pathTo modules.importsOf name [ module_, name ] (Set.singleton module_) module_
 
         circles : List ( String, List String )
         circles =
