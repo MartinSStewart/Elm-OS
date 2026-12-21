@@ -26,6 +26,9 @@ type alias Input =
     , thisModule : String
     , moduleNames : List String
     , textOf : String -> Maybe String
+    , -- The packages' modules (core's too), and what one exposes.
+      packageModules : List String
+    , packageNames : String -> Maybe (List String)
     }
 
 
@@ -82,7 +85,7 @@ suggest input =
                 finish
                     typed
                     (List.map (\name -> { text = name, replace = String.length prefix }) local
-                        ++ moduleItems input.moduleNames typed
+                        ++ moduleItems (input.moduleNames ++ input.packageModules) typed
                     )
 
         else
@@ -93,16 +96,21 @@ suggest input =
 
                 defined : List String
                 defined =
-                    if List.member qualified input.moduleNames then
-                        input.textOf qualified |> Maybe.map namesOf |> Maybe.withDefault []
+                    case input.packageNames qualified of
+                        Just names ->
+                            names
 
-                    else
-                        []
+                        Nothing ->
+                            if List.member qualified input.moduleNames then
+                                input.textOf qualified |> Maybe.map namesOf |> Maybe.withDefault []
+
+                            else
+                                []
             in
             finish
                 typed
                 (List.map (\name -> { text = name, replace = String.length prefix }) defined
-                    ++ moduleItems input.moduleNames typed
+                    ++ moduleItems (input.moduleNames ++ input.packageModules) typed
                 )
 
 

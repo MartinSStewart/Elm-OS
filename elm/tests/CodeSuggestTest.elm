@@ -25,6 +25,14 @@ suggest before =
         , thisModule = "Main"
         , moduleNames = [ "Code", "Code.Index", "Main", "Ui" ]
         , textOf = source
+        , packageModules = [ "List", "Json.Encode" ]
+        , packageNames =
+            \name ->
+                if name == "List" then
+                    Just [ "map", "map2", "Foo" ]
+
+                else
+                    Nothing
         }
         |> List.map (\item -> ( item.text, item.replace ))
 
@@ -47,6 +55,8 @@ suite =
             )
         , Test.test "module names, written in full" (\_ -> suggest "x = Code.I" |> Expect.equal [ ( "Code.Index", 6 ) ])
         , Test.test "the start of a module name" (\_ -> suggest "x = Co" |> Expect.equal [ ( "Code", 2 ), ( "Code.Index", 2 ) ])
+        , Test.test "package module names" (\_ -> suggest "x = Json.E" |> Expect.equal [ ( "Json.Encode", 6 ) ])
+        , Test.test "what a package module exposes" (\_ -> suggest "x = List.ma" |> Expect.equal [ ( "map", 2 ), ( "map2", 2 ) ])
         , Test.test "a name that isn't a module" (\_ -> suggest "x = D.fo" |> Expect.equal [])
         , Test.test "the module's own functions"
             (\_ ->

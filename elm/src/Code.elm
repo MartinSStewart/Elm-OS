@@ -89,6 +89,8 @@ import CodeEditor.Header
 import Color exposing (Color)
 import Compiler.Checker
 import Compiler.Core.Annotation
+import Compiler.IR.Canonical
+import Compiler.IR.Canonical.Interface
 import Compiler.IR.Source
 import Compiler.Parse.Module
 import Coord exposing (Coord)
@@ -395,6 +397,43 @@ save text model =
 packageModules : Set String
 packageModules =
     Set.fromList (List.map Tuple.first Generated.PackageInterfaces.interfaces)
+
+
+{-| What a package's module exposes: its values, types, aliases and the constructors of the
+types exposed with them (from the interfaces the type check uses). Nothing for a module that
+isn't a package's.
+-}
+packageNames : String -> Maybe (List String)
+packageNames module_ =
+    TypeCheck.Run.packageInterfaces
+        |> Dict.get module_
+        |> Maybe.map
+            (\(Compiler.IR.Canonical.Interface.Interface data) ->
+                Dict.keys data.values
+                    ++ List.concatMap
+                        (\( name, union ) ->
+                            case union of
+                                Compiler.IR.Canonical.Interface.OpenUnion (Compiler.IR.Canonical.Union union_) ->
+                                    name :: List.map (\(Compiler.IR.Canonical.Ctor ctor) -> ctor.name) union_.alts
+
+                                Compiler.IR.Canonical.Interface.ClosedUnion _ ->
+                                    [ name ]
+
+                                Compiler.IR.Canonical.Interface.PrivateUnion _ ->
+                                    []
+                        )
+                        (Dict.toList data.unions)
+                    ++ List.filterMap
+                        (\( name, alias_ ) ->
+                            case alias_ of
+                                Compiler.IR.Canonical.Interface.PublicAlias _ ->
+                                    Just name
+
+                                Compiler.IR.Canonical.Interface.PrivateAlias _ ->
+                                    Nothing
+                        )
+                        (Dict.toList data.aliases)
+            )
 
 
 {-| The open module's text with its imports and exposing list written again (Code.Imports).
@@ -4604,6 +4643,8 @@ suggestions codeFocused input model =
                     , thisModule = thisModule
                     , moduleNames = moduleNames model.saved
                     , textOf = \name -> moduleText name model
+                    , packageModules = Set.toList packageModules
+                    , packageNames = packageNames
                     }
 
             else
