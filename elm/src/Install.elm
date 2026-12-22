@@ -321,6 +321,20 @@ button id label =
     Ui.button2 { id = uiId id, pad = small } (Ui.text2 label)
 
 
+{-| A button that erases something: red, as the toolbar's to power off is.
+-}
+dangerButton : Install.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId
+dangerButton id label =
+    Ui.customButton2
+        { id = uiId id
+        , pad = small
+        , inFront = []
+        , style = Ui.BorderAndFill { borderWidth = 2, borderColor = Color.outlineColor, fillColor = Color.dangerColor }
+        , borderAndFillFocus = Ui.defaultButtonBorderAndFillFocus
+        }
+        (Ui.text2 label)
+
+
 wrapped : String -> Ui.TargetSize -> Ui.Element UiId
 wrapped =
     wrappedColor Color.textColor
@@ -340,6 +354,7 @@ body model =
         Just (Install.Types.Running { step, done }) ->
             Ui.column2 8
                 [ wrapped ("Installing: " ++ step ++ " (" ++ String.fromInt (round (done * 100)) ++ "%)")
+                , progressBar done
                 , wrappedColor Color.dimTextColor "Don't turn the computer off until it's done."
 
                 -- In case the computer restarted part way, so no more news of it comes.
@@ -376,6 +391,28 @@ body model =
 
             else
                 pickView model
+
+
+{-| How far through it is, 0 to 1.
+-}
+progressBar : Float -> Ui.TargetSize -> Ui.Element UiId
+progressBar done target =
+    let
+        width : Int
+        width =
+            Maybe.withDefault 600 target.width
+
+        bar : Color -> Int -> List (Sprite.Triangle Units.UiPixels)
+        bar color barWidth =
+            Sprite.rectangle color
+                { topLeft = Coord.origin, bottomRight = Coord.xy 99999 99999 }
+                Coord.origin
+                (Coord.xy barWidth 12)
+    in
+    Ui.triangles
+        { size = Coord.xy width 12
+        , triangles = bar Color.fillColor3 width ++ bar Color.successColor (round (clamp 0 1 done * toFloat width))
+        }
 
 
 pickView : Model -> Ui.TargetSize -> Ui.Element UiId
@@ -665,17 +702,15 @@ confirmView model =
                     UpdateOn _ ->
                         Ui.fixed2 Ui.empty
                 , Ui.row2 8
-                    [ button Install.Types.ConfirmButton
-                        (case choice of
-                            InstallOn _ (Install.Types.FreeSpace _) ->
-                                "Yes, install"
+                    [ case choice of
+                        InstallOn _ (Install.Types.FreeSpace _) ->
+                            button Install.Types.ConfirmButton "Yes, install"
 
-                            InstallOn _ _ ->
-                                "Yes, erase and install"
+                        InstallOn _ _ ->
+                            dangerButton Install.Types.ConfirmButton "Yes, erase and install"
 
-                            UpdateOn _ ->
-                                "Yes, update"
-                        )
+                        UpdateOn _ ->
+                            button Install.Types.ConfirmButton "Yes, update"
                     , button Install.Types.CancelButton "Cancel"
                     ]
                 ]
