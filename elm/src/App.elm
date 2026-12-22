@@ -1,4 +1,4 @@
-module App exposing (App, Event, Handlers, KeyPress, Limits, Range, bodySize, em, fixed, heading, headingSize, hotkeyLabel, layout, sans, smallWindow, smallWindow2)
+module App exposing (App, Event, Handlers, KeyPress, Limits, Range, bodySize, em, fixed, heading, headingSize, hotkeyLabel, layout, sans, smallWindow, smallWindow2, smallWindowPadding)
 
 {-| What the OS needs to know about an app to name it, size its window and draw it: the
 same for every app, so Main has one place that builds this for each.
@@ -385,12 +385,19 @@ heading string =
     Ui.customText headingSize [ { text = string, color = Color.textColor, font = sans, decorations = [], link = Nothing } ]
 
 
+{-| Between the sides of a small app's window and its rows, in UI pixels.
+-}
+smallWindowPadding : Int
+smallWindowPadding =
+    6
+
+
 {-| `smallWindow` made exactly the target size, with its rows given the room under the title.
 -}
 smallWindow2 : { title : String, close : UiId } -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
 smallWindow2 { title, close } rows =
     Ui.el2
-        { pad = { left = 6, right = 6, bottom = 6, top = 2 }, style = Ui.windowBorderAndFill }
+        { pad = { left = smallWindowPadding, right = smallWindowPadding, bottom = 6, top = 2 }, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             4
             [ Ui.rowFromRight

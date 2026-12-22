@@ -1267,6 +1267,7 @@ step event unnoted =
                 model2 =
                     dragScreenshot model { model | mouse = Coord.xy x y }
                         |> paintStroke model
+                        |> seekMidi
                         |> vectorEditorMoved model
             in
             case ( model2.selectingText, model2.uiState.focus ) of
@@ -1355,6 +1356,20 @@ step event unnoted =
                     ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
                         ( { model
                             | paint = Paint.startStroke (Coord.minus relativePositionToUi cursor) model.paint
+                            , uiState = Ui.setFocus Nothing model.uiState
+                          }
+                        , []
+                        )
+
+                    ( UiId.MidiViewer MidiViewer.Types.SeekBar, _ ) :: _ ->
+                        ( { model
+                            | midiViewer =
+                                case mouseAcrossWindow UiId.MidiViewerApp model of
+                                    Just mouse ->
+                                        MidiViewer.startSeeking model.time mouse model.midiViewer
+
+                                    Nothing ->
+                                        model.midiViewer
                             , uiState = Ui.setFocus Nothing model.uiState
                           }
                         , []
@@ -1482,6 +1497,7 @@ step event unnoted =
                 , uiState = Ui.onMouseUp model.uiState
                 , screenshotViewer = ScreenshotViewer.stopDragging model.screenshotViewer
                 , paint = Paint.endStroke model.paint
+                , midiViewer = MidiViewer.stopSeeking model.midiViewer
                 , vectorEditor =
                     VectorEditor.mouseUp
                         (appUiSize UiId.VectorEditorApp model)
@@ -3582,6 +3598,26 @@ mouseInWindow app model =
             |> Maybe.map (\( _, bounds ) -> Coord.minus bounds.topLeft mouse)
 
 
+{-| How far right the mouse is of the left side of an app's window, which it needn't be over, and
+how wide the window is.
+-}
+mouseAcrossWindow : UiId.App -> Model -> Maybe { windowWidth : Int, x : Int }
+mouseAcrossWindow app model =
+    let
+        display : Display
+        display =
+            displayOf app model
+    in
+    List.filter (\( windowApp, _ ) -> windowApp == app) (windows model display)
+        |> List.head
+        |> Maybe.map
+            (\( _, bounds ) ->
+                { windowWidth = Coord.xRaw bounds.bottomRight - Coord.xRaw bounds.topLeft
+                , x = Coord.xRaw (uiMouseOn display model.mouse) - Coord.xRaw bounds.topLeft
+                }
+            )
+
+
 {-| Device pixels per UI pixel where the mouse is: the cursor's size, and how far the
 mouse moves it.
 -}
@@ -3620,6 +3656,22 @@ dragScreenshot before after =
                 (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse))
                 after.screenshotViewer
     }
+
+
+{-| The mouse moved: the MIDI app's song follows it if its seek bar is held.
+-}
+seekMidi : Model -> Model
+seekMidi model =
+    if model.midiViewer.seeking then
+        case mouseAcrossWindow UiId.MidiViewerApp model of
+            Just mouse ->
+                { model | midiViewer = MidiViewer.seek model.time mouse model.midiViewer }
+
+            Nothing ->
+                model
+
+    else
+        model
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: paints along the

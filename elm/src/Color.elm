@@ -34,6 +34,7 @@ module Color exposing
     , midiNoteBorderColor
     , midiPressedKeyColor
     , midiRollColor
+    , midiSeekBarColor
     , midiStartPointColor
     , midiUserKeyColor
     , outlineColor
@@ -554,6 +555,17 @@ midiKeyColor white_ =
 
     else
         rgb255 24 22 21
+
+
+{-| The MIDI app's bar that shows how far into the song it is: the part played, and the rest.
+-}
+midiSeekBarColor : Bool -> Color
+midiSeekBarColor played =
+    if played then
+        midiChannelShade 1 0
+
+    else
+        fillColor2
 
 
 {-| The MIDI app's piano roll behind the notes: the lanes of the white keys, of the black

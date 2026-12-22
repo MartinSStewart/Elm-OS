@@ -23,8 +23,11 @@ module MidiViewer exposing
     , positionAt
     , received
     , scrolled
+    , seek
     , settingsTyped
     , spacebar
+    , startSeeking
+    , stopSeeking
     , testFact
     , view
     )
@@ -92,6 +95,8 @@ type alias Model =
       tempoPercent : Int
     , -- How long Space waits before it plays, in ms (the Delay box).
       delayMs : Int
+    , -- The mouse is down on the bar that shows how far into the song it is, and moves it.
+      seeking : Bool
     , -- Looking for a .mid file to open.
       browser : Maybe Browser
     }
@@ -152,6 +157,7 @@ init =
     , muted = False
     , tempoPercent = 100
     , delayMs = 0
+    , seeking = False
     , browser = Nothing
     }
 
@@ -384,6 +390,10 @@ click now id model =
         MidiViewer.Types.DelayInput ->
             ( model, [] )
 
+        MidiViewer.Types.SeekBar ->
+            -- Main says where on it (`seek`).
+            ( model, [] )
+
 
 {-| What is in a folder on a USB stick (Nothing: it couldn't be listed).
 -}
@@ -497,7 +507,7 @@ onAppOpen _ model =
 -}
 onAppClose : App.Event -> Model -> ( Model, OutMsg )
 onAppClose appEvent model =
-    ( { model | song = Maybe.map (pause appEvent.time) model.song }, NoOutMsg )
+    ( { model | song = Maybe.map (pause appEvent.time) model.song, seeking = False }, NoOutMsg )
 
 
 onClickModel : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> Model
@@ -561,6 +571,9 @@ onClickModel now id model =
             model
 
         MidiViewer.Types.DelayInput ->
+            model
+
+        MidiViewer.Types.SeekBar ->
             model
 
         MidiViewer.Types.ClearButton ->
@@ -656,6 +669,37 @@ spacebar now model =
                 { song | position = song.startPoint, playingSince = Nothing }
     in
     { model | song = Maybe.map pressed model.song }
+
+
+{-| The mouse went down on the seek bar, at this x in the window (UI pixels), which is this
+wide: the song goes there, and follows the mouse until the button comes up (`stopSeeking`).
+-}
+startSeeking : Maybe Time.Posix -> { windowWidth : Int, x : Int } -> Model -> Model
+startSeeking now mouse model =
+    seek now mouse { model | seeking = True }
+
+
+{-| The mouse moved, in the window or out of it.
+-}
+seek : Maybe Time.Posix -> { windowWidth : Int, x : Int } -> Model -> Model
+seek now { windowWidth, x } model =
+    if model.seeking then
+        let
+            width =
+                max 1 (windowWidth - 2 * App.smallWindowPadding)
+
+            to song =
+                clamp 0 1 (toFloat (x - App.smallWindowPadding) / toFloat width) * toFloat song.song.durationMs |> round
+        in
+        { model | song = Maybe.map (\song -> moveBy now (to song - positionAt now song) song) model.song }
+
+    else
+        model
+
+
+stopSeeking : Model -> Model
+stopSeeking model =
+    { model | seeking = False }
 
 
 {-| The wheel or touchpad moved the roll: `pixels` of it (positive is down, which goes
@@ -1071,7 +1115,7 @@ rows maybeNow model size =
                 )
 
         controls =
-            songControls maybeNow model
+            songControls maybeNow width model
 
         rollSize =
             Coord.xy
@@ -1203,8 +1247,8 @@ openSong =
 
 {-| Playing the song: where it is, and buttons to move about in it.
 -}
-songControls : Maybe Time.Posix -> Model -> Ui.Element UiId
-songControls now model =
+songControls : Maybe Time.Posix -> Int -> Model -> Ui.Element UiId
+songControls now width model =
     case model.song of
         Just song ->
             let
@@ -1248,12 +1292,40 @@ songControls now model =
                         ++ "   start "
                         ++ clock song.startPoint
                     )
+                , seekBar now width song
                 ]
 
         Nothing ->
             Ui.row
                 16
                 [ Ui.colorText Color.dimTextColor "No song open.", openSong ]
+
+
+{-| How far into the song it is, and where its start point is. The mouse moves the song along it.
+-}
+seekBar : Maybe Time.Posix -> Int -> Song -> Ui.Element UiId
+seekBar now width song =
+    let
+        height =
+            12
+
+        at ms =
+            toFloat (round (toFloat width * toFloat ms / toFloat (max 1 song.song.durationMs)))
+
+        played =
+            at (positionAt now song)
+    in
+    Ui.elWithId (UiId.MidiViewer MidiViewer.Types.SeekBar)
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (Ui.triangles
+            { size = Coord.xy width height
+            , triangles =
+                rect (Color.midiSeekBarColor False) 0 0 (toFloat width) (toFloat height)
+                    ++ rect (Color.midiSeekBarColor True) 0 0 played (toFloat height)
+                    ++ rect Color.midiStartPointColor (min (toFloat width - 2) (at song.startPoint)) 0 2 (toFloat height)
+                    ++ rect Color.textColor (clamp 0 (toFloat width - 3) (played - 1)) 0 3 (toFloat height)
+            }
+        )
 
 
 {-| Minutes, seconds and tenths: 1:05.3

@@ -3822,7 +3822,7 @@ field_MidiViewer_HeldNote put value i =
 
 
 tree_MidiViewer_Model put value =
-    ModelTree.record [ "devices", "parsers", "held", "played", "lastEvent", "lastBytes", "song", "muted", "tempoPercent", "delayMs", "browser" ] (field_MidiViewer_Model put value)
+    ModelTree.record [ "devices", "parsers", "held", "played", "lastEvent", "lastBytes", "song", "muted", "tempoPercent", "delayMs", "seeking", "browser" ] (field_MidiViewer_Model put value)
 
 
 field_MidiViewer_Model put value i =
@@ -3856,6 +3856,9 @@ field_MidiViewer_Model put value i =
 
         9 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | delayMs = x })) value.delayMs
+
+        10 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | seeking = x })) value.seeking
 
         _ ->
             ModelTree.maybe tree_MidiViewer_Browser (ModelTree.Put (\x -> ModelTree.apply put { value | browser = x })) value.browser
@@ -4138,6 +4141,9 @@ tree_MidiViewer_Types_UiId put value =
         MidiViewer.Types.DelayInput ->
             ModelTree.variant "DelayInput" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
 
+        MidiViewer.Types.SeekBar ->
+            ModelTree.variant "SeekBar" 0 (args_MidiViewer_Types_UiId put value) names_MidiViewer_Types_UiId (choose_MidiViewer_Types_UiId put)
+
 
 args_MidiViewer_Types_UiId put value i =
     case value of
@@ -4189,6 +4195,9 @@ args_MidiViewer_Types_UiId put value i =
         MidiViewer.Types.DelayInput ->
             ModelTree.noChild i
 
+        MidiViewer.Types.SeekBar ->
+            ModelTree.noChild i
+
 
 names_MidiViewer_Types_UiId =
     [ "ClearButton"
@@ -4205,6 +4214,7 @@ names_MidiViewer_Types_UiId =
     , "RollArea"
     , "TempoInput"
     , "DelayInput"
+    , "SeekBar"
     ]
 
 
@@ -4249,8 +4259,11 @@ choose_MidiViewer_Types_UiId put i =
         12 ->
             ModelTree.apply put MidiViewer.Types.TempoInput
 
-        _ ->
+        13 ->
             ModelTree.apply put MidiViewer.Types.DelayInput
+
+        _ ->
+            ModelTree.apply put MidiViewer.Types.SeekBar
 
 
 tree_ModelViewer_Model put value =
