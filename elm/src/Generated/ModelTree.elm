@@ -1147,7 +1147,7 @@ field_Bluesky_Api_Post put value i =
             ModelTree.list tree_Bluesky_Api_Span (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
 
         3 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | date = x })) value.date
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | date = x })) value.date
 
         4 ->
             ModelTree.list tree_Bluesky_Api_Picture (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
@@ -1208,7 +1208,7 @@ tree_Bluesky_Api_Quote put value =
 args_Bluesky_Api_Quote put value i =
     case value of
         Bluesky.Api.Quoted a0 ->
-            (\put1 value1 -> ModelTree.fields [ ( "uri", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uri = x1 })) value1.uri ), ( "author", \() -> tree_Bluesky_Api_Author (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | author = x1 })) value1.author ), ( "text", \() -> ModelTree.list tree_Bluesky_Api_Span (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | text = x1 })) value1.text ), ( "date", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | date = x1 })) value1.date ), ( "hasMore", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | hasMore = x1 })) value1.hasMore ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Api.Quoted new))) a0
+            (\put1 value1 -> ModelTree.fields [ ( "uri", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uri = x1 })) value1.uri ), ( "author", \() -> tree_Bluesky_Api_Author (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | author = x1 })) value1.author ), ( "text", \() -> ModelTree.list tree_Bluesky_Api_Span (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | text = x1 })) value1.text ), ( "date", \() -> ModelTree.maybe ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | date = x1 })) value1.date ), ( "hasMore", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | hasMore = x1 })) value1.hasMore ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Api.Quoted new))) a0
 
         Bluesky.Api.QuoteUnavailable ->
             ModelTree.noChild i

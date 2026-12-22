@@ -33,6 +33,7 @@ import Array
 import Bluesky.Api
 import Bluesky.Types
 import Bytes exposing (Bytes)
+import Clock
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Effect
@@ -43,6 +44,7 @@ import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Sprite
 import TextInput
+import Time
 import Ui
 import UiId exposing (UiId)
 import Units
@@ -845,8 +847,8 @@ textInputStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 250, masked = False }
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : UiId -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view closeApp windowSize time model =
     let
         visit : Visit
         visit =
@@ -922,7 +924,7 @@ view closeApp windowSize model =
                             Nothing ->
                                 []
                          )
-                            ++ List.indexedMap (entryView model) visit.entries
+                            ++ List.indexedMap (entryView time model) visit.entries
                             ++ footer visit
                         )
                     )
@@ -1180,12 +1182,24 @@ boxed =
 
 
 nameLine : Bluesky.Api.Author -> String -> Ui.TargetSize -> Ui.Element UiId
-nameLine author date =
+nameLine author age =
     Ui.customText2
         Sprite.Small
         [ segment Color.textColor (Sprite.Sans Sprite.Bold) author.name
-        , segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  @" ++ author.handle ++ "  " ++ date)
+        , segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  @" ++ author.handle ++ "  " ++ age)
         ]
+
+
+{-| How long ago a post was made, if it says when.
+-}
+postAge : Maybe Time.Posix -> Maybe Int -> String
+postAge time created =
+    case created of
+        Just seconds ->
+            Clock.age time seconds
+
+        Nothing ->
+            ""
 
 
 signedInOnlyText : Bluesky.Api.Author -> String
@@ -1193,8 +1207,8 @@ signedInOnlyText author =
     "@" ++ author.handle ++ " asks for its posts only to be shown to people who are signed in."
 
 
-quoteView : Model -> Int -> Bluesky.Api.Quote -> Ui.TargetSize -> Ui.Element UiId
-quoteView model index quote =
+quoteView : Maybe Time.Posix -> Model -> Int -> Bluesky.Api.Quote -> Ui.TargetSize -> Ui.Element UiId
+quoteView time model index quote =
     case quote of
         Bluesky.Api.Quoted data ->
             boxed
@@ -1206,7 +1220,7 @@ quoteView model index quote =
                         ]
 
                      else
-                        [ textButton (Bluesky.Types.QuoteButton index) (nameLine data.author data.date)
+                        [ textButton (Bluesky.Types.QuoteButton index) (nameLine data.author (postAge time data.date))
                         , linkedText (List.map spanSegment data.text)
                         ]
                             ++ (if data.hasMore then
@@ -1234,8 +1248,8 @@ plural number one many =
            )
 
 
-entryView : Model -> Int -> Bluesky.Api.Entry -> Ui.TargetSize -> Ui.Element UiId
-entryView model index entry =
+entryView : Maybe Time.Posix -> Model -> Int -> Bluesky.Api.Entry -> Ui.TargetSize -> Ui.Element UiId
+entryView time model index entry =
     let
         post : Bluesky.Api.Post
         post =
@@ -1287,7 +1301,7 @@ entryView model index entry =
             else
                 List.concat
                     [ context
-                    , [ textButton (Bluesky.Types.AuthorButton index) (nameLine post.author post.date) ]
+                    , [ textButton (Bluesky.Types.AuthorButton index) (nameLine post.author (postAge time post.date)) ]
                     , if List.isEmpty post.text then
                         []
 
@@ -1307,7 +1321,7 @@ entryView model index entry =
                             []
                     , case post.quote of
                         Just quote ->
-                            [ quoteView model index quote ]
+                            [ quoteView time model index quote ]
 
                         Nothing ->
                             []

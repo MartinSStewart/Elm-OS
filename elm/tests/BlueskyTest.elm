@@ -54,7 +54,7 @@ tests =
                     |> Expect.equal
                         (Ok
                             ( Just "next"
-                            , [ ( "2026-12-21 12:59", Just "https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:abc/pic@jpeg", 3 ) ]
+                            , [ ( Just 1797857940, Just "https://cdn.bsky.app/img/avatar_thumbnail/plain/did:plc:abc/pic@jpeg", 3 ) ]
                             )
                         )
             )

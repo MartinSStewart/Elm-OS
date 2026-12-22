@@ -5967,7 +5967,7 @@ appConfig app model =
 
         UiId.BlueskyApp ->
             { name = "Bluesky"
-            , view = \size -> Bluesky.view closeButton size model.bluesky
+            , view = \size -> Bluesky.view closeButton size model.time model.bluesky
             , limits =
                 { min = Coord.xy 500 300
                 , preferred = Coord.xy Bluesky.maxWindowWidth 1100

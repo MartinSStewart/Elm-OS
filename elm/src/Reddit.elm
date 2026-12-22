@@ -38,6 +38,7 @@ read from `reddit-cookie.txt` on a USB stick. It is kept in the Model as it is.
 import App
 import Array
 import Bytes exposing (Bytes)
+import Clock
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Effect
@@ -1183,33 +1184,6 @@ bodyView blocks =
         blocks
 
 
-{-| How long ago, such as "3h".
--}
-age : Maybe Time.Posix -> Int -> String
-age time created =
-    case time of
-        Just now ->
-            let
-                seconds : Int
-                seconds =
-                    max 0 (Time.posixToMillis now // 1000 - created)
-            in
-            if seconds < 3600 then
-                String.fromInt (seconds // 60) ++ "m"
-
-            else if seconds < 86400 then
-                String.fromInt (seconds // 3600) ++ "h"
-
-            else if seconds < 86400 * 365 then
-                String.fromInt (seconds // 86400) ++ "d"
-
-            else
-                String.fromInt (seconds // (86400 * 365)) ++ "y"
-
-        Nothing ->
-            ""
-
-
 plural : Int -> String -> String -> String
 plural number one many =
     String.fromInt number
@@ -1289,7 +1263,7 @@ postView time model index post =
             [ [ Ui.rowFromLeft
                     gap
                     [ \_ -> textButton (Reddit.Types.SubredditButton index) (Ui.fixed2 (Ui.colorText Color.linkColor ("r/" ++ post.subreddit))) { width = Nothing, height = Nothing }
-                    , dimText ("u/" ++ post.author ++ "  " ++ age time post.created)
+                    , dimText ("u/" ++ post.author ++ "  " ++ Clock.age time post.created)
                     ]
               , textButton (Reddit.Types.TitleButton index) title
               ]
@@ -1434,7 +1408,7 @@ commentView time folded index comment =
                                 Nothing ->
                                     ""
                            )
-                        ++ age time comment.created
+                        ++ Clock.age time comment.created
                         ++ (if comment.pinned then
                                 "  [pinned]"
 
