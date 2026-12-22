@@ -5126,6 +5126,23 @@ hover model =
             mouseDisplay model
     in
     Ui.hoverIdOnly model.uiState (uiMouseOn display (mousePosition model)) (displayUi model display)
+        |> upToAppList
+
+
+{-| The app list covers the windows, so nothing under it is under the mouse.
+-}
+upToAppList : List ( UiId, a ) -> List ( UiId, a )
+upToAppList hovered =
+    case hovered of
+        ( id, element ) :: rest ->
+            if id == UiId.AppListOverlay then
+                [ ( id, element ) ]
+
+            else
+                ( id, element ) :: upToAppList rest
+
+        [] ->
+            []
 
 
 {-| The text box or button `id`, and the display it is on.
