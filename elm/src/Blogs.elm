@@ -1454,7 +1454,18 @@ commentView lazyCache (Blogs.Types.Comment comment) =
             [ row (heading ++ plain Color.textColor Sprite.Regular "\n" :: List.map spanSegment comment.content)
             , Ui.rowFromLeft
                 0
-                [ Ui.fixed2 (Ui.left (Units.ui 16) Ui.empty)
+                [ Ui.fixed2
+                    (Ui.left
+                        (Units.ui
+                            (if comment.indentsReplies then
+                                16
+
+                             else
+                                0
+                            )
+                        )
+                        Ui.empty
+                    )
                 , commentsColumn lazyCache comment.children
                 ]
             ]

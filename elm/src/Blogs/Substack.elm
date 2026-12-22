@@ -62,7 +62,13 @@ decodePost =
                 , slug = slug
                 , url = url
                 , title = title
-                , subtitle = subtitle
+                , subtitle =
+                    -- Substack fills in "..." for a post that was given none.
+                    if subtitle == "..." || subtitle == "…" then
+                        ""
+
+                    else
+                        subtitle
                 , author = author
                 , date = String.left 10 date
                 , isPaid = audience /= "everyone"

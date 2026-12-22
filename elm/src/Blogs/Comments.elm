@@ -21,6 +21,13 @@ maxExpandedChildren =
     8
 
 
+{-| Replies are indented under the comments this many deep, and no further.
+-}
+maxIndent : Int
+maxIndent =
+    5
+
+
 {-| Numbers the comments in the order they are shown, and finds the links in them.
 -}
 tree : List Raw -> List Blogs.Types.Comment
@@ -51,6 +58,7 @@ number depth index comments =
                 , children = children
                 , descendants = afterChildren - index - 1
                 , isExpanded = depth == 0 || List.length children <= maxExpandedChildren
+                , indentsReplies = depth < maxIndent
                 }
                 :: siblings
             , afterSiblings

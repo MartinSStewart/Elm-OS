@@ -47,6 +47,8 @@ type Comment
         , children : List Comment
         , descendants : Int
         , isExpanded : Bool
+        , -- Not for replies so deep that indenting them would leave no room for their text.
+          indentsReplies : Bool
         }
 
 
