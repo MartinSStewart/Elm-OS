@@ -1,4 +1,4 @@
-module Blogs.Types exposing (Comment(..), Post, Source(..), UiId(..))
+module Blogs.Types exposing (Comment(..), Found, Post, Site(..), Source(..), UiId(..))
 
 {-| The Blogs app's data that its `Ui.lazy` views take, and its ids need: here rather than
 in Blogs.elm, as UiId.elm can't import a module that imports it.
@@ -13,6 +13,17 @@ domain of its own), or an RSS feed at an address (Medium, and most other blogs).
 type Source
     = Substack String
     | Feed String
+
+
+type Site
+    = SubstackSite
+    | MediumSite
+
+
+{-| A blog a search found, and what it says about itself.
+-}
+type alias Found =
+    { title : String, source : Source, about : String }
 
 
 {-| A post as a blog's list has it. `id` is Substack's number or Medium's hex id, and empty
@@ -61,11 +72,20 @@ type UiId
     | MorePostsButton
     | SavedBlogButton Int
     | RemoveBlogButton Int
+    | SavedFavoriteButton Int
+    | FavoriteButton Int
+    | UnfavoriteButton Int
+      -- On a blog's and a post's page: makes it a favorite, or not one.
+    | ShownFavoriteButton
+    | FoundButton Site Int
+    | FoundFavoriteButton Site Int
+    | SearchButton
     | PostButton Int
     | CommentToggle Int
       -- A link in a post or a comment: which one is found from where the mouse is (Ui.linkAt).
     | Link
       -- By the number of the blog or post shown, so that each keeps where it is scrolled to.
     | BlogsViewport
+    | SearchViewport Int
     | PostsViewport Int
     | PostViewport Int
