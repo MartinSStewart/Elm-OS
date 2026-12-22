@@ -70,6 +70,9 @@ import LargeData exposing (LargeData)
 import Lichess
 import Lichess.Computer
 import Lichess.Types
+import Map
+import Map.Api
+import Map.Types
 import MediaViewer
 import MediaViewer.Types
 import MidiViewer
@@ -563,6 +566,7 @@ type alias Model =
     , blogs : Blogs.Model
     , reddit : Reddit.Model
     , gameBoy : GameBoy.Model
+    , map : Map.Model
     }
 
 
@@ -610,6 +614,7 @@ allApps =
     , UiId.BlogsApp
     , UiId.RedditApp
     , UiId.GameBoyApp
+    , UiId.MapApp
     ]
 
 
@@ -702,6 +707,7 @@ init =
     , blogs = Blogs.init
     , reddit = Reddit.init
     , gameBoy = GameBoy.init
+    , map = Map.init
     }
 
 
@@ -722,8 +728,14 @@ frameTimingWindow =
 update : Msg -> Model -> ( Model, List Effect )
 update msg model =
     let
-        ( updated, effects ) =
+        ( handled, handledEffects ) =
             updateHelp msg model
+
+        ( updated, mapEffects ) =
+            fetchMapTiles handled
+
+        effects =
+            handledEffects ++ mapEffects
     in
     -- A module's check also depends on the modules it imports: when one of them is saved
     -- (or reverted), the shown module is checked again. (The same SeqDict when nothing
@@ -1175,6 +1187,23 @@ step event unnoted =
                             , [ asyncBug id error ]
                             )
 
+                Just (MapJob tile) ->
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            ( { model | map = Map.gotTile tile decoded model.map }, [] )
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            ( { model | map = Map.gotTile tile (Err error) model.map }, [ asyncBug id error ] )
+
                 Just (BlueskyJob picture) ->
                     case result of
                         Ok (Workers.PictureDecoded decoded) ->
@@ -1446,6 +1475,17 @@ step event unnoted =
                             , List.map redditEffect effects
                             )
 
+                        MapRequest request ->
+                            let
+                                ( map, effects ) =
+                                    Map.gotHttpRequest
+                                        (model.time |> Maybe.map Time.posixToMillis |> Maybe.withDefault 0)
+                                        request
+                                        result
+                                        model.map
+                            in
+                            ( { model | map = map }, List.map mapEffect effects )
+
                         BlueskyRequest request ->
                             let
                                 ( bluesky, effects ) =
@@ -1550,6 +1590,7 @@ step event unnoted =
                 model2 =
                     dragScreenshot model { model | mouse = Coord.xy x y }
                         |> paintStroke model
+                        |> dragMap model
                         |> dragChessPiece model
                         |> seekMidi
                         |> seekRecording
@@ -1651,6 +1692,9 @@ step event unnoted =
                           }
                         , []
                         )
+
+                    ( UiId.Map Map.Types.Canvas, _ ) :: _ ->
+                        ( { model | map = Map.startDrag model.map, uiState = Ui.setFocus Nothing model.uiState }, [] )
 
                     ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
                         ( { model
@@ -1883,6 +1927,7 @@ step event unnoted =
                 , uiState = Ui.onMouseUp model.uiState
                 , mediaViewer = MediaViewer.stopDragging model.mediaViewer |> MediaViewer.stopSeeking
                 , paint = Paint.endStroke model.paint
+                , map = Map.endDrag model.map
                 , midiViewer = MidiViewer.stopSeeking model.midiViewer
                 , vectorEditor =
                     VectorEditor.mouseUp
@@ -1957,7 +2002,12 @@ step event unnoted =
                             )
 
                         Nothing ->
-                            scrollUnderMouse (Scroll.WheelClicks clicks) model
+                            case mapCanvasUnderMouse model of
+                                Just mouse ->
+                                    ( { model | map = Map.wheel (appUiSize UiId.MapApp model) mouse clicks model.map }, [] )
+
+                                Nothing ->
+                                    scrollUnderMouse (Scroll.WheelClicks clicks) model
 
         Scroll across pixels pinch ->
             case paintCanvasUnderMouse model of
@@ -1992,12 +2042,28 @@ step event unnoted =
                             )
 
                         Nothing ->
-                            case pictureUnderMouse model of
+                            case mapCanvasUnderMouse model of
                                 Just mouse ->
-                                    ( updateMediaViewer (MediaViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
+                                    ( { model
+                                        | map =
+                                            Map.scrolledBy
+                                                (appUiSize UiId.MapApp model)
+                                                mouse
+                                                model.ctrl
+                                                ( across, pixels )
+                                                pinch
+                                                model.map
+                                      }
+                                    , []
+                                    )
 
                                 Nothing ->
-                                    scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
+                                    case pictureUnderMouse model of
+                                        Just mouse ->
+                                            ( updateMediaViewer (MediaViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
+
+                                        Nothing ->
+                                            scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
 
         ScrollMomentum velocity ->
             if velocity == 0 then
@@ -2445,6 +2511,9 @@ click model id =
         UiId.GameBoy appId ->
             elementApp (gameBoyApp model) Clicked appId model
 
+        UiId.Map appId ->
+            elementApp (mapApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2619,6 +2688,9 @@ textChanged id text model =
 
         UiId.GameBoy appId ->
             elementApp (gameBoyApp model) (TextChanged text) appId model
+
+        UiId.Map appId ->
+            elementApp (mapApp model) (TextChanged text) appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -2845,6 +2917,9 @@ appOf id =
         UiId.GameBoy _ ->
             Just UiId.GameBoyApp
 
+        UiId.Map _ ->
+            Just UiId.MapApp
+
         UiId.UiSourceMapLine _ ->
             Nothing
 
@@ -2947,6 +3022,43 @@ redditEffect effect =
 
         Reddit.ReadCookieFiles paths ->
             Effect.ReadFiles { id = Reddit.cookieFilesId, paths = paths }
+
+
+mapEffect : Map.Effect -> Effect
+mapEffect effect =
+    case effect of
+        Map.Fetch request url ->
+            Effect.Http
+                { id = httpRequestIdToString (MapRequest request)
+                , method = "GET"
+                , url = url
+                , headers = [ ( "User-Agent", Map.Api.userAgent ) ]
+                , body = Effect.noBody
+                , timeoutMs = Just (Duration.seconds 30)
+                }
+
+        Map.Decode request body ->
+            Async.run (asyncRequestIdToString (MapJob request)) (Workers.DecodePicture 256 body)
+
+
+{-| While the Map app is open, asks for the tiles in sight after whatever just happened
+moved, resized or filled in the map.
+-}
+fetchMapTiles : Model -> ( Model, List Effect )
+fetchMapTiles model =
+    case ( SeqDict.member UiId.MapApp model.appDisplays, model.time ) of
+        ( True, Just time ) ->
+            let
+                ( map, effects ) =
+                    Map.fetchTiles (Time.posixToMillis time) (appUiSize UiId.MapApp model) model.map
+            in
+            ( { model | map = map }, List.map mapEffect effects )
+
+        ( True, Nothing ) ->
+            ( model, [] )
+
+        ( False, _ ) ->
+            ( model, [] )
 
 
 blueskyEffect : Bluesky.Effect -> Effect
@@ -3121,6 +3233,8 @@ type AsyncRequestId
     | TypeCheckJob String
       -- A picture the web viewer fetched, to decode.
     | WebViewerJob WebViewer.RequestId
+      -- A tile the Map app fetched, to decode.
+    | MapJob Map.RequestId
       -- A picture the Bluesky app fetched, to decode.
     | BlueskyJob Bluesky.RequestId
       -- A picture the Reddit app fetched, to decode.
@@ -3144,6 +3258,9 @@ asyncRequestIdToString request =
 
         WebViewerJob picture ->
             "async_webviewer_" ++ WebViewer.requestIdToString picture
+
+        MapJob tile ->
+            "async_map_" ++ Map.requestIdToString tile
 
         BlueskyJob picture ->
             "async_bluesky_" ++ Bluesky.requestIdToString picture
@@ -3176,6 +3293,9 @@ stringToAsyncRequestId string =
 
         "async" :: "webviewer" :: rest ->
             WebViewer.stringToRequestId rest |> Maybe.map WebViewerJob
+
+        "async" :: "map" :: rest ->
+            Map.stringToRequestId rest |> Maybe.map MapJob
 
         "async" :: "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyJob
@@ -3231,6 +3351,7 @@ type HttpRequestId
     | HackerNewsRequest HackerNews.HttpRequestId
     | WebViewerRequest WebViewer.RequestId
     | BlueskyRequest Bluesky.RequestId
+    | MapRequest Map.RequestId
     | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
     | GameBoyRequest GameBoy.RequestId
@@ -3267,6 +3388,9 @@ httpRequestIdToString request =
 
         WebViewerRequest request2 ->
             "webviewer_" ++ WebViewer.requestIdToString request2
+
+        MapRequest request2 ->
+            "map_" ++ Map.requestIdToString request2
 
         BlueskyRequest request2 ->
             "bluesky_" ++ Bluesky.requestIdToString request2
@@ -3325,6 +3449,9 @@ stringToHttpRequestId string =
 
         "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyRequest
+
+        "map" :: rest ->
+            Map.stringToRequestId rest |> Maybe.map MapRequest
 
         "reddit" :: rest ->
             Reddit.stringToRequestId rest |> Maybe.map RedditRequest
@@ -3829,6 +3956,12 @@ dragSelect focus mouse position model =
             dragSelectSingleLine GameBoy.textInputStyle focus mouse position model
 
         UiId.GameBoy _ ->
+            model
+
+        UiId.Map Map.Types.SearchInput ->
+            dragSelectSingleLine Map.textInputStyle focus mouse position model
+
+        UiId.Map _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -4474,6 +4607,35 @@ vectorCanvasUnderMouse model =
             Nothing
 
 
+{-| The mouse moved from where `before` has it to where `after` has it: a map being
+dragged follows it.
+-}
+dragMap : Model -> Model -> Model
+dragMap before after =
+    if after.map.dragging then
+        let
+            display : Display
+            display =
+                displayOf UiId.MapApp after
+        in
+        { after | map = Map.dragBy (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)) after.map }
+
+    else
+        after
+
+
+{-| Where the mouse is on the map, if it is over it.
+-}
+mapCanvasUnderMouse : Model -> Maybe (Coord Units.UiPixels)
+mapCanvasUnderMouse model =
+    case List.filter (\( id, _ ) -> id == UiId.Map Map.Types.Canvas) (hover model) of
+        ( _, { relativePositionToUi } ) :: _ ->
+            Just (Coord.minus relativePositionToUi (uiMouse model))
+
+        [] ->
+            Nothing
+
+
 {-| Where the mouse is on the paint canvas, if it is over it.
 -}
 paintCanvasUnderMouse : Model -> Maybe (Coord Units.UiPixels)
@@ -4958,6 +5120,9 @@ signalApp signal app model =
 
         UiId.GameBoyApp ->
             runSignal (gameBoyApp model) signal model
+
+        UiId.MapApp ->
+            runSignal (mapApp model) signal model
 
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
@@ -5776,6 +5941,30 @@ gameBoyApp _ =
     }
 
 
+mapApp : Model -> AppWiring Map.Model Map.Types.UiId Map.OutMsg
+mapApp _ =
+    { app = UiId.MapApp
+    , get = .map
+    , set = \map model -> { model | map = map }
+    , noOutMsg = Map.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Map.NoOutMsg ->
+                    ( model, [] )
+
+                Map.Requests effects ->
+                    ( model, List.map mapEffect effects )
+    , handlers =
+        { onAppOpen = Map.onAppOpen
+        , onAppClose = Map.onAppClose
+        , onClick = Map.onClick
+        , onKey = Map.onKey
+        , onTextInput = Map.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
@@ -5995,6 +6184,12 @@ appConfig app model =
             { name = "Game Boy"
             , view = \size -> GameBoy.view closeButton size model.gameBoy
             , limits = GameBoy.limits
+            }
+
+        UiId.MapApp ->
+            { name = "Map"
+            , view = \size -> Map.view closeButton size model.map
+            , limits = Map.limits
             }
 
 

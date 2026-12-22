@@ -35,6 +35,8 @@ import Lichess.Bot
 import Lichess.Chess
 import Lichess.Sounds
 import Lichess.Types
+import Map
+import Map.Types
 import MediaViewer.Types
 import MidiViewer.Midi
 import MidiViewer.Types
@@ -6314,7 +6316,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -6526,8 +6528,264 @@ field_Main_Model put value i =
         68 ->
             tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
 
-        _ ->
+        69 ->
             tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
+
+        _ ->
+            tree_Map_Model (ModelTree.Put (\x -> ModelTree.apply put { value | map = x })) value.map
+
+
+tree_Map_Model put value =
+    ModelTree.record [ "x", "y", "zoom", "zoomScrolled", "dragging", "tiles", "refused", "typed", "search", "searches", "marker" ] (field_Map_Model put value)
+
+
+field_Map_Model put value i =
+    case i of
+        0 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | x = x })) value.x
+
+        1 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | y = x })) value.y
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        3 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoomScrolled = x })) value.zoomScrolled
+
+        4 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dragging = x })) value.dragging
+
+        5 ->
+            ModelTree.seqDict tree_Map_TileId tree_Map_Tile (ModelTree.Put (\x -> ModelTree.apply put { value | tiles = x })) value.tiles
+
+        6 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | refused = x })) value.refused
+
+        7 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | typed = x })) value.typed
+
+        8 ->
+            tree_Map_Search (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
+
+        9 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | searches = x })) value.searches
+
+        _ ->
+            ModelTree.maybe tree_Map_Api_Place (ModelTree.Put (\x -> ModelTree.apply put { value | marker = x })) value.marker
+
+
+tree_Map_Search put value =
+    case value of
+        Map.NoSearch ->
+            ModelTree.variant "NoSearch" 0 (args_Map_Search put value) names_Map_Search (choose_Map_Search put)
+
+        Map.Searching _ _ ->
+            ModelTree.variant "Searching" 2 (args_Map_Search put value) names_Map_Search (choose_Map_Search put)
+
+        Map.Found _ _ ->
+            ModelTree.variant "Found" 2 (args_Map_Search put value) names_Map_Search (choose_Map_Search put)
+
+        Map.SearchFailed _ ->
+            ModelTree.variant "SearchFailed" 1 (args_Map_Search put value) names_Map_Search (choose_Map_Search put)
+
+
+args_Map_Search put value i =
+    case value of
+        Map.NoSearch ->
+            ModelTree.noChild i
+
+        Map.Searching a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Map.Searching new a1))) a0
+
+                _ ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Map.Searching a0 new))) a1
+
+        Map.Found a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Map.Found new a1))) a0
+
+                _ ->
+                    ModelTree.list tree_Map_Api_Place (ModelTree.Put (\new -> ModelTree.apply put (Map.Found a0 new))) a1
+
+        Map.SearchFailed a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Map.SearchFailed new))) a0
+
+
+names_Map_Search =
+    [ "NoSearch"
+    ]
+
+
+choose_Map_Search put _ =
+    ModelTree.apply put Map.NoSearch
+
+
+tree_Map_Tile put value =
+    ModelTree.record [ "picture", "asked", "state" ] (field_Map_Tile put value)
+
+
+field_Map_Tile put value i =
+    case i of
+        0 ->
+            ModelTree.maybe (ModelTree.largeData tree_WebViewer_Picture_Picture) (ModelTree.Put (\x -> ModelTree.apply put { value | picture = x })) value.picture
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | asked = x })) value.asked
+
+        _ ->
+            tree_Map_TileState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
+tree_Map_TileId put value =
+    ModelTree.record [ "zoom", "x", "y" ] (field_Map_TileId put value)
+
+
+field_Map_TileId put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | x = x })) value.x
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | y = x })) value.y
+
+
+tree_Map_TileState put value =
+    case value of
+        Map.Pending ->
+            ModelTree.variant "Pending" 0 ModelTree.noChild names_Map_TileState (choose_Map_TileState put)
+
+        Map.Done ->
+            ModelTree.variant "Done" 0 ModelTree.noChild names_Map_TileState (choose_Map_TileState put)
+
+        Map.Failed ->
+            ModelTree.variant "Failed" 0 ModelTree.noChild names_Map_TileState (choose_Map_TileState put)
+
+
+names_Map_TileState =
+    [ "Pending"
+    , "Done"
+    , "Failed"
+    ]
+
+
+choose_Map_TileState put i =
+    case i of
+        0 ->
+            ModelTree.apply put Map.Pending
+
+        1 ->
+            ModelTree.apply put Map.Done
+
+        _ ->
+            ModelTree.apply put Map.Failed
+
+
+tree_Map_Api_Place put value =
+    ModelTree.record [ "name", "detail", "lat", "lon", "area" ] (field_Map_Api_Place put value)
+
+
+field_Map_Api_Place put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | detail = x })) value.detail
+
+        2 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | lat = x })) value.lat
+
+        3 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | lon = x })) value.lon
+
+        _ ->
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "west", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | west = x1 })) value1.west ), ( "north", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | north = x1 })) value1.north ), ( "east", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | east = x1 })) value1.east ), ( "south", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | south = x1 })) value1.south ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | area = x })) value.area
+
+
+tree_Map_Types_UiId put value =
+    case value of
+        Map.Types.SearchInput ->
+            ModelTree.variant "SearchInput" 0 (args_Map_Types_UiId put value) names_Map_Types_UiId (choose_Map_Types_UiId put)
+
+        Map.Types.SearchButton ->
+            ModelTree.variant "SearchButton" 0 (args_Map_Types_UiId put value) names_Map_Types_UiId (choose_Map_Types_UiId put)
+
+        Map.Types.ZoomInButton ->
+            ModelTree.variant "ZoomInButton" 0 (args_Map_Types_UiId put value) names_Map_Types_UiId (choose_Map_Types_UiId put)
+
+        Map.Types.ZoomOutButton ->
+            ModelTree.variant "ZoomOutButton" 0 (args_Map_Types_UiId put value) names_Map_Types_UiId (choose_Map_Types_UiId put)
+
+        Map.Types.Canvas ->
+            ModelTree.variant "Canvas" 0 (args_Map_Types_UiId put value) names_Map_Types_UiId (choose_Map_Types_UiId put)
+
+        Map.Types.ResultButton _ ->
+            ModelTree.variant "ResultButton" 1 (args_Map_Types_UiId put value) names_Map_Types_UiId (choose_Map_Types_UiId put)
+
+        Map.Types.ResultsCloseButton ->
+            ModelTree.variant "ResultsCloseButton" 0 (args_Map_Types_UiId put value) names_Map_Types_UiId (choose_Map_Types_UiId put)
+
+
+args_Map_Types_UiId put value i =
+    case value of
+        Map.Types.SearchInput ->
+            ModelTree.noChild i
+
+        Map.Types.SearchButton ->
+            ModelTree.noChild i
+
+        Map.Types.ZoomInButton ->
+            ModelTree.noChild i
+
+        Map.Types.ZoomOutButton ->
+            ModelTree.noChild i
+
+        Map.Types.Canvas ->
+            ModelTree.noChild i
+
+        Map.Types.ResultButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Map.Types.ResultButton new))) a0
+
+        Map.Types.ResultsCloseButton ->
+            ModelTree.noChild i
+
+
+names_Map_Types_UiId =
+    [ "SearchInput"
+    , "SearchButton"
+    , "ZoomInButton"
+    , "ZoomOutButton"
+    , "Canvas"
+    , "ResultsCloseButton"
+    ]
+
+
+choose_Map_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put Map.Types.SearchInput
+
+        1 ->
+            ModelTree.apply put Map.Types.SearchButton
+
+        2 ->
+            ModelTree.apply put Map.Types.ZoomInButton
+
+        3 ->
+            ModelTree.apply put Map.Types.ZoomOutButton
+
+        4 ->
+            ModelTree.apply put Map.Types.Canvas
+
+        _ ->
+            ModelTree.apply put Map.Types.ResultsCloseButton
 
 
 tree_MediaViewer_Model put value =
@@ -9652,6 +9910,9 @@ tree_UiId_App put value =
         UiId.GameBoyApp ->
             ModelTree.variant "GameBoyApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.MapApp ->
+            ModelTree.variant "MapApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -9679,6 +9940,7 @@ names_UiId_App =
     , "BlogsApp"
     , "RedditApp"
     , "GameBoyApp"
+    , "MapApp"
     ]
 
 
@@ -9756,8 +10018,11 @@ choose_UiId_App put i =
         23 ->
             ModelTree.apply put UiId.RedditApp
 
-        _ ->
+        24 ->
             ModelTree.apply put UiId.GameBoyApp
+
+        _ ->
+            ModelTree.apply put UiId.MapApp
 
 
 tree_UiId_UiId put value =
@@ -9869,6 +10134,9 @@ tree_UiId_UiId put value =
 
         UiId.GameBoy _ ->
             ModelTree.variant "GameBoy" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.Map _ ->
+            ModelTree.variant "Map" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -10001,6 +10269,9 @@ args_UiId_UiId put value i =
 
         UiId.GameBoy a0 ->
             tree_GameBoy_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.GameBoy new))) a0
+
+        UiId.Map a0 ->
+            tree_Map_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Map new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0

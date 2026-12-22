@@ -24,6 +24,7 @@ import HackerNews.Types
 import History.Types
 import Install.Types
 import Lichess.Types
+import Map.Types
 import MediaViewer.Types
 import MidiViewer.Types
 import ModelViewer.Types
@@ -75,6 +76,7 @@ type UiId
     | Blogs Blogs.Types.UiId
     | Reddit Reddit.Types.UiId
     | GameBoy GameBoy.Types.UiId
+    | Map Map.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -113,6 +115,7 @@ type App
     | BlogsApp
     | RedditApp
     | GameBoyApp
+    | MapApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)
