@@ -7,7 +7,7 @@ MediaViewer.elm because UiId.elm holds them (see its note).
 
 type UiId
     = PreviewList
-      -- The picture's place in the list: the screenshots, newest first, then the textures.
+      -- The picture's place in the list: Main's, newest first, then the textures.
     | Preview Int
     | ImageArea
     | ZoomInButton
@@ -17,3 +17,6 @@ type UiId
     | DeleteButton
     | PlayButton
     | SeekBar
+      -- What a saved picture says about itself, and the button that shows where it was taken.
+    | DetailsViewport
+    | MapButton

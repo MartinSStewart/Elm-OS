@@ -1,12 +1,13 @@
-module WebViewer.Picture exposing (Picture, decode, isPicture, maxSize)
+module WebViewer.Picture exposing (Picture, Studied, decode, isPicture, maxSize, study)
 
-{-| The web viewer's pictures, decoded in a worker process (Workers.elm). Here rather
+{-| The web viewer's pictures (and the other apps', and the ones saved from them), decoded in a worker process (Workers.elm). Here rather
 than in WebViewer.elm because Workers can't import a module that imports Effect or Ui.
 -}
 
 import Bytes exposing (Bytes)
 import Image exposing (Image)
 import Jpeg
+import PictureInfo
 import Png
 
 
@@ -35,27 +36,73 @@ isPicture body =
     Png.isPng body || Jpeg.isJpeg body
 
 
-{-| A fetched picture, decoded and shrunk to at most `limit` pixels across and down: what
-a worker does with the web viewer's and the Bluesky app's `Decode`.
+{-| A fetched picture, decoded, turned upright and shrunk to at most `limit` pixels across and
+down: what a worker does with the web viewer's and the Bluesky app's `Decode`.
 -}
 decode : Int -> Bytes -> Result String Picture
 decode limit body =
-    let
-        decoded =
-            if Png.isPng body then
-                Png.decode limit body
+    Result.map fromPixels (decodePixels limit body)
 
-            else if Jpeg.isJpeg body then
-                Jpeg.decode limit body
 
-            else
-                Err "not a PNG or JPEG"
-    in
-    Result.map
-        (\pixels ->
-            { width = pixels.width
-            , height = pixels.height
-            , image = Image.fromPixels pixels
-            }
-        )
-        decoded
+decodePixels : Int -> Bytes -> Result String Image.Pixels
+decodePixels limit body =
+    (if Png.isPng body then
+        Png.decode limit body
+
+     else if Jpeg.isJpeg body then
+        Jpeg.decode limit body
+
+     else
+        Err "not a PNG or JPEG"
+    )
+        |> Result.map (Image.turn (PictureInfo.orientation body))
+
+
+fromPixels : Image.Pixels -> Picture
+fromPixels pixels =
+    { width = pixels.width
+    , height = pixels.height
+    , image = Image.fromPixels pixels
+    }
+
+
+{-| What saving a picture keeps besides its file (SavedPictures.elm): the picture as big as it is
+shown, a small one for lists, and what the file says about itself.
+-}
+type alias Studied =
+    { picture : Picture
+    , preview : Picture
+    , info : PictureInfo.Info
+    }
+
+
+{-| A saved picture is shown at most this many pixels across and down: up to 2500 chunks of the
+image texture's 4096 (Image.elm), which leaves room for the other windows'.
+-}
+savedSize : Int
+savedSize =
+    1600
+
+
+{-| Enough for the Media viewer's previews on a screen with a UI scale of 2.
+-}
+previewSize : Int
+previewSize =
+    320
+
+
+study : Bytes -> Result String Studied
+study body =
+    case PictureInfo.read body of
+        Just info ->
+            decodePixels savedSize body
+                |> Result.map
+                    (\pixels ->
+                        { picture = fromPixels pixels
+                        , preview = fromPixels (Image.shrink previewSize pixels)
+                        , info = info
+                        }
+                    )
+
+        Nothing ->
+            Err "not a PNG or JPEG"

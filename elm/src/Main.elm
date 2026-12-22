@@ -66,7 +66,7 @@ import Install.Types
 import Json.Decode
 import Json.Encode
 import Keyboard
-import LargeData exposing (LargeData)
+import LargeData
 import Lichess
 import Lichess.Computer
 import Lichess.Types
@@ -95,6 +95,7 @@ import Persist
 import Quantity exposing (Quantity)
 import Reddit
 import Reddit.Types
+import SavedPictures
 import Scroll
 import SeqDict exposing (SeqDict)
 import SoundVolume
@@ -540,8 +541,12 @@ type alias Model =
     , midiViewer : MidiViewer.Model
     , screenCapture : Maybe ScreenCapture
 
-    -- Screenshots and screen recordings, newest first. A screenshot is a recording of one frame.
-    , screenshots : List (LargeData Ui.ScreenRecording)
+    -- What the Media viewer shows, newest first: screenshots and screen recordings (a
+    -- screenshot is a recording of one frame), and pictures saved from other apps.
+    , media : List MediaViewer.Item
+
+    -- What the pictures' Save buttons are doing, in every app.
+    , savedPictures : SavedPictures.Model
 
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
@@ -705,7 +710,8 @@ init =
     , modelViewer = ModelViewer.init
     , midiViewer = MidiViewer.init
     , screenCapture = Nothing
-    , screenshots = []
+    , media = []
+    , savedPictures = SavedPictures.init
     , testFacts = Nothing
     , testSoundAt = Nothing
     , startupSound = StartupSound.init
@@ -1003,24 +1009,30 @@ capturedUi model display =
     displayUi { model | screenCapture = Nothing } display
 
 
-{-| Puts a screenshot or recording at the front of the list, and shows it in the viewer.
--}
 addScreenshot : Ui.ScreenRecording -> Model -> Model
 addScreenshot recording model =
+    addMedia (MediaViewer.Recording (LargeData.set recording)) model
+
+
+{-| Puts a screenshot, recording or saved picture at the front of the Media viewer's list, and
+shows it if nothing is shown.
+-}
+addMedia : MediaViewer.Item -> Model -> Model
+addMedia item model =
     let
-        screenshots : List (LargeData Ui.ScreenRecording)
-        screenshots =
-            LargeData.set recording :: model.screenshots
+        media : List MediaViewer.Item
+        media =
+            item :: model.media
     in
     { model
-        | screenshots = screenshots
+        | media = media
         , mediaViewer =
-            MediaViewer.screenshotAdded
+            MediaViewer.itemAdded
                 { isOpen = appIsOpen UiId.MediaViewerApp model
                 , scale = Display.uiScale (displayOf UiId.MediaViewerApp model)
                 , window = appUiSize UiId.MediaViewerApp model
                 }
-                screenshots
+                media
                 model.mediaViewer
     }
 
@@ -1148,6 +1160,9 @@ step event unnoted =
                                         Ok (Workers.ChessMoved _) ->
                                             Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
 
+                                        Ok (Workers.StudiedPicture _) ->
+                                            Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
                                         Err error ->
                                             Json.Encode.object [ ( "error", Json.Encode.string error ) ]
                                     )
@@ -1170,6 +1185,9 @@ step event unnoted =
                                         Err "the answer wasn't a type check's"
 
                                     Ok (Workers.ChessMoved _) ->
+                                        Err "the answer wasn't a type check's"
+
+                                    Ok (Workers.StudiedPicture _) ->
                                         Err "the answer wasn't a type check's"
 
                                     Err error ->
@@ -1196,6 +1214,9 @@ step event unnoted =
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.StudiedPicture _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Err error ->
                             -- The picture is shown as its description, and fetched again by Refresh.
                             ( { model | reddit = Reddit.gotPicture picture (Err error) model.reddit }
@@ -1216,6 +1237,9 @@ step event unnoted =
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.StudiedPicture _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Err error ->
                             ( { model | map = Map.gotTile tile (Err error) model.map }, [ asyncBug id error ] )
 
@@ -1231,6 +1255,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.StudiedPicture _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Err error ->
@@ -1253,6 +1280,9 @@ step event unnoted =
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.StudiedPicture _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Err error ->
                             ( model, [ asyncBug id error ] )
 
@@ -1271,8 +1301,58 @@ step event unnoted =
                         Ok (Workers.PictureDecoded _) ->
                             ( model, [ asyncBug id "the answer wasn't a chess move" ] )
 
+                        Ok (Workers.StudiedPicture _) ->
+                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
                         Err error ->
                             ( model, [ asyncBug id error ] )
+
+                Just (SavePictureJob number) ->
+                    let
+                        studied : Result String WebViewer.Picture.Studied -> ( Model, List Effect )
+                        studied answer =
+                            let
+                                ( savedPictures, effects, maybeSaved ) =
+                                    SavedPictures.gotStudied
+                                        (Maybe.withDefault (Time.millisToPosix 0) model.time)
+                                        number
+                                        answer
+                                        model.savedPictures
+
+                                model2 : Model
+                                model2 =
+                                    { model | savedPictures = savedPictures }
+                            in
+                            ( case maybeSaved of
+                                Just saved ->
+                                    addMedia (MediaViewer.SavedPicture saved) model2
+
+                                Nothing ->
+                                    model2
+                            , List.map savedPicturesEffect effects
+                            )
+                    in
+                    case result of
+                        Ok (Workers.StudiedPicture answer) ->
+                            studied answer
+
+                        Ok (Workers.PictureDecoded _) ->
+                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                        Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
+                        Err error ->
+                            -- The full-size file may be too much for the worker's memory: the
+                            -- small one is tried next.
+                            studied (Err error)
+                                |> Tuple.mapSecond (\effects -> asyncBug id error :: effects)
 
                 Just (WikipediaJob picture) ->
                     case result of
@@ -1286,6 +1366,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.StudiedPicture _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Err error ->
@@ -1303,6 +1386,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.StudiedPicture _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Err error ->
@@ -1385,7 +1471,7 @@ step event unnoted =
                                     model.frameIntervals
                         , uiState =
                             Ui.onAnimationFrame elapsedTime (uiMouse model) model.uiState
-                        , mediaViewer = MediaViewer.onFrame (Just posix) model.screenshots model.mediaViewer
+                        , mediaViewer = MediaViewer.onFrame (Just posix) model.media model.mediaViewer
                         , gameBoy =
                             if appIsOpen UiId.GameBoyApp model then
                                 GameBoy.onFrame elapsedTime posix model.gameBoy
@@ -1529,6 +1615,13 @@ step event unnoted =
                             ( { model | bluesky = bluesky }
                             , List.map blueskyEffect effects
                             )
+
+                        SavePictureRequest number ->
+                            let
+                                ( savedPictures, effects ) =
+                                    SavedPictures.gotHttpRequest number result model.savedPictures
+                            in
+                            ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
 
                         WikipediaRequest request ->
                             let
@@ -1726,7 +1819,7 @@ step event unnoted =
                             | mediaViewer =
                                 case mouseAcrossWindow UiId.MediaViewerApp model of
                                     Just mouse ->
-                                        MediaViewer.startSeeking model.time model.screenshots mouse model.mediaViewer
+                                        MediaViewer.startSeeking model.time model.media mouse model.mediaViewer
 
                                     Nothing ->
                                         model.mediaViewer
@@ -2590,6 +2683,12 @@ click model id =
         UiId.Spreadsheet appId ->
             elementApp (spreadsheetApp model) Clicked appId model
 
+        UiId.SaveablePicture _ ->
+            ( model, [] )
+
+        UiId.SavePictureButton source ->
+            clickSave source model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2776,6 +2875,12 @@ textChanged id text model =
 
         UiId.Spreadsheet appId ->
             elementApp (spreadsheetApp model) (TextChanged text) appId model
+
+        UiId.SaveablePicture _ ->
+            ( model, [] )
+
+        UiId.SavePictureButton _ ->
+            ( model, [] )
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -3014,6 +3119,13 @@ appOf id =
         UiId.Spreadsheet _ ->
             Just UiId.SpreadsheetApp
 
+        UiId.SaveablePicture _ ->
+            -- Any app's that shows pictures.
+            Nothing
+
+        UiId.SavePictureButton _ ->
+            Nothing
+
         UiId.UiSourceMapLine _ ->
             Nothing
 
@@ -3093,6 +3205,66 @@ performWebViewer outMsg model =
 
         WebViewer.ShowAddress url ->
             ( showAddress url, [] )
+
+
+{-| The Save button on a picture (SavedPictures.saveable). Once it is saved, the button shows it
+in the Media viewer.
+-}
+clickSave : { address : String, description : String } -> Model -> ( Model, List Effect )
+clickSave source model =
+    let
+        isIt : ( Int, MediaViewer.Item ) -> Bool
+        isIt ( _, item ) =
+            case item of
+                MediaViewer.SavedPicture saved ->
+                    saved.shownAt == source.address
+
+                MediaViewer.Recording _ ->
+                    False
+    in
+    case List.indexedMap Tuple.pair model.media |> List.filter isIt of
+        ( index, _ ) :: _ ->
+            let
+                ( opened, effects ) =
+                    ensureOpen UiId.MediaViewerApp model
+            in
+            ( { opened
+                | mediaViewer =
+                    MediaViewer.selectItem
+                        (Display.uiScale (displayOf UiId.MediaViewerApp opened))
+                        (appUiSize UiId.MediaViewerApp opened)
+                        opened.media
+                        index
+                        opened.mediaViewer
+              }
+            , effects
+            )
+
+        [] ->
+            let
+                ( savedPictures, effects ) =
+                    SavedPictures.save source model.savedPictures
+            in
+            ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
+
+
+savedPicturesEffect : SavedPictures.Effect -> Effect
+savedPicturesEffect effect =
+    case effect of
+        SavedPictures.Fetch number url ->
+            Effect.Http
+                { id = httpRequestIdToString (SavePictureRequest number)
+                , method = "GET"
+                , url = url
+                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png" ) ]
+                , body = Effect.noBody
+
+                -- A full-size photo is several MB, which takes a while on slow wifi.
+                , timeoutMs = Just (Duration.minutes 2)
+                }
+
+        SavedPictures.Study number body ->
+            Async.run (asyncRequestIdToString (SavePictureJob number)) (Workers.StudyPicture body)
 
 
 redditEffect : Reddit.Effect -> Effect
@@ -3215,7 +3387,7 @@ wikipediaEffect effect =
                 , url = url
                 , headers =
                     -- Wikimedia asks every program to say who it is and how to reach its authors.
-                    [ ( "User-Agent", "ElmOS/0.1 (https://github.com/MartinSStewart/Elm-OS)" ) ]
+                    [ ( "User-Agent", SavedPictures.userAgent ) ]
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)
                 }
@@ -3367,6 +3539,8 @@ type AsyncRequestId
       -- A picture in a blog post, to decode.
     | BlogsJob Blogs.RequestId
     | WikipediaJob Wikipedia.RequestId
+      -- A picture being saved, to decode and read (SavedPictures.elm).
+    | SavePictureJob Int
 
 
 {-| Every one starts "async\_", so it can't be an HTTP request's id.
@@ -3401,6 +3575,9 @@ asyncRequestIdToString request =
         WikipediaJob picture ->
             "async_wikipedia_" ++ Wikipedia.requestIdToString picture
 
+        SavePictureJob number ->
+            "async_savepicture_" ++ String.fromInt number
+
 
 {-| A worker's answer that can't happen (a bug): logged, and the job dropped.
 -}
@@ -3432,6 +3609,9 @@ stringToAsyncRequestId string =
 
         [ "async", "chess", n ] ->
             Just (ChessJob ("chess_" ++ n))
+
+        [ "async", "savepicture", number ] ->
+            String.toInt number |> Maybe.map SavePictureJob
 
         "async" :: "wikipedia" :: rest ->
             Wikipedia.stringToRequestId rest |> Maybe.map WikipediaJob
@@ -3485,6 +3665,8 @@ type HttpRequestId
     | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
     | WikipediaRequest Wikipedia.RequestId
+      -- A picture being saved (SavedPictures.elm).
+    | SavePictureRequest Int
     | GameBoyRequest GameBoy.RequestId
     | MusicRequest Music.RequestId
       -- The Code app's commits (Code.GitHub.requestId).
@@ -3532,6 +3714,9 @@ httpRequestIdToString request =
 
         WikipediaRequest request2 ->
             "wikipedia_" ++ Wikipedia.requestIdToString request2
+
+        SavePictureRequest number ->
+            "savepicture_" ++ String.fromInt number
 
         BlogsRequest request2 ->
             "blogs_" ++ Blogs.requestIdToString request2
@@ -3593,6 +3778,9 @@ stringToHttpRequestId string =
 
         "reddit" :: rest ->
             Reddit.stringToRequestId rest |> Maybe.map RedditRequest
+
+        [ "savepicture", number ] ->
+            String.toInt number |> Maybe.map SavePictureRequest
 
         "wikipedia" :: rest ->
             Wikipedia.stringToRequestId rest |> Maybe.map WikipediaRequest
@@ -4129,6 +4317,12 @@ dragSelect focus mouse position model =
         UiId.Spreadsheet _ ->
             model
 
+        UiId.SaveablePicture _ ->
+            model
+
+        UiId.SavePictureButton _ ->
+            model
+
         UiId.UiSourceMapLine _ ->
             model
 
@@ -4610,7 +4804,7 @@ seekRecording model =
     if model.mediaViewer.seeking then
         case mouseAcrossWindow UiId.MediaViewerApp model of
             Just mouse ->
-                { model | mediaViewer = MediaViewer.seek model.time model.screenshots mouse model.mediaViewer }
+                { model | mediaViewer = MediaViewer.seek model.time model.media mouse model.mediaViewer }
 
             Nothing ->
                 model
@@ -4836,7 +5030,7 @@ updateMediaViewer change model =
                 |> MediaViewer.keepInSight
                     (Display.uiScale (displayOf UiId.MediaViewerApp model))
                     (appUiSize UiId.MediaViewerApp model)
-                    model.screenshots
+                    model.media
     }
 
 
@@ -5841,20 +6035,41 @@ mediaViewerApp model =
                 MediaViewer.NoOutMsg ->
                     ( model2, [] )
 
-                MediaViewer.DeleteScreenshot index ->
-                    ( { model2 | screenshots = List.take index model2.screenshots ++ List.drop (index + 1) model2.screenshots }
+                MediaViewer.DeleteItem index ->
+                    ( { model2
+                        | media = List.take index model2.media ++ List.drop (index + 1) model2.media
+                        , savedPictures =
+                            case List.head (List.drop index model2.media) of
+                                Just (MediaViewer.SavedPicture saved) ->
+                                    SavedPictures.deleted saved model2.savedPictures
+
+                                Just (MediaViewer.Recording _) ->
+                                    model2.savedPictures
+
+                                Nothing ->
+                                    model2.savedPictures
+                      }
                     , []
                     )
+
+                MediaViewer.ShowOnMap saved { lat, lon } ->
+                    ensureOpen UiId.MapApp
+                        { model2
+                            | map =
+                                Map.showPicture
+                                    { name = saved.name, lat = lat, lon = lon, picture = saved.preview }
+                                    model2.map
+                        }
 
                 MediaViewer.ShowInList part ->
                     ( { model2 | uiState = Ui.scrollToShow (UiId.MediaViewer MediaViewer.Types.PreviewList) part model2.uiState }
                     , []
                     )
     , handlers =
-        { onAppOpen = MediaViewer.onAppOpen (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.screenshots
+        { onAppOpen = MediaViewer.onAppOpen (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.media
         , onAppClose = MediaViewer.onAppClose
-        , onClick = MediaViewer.onClick (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.screenshots
-        , onKey = MediaViewer.onKey (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.screenshots
+        , onClick = MediaViewer.onClick (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.media
+        , onKey = MediaViewer.onKey (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.media
         , onTextInput = MediaViewer.onTextInput
         }
     }
@@ -6291,7 +6506,7 @@ appConfig app model =
 
         UiId.WebViewerApp ->
             { name = "Web viewer"
-            , view = \size -> WebViewer.view closeButton model.lazyCache size model.time model.webViewer
+            , view = \size -> WebViewer.view closeButton model.lazyCache model.savedPictures size model.time model.webViewer
             , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 900, max = Coord.xy 1400 100000 }
             }
 
@@ -6420,7 +6635,7 @@ appConfig app model =
                         (Display.uiScale (displayOf UiId.MediaViewerApp model))
                         model.time
                         size
-                        model.screenshots
+                        model.media
                         model.mediaViewer
             , limits = { min = Coord.xy 800 400, preferred = Coord.xy 1200 900, max = Coord.xy 100000 100000 }
             }
@@ -6433,7 +6648,7 @@ appConfig app model =
 
         UiId.BlueskyApp ->
             { name = "Bluesky"
-            , view = \size -> Bluesky.view closeButton size model.time model.bluesky
+            , view = \size -> Bluesky.view closeButton model.savedPictures size model.time model.bluesky
             , limits =
                 { min = Coord.xy 500 300
                 , preferred = Coord.xy Bluesky.maxWindowWidth 1100
@@ -6443,13 +6658,13 @@ appConfig app model =
 
         UiId.BlogsApp ->
             { name = "Blogs"
-            , view = \size -> Blogs.view closeButton model.lazyCache size model.blogs
+            , view = \size -> Blogs.view closeButton model.lazyCache model.savedPictures size model.blogs
             , limits = Blogs.limits
             }
 
         UiId.RedditApp ->
             { name = "Reddit"
-            , view = \size -> Reddit.view closeButton size model.time model.reddit
+            , view = \size -> Reddit.view closeButton model.savedPictures size model.time model.reddit
             , limits =
                 { min = Coord.xy 500 300
                 , preferred = Coord.xy Reddit.maxWindowWidth 1100
@@ -6471,7 +6686,7 @@ appConfig app model =
 
         UiId.WikipediaApp ->
             { name = "Wikipedia"
-            , view = \size -> Wikipedia.view closeButton model.lazyCache size model.wikipedia
+            , view = \size -> Wikipedia.view closeButton model.lazyCache model.savedPictures size model.wikipedia
             , limits = Wikipedia.limits
             }
 
@@ -6751,7 +6966,20 @@ testFacts model uis =
     , json "calculator" (Json.Encode.string (Calculator.display model.calculator))
     , -- Each screenshot's time, read through LargeData: a screenshot whose file is gone
       -- stops the program (scripts/test-persist.py).
-      json "screenshots" (Json.Encode.list (\shot -> Json.Encode.int (Time.posixToMillis (NonemptyArray.head (LargeData.get shot).frames).time)) model.screenshots)
+      json "screenshots"
+        (Json.Encode.list identity
+            (List.filterMap
+                (\item ->
+                    case item of
+                        MediaViewer.Recording shot ->
+                            Just (Json.Encode.int (Time.posixToMillis (NonemptyArray.head (LargeData.get shot).frames).time))
+
+                        MediaViewer.SavedPicture _ ->
+                            Nothing
+                )
+                model.media
+            )
+        )
     , -- The assets' sizes, read from their files: the MIDI app's songs (bytes) and the first
       -- sprite's 2x picture (pixels) (scripts/test-persist.py).
       json "assets"

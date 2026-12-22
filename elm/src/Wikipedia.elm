@@ -39,6 +39,7 @@ import Effect
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import SavedPictures
 import Sprite
 import TextInput
 import Ui
@@ -605,8 +606,8 @@ textInputStyle windowSize =
     }
 
 
-view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp lazyCache windowSize model =
+view : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view closeApp lazyCache savedPictures windowSize model =
     Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
@@ -632,7 +633,7 @@ view closeApp lazyCache windowSize model =
                 ]
             , Ui.viewport2
                 (UiId.Wikipedia (Wikipedia.Types.PageViewport model.page.number))
-                (content lazyCache model.page)
+                (content lazyCache savedPictures model.page)
             ]
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
@@ -686,24 +687,24 @@ text color style string =
         [ { text = string, color = color, font = Sprite.Sans style, decorations = [], link = Nothing } ]
 
 
-content : Ui.LazyCache UiId -> Page -> Ui.TargetSize -> Ui.Element UiId
-content lazyCache page =
+content : Ui.LazyCache UiId -> SavedPictures.Model -> Page -> Ui.TargetSize -> Ui.Element UiId
+content lazyCache savedPictures page =
     case page.address of
         Home ->
             text Color.dimTextColor Sprite.Regular "Search Wikipedia above, or open a random article."
 
         SearchFor _ ->
-            pageContent lazyCache page.state
+            pageContent lazyCache savedPictures page.state
 
         ArticleAt _ ->
-            pageContent lazyCache page.state
+            pageContent lazyCache savedPictures page.state
 
         RandomArticle ->
-            pageContent lazyCache page.state
+            pageContent lazyCache savedPictures page.state
 
 
-pageContent : Ui.LazyCache UiId -> PageState -> Ui.TargetSize -> Ui.Element UiId
-pageContent lazyCache state =
+pageContent : Ui.LazyCache UiId -> SavedPictures.Model -> PageState -> Ui.TargetSize -> Ui.Element UiId
+pageContent lazyCache savedPictures state =
     case state of
         Loading ->
             text Color.dimTextColor Sprite.Regular "Loading..."
@@ -726,7 +727,7 @@ pageContent lazyCache state =
                 (Ui.customText2
                     Sprite.Big
                     [ { text = article.title, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
-                    :: List.map (viewBlock lazyCache article.images) article.blocks
+                    :: List.map (viewBlock lazyCache savedPictures article.images) article.blocks
                 )
 
 
@@ -739,8 +740,8 @@ viewResult index result =
         ]
 
 
-viewBlock : Ui.LazyCache UiId -> Array WebViewer.PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
-viewBlock lazyCache images block =
+viewBlock : Ui.LazyCache UiId -> SavedPictures.Model -> Array WebViewer.PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+viewBlock lazyCache savedPictures images block =
     case block of
         WebViewer.Types.TextBlock textBlock ->
             Ui.lazy2 lazyCache blockText textBlock
@@ -752,7 +753,7 @@ viewBlock lazyCache images block =
                         \target ->
                             Ui.el2
                                 { pad = { left = 0, right = 0, top = gap, bottom = 0 }, style = Ui.NoBorderOrFill }
-                                (\inside -> WebViewer.viewImage (Maybe.withDefault 0 inside.width) image)
+                                (\inside -> WebViewer.viewImage savedPictures (Maybe.withDefault 0 inside.width) image)
                                 target
 
                     else

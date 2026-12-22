@@ -1,5 +1,6 @@
 module Map exposing
     ( Effect(..)
+    , Marker
     , Model
     , OutMsg(..)
     , RequestId(..)
@@ -21,6 +22,7 @@ module Map exposing
     , onTextInput
     , requestIdToString
     , scrolledBy
+    , showPicture
     , startDrag
     , stringToRequestId
     , textInputStyle
@@ -78,8 +80,17 @@ type alias Model =
     , search : Search
     , searches : Int
 
-    -- The place picked from a search, marked on the map.
-    , marker : Maybe Map.Api.Place
+    -- What the map was last asked to show, marked on it.
+    , marker : Maybe Marker
+    }
+
+
+{-| A place picked from a search, or where a picture from the Media viewer was taken, with a small
+copy of it to show there.
+-}
+type alias Marker =
+    { place : Map.Api.Place
+    , picture : Maybe (LargeData WebViewer.Picture.Picture)
     }
 
 
@@ -540,7 +551,23 @@ showPlace place model =
                 Nothing ->
                     16
     in
-    moveTo x y { model | zoom = zoom, marker = Just place, search = NoSearch }
+    moveTo x y { model | zoom = zoom, marker = Just { place = place, picture = Nothing }, search = NoSearch }
+
+
+{-| Goes to where a picture was taken, and shows it there.
+-}
+showPicture : { name : String, lat : Float, lon : Float, picture : LargeData WebViewer.Picture.Picture } -> Model -> Model
+showPicture { name, lat, lon, picture } model =
+    let
+        place : Map.Api.Place
+        place =
+            { name = name, detail = "", lat = lat, lon = lon, area = Nothing }
+
+        shown : Model
+        shown =
+            showPlace place model
+    in
+    { shown | marker = Just { place = place, picture = Just picture } }
 
 
 
@@ -925,7 +952,7 @@ statusText model =
 
                 Nothing ->
                     case model.marker of
-                        Just place ->
+                        Just { place } ->
                             Map.Api.placeName place
 
                         Nothing ->
@@ -974,7 +1001,7 @@ mapView canvas model =
         marker : List (Sprite.Triangle Units.UiPixels)
         marker =
             case model.marker of
-                Just place ->
+                Just { place, picture } ->
                     let
                         ( x, y ) =
                             project { lat = place.lat, lon = place.lon }
@@ -995,6 +1022,13 @@ mapView canvas model =
                     [ Sprite.triangle Color.black ( tipX - 10, tipY - 22 ) ( tipX + 10, tipY - 22 ) ( tipX, tipY + 2 )
                     , Sprite.triangle Color.errorColor ( tipX - 7, tipY - 20 ) ( tipX + 7, tipY - 20 ) ( tipX, tipY - 2 )
                     ]
+                        ++ (case picture of
+                                Just data ->
+                                    pictureAbove ( tipX, tipY - 22 ) (LargeData.get data)
+
+                                Nothing ->
+                                    []
+                           )
                         |> Sprite.clipTo { left = 0, top = 0, right = width, bottom = height }
 
                 Nothing ->
@@ -1010,6 +1044,53 @@ mapView canvas model =
                     ++ marker
             }
         )
+
+
+{-| A small picture in a white frame, standing on this point.
+-}
+pictureAbove : ( Float, Float ) -> WebViewer.Picture.Picture -> List (Sprite.Triangle Units.UiPixels)
+pictureAbove ( x, y ) picture =
+    let
+        scale : Float
+        scale =
+            min 1 (120 / toFloat (max 1 (max picture.width picture.height)))
+
+        width : Float
+        width =
+            toFloat picture.width * scale
+
+        height : Float
+        height =
+            toFloat picture.height * scale
+
+        frame : Float
+        frame =
+            3
+
+        left : Float
+        left =
+            x - width / 2
+
+        top : Float
+        top =
+            y - frame - height
+
+        right : Float
+        right =
+            left + width
+
+        bottom : Float
+        bottom =
+            top + height
+    in
+    [ Sprite.triangle Color.white ( left - frame, top - frame ) ( right + frame, top - frame ) ( left - frame, bottom + frame )
+    , Sprite.triangle Color.white ( right + frame, top - frame ) ( right + frame, bottom + frame ) ( left - frame, bottom + frame )
+    ]
+        ++ (Sprite.image picture.image
+                |> Sprite.scaleAndMove scale ( left, top )
+                |> Sprite.clipTo { left = left, top = top, right = right, bottom = bottom }
+                |> Sprite.sampled Sprite.Linear
+           )
 
 
 {-| One tile with its top left corner at `left`, `top` of the canvas. While it is on its way,

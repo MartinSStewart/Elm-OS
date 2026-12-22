@@ -57,6 +57,7 @@ import Effect
 import Keyboard
 import LargeData exposing (LargeData)
 import Quantity
+import SavedPictures
 import Sprite
 import TextInput
 import Time
@@ -874,8 +875,8 @@ urlStyle windowSize =
     }
 
 
-view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp lazyCache windowSize now model =
+view : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view closeApp lazyCache savedPictures windowSize now model =
     let
         modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.TargetSize -> Ui.Element UiId
         modeButton id mode label =
@@ -908,7 +909,7 @@ view closeApp lazyCache windowSize now model =
                 , modeButton WebViewer.Types.HtmlModeButton HtmlMode "HTML"
                 , statusText model.page
                 ]
-            , content lazyCache now model
+            , content lazyCache savedPictures now model
             ]
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
@@ -966,8 +967,8 @@ statusText page =
 
 {-| The page, in a viewport of its own for each page and mode.
 -}
-content : Ui.LazyCache UiId -> Maybe Time.Posix -> Model -> Ui.TargetSize -> Ui.Element UiId
-content lazyCache now model =
+content : Ui.LazyCache UiId -> SavedPictures.Model -> Maybe Time.Posix -> Model -> Ui.TargetSize -> Ui.Element UiId
+content lazyCache savedPictures now model =
     Ui.viewport2
         (UiId.WebViewer
             (case model.mode of
@@ -1003,7 +1004,7 @@ content lazyCache now model =
                     viewBlocks blocks =
                         Ui.column2
                             0
-                            (List.map (viewBlock lazyCache page.images) blocks
+                            (List.map (viewBlock lazyCache savedPictures page.images) blocks
                                 ++ (if needsScripts page then
                                         [ spaceAbove (Ui.colorText2 Color.dimTextColor "This page has no text of its own: scripts make it, which the web viewer doesn't run.") ]
 
@@ -1138,8 +1139,8 @@ needsScripts page =
         && String.contains "<script" page.html
 
 
-viewBlock : Ui.LazyCache UiId -> Array PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
-viewBlock lazyCache images block =
+viewBlock : Ui.LazyCache UiId -> SavedPictures.Model -> Array PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+viewBlock lazyCache savedPictures images block =
     case block of
         WebViewer.Types.TextBlock text ->
             Ui.lazy2 lazyCache viewText text
@@ -1149,7 +1150,7 @@ viewBlock lazyCache images block =
                 Just image ->
                     if isShown image then
                         \target ->
-                            spaceAbove (\inside -> viewImage (Maybe.withDefault 0 inside.width) image) target
+                            spaceAbove (\inside -> viewImage savedPictures (Maybe.withDefault 0 inside.width) image) target
 
                     else
                         Ui.fixed2 Ui.empty
@@ -1264,10 +1265,10 @@ segment kind span =
 
 
 {-| A picture, a pixel of it for each UI pixel, shrunk to the width if it is wider.
-Until it is in, or if it can't be shown, its alternative text.
+It can be saved. Until it is in, or if it can't be shown, its alternative text.
 -}
-viewImage : Int -> PageImage -> Ui.Element UiId
-viewImage width image =
+viewImage : SavedPictures.Model -> Int -> PageImage -> Ui.Element UiId
+viewImage savedPictures width image =
     let
         placeholder : Ui.Element UiId
         placeholder =
@@ -1317,3 +1318,4 @@ viewImage width image =
                     else
                         Sprite.Nearest
                 }
+                |> SavedPictures.saveable savedPictures { address = image.url, description = image.alt }

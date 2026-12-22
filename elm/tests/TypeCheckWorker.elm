@@ -27,6 +27,9 @@ answerAll moduleText ( cache, jobs ) =
 
                     Workers.ChessMoved _ ->
                         Err "not a type check"
+
+                    Workers.StudiedPicture _ ->
+                        Err "not a type check"
                 )
                 acc
         )

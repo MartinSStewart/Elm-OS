@@ -109,6 +109,18 @@ word segment i =
 -- MARKERS
 
 
+{-| The most pixels a picture can have. A baseline one is shrunk as it comes, so it can be as big
+as a camera makes them; a progressive one is kept whole until its last scan.
+-}
+maxPixels : Bool -> Int
+maxPixels progressive =
+    if progressive then
+        16000000
+
+    else
+        64000000
+
+
 markers : Int -> Data -> Int -> State -> Result String Image.Pixels
 markers limit data pos state =
     if pos + 4 > data.length then
@@ -153,7 +165,7 @@ markers limit data pos state =
         else if marker == 0xC0 || marker == 0xC1 || marker == 0xC2 then
             case frame segment of
                 Just found ->
-                    if found.width <= 0 || found.height <= 0 || found.width * found.height > 16000000 then
+                    if found.width <= 0 || found.height <= 0 || found.width * found.height > maxPixels (marker == 0xC2) then
                         Err "JPEG too big"
 
                     else

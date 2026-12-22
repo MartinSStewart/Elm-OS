@@ -3,7 +3,7 @@ module MediaViewerTest exposing (suite)
 import Coord
 import Expect
 import Keyboard
-import LargeData exposing (LargeData)
+import LargeData
 import MediaViewer
 import MediaViewer.Types
 import Quantity
@@ -17,21 +17,22 @@ import Units
 {-| Screenshots of a word each, newest first. A function, so that each test makes its own: a test that
 takes a snapshot drops the large data made before it.
 -}
-screenshots : () -> List (LargeData Ui.ScreenRecording)
+screenshots : () -> List MediaViewer.Item
 screenshots () =
     List.map
-        (\word -> LargeData.set (Ui.startRecording (Time.millisToPosix 0) scale Ui.init (Ui.text word)))
+        (\word -> MediaViewer.Recording (LargeData.set (Ui.startRecording (Time.millisToPosix 0) scale Ui.init (Ui.text word))))
         [ "three", "two", "one" ]
 
 
 {-| A recording 2 seconds long: a word, then another.
 -}
-recording : () -> List (LargeData Ui.ScreenRecording)
+recording : () -> List MediaViewer.Item
 recording () =
     [ Ui.startRecording (Time.millisToPosix 0) scale Ui.init (Ui.text "first")
         |> Ui.addFrame (Time.millisToPosix 1000) scale Ui.init (Ui.text "second, longer")
         |> Ui.stopRecording (Time.millisToPosix 2000)
         |> LargeData.set
+        |> MediaViewer.Recording
     ]
 
 
@@ -59,8 +60,8 @@ suite =
                             |> Tuple.mapSecond (Tuple.mapFirst .selected)
                 in
                 Expect.equal
-                    [ ( MediaViewer.NoOutMsg, ( Just 0, MediaViewer.DeleteScreenshot 0 ) )
-                    , ( MediaViewer.NoOutMsg, ( Just 1, MediaViewer.DeleteScreenshot 2 ) )
+                    [ ( MediaViewer.NoOutMsg, ( Just 0, MediaViewer.DeleteItem 0 ) )
+                    , ( MediaViewer.NoOutMsg, ( Just 1, MediaViewer.DeleteItem 2 ) )
                     ]
                     [ delete 0, delete 2 ]
             )

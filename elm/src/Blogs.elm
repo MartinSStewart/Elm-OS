@@ -50,6 +50,7 @@ import Effect
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import SavedPictures
 import Sprite
 import TextInput
 import Ui
@@ -1080,8 +1081,8 @@ textInputStyle windowSize =
     }
 
 
-view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp lazyCache windowSize model =
+view : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view closeApp lazyCache savedPictures windowSize model =
     Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (case model.page of
@@ -1099,7 +1100,7 @@ view closeApp lazyCache windowSize model =
             PostPage ->
                 case model.post of
                     Just post ->
-                        postView closeApp lazyCache post
+                        postView closeApp lazyCache savedPictures post
 
                     Nothing ->
                         blogsView closeApp windowSize model
@@ -1262,8 +1263,8 @@ aboutText post =
         |> String.join ", "
 
 
-postView : UiId -> Ui.LazyCache UiId -> PostState -> Ui.TargetSize -> Ui.Element UiId
-postView closeApp lazyCache state =
+postView : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> PostState -> Ui.TargetSize -> Ui.Element UiId
+postView closeApp lazyCache savedPictures state =
     let
         title : String
         title =
@@ -1293,7 +1294,7 @@ postView closeApp lazyCache state =
                                 Ui.customText2 Sprite.Small [ plain Color.errorColor Sprite.Regular error ]
 
                             BodyLoaded content ->
-                                Ui.column2 0 (List.map (viewBlock lazyCache content.images) content.blocks)
+                                Ui.column2 0 (List.map (viewBlock lazyCache savedPictures content.images) content.blocks)
                        ]
                     ++ (case state.post of
                             Just post ->
@@ -1355,8 +1356,8 @@ aboutPost post =
         ]
 
 
-viewBlock : Ui.LazyCache UiId -> Array WebViewer.PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
-viewBlock lazyCache images block =
+viewBlock : Ui.LazyCache UiId -> SavedPictures.Model -> Array WebViewer.PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+viewBlock lazyCache savedPictures images block =
     case block of
         WebViewer.Types.TextBlock textBlock ->
             Ui.lazy2 lazyCache blockText textBlock
@@ -1368,7 +1369,7 @@ viewBlock lazyCache images block =
                         \target ->
                             Ui.el2
                                 { pad = { left = 0, right = 0, top = gap, bottom = 0 }, style = Ui.NoBorderOrFill }
-                                (\inside -> WebViewer.viewImage (Maybe.withDefault 0 inside.width) image)
+                                (\inside -> WebViewer.viewImage savedPictures (Maybe.withDefault 0 inside.width) image)
                                 target
 
                     else

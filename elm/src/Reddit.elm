@@ -47,6 +47,7 @@ import Keyboard
 import LargeData exposing (LargeData)
 import Reddit.Api
 import Reddit.Types
+import SavedPictures
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Sprite
@@ -889,8 +890,8 @@ cookieStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 250, masked = True }
 
 
-view : UiId -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp windowSize time model =
+view : UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view closeApp savedPictures windowSize time model =
     let
         header : Ui.TargetSize -> Ui.Element UiId
         header =
@@ -921,7 +922,7 @@ view closeApp windowSize time model =
             (header
                 :: (case model.cookie of
                         Just _ ->
-                            readerView time model
+                            readerView savedPictures time model
 
                         Nothing ->
                             loginView model
@@ -958,8 +959,8 @@ loginView model =
     ]
 
 
-readerView : Maybe Time.Posix -> Model -> List (Ui.TargetSize -> Ui.Element UiId)
-readerView time model =
+readerView : SavedPictures.Model -> Maybe Time.Posix -> Model -> List (Ui.TargetSize -> Ui.Element UiId)
+readerView savedPictures time model =
     let
         visit : Visit
         visit =
@@ -1048,7 +1049,7 @@ readerView time model =
         (UiId.Reddit (Reddit.Types.PostsViewport visit.number))
         (Ui.column2
             postSpacing
-            (List.indexedMap (postView time model) visit.posts
+            (List.indexedMap (postView savedPictures time model) visit.posts
                 ++ commentViews time visit
                 ++ footer visit
             )
@@ -1152,11 +1153,15 @@ fitImage ( width, height ) picture =
         }
 
 
-pictureView : SeqDict String PictureEntry -> ( Int, Int ) -> Reddit.Api.Picture -> Ui.TargetSize -> Ui.Element UiId
-pictureView pictures ( boxWidth, boxHeight ) picture target =
+pictureView : SavedPictures.Model -> String -> SeqDict String PictureEntry -> ( Int, Int ) -> Reddit.Api.Picture -> Ui.TargetSize -> Ui.Element UiId
+pictureView savedPictures title pictures ( boxWidth, boxHeight ) picture target =
     case SeqDict.get picture.url pictures |> Maybe.map .state of
         Just (PictureLoaded data) ->
-            Ui.fixed2 (fitImage ( min boxWidth (Maybe.withDefault boxWidth target.width), boxHeight ) (LargeData.get data)) target
+            Ui.fixed2
+                (fitImage ( min boxWidth (Maybe.withDefault boxWidth target.width), boxHeight ) (LargeData.get data)
+                    |> SavedPictures.saveable savedPictures { address = picture.url, description = title }
+                )
+                target
 
         Just PictureLoading ->
             dimText "[loading picture]" target
@@ -1196,8 +1201,8 @@ plural number one many =
            )
 
 
-postView : Maybe Time.Posix -> Model -> Int -> Reddit.Api.Post -> Ui.TargetSize -> Ui.Element UiId
-postView time model index post =
+postView : SavedPictures.Model -> Maybe Time.Posix -> Model -> Int -> Reddit.Api.Post -> Ui.TargetSize -> Ui.Element UiId
+postView savedPictures time model index post =
     let
         inThread : Bool
         inThread =
@@ -1246,10 +1251,10 @@ postView time model index post =
                 [ smallButton (Reddit.Types.RevealButton index) "Show picture" ]
 
             else if inThread then
-                List.map (pictureView model.pictures (pictureBox model.visit.screen)) post.pictures
+                List.map (pictureView savedPictures post.title model.pictures (pictureBox model.visit.screen)) post.pictures
 
             else
-                List.map (pictureView model.pictures (pictureBox model.visit.screen)) (List.take 1 post.pictures)
+                List.map (pictureView savedPictures post.title model.pictures (pictureBox model.visit.screen)) (List.take 1 post.pictures)
                     ++ (if List.length post.pictures > 1 then
                             [ dimText (plural (List.length post.pictures - 1) "more picture" "more pictures") ]
 
