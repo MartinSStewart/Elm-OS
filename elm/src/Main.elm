@@ -1835,8 +1835,6 @@ step event unnoted =
                         |> paintStroke model
                         |> dragMap model
                         |> dragChessPiece model
-                        |> seekMidi
-                        |> seekRecording
                         |> vectorEditorMoved model
                         |> asciiCollabMoved model
             in
@@ -1940,40 +1938,12 @@ step event unnoted =
                         , []
                         )
 
-                    ( UiId.MediaViewer MediaViewer.Types.SeekBar, _ ) :: _ ->
-                        ( { model
-                            | mediaViewer =
-                                case mouseAcrossWindow UiId.MediaViewerApp model of
-                                    Just mouse ->
-                                        MediaViewer.startSeeking model.time model.media mouse model.mediaViewer
-
-                                    Nothing ->
-                                        model.mediaViewer
-                            , uiState = Ui.setFocus Nothing model.uiState
-                          }
-                        , []
-                        )
-
                     ( UiId.Map Map.Types.Canvas, _ ) :: _ ->
                         ( { model | map = Map.startDrag model.map, uiState = Ui.setFocus Nothing model.uiState }, [] )
 
                     ( UiId.Paint Paint.Types.Canvas, { relativePositionToUi } ) :: _ ->
                         ( { model
                             | paint = Paint.startStroke (Coord.minus relativePositionToUi cursor) model.paint
-                            , uiState = Ui.setFocus Nothing model.uiState
-                          }
-                        , []
-                        )
-
-                    ( UiId.MidiViewer MidiViewer.Types.SeekBar, _ ) :: _ ->
-                        ( { model
-                            | midiViewer =
-                                case mouseAcrossWindow UiId.MidiViewerApp model of
-                                    Just mouse ->
-                                        MidiViewer.startSeeking model.time mouse model.midiViewer
-
-                                    Nothing ->
-                                        model.midiViewer
                             , uiState = Ui.setFocus Nothing model.uiState
                           }
                         , []
@@ -2088,30 +2058,6 @@ step event unnoted =
                             Nothing ->
                                 ( model, [] )
 
-                    ( UiId.WebViewer WebViewer.Types.SeekBar, { relativePositionToUi, ui } ) :: _ ->
-                        ( { model
-                            | webViewer =
-                                WebViewer.seek
-                                    model.time
-                                    { width = Coord.xRaw (Ui.size ui), x = Coord.xRaw (Coord.minus relativePositionToUi cursor) }
-                                    model.webViewer
-                            , uiState = Ui.setFocus Nothing model.uiState
-                          }
-                        , []
-                        )
-
-                    ( UiId.Music Music.Types.SeekBar, { relativePositionToUi, ui } ) :: _ ->
-                        ( { model
-                            | music =
-                                Music.seek
-                                    model.time
-                                    { width = Coord.xRaw (Ui.size ui), x = Coord.xRaw (Coord.minus relativePositionToUi cursor) }
-                                    model.music
-                            , uiState = Ui.setFocus Nothing model.uiState
-                          }
-                        , []
-                        )
-
                     ( UiId.Reddit Reddit.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
                         case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
                             Just url ->
@@ -2204,11 +2150,10 @@ step event unnoted =
                             | pressed = False
                             , selectingText = False
                             , uiState = Ui.onMouseUp model.uiState
-                            , mediaViewer = MediaViewer.stopDragging model.mediaViewer |> MediaViewer.stopSeeking
+                            , mediaViewer = MediaViewer.stopDragging model.mediaViewer
                             , pictureZoom = PictureZoom.release model.pictureZoom
                             , paint = Paint.endStroke model.paint
                             , map = Map.endDrag model.map
-                            , midiViewer = MidiViewer.stopSeeking model.midiViewer
                             , vectorEditor =
                                 VectorEditor.mouseUp
                                     (appUiSize UiId.VectorEditorApp model)
@@ -4980,26 +4925,6 @@ windowBehindMouse model =
         |> Maybe.map (\( app, bounds ) -> ( app, Coord.minus bounds.topLeft mouse ))
 
 
-{-| How far right the mouse is of the left side of an app's window, which it needn't be over, and
-how wide the window is.
--}
-mouseAcrossWindow : UiId.App -> Model -> Maybe { windowWidth : Int, x : Int }
-mouseAcrossWindow app model =
-    let
-        display : Display
-        display =
-            displayOf app model
-    in
-    List.filter (\( windowApp, _ ) -> windowApp == app) (windows model display)
-        |> List.head
-        |> Maybe.map
-            (\( _, bounds ) ->
-                { windowWidth = Coord.xRaw bounds.bottomRight - Coord.xRaw bounds.topLeft
-                , x = Coord.xRaw (uiMouseOn display model.mouse) - Coord.xRaw bounds.topLeft
-                }
-            )
-
-
 {-| Device pixels per UI pixel where the mouse is: the cursor's size, and how far the
 mouse moves it.
 -}
@@ -5183,23 +5108,6 @@ dragScreenshot before after =
         after
 
 
-{-| The mouse moved: the recording shown in the media viewer follows it if its seek bar is
-held.
--}
-seekRecording : Model -> Model
-seekRecording model =
-    if model.mediaViewer.seeking then
-        case mouseAcrossWindow UiId.MediaViewerApp model of
-            Just mouse ->
-                { model | mediaViewer = MediaViewer.seek model.time model.media mouse model.mediaViewer }
-
-            Nothing ->
-                model
-
-    else
-        model
-
-
 {-| Whether Print Screen is held down and hasn't started a recording yet.
 -}
 isPrintScreenHeld : Model -> Bool
@@ -5213,22 +5121,6 @@ isPrintScreenHeld model =
 
         Nothing ->
             False
-
-
-{-| The mouse moved: the MIDI app's song follows it if its seek bar is held.
--}
-seekMidi : Model -> Model
-seekMidi model =
-    if model.midiViewer.seeking then
-        case mouseAcrossWindow UiId.MidiViewerApp model of
-            Just mouse ->
-                { model | midiViewer = MidiViewer.seek model.time mouse model.midiViewer }
-
-            Nothing ->
-                model
-
-    else
-        model
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: paints along the
@@ -6629,7 +6521,7 @@ mediaViewerApp model =
         , onAppClose = MediaViewer.onAppClose
         , onClick = MediaViewer.onClick (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.media
         , onKey = MediaViewer.onKey (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.media
-        , onSlide = MediaViewer.onSlide
+        , onSlide = MediaViewer.onSlide model.media
         , onTextInput = MediaViewer.onTextInput
         }
     }

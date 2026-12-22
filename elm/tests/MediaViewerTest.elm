@@ -151,29 +151,17 @@ suite =
                 )
                     |> Expect.equal ( True, ( Nothing, 2000 ) )
             )
-        , Test.test "seeking halfway along the bar goes halfway into the recording"
+        , Test.test "the seek bar halfway goes halfway into the recording"
             (\_ ->
                 let
                     recordings =
                         recording ()
-
-                    opened =
-                        MediaViewer.onAppOpen scale recordings TestEvent.event MediaViewer.init |> Tuple.first
-
-                    windowWidth =
-                        Coord.xRaw TestEvent.event.size
-
-                    bar =
-                        MediaViewer.seekBarLayout False 2000 windowWidth
                 in
-                Expect.all
-                    [ \_ -> Expect.atLeast 100 bar.width
-                    , \_ ->
-                        MediaViewer.startSeeking Nothing recordings { windowWidth = windowWidth, x = bar.left + bar.width // 2 } opened
-                            |> .position
-                            |> toFloat
-                            |> Expect.within (Expect.Absolute 10) 1000
-                    ]
-                    ()
+                MediaViewer.onAppOpen scale recordings TestEvent.event MediaViewer.init
+                    |> Tuple.first
+                    |> MediaViewer.onSlide recordings TestEvent.event MediaViewer.Types.SeekBar 0.5
+                    |> Tuple.first
+                    |> .position
+                    |> Expect.equal 1000
             )
         ]

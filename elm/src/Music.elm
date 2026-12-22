@@ -18,7 +18,6 @@ module Music exposing
     , onTextInput
     , removeFile
     , requestIdToString
-    , seek
     , stringToRequestId
     , textInputStyle
     , view
@@ -38,7 +37,7 @@ import App
 import Audio exposing (Audio)
 import AudioFile exposing (AudioFile)
 import Bytes exposing (Bytes)
-import Color exposing (Color)
+import Color
 import Coord exposing (Coord)
 import Duration exposing (Duration)
 import Effect
@@ -222,7 +221,6 @@ onClick event id before =
             ( next event.time model, NoOutMsg )
 
         Music.Types.SeekBar ->
-            -- Main calls `seek`, which needs to know where on the bar the mouse is.
             ( model, NoOutMsg )
 
         Music.Types.LibraryViewport ->
@@ -344,11 +342,64 @@ onKey event press model =
                 ( model, NoOutMsg )
 
 
-{-| There are no sliders to move.
+{-| The seek bar was moved: the song goes there.
 -}
 onSlide : App.Event -> Music.Types.UiId -> Float -> Model -> ( Model, OutMsg )
-onSlide _ _ _ model =
-    ( model, NoOutMsg )
+onSlide event id level model =
+    case id of
+        Music.Types.SeekBar ->
+            ( seek event.time level model, NoOutMsg )
+
+        Music.Types.LibraryButton ->
+            ( model, NoOutMsg )
+
+        Music.Types.FindButton ->
+            ( model, NoOutMsg )
+
+        Music.Types.AddressInput ->
+            ( model, NoOutMsg )
+
+        Music.Types.AddButton ->
+            ( model, NoOutMsg )
+
+        Music.Types.PreviousButton ->
+            ( model, NoOutMsg )
+
+        Music.Types.PlayButton ->
+            ( model, NoOutMsg )
+
+        Music.Types.NextButton ->
+            ( model, NoOutMsg )
+
+        Music.Types.LibraryViewport ->
+            ( model, NoOutMsg )
+
+        Music.Types.SongButton _ ->
+            ( model, NoOutMsg )
+
+        Music.Types.RemoveButton _ ->
+            ( model, NoOutMsg )
+
+        Music.Types.SearchInput ->
+            ( model, NoOutMsg )
+
+        Music.Types.SearchButton ->
+            ( model, NoOutMsg )
+
+        Music.Types.BackButton ->
+            ( model, NoOutMsg )
+
+        Music.Types.FindViewport ->
+            ( model, NoOutMsg )
+
+        Music.Types.AlbumButton _ ->
+            ( model, NoOutMsg )
+
+        Music.Types.TrackButton _ ->
+            ( model, NoOutMsg )
+
+        Music.Types.AddAllButton ->
+            ( model, NoOutMsg )
 
 
 {-| The text in a text box changed.
@@ -802,11 +853,21 @@ skip now by =
     moveTo now (\found -> Quantity.plus found.position by)
 
 
-{-| A press on the seek bar, `x` UI pixels along its `width`.
+{-| Goes to a level (0 to 1) of the song heard now. It stops a second before the end, as at the end
+the next song would start, and the mouse would then be dragging through that one.
 -}
-seek : Maybe Time.Posix -> { width : Int, x : Int } -> Model -> Model
-seek now { width, x } =
-    moveTo now (\found -> Quantity.multiplyBy (clamp 0 1 (toFloat x / toFloat (max 1 width))) (AudioFile.duration found.song.file))
+seek : Maybe Time.Posix -> Float -> Model -> Model
+seek now level =
+    moveTo now
+        (\found ->
+            let
+                length : Duration
+                length =
+                    AudioFile.duration found.song.file
+            in
+            Quantity.multiplyBy level length
+                |> Quantity.min (Quantity.difference length (Duration.seconds 1))
+        )
 
 
 next : Maybe Time.Posix -> Model -> Model
@@ -1069,32 +1130,12 @@ playerView found width =
             , button Music.Types.NextButton "Next"
             , Ui.colorText Color.dimTextColor (clock position ++ " / " ++ clock length)
             ]
-        , seekBar width (Quantity.ratio position (Quantity.max (Duration.milliseconds 1) length))
-        ]
-
-
-{-| A bar filled as far as the song has played. A press on it moves the song there.
--}
-seekBar : Int -> Float -> Ui.Element UiId
-seekBar width played =
-    let
-        height : Int
-        height =
-            12
-
-        part : Color -> Int -> List (Sprite.Triangle Units.UiPixels)
-        part color partWidth =
-            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = Coord.xy width height } Coord.origin (Coord.xy partWidth height)
-    in
-    Ui.elWithId (UiId.Music Music.Types.SeekBar)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles
-            { size = Coord.xy width height
-            , triangles =
-                part (Color.soundSeekBarColor False) width
-                    ++ part (Color.soundSeekBarColor True) (round (toFloat width * played))
+        , Ui.slider
+            { id = UiId.Music Music.Types.SeekBar
+            , width = Units.ui width
+            , level = Quantity.ratio position (Quantity.max (Duration.milliseconds 1) length)
             }
-        )
+        ]
 
 
 {-| Minutes and seconds: 1:05

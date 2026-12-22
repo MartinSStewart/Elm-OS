@@ -15,13 +15,9 @@ module MediaViewer exposing
     , onSlide
     , onTextInput
     , scrolledBy
-    , seek
-    , seekBarLayout
     , selectItem
     , startDragging
-    , startSeeking
     , stopDragging
-    , stopSeeking
     , view
     , wheel
     , windowSizes
@@ -91,9 +87,6 @@ type alias Model =
     -- (when it started playing), or for good if it isn't playing.
     , position : Int
     , playingSince : Maybe Time.Posix
-
-    -- The mouse button is down on the seek bar, and the recording follows the mouse.
-    , seeking : Bool
     }
 
 
@@ -106,7 +99,6 @@ init =
     , deleting = False
     , position = 0
     , playingSince = Nothing
-    , seeking = False
     }
 
 
@@ -381,10 +373,10 @@ select scale window items index model =
     in
     case nth nearest (pictures items) of
         Just picture ->
-            fit scale window picture { model | selected = Just nearest, position = 0, playingSince = Nothing, seeking = False }
+            fit scale window picture { model | selected = Just nearest, position = 0, playingSince = Nothing }
 
         Nothing ->
-            { model | selected = Nothing, position = 0, playingSince = Nothing, seeking = False }
+            { model | selected = Nothing, position = 0, playingSince = Nothing }
 
 
 {-| A key: the arrows, Home and End pick another picture, and the others are the buttons'
@@ -476,11 +468,46 @@ onKey scale items event press model =
                 ( model, NoOutMsg )
 
 
-{-| There are no sliders to move.
+{-| The seek bar was moved: the recording goes there.
 -}
-onSlide : App.Event -> MediaViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
-onSlide _ _ _ model =
-    ( model, NoOutMsg )
+onSlide : List Item -> App.Event -> MediaViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide items event id level model =
+    case id of
+        MediaViewer.Types.SeekBar ->
+            ( seek event.time items level model, NoOutMsg )
+
+        MediaViewer.Types.PreviewList ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.Preview _ ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.ImageArea ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.ZoomInButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.ZoomOutButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.ActualSizeButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.FitButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.DeleteButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.PlayButton ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.DetailsViewport ->
+            ( model, NoOutMsg )
+
+        MediaViewer.Types.MapButton ->
+            ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> MediaViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
@@ -514,7 +541,6 @@ click scale window items id model =
             model
 
         MediaViewer.Types.SeekBar ->
-            -- Main handles it (`startSeeking`), as the mouse goes down.
             model
 
         MediaViewer.Types.MapButton ->
@@ -648,32 +674,14 @@ onFrame now items model =
             model
 
 
-{-| The mouse went down on the seek bar, at this x in the window (UI pixels), which is this wide:
-the recording goes there, and follows the mouse until the button comes up (`stopSeeking`).
+{-| The recording goes to this level (0 to 1) of it, and goes on playing if it was.
 -}
-startSeeking : Maybe Time.Posix -> List Item -> { windowWidth : Int, x : Int } -> Model -> Model
-startSeeking now items mouse model =
-    seek now items mouse { model | seeking = True }
-
-
-{-| The mouse moved, in the window or out of it.
--}
-seek : Maybe Time.Posix -> List Item -> { windowWidth : Int, x : Int } -> Model -> Model
-seek now items { windowWidth, x } model =
-    case ( model.seeking, selectedRecording items model ) of
-        ( True, Just recording ) ->
-            let
-                length =
-                    Ui.recordingLength recording
-
-                bar =
-                    seekBarLayout (model.playingSince /= Nothing) length windowWidth
-
-                position =
-                    clamp 0 1 (toFloat (x - bar.left) / toFloat (max 1 bar.width)) * toFloat length |> round
-            in
+seek : Maybe Time.Posix -> List Item -> Float -> Model -> Model
+seek now items level model =
+    case selectedRecording items model of
+        Just recording ->
             { model
-                | position = position
+                | position = round (level * toFloat (Ui.recordingLength recording))
                 , playingSince =
                     case model.playingSince of
                         Just _ ->
@@ -683,30 +691,22 @@ seek now items { windowWidth, x } model =
                             Nothing
             }
 
-        _ ->
+        Nothing ->
             model
 
 
-stopSeeking : Model -> Model
-stopSeeking model =
-    { model | seeking = False }
-
-
-{-| Where the seek bar is across a window this wide: how far its left side is from the window's,
-and how wide it is (UI pixels). It comes after the Play button and before the time.
+{-| How wide the seek bar is in a window this wide (UI pixels): what the Play button and the time
+leave.
 -}
-seekBarLayout : Bool -> Int -> Int -> { left : Int, width : Int }
-seekBarLayout playing length windowWidth =
-    let
-        buttonWidth =
-            Coord.xRaw (Ui.size (playButton playing))
-
-        area =
-            Coord.xRaw (areaSize Nothing (Coord.xy windowWidth 0))
-    in
-    { left = windowPadding + listWidth + gap + buttonWidth + gap
-    , width = max 1 (area - buttonWidth - timeWidth length - 2 * gap)
-    }
+seekBarWidth : Bool -> Int -> Int -> Int
+seekBarWidth playing length windowWidth =
+    max
+        1
+        (Coord.xRaw (areaSize Nothing (Coord.xy windowWidth 0))
+            - Coord.xRaw (Ui.size (playButton playing))
+            - timeWidth length
+            - (2 * gap)
+        )
 
 
 {-| The time shown after the seek bar is at most this wide.
@@ -1206,7 +1206,7 @@ controls windowWidth area recordingShown position model =
             if length > 0 then
                 Ui.row gap
                     [ playButton playing
-                    , seekBar (seekBarLayout playing length windowWidth).width position length
+                    , seekBar (seekBarWidth playing length windowWidth) position length
                     , Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (text (timeText position length))
                     ]
 
@@ -1228,31 +1228,20 @@ playButton playing =
         )
 
 
-{-| A bar as wide as given, filled as far as the recording has played; pressing or dragging on it
-moves the recording there.
+{-| How far the recording has played. It is in the middle of the row's height.
 -}
 seekBar : Int -> Int -> Int -> Ui.Element UiId
 seekBar width position length =
     let
-        height =
-            controlsHeight
-
-        played =
-            toFloat width * toFloat position / toFloat (max 1 length)
-
-        rect color x w =
-            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = Coord.xy width height } (Coord.xy (round x) 0) (Coord.xy (round w) height)
+        slider : Ui.Element UiId
+        slider =
+            Ui.slider
+                { id = UiId.MediaViewer MediaViewer.Types.SeekBar
+                , width = Units.ui width
+                , level = toFloat position / toFloat (max 1 length)
+                }
     in
-    Ui.elWithId (UiId.MediaViewer MediaViewer.Types.SeekBar)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles
-            { size = Coord.xy width height
-            , triangles =
-                rect (Color.recordingSeekBarColor False) 0 (toFloat width)
-                    ++ rect (Color.recordingSeekBarColor True) 0 played
-                    ++ rect Color.textColor (clamp 0 (toFloat width - 3) (played - 1)) 3
-            }
-        )
+    Ui.el { pad = Ui.padXY 0 ((controlsHeight - Coord.yRaw (Ui.size slider)) // 2), style = Ui.NoBorderOrFill } slider
 
 
 headerButton : MediaViewer.Types.UiId -> String -> Ui.Element UiId

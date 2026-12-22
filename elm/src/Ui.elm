@@ -101,6 +101,7 @@ module Ui exposing
     , size
     , slider
     , sliderLevel
+    , sliderMiddle
     , sourced
     , sourcesAt
     , startRecording
@@ -2072,8 +2073,8 @@ slider { id, width, level } =
         { id = id
         , size = size2
         , triangles =
-            part (Color.soundSeekBarColor False) (Coord.xy 0 8) (Coord.xy (Coord.xRaw size2) 4)
-                ++ part (Color.soundSeekBarColor True) (Coord.xy 0 8) (Coord.xy (markLeft + sliderMarkRadius) 4)
+            part (Color.sliderColor False) (Coord.xy 0 8) (Coord.xy (Coord.xRaw size2) 4)
+                ++ part (Color.sliderColor True) (Coord.xy 0 8) (Coord.xy (markLeft + sliderMarkRadius) 4)
                 ++ part Color.textColor (Coord.xy markLeft 0) (Coord.xy (2 * sliderMarkRadius) sliderHeight)
         }
 
@@ -2145,6 +2146,14 @@ sliderTravel sliderSize =
 sliderMarkLeft : Coord Units.UiPixels -> Float -> Int
 sliderMarkLeft sliderSize level =
     round (clamp 0 1 level * toFloat (sliderTravel sliderSize))
+
+
+{-| How far from the left end of a slider this wide the middle of its mark is at this level, for
+drawing something else there.
+-}
+sliderMiddle : Quantity Int Units.UiPixels -> Float -> Int
+sliderMiddle width level =
+    sliderMarkLeft (Coord.xy (Quantity.unwrap width) sliderHeight) level + sliderMarkRadius
 
 
 {-| The level (0 to 1) whose mark has its middle this far from the slider's left end.

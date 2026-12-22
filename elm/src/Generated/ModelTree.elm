@@ -7876,7 +7876,7 @@ args_MediaViewer_Item put value i =
 
 
 tree_MediaViewer_Model put value =
-    ModelTree.record [ "selected", "zoom", "offset", "dragging", "deleting", "position", "playingSince", "seeking" ] (field_MediaViewer_Model put value)
+    ModelTree.record [ "selected", "zoom", "offset", "dragging", "deleting", "position", "playingSince" ] (field_MediaViewer_Model put value)
 
 
 field_MediaViewer_Model put value i =
@@ -7899,11 +7899,8 @@ field_MediaViewer_Model put value i =
         5 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
 
-        6 ->
-            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
-
         _ ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | seeking = x })) value.seeking
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
 
 
 tree_MediaViewer_Types_UiId put value =
@@ -8074,7 +8071,7 @@ field_MidiViewer_HeldNote put value i =
 
 
 tree_MidiViewer_Model put value =
-    ModelTree.record [ "devices", "parsers", "held", "played", "lastEvent", "lastBytes", "song", "muted", "tempoPercent", "delayMs", "seeking", "browser" ] (field_MidiViewer_Model put value)
+    ModelTree.record [ "devices", "parsers", "held", "played", "lastEvent", "lastBytes", "song", "muted", "tempoPercent", "delayMs", "browser" ] (field_MidiViewer_Model put value)
 
 
 field_MidiViewer_Model put value i =
@@ -8108,9 +8105,6 @@ field_MidiViewer_Model put value i =
 
         9 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | delayMs = x })) value.delayMs
-
-        10 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | seeking = x })) value.seeking
 
         _ ->
             ModelTree.maybe tree_MidiViewer_Browser (ModelTree.Put (\x -> ModelTree.apply put { value | browser = x })) value.browser

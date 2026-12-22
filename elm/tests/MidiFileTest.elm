@@ -167,20 +167,16 @@ suite =
                     ( positionLater held, Maybe.map (MidiViewer.positionAt (at 700)) held.song )
                     ( Maybe.map (\song -> song.song.durationMs) loaded.song, Just 700 )
             )
-        , Test.test "the seek bar moves the song along with the mouse until it is let go"
+        , Test.test "the seek bar moves the song"
             (\_ ->
                 let
                     duration =
                         Maybe.map (\song -> song.song.durationMs) loaded.song |> Maybe.withDefault 0
 
-                    drag x model =
-                        MidiViewer.seek (at 0) { windowWidth = 2 * App.smallWindowPadding + 100, x = App.smallWindowPadding + x } model
-
-                    down =
-                        MidiViewer.startSeeking (at 0) { windowWidth = 2 * App.smallWindowPadding + 100, x = App.smallWindowPadding + 50 } loaded
+                    slide level =
+                        MidiViewer.onSlide (timed (at 0)) MidiViewer.Types.SeekBar level loaded |> Tuple.first |> position 0
                 in
-                Expect.equal [ Just (duration // 2), Just duration, Just duration ]
-                    [ position 0 down, position 0 (drag 300 down), position 0 (drag 300 down |> MidiViewer.stopSeeking |> drag 10) ]
+                Expect.equal [ Just 0, Just (duration // 2), Just duration ] [ slide 0, slide 0.5, slide 1 ]
             )
         , Test.test "notes sound only while playing, and not muted"
             (\_ ->

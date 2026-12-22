@@ -1,4 +1,4 @@
-module App exposing (App, Event, Handlers, KeyPress, bodySize, em, heading, headingSize, hotkeyLabel, sans, smallWindow, smallWindow2, smallWindowPadding)
+module App exposing (App, Event, Handlers, KeyPress, bodySize, em, heading, headingSize, hotkeyLabel, sans, smallWindow, smallWindow2)
 
 {-| What the OS needs to know about an app to name it, size its window and draw it: the
 same for every app, so Main has one place that builds this for each.

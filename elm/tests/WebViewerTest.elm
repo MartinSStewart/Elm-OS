@@ -227,7 +227,7 @@ suite =
                 (\_ ->
                     soundPage
                         |> pressAt 1000 WebViewer.Types.PlayButton
-                        |> WebViewer.seek (Just (Time.millisToPosix 1100)) { width = 200, x = 100 }
+                        |> slideAt 1100 0.5
                         |> playingFrom
                         |> Expect.equal [ ( 1100, 500 ) ]
                 )
@@ -275,6 +275,11 @@ eventAt ms =
 pressAt : Int -> WebViewer.Types.UiId -> WebViewer.Model -> WebViewer.Model
 pressAt ms uiId model =
     WebViewer.onClick (eventAt ms) uiId model |> Tuple.first
+
+
+slideAt : Int -> Float -> WebViewer.Model -> WebViewer.Model
+slideAt ms level model =
+    WebViewer.onSlide (eventAt ms) WebViewer.Types.SeekBar level model |> Tuple.first
 
 
 {-| When what is playing started, and from how far into it, in ms.

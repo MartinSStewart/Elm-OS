@@ -24,7 +24,6 @@ module WebViewer exposing
     , onSlide
     , onTextInput
     , requestIdToString
-    , seek
     , stringToRequestId
     , textBlock
     , urlStyle
@@ -238,7 +237,6 @@ onClick event uiId model =
             ( updatePage model.number (playOrPause event.time) model, NoOutMsg )
 
         WebViewer.Types.SeekBar ->
-            -- Main moves the sound (`seek`).
             ( model, NoOutMsg )
 
         WebViewer.Types.PageLink ->
@@ -286,11 +284,49 @@ onKey event press model =
                 ( model, NoOutMsg )
 
 
-{-| There are no sliders to move.
+{-| The seek bar was moved: the sound goes there.
 -}
 onSlide : App.Event -> WebViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
-onSlide _ _ _ model =
-    ( model, NoOutMsg )
+onSlide event id level model =
+    case id of
+        WebViewer.Types.SeekBar ->
+            ( seek event.time level model, NoOutMsg )
+
+        WebViewer.Types.UrlInput ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.GoButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.BackButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.ForwardButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.ReloadButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.ArticleModeButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.TextModeButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.HtmlModeButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.PlayButton ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.TextViewport _ ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.HtmlViewport _ ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.PageLink ->
+            ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> WebViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
@@ -803,17 +839,16 @@ pauseShown now model =
     { model | page = updateSound (pause now) model.page }
 
 
-{-| A press on the seek bar, `x` UI pixels along its `width`: the sound goes there, and goes on
-playing if it was.
+{-| The sound goes to this level (0 to 1) of it, and goes on playing if it was.
 -}
-seek : Maybe Time.Posix -> { width : Int, x : Int } -> Model -> Model
-seek now { width, x } model =
+seek : Maybe Time.Posix -> Float -> Model -> Model
+seek now level model =
     updatePage
         model.number
         (updateSound
             (\sound ->
                 { sound
-                    | position = Quantity.multiplyBy (clamp 0 1 (toFloat x / toFloat (max 1 width))) (AudioFile.duration sound.file)
+                    | position = Quantity.multiplyBy level (AudioFile.duration sound.file)
                     , playingSince =
                         if isPlaying now sound then
                             now
@@ -1078,32 +1113,12 @@ viewSound now sound target =
                 )
             , Ui.colorText Color.dimTextColor (clock position ++ " / " ++ clock length)
             ]
-        , seekBar width (Quantity.ratio position (Quantity.max (Duration.milliseconds 1) length))
-        ]
-
-
-{-| A bar filled as far as the sound has played. A press on it moves the sound there.
--}
-seekBar : Int -> Float -> Ui.Element UiId
-seekBar width played =
-    let
-        height : Int
-        height =
-            12
-
-        part : Color -> Int -> List (Sprite.Triangle Units.UiPixels)
-        part color partWidth =
-            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = Coord.xy width height } Coord.origin (Coord.xy partWidth height)
-    in
-    Ui.elWithId (UiId.WebViewer WebViewer.Types.SeekBar)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles
-            { size = Coord.xy width height
-            , triangles =
-                part (Color.soundSeekBarColor False) width
-                    ++ part (Color.soundSeekBarColor True) (round (toFloat width * played))
+        , Ui.slider
+            { id = UiId.WebViewer WebViewer.Types.SeekBar
+            , width = Units.ui width
+            , level = Quantity.ratio position (Quantity.max (Duration.milliseconds 1) length)
             }
-        )
+        ]
 
 
 {-| Minutes and seconds: 1:05

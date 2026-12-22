@@ -54,7 +54,6 @@ module Color exposing
     , midiNoteBorderColor
     , midiPressedKeyColor
     , midiRollColor
-    , midiSeekBarColor
     , midiStartPointColor
     , midiUserKeyColor
     , multiply
@@ -63,7 +62,6 @@ module Color exposing
     , pressColor
     , recordingBackgroundColor
     , recordingColor
-    , recordingSeekBarColor
     , rgb
     , rgb255
     , rgba255
@@ -73,7 +71,7 @@ module Color exposing
     , scrollbarErrorMarkColor
     , scrollbarMarkColor
     , selectionColor
-    , soundSeekBarColor
+    , sliderColor
     , successColor
     , textColor
     , toInt
@@ -207,22 +205,11 @@ recordingBackgroundColor =
     rgba255 0 0 0 170
 
 
-{-| The media viewer's seek bar for a recording: the part played, and the rest.
+{-| A slider's line (Ui.slider): the part up to the mark, and the rest.
 -}
-recordingSeekBarColor : Bool -> Color
-recordingSeekBarColor played =
-    if played then
-        highlightColor
-
-    else
-        fillColor2
-
-
-{-| The bar that shows how far into a sound file the web viewer is: the part played, and the rest.
--}
-soundSeekBarColor : Bool -> Color
-soundSeekBarColor played =
-    if played then
+sliderColor : Bool -> Color
+sliderColor isBeforeMark =
+    if isBeforeMark then
         highlightColor
 
     else
@@ -633,17 +620,6 @@ midiKeyColor white_ =
 
     else
         rgb255 24 22 21
-
-
-{-| The MIDI app's bar that shows how far into the song it is: the part played, and the rest.
--}
-midiSeekBarColor : Bool -> Color
-midiSeekBarColor played =
-    if played then
-        midiChannelShade 1 0
-
-    else
-        fillColor2
 
 
 {-| The MIDI app's piano roll behind the notes: the lanes of the white keys, of the black
