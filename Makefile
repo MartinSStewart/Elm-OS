@@ -369,7 +369,9 @@ endef
 # elm/src/WireGen/Freeze.elm) and writes the migration, saying `Unimplemented` wherever
 # it needs someone to fill it in. The migration can call any of the copied code, such as
 # Evergreen.V<n>.HackerNews.init, and goes on compiling whatever happens to the code later.
-# Only what's needed is copied: the Model's types and what the migration uses. So run
+# Only what's needed is copied: the Model's types and what the migration uses, and, while
+# the migration still says `Unimplemented` anywhere, the starting values of the types that
+# changed or are new (an app's `init : Model`), ready for it to use. So run
 # `make migration` again after writing the migration: while the newest version isn't
 # committed, it's copied again from the code as it is now, with what the migration uses
 # now, and the migration is left as it is (but for the names of shared modules, below).
@@ -488,7 +490,19 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	test ! -e $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Leaf.elm
 	grep -q "leaf = old.leaf" $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	grep -q "Interned.intern" $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
+	# It has the starting value of the type that changed, and what that uses, but no value
+	# of a type that didn't, nor one that would have it copy Nest.Leaf.
+	grep -q "^start : Inner" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
+	grep -q "^one : " $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
+	! grep -q "^leaf : \|^hidden : " $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
 	cd $(BUILD)/wire-freeze-test && $(ECO) make src/Evergreen/Migrate/V2.elm --output=/dev/null
+	# Freezing version 2 again keeps it while the migration has a hole to fill in.
+	cp $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm $(BUILD)/wire-freeze-test/migration
+	sed -i 's/leaf = old.leaf/leaf = Unimplemented {- a hole -}/' $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
+	rm -r $(BUILD)/wire-freeze-test/src/Evergreen/V2
+	$(WIRE_FREEZE_TEST) --version 2
+	grep -q "^start : Inner" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
+	mv $(BUILD)/wire-freeze-test/migration $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	# A migration that calls a function of Nest.Leaf that version 1's copy doesn't have
 	# gets a supplement (version 2's Nest.Leaf, with only that function), and its names
 	# for what's shared become version 1's.
@@ -497,6 +511,8 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	rm -r $(BUILD)/wire-freeze-test/src/Evergreen/V2
 	$(WIRE_FREEZE_TEST) --version 2
 	! grep -q "^type" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Leaf.elm
+	# With no holes left, version 2 has only what the migration uses.
+	! grep -q "^start" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
 	grep -q "^leaf : Evergreen.V1.Nest.Leaf.Leaf" $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	cd $(BUILD)/wire-freeze-test && $(ECO) make src/Evergreen/Migrate/V2.elm --output=/dev/null
 	# A reference to a type its own module doesn't define (it moved) is reported as missing,
@@ -519,6 +535,7 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	  --entry ElmOs --config WireApp.config --model WireApp.Model --msg WireApp.Msg --freeze-local $(BUILD)/wire-local/running
 	test -e $(BUILD)/wire-local/in/Evergreen/Local/WireApp.elm
 	test -e $(BUILD)/wire-local/in/Evergreen/LocalNew/WireApp.elm
+	grep -q "^init : Model" $(BUILD)/wire-local/in/Evergreen/LocalNew/WireApp.elm
 	grep -q "Unimplemented" $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
 	sed -i 's/Unimplemented {- was Int, is Float -}/toFloat old.int/' $(BUILD)/wire-local/in/Evergreen/Migrate/Local.elm
 	$(BUILD)/wire-tool --src $(BUILD)/wire-local/in --out $(BUILD)/wire-local/src --runtime elm/src/Wire.elm \

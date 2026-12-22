@@ -4410,7 +4410,8 @@ describeChanges old new =
 {-| `make migration`: freezes the program as version `version` (by default the one
 after the newest frozen one): a copy of every module in Evergreen.V<version> (see
 Freeze.elm), and the migration to it from the version before, as far as tools/wire
-can write it, unless that version doesn't exist or the migration already does. The
+can write it, unless that version doesn't exist or the migration already does. While the
+migration has holes to fill in, the copy has the types' starting values too. The
 files to add to the source directory.
 
 With no frozen version yet, the version is the first.
@@ -4476,14 +4477,17 @@ freezeWith original givenVersion _ modules modelKey _ _ =
                 |> List.filter (\m -> not (isFrozen m.name))
                 |> List.concatMap (\m -> Dict.keys m.types |> List.filterMap (unsavedValue m) |> List.filter (not << startsUpper) |> List.map (Tuple.pair m.name))
 
+        writesMigration =
+            List.member (version - 1) versions && not (Dict.member (migrationModule version) modules)
+
         frozen =
             Freeze.freeze version
                 program
                 earlier
-                { modules = rootModules, names = modelKey :: unsavedRoots, always = [ Tuple.first modelKey ] }
+                { modules = rootModules, names = modelKey :: unsavedRoots, always = [ Tuple.first modelKey ], startingValues = writesMigration || List.any (.source >> hasHoles) rootModules }
 
         migration =
-            if List.member (version - 1) versions && not (Dict.member (migrationModule version) modules) then
+            if writesMigration then
                 [ migrationFile defs used modelKey (version - 1) frozen.homes ]
 
             else
@@ -4573,7 +4577,7 @@ freezeLocal options running program =
                             reach defs (usedParams defs) [ ( modelKey, keyName modelKey ) ] Set.empty []
                     in
                     if List.isEmpty reachErrors then
-                        Ok (Freeze.freezeLocal (programSources runningOriginal.modules) { modules = [], names = modelKey :: unsavedRootsOf runningOriginal.modules, always = [ Tuple.first modelKey ] })
+                        Ok (Freeze.freezeLocal (programSources runningOriginal.modules) { modules = [], names = modelKey :: unsavedRootsOf runningOriginal.modules, always = [ Tuple.first modelKey ], startingValues = False })
 
                     else
                         Err (List.reverse reachErrors)
@@ -4602,7 +4606,7 @@ freezeLocal options running program =
                                             , Freeze.freezeLocalNew
                                                 (programSources programOriginal.modules)
                                                 (List.map toFreezeSource (Dict.values localParsed.modules))
-                                                { modules = rootModules, names = modelKey :: unsavedRootsOf programOriginal.modules, always = [ Tuple.first modelKey ] }
+                                                { modules = rootModules, names = modelKey :: unsavedRootsOf programOriginal.modules, always = [ Tuple.first modelKey ], startingValues = List.isEmpty existingMigration || List.any (.source >> hasHoles) rootModules }
                                             )
                                     )
                                     |> Tuple.second
@@ -4962,7 +4966,9 @@ migrationFile defs used modelKey old newHomes =
              , ""
              , "tools/wire (`make migration`) wrote this. Where it couldn't tell what to do, it"
              , "wrote `Unimplemented`, which doesn't compile: replace each one. The rest is"
-             , "yours to change too; it's only ever written once."
+             , "yours to change too; it's only ever written once. Starting values of the types that"
+             , "changed or are new, such as an app's `init : Model`, are there to use, as"
+             , "`Evergreen.V" ++ String.fromInt mig.new ++ ".<Module>.init`; `make migration` drops the unused ones once this is filled in."
              ]
                 ++ (if List.isEmpty shared then
                         []
@@ -5198,6 +5204,14 @@ balanced s =
         0
         s
         == 0
+
+
+{-| Whether a migration's text still has a `hole` to fill in. (Its comments name the
+word too, so the word alone isn't one.)
+-}
+hasHoles : String -> Bool
+hasHoles migration =
+    String.contains "Unimplemented {-" migration
 
 
 hole : String -> String

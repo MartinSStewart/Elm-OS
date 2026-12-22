@@ -116,9 +116,13 @@ Evergreen does, so a Model saved by an older build is migrated rather than lost:
    Dicts, Maybes and the like); where it can't (a new field, a variant that's gone, a type that
    changed) it writes `Unimplemented`, which doesn't compile.
 3. Replace each `Unimplemented`. The migration can call the program's own code as it is now,
-   frozen: `Evergreen.V<n+1>.HackerNews.init`, say, rather than a copy written out by hand. Then
-   run `make migration` again: while version n+1 isn't committed, it copies the program again from
+   frozen: `Evergreen.V<n+1>.HackerNews.init`, say, rather than a copy written out by hand. The
+   starting values of the types that changed or are new are there already: every value whose
+   signature is just the type (`init : Model`), in the type's own module or its parent
+   (`VectorEditor` for `VectorEditor.Types`), with what it uses. Then run
+   `make migration` again: while version n+1 isn't committed, it copies the program again from
    the code as it is now, with whatever the migration calls, and leaves the migration as it is.
+   Starting values the migration doesn't use go once it has no `Unimplemented` left.
 4. Build, and commit the change, the frozen version and the migration together. Run
    `make check-migration` (or `make check`) before committing: a commit without its migration
    fails CI, so `deployed` doesn't move to it.
