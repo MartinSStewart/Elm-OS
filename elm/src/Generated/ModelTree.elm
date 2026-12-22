@@ -5984,6 +5984,9 @@ tree_Lichess_Types_ComputerId put value =
         Lichess.Types.CancelResignGame ->
             ModelTree.variant "CancelResignGame" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
 
+        Lichess.Types.TakeBack ->
+            ModelTree.variant "TakeBack" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
         Lichess.Types.NewGame ->
             ModelTree.variant "NewGame" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
 
@@ -6020,6 +6023,9 @@ args_Lichess_Types_ComputerId put value i =
         Lichess.Types.CancelResignGame ->
             ModelTree.noChild i
 
+        Lichess.Types.TakeBack ->
+            ModelTree.noChild i
+
         Lichess.Types.NewGame ->
             ModelTree.noChild i
 
@@ -6035,6 +6041,7 @@ names_Lichess_Types_ComputerId =
     , "StartGame"
     , "ResignGame"
     , "CancelResignGame"
+    , "TakeBack"
     , "NewGame"
     , "LeaveGame"
     ]
@@ -6064,6 +6071,9 @@ choose_Lichess_Types_ComputerId put i =
             ModelTree.apply put Lichess.Types.CancelResignGame
 
         7 ->
+            ModelTree.apply put Lichess.Types.TakeBack
+
+        8 ->
             ModelTree.apply put Lichess.Types.NewGame
 
         _ ->

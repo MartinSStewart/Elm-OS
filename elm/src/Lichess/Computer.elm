@@ -510,11 +510,73 @@ onClick now id model =
         Lichess.Types.CancelResignGame ->
             ( { model | game = Maybe.map (\game -> { game | confirmResign = False }) model.game }, [] )
 
+        Lichess.Types.TakeBack ->
+            ( { model | game = Maybe.map takeBack model.game }, [] )
+
         Lichess.Types.NewGame ->
             ( { model | game = Nothing, settingUp = True }, [] )
 
         Lichess.Types.LeaveGame ->
             ( { model | game = Nothing, settingUp = False }, [] )
+
+
+{-| How many moves `takeBack` undoes: the player's last one, and the computer's answer to it
+if there is one. Nothing if the player hasn't moved, or lost on time, as the clock would
+still be out.
+-}
+takeBackCount : Game -> Maybe Int
+takeBackCount game =
+    let
+        count : Int
+        count =
+            if game.position.turn == game.side then
+                2
+
+            else
+                1
+
+        outOfTime : Bool
+        outOfTime =
+            case game.clock of
+                Just clock ->
+                    clock.white == 0 || clock.black == 0
+
+                Nothing ->
+                    False
+    in
+    if List.length game.moves >= count && not outOfTime then
+        Just count
+
+    else
+        Nothing
+
+
+{-| Puts the board back to before the player's last move. The clock stays as it is, and a
+move the computer is looking for is ignored when it comes.
+-}
+takeBack : Game -> Game
+takeBack game =
+    case takeBackCount game of
+        Just count ->
+            case List.drop (count - 1) game.earlier of
+                position :: earlier ->
+                    { game
+                        | moves = List.drop count game.moves
+                        , position = position
+                        , earlier = earlier
+                        , thinking = Nothing
+                        , selected = Nothing
+                        , promoting = Nothing
+                        , premove = Nothing
+                        , result = Nothing
+                        , confirmResign = False
+                    }
+
+                [] ->
+                    game
+
+        Nothing ->
+            game
 
 
 onTextInput : Lichess.Types.ComputerId -> String -> Model -> Model
@@ -670,6 +732,14 @@ gameView game =
 
                 Nothing ->
                     Ui.empty
+
+        takeBackButton =
+            case takeBackCount game of
+                Just _ ->
+                    button Lichess.Types.TakeBack "Take back"
+
+                Nothing ->
+                    Ui.empty
     in
     Ui.column 8
         [ Ui.text ("Computer (" ++ levelName game.level ++ ")")
@@ -683,9 +753,12 @@ gameView game =
         , Ui.text "You"
         , clockView game.side
         , if game.result /= Nothing then
-            Ui.row 6
-                [ button Lichess.Types.NewGame "New game"
-                , button Lichess.Types.LeaveGame "Back"
+            Ui.column 6
+                [ Ui.row 6
+                    [ button Lichess.Types.NewGame "New game"
+                    , button Lichess.Types.LeaveGame "Back"
+                    ]
+                , takeBackButton
                 ]
 
           else if game.promoting /= Nothing then
@@ -698,7 +771,10 @@ gameView game =
                 ]
 
           else
-            button Lichess.Types.ResignGame "Resign"
+            Ui.row 6
+                [ button Lichess.Types.ResignGame "Resign"
+                , takeBackButton
+                ]
         ]
 
 
