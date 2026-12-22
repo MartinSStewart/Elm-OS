@@ -3,7 +3,6 @@ module Code exposing
     , OutMsg(..)
     , actionsKey
     , afterEvent
-    , appSize
     , awaitedCommit
     , buildUpdate
     , changeDrawings
@@ -47,6 +46,7 @@ module Code exposing
     , uncommittedChanges
     , uncommittedModules
     , view
+    , windowSizes
     )
 
 {-| The Code app: Elm OS's own Elm modules, coloured as code (ElmSyntax.elm), to read
@@ -98,6 +98,8 @@ import History.Diff
 import Json.Encode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import Set exposing (Set)
@@ -3239,14 +3241,9 @@ load name uiState model =
 -- VIEW
 
 
-{-| How big the window can be.
--}
-appSize : App.Limits
-appSize =
-    { min = Coord.xy (sidebarWidth + 400) 250
-    , preferred = Coord.xy 900 (chrome + 30 * lineHeight)
-    , max = Coord.xy 1600 100000
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
 lineHeight : Int

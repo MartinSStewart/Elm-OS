@@ -21,6 +21,7 @@ module AsciiCollab exposing
     , webSocketOpened
     , webSocketsOpen
     , wheel
+    , windowSizes
     )
 
 {-| ascii-collab.app (github.com/MartinSStewart/ascii-collab) in Elm OS: an endless grid
@@ -65,6 +66,8 @@ import Dict
 import Effect exposing (Effect)
 import Hex
 import Keyboard
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity(..))
 import SeqSet
 import Sprite
@@ -871,6 +874,11 @@ localChange change model =
 
 
 -- VIEW
+
+
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen, Layout.EighthScreen ]
 
 
 view : UiId -> Coord Units.UiPixels -> Bool -> Model -> Ui.Element UiId

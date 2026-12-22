@@ -2,7 +2,7 @@ module Main exposing (Model, Msg, PowerAction, ScreenCapture, persistConfig)
 
 {-| Elm OS: a mouse cursor, a toolbar with a clock, and apps that open from the toolbar,
 drawn by the UI framework (Ui.elm, from town-collab). Each open app gets a window, laid
-out automatically by its size limits (Layout.elm, `windows`). Among them: the debug app,
+out automatically by the sizes it can be (Layout.elm, `windows`). Among them: the debug app,
 the network app (wired Ethernet: plug in a cable; wifi: pick a network, type its
 password, join it; networks joined before are joined again by themselves), the weather
 once either is connected, and a calculator (Calculator.elm).
@@ -67,6 +67,7 @@ import Json.Decode
 import Json.Encode
 import Keyboard
 import LargeData
+import Layout
 import Lichess
 import Lichess.Computer
 import Lichess.Types
@@ -492,6 +493,9 @@ type alias Model =
     , -- The apps open, oldest first, and the display each shows on, by Display.name; the
       -- main one if it isn't connected.
       appDisplays : SeqDict UiId.App String
+    , -- Where the window of each app was on its display when an app last opened or closed.
+      -- Apps not in it get a place (Layout.elm).
+      windowSlots : SeqDict UiId.App Layout.Slot
     , mouse : Coord Units.DevicePixels
     , colorIndex : Int
     , pressed : Bool
@@ -670,6 +674,7 @@ init : Model
 init =
     { displays = []
     , appDisplays = SeqDict.empty
+    , windowSlots = SeqDict.empty
     , mouse = Coord.xy 320 240
     , colorIndex = 0
     , pressed = False
@@ -3069,22 +3074,37 @@ textChanged id text model =
 
 
 {-| Opens an app on a display, as the newest window there, and lets it know
-(`onAppOpen`). An app that is open already only moves.
+(`onAppOpen`). An app that is open already only moves. The other windows there make room for
+it, and the apps there is no room for any more close.
 -}
 openApp : UiId.App -> Display -> Model -> ( Model, List Effect )
 openApp app display model =
     let
         moved : Model
         moved =
-            { model
-                | appDisplays = SeqDict.remove app model.appDisplays |> SeqDict.insert app display.name
-            }
-    in
-    if appIsOpen app model then
-        ( moved, [] )
+            keepWindowSlots
+                { model
+                    | appDisplays = SeqDict.remove app model.appDisplays |> SeqDict.insert app display.name
+                    , windowSlots = SeqDict.remove app model.windowSlots
+                }
 
-    else
-        onAppOpen app moved
+        noRoomFor : List UiId.App
+        noRoomFor =
+            SeqDict.keys moved.appDisplays
+                |> List.filter (\other -> (displayOf other moved).id == display.id && not (shownOn display other moved))
+
+        closeNext : UiId.App -> ( Model, List Effect ) -> ( Model, List Effect )
+        closeNext other ( soFar, effects ) =
+            closeApp other soFar |> Tuple.mapSecond (\more -> effects ++ more)
+    in
+    List.foldl closeNext
+        (if appIsOpen app model then
+            ( moved, [] )
+
+         else
+            onAppOpen app moved
+        )
+        noRoomFor
 
 
 {-| Closes an app, if it is open, and lets it know (`onAppClose`). Keys stop going to it.
@@ -3094,7 +3114,7 @@ closeApp app model =
     if appIsOpen app model then
         onAppClose
             app
-            { model
+            ({ model
                 | appDisplays = SeqDict.remove app model.appDisplays
                 , pictureZoom = PictureZoom.closeIn app model.pictureZoom
                 , uiState =
@@ -3103,7 +3123,9 @@ closeApp app model =
 
                     else
                         model.uiState
-            }
+             }
+                |> keepWindowSlots
+            )
 
     else
         ( model, [] )
@@ -5535,17 +5557,40 @@ showDebug model =
 
 
 {-| Where each app open on a display goes, in UI pixels from the display's top left
-corner: laid out by Layout.elm under the toolbar, in the order they were opened (the
-ones open from the start first). The oldest are left out when there isn't room for them
-all; they stay open, and their toolbar buttons bring them back.
+corner, in the order they were opened. An app only is without a window when a display was
+unplugged and the one its apps show on instead has no room for them all.
 -}
 windows : Model -> Display -> List ( UiId.App, Bounds Units.UiPixels )
 windows model display =
+    slotsOn display model
+        |> List.map (\( app, slot ) -> ( app, Layout.bounds windowGap (Display.uiSize display) slot ))
+
+
+slotsOn : Display -> Model -> List ( UiId.App, Layout.Slot )
+slotsOn display model =
     SeqDict.keys model.appDisplays
         |> List.filter (\app -> (displayOf app model).id == display.id)
-        |> List.map (\app -> ( app, (appConfig app model).limits ))
-        |> App.layout windowGap (Display.uiSize display)
-        |> List.map (\( app, bounds ) -> ( app, { topLeft = bounds.topLeft, bottomRight = bounds.bottomRight } ))
+        |> List.map
+            (\app -> { app = app, sizes = (appConfig app model).sizes, slot = SeqDict.get app model.windowSlots })
+        |> Layout.arrange
+
+
+{-| Notes where the windows are now, so they stay there when an app opens or closes. The
+windows of a display that isn't connected keep the place they had on it.
+-}
+keepWindowSlots : Model -> Model
+keepWindowSlots model =
+    let
+        now : SeqDict UiId.App Layout.Slot
+        now =
+            List.concatMap (\display -> slotsOn display model) model.displays
+                |> List.filter (\( app, _ ) -> SeqDict.get app model.appDisplays == Just (displayOf app model).name)
+                |> SeqDict.fromList
+    in
+    { model
+        | windowSlots =
+            SeqDict.union now (SeqDict.filter (\app _ -> appIsOpen app model) model.windowSlots)
+    }
 
 
 {-| Whether an app has a window on a display: it is open there, and there was room for it.
@@ -5555,7 +5600,7 @@ shownOn display app model =
     List.any (\( windowApp, _ ) -> windowApp == app) (windows model display)
 
 
-{-| Space between windows, and around them.
+{-| Space between windows.
 -}
 windowGap : Int
 windowGap =
@@ -6907,44 +6952,41 @@ appConfig app model =
         UiId.AboutApp ->
             { name = "About"
             , view =
-                \_ ->
+                \size ->
                     About.view
                         closeButton
+                        size
                         { commit = Maybe.map .commit model.system
                         , kernel = Maybe.map .kernel model.system
                         , cpu = Maybe.map .cpu model.system
                         , memTotalMb = Maybe.map .memTotal model.stats
                         , graphics = Maybe.map .name model.renderer
                         }
-            , limits = About.limits
+            , sizes = About.windowSizes
             }
 
         UiId.NewsApp ->
             { name = "News"
             , view = \size -> News.view model.lazyCache (Coord.x size) (Coord.y size) model.news
-            , limits = { min = Coord.xy 500 300, preferred = Coord.xy 800 1100, max = Coord.xy 1000 100000 }
+            , sizes = News.windowSizes
             }
 
         UiId.HackerNewsApp ->
             { name = "Hacker News"
             , view = \size -> HackerNews.view closeButton model.lazyCache size model.hackerNews
-            , limits =
-                { min = Coord.xy 400 300
-                , preferred = Coord.xy HackerNews.maxWindowWidth 1100
-                , max = Coord.xy HackerNews.maxWindowWidth 100000
-                }
+            , sizes = HackerNews.windowSizes
             }
 
         UiId.EmailApp ->
             { name = "Email"
             , view = \size -> Email.view closeButton size model.email
-            , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 700, max = Coord.xy 1200 100000 }
+            , sizes = Email.windowSizes
             }
 
         UiId.WebViewerApp ->
             { name = "Web viewer"
             , view = \size -> WebViewer.view closeButton model.lazyCache model.savedPictures size model.time model.webViewer
-            , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 900, max = Coord.xy 1400 100000 }
+            , sizes = WebViewer.windowSizes
             }
 
         UiId.AsciiCollabApp ->
@@ -6956,36 +6998,37 @@ appConfig app model =
                         size
                         (model.uiState.focus == Just (UiId.AsciiCollab AsciiCollab.Types.GridArea))
                         model.asciiCollab
-            , limits = { min = Coord.xy 400 300, preferred = Coord.xy 1200 800, max = Coord.xy 100000 100000 }
+            , sizes = AsciiCollab.windowSizes
             }
 
         UiId.CalculatorApp ->
             { name = "Calculator"
             , view =
-                \_ ->
+                \size ->
                     Calculator.view
                         closeButton
                         (Maybe.andThen appOf model.uiState.focus == Just UiId.CalculatorApp)
+                        size
                         model.calculator
-            , limits = Calculator.appSize
+            , sizes = Calculator.windowSizes
             }
 
         UiId.TicTacToeApp ->
             { name = "Tic Tac Toe"
-            , view = \_ -> TicTacToe.view closeButton model.ticTacToe
-            , limits = TicTacToe.appSize
+            , view = \size -> TicTacToe.view closeButton size model.ticTacToe
+            , sizes = TicTacToe.windowSizes
             }
 
         UiId.PaintApp ->
             { name = "Paint"
             , view = \size -> Paint.view closeButton model.lazyCache size (mouseInWindow UiId.PaintApp model) (shownUsages Drawing.Painted model) model.paint
-            , limits = Paint.limits
+            , sizes = Paint.windowSizes
             }
 
         UiId.VectorEditorApp ->
             { name = "Vector editor"
             , view = \size -> VectorEditor.view closeButton size (shownUsages Drawing.Vector model) model.vectorEditor
-            , limits = VectorEditor.limits
+            , sizes = VectorEditor.windowSizes
             }
 
         UiId.EditorApp ->
@@ -6993,7 +7036,7 @@ appConfig app model =
             , view =
                 \size ->
                     Editor.view closeButton size (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState)
-            , limits = Editor.limits
+            , sizes = Editor.windowSizes
             }
 
         UiId.CodeApp ->
@@ -7012,13 +7055,13 @@ appConfig app model =
                         (model.uiState.focus == Just (UiId.Code Code.Types.Input))
                         model.typeCheck
                         model.code
-            , limits = Code.appSize
+            , sizes = Code.windowSizes
             }
 
         UiId.DebugApp ->
             { name = "Debug"
             , view = DebugInfo.view closeButton model
-            , limits = DebugInfo.limits
+            , sizes = DebugInfo.windowSizes
             }
 
         UiId.NetworkApp ->
@@ -7028,37 +7071,37 @@ appConfig app model =
                     closeButton
                     (String.length (Maybe.withDefault "" (Network.typedPassword model.uiState)) <= 63)
                     model.network
-            , limits = Network.limits
+            , sizes = Network.windowSizes
             }
 
         UiId.WeatherApp ->
             { name = "Weather"
             , view = Weather.view closeButton (Network.isOnline model.network) model.weather
-            , limits = Weather.limits
+            , sizes = Weather.windowSizes
             }
 
         UiId.InstallApp ->
             { name = "Install"
             , view = Install.view closeButton model.install
-            , limits = Install.appSize
+            , sizes = Install.windowSizes
             }
 
         UiId.ModelViewerApp ->
             { name = "Model viewer"
             , view = ModelViewer.view closeButton (modelTree model) model.modelViewer
-            , limits = ModelViewer.appSize
+            , sizes = ModelViewer.windowSizes
             }
 
         UiId.MidiViewerApp ->
             { name = "MIDI viewer"
             , view = \size -> MidiViewer.view closeButton size model.time model.midiViewer
-            , limits = MidiViewer.limits
+            , sizes = MidiViewer.windowSizes
             }
 
         UiId.HistoryApp ->
             { name = "History"
             , view = History.view closeButton model.lazyCache (historyContext model) model.history
-            , limits = History.appSize
+            , sizes = History.windowSizes
             }
 
         UiId.MediaViewerApp ->
@@ -7074,75 +7117,67 @@ appConfig app model =
                         size
                         model.media
                         model.mediaViewer
-            , limits = { min = Coord.xy 800 400, preferred = Coord.xy 1200 900, max = Coord.xy 100000 100000 }
+            , sizes = MediaViewer.windowSizes
             }
 
         UiId.LichessApp ->
             { name = "Lichess"
             , view = \size -> Lichess.view closeButton size model.time model.lichess
-            , limits = Lichess.limits
+            , sizes = Lichess.windowSizes
             }
 
         UiId.BlueskyApp ->
             { name = "Bluesky"
             , view = \size -> Bluesky.view closeButton model.savedPictures size model.time model.bluesky
-            , limits =
-                { min = Coord.xy 500 300
-                , preferred = Coord.xy Bluesky.maxWindowWidth 1100
-                , max = Coord.xy Bluesky.maxWindowWidth 100000
-                }
+            , sizes = Bluesky.windowSizes
             }
 
         UiId.BlogsApp ->
             { name = "Blogs"
             , view = \size -> Blogs.view closeButton model.lazyCache model.savedPictures size model.blogs
-            , limits = Blogs.limits
+            , sizes = Blogs.windowSizes
             }
 
         UiId.RedditApp ->
             { name = "Reddit"
             , view = \size -> Reddit.view closeButton model.savedPictures size model.time model.reddit
-            , limits =
-                { min = Coord.xy 500 300
-                , preferred = Coord.xy Reddit.maxWindowWidth 1100
-                , max = Coord.xy Reddit.maxWindowWidth 100000
-                }
+            , sizes = Reddit.windowSizes
             }
 
         UiId.GameBoyApp ->
             { name = "Game Boy"
             , view = \size -> GameBoy.view closeButton size model.gameBoy
-            , limits = GameBoy.limits
+            , sizes = GameBoy.windowSizes
             }
 
         UiId.MapApp ->
             { name = "Map"
             , view = \size -> Map.view closeButton size model.map
-            , limits = Map.limits
+            , sizes = Map.windowSizes
             }
 
         UiId.WikipediaApp ->
             { name = "Wikipedia"
             , view = \size -> Wikipedia.view closeButton model.lazyCache model.savedPictures size model.wikipedia
-            , limits = Wikipedia.limits
+            , sizes = Wikipedia.windowSizes
             }
 
         UiId.MusicApp ->
             { name = "Music"
             , view = \size -> Music.view model.time closeButton size model.music
-            , limits = Music.limits
+            , sizes = Music.windowSizes
             }
 
         UiId.SpreadsheetApp ->
             { name = "Spreadsheet"
             , view = \size -> Spreadsheet.view closeButton size model.spreadsheet
-            , limits = Spreadsheet.limits
+            , sizes = Spreadsheet.windowSizes
             }
 
         UiId.SyncthingApp ->
             { name = "Syncthing"
             , view = \size -> Syncthing.view closeButton size model.syncthing
-            , limits = Syncthing.limits
+            , sizes = Syncthing.windowSizes
             }
 
 

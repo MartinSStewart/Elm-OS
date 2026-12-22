@@ -29,6 +29,7 @@ module WebViewer exposing
     , urlStyle
     , view
     , viewImage
+    , windowSizes
     )
 
 {-| The website viewer: type an address, and it fetches the page and shows it as the
@@ -56,6 +57,8 @@ import Duration exposing (Duration)
 import Effect
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity
 import SavedPictures
 import Sprite
@@ -873,6 +876,11 @@ urlStyle windowSize =
     , width = Units.ui (max 100 (Coord.xRaw windowSize - 2 * windowPadding - goButtonWidth - gap - 8))
     , masked = False
     }
+
+
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
 view : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId

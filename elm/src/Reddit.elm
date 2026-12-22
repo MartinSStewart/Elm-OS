@@ -13,7 +13,6 @@ module Reddit exposing
     , gotHttpRequest
     , gotPicture
     , init
-    , maxWindowWidth
     , mediaListed
     , onAppClose
     , onAppOpen
@@ -25,6 +24,7 @@ module Reddit exposing
     , stringToRequestId
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The Reddit app: reads Reddit as the person logged in to it.
@@ -45,6 +45,8 @@ import Effect
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Reddit.Api
 import Reddit.Types
 import SavedPictures
@@ -838,11 +840,6 @@ setPicture number state model =
 -- VIEW
 
 
-maxWindowWidth : Int
-maxWindowWidth =
-    700
-
-
 windowPadding : Int
 windowPadding =
     4
@@ -888,6 +885,11 @@ textInputStyle =
 cookieStyle : TextInput.Style
 cookieStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 250, masked = True }
+
+
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
 
 
 view : UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId

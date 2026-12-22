@@ -1,4 +1,4 @@
-module DebugInfo exposing (Info, OutMsg(..), limits, notices, onAppClose, onAppOpen, onClick, onKey, onTextInput, view)
+module DebugInfo exposing (Info, OutMsg(..), notices, onAppClose, onAppOpen, onClick, onKey, onTextInput, view, windowSizes)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
@@ -14,6 +14,8 @@ import Coord exposing (Coord)
 import DebugInfo.Types
 import Display exposing (Display)
 import HostMessage
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
 import SoundVolume
 import Sprite
@@ -51,11 +53,9 @@ type alias Info a =
     }
 
 
-{-| The app's window size.
--}
-limits : App.Limits
-limits =
-    App.fixed (Coord.xy 600 760)
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen []
 
 
 {-| A label and its value, on as many lines as the value needs.

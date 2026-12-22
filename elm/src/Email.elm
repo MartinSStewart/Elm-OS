@@ -22,6 +22,7 @@ module Email exposing
     , tlsData
     , tlsOpened
     , view
+    , windowSizes
     )
 
 {-| The email app: link an account, then list the inbox and read messages. Read only:
@@ -49,6 +50,8 @@ import Effect exposing (Effect)
 import Email.Imap
 import Email.Types
 import Keyboard
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
 import Sprite
 import TextInput
@@ -1022,6 +1025,11 @@ inputStyle =
 passwordStyle : TextInput.Style
 passwordStyle =
     { inputStyle | masked = True }
+
+
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
 
 
 view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId

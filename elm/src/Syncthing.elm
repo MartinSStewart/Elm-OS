@@ -17,7 +17,6 @@ module Syncthing exposing
     , OutMsg(..)
     , certificateMade
     , init
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -32,6 +31,7 @@ module Syncthing exposing
     , tlsPeerOpened
     , udpPacket
     , view
+    , windowSizes
     )
 
 {-| The Syncthing app: gets files from the folders that your other devices share with Syncthing
@@ -61,6 +61,8 @@ import Coord exposing (Coord)
 import Effect exposing (Effect)
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import SeqDict exposing (SeqDict)
 import Syncthing.DeviceId
 import Syncthing.Protobuf
@@ -1697,11 +1699,9 @@ onTextInput _ id text model =
 -- VIEW
 
 
-{-| How big the window can be.
--}
-limits : App.Limits
-limits =
-    { min = Coord.xy 340 300, preferred = Coord.xy 480 560, max = Coord.xy 800 1200 }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.QuarterScreen [ Layout.EighthScreen ]
 
 
 {-| How the text box looks (Main reads it to select text with the mouse).

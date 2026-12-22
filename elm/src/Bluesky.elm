@@ -10,7 +10,6 @@ module Bluesky exposing
     , gotHttpRequest
     , gotPicture
     , init
-    , maxWindowWidth
     , onAppClose
     , onAppOpen
     , onClick
@@ -21,6 +20,7 @@ module Bluesky exposing
     , stringToRequestId
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The Bluesky app: reads Bluesky without an account. It starts on the popular posts; a
@@ -40,6 +40,8 @@ import Effect
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import SavedPictures
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
@@ -806,11 +808,6 @@ pixelsFor url model =
 -- VIEW
 
 
-maxWindowWidth : Int
-maxWindowWidth =
-    700
-
-
 windowPadding : Int
 windowPadding =
     4
@@ -846,6 +843,11 @@ pictureBox =
 textInputStyle : TextInput.Style
 textInputStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 250, masked = False }
+
+
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
 
 
 view : UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId

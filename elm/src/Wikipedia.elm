@@ -9,7 +9,6 @@ module Wikipedia exposing
     , gotHttpRequest
     , gotPicture
     , init
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -20,6 +19,7 @@ module Wikipedia exposing
     , stringToRequestId
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The Wikipedia app: search, read articles with their pictures, follow their links, go
@@ -39,6 +39,8 @@ import Effect
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import SavedPictures
 import Sprite
 import TextInput
@@ -582,17 +584,9 @@ setImage index state page =
 -- VIEW
 
 
-maxWindowWidth : Int
-maxWindowWidth =
-    800
-
-
-limits : App.Limits
-limits =
-    { min = Coord.xy 400 300
-    , preferred = Coord.xy maxWindowWidth 1100
-    , max = Coord.xy maxWindowWidth 100000
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
 
 
 windowPadding : Int

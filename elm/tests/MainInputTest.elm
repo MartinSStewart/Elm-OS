@@ -78,6 +78,18 @@ typedInEditor newerApps =
         |> .text
 
 
+{-| Opens Paint from the app list: P, A, I, N, T, Enter.
+-}
+openPaint : Main.Model -> Main.Model
+openPaint model =
+    send
+        (List.concatMap
+            (\key -> [ HostMessage.Key key True False, HostMessage.Key key False False ])
+            [ 25, 30, 23, 49, 20, 28 ]
+        )
+        { model | showAppList = True }
+
+
 suite : Test
 suite =
     Test.describe "Which app input reaches"
@@ -91,5 +103,17 @@ suite =
             (\_ ->
                 typedInEditor [ UiId.CodeApp, UiId.PaintApp, UiId.HackerNewsApp, UiId.WebViewerApp, UiId.VectorEditorApp ]
                     |> Expect.equal ""
+            )
+        , Test.test "opening an app closes the oldest one when they can't all have a window"
+            (\_ ->
+                (withApps [ UiId.DebugApp, UiId.VectorEditorApp ] |> openPaint).appDisplays
+                    |> SeqDict.keys
+                    |> Expect.equal [ UiId.VectorEditorApp, UiId.PaintApp ]
+            )
+        , Test.test "an app that can be smaller makes room for a new one, and isn't closed"
+            (\_ ->
+                (withApps [ UiId.HackerNewsApp, UiId.CalculatorApp ] |> openPaint).appDisplays
+                    |> SeqDict.keys
+                    |> Expect.equal [ UiId.HackerNewsApp, UiId.CalculatorApp, UiId.PaintApp ]
             )
         ]

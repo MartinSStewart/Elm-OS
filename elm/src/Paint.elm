@@ -8,7 +8,6 @@ module Paint exposing
     , endPan
     , endStroke
     , init
-    , limits
     , nameStyle
     , onAppClose
     , onAppOpen
@@ -30,6 +29,7 @@ module Paint exposing
     , undo
     , view
     , wheel
+    , windowSizes
     )
 
 {-| A paint program: pick a colour, a brush and a tool, and draw on the canvas with the mouse.
@@ -65,6 +65,8 @@ import Hex
 import Image exposing (Image)
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Paint.ColorSpace
 import Paint.Types
 import Set exposing (Set)
@@ -2259,19 +2261,6 @@ brushButton model radius =
         )
 
 
-{-| The window's sizes: at least what the sidebar and a bit of canvas need, and as much as
-there is room for.
--}
-limits : App.Limits
-limits =
-    let
-        sidebarHeight =
-            Coord.yRaw (Ui.size (sidebar Nothing init))
-
-        titleHeight =
-            Coord.yRaw (Ui.size (title UiId.DummyId init 1000))
-    in
-    { min = Coord.xy (16 + sidebarWidth + gap + 200) (max 300 (16 + titleHeight + gap + sidebarHeight))
-    , preferred = Coord.xy 1100 800
-    , max = Coord.xy 100000 100000
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen ]

@@ -1,4 +1,4 @@
-module Editor exposing (OutMsg(..), limits, onAppClose, onAppOpen, onClick, onKey, onTextInput, style, view)
+module Editor exposing (OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onTextInput, style, view, windowSizes)
 
 {-| The text editor: a title and a Close button, the text, and where the cursor is. The
 text stays when the window closes and when Elm OS restarts.
@@ -8,6 +8,8 @@ import App
 import Color
 import Coord exposing (Coord)
 import Editor.Types
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity
 import Sprite
 import TextInputMultiline
@@ -16,17 +18,9 @@ import UiId exposing (UiId)
 import Units
 
 
-{-| How big the window can be.
--}
-limits : App.Limits
-limits =
-    { min = Coord.xy (Quantity.unwrap (App.em 32) + 16) 250
-    , preferred =
-        Coord.xy
-            (Quantity.unwrap (App.em 40) + 16)
-            (chrome + 24 * Quantity.unwrap (Sprite.lineHeight App.bodySize))
-    , max = Coord.xy (Quantity.unwrap (App.em 60) + 16) 100000
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen ]
 
 
 {-| The text box: as big as the editor's window lets it be.

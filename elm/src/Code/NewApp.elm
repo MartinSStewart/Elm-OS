@@ -332,7 +332,7 @@ wireMain names uiIdVariants appVariants lines =
                 [ "        " ++ app ++ " ->"
                 , "            { name = \"" ++ names.title ++ "\""
                 , "            , view = \\size -> " ++ names.module_ ++ ".view closeButton size model." ++ names.field
-                , "            , limits = " ++ names.module_ ++ ".limits"
+                , "            , sizes = " ++ names.module_ ++ ".windowSizes"
                 , "            }"
                 ]
             )
@@ -422,7 +422,6 @@ appModule names =
     ( Model
     , OutMsg(..)
     , init
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -430,6 +429,7 @@ appModule names =
     , onTextInput
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The @title app. So far it is what every new app starts as: a text box, and a button that
@@ -439,6 +439,8 @@ shows what was typed in it.
 import @Module.Types
 import App
 import Coord exposing (Coord)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Sprite
 import TextInput
 import Ui
@@ -520,11 +522,11 @@ onTextInput _ id text model =
 -- VIEW
 
 
-{-| How big the window can be.
+{-| How big the window can be: one or more of Layout.Size's.
 -}
-limits : App.Limits
-limits =
-    App.fixed (Coord.xy 400 110)
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.EighthScreen []
 
 
 {-| How the text box looks (Main reads it to select text with the mouse).

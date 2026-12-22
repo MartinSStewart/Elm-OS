@@ -23,6 +23,7 @@ module MediaViewer exposing
     , stopSeeking
     , view
     , wheel
+    , windowSizes
     )
 
 {-| The media viewer app: a list of previews of the screenshots, screen recordings and pictures
@@ -53,8 +54,10 @@ import Effect
 import ImageCache
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
 import Length
 import MediaViewer.Types
+import Nonempty exposing (Nonempty(..))
 import PictureInfo
 import Quantity
 import SavedPictures
@@ -923,6 +926,11 @@ nth index list =
 
 
 -- VIEW
+
+
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
 {-| The viewer's window, filling a window of the given size (UI pixels). The offset (minutes from

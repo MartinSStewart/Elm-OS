@@ -14,7 +14,6 @@ module Map exposing
     , gotHttpRequest
     , gotTile
     , init
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -28,6 +27,7 @@ module Map exposing
     , textInputStyle
     , view
     , wheel
+    , windowSizes
     )
 
 {-| The Map app: OpenStreetMap's map, which drags and zooms, and a search for places
@@ -51,8 +51,10 @@ import Effect
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
 import Map.Api
 import Map.Types
+import Nonempty exposing (Nonempty(..))
 import SeqDict exposing (SeqDict)
 import Sprite
 import TextInput
@@ -838,12 +840,9 @@ gap =
     4
 
 
-limits : App.Limits
-limits =
-    { min = Coord.xy 420 260
-    , preferred = Coord.xy 900 700
-    , max = Coord.xy 100000 100000
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
 textInputStyle : TextInput.Style

@@ -12,7 +12,6 @@ module Lichess.Board exposing
     , premoveText
     , press
     , promotionView
-    , size
     , squareUnder
     , stillThere
     , view

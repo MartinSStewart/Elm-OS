@@ -2,7 +2,6 @@ module Install exposing
     ( Choice(..)
     , Model
     , OutMsg(..)
-    , appSize
     , disksListed
     , fromUsbStick
     , init
@@ -16,6 +15,7 @@ module Install exposing
     , statusUpdate
     , testFact
     , view
+    , windowSizes
     )
 
 {-| Installs Elm OS on one of the computer's disks, so it starts from there instead of
@@ -34,6 +34,8 @@ import Coord exposing (Coord)
 import Effect exposing (Effect)
 import Install.Types
 import Json.Encode
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Sprite
 import Ui
 import UiId exposing (UiId)
@@ -298,9 +300,9 @@ canPick disk region =
 -- VIEW
 
 
-appSize : App.Limits
-appSize =
-    App.fixed ( App.em 40, Units.ui 560 )
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen []
 
 
 view : UiId -> Model -> Coord Units.UiPixels -> Ui.Element UiId

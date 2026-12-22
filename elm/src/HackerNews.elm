@@ -15,7 +15,6 @@ module HackerNews exposing
     , isExternalLink
     , linkedPost
     , loadedPosts
-    , maxWindowWidth
     , onAppClose
     , onAppOpen
     , onClick
@@ -24,6 +23,7 @@ module HackerNews exposing
     , postIdToString
     , stringToHttpRequestId
     , view
+    , windowSizes
     )
 
 {-| The Hacker News app: the front page's posts, and a page of a post's comments.
@@ -41,7 +41,9 @@ import HackerNews.Types
 import Hex
 import HtmlParser
 import Keyboard
+import Layout
 import Links
+import Nonempty exposing (Nonempty(..))
 import SeqDict exposing (SeqDict)
 import Sprite
 import Ui
@@ -1048,13 +1050,6 @@ titleSpacing =
     8
 
 
-{-| The window is no wider than this (UI pixels), however much room there is.
--}
-maxWindowWidth : Int
-maxWindowWidth =
-    1000
-
-
 {-| How far a reply is indented from the comment it replies to.
 -}
 replyIndent : Int
@@ -1072,6 +1067,11 @@ toggleWidth =
 toggleSpacing : Int
 toggleSpacing =
     4
+
+
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen ]
 
 
 {-| The window, filling a window this big (UI pixels).
@@ -1206,7 +1206,7 @@ postView index post target =
 
         width : Int
         width =
-            Maybe.withDefault maxWindowWidth target.width
+            Maybe.withDefault 1000 target.width
 
         site : String
         site =

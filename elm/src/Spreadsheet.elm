@@ -2,7 +2,6 @@ module Spreadsheet exposing
     ( Model
     , OutMsg(..)
     , init
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -11,6 +10,7 @@ module Spreadsheet exposing
     , rowSpan
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| A small spreadsheet, 8 columns by 40 rows. Click a cell or move with the arrows, and type
@@ -31,6 +31,8 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
 import Keyboard
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Spreadsheet.Formula
 import Spreadsheet.Types
 import Sprite
@@ -508,14 +510,9 @@ rowsHeight windowSize =
     max cellHeight (Coord.yRaw windowSize - aboveRows)
 
 
-{-| How big the window can be.
--}
-limits : App.Limits
-limits =
-    { min = Coord.xy (gridWidth + 2 * App.smallWindowPadding) 250
-    , preferred = Coord.xy (gridWidth + 2 * App.smallWindowPadding) 520
-    , max = Coord.xy (gridWidth + 2 * App.smallWindowPadding) 1100
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen ]
 
 
 {-| How the formula bar looks (Main reads it to select text with the mouse).

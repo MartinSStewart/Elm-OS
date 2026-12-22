@@ -10,7 +10,6 @@ module Music exposing
     , audio
     , gotHttpRequest
     , init
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -22,6 +21,7 @@ module Music exposing
     , stringToRequestId
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The Music app: a library of MP3s, which it plays one after another, and songs to add to
@@ -44,8 +44,10 @@ import Effect
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
 import Music.Archive
 import Music.Types
+import Nonempty exposing (Nonempty(..))
 import Quantity
 import Sprite
 import TextInput
@@ -905,11 +907,9 @@ remove now songId model =
 -- VIEW
 
 
-{-| How big the window can be.
--}
-limits : App.Limits
-limits =
-    { min = Coord.xy 340 300, preferred = Coord.xy 460 520, max = Coord.xy 700 1000 }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.QuarterScreen [ Layout.EighthScreen ]
 
 
 {-| How the text boxes look (Main reads it to select text with the mouse).

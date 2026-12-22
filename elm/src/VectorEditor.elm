@@ -8,7 +8,6 @@ module VectorEditor exposing
     , OutMsg(..)
     , endPan
     , init
-    , limits
     , mouseDown
     , mouseMoved
     , mouseUp
@@ -24,6 +23,7 @@ module VectorEditor exposing
     , startPan
     , view
     , wheel
+    , windowSizes
     )
 
 {-| A vector graphics editor: layers of closed shapes, each shape a loop of points joined
@@ -52,6 +52,8 @@ import Coord exposing (Coord)
 import Drawing
 import Keyboard
 import LargeData
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity
 import Sprite
 import TextInput
@@ -1842,16 +1844,6 @@ grid ( width, height ) model =
         ++ lines topLeft.y bottomRight.y width False
 
 
-limits : App.Limits
-limits =
-    let
-        sidebarHeight =
-            Coord.yRaw (Ui.size (sidebar (Coord.xy 1100 800) Nothing init))
-
-        titleHeight =
-            Coord.yRaw (Ui.size (title UiId.DummyId 1000))
-    in
-    { min = Coord.xy (16 + sidebarWidth + gap + 200) (16 + titleHeight + gap + sidebarHeight)
-    , preferred = Coord.xy 1100 800
-    , max = Coord.xy 100000 100000
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen ]

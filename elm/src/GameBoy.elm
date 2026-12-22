@@ -21,7 +21,6 @@ module GameBoy exposing
     , gotHttpRequest
     , init
     , isRunning
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -35,6 +34,7 @@ module GameBoy exposing
     , stringToRequestId
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The Game Boy app: plays Game Boy games with elmboy (Elmboy.elm), an emulator by Manuel
@@ -67,6 +67,8 @@ import Image exposing (Image)
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import SoundVolume
 import Sprite
 import TextInput
@@ -1188,30 +1190,9 @@ gap =
     6
 
 
-{-| How many UI pixels a Game Boy pixel is across, in the window's usual size.
--}
-usualScale : Int
-usualScale =
-    3
-
-
-{-| Room around the screen: the window's title and border, the buttons, the sliders, and the keys.
--}
-aroundScreen : Coord Units.UiPixels
-aroundScreen =
-    Coord.xy (2 * App.smallWindowPadding + 4) 168
-
-
-{-| How big the window can be: at its smallest, wide enough for the row of two sliders.
--}
-limits : App.Limits
-limits =
-    let
-        sizeAt : Int -> Coord Units.UiPixels
-        sizeAt scale =
-            Coord.plus aroundScreen (Coord.xy (scale * GameBoy.Screen.width) (scale * GameBoy.Screen.height))
-    in
-    { min = Coord.xy 380 (Coord.yRaw (sizeAt 2)), preferred = sizeAt usualScale, max = sizeAt 6 }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
 {-| How the address box looks (Main reads it to select text with the mouse).

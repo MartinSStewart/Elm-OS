@@ -10,7 +10,6 @@ module Lichess exposing
     , dragBy
     , httpResponse
     , init
-    , limits
     , mouseDown
     , mouseUp
     , onAppClose
@@ -24,6 +23,7 @@ module Lichess exposing
     , tlsOpened
     , tokenStyle
     , view
+    , windowSizes
     )
 
 {-| Play chess: against the computer (Lichess.Computer), which needs no account or network, or
@@ -55,6 +55,7 @@ import Duration
 import Effect exposing (Effect)
 import Email.Imap
 import Keyboard
+import Layout
 import Lichess.Api
 import Lichess.Board
 import Lichess.Chess
@@ -62,6 +63,7 @@ import Lichess.Computer
 import Lichess.Sounds
 import Lichess.Stream
 import Lichess.Types
+import Nonempty exposing (Nonempty(..))
 import TextInput
 import Time
 import Ui
@@ -1500,11 +1502,9 @@ onTextInput _ id text model =
 -- VIEW
 
 
-{-| How big the window can be: it is always the same.
--}
-limits : App.Limits
-limits =
-    App.fixed (Coord.xy (Lichess.Board.size + Lichess.Board.panelWidth + 22) (Lichess.Board.size + 50))
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
 {-| How the text boxes look (Main reads them to select text with the mouse).
