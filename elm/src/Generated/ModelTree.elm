@@ -4036,7 +4036,7 @@ tree_GameBoy_Machine put value =
 
 
 tree_GameBoy_Model put value =
-    ModelTree.record [ "address", "games", "playing", "soundOn", "catalogue", "download", "requestCount", "message" ] (field_GameBoy_Model put value)
+    ModelTree.record [ "address", "games", "playing", "soundOn", "catalogue", "download", "requestCount", "message", "removing" ] (field_GameBoy_Model put value)
 
 
 field_GameBoy_Model put value i =
@@ -4062,8 +4062,11 @@ field_GameBoy_Model put value i =
         6 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
 
-        _ ->
+        7 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | message = x })) value.message
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removing = x })) value.removing
 
 
 tree_GameBoy_Playing put value =

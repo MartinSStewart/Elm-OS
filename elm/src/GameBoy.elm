@@ -83,6 +83,9 @@ type alias Model =
       requestCount : Int
     , -- Why the last download didn't work, on the first page.
       message : String
+    , -- The address of the game whose Remove button was pressed once: pressing it again
+      -- removes the game, and what it saved with it.
+      removing : Maybe String
     }
 
 
@@ -171,6 +174,7 @@ init =
     , download = Nothing
     , requestCount = 0
     , message = ""
+    , removing = Nothing
     }
 
 
@@ -206,7 +210,13 @@ onAppClose _ model =
 {-| One of the app's elements was clicked.
 -}
 onClick : App.Event -> GameBoy.Types.UiId -> Model -> ( Model, OutMsg )
-onClick _ id model =
+onClick _ id before =
+    let
+        -- A press anywhere else cancels a removal.
+        model : Model
+        model =
+            { before | removing = Nothing }
+    in
     case id of
         GameBoy.Types.AddressInput ->
             ( model, NoOutMsg )
@@ -223,7 +233,16 @@ onClick _ id model =
                     ( model, NoOutMsg )
 
         GameBoy.Types.RemoveButton index ->
-            ( { model | games = List.take index model.games ++ List.drop (index + 1) model.games }, NoOutMsg )
+            case List.drop index model.games |> List.head of
+                Just game ->
+                    if before.removing == Just game.address then
+                        ( { model | games = List.take index model.games ++ List.drop (index + 1) model.games }, NoOutMsg )
+
+                    else
+                        ( { model | removing = Just game.address }, NoOutMsg )
+
+                Nothing ->
+                    ( model, NoOutMsg )
 
         GameBoy.Types.DownloadButton index ->
             case List.drop index (offered model) |> List.head of
@@ -1167,7 +1186,7 @@ gamesView model =
                                 [ dimText "None yet. Download one below, or from the address of a .gb file:" ]
 
                             else
-                                List.indexedMap gameRow model.games
+                                List.indexedMap (gameRow model.removing) model.games
                                     ++ [ dimText "Add one from the address of a .gb file:" ]
                            )
                         ++ [ Ui.rowFromLeft
@@ -1201,8 +1220,8 @@ gamesView model =
         ]
 
 
-gameRow : Int -> Game -> Ui.TargetSize -> Ui.Element UiId
-gameRow index game =
+gameRow : Maybe String -> Int -> Game -> Ui.TargetSize -> Ui.Element UiId
+gameRow removing index game =
     Ui.rowFromRight
         gap
         [ Ui.ellipsisText2 { color = Color.textColor, font = App.sans } game.title
@@ -1216,7 +1235,15 @@ gameRow index game =
                         "Play"
                 )
             )
-        , appButton (GameBoy.Types.RemoveButton index) (Ui.text "Remove")
+        , appButton (GameBoy.Types.RemoveButton index)
+            (Ui.text
+                (if removing == Just game.address then
+                    "Remove it and its save?"
+
+                 else
+                    "Remove"
+                )
+            )
         ]
 
 
