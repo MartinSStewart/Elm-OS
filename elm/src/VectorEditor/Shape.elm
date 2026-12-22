@@ -21,7 +21,9 @@ read.
     }
 
 `color` is 0xRRGGBBAA in hex; each node is its position and its two handles (from the
-position), in the drawing's own units.
+position), in the drawing's own units. The file also has "version": 2. Files without it
+were saved when the frame's top left corner was at (-28, -128) rather than at the origin,
+and `decode` moves them to match.
 
 -}
 
@@ -51,7 +53,7 @@ type alias Node =
 -}
 frame : { left : Float, top : Float, size : Float }
 frame =
-    { left = -28, top = -128, size = 256 }
+    { left = 0, top = 0, size = 256 }
 
 
 add : VectorEditor.Fill.Point -> VectorEditor.Fill.Point -> VectorEditor.Fill.Point
@@ -151,7 +153,7 @@ encode layers =
                 , ( "paths", Json.Encode.list (Json.Encode.list node) l.paths )
                 ]
     in
-    Json.Encode.encode 0 (Json.Encode.object [ ( "layers", Json.Encode.list layer layers ) ]) ++ "\n"
+    Json.Encode.encode 0 (Json.Encode.object [ ( "version", Json.Encode.int 2 ), ( "layers", Json.Encode.list layer layers ) ]) ++ "\n"
 
 
 decode : String -> Maybe (List Layer)
@@ -183,5 +185,20 @@ decode text =
 
         layer =
             Json.Decode.map2 Layer (Json.Decode.field "paths" (Json.Decode.list (Json.Decode.list node))) (Json.Decode.field "color" color)
+
+        layers =
+            Json.Decode.field "layers" (Json.Decode.list layer)
+
+        file =
+            Json.Decode.oneOf
+                [ Json.Decode.field "version" Json.Decode.int
+                    |> Json.Decode.andThen (\_ -> layers)
+                , Json.Decode.map (List.map (moveLayer { x = 28, y = 128 })) layers
+                ]
     in
-    Json.Decode.decodeString (Json.Decode.field "layers" (Json.Decode.list layer)) text |> Result.toMaybe
+    Json.Decode.decodeString file text |> Result.toMaybe
+
+
+moveLayer : VectorEditor.Fill.Point -> Layer -> Layer
+moveLayer offset layer =
+    { layer | paths = List.map (List.map (\node -> { node | position = add node.position offset })) layer.paths }

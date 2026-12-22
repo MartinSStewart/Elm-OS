@@ -16,7 +16,12 @@ import WebPEncode
 suite : Test
 suite =
     Test.describe "Pictures for code"
-        [ Test.test "SHA-256 gives the standard answers"
+        [ Test.test "a vector file from before the frame moved to the origin is moved with it"
+            (\_ ->
+                VectorEditor.Shape.decode """{"layers":[{"color":"ff8000ff","paths":[[[0,0,1,2,3,4]]]}]}"""
+                    |> Expect.equal (Just [ { color = Color.rgb255 255 128 0, paths = [ [ { position = { x = 28, y = 128 }, handlePrevious = { x = 1, y = 2 }, handleNext = { x = 3, y = 4 } } ] ] } ])
+            )
+        , Test.test "SHA-256 gives the standard answers"
             (\_ ->
                 Expect.equal
                     (List.map (\text -> Sha256.hex (Bytes.Encode.encode (Bytes.Encode.string text)))

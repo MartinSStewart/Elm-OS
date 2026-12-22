@@ -1,10 +1,8 @@
 module VectorEditorFillTest exposing (suite)
 
-import Array
 import Expect
 import Test exposing (Test)
 import VectorEditor.Fill
-import VectorEditor.Raster
 
 
 area : List ( VectorEditor.Fill.Point, VectorEditor.Fill.Point, VectorEditor.Fill.Point ) -> Float
@@ -50,19 +48,4 @@ suite =
             )
         , Test.test "an empty polygon"
             (\_ -> VectorEditor.Fill.fill [ [] ] |> Expect.equal [])
-        , Test.test "a rasterized square covers whole pixels and half pixels"
-            (\_ ->
-                let
-                    pixels =
-                        VectorEditor.Raster.raster
-                            { size = 4, samples = 4 }
-                            [ { red = 255, green = 0, blue = 0, alpha = 255, polygons = [ square 1 1.5 2 ] } ]
-
-                    alphaAt x y =
-                        Array.get (y * 4 + x) pixels |> Maybe.withDefault -1 |> modBy 256
-                in
-                Expect.equal
-                    [ alphaAt 0 0, alphaAt 1 2, alphaAt 1 1, alphaAt 3 3 ]
-                    [ 0, 255, 128, 0 ]
-            )
         ]

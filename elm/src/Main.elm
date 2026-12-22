@@ -1605,7 +1605,7 @@ step event unnoted =
                     ( model2, [] )
 
             else if Keyboard.isCtrl code then
-                ( { model2 | ctrl = down }, [] )
+                ( { model2 | ctrl = down, vectorEditor = VectorEditor.setCtrl down model2.vectorEditor }, [] )
 
             else if Keyboard.isAlt code then
                 ( { model2 | alt = down }, [] )
@@ -3536,6 +3536,7 @@ vectorEditorMoved before after =
     { after
         | vectorEditor =
             VectorEditor.mouseMoved
+                (appUiSize UiId.VectorEditorApp after)
                 { ctrl = after.ctrl, shift = after.shift }
                 { over =
                     -- Not while it's closed: this lays out every window, on each mouse move.
