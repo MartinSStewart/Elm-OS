@@ -1013,7 +1013,8 @@ mapView canvas model =
 
 
 {-| One tile with its top left corner at `left`, `top` of the canvas. While it is on its way,
-the part of a zoomed out tile that covers it stands in.
+the part of a zoomed out tile that covers it stands in,
+or zoomed in ones.
 -}
 tileTriangles : { width : Float, height : Float } -> ( Int, Int ) -> TileId -> Model -> List (Sprite.Triangle Units.UiPixels)
 tileTriangles canvas ( left, top ) id model =
@@ -1066,4 +1067,22 @@ tileTriangles canvas ( left, top ) id model =
                 |> Sprite.sampled Sprite.Linear
 
         Nothing ->
-            []
+            -- Just after zooming out: the tiles that were shown, at half size.
+            List.concatMap
+                (\( column, row ) ->
+                    case
+                        SeqDict.get { zoom = id.zoom + 1, x = id.x * 2 + column, y = id.y * 2 + row } model.tiles
+                            |> Maybe.andThen .picture
+                    of
+                        Just picture ->
+                            Sprite.image (LargeData.get picture).image
+                                |> Sprite.scaleAndMove 0.5
+                                    ( toFloat (left + column * tileSize // 2), toFloat (top + row * tileSize // 2) )
+                                |> Sprite.clipTo
+                                    { left = 0, top = 0, right = canvas.width, bottom = canvas.height }
+                                |> Sprite.sampled Sprite.Linear
+
+                        Nothing ->
+                            []
+                )
+                [ ( 0, 0 ), ( 1, 0 ), ( 0, 1 ), ( 1, 1 ) ]
