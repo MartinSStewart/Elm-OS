@@ -748,8 +748,11 @@ updateHelp msg model =
 
                 ( email, emailEffects ) =
                     Email.tick (Time.posixToMillis time) model.email
+
+                ( weatherModel, weatherEffects ) =
+                    refreshWeather time model
             in
-            ( { model
+            ( { weatherModel
                 | bootInfo = bootInfo
                 , time = Just time
                 , midiViewer = MidiViewer.expire time model.midiViewer
@@ -772,6 +775,7 @@ updateHelp msg model =
             , bootEffects
                 ++ asciiEffects
                 ++ emailEffects
+                ++ weatherEffects
                 ++ (case Code.awaitedCommit model.code of
                         Just commit ->
                             -- Every five minutes: is what runs here in the deployed builds yet?
@@ -1132,21 +1136,28 @@ step event unnoted =
                                 Weather.LoadingForecast place ->
                                     case decoded Weather.decodeForecast of
                                         Ok forecast ->
-                                            { model
-                                                | weather = Weather.GotWeather place forecast
-                                                , utcOffsetMinutes =
-                                                    case forecast.utcOffsetSeconds of
-                                                        Just seconds ->
-                                                            Just (seconds // 60)
-
-                                                        Nothing ->
-                                                            model.utcOffsetMinutes
-                                            }
+                                            gotForecast place forecast model
 
                                         Err error ->
                                             { model | weather = Weather.WeatherFailed error }
 
-                                _ ->
+                                Weather.GotWeather place _ ->
+                                    -- A newer one for the same place (refreshWeather). Without it
+                                    -- the last one stays.
+                                    case decoded Weather.decodeForecast of
+                                        Ok forecast ->
+                                            gotForecast place forecast model
+
+                                        Err _ ->
+                                            model
+
+                                Weather.NoWeather ->
+                                    model
+
+                                Weather.FindingPlace ->
+                                    model
+
+                                Weather.WeatherFailed _ ->
                                     model
                             , []
                             )
@@ -1842,6 +1853,46 @@ nonEmpty value default =
 fetchWeather : Model -> ( Model, List Effect )
 fetchWeather model =
     ( { model | weather = Weather.FindingPlace }, [ httpGet GeoRequest model.geoUrl ] )
+
+
+gotForecast : Weather.Place -> Weather.Forecast -> Model -> Model
+gotForecast place forecast model =
+    { model
+        | weather = Weather.GotWeather place forecast
+        , utcOffsetMinutes =
+            case forecast.utcOffsetSeconds of
+                Just seconds ->
+                    Just (seconds // 60)
+
+                Nothing ->
+                    model.utcOffsetMinutes
+    }
+
+
+{-| Fetches the forecast again every half hour while online, for the same place, showing
+the last one until it comes. Without a forecast, it starts from the beginning.
+-}
+refreshWeather : Time.Posix -> Model -> ( Model, List Effect )
+refreshWeather now model =
+    if Network.isOnline model.network && Weather.refreshDue model.time now then
+        case model.weather of
+            Weather.GotWeather place _ ->
+                ( model, [ httpGet ForecastRequest (Weather.forecastUrl model.weatherUrl place) ] )
+
+            Weather.NoWeather ->
+                fetchWeather model
+
+            Weather.FindingPlace ->
+                fetchWeather model
+
+            Weather.LoadingForecast _ ->
+                fetchWeather model
+
+            Weather.WeatherFailed _ ->
+                fetchWeather model
+
+    else
+        ( model, [] )
 
 
 {-| A click on a toolbar's app button opens the app on that toolbar's display, or moves

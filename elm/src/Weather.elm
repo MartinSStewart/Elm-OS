@@ -16,6 +16,7 @@ module Weather exposing
     , onClick
     , onKey
     , onTextInput
+    , refreshDue
     , view
     )
 
@@ -32,6 +33,7 @@ import Effect
 import Json.Decode
 import Quantity
 import Sprite
+import Time
 import Ui
 import UiId exposing (UiId)
 import Units
@@ -88,7 +90,7 @@ rows online model size =
                     ]
 
                 else
-                    [ Ui.colorText Color.outlineColor "Waiting for a network connection" ]
+                    [ Ui.colorText Color.dimTextColor "Waiting for a network connection" ]
 
             FindingPlace ->
                 [ Ui.text "Finding where we are…" ]
@@ -159,8 +161,8 @@ rows online model size =
                         forecast.days
                     )
                 , Ui.colorText
-                    Color.outlineColor
-                    ("Updated " ++ String.replace "T" " " forecast.time ++ ", open-meteo.com")
+                    Color.dimTextColor
+                    ("Updated " ++ String.right 5 forecast.time ++ ", open-meteo.com")
                 ]
         )
 
@@ -298,7 +300,25 @@ forecastUrl url place =
         ++ String.fromFloat place.longitude
         ++ "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m"
         ++ "&daily=weather_code,temperature_2m_max,temperature_2m_min"
-        ++ "&timezone=auto&forecast_days=4"
+        ++ "&timezone=auto&forecast_days=7"
+
+
+{-| Whether to fetch the forecast again, a second or so after `before`: on every hour and
+half hour, or later if the computer slept then.
+-}
+refreshDue : Maybe Time.Posix -> Time.Posix -> Bool
+refreshDue before now =
+    let
+        halfHour : Time.Posix -> Int
+        halfHour time =
+            Time.posixToMillis time // (30 * 60 * 1000)
+    in
+    case before of
+        Just time ->
+            halfHour time /= halfHour now
+
+        Nothing ->
+            False
 
 
 {-| geojs gives the coordinates as strings.
