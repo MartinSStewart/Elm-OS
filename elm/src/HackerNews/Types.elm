@@ -56,6 +56,8 @@ type UiId
     | PostsViewport
     | CommentsViewport PostId
     | BackButton
+    | RefreshButton
+    | MorePostsButton
     | CommentToggle Int
       -- A link in a text (a comment, or a post's site or title): which one is found from
       -- where the mouse is (Ui.linkAt).

@@ -32,6 +32,11 @@ respond requestId html model =
     HackerNews.gotHttpRequest requestId (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string html)) }) model
 
 
+postTitles : HackerNews.Model -> List String
+postTitles model =
+    HackerNews.loadedPosts model.data |> List.map .title
+
+
 frontPage : String
 frontPage =
     "<table><tr class=\"athing submission\" id=\"11\"><td class=\"title\"><span class=\"titleline\"><a href=\"https://a.example\">First</a></span></td></tr>"
@@ -135,6 +140,28 @@ suite =
 
                     _ ->
                         Expect.fail "posts not loaded"
+            )
+        , Test.test "More posts adds the next page's, without the ones that moved onto it"
+            (\() ->
+                HackerNews.init
+                    |> respond HackerNews.TopPostsRequest frontPage
+                    |> HackerNews.onClick TestEvent.event HackerNews.Types.MorePostsButton
+                    |> Tuple.first
+                    |> respond (HackerNews.MorePostsRequest 2) (frontPage ++ detailedFrontPage)
+                    -- An answer nothing asked for.
+                    |> respond (HackerNews.MorePostsRequest 3) askPage
+                    |> postTitles
+                    |> Expect.equal [ "First", "Second", "Third", "An article", "Ask HN: Why?" ]
+            )
+        , Test.test "keeps the posts when loading them again fails"
+            (\() ->
+                HackerNews.init
+                    |> respond HackerNews.TopPostsRequest frontPage
+                    |> HackerNews.onAppOpen TestEvent.event
+                    |> Tuple.first
+                    |> respond HackerNews.TopPostsRequest "nothing"
+                    |> postTitles
+                    |> Expect.equal [ "First", "Second", "Third" ]
             )
         , Test.test "reads the text and comments of a post opened from a link, which isn't in the list"
             (\() ->

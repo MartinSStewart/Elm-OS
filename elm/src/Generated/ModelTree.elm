@@ -2502,6 +2502,39 @@ choose_Email_Types_UiId put i =
             ModelTree.apply put Email.Types.MessageViewport
 
 
+tree_HackerNews_CommentsState put value =
+    case value of
+        HackerNews.CommentsLoading ->
+            ModelTree.variant "CommentsLoading" 0 (args_HackerNews_CommentsState put value) names_HackerNews_CommentsState (choose_HackerNews_CommentsState put)
+
+        HackerNews.CommentsLoaded _ ->
+            ModelTree.variant "CommentsLoaded" 1 (args_HackerNews_CommentsState put value) names_HackerNews_CommentsState (choose_HackerNews_CommentsState put)
+
+        HackerNews.CommentsLoadFailed _ ->
+            ModelTree.variant "CommentsLoadFailed" 1 (args_HackerNews_CommentsState put value) names_HackerNews_CommentsState (choose_HackerNews_CommentsState put)
+
+
+args_HackerNews_CommentsState put value i =
+    case value of
+        HackerNews.CommentsLoading ->
+            ModelTree.noChild i
+
+        HackerNews.CommentsLoaded a0 ->
+            tree_HackerNews_PostPage (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.CommentsLoaded new))) a0
+
+        HackerNews.CommentsLoadFailed a0 ->
+            tree_Effect_HttpError (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.CommentsLoadFailed new))) a0
+
+
+names_HackerNews_CommentsState =
+    [ "CommentsLoading"
+    ]
+
+
+choose_HackerNews_CommentsState put _ =
+    ModelTree.apply put HackerNews.CommentsLoading
+
+
 tree_HackerNews_HackerNewsState put value =
     case value of
         HackerNews.NotLoading ->
@@ -2513,8 +2546,8 @@ tree_HackerNews_HackerNewsState put value =
         HackerNews.Loaded _ ->
             ModelTree.variant "Loaded" 1 (args_HackerNews_HackerNewsState put value) names_HackerNews_HackerNewsState (choose_HackerNews_HackerNewsState put)
 
-        HackerNews.LoadFailed _ ->
-            ModelTree.variant "LoadFailed" 1 (args_HackerNews_HackerNewsState put value) names_HackerNews_HackerNewsState (choose_HackerNews_HackerNewsState put)
+        HackerNews.LoadFailed _ _ ->
+            ModelTree.variant "LoadFailed" 2 (args_HackerNews_HackerNewsState put value) names_HackerNews_HackerNewsState (choose_HackerNews_HackerNewsState put)
 
 
 args_HackerNews_HackerNewsState put value i =
@@ -2528,8 +2561,13 @@ args_HackerNews_HackerNewsState put value i =
         HackerNews.Loaded a0 ->
             ModelTree.list tree_HackerNews_Types_Post (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Loaded new))) a0
 
-        HackerNews.LoadFailed a0 ->
-            tree_Effect_HttpError (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.LoadFailed new))) a0
+        HackerNews.LoadFailed a0 a1 ->
+            case i of
+                0 ->
+                    tree_Effect_HttpError (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.LoadFailed new a1))) a0
+
+                _ ->
+                    ModelTree.list tree_HackerNews_Types_Post (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.LoadFailed a0 new))) a1
 
 
 names_HackerNews_HackerNewsState =
@@ -2542,7 +2580,7 @@ choose_HackerNews_HackerNewsState put _ =
 
 
 tree_HackerNews_Model put value =
-    ModelTree.record [ "data", "page", "comments", "openCount" ] (field_HackerNews_Model put value)
+    ModelTree.record [ "data", "morePosts", "page", "comments", "openCount" ] (field_HackerNews_Model put value)
 
 
 field_HackerNews_Model put value i =
@@ -2551,13 +2589,96 @@ field_HackerNews_Model put value i =
             tree_HackerNews_HackerNewsState (ModelTree.Put (\x -> ModelTree.apply put { value | data = x })) value.data
 
         1 ->
-            ModelTree.opaqueTree "HackerNews.Page" (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
+            tree_HackerNews_MorePosts (ModelTree.Put (\x -> ModelTree.apply put { value | morePosts = x })) value.morePosts
 
         2 ->
-            ModelTree.seqDict tree_HackerNews_Types_PostId (\put1 value1 -> ModelTree.fields [ ( "opened", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | opened = x1 })) value1.opened ), ( "state", \() -> ModelTree.opaqueTree "HackerNews.CommentsState" (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | comments = x })) value.comments
+            ModelTree.opaqueTree "HackerNews.Page" (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
+
+        3 ->
+            ModelTree.seqDict tree_HackerNews_Types_PostId (\put1 value1 -> ModelTree.fields [ ( "opened", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | opened = x1 })) value1.opened ), ( "state", \() -> tree_HackerNews_CommentsState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | comments = x })) value.comments
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | openCount = x })) value.openCount
+
+
+tree_HackerNews_MorePosts put value =
+    ModelTree.record [ "pages", "state" ] (field_HackerNews_MorePosts put value)
+
+
+field_HackerNews_MorePosts put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pages = x })) value.pages
+
+        _ ->
+            tree_HackerNews_MorePostsState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
+tree_HackerNews_MorePostsState put value =
+    case value of
+        HackerNews.MoreNotLoading ->
+            ModelTree.variant "MoreNotLoading" 0 (args_HackerNews_MorePostsState put value) names_HackerNews_MorePostsState (choose_HackerNews_MorePostsState put)
+
+        HackerNews.MoreLoading ->
+            ModelTree.variant "MoreLoading" 0 (args_HackerNews_MorePostsState put value) names_HackerNews_MorePostsState (choose_HackerNews_MorePostsState put)
+
+        HackerNews.MoreFailed _ ->
+            ModelTree.variant "MoreFailed" 1 (args_HackerNews_MorePostsState put value) names_HackerNews_MorePostsState (choose_HackerNews_MorePostsState put)
+
+
+args_HackerNews_MorePostsState put value i =
+    case value of
+        HackerNews.MoreNotLoading ->
+            ModelTree.noChild i
+
+        HackerNews.MoreLoading ->
+            ModelTree.noChild i
+
+        HackerNews.MoreFailed a0 ->
+            tree_Effect_HttpError (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.MoreFailed new))) a0
+
+
+names_HackerNews_MorePostsState =
+    [ "MoreNotLoading"
+    , "MoreLoading"
+    ]
+
+
+choose_HackerNews_MorePostsState put i =
+    case i of
+        0 ->
+            ModelTree.apply put HackerNews.MoreNotLoading
+
+        _ ->
+            ModelTree.apply put HackerNews.MoreLoading
+
+
+tree_HackerNews_PostPage put value =
+    ModelTree.record [ "post", "text", "comments" ] (field_HackerNews_PostPage put value)
+
+
+field_HackerNews_PostPage put value i =
+    case i of
+        0 ->
+            ModelTree.maybe tree_HackerNews_Types_Post (ModelTree.Put (\x -> ModelTree.apply put { value | post = x })) value.post
+
+        1 ->
+            ModelTree.list tree_HackerNews_Types_Span (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        _ ->
+            ModelTree.list tree_HackerNews_Types_Comment (ModelTree.Put (\x -> ModelTree.apply put { value | comments = x })) value.comments
+
+
+tree_HackerNews_Types_Comment put value =
+    case value of
+        HackerNews.Types.Comment _ ->
+            ModelTree.variant "Comment" 1 (args_HackerNews_Types_Comment put value) [] (ModelTree.unchanged put value)
+
+
+args_HackerNews_Types_Comment put value i =
+    case value of
+        HackerNews.Types.Comment a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "index", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | index = x1 })) value1.index ), ( "author", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | author = x1 })) value1.author ), ( "date", \() -> ModelTree.maybe ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | date = x1 })) value1.date ), ( "grey", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | grey = x1 })) value1.grey ), ( "content", \() -> ModelTree.list tree_HackerNews_Types_Span (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | content = x1 })) value1.content ), ( "children", \() -> ModelTree.list tree_HackerNews_Types_Comment (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | children = x1 })) value1.children ), ( "descendants", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | descendants = x1 })) value1.descendants ), ( "isExpanded", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | isExpanded = x1 })) value1.isExpanded ) ]) (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Types.Comment new))) a0
 
 
 tree_HackerNews_Types_Post put value =
@@ -2603,6 +2724,22 @@ args_HackerNews_Types_PostId put value i =
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Types.PostId new))) a0
 
 
+tree_HackerNews_Types_Span put value =
+    ModelTree.record [ "text", "link", "isItalic" ] (field_HackerNews_Types_Span put value)
+
+
+field_HackerNews_Types_Span put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        1 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | link = x })) value.link
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isItalic = x })) value.isItalic
+
+
 tree_HackerNews_Types_UiId put value =
     case value of
         HackerNews.Types.PostButton _ ->
@@ -2616,6 +2753,12 @@ tree_HackerNews_Types_UiId put value =
 
         HackerNews.Types.BackButton ->
             ModelTree.variant "BackButton" 0 (args_HackerNews_Types_UiId put value) names_HackerNews_Types_UiId (choose_HackerNews_Types_UiId put)
+
+        HackerNews.Types.RefreshButton ->
+            ModelTree.variant "RefreshButton" 0 (args_HackerNews_Types_UiId put value) names_HackerNews_Types_UiId (choose_HackerNews_Types_UiId put)
+
+        HackerNews.Types.MorePostsButton ->
+            ModelTree.variant "MorePostsButton" 0 (args_HackerNews_Types_UiId put value) names_HackerNews_Types_UiId (choose_HackerNews_Types_UiId put)
 
         HackerNews.Types.CommentToggle _ ->
             ModelTree.variant "CommentToggle" 1 (args_HackerNews_Types_UiId put value) names_HackerNews_Types_UiId (choose_HackerNews_Types_UiId put)
@@ -2638,6 +2781,12 @@ args_HackerNews_Types_UiId put value i =
         HackerNews.Types.BackButton ->
             ModelTree.noChild i
 
+        HackerNews.Types.RefreshButton ->
+            ModelTree.noChild i
+
+        HackerNews.Types.MorePostsButton ->
+            ModelTree.noChild i
+
         HackerNews.Types.CommentToggle a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (HackerNews.Types.CommentToggle new))) a0
 
@@ -2648,6 +2797,8 @@ args_HackerNews_Types_UiId put value i =
 names_HackerNews_Types_UiId =
     [ "PostsViewport"
     , "BackButton"
+    , "RefreshButton"
+    , "MorePostsButton"
     , "CommentLink"
     ]
 
@@ -2659,6 +2810,12 @@ choose_HackerNews_Types_UiId put i =
 
         1 ->
             ModelTree.apply put HackerNews.Types.BackButton
+
+        2 ->
+            ModelTree.apply put HackerNews.Types.RefreshButton
+
+        3 ->
+            ModelTree.apply put HackerNews.Types.MorePostsButton
 
         _ ->
             ModelTree.apply put HackerNews.Types.CommentLink

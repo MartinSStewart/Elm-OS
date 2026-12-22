@@ -1,9 +1,11 @@
 module HackerNews exposing
-    ( CommentsState
+    ( CommentsState(..)
     , Effect(..)
     , HackerNewsState(..)
     , HttpRequestId(..)
     , Model
+    , MorePosts
+    , MorePostsState(..)
     , OutMsg(..)
     , Page
     , PostPage
@@ -12,6 +14,7 @@ module HackerNews exposing
     , init
     , isExternalLink
     , linkedPost
+    , loadedPosts
     , maxWindowWidth
     , onAppClose
     , onAppOpen
@@ -37,6 +40,7 @@ import Effect
 import HackerNews.Types
 import Hex
 import HtmlParser
+import Keyboard
 import SeqDict exposing (SeqDict)
 import Sprite
 import Ui
@@ -50,6 +54,7 @@ type Effect
 
 type alias Model =
     { data : HackerNewsState
+    , morePosts : MorePosts
     , page : Page
 
     -- The comments of the last few posts opened, by post id. `opened` says when (it
@@ -63,7 +68,21 @@ type HackerNewsState
     = NotLoading
     | Loading (Maybe (List HackerNews.Types.Post))
     | Loaded (List HackerNews.Types.Post)
-    | LoadFailed Effect.HttpError
+      -- With the posts loaded before, if there were any.
+    | LoadFailed Effect.HttpError (List HackerNews.Types.Post)
+
+
+{-| The pages of posts after the first, which are added to the list one at a time.
+`pages` is how many are in it.
+-}
+type alias MorePosts =
+    { pages : Int, state : MorePostsState }
+
+
+type MorePostsState
+    = MoreNotLoading
+    | MoreLoading
+    | MoreFailed Effect.HttpError
 
 
 postIdToString : HackerNews.Types.PostId -> String
@@ -96,12 +115,19 @@ type alias PostPage =
 
 type HttpRequestId
     = TopPostsRequest
+      -- A page of posts after the first (2 is the second).
+    | MorePostsRequest Int
     | GetPostRequest HackerNews.Types.PostId
 
 
 init : Model
 init =
-    { data = NotLoading, page = PostsPage, comments = SeqDict.empty, openCount = 0 }
+    { data = NotLoading, morePosts = firstPage, page = PostsPage, comments = SeqDict.empty, openCount = 0 }
+
+
+firstPage : MorePosts
+firstPage =
+    { pages = 1, state = MoreNotLoading }
 
 
 {-| How many posts' comments are kept. Opening another drops those of the post opened
@@ -127,21 +153,39 @@ gotHttpRequest : HttpRequestId -> Result Effect.HttpError Effect.HttpResponse ->
 gotHttpRequest requestId result model =
     case requestId of
         TopPostsRequest ->
-            case result of
-                Ok data ->
-                    if data.status >= 200 && data.status < 300 then
-                        case parsePosts (Effect.bodyToString data.body |> Maybe.withDefault "") of
-                            [] ->
-                                { model | data = LoadFailed (Effect.BadBody { status = data.status, body = "No posts in the page" }) }
-
-                            posts ->
-                                { model | data = Loaded posts }
-
-                    else
-                        { model | data = LoadFailed (Effect.badBody data) }
+            case postsResult result of
+                Ok posts ->
+                    { model | data = Loaded posts, morePosts = firstPage }
 
                 Err error ->
-                    { model | data = LoadFailed error }
+                    { model | data = LoadFailed error (loadedPosts model.data) }
+
+        MorePostsRequest page ->
+            if page == model.morePosts.pages + 1 && model.morePosts.state == MoreLoading then
+                case postsResult result of
+                    Ok more ->
+                        let
+                            posts : List HackerNews.Types.Post
+                            posts =
+                                loadedPosts model.data
+                        in
+                        { model
+                            | data =
+                                Loaded
+                                    (posts
+                                        ++ List.filter
+                                            (\post -> not (List.any (\other -> other.id == post.id) posts))
+                                            more
+                                    )
+                            , morePosts = { pages = page, state = MoreNotLoading }
+                        }
+
+                    Err error ->
+                        { model | morePosts = { pages = model.morePosts.pages, state = MoreFailed error } }
+
+            else
+                -- The list was loaded again since it was asked for.
+                model
 
         GetPostRequest postId ->
             let
@@ -164,11 +208,53 @@ gotHttpRequest requestId result model =
             { model | comments = SeqDict.updateIfExists postId (\entry -> { entry | state = comments }) model.comments }
 
 
+{-| The posts in a page of them.
+-}
+postsResult : Result Effect.HttpError Effect.HttpResponse -> Result Effect.HttpError (List HackerNews.Types.Post)
+postsResult result =
+    case result of
+        Ok data ->
+            if data.status >= 200 && data.status < 300 then
+                case parsePosts (Effect.bodyToString data.body |> Maybe.withDefault "") of
+                    [] ->
+                        Err (Effect.BadBody { status = data.status, body = "No posts in the page" })
+
+                    posts ->
+                        Ok posts
+
+            else
+                Err (Effect.badBody data)
+
+        Err error ->
+            Err error
+
+
+{-| The posts there are to show, whatever else is going on.
+-}
+loadedPosts : HackerNewsState -> List HackerNews.Types.Post
+loadedPosts data =
+    case data of
+        NotLoading ->
+            []
+
+        Loading maybePosts ->
+            Maybe.withDefault [] maybePosts
+
+        Loaded posts ->
+            posts
+
+        LoadFailed _ posts ->
+            posts
+
+
 httpRequestIdToString : HttpRequestId -> String
 httpRequestIdToString id =
     case id of
         TopPostsRequest ->
             "TopPostsRequest"
+
+        MorePostsRequest page ->
+            "MorePostsRequest_" ++ String.fromInt page
 
         GetPostRequest (HackerNews.Types.PostId postId) ->
             "GetPostRequest_" ++ postId
@@ -179,6 +265,9 @@ stringToHttpRequestId list =
     case list of
         [ "TopPostsRequest" ] ->
             Just TopPostsRequest
+
+        [ "MorePostsRequest", page ] ->
+            String.toInt page |> Maybe.map MorePostsRequest
 
         [ "GetPostRequest", postId ] ->
             Just (GetPostRequest (HackerNews.Types.PostId postId))
@@ -214,24 +303,88 @@ onAppOpen _ model =
 
 loadPosts : Model -> ( Model, List Effect )
 loadPosts model =
+    let
+        load : Maybe (List HackerNews.Types.Post) -> ( Model, List Effect )
+        load shown =
+            ( { model | data = Loading shown, morePosts = { pages = model.morePosts.pages, state = MoreNotLoading } }
+            , [ HttpRequest TopPostsRequest "https://news.ycombinator.com/" ]
+            )
+    in
     case model.data of
         Loading _ ->
             ( model, [] )
 
         Loaded posts ->
-            ( { model | data = Loading (Just posts) }
-            , [ HttpRequest TopPostsRequest "https://news.ycombinator.com/" ]
-            )
+            load (Just posts)
 
         NotLoading ->
-            ( { model | data = Loading Nothing }
-            , [ HttpRequest TopPostsRequest "https://news.ycombinator.com/" ]
-            )
+            load Nothing
 
-        LoadFailed _ ->
-            ( { model | data = Loading Nothing }
-            , [ HttpRequest TopPostsRequest "https://news.ycombinator.com/" ]
+        LoadFailed _ [] ->
+            load Nothing
+
+        LoadFailed _ posts ->
+            load (Just posts)
+
+
+{-| Adds the next page of posts to the list.
+-}
+loadMorePosts : Model -> ( Model, List Effect )
+loadMorePosts model =
+    let
+        page : Int
+        page =
+            model.morePosts.pages + 1
+
+        load : ( Model, List Effect )
+        load =
+            ( { model | morePosts = { pages = model.morePosts.pages, state = MoreLoading } }
+            , [ HttpRequest
+                    (MorePostsRequest page)
+                    ("https://news.ycombinator.com/?p=" ++ String.fromInt page)
+              ]
             )
+    in
+    case model.morePosts.state of
+        MoreLoading ->
+            ( model, [] )
+
+        MoreNotLoading ->
+            load
+
+        MoreFailed _ ->
+            load
+
+
+{-| Loads the page shown again.
+-}
+refresh : Model -> ( Model, List Effect )
+refresh model =
+    case model.page of
+        PostsPage ->
+            loadPosts model
+
+        CommentsPage postId _ ->
+            case SeqDict.get postId model.comments |> Maybe.map .state of
+                Just CommentsLoading ->
+                    ( model, [] )
+
+                _ ->
+                    ( { model
+                        | comments =
+                            SeqDict.insert postId { opened = model.openCount, state = CommentsLoading } model.comments
+                                |> dropOldest
+                        , openCount = model.openCount + 1
+                      }
+                    , [ loadComments postId ]
+                    )
+
+
+loadComments : HackerNews.Types.PostId -> Effect
+loadComments postId =
+    HttpRequest
+        (GetPostRequest postId)
+        ("https://news.ycombinator.com/item?id=" ++ postIdToString postId)
 
 
 {-| The window closed.
@@ -246,9 +399,18 @@ onClick _ uiId model =
     click uiId model |> toOutMsg
 
 
+{-| Escape goes back to the posts, and Ctrl+R loads the page shown again.
+-}
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
-onKey _ _ model =
-    ( model, NoOutMsg )
+onKey event press model =
+    if press.key == Keyboard.Escape then
+        ( { model | page = PostsPage }, NoOutMsg )
+
+    else if event.ctrl && press.key == Keyboard.Character "r" && not press.repeat then
+        refresh model |> toOutMsg
+
+    else
+        ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> HackerNews.Types.UiId -> String -> Model -> ( Model, OutMsg )
@@ -300,10 +462,7 @@ click uiId model =
 
                 load : List Effect
                 load =
-                    [ HttpRequest
-                        (GetPostRequest postId)
-                        ("https://news.ycombinator.com/item?id=" ++ postIdToString postId)
-                    ]
+                    [ loadComments postId ]
             in
             ( opened
             , case cached of
@@ -322,6 +481,12 @@ click uiId model =
 
         HackerNews.Types.BackButton ->
             ( { model | page = PostsPage }, [] )
+
+        HackerNews.Types.RefreshButton ->
+            refresh model
+
+        HackerNews.Types.MorePostsButton ->
+            loadMorePosts model
 
         HackerNews.Types.CommentLink ->
             -- Main opens it, if it isn't a link to Hacker News itself.
@@ -390,26 +555,7 @@ postTitle postId data =
 -}
 findPost : HackerNews.Types.PostId -> HackerNewsState -> Maybe HackerNews.Types.Post
 findPost postId data =
-    let
-        find : List HackerNews.Types.Post -> Maybe HackerNews.Types.Post
-        find posts =
-            List.filter (\post -> post.id == postId) posts |> List.head
-    in
-    case data of
-        Loaded posts ->
-            find posts
-
-        Loading (Just posts) ->
-            find posts
-
-        Loading Nothing ->
-            Nothing
-
-        NotLoading ->
-            Nothing
-
-        LoadFailed _ ->
-            Nothing
+    loadedPosts data |> List.filter (\post -> post.id == postId) |> List.head
 
 
 {-| Shows or hides the replies of the comment with this index. Indexes go up through
@@ -922,23 +1068,7 @@ view lazyCache windowSize model =
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (case model.page of
             PostsPage ->
-                case model.data of
-                    NotLoading ->
-                        Ui.fixed2 Ui.empty
-
-                    Loading maybe ->
-                        case maybe of
-                            Just data ->
-                                postsView lazyCache data
-
-                            Nothing ->
-                                Ui.text2 "Loading..."
-
-                    Loaded data ->
-                        postsView lazyCache data
-
-                    LoadFailed httpError ->
-                        Ui.text2 (Effect.httpErrorToString httpError)
+                postsView lazyCache model
 
             CommentsPage id title ->
                 commentsView
@@ -951,18 +1081,83 @@ view lazyCache windowSize model =
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
 
 
-postsView : Ui.LazyCache UiId -> List HackerNews.Types.Post -> Ui.TargetSize -> Ui.Element UiId
-postsView lazyCache data =
+postsView : Ui.LazyCache UiId -> Model -> Ui.TargetSize -> Ui.Element UiId
+postsView lazyCache model =
+    let
+        posts : List HackerNews.Types.Post
+        posts =
+            loadedPosts model.data
+
+        status : Ui.TargetSize -> Ui.Element UiId
+        status =
+            case model.data of
+                NotLoading ->
+                    Ui.fixed2 Ui.empty
+
+                Loading _ ->
+                    Ui.ellipsisText2 { color = Color.dimTextColor, font = Sprite.Sans Sprite.Regular } "Loading..."
+
+                Loaded _ ->
+                    Ui.fixed2 Ui.empty
+
+                LoadFailed error _ ->
+                    Ui.ellipsisText2 { color = Color.errorColor, font = Sprite.Sans Sprite.Regular } (Effect.httpErrorToString error)
+    in
     Ui.columnFromTop
         titleSpacing
-        [ Ui.customText2 Sprite.Small [ { text = "Hacker News", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+        [ Ui.rowFromLeft
+            8
+            [ Ui.customText2 Sprite.Small [ { text = "Hacker News", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+            , refreshButton
+            , status
+            ]
         , Ui.viewport2
             (UiId.HackerNews HackerNews.Types.PostsViewport)
             (Ui.column2
                 0
-                (List.indexedMap (\index post -> Ui.lazy3 lazyCache postView index post) data)
+                (List.indexedMap (\index post -> Ui.lazy3 lazyCache postView index post) posts
+                    ++ (if List.isEmpty posts then
+                            []
+
+                        else
+                            [ morePostsView model.morePosts.state ]
+                       )
+                )
             )
         ]
+
+
+refreshButton : Ui.TargetSize -> Ui.Element UiId
+refreshButton =
+    Ui.button2 { id = UiId.HackerNews HackerNews.Types.RefreshButton, pad = Ui.padXY 6 0 } (Ui.text2 "Refresh")
+
+
+{-| Under the last post: a button that adds the next page of them.
+-}
+morePostsView : MorePostsState -> Ui.TargetSize -> Ui.Element UiId
+morePostsView state =
+    let
+        button : String -> Ui.TargetSize -> Ui.Element UiId
+        button label =
+            Ui.button2 { id = UiId.HackerNews HackerNews.Types.MorePostsButton, pad = Ui.padXY 6 0 } (Ui.text2 label)
+    in
+    Ui.el2
+        { pad = Ui.padXY 0 titleSpacing, style = Ui.NoBorderOrFill }
+        (Ui.rowFromLeft
+            8
+            (case state of
+                MoreNotLoading ->
+                    [ button "More posts", Ui.fixed2 Ui.empty ]
+
+                MoreLoading ->
+                    [ Ui.colorText2 Color.dimTextColor "Loading more posts..." ]
+
+                MoreFailed error ->
+                    [ button "Try again"
+                    , Ui.colorText2 Color.errorColor (Effect.httpErrorToString error)
+                    ]
+            )
+        )
 
 
 {-| A post's row: a press opens its comments, but one on its site opens the page the post
@@ -1100,6 +1295,7 @@ commentsView lazyCache listedPost postId title comments =
         [ Ui.rowFromLeft
             8
             [ Ui.button2 { id = UiId.HackerNews HackerNews.Types.BackButton, pad = Ui.padXY 6 0 } (Ui.text2 "< Posts")
+            , refreshButton
             , Ui.ellipsisText2
                 { color = Color.textColor, font = Sprite.Sans Sprite.Bold }
                 (Maybe.map .title maybePost |> Maybe.withDefault title)
@@ -1120,18 +1316,19 @@ commentsView lazyCache listedPost postId title comments =
                                 [ Ui.text2 "Loading comments..." ]
 
                             CommentsLoaded page ->
-                                [ if List.isEmpty page.text then
-                                    Ui.fixed2 Ui.empty
+                                (if List.isEmpty page.text then
+                                    []
 
-                                  else
-                                    postText page.text
-                                , case page.comments of
-                                    [] ->
-                                        Ui.text2 "No comments yet."
+                                 else
+                                    [ postText page.text ]
+                                )
+                                    ++ [ case page.comments of
+                                            [] ->
+                                                Ui.text2 "No comments yet."
 
-                                    _ ->
-                                        commentsColumn lazyCache page.comments
-                                ]
+                                            _ ->
+                                                commentsColumn lazyCache page.comments
+                                       ]
 
                             CommentsLoadFailed error ->
                                 [ Ui.text2 (Effect.httpErrorToString error) ]
