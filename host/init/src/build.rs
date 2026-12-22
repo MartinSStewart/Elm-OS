@@ -710,13 +710,13 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
 }
 
 /// eco's garbage collector settings (ECO_HEAP_CONFIG) for the native build: by default it
-/// lets garbage grow to three times what is in use before it collects it. This takes half a
-/// gigabyte off the peak, for a few seconds more.
+/// lets garbage grow to three times what is in use before it collects it. This takes a
+/// gigabyte off the peak, for about 20 seconds more.
 const ECO_HEAP: &str =
-    r#"{"major_gc_live_budget":0.6,"major_gc_garbage_fraction":0.3,"major_gc_target_utilization":0.8}"#;
+    r#"{"major_gc_live_budget":0.15,"major_gc_garbage_fraction":0.3,"major_gc_target_utilization":0.8}"#;
 
 /// Has eco check the program's types, which it keeps on disk, in a process of its own. The
-/// compile then starts from those, without the gigabytes checking them leaves in use: 5.3 GB
+/// compile then starts from those, without the gigabytes checking them leaves in use: 4.9 GB
 /// at the peak rather than 7. eco has no option for this, so it is asked to compile a
 /// module that imports the program and has no `main`: it checks everything, then says that and
 /// stops. Any other failure comes up again in the compile, which reports it.
@@ -742,14 +742,14 @@ fn stopped_for_memory() -> Failure {
 
 /// How many pieces eco can compile at once in the memory that's free now, the quick
 /// build's included. Measured on Elm OS itself (2026-12-22, eco 8a6c82a, sixteen pieces, four
-/// at once, its types checked beforehand, see check_types): 5.3 GB at the peak, which is the
+/// at once, its types checked beforehand, see check_types): 4.9 GB at the peak, which is the
 /// front end's, before the pieces; those then take 4.5 GB, 0.1 GB of it for each one at once.
 /// The peak grows with the program (the same day's new apps added 4 GB before the code
 /// they are saved with was made smaller), so measure it again now and then: too low here, and
 /// the compile first slows everything down (there's no swap), the quick build too, and is
 /// then killed. One killed anyway is tried again with one piece at a time.
 fn codegen_workers() -> Result<usize, Failure> {
-    const FRONT_END_MB: u64 = 5400;
+    const FRONT_END_MB: u64 = 5000;
     const PIECES_MB: u64 = 4000;
     const PER_PIECE_MB: u64 = 200;
     const SPARE_MB: u64 = 500;
