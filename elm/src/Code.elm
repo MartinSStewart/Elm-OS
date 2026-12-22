@@ -3984,26 +3984,30 @@ moduleButton : Maybe String -> SeqDict String String -> String -> String -> Ui.E
 moduleButton open saved name last2 =
     Ui.button
         { id = UiId.Code (Code.Types.ModuleButton name), pad = moduleButtonPadding }
-        (Ui.customText
-            Sprite.Small
-            [ { text = last2
-              , color =
-                    if isEdited name saved then
-                        Color.successColor
+        (moduleLabel open saved name last2)
 
-                    else
-                        Color.textColor
-              , font = Sprite.Sans Sprite.Regular
-              , decorations =
-                    if open == Just name then
-                        [ Sprite.Underline ]
 
-                    else
-                        []
-              , link = Nothing
-              }
-            ]
-        )
+moduleLabel : Maybe String -> SeqDict String String -> String -> String -> Ui.Element UiId
+moduleLabel open saved name last2 =
+    Ui.customText
+        Sprite.Small
+        [ { text = last2
+          , color =
+                if isEdited name saved then
+                    Color.successColor
+
+                else
+                    Color.textColor
+          , font = Sprite.Sans Sprite.Regular
+          , decorations =
+                if open == Just name then
+                    [ Sprite.Underline ]
+
+                else
+                    []
+          , link = Nothing
+          }
+        ]
 
 
 {-| The height of the search's box under the list of modules.
@@ -4041,21 +4045,26 @@ moduleSearchList open saved ( selected, typed ) =
         (List.indexedMap
             (\n name ->
                 if n == selected then
-                    Ui.el
-                        { pad = Ui.padXY 0 0
-                        , style =
+                    let
+                        look : Ui.Style
+                        look =
                             Ui.BorderAndFill
-                                { borderWidth = 1
+                                { borderWidth = 2
                                 , borderColor = Color.focusedUiColor
                                 , fillColor = Color.highlightColor
                                 }
+                    in
+                    Ui.customButton
+                        { id = UiId.Code (Code.Types.ModuleButton name)
+                        , pad = moduleButtonPadding
+                        , inFront = []
+                        , style = look
+                        , borderAndFillFocus = look
                         }
-                        (moduleButton open saved name (fitInSidebar name))
+                        (moduleLabel open saved name (fitInSidebar name))
 
                 else
-                    Ui.el
-                        { pad = Ui.padXY 1 1, style = Ui.NoBorderOrFill }
-                        (moduleButton open saved name (fitInSidebar name))
+                    moduleButton open saved name (fitInSidebar name)
             )
             results
         )
