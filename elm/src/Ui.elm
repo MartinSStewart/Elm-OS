@@ -3288,7 +3288,13 @@ typeKey keys key element model =
                     typed id
                         key
                         (CodeEditorState after)
-                        (changed (CodeEditor.text before) (CodeEditor.text after))
+                        -- Joining a long module's lines takes a while, so only for an edit.
+                        (if before.revision == after.revision then
+                            Nothing
+
+                         else
+                            Just (CodeEditor.text after)
+                        )
                         (copiedText outMsg)
                         model
                         |> Just
@@ -3354,11 +3360,17 @@ changed before after =
         Just after
 
 
+{-| What a key copied, if anything: Ctrl+C with nothing selected leaves the clipboard as it is.
+-}
 copiedText : TextInput.OutMsg -> Maybe String
 copiedText outMsg =
     case outMsg of
         TextInput.CopyText copied ->
-            Just copied
+            if copied == "" then
+                Nothing
+
+            else
+                Just copied
 
         TextInput.NoOutMsg ->
             Nothing

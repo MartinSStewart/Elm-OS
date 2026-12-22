@@ -9,6 +9,7 @@ import History.Diff
 import Keyboard
 import Sprite
 import Test exposing (Test)
+import TextInput
 import Time
 import Units
 
@@ -472,6 +473,14 @@ editing =
                 in
                 List.map (\n -> (repeat n (press Keyboard.Home) editor).cursorPosition) [ 1, 2, 3 ]
                     |> Expect.equal [ 6, 2, 6 ]
+            )
+        , Test.test "Ctrl+X without a selection cuts the line"
+            (\_ ->
+                CodeEditor.withText "ab\ncd\nef"
+                    |> CodeEditor.select style 4 4
+                    |> CodeEditor.keyMsg style True False (Keyboard.Character "x")
+                    |> (\( editor, outMsg ) -> ( CodeEditor.text editor, editor.cursorPosition, outMsg ))
+                    |> Expect.equal ( "ab\nef", 3, TextInput.CopyText "cd\n" )
             )
         , Test.test "Ctrl+/ makes the selected lines comments, lined up, and back"
             (\_ ->

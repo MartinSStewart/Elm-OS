@@ -63,7 +63,8 @@ The keys are the text editor's: Enter (which also indents, a step further after 
 (by rows, keeping the column), Page Up and Page Down, Home and End (of the line, Home of its
 code first; with Ctrl, of the text),
 Ctrl with Left, Right, Backspace or Delete (a word at a time), Ctrl+Shift+J (join lines),
-Ctrl+A, C, X, Z, Y and Shift+Z. Shift with any move selects. And IntelliJ's: Ctrl+/ (make
+Ctrl+A, C, X (the whole line when nothing is selected), Z, Y and Shift+Z. Shift with any move
+selects. And IntelliJ's: Ctrl+/ (make
 the lines comments, or code again), Ctrl+D (the line or the selection twice), and `moveLines`,
 which the Code app gives Alt+Shift+Up and Down.
 
@@ -1628,10 +1629,24 @@ keyMsg style ctrl shift key model0 =
     (if ctrl then
         case key of
             Keyboard.Character "c" ->
-                ( model, TextInput.CopyText (selectedText model) )
+                ( model
+                , TextInput.CopyText
+                    (if collapsed then
+                        (CodeEditor.Document.line line document).text ++ "\n"
+
+                     else
+                        selectedText model
+                    )
+                )
 
             Keyboard.Character "x" ->
-                ( deleteSelection model, TextInput.CopyText (selectedText model) )
+                if collapsed then
+                    ( deleteRange lineStart (min length (lineStart + (CodeEditor.Document.line line document).length + 1)) model
+                    , TextInput.CopyText ((CodeEditor.Document.line line document).text ++ "\n")
+                    )
+
+                else
+                    ( deleteSelection model, TextInput.CopyText (selectedText model) )
 
             Keyboard.Character "z" ->
                 edit (undo model)
