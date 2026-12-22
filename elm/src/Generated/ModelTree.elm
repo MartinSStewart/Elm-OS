@@ -4225,7 +4225,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -4396,10 +4396,10 @@ field_Main_Model put value i =
             tree_MidiViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | midiViewer = x })) value.midiViewer
 
         55 ->
-            ModelTree.maybe tree_Main_ScreenshotPreview (ModelTree.Put (\x -> ModelTree.apply put { value | takingScreenshot = x })) value.takingScreenshot
+            ModelTree.maybe (ModelTree.opaqueTree "Main.ScreenCapture") (ModelTree.Put (\x -> ModelTree.apply put { value | screenCapture = x })) value.screenCapture
 
         56 ->
-            ModelTree.list (ModelTree.largeData tree_Ui_Screenshot) (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
+            ModelTree.list (ModelTree.largeData tree_Ui_ScreenRecording) (ModelTree.Put (\x -> ModelTree.apply put { value | screenshots = x })) value.screenshots
 
         57 ->
             ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
@@ -4427,19 +4427,6 @@ field_Main_Model put value i =
 
         _ ->
             tree_Lichess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | lichess = x })) value.lichess
-
-
-tree_Main_ScreenshotPreview put value =
-    ModelTree.record [ "display", "recording" ] (field_Main_ScreenshotPreview put value)
-
-
-field_Main_ScreenshotPreview put value i =
-    case i of
-        0 ->
-            tree_Display_Display (ModelTree.Put (\x -> ModelTree.apply put { value | display = x })) value.display
-
-        _ ->
-            tree_Ui_ScreenRecording (ModelTree.Put (\x -> ModelTree.apply put { value | recording = x })) value.recording
 
 
 tree_MidiViewer_Browser put value =
@@ -5909,7 +5896,7 @@ choose_Paint_Types_UiId put i =
 
 
 tree_ScreenshotViewer_Model put value =
-    ModelTree.record [ "selected", "zoom", "offset", "dragging", "deleting" ] (field_ScreenshotViewer_Model put value)
+    ModelTree.record [ "selected", "zoom", "offset", "dragging", "deleting", "position", "playingSince", "seeking" ] (field_ScreenshotViewer_Model put value)
 
 
 field_ScreenshotViewer_Model put value i =
@@ -5926,8 +5913,17 @@ field_ScreenshotViewer_Model put value i =
         3 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dragging = x })) value.dragging
 
-        _ ->
+        4 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+        6 ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | seeking = x })) value.seeking
 
 
 tree_ScreenshotViewer_Types_UiId put value =
@@ -5956,6 +5952,12 @@ tree_ScreenshotViewer_Types_UiId put value =
         ScreenshotViewer.Types.DeleteButton ->
             ModelTree.variant "DeleteButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
 
+        ScreenshotViewer.Types.PlayButton ->
+            ModelTree.variant "PlayButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
+
+        ScreenshotViewer.Types.SeekBar ->
+            ModelTree.variant "SeekBar" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
+
 
 args_ScreenshotViewer_Types_UiId put value i =
     case value of
@@ -5983,6 +5985,12 @@ args_ScreenshotViewer_Types_UiId put value i =
         ScreenshotViewer.Types.DeleteButton ->
             ModelTree.noChild i
 
+        ScreenshotViewer.Types.PlayButton ->
+            ModelTree.noChild i
+
+        ScreenshotViewer.Types.SeekBar ->
+            ModelTree.noChild i
+
 
 names_ScreenshotViewer_Types_UiId =
     [ "PreviewList"
@@ -5992,6 +6000,8 @@ names_ScreenshotViewer_Types_UiId =
     , "ActualSizeButton"
     , "FitButton"
     , "DeleteButton"
+    , "PlayButton"
+    , "SeekBar"
     ]
 
 
@@ -6015,8 +6025,14 @@ choose_ScreenshotViewer_Types_UiId put i =
         5 ->
             ModelTree.apply put ScreenshotViewer.Types.FitButton
 
-        _ ->
+        6 ->
             ModelTree.apply put ScreenshotViewer.Types.DeleteButton
+
+        7 ->
+            ModelTree.apply put ScreenshotViewer.Types.PlayButton
+
+        _ ->
+            ModelTree.apply put ScreenshotViewer.Types.SeekBar
 
 
 tree_SoundVolume_Model put value =
@@ -6874,19 +6890,6 @@ field_Ui_ScreenRecording put value i =
 
         _ ->
             ModelTree.opaqueTree "NonemptyArray.NonemptyArray" (ModelTree.Put (\x -> ModelTree.apply put { value | frames = x })) value.frames
-
-
-tree_Ui_Screenshot put value =
-    ModelTree.record [ "nodes", "frame" ] (field_Ui_Screenshot put value)
-
-
-field_Ui_Screenshot put value i =
-    case i of
-        0 ->
-            ModelTree.interner tree_Ui_ElementCompact (ModelTree.Put (\x -> ModelTree.apply put { value | nodes = x })) value.nodes
-
-        _ ->
-            tree_Ui_Frame (ModelTree.Put (\x -> ModelTree.apply put { value | frame = x })) value.frame
 
 
 tree_Ui_Source put value =

@@ -48,6 +48,9 @@ module Color exposing
     , outlineColor
     , paintPalette
     , pressColor
+    , recordingBackgroundColor
+    , recordingColor
+    , recordingSeekBarColor
     , rgb
     , rgb255
     , rgba255
@@ -164,6 +167,29 @@ linkColor =
 errorColor : Color
 errorColor =
     rgb255 255 105 95
+
+
+{-| The recording icon in the corner of a display being recorded, and its text.
+-}
+recordingColor : Color
+recordingColor =
+    rgb255 255 70 60
+
+
+recordingBackgroundColor : Color
+recordingBackgroundColor =
+    rgba255 0 0 0 170
+
+
+{-| The screenshot viewer's seek bar for a recording: the part played, and the rest.
+-}
+recordingSeekBarColor : Bool -> Color
+recordingSeekBarColor played =
+    if played then
+        highlightColor
+
+    else
+        fillColor2
 
 
 {-| Text that says something worked, such as "Connected".

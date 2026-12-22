@@ -15,3 +15,5 @@ type UiId
     | ActualSizeButton
     | FitButton
     | DeleteButton
+    | PlayButton
+    | SeekBar

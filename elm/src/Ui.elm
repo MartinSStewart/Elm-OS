@@ -17,6 +17,7 @@ module Ui exposing
     , TargetSize
     , ViewportData
     , ViewportModel
+    , addFrame
     , bigText
     , bottomRight
     , button
@@ -51,6 +52,7 @@ module Ui exposing
     , fadeScrollbars
     , findInput
     , fixed2
+    , frameAt
     , getCodeEditor
     , getTextInput
     , getTextInputMultiline
@@ -60,7 +62,6 @@ module Ui exposing
     , inFront
     , init
     , insertElement
-    , isRecording
     , lazy2
     , lazy3
     , lazy6
@@ -79,6 +80,7 @@ module Ui exposing
     , onMouseUp
     , onWheel
     , padXY
+    , recordingLength
     , right
     , row
     , row2
@@ -97,6 +99,7 @@ module Ui exposing
     , sourcesAt
     , startRecording
     , stopMomentum
+    , stopRecording
     , text
     , text2
     , textInput
@@ -238,9 +241,84 @@ startRecording time uiScale model element =
     { nodes = screenshot.nodes, frames = NonemptyArray.singleton screenshot.frame }
 
 
-isRecording : Time.Posix -> ScreenRecording -> Bool
-isRecording now recording =
-    Duration.from (NonemptyArray.head recording.frames).time now |> Quantity.greaterThan Duration.second
+{-| The recording with a screenshot of `element` added as its last frame, unless it looks the
+same as the last one (the same node, at the same UI scale): then showing the last frame for longer
+shows it.
+-}
+addFrame : Time.Posix -> Units.UiScale -> Model id -> Element id -> ScreenRecording -> ScreenRecording
+addFrame time uiScale model element recording =
+    let
+        ( root, nodes ) =
+            compact model element recording.nodes
+
+        last =
+            NonemptyArray.last recording.frames
+    in
+    if root == last.root && uiScale == last.uiScale then
+        { recording | nodes = nodes }
+
+    else
+        { nodes = nodes, frames = NonemptyArray.push { time = time, uiScale = uiScale, root = root } recording.frames }
+
+
+{-| The recording ended at this time: its last frame is shown until then (`addFrame` leaves out
+frames that look like the one before, so it may be older).
+-}
+stopRecording : Time.Posix -> ScreenRecording -> ScreenRecording
+stopRecording time recording =
+    let
+        last =
+            NonemptyArray.last recording.frames
+    in
+    if Time.posixToMillis time > Time.posixToMillis last.time then
+        { recording | frames = NonemptyArray.push { last | time = time } recording.frames }
+
+    else
+        recording
+
+
+{-| How long a recording is, in milliseconds: 0 for a screenshot (a recording of one frame).
+-}
+recordingLength : ScreenRecording -> Int
+recordingLength recording =
+    Time.posixToMillis (NonemptyArray.last recording.frames).time - Time.posixToMillis (NonemptyArray.head recording.frames).time
+
+
+{-| The frame shown this many milliseconds into a recording, as a screenshot: the last one taken
+at or before then.
+-}
+frameAt : Int -> ScreenRecording -> Screenshot
+frameAt ms recording =
+    let
+        start =
+            Time.posixToMillis (NonemptyArray.head recording.frames).time
+
+        offset index =
+            NonemptyArray.get index recording.frames
+                |> Maybe.map (\frame -> Time.posixToMillis frame.time - start)
+                |> Maybe.withDefault 0
+
+        -- The frame at `low` is at or before `ms`; the one at `high` (if there is one) is after it.
+        search low high =
+            if high - low <= 1 then
+                low
+
+            else
+                let
+                    middle =
+                        (low + high) // 2
+                in
+                if offset middle <= ms then
+                    search middle high
+
+                else
+                    search low middle
+    in
+    { nodes = recording.nodes
+    , frame =
+        NonemptyArray.get (search 0 (NonemptyArray.length recording.frames)) recording.frames
+            |> Maybe.withDefault (NonemptyArray.head recording.frames)
+    }
 
 
 type Element id

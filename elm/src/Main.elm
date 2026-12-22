@@ -1,4 +1,4 @@
-module Main exposing (Model, Msg, PowerAction, ScreenshotPreview, persistConfig)
+module Main exposing (Model, Msg, PowerAction, ScreenCapture, persistConfig)
 
 {-| Elm OS: a mouse cursor, a toolbar with a clock, and apps that open from the toolbar,
 drawn by the UI framework (Ui.elm, from town-collab). Each open app gets a window, laid
@@ -509,8 +509,10 @@ type alias Model =
     , history : History.Types.Model
     , modelViewer : ModelViewer.Model
     , midiViewer : MidiViewer.Model
-    , takingScreenshot : Maybe ScreenshotPreview
-    , screenshots : List (LargeData Ui.Screenshot)
+    , screenCapture : Maybe ScreenCapture
+
+    -- Screenshots and screen recordings, newest first. A screenshot is a recording of one frame.
+    , screenshots : List (LargeData Ui.ScreenRecording)
 
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
@@ -540,8 +542,14 @@ type alias Model =
     }
 
 
-type alias ScreenshotPreview =
-    { display : Display, recording : Ui.ScreenRecording }
+{-| What Print Screen is doing.
+-}
+type ScreenCapture
+    = -- It is held down: the screenshot taken when it went down, which letting go within a
+      -- second keeps. Holding it for a second starts a recording instead.
+      PrintScreenHeld { display : Display, screenshot : Ui.Screenshot, since : Time.Posix }
+      -- Recording the display, a frame each frame, until Print Screen is pressed again.
+    | Recording { display : Display, recording : Ui.ScreenRecording }
 
 
 type PowerAction
@@ -651,7 +659,7 @@ init =
     , history = History.Types.init
     , modelViewer = ModelViewer.init
     , midiViewer = MidiViewer.init
-    , takingScreenshot = Nothing
+    , screenCapture = Nothing
     , screenshots = []
     , testFacts = Nothing
     , testSoundAt = Nothing
@@ -831,57 +839,131 @@ updateHelp msg model =
                     ( model, [ Effect.Log ("couldn't read a message from the host: " ++ error) ] )
 
 
-{-| PrintScreen was pressed: takes a picture of the display the mouse is on.
+{-| Print Screen went down: takes a picture of the display the mouse is on, or stops the
+recording in progress and keeps it.
 -}
-startScreenshot : Model -> Model
-startScreenshot model =
-    case model.time of
-        Just time ->
+printScreenDown : Model -> Model
+printScreenDown model =
+    case ( model.screenCapture, model.time ) of
+        ( Just (Recording { recording }), Just time ) ->
+            addScreenshot (Ui.stopRecording time recording) { model | screenCapture = Nothing }
+
+        ( Just (Recording { recording }), Nothing ) ->
+            addScreenshot recording { model | screenCapture = Nothing }
+
+        ( Just (PrintScreenHeld _), _ ) ->
+            model
+
+        ( Nothing, Just time ) ->
             let
                 display : Display
                 display =
                     mouseDisplay model
             in
             { model
-                | takingScreenshot =
+                | screenCapture =
                     Just
-                        { display = display
-                        , recording = Ui.startRecording time (uiScale model) model.uiState (displayUi model display)
-                        }
+                        (PrintScreenHeld
+                            { display = display
+                            , screenshot = Ui.elementToScreenshot time (Display.uiScale display) model.uiState (capturedUi model display)
+                            , since = time
+                            }
+                        )
             }
 
-        Nothing ->
+        ( Nothing, Nothing ) ->
             model
 
 
-{-| PrintScreen was let go: keeps the picture taken when it was pressed. A recording has only
-that one frame so far, so holding the key longer keeps the same picture.
+{-| Print Screen came up: within a second of going down, keeps the picture taken then. After
+that a recording has started, which goes on.
 -}
-saveScreenshot : Model -> Model
-saveScreenshot model =
-    case model.takingScreenshot of
-        Just { recording } ->
-            let
-                screenshots : List (LargeData Ui.Screenshot)
-                screenshots =
-                    LargeData.set { nodes = recording.nodes, frame = NonemptyArray.head recording.frames }
-                        :: model.screenshots
-            in
-            { model
-                | takingScreenshot = Nothing
-                , screenshots = screenshots
-                , screenshotViewer =
-                    ScreenshotViewer.screenshotAdded
-                        { isOpen = appIsOpen UiId.ScreenshotViewerApp model
-                        , scale = Display.uiScale (displayOf UiId.ScreenshotViewerApp model)
-                        , window = appUiSize UiId.ScreenshotViewerApp model
-                        }
-                        screenshots
-                        model.screenshotViewer
-            }
+printScreenUp : Model -> Model
+printScreenUp model =
+    case model.screenCapture of
+        Just (PrintScreenHeld { screenshot }) ->
+            addScreenshot
+                { nodes = screenshot.nodes, frames = NonemptyArray.singleton screenshot.frame }
+                { model | screenCapture = Nothing }
+
+        Just (Recording _) ->
+            model
 
         Nothing ->
             model
+
+
+{-| A frame: holding Print Screen for a second starts a recording, and a recording gets the
+display as it is now.
+-}
+captureFrame : Model -> Model
+captureFrame model =
+    case ( model.screenCapture, model.time ) of
+        ( Just (PrintScreenHeld held), Just time ) ->
+            if Time.posixToMillis time - Time.posixToMillis held.since >= recordAfterMs then
+                { model
+                    | screenCapture =
+                        Just
+                            (Recording
+                                { display = held.display
+                                , recording =
+                                    Ui.startRecording time (Display.uiScale held.display) model.uiState (capturedUi model held.display)
+                                }
+                            )
+                }
+
+            else
+                model
+
+        ( Just (Recording { display, recording }), Just time ) ->
+            { model
+                | screenCapture =
+                    Just
+                        (Recording
+                            { display = display
+                            , recording = Ui.addFrame time (Display.uiScale display) model.uiState (capturedUi model display) recording
+                            }
+                        )
+            }
+
+        _ ->
+            model
+
+
+{-| How long Print Screen is held before it starts a recording, in milliseconds.
+-}
+recordAfterMs : Int
+recordAfterMs =
+    1000
+
+
+{-| A display's UI as a screenshot or recording keeps it: without the recording icon.
+-}
+capturedUi : Model -> Display -> Ui.Element UiId
+capturedUi model display =
+    displayUi { model | screenCapture = Nothing } display
+
+
+{-| Puts a screenshot or recording at the front of the list, and shows it in the viewer.
+-}
+addScreenshot : Ui.ScreenRecording -> Model -> Model
+addScreenshot recording model =
+    let
+        screenshots : List (LargeData Ui.ScreenRecording)
+        screenshots =
+            LargeData.set recording :: model.screenshots
+    in
+    { model
+        | screenshots = screenshots
+        , screenshotViewer =
+            ScreenshotViewer.screenshotAdded
+                { isOpen = appIsOpen UiId.ScreenshotViewerApp model
+                , scale = Display.uiScale (displayOf UiId.ScreenshotViewerApp model)
+                , window = appUiSize UiId.ScreenshotViewerApp model
+                }
+                screenshots
+                model.screenshotViewer
+    }
 
 
 mousePosition : Model -> Coord Units.DevicePixels
@@ -1111,10 +1193,11 @@ step event unnoted =
                                     model.frameIntervals
                         , uiState =
                             Ui.onAnimationFrame elapsedTime (uiMouse model) model.uiState
+                        , screenshotViewer = ScreenshotViewer.onFrame (Just posix) model.screenshots model.screenshotViewer
                     }
             in
             -- `draw` draws it, unless the message is being replayed.
-            ( next, [] )
+            ( captureFrame next, [] )
 
         HttpResponse id result ->
             case stringToHttpRequestId id of
@@ -1299,6 +1382,7 @@ step event unnoted =
                     dragScreenshot model { model | mouse = Coord.xy x y }
                         |> paintStroke model
                         |> seekMidi
+                        |> seekRecording
                         |> vectorEditorMoved model
             in
             case ( model2.selectingText, model2.uiState.focus ) of
@@ -1379,6 +1463,20 @@ step event unnoted =
                     ( UiId.ScreenshotViewer ScreenshotViewer.Types.ImageArea, _ ) :: _ ->
                         ( { model
                             | screenshotViewer = ScreenshotViewer.startDragging model.screenshotViewer
+                            , uiState = Ui.setFocus Nothing model.uiState
+                          }
+                        , []
+                        )
+
+                    ( UiId.ScreenshotViewer ScreenshotViewer.Types.SeekBar, _ ) :: _ ->
+                        ( { model
+                            | screenshotViewer =
+                                case mouseAcrossWindow UiId.ScreenshotViewerApp model of
+                                    Just mouse ->
+                                        ScreenshotViewer.startSeeking model.time model.screenshots mouse model.screenshotViewer
+
+                                    Nothing ->
+                                        model.screenshotViewer
                             , uiState = Ui.setFocus Nothing model.uiState
                           }
                         , []
@@ -1526,7 +1624,7 @@ step event unnoted =
                 | pressed = False
                 , selectingText = False
                 , uiState = Ui.onMouseUp model.uiState
-                , screenshotViewer = ScreenshotViewer.stopDragging model.screenshotViewer
+                , screenshotViewer = ScreenshotViewer.stopDragging model.screenshotViewer |> ScreenshotViewer.stopSeeking
                 , paint = Paint.endStroke model.paint
                 , midiViewer = MidiViewer.stopSeeking model.midiViewer
                 , vectorEditor =
@@ -1683,10 +1781,10 @@ step event unnoted =
                     ( model2, [] )
 
                 else if down then
-                    ( startScreenshot model2, [] )
+                    ( printScreenDown model2, [] )
 
                 else
-                    ( saveScreenshot model2, [] )
+                    ( printScreenUp model2, [] )
 
             else if model2.ctrl && model2.shift && key == Keyboard.Character "Q" && down then
                 ( { model2 | showUiBorders = not model2.showUiBorders, uiSourceMap = Nothing }, [] )
@@ -1749,8 +1847,9 @@ step event unnoted =
                 in
                 ( { model2 | paint = { paint | pickingColor = False } }, [] )
 
-            else if model2.takingScreenshot /= Nothing && key == Keyboard.Escape then
-                ( { model2 | takingScreenshot = Nothing }, [] )
+            else if key == Keyboard.Escape && isPrintScreenHeld model2 then
+                -- Print Screen is let go without keeping the picture.
+                ( { model2 | screenCapture = Nothing }, [] )
 
             else if model2.showAppList then
                 -- The list covers the apps, so keys don't go to them.
@@ -3337,29 +3436,25 @@ whatever the UI under the mouse asks for (`Ui.cursorAt`). `uis` is each display'
 -}
 cursorShape : Model -> List ( Display, Ui.Element UiId ) -> Cursor
 cursorShape model uis =
-    case ( model.takingScreenshot, model.paint.pickingColor ) of
-        ( Just _, _ ) ->
-            Cursor.Crosshair
+    if model.paint.pickingColor then
+        Cursor.Crosshair
 
-        ( Nothing, True ) ->
-            Cursor.Crosshair
+    else
+        let
+            display =
+                mouseDisplay model
+        in
+        if model.showUiBorders && sourceMapLineUnderMouse model /= Nothing then
+            -- A UI Source Map line is a button, over the rest of the UI.
+            Cursor.Pointer
 
-        ( Nothing, False ) ->
-            let
-                display =
-                    mouseDisplay model
-            in
-            if model.showUiBorders && sourceMapLineUnderMouse model /= Nothing then
-                -- A UI Source Map line is a button, over the rest of the UI.
-                Cursor.Pointer
+        else
+            case List.filter (\( d, _ ) -> d.id == display.id) uis of
+                ( _, ui ) :: _ ->
+                    Ui.cursorAt model.uiState (uiMouseOn display (mousePosition model)) ui
 
-            else
-                case List.filter (\( d, _ ) -> d.id == display.id) uis of
-                    ( _, ui ) :: _ ->
-                        Ui.cursorAt model.uiState (uiMouseOn display (mousePosition model)) ui
-
-                    [] ->
-                        Cursor.Arrow
+                [] ->
+                    Cursor.Arrow
 
 
 
@@ -3759,6 +3854,38 @@ dragScreenshot before after =
         after
 
 
+{-| The mouse moved: the recording shown in the screenshot viewer follows it if its seek bar is
+held.
+-}
+seekRecording : Model -> Model
+seekRecording model =
+    if model.screenshotViewer.seeking then
+        case mouseAcrossWindow UiId.ScreenshotViewerApp model of
+            Just mouse ->
+                { model | screenshotViewer = ScreenshotViewer.seek model.time model.screenshots mouse model.screenshotViewer }
+
+            Nothing ->
+                model
+
+    else
+        model
+
+
+{-| Whether Print Screen is held down and hasn't started a recording yet.
+-}
+isPrintScreenHeld : Model -> Bool
+isPrintScreenHeld model =
+    case model.screenCapture of
+        Just (PrintScreenHeld _) ->
+            True
+
+        Just (Recording _) ->
+            False
+
+        Nothing ->
+            False
+
+
 {-| The mouse moved: the MIDI app's song follows it if its seek bar is held.
 -}
 seekMidi : Model -> Model
@@ -4072,20 +4199,40 @@ displayUi model display =
                     displaySize
                     (Maybe.withDefault (Time.millisToPosix 0) model.time)
                     model.brightness
-           , case ( model.takingScreenshot, model.time ) of
-                ( Just data, Just time ) ->
-                    if Ui.isRecording time data.recording then
-                        ( Coord.origin
-                        , Ui.el { pad = Ui.padXY 8 8, style = Ui.FillOnly (Color.rgb255 255 0 0) } Ui.empty
-                        )
+           , case model.screenCapture of
+                Just (Recording recording) ->
+                    if recording.display.id == display.id then
+                        recordingIcon displaySize
 
                     else
                         ( Coord.origin, Ui.empty )
 
-                _ ->
+                Just (PrintScreenHeld _) ->
+                    ( Coord.origin, Ui.empty )
+
+                Nothing ->
                     ( Coord.origin, Ui.empty )
            ]
         |> Ui.inFront
+
+
+{-| In the top right corner of the display being recorded, until Print Screen stops it. It isn't
+in the recording (`capturedUi`).
+-}
+recordingIcon : Coord Units.UiPixels -> ( Coord Units.UiPixels, Ui.Element UiId )
+recordingIcon displaySize =
+    let
+        icon : Ui.Element UiId
+        icon =
+            Ui.el
+                { pad = Ui.padXY 6 3, style = Ui.FillOnly Color.recordingBackgroundColor }
+                (Ui.row 6
+                    [ Ui.el { pad = Ui.padXY 5 5, style = Ui.FillOnly Color.recordingColor } Ui.empty
+                    , Ui.colorText Color.recordingColor "REC (Print Screen stops)"
+                    ]
+                )
+    in
+    ( Coord.xy (Coord.xRaw displaySize - Coord.xRaw (Ui.size icon) - 8) 8, icon )
 
 
 adjustedAt : Maybe Time.Posix -> Int
@@ -5221,6 +5368,7 @@ appConfig app model =
                         model.lazyCache
                         model.utcOffsetMinutes
                         (Display.uiScale (displayOf UiId.ScreenshotViewerApp model))
+                        model.time
                         size
                         model.screenshots
                         model.screenshotViewer
@@ -5480,7 +5628,7 @@ testFacts model uis =
     , json "calculator" (Json.Encode.string (Calculator.display model.calculator))
     , -- Each screenshot's time, read through LargeData: a screenshot whose file is gone
       -- stops the program (scripts/test-persist.py).
-      json "screenshots" (Json.Encode.list (\shot -> Json.Encode.int (Time.posixToMillis (LargeData.get shot).frame.time)) model.screenshots)
+      json "screenshots" (Json.Encode.list (\shot -> Json.Encode.int (Time.posixToMillis (NonemptyArray.head (LargeData.get shot).frames).time)) model.screenshots)
     , -- The assets' sizes, read from their files: the MIDI app's songs (bytes) and the first
       -- sprite's 2x picture (pixels) (scripts/test-persist.py).
       json "assets"

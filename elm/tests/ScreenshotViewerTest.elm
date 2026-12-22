@@ -17,11 +17,22 @@ import Units
 {-| Screenshots of a word each, newest first. A function, so that each test makes its own: a test that
 takes a snapshot drops the large data made before it.
 -}
-screenshots : () -> List (LargeData Ui.Screenshot)
+screenshots : () -> List (LargeData Ui.ScreenRecording)
 screenshots () =
     List.map
-        (\word -> LargeData.set (Ui.elementToScreenshot (Time.millisToPosix 0) scale Ui.init (Ui.text word)))
+        (\word -> LargeData.set (Ui.startRecording (Time.millisToPosix 0) scale Ui.init (Ui.text word)))
         [ "three", "two", "one" ]
+
+
+{-| A recording 2 seconds long: a word, then another.
+-}
+recording : () -> List (LargeData Ui.ScreenRecording)
+recording () =
+    [ Ui.startRecording (Time.millisToPosix 0) scale Ui.init (Ui.text "first")
+        |> Ui.addFrame (Time.millisToPosix 1000) scale Ui.init (Ui.text "second, longer")
+        |> Ui.stopRecording (Time.millisToPosix 2000)
+        |> LargeData.set
+    ]
 
 
 scale : Units.UiScale
@@ -98,5 +109,56 @@ suite =
                     |> click ScreenshotViewer.Types.DeleteButton
                     |> Tuple.second
                     |> Expect.equal ScreenshotViewer.NoOutMsg
+            )
+        , Test.test "a recording plays from where it is, and stops at its end"
+            (\_ ->
+                let
+                    recordings =
+                        recording ()
+
+                    at ms =
+                        { event | time = Just (Time.millisToPosix ms) }
+
+                    event =
+                        TestEvent.event
+
+                    playing =
+                        ScreenshotViewer.onAppOpen scale recordings event ScreenshotViewer.init
+                            |> Tuple.first
+                            |> ScreenshotViewer.onClick scale recordings (at 5000) ScreenshotViewer.Types.PlayButton
+                            |> Tuple.first
+
+                    ended =
+                        ScreenshotViewer.onFrame (Just (Time.millisToPosix 7500)) recordings playing
+                in
+                ( (ScreenshotViewer.onFrame (Just (Time.millisToPosix 6000)) recordings playing).playingSince /= Nothing
+                , ( ended.playingSince, ended.position )
+                )
+                    |> Expect.equal ( True, ( Nothing, 2000 ) )
+            )
+        , Test.test "seeking halfway along the bar goes halfway into the recording"
+            (\_ ->
+                let
+                    recordings =
+                        recording ()
+
+                    opened =
+                        ScreenshotViewer.onAppOpen scale recordings TestEvent.event ScreenshotViewer.init |> Tuple.first
+
+                    windowWidth =
+                        Coord.xRaw TestEvent.event.size
+
+                    bar =
+                        ScreenshotViewer.seekBarLayout False 2000 windowWidth
+                in
+                Expect.all
+                    [ \_ -> Expect.atLeast 100 bar.width
+                    , \_ ->
+                        ScreenshotViewer.startSeeking Nothing recordings { windowWidth = windowWidth, x = bar.left + bar.width // 2 } opened
+                            |> .position
+                            |> toFloat
+                            |> Expect.within (Expect.Absolute 10) 1000
+                    ]
+                    ()
             )
         ]
