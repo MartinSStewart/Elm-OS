@@ -242,7 +242,8 @@ onClick event uiId model =
 
 
 {-| Enter in the address box loads the page. Alt with the left and right arrows goes back
-and forward, and Ctrl+R loads the page again.
+and forward, and Ctrl+R loads the page again. With a sound shown, Space plays or pauses it and
+the left and right arrows move it, unless the address box has the keys.
 -}
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
@@ -258,8 +259,26 @@ onKey event press model =
     else if event.uiState.focus == Just urlInputId && press.key == Keyboard.Enter && not event.ctrl then
         goTyped event model
 
-    else
+    else if event.uiState.focus == Just urlInputId || event.ctrl || event.alt then
         ( model, NoOutMsg )
+
+    else
+        case press.key of
+            Keyboard.Spacebar ->
+                if press.repeat then
+                    ( model, NoOutMsg )
+
+                else
+                    ( { model | page = playOrPause event.time model.page }, NoOutMsg )
+
+            Keyboard.ArrowLeft ->
+                ( { model | page = updateSound (skip event.time (Quantity.negate skipStep)) model.page }, NoOutMsg )
+
+            Keyboard.ArrowRight ->
+                ( { model | page = updateSound (skip event.time skipStep) model.page }, NoOutMsg )
+
+            _ ->
+                ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> WebViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
@@ -738,6 +757,31 @@ playOrPause now =
 pause : Maybe Time.Posix -> Sound -> Sound
 pause now sound =
     { sound | position = positionAt now sound, playingSince = Nothing }
+
+
+{-| How far the arrow keys move a sound.
+-}
+skipStep : Duration
+skipStep =
+    Duration.seconds 5
+
+
+{-| Moves the sound this far on (back, if negative), and it goes on playing if it was.
+-}
+skip : Maybe Time.Posix -> Duration -> Sound -> Sound
+skip now by sound =
+    { sound
+        | position =
+            positionAt now sound
+                |> Quantity.plus by
+                |> Quantity.clamp Quantity.zero (AudioFile.duration sound.file)
+        , playingSince =
+            if isPlaying now sound then
+                now
+
+            else
+                Nothing
+    }
 
 
 {-| Pauses the sound shown, if there is one: the page is about to be left.
