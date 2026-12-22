@@ -2182,7 +2182,7 @@ step event unnoted =
                             ( UiId.Code Code.Types.Input, True ) ->
                                 -- Ctrl+click on a name goes to its definition (or from
                                 -- its definition to where it is used), and on a picture of
-                                -- Drawings opens it in Paint or the Vector editor.
+                                -- Assets.Drawings opens it in Paint or the Vector editor.
                                 case
                                     Code.drawingAt model3.uiState model3.code
                                         |> Maybe.andThen (\function -> openDrawing function model3)
@@ -2456,8 +2456,11 @@ step event unnoted =
         System info ->
             -- The host says this as a program starts.
             let
-                ( code, codeUiState ) =
+                ( started, codeUiState ) =
                     Code.programStarted info.build model.uiState model.code
+
+                code =
+                    Code.withPictures (drawingEntries model) started
             in
             ( { model
                 | system = Just info
@@ -4041,14 +4044,17 @@ takeCheckout model =
     case History.checkedOut model.history of
         Just ( sha, files ) ->
             let
-                ( code, uiState ) =
+                ( checkedOut, uiState ) =
                     Code.checkoutCommit sha files model.uiState model.code
+
+                code =
+                    Code.withPictures (drawingEntries model) checkedOut
             in
             ensureOpen UiId.CodeApp
                 { model
                     | history = History.clearCheckout model.history
                     , code = code
-                    , uiState = uiState
+                    , uiState = Code.reloadShown uiState code
                 }
 
         Nothing ->
@@ -4074,7 +4080,7 @@ ctrlClickName id model effects =
             ( { model | selectingText = model.uiState.focus == Just id }, effects )
 
 
-{-| Opens the picture a function of Drawings draws, in Paint or the Vector editor (whichever
+{-| Opens the picture a function of Assets.Drawings draws, in Paint or the Vector editor (whichever
 saved it), which then list where code uses it. Nothing if neither has it saved.
 -}
 openDrawing : String -> Model -> Maybe ( Model, List Effect )
@@ -4203,8 +4209,16 @@ shownUsages kind model =
         |> Maybe.map (\name -> Ui.lazy3 model.lazyCache usagesBox kind name (Code.filesOf model.code))
 
 
+{-| The pictures saved in Paint and the Vector editor, as Assets.Drawings has them.
+-}
+drawingEntries : Model -> List Drawing.Entry
+drawingEntries model =
+    List.map (Drawing.entryOf Drawing.Painted) model.paint.saved
+        ++ List.map (Drawing.entryOf Drawing.Vector) model.vectorEditor.saved
+
+
 {-| After Paint or the Vector editor saved or deleted pictures (`before` to `after`): the
-module Drawings has a function for each saved one (Code.changeDrawings), and the Code app
+module Assets.Drawings has a function for each saved one (Code.changeDrawings), and the Code app
 shows it again if it is open on it.
 -}
 drawingsChanged : Drawing.Kind -> List Drawing.Saved -> List Drawing.Saved -> Model -> Model
@@ -6457,7 +6471,7 @@ ticTacToeApp _ =
     }
 
 
-{-| Paint. What it saves becomes functions of the module Drawings, which the Code app
+{-| Paint. What it saves becomes functions of the module Assets.Drawings, which the Code app
 shows (`drawingsChanged`).
 -}
 paintApp : Model -> AppWiring Paint.Model Paint.Types.UiId Paint.OutMsg

@@ -51,6 +51,7 @@ module Code exposing
     , uncommittedModules
     , view
     , windowSizes
+    , withPictures
     )
 
 {-| The Code app: Elm OS's own Elm modules, coloured as code (ElmSyntax.elm), to read
@@ -1453,7 +1454,7 @@ replaceAll boxStyle uiState =
 
 
 {-| Starts committing and pushing the saved modules (`modulesToCommit`), with the token
-and message typed, and the files of the pictures in Drawings (`pictureFiles`).
+and message typed, and the files of the pictures in Assets.Drawings (`pictureFiles`).
 -}
 push : List Drawing.Saved -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
 push pictures uiState model =
@@ -1508,7 +1509,7 @@ push pictures uiState model =
                 refuse noCommitToStartFrom
 
 
-{-| The files for elm/assets/Drawings of the pictures in the Drawings a commit has (if it
+{-| The files for elm/assets/Drawings of the pictures in the Assets.Drawings a commit has (if it
 has it): those saved in Paint and the Vector editor, found by their keys. A picture saved
 elsewhere is in elm/assets already. Sending one that is there already changes nothing.
 -}
@@ -1528,7 +1529,7 @@ pictureFiles pictures modules =
             []
 
 
-{-| The files of the pictures the saved Drawings has that the head commit's hasn't, for the
+{-| The files of the pictures the saved Assets.Drawings has that the head commit's hasn't, for the
 commit view.
 -}
 newPictures : Model -> List String
@@ -1550,10 +1551,10 @@ newPictures model =
 
 drawingsModuleName : String
 drawingsModuleName =
-    "Drawings"
+    "Assets.Drawings"
 
 
-{-| Changes the module Drawings, as saved here or as built, to have the pictures `change`
+{-| Changes the module Assets.Drawings, as saved here or as built, to have the pictures `change`
 says (Drawing.withSaved, Drawing.without): Paint and the Vector editor call this as they
 save or delete one.
 -}
@@ -1562,6 +1563,48 @@ changeDrawings change model =
     saveModule drawingsModuleName
         (Drawing.drawingsModule (change (Drawing.entriesOf (moduleText drawingsModuleName model |> Maybe.withDefault ""))))
         model
+
+
+{-| Assets.Drawings with a function for each of the pictures saved in Paint and the Vector editor
+that has none there, as after other code started here (a program start, `checkoutCommit`): a
+picture that no commit has can be used in code all the same. One whose name the commit has keeps
+the commit's. An old commit without the module is left as it is.
+-}
+withPictures : List Drawing.Entry -> Model -> Model
+withPictures pictures model =
+    case moduleText drawingsModuleName model of
+        Just text ->
+            let
+                there : List Drawing.Entry
+                there =
+                    Drawing.entriesOf text
+            in
+            case List.filter (\picture -> not (List.any (\entry -> entry.function == picture.function) there)) pictures of
+                [] ->
+                    model
+
+                missing ->
+                    changeDrawings (\entries -> List.foldl Drawing.withSaved entries missing) model
+
+        Nothing ->
+            model
+
+
+{-| Whether Assets.Drawings only has more pictures than the head commit's: `withPictures` gives
+that again on any commit.
+-}
+onlyAddsPictures : Model -> Bool
+onlyAddsPictures model =
+    let
+        entriesIn : SeqDict String String -> List Drawing.Entry
+        entriesIn modules =
+            SeqDict.get drawingsModuleName modules |> Maybe.withDefault "" |> Drawing.entriesOf
+
+        saved : List Drawing.Entry
+        saved =
+            entriesIn model.saved
+    in
+    List.all (\entry -> List.member entry saved) (entriesIn model.head.files)
 
 
 {-| The saved modules a commit has: all but a build's own migration from other Model types
@@ -2064,7 +2107,8 @@ takeUntil item list =
 
 {-| Puts the changes (and those in the text box, if it has any) in a stash on the head
 commit, like `git stash`, and leaves the modules as the head has them. The migration from
-other Model types, which is only for one build, is dropped. With no changes, no stash is made.
+other Model types, which is only for one build, is dropped, and so are pictures no commit
+has, which `withPictures` adds to any commit. With no changes, no stash is made.
 -}
 stashChanges : String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
 stashChanges reason uiState model =
@@ -2079,7 +2123,9 @@ stashChanges reason uiState model =
 
         saved : SeqDict String String
         saved =
-            SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) withBox.saved
+            SeqDict.filter
+                (\name _ -> not (isLocalMigrationModule name || (name == drawingsModuleName && onlyAddsPictures withBox)))
+                withBox.saved
 
         onlyGenerated : Bool
         onlyGenerated =
@@ -3021,8 +3067,8 @@ ctrlClick windowSize typeCheck uiState model =
             Nothing
 
 
-{-| The function of Drawings the cursor is on (`sprite_My_cat`, written alone in Drawings
-or as `Drawings.sprite_My_cat` elsewhere): Ctrl+click opens that picture in Paint or the
+{-| The function of Assets.Drawings the cursor is on (`sprite_My_cat`, written alone in Assets.Drawings
+or as `Assets.Drawings.sprite_My_cat` elsewhere): Ctrl+click opens that picture in Paint or the
 Vector editor, which lists where code uses it.
 -}
 drawingAt : Ui.Model UiId -> Model -> Maybe String
@@ -3036,7 +3082,7 @@ drawingAt uiState model =
         Just word ->
             if
                 String.startsWith "sprite_" word.name
-                    && (word.qualifier == [ "Drawings" ] || (List.isEmpty word.qualifier && model.module_ == Just "Drawings"))
+                    && (String.join "." word.qualifier == drawingsModuleName || (List.isEmpty word.qualifier && model.module_ == Just drawingsModuleName))
             then
                 Just word.name
 
@@ -3047,7 +3093,7 @@ drawingAt uiState model =
             Nothing
 
 
-{-| Where code uses a function of Drawings (not Drawings itself, which Elm OS writes).
+{-| Where code uses a function of Assets.Drawings (not Assets.Drawings itself, which Elm OS writes).
 -}
 drawingUsages : String -> Code.Types.Files -> List Code.Index.Usage
 drawingUsages name files =
@@ -3056,15 +3102,15 @@ drawingUsages name files =
         textOf module_ =
             textIn files module_
     in
-    case textOf "Drawings" of
+    case textOf drawingsModuleName of
         Just drawings ->
             case List.filter (\declaration -> declaration.name == name) (Code.Index.declarations drawings) of
                 declaration :: _ ->
                     moduleNamesOf files
-                        |> List.filter (\other -> shownModule other && other /= "Drawings")
+                        |> List.filter (\other -> shownModule other && other /= drawingsModuleName)
                         |> List.filterMap
                             (\other -> textOf other |> Maybe.map (\text -> { name = other, text = text }))
-                        |> Code.Index.usages { module_ = "Drawings", name = name, position = declaration.start }
+                        |> Code.Index.usages { module_ = drawingsModuleName, name = name, position = declaration.start }
 
                 [] ->
                     []

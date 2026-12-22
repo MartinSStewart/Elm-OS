@@ -27,11 +27,11 @@ Lichess (Lichess.elm) and against the computer (Lichess.Computer).
 -}
 
 import App
+import Assets.Drawings
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict
 import Drawing
-import Drawings
 import Lichess.Chess
 import Lichess.Types
 import Sprite
@@ -649,20 +649,20 @@ drawingView uiScale width color kind =
     Drawing.smooth { width = width, tint = color, uiScale = uiScale }
         (case kind of
             Lichess.Chess.Pawn ->
-                Drawings.sprite_Chess_pawn
+                Assets.Drawings.sprite_Chess_pawn
 
             Lichess.Chess.Knight ->
-                Drawings.sprite_Chess_knight
+                Assets.Drawings.sprite_Chess_knight
 
             Lichess.Chess.Bishop ->
-                Drawings.sprite_Chess_bishop
+                Assets.Drawings.sprite_Chess_bishop
 
             Lichess.Chess.Rook ->
-                Drawings.sprite_Chess_rook
+                Assets.Drawings.sprite_Chess_rook
 
             Lichess.Chess.Queen ->
-                Drawings.sprite_Chess_queen
+                Assets.Drawings.sprite_Chess_queen
 
             Lichess.Chess.King ->
-                Drawings.sprite_Chess_king
+                Assets.Drawings.sprite_Chess_king
         )

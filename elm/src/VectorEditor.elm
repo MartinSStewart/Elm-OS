@@ -1454,7 +1454,7 @@ iconFrame =
     VectorEditor.Shape.frame
 
 
-{-| The picture as code draws it (Drawing.view), `size` UI pixels across, with the layers
+{-| The picture as code draws it (Drawing.vector), `size` UI pixels across, with the layers
 as they are now.
 -}
 pictureTriangles : Coord Units.UiPixels -> Model -> Int -> List (Sprite.Triangle Units.UiPixels)

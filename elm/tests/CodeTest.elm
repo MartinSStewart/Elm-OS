@@ -211,6 +211,36 @@ stashing =
             (\_ -> boxText installedUi |> Expect.equal builtMain)
         , Test.test "a restart of the same program changes nothing"
             (\_ -> Code.programStarted "old" (box oldMain) changed |> Tuple.first |> Expect.equal changed)
+        , Test.test "a picture no commit has isn't stashed, and has its function on the new code too"
+            (\_ ->
+                let
+                    picture function key =
+                        { kind = Drawing.Vector, function = function, key = key }
+
+                    started =
+                        Code.changeDrawings (Drawing.withSaved (picture "sprite_new" "a-u-0")) model
+                            |> Code.programStarted "new" Ui.init
+                            |> Tuple.first
+
+                    withPictures =
+                        Code.withPictures [ picture "sprite_new" "a-u-0", picture "sprite_Chess_pawn" "b-u-0" ] started
+
+                    entries code =
+                        Code.moduleText "Assets.Drawings" code |> Maybe.withDefault "" |> Drawing.entriesOf
+                in
+                Expect.equal
+                    ( [], entries withPictures |> List.sortBy .function )
+                    ( started.stashes, picture "sprite_new" "a-u-0" :: entries started |> List.sortBy .function )
+            )
+        , Test.test "a committed picture that was changed is stashed"
+            (\_ ->
+                Code.changeDrawings (Drawing.withSaved { kind = Drawing.Vector, function = "sprite_Chess_pawn", key = "a-u-0" }) model
+                    |> Code.programStarted "new" Ui.init
+                    |> Tuple.first
+                    |> .stashes
+                    |> List.map (\stash -> SeqDict.keys stash.saved)
+                    |> Expect.equal [ [ "Assets.Drawings" ] ]
+            )
         , Test.test "without changes no stash is made"
             (\_ -> Code.programStarted "new" Ui.init model |> Tuple.first |> .stashes |> Expect.equal [])
         , Test.test "a stash that doesn't clash applies and goes"
@@ -439,16 +469,16 @@ navigation =
                     |> place
                     |> Expect.equal ( Just "Scrollbar", 35 )
             )
-        , Test.test "on a saved picture's function: its definition in Drawings"
+        , Test.test "on a saved picture's function: its definition in Assets.Drawings"
             (\_ ->
-                ( Code.changeDrawings (\_ -> [ { kind = Drawing.Painted, name = "My cat", key = "abc-u-0", width = 3, height = 4 } ])
-                    { start | saved = SeqDict.insert "TextInputMultiline" "module TextInputMultiline exposing (x)\n\nimport Drawings\n\nx =\n    Drawings.sprite_My_cat\n" start.saved }
+                ( Code.changeDrawings (\_ -> [ { kind = Drawing.Painted, function = "sprite_My_cat", key = "abc-u-0" } ])
+                    { start | saved = SeqDict.insert "TextInputMultiline" "module TextInputMultiline exposing (x)\n\nimport Assets.Drawings\n\nx =\n    Assets.Drawings.sprite_My_cat\n" start.saved }
                 , Ui.init
                 )
                     |> open "TextInputMultiline"
                     |> clickOn "sprite_My_cat"
                     |> place
-                    |> Expect.equal ( Just "Drawings", 453 )
+                    |> Expect.equal ( Just "Assets.Drawings", 395 )
             )
         , Test.test "on a name from a package: nothing"
             (\_ ->

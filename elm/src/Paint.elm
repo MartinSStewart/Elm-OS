@@ -2075,7 +2075,7 @@ picker lazyCache box model =
 
         saved =
             if List.isEmpty model.saved then
-                [ Ui.text "None yet: Save keeps the canvas here, and code can draw it (Drawings.elm)" ]
+                [ Ui.text "None yet: Save keeps the canvas here, and code can draw it (Assets.Drawings)" ]
 
             else
                 List.map
