@@ -28,6 +28,7 @@ import Map.Types
 import MediaViewer.Types
 import MidiViewer.Types
 import ModelViewer.Types
+import Music.Types
 import Network.Types
 import News.Types
 import Paint.Types
@@ -79,6 +80,7 @@ type UiId
     | GameBoy GameBoy.Types.UiId
     | Map Map.Types.UiId
     | Wikipedia Wikipedia.Types.UiId
+    | Music Music.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -119,6 +121,7 @@ type App
     | GameBoyApp
     | MapApp
     | WikipediaApp
+    | MusicApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

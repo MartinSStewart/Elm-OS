@@ -81,6 +81,8 @@ import MidiViewer.Types
 import ModelTree
 import ModelViewer
 import ModelViewer.Types
+import Music
+import Music.Types
 import Network exposing (Network)
 import Network.Ipv4
 import Network.Types
@@ -570,6 +572,7 @@ type alias Model =
     , gameBoy : GameBoy.Model
     , map : Map.Model
     , wikipedia : Wikipedia.Model
+    , music : Music.Model
     }
 
 
@@ -619,6 +622,7 @@ allApps =
     , UiId.GameBoyApp
     , UiId.MapApp
     , UiId.WikipediaApp
+    , UiId.MusicApp
     ]
 
 
@@ -713,6 +717,7 @@ init =
     , gameBoy = GameBoy.init
     , map = Map.init
     , wikipedia = Wikipedia.init
+    , music = Music.init
     }
 
 
@@ -1479,6 +1484,9 @@ step event unnoted =
                             , []
                             )
 
+                        MusicRequest request ->
+                            ( { model | music = Music.gotHttpRequest model.time request result model.music }, [] )
+
                         WebViewerRequest request ->
                             let
                                 ( webViewer, requests ) =
@@ -1886,6 +1894,18 @@ step event unnoted =
                                     model.time
                                     { width = Coord.xRaw (Ui.size ui), x = Coord.xRaw (Coord.minus relativePositionToUi cursor) }
                                     model.webViewer
+                            , uiState = Ui.setFocus Nothing model.uiState
+                          }
+                        , []
+                        )
+
+                    ( UiId.Music Music.Types.SeekBar, { relativePositionToUi, ui } ) :: _ ->
+                        ( { model
+                            | music =
+                                Music.seek
+                                    model.time
+                                    { width = Coord.xRaw (Ui.size ui), x = Coord.xRaw (Coord.minus relativePositionToUi cursor) }
+                                    model.music
                             , uiState = Ui.setFocus Nothing model.uiState
                           }
                         , []
@@ -2559,6 +2579,9 @@ click model id =
         UiId.Wikipedia appId ->
             elementApp (wikipediaApp model) Clicked appId model
 
+        UiId.Music appId ->
+            elementApp (musicApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2739,6 +2762,9 @@ textChanged id text model =
 
         UiId.Wikipedia appId ->
             elementApp (wikipediaApp model) (TextChanged text) appId model
+
+        UiId.Music appId ->
+            elementApp (musicApp model) (TextChanged text) appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -2970,6 +2996,9 @@ appOf id =
 
         UiId.Wikipedia _ ->
             Just UiId.WikipediaApp
+
+        UiId.Music _ ->
+            Just UiId.MusicApp
 
         UiId.UiSourceMapLine _ ->
             Nothing
@@ -3443,6 +3472,7 @@ type HttpRequestId
     | BlogsRequest Blogs.RequestId
     | WikipediaRequest Wikipedia.RequestId
     | GameBoyRequest GameBoy.RequestId
+    | MusicRequest Music.RequestId
       -- The Code app's commits (Code.GitHub.requestId).
     | CodeRequest Int
       -- Whether the deployed builds have the commit the Code app pushed (Code.GitHub.containsCheck).
@@ -3494,6 +3524,9 @@ httpRequestIdToString request =
 
         GameBoyRequest request2 ->
             "gameboy_" ++ GameBoy.requestIdToString request2
+
+        MusicRequest request2 ->
+            "music_" ++ Music.requestIdToString request2
 
         CodeRequest n ->
             Code.GitHub.requestId n
@@ -3549,6 +3582,9 @@ stringToHttpRequestId string =
 
         "wikipedia" :: rest ->
             Wikipedia.stringToRequestId rest |> Maybe.map WikipediaRequest
+
+        [ "music", rest ] ->
+            Music.stringToRequestId rest |> Maybe.map MusicRequest
 
         "blogs" :: rest ->
             Blogs.stringToRequestId rest |> Maybe.map BlogsRequest
@@ -4062,6 +4098,15 @@ dragSelect focus mouse position model =
             dragSelectSingleLine (Wikipedia.textInputStyle (appUiSize UiId.WikipediaApp model)) focus mouse position model
 
         UiId.Wikipedia _ ->
+            model
+
+        UiId.Music Music.Types.AddressInput ->
+            dragSelectSingleLine Music.textInputStyle focus mouse position model
+
+        UiId.Music Music.Types.SearchInput ->
+            dragSelectSingleLine Music.textInputStyle focus mouse position model
+
+        UiId.Music _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -5227,6 +5272,9 @@ signalApp signal app model =
         UiId.WikipediaApp ->
             runSignal (wikipediaApp model) signal model
 
+        UiId.MusicApp ->
+            runSignal (musicApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -6085,6 +6133,42 @@ wikipediaApp _ =
     }
 
 
+musicApp : Model -> AppWiring Music.Model Music.Types.UiId Music.OutMsg
+musicApp _ =
+    { app = UiId.MusicApp
+    , get = .music
+    , set = \music model -> { model | music = music }
+    , noOutMsg = Music.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Music.NoOutMsg ->
+                    ( model, [] )
+
+                Music.HttpGet request url ->
+                    ( model
+                    , [ Effect.Http
+                            { id = httpRequestIdToString (MusicRequest request)
+                            , method = "GET"
+                            , url = url
+                            , headers = []
+                            , body = Effect.noBody
+
+                            -- A song is up to 16 MB, which takes a while on slow wifi.
+                            , timeoutMs = Just (Duration.minutes 5)
+                            }
+                      ]
+                    )
+    , handlers =
+        { onAppOpen = Music.onAppOpen
+        , onAppClose = Music.onAppClose
+        , onClick = Music.onClick
+        , onKey = Music.onKey
+        , onTextInput = Music.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
@@ -6318,6 +6402,12 @@ appConfig app model =
             , limits = Wikipedia.limits
             }
 
+        UiId.MusicApp ->
+            { name = "Music"
+            , view = \size -> Music.view model.time closeButton size model.music
+            , limits = Music.limits
+            }
+
 
 {-| The program. The Model is kept on the data disk and comes back after a restart
 (Persist.elm). Its `main` is in build/wire/src/ElmOs.elm, which tools/wire writes along
@@ -6488,6 +6578,7 @@ audio model =
         , MidiViewer.audio model.time model.midiViewer
         , Lichess.audio model.lichess
         , WebViewer.audio model.webViewer
+        , Music.audio model.music
         , GameBoy.audio model.gameBoy
         ]
         |> SoundVolume.apply model.volume

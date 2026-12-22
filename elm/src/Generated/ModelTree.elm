@@ -42,6 +42,7 @@ import MidiViewer.Midi
 import MidiViewer.Types
 import ModelTree
 import ModelViewer.Types
+import Music.Types
 import Network
 import Network.Types
 import News.Types
@@ -6331,7 +6332,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map", "wikipedia" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map", "wikipedia", "music" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -6549,8 +6550,11 @@ field_Main_Model put value i =
         70 ->
             tree_Map_Model (ModelTree.Put (\x -> ModelTree.apply put { value | map = x })) value.map
 
-        _ ->
+        71 ->
             tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
+
+        _ ->
+            tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
 
 
 tree_Map_Model put value =
@@ -7520,6 +7524,314 @@ choose_ModelViewer_Types_UiId put i =
 
         _ ->
             ModelTree.apply put ModelViewer.Types.CancelButton
+
+
+tree_Music_Download put value =
+    ModelTree.record [ "number", "title", "artist", "licence", "url" ] (field_Music_Download put value)
+
+
+field_Music_Download put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | artist = x })) value.artist
+
+        3 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | licence = x })) value.licence
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+
+tree_Music_Model put value =
+    ModelTree.record [ "songs", "nextSongId", "playback", "screen", "address", "search", "albums", "album", "downloads", "requests", "loading", "error" ] (field_Music_Model put value)
+
+
+field_Music_Model put value i =
+    case i of
+        0 ->
+            ModelTree.list tree_Music_Song (ModelTree.Put (\x -> ModelTree.apply put { value | songs = x })) value.songs
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nextSongId = x })) value.nextSongId
+
+        2 ->
+            ModelTree.maybe tree_Music_Playback (ModelTree.Put (\x -> ModelTree.apply put { value | playback = x })) value.playback
+
+        3 ->
+            ModelTree.opaqueTree "Music.Screen" (ModelTree.Put (\x -> ModelTree.apply put { value | screen = x })) value.screen
+
+        4 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+        5 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
+
+        6 ->
+            ModelTree.list tree_Music_Archive_Album (ModelTree.Put (\x -> ModelTree.apply put { value | albums = x })) value.albums
+
+        7 ->
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "album", \() -> tree_Music_Archive_Album (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | album = x1 })) value1.album ), ( "tracks", \() -> ModelTree.list tree_Music_Archive_Track (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | tracks = x1 })) value1.tracks ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | album = x })) value.album
+
+        8 ->
+            ModelTree.list tree_Music_Download (ModelTree.Put (\x -> ModelTree.apply put { value | downloads = x })) value.downloads
+
+        9 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requests = x })) value.requests
+
+        10 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | loading = x })) value.loading
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+
+tree_Music_Playback put value =
+    ModelTree.record [ "from", "position", "since" ] (field_Music_Playback put value)
+
+
+field_Music_Playback put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | from = x })) value.from
+
+        1 ->
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+        _ ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | since = x })) value.since
+
+
+tree_Music_Song put value =
+    ModelTree.record [ "id", "title", "artist", "licence", "url", "file" ] (field_Music_Song put value)
+
+
+field_Music_Song put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | artist = x })) value.artist
+
+        3 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | licence = x })) value.licence
+
+        4 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+        _ ->
+            ModelTree.opaqueTree "AudioFile.AudioFile" (ModelTree.Put (\x -> ModelTree.apply put { value | file = x })) value.file
+
+
+tree_Music_Archive_Album put value =
+    ModelTree.record [ "identifier", "title", "artist", "licence" ] (field_Music_Archive_Album put value)
+
+
+field_Music_Archive_Album put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | identifier = x })) value.identifier
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | artist = x })) value.artist
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | licence = x })) value.licence
+
+
+tree_Music_Archive_Track put value =
+    ModelTree.record [ "title", "artist", "url" ] (field_Music_Archive_Track put value)
+
+
+field_Music_Archive_Track put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | artist = x })) value.artist
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+
+tree_Music_Types_UiId put value =
+    case value of
+        Music.Types.LibraryButton ->
+            ModelTree.variant "LibraryButton" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.FindButton ->
+            ModelTree.variant "FindButton" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.AddressInput ->
+            ModelTree.variant "AddressInput" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.AddButton ->
+            ModelTree.variant "AddButton" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.PreviousButton ->
+            ModelTree.variant "PreviousButton" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.PlayButton ->
+            ModelTree.variant "PlayButton" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.NextButton ->
+            ModelTree.variant "NextButton" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.SeekBar ->
+            ModelTree.variant "SeekBar" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.LibraryViewport ->
+            ModelTree.variant "LibraryViewport" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.SongButton _ ->
+            ModelTree.variant "SongButton" 1 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.RemoveButton _ ->
+            ModelTree.variant "RemoveButton" 1 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.SearchInput ->
+            ModelTree.variant "SearchInput" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.SearchButton ->
+            ModelTree.variant "SearchButton" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.BackButton ->
+            ModelTree.variant "BackButton" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.FindViewport ->
+            ModelTree.variant "FindViewport" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.AlbumButton _ ->
+            ModelTree.variant "AlbumButton" 1 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+        Music.Types.TrackButton _ ->
+            ModelTree.variant "TrackButton" 1 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
+
+args_Music_Types_UiId put value i =
+    case value of
+        Music.Types.LibraryButton ->
+            ModelTree.noChild i
+
+        Music.Types.FindButton ->
+            ModelTree.noChild i
+
+        Music.Types.AddressInput ->
+            ModelTree.noChild i
+
+        Music.Types.AddButton ->
+            ModelTree.noChild i
+
+        Music.Types.PreviousButton ->
+            ModelTree.noChild i
+
+        Music.Types.PlayButton ->
+            ModelTree.noChild i
+
+        Music.Types.NextButton ->
+            ModelTree.noChild i
+
+        Music.Types.SeekBar ->
+            ModelTree.noChild i
+
+        Music.Types.LibraryViewport ->
+            ModelTree.noChild i
+
+        Music.Types.SongButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Music.Types.SongButton new))) a0
+
+        Music.Types.RemoveButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Music.Types.RemoveButton new))) a0
+
+        Music.Types.SearchInput ->
+            ModelTree.noChild i
+
+        Music.Types.SearchButton ->
+            ModelTree.noChild i
+
+        Music.Types.BackButton ->
+            ModelTree.noChild i
+
+        Music.Types.FindViewport ->
+            ModelTree.noChild i
+
+        Music.Types.AlbumButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Music.Types.AlbumButton new))) a0
+
+        Music.Types.TrackButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Music.Types.TrackButton new))) a0
+
+
+names_Music_Types_UiId =
+    [ "LibraryButton"
+    , "FindButton"
+    , "AddressInput"
+    , "AddButton"
+    , "PreviousButton"
+    , "PlayButton"
+    , "NextButton"
+    , "SeekBar"
+    , "LibraryViewport"
+    , "SearchInput"
+    , "SearchButton"
+    , "BackButton"
+    , "FindViewport"
+    ]
+
+
+choose_Music_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put Music.Types.LibraryButton
+
+        1 ->
+            ModelTree.apply put Music.Types.FindButton
+
+        2 ->
+            ModelTree.apply put Music.Types.AddressInput
+
+        3 ->
+            ModelTree.apply put Music.Types.AddButton
+
+        4 ->
+            ModelTree.apply put Music.Types.PreviousButton
+
+        5 ->
+            ModelTree.apply put Music.Types.PlayButton
+
+        6 ->
+            ModelTree.apply put Music.Types.NextButton
+
+        7 ->
+            ModelTree.apply put Music.Types.SeekBar
+
+        8 ->
+            ModelTree.apply put Music.Types.LibraryViewport
+
+        9 ->
+            ModelTree.apply put Music.Types.SearchInput
+
+        10 ->
+            ModelTree.apply put Music.Types.SearchButton
+
+        11 ->
+            ModelTree.apply put Music.Types.BackButton
+
+        _ ->
+            ModelTree.apply put Music.Types.FindViewport
 
 
 tree_Network_Network put value =
@@ -9934,6 +10246,9 @@ tree_UiId_App put value =
         UiId.WikipediaApp ->
             ModelTree.variant "WikipediaApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.MusicApp ->
+            ModelTree.variant "MusicApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -9963,6 +10278,7 @@ names_UiId_App =
     , "GameBoyApp"
     , "MapApp"
     , "WikipediaApp"
+    , "MusicApp"
     ]
 
 
@@ -10046,8 +10362,11 @@ choose_UiId_App put i =
         25 ->
             ModelTree.apply put UiId.MapApp
 
-        _ ->
+        26 ->
             ModelTree.apply put UiId.WikipediaApp
+
+        _ ->
+            ModelTree.apply put UiId.MusicApp
 
 
 tree_UiId_UiId put value =
@@ -10165,6 +10484,9 @@ tree_UiId_UiId put value =
 
         UiId.Wikipedia _ ->
             ModelTree.variant "Wikipedia" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.Music _ ->
+            ModelTree.variant "Music" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -10303,6 +10625,9 @@ args_UiId_UiId put value i =
 
         UiId.Wikipedia a0 ->
             tree_Wikipedia_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Wikipedia new))) a0
+
+        UiId.Music a0 ->
+            tree_Music_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Music new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
