@@ -24,8 +24,13 @@ type UiId
     | OpenGame String
       -- A square of the board, 0 (a1) to 63 (h8).
     | Square Int
+      -- The same square in the copy of the board on the left (-1) or right (1), where the sides
+      -- wrap round.
+    | SquareCopy Int Int
     | Promote Lichess.Chess.PieceKind
     | CancelPromotion
+      -- Shows the board as it was after this many moves (Lichess.History).
+    | ShowMove Int
     | Resign
     | CancelResign
     | Abort

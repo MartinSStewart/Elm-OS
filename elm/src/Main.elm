@@ -1355,8 +1355,7 @@ step event unnoted =
                 Just (ChessJob job) ->
                     case result of
                         Ok (Workers.ChessMoved move) ->
-                            Lichess.computerMoved job move model.lichess
-                                |> Tuple.mapFirst (\lichess -> { model | lichess = lichess })
+                            ( { model | lichess = Lichess.computerMoved job move model.lichess }, [] )
 
                         Ok (Workers.SelfTestDone _) ->
                             ( model, [ asyncBug id "the answer wasn't a chess move" ] )
@@ -1976,22 +1975,10 @@ step event unnoted =
                         )
 
                     ( UiId.Lichess (Lichess.Types.Square square), { relativePositionToUi } ) :: _ ->
-                        let
-                            ( clicked, effects ) =
-                                click { model | uiState = Ui.setFocus Nothing model.uiState }
-                                    (UiId.Lichess (Lichess.Types.Square square))
-                        in
-                        ( { clicked
-                            | lichess =
-                                Lichess.mouseDown
-                                    { before = model.lichess
-                                    , square = square
-                                    , within = Coord.minus relativePositionToUi cursor
-                                    }
-                                    clicked.lichess
-                          }
-                        , effects
-                        )
+                        pressChessSquare { square = square, copy = 0, within = Coord.minus relativePositionToUi cursor } model
+
+                    ( UiId.Lichess (Lichess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
+                        pressChessSquare { square = square, copy = copy, within = Coord.minus relativePositionToUi cursor } model
 
                     ( UiId.Paint (Paint.Types.ColorSlider channel), { relativePositionToUi } ) :: _ ->
                         ( { model
@@ -5202,6 +5189,29 @@ paintStroke before after =
 
             else
                 after
+
+
+{-| The mouse pressed a square of the chess board (`copy` is as in Lichess.Types.SquareCopy).
+-}
+pressChessSquare : { square : Int, copy : Int, within : Coord Units.UiPixels } -> Model -> ( Model, List Effect )
+pressChessSquare { square, copy, within } model =
+    let
+        ( clicked, effects ) =
+            click { model | uiState = Ui.setFocus Nothing model.uiState } (UiId.Lichess (Lichess.Types.Square square))
+    in
+    ( { clicked
+        | lichess =
+            Lichess.mouseDown
+                { before = model.lichess
+                , square = square
+                , copy = copy
+                , windowSize = appUiSize UiId.LichessApp model
+                , within = within
+                }
+                clicked.lichess
+      }
+    , effects
+    )
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: moves the chess piece it

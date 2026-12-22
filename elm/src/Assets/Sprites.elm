@@ -9,172 +9,172 @@ import LargeData exposing (LargeData)
 import Wire
 
 
-{-| elm/assets/Sprites/chess-bishop-fill.1x.webp (498 bytes).
+{-| elm/assets/Sprites/chess-bishop-fill.1x.webp (928 bytes).
 -}
 chess_bishop_fill_1x_webp : LargeData Bytes
 chess_bishop_fill_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "75d0b7f3c68c46491085543fdd07b20263db30e3a4c3e4f4b3ec5ead665cc6bd-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "f027850bed1e76ef3853292ea2f8e84934af393b92a8e821f010262bd1094965-u-0"
 
 
-{-| elm/assets/Sprites/chess-bishop-fill.2x.webp (820 bytes).
+{-| elm/assets/Sprites/chess-bishop-fill.2x.webp (1700 bytes).
 -}
 chess_bishop_fill_2x_webp : LargeData Bytes
 chess_bishop_fill_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "b64c0d10be76a27ace1dd329a4c413f6ea897bc2c9d974bcc66287c72c5ff698-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "885180acbe031908d22c0ba1b464a408dca252192db2296c65b0be8540cd1e81-u-0"
 
 
-{-| elm/assets/Sprites/chess-bishop-line.1x.webp (698 bytes).
+{-| elm/assets/Sprites/chess-bishop-line.1x.webp (1682 bytes).
 -}
 chess_bishop_line_1x_webp : LargeData Bytes
 chess_bishop_line_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "e159ecbf9e3e3114698c082ca55402845f74dbb11b67a51a3e09f241f0acf237-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "ab3c552e803a58374010bb616983aceff53974f31925dc6388e2f23a5daa00fa-u-0"
 
 
-{-| elm/assets/Sprites/chess-bishop-line.2x.webp (1370 bytes).
+{-| elm/assets/Sprites/chess-bishop-line.2x.webp (3082 bytes).
 -}
 chess_bishop_line_2x_webp : LargeData Bytes
 chess_bishop_line_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "614d7becdf29fb168c871ff585ec57535891eb5b5d835c0f0fa3efdb7a236921-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "a441983d4b4b9050d4b4ade6f5c8a8ab1d69fca7abe1380135cad583f0e6d32d-u-0"
 
 
-{-| elm/assets/Sprites/chess-king-fill.1x.webp (502 bytes).
+{-| elm/assets/Sprites/chess-king-fill.1x.webp (1026 bytes).
 -}
 chess_king_fill_1x_webp : LargeData Bytes
 chess_king_fill_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "65a2e1e32fe546c4502d3ef05ca4a0e6dd49d4345b55e1821ad45c5373759fb7-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "3aa111c695bc4fabf1b9992c00095f6ecf7cab79eeb65850c51b8db631fa01a1-u-0"
 
 
-{-| elm/assets/Sprites/chess-king-fill.2x.webp (908 bytes).
+{-| elm/assets/Sprites/chess-king-fill.2x.webp (1620 bytes).
 -}
 chess_king_fill_2x_webp : LargeData Bytes
 chess_king_fill_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "0b340bf422838d231f8a5ba199cfc902583dfa389ca5700579309ccedfce3640-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "57091c4af54aa3b4a09cad715a906d238a6c4b2143746335c00db7fe207368be-u-0"
 
 
-{-| elm/assets/Sprites/chess-king-line.1x.webp (738 bytes).
+{-| elm/assets/Sprites/chess-king-line.1x.webp (1684 bytes).
 -}
 chess_king_line_1x_webp : LargeData Bytes
 chess_king_line_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "4fa63dfc0179677f2fc3714c195deed042f44ef54cbdfa677982199bfac30d43-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "11efabbec110e6497cca6e09e86e38649e0818737e3b8fcf5e94d9df15dc9d26-u-0"
 
 
-{-| elm/assets/Sprites/chess-king-line.2x.webp (1440 bytes).
+{-| elm/assets/Sprites/chess-king-line.2x.webp (2990 bytes).
 -}
 chess_king_line_2x_webp : LargeData Bytes
 chess_king_line_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "ff00e869ce8e5ab4e201013acbb415d8a041dd65e28f1220b6c0ec6b8980b2ac-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "82730fb1e22ce01c93e064e47a6441aa4ae4988a3dbc35be8f24b009eccd0240-u-0"
 
 
-{-| elm/assets/Sprites/chess-knight-fill.1x.webp (540 bytes).
+{-| elm/assets/Sprites/chess-knight-fill.1x.webp (988 bytes).
 -}
 chess_knight_fill_1x_webp : LargeData Bytes
 chess_knight_fill_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "1b9b19781318406bbd1d99b3e89ebcddcc3b014e173ce294b6cdc4aa8d46292f-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "0600786e545ed379f7481d339933cf031b4a999d27c14aa98f0aff7be83385aa-u-0"
 
 
-{-| elm/assets/Sprites/chess-knight-fill.2x.webp (870 bytes).
+{-| elm/assets/Sprites/chess-knight-fill.2x.webp (1766 bytes).
 -}
 chess_knight_fill_2x_webp : LargeData Bytes
 chess_knight_fill_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "f47e524326128e7632da63a3ffd9e42966afd70938ef15b31f3c8e473399abde-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "dafb2852929f17ec87ac7727667fd7b31fc154e5b3c9b3491674d83d8da8320c-u-0"
 
 
-{-| elm/assets/Sprites/chess-knight-line.1x.webp (788 bytes).
+{-| elm/assets/Sprites/chess-knight-line.1x.webp (2010 bytes).
 -}
 chess_knight_line_1x_webp : LargeData Bytes
 chess_knight_line_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "f334b87fc66c99ecaeafe5b945d31bd2d0269425ceaf12d72098db127a6d00f1-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "01ff8a3306d22d1d6bd6f613b8ce63e8805c9d2ee5449c245c529653be6efbf9-u-0"
 
 
-{-| elm/assets/Sprites/chess-knight-line.2x.webp (1612 bytes).
+{-| elm/assets/Sprites/chess-knight-line.2x.webp (3940 bytes).
 -}
 chess_knight_line_2x_webp : LargeData Bytes
 chess_knight_line_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "b6c3446967e8598ebc1a1a853b551ac56e6e14cff70b8645c21e85c53f7127f7-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "60e5bd19a20b950ad7be25811997d465f96c92e63be06938dc29c3dbba19af71-u-0"
 
 
-{-| elm/assets/Sprites/chess-pawn-fill.1x.webp (470 bytes).
+{-| elm/assets/Sprites/chess-pawn-fill.1x.webp (1000 bytes).
 -}
 chess_pawn_fill_1x_webp : LargeData Bytes
 chess_pawn_fill_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "e2e78d0fae5e325325bb719e49bf74e394e67ba28b7aa870902442694110b0b0-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "d35bd005920eca23ce706d74020c7e7b6496a9e6cbad99a2139b35c190f619bc-u-0"
 
 
-{-| elm/assets/Sprites/chess-pawn-fill.2x.webp (892 bytes).
+{-| elm/assets/Sprites/chess-pawn-fill.2x.webp (1866 bytes).
 -}
 chess_pawn_fill_2x_webp : LargeData Bytes
 chess_pawn_fill_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "8c9aa1c5e7dd109b45905559a3f50af335d585b51b17a8af2a9c71d37b221428-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "763d75ac96d869e1d37e8321511b2aeb10d73816492539a0964b406fdb921f09-u-0"
 
 
-{-| elm/assets/Sprites/chess-pawn-line.1x.webp (608 bytes).
+{-| elm/assets/Sprites/chess-pawn-line.1x.webp (1562 bytes).
 -}
 chess_pawn_line_1x_webp : LargeData Bytes
 chess_pawn_line_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "fb8425071f9041d19fbc64ea6947d902d9511abd3aa273c9e4a79d11a46efb28-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "d9e401a8387bc00fa2ea248c59d4844adaf79f1e9c6b77b9275277192a787d9b-u-0"
 
 
-{-| elm/assets/Sprites/chess-pawn-line.2x.webp (1296 bytes).
+{-| elm/assets/Sprites/chess-pawn-line.2x.webp (3438 bytes).
 -}
 chess_pawn_line_2x_webp : LargeData Bytes
 chess_pawn_line_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "fc53327eb99c1d52f5382c071c461a77ec04fcd7b2261ae957cedfbb213e65a4-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "034fe819e5d9ee8d416e52cb450bc6f0a07aaa11033b08c2d64169c2305fc87f-u-0"
 
 
-{-| elm/assets/Sprites/chess-queen-fill.1x.webp (802 bytes).
+{-| elm/assets/Sprites/chess-queen-fill.1x.webp (2298 bytes).
 -}
 chess_queen_fill_1x_webp : LargeData Bytes
 chess_queen_fill_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "81d4eeb1b739f8177580da65c661644c12dc320a304420fda1eae95821e13480-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "7b1bd0cae00253f5f26f091d64098252589c690adc175fe32a500b077cdee9b4-u-0"
 
 
-{-| elm/assets/Sprites/chess-queen-fill.2x.webp (1468 bytes).
+{-| elm/assets/Sprites/chess-queen-fill.2x.webp (4498 bytes).
 -}
 chess_queen_fill_2x_webp : LargeData Bytes
 chess_queen_fill_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "1241af9ba5c04205cb764f9eac966de5450e216ec24637d4de3af4c8c4e63960-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "a4bd02297398f6b7acc62f3fde62cb04a36ef45d8f65be4fdd9f8f40dc854926-u-0"
 
 
-{-| elm/assets/Sprites/chess-queen-line.1x.webp (990 bytes).
+{-| elm/assets/Sprites/chess-queen-line.1x.webp (3136 bytes).
 -}
 chess_queen_line_1x_webp : LargeData Bytes
 chess_queen_line_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "d6bcc3961382ddd4ee7028e2071b913bded5e7e6aa30717ff5ab06701944428f-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "9ed676636b68e4202c92b3ea020c6cbbbff3be8c1aa271fea5c940b569439dfa-u-0"
 
 
-{-| elm/assets/Sprites/chess-queen-line.2x.webp (2182 bytes).
+{-| elm/assets/Sprites/chess-queen-line.2x.webp (6684 bytes).
 -}
 chess_queen_line_2x_webp : LargeData Bytes
 chess_queen_line_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "68d518f9748baab11be983461ee3df22cc484474fa2c61ba45adecf00f94f907-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "8b982fe288793b5dfbfb2263879c5ce1491eabb236d90b8a574629b9b413079c-u-0"
 
 
-{-| elm/assets/Sprites/chess-rook-fill.1x.webp (460 bytes).
+{-| elm/assets/Sprites/chess-rook-fill.1x.webp (880 bytes).
 -}
 chess_rook_fill_1x_webp : LargeData Bytes
 chess_rook_fill_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "98f947f08c9a4be257f609485cd384b1c47f24d343fd513e6ffa11434d5633f0-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "cc3ddcec22c19384b9b0f15f1efe9eddc18b51aa8b9c285d51045505e15073fe-u-0"
 
 
-{-| elm/assets/Sprites/chess-rook-fill.2x.webp (662 bytes).
+{-| elm/assets/Sprites/chess-rook-fill.2x.webp (1382 bytes).
 -}
 chess_rook_fill_2x_webp : LargeData Bytes
 chess_rook_fill_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "8b7ec8169b9d36e56c6e755c68f727363090e7f070c0e22fbf7ce498ebe7f433-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "131b535ecfd79daddaee61ae0b7482aa9220bbd29c038a7d37fe2b53884b1531-u-0"
 
 
-{-| elm/assets/Sprites/chess-rook-line.1x.webp (568 bytes).
+{-| elm/assets/Sprites/chess-rook-line.1x.webp (1370 bytes).
 -}
 chess_rook_line_1x_webp : LargeData Bytes
 chess_rook_line_1x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "91b259caeb22f7f5c5434d7338ab4ab3e61cf27a463bdbeca566340e35a0d547-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "bf03ae75019258f5a0e746c0f43c84fe2f097e662b317f8fa159d1c735816f85-u-0"
 
 
-{-| elm/assets/Sprites/chess-rook-line.2x.webp (990 bytes).
+{-| elm/assets/Sprites/chess-rook-line.2x.webp (2548 bytes).
 -}
 chess_rook_line_2x_webp : LargeData Bytes
 chess_rook_line_2x_webp =
-    Wire.asset "Bytes.Bytes" Wire.decodeBytes "04689f1f6f1868508fa360c457cf03cfe13928a45a088f0790d62ad083e68d53-u-0"
+    Wire.asset "Bytes.Bytes" Wire.decodeBytes "410621eb6310b7d638cef6bd2a189bc32f4d651884c15378bb6c52cd42ee4bfb-u-0"
 
 
 {-| elm/assets/Sprites/cursor-arrow.1x.webp (74 bytes).

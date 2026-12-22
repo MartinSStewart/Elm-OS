@@ -1,12 +1,16 @@
 module Lichess.Board exposing
     ( Drag
+    , Layout
     , Press(..)
     , button
     , clockText
     , drop
     , grab
     , keepIf
+    , layoutIn
+    , materialView
     , moveBy
+    , panelGap
     , panelWidth
     , paragraph
     , premoveText
@@ -33,19 +37,63 @@ import UiId exposing (UiId)
 import Units
 
 
-squareSize : Int
-squareSize =
-    48
+{-| How the board is laid out in the app's window.
+-}
+type alias Layout =
+    { squareSize : Int
+    , -- On a board whose sides wrap round, how many files of the copies on its left and
+      -- right are shown. 0 without copies.
+      copies : Int
+    }
 
 
-size : Int
-size =
-    8 * squareSize
+{-| The squares are as big as leaves room for the window's title, the numbers and letters
+beside the board, and the panel. The copies are as wide as fits without making the squares
+much smaller than with two files of each.
+-}
+layoutIn : { wraps : Bool } -> Coord Units.UiPixels -> Layout
+layoutIn { wraps } window =
+    let
+        ( width, height ) =
+            Coord.toTuple window
+
+        squareSizeWith copies =
+            max 24
+                (min
+                    ((width - panelWidth - panelGap - labelRoom - 12) // (8 + 2 * copies))
+                    ((height - labelRoom - 50) // 8)
+                )
+
+        copies_ =
+            if wraps then
+                List.range 3 8
+                    |> List.filter (\copies -> 10 * squareSizeWith copies >= 9 * squareSizeWith 2)
+                    |> List.maximum
+                    |> Maybe.withDefault 2
+
+            else
+                0
+    in
+    { squareSize = squareSizeWith copies_, copies = copies_ }
+
+
+{-| Beside the board, for the ranks' numbers and the files' letters.
+-}
+labelRoom : Int
+labelRoom =
+    22
 
 
 panelWidth : Int
 panelWidth =
     260
+
+
+{-| Between the board and the panel.
+-}
+panelGap : Int
+panelGap =
+    16
 
 
 {-| What clicking a square does.
@@ -153,18 +201,26 @@ type alias Drag =
       start : Coord Units.UiPixels
     , at : Coord Units.UiPixels
     , moved : Bool
+    , -- Of the board that is dragged on.
+      layout : Layout
     }
 
 
-{-| A press on a square, `within` it, with this side at the bottom.
+{-| A press on a square, `within` it, with this side at the bottom. `copy` is 0, or -1 or 1 on
+the copy of the board on the left or right.
 -}
-grab : { side : Lichess.Chess.Side, square : Int, again : Bool, within : Coord Units.UiPixels } -> Drag
-grab { side, square, again, within } =
+grab :
+    { side : Lichess.Chess.Side, square : Int, copy : Int, again : Bool, within : Coord Units.UiPixels, layout : Layout }
+    -> Drag
+grab { side, square, copy, again, within, layout } =
     let
+        place =
+            turned side square
+
         start =
-            Coord.plus (topLeftOf side square) within
+            Coord.plus (Coord.xy ((modBy 8 place + 8 * copy) * layout.squareSize) (place // 8 * layout.squareSize)) within
     in
-    { from = square, again = again, start = start, at = start, moved = False }
+    { from = square, again = again, start = start, at = start, moved = False, layout = layout }
 
 
 moveBy : Coord Units.UiPixels -> Drag -> Drag
@@ -179,28 +235,25 @@ moveBy by drag =
     { drag | at = at, moved = drag.moved || abs x > 3 || abs y > 3 }
 
 
-{-| The square at a point of the board, Nothing beside it.
+{-| The square the mouse is over, Nothing beside the board.
 -}
-squareUnder : Lichess.Chess.Side -> Coord Units.UiPixels -> Maybe Int
-squareUnder side point =
+squareUnder : Lichess.Chess.Side -> Drag -> Maybe Int
+squareUnder side drag =
     let
+        layout =
+            drag.layout
+
         ( x, y ) =
-            Coord.toTuple point
+            Coord.toTuple drag.at
+
+        column =
+            floor (toFloat x / toFloat layout.squareSize)
     in
-    if x >= 0 && x < size && y >= 0 && y < size then
-        Just (turned side (y // squareSize * 8 + x // squareSize))
+    if column >= -layout.copies && column < 8 + layout.copies && y >= 0 && y < 8 * layout.squareSize then
+        Just (turned side (y // layout.squareSize * 8 + modBy 8 column))
 
     else
         Nothing
-
-
-topLeftOf : Lichess.Chess.Side -> Int -> Coord Units.UiPixels
-topLeftOf side square =
-    let
-        place =
-            turned side square
-    in
-    Coord.xy (modBy 8 place * squareSize) (place // 8 * squareSize)
 
 
 {-| From a square to its place on the board as shown, counted in rows from the top left, and
@@ -279,7 +332,9 @@ clockText ms =
 
 
 {-| The board with the player's `side` at the bottom, the last move (UCI), the premove and the
-piece picked up marked, and a dot on the squares that piece may go to.
+piece picked up marked, and a dot on the squares that piece may go to. A king in check is
+marked too, with the pieces attacking it and the way they do. Where the sides wrap round,
+faded copies of the board are on its left and right.
 -}
 view :
     { position : Lichess.Chess.Position
@@ -288,16 +343,20 @@ view :
     , lastMove : Maybe String
     , premove : Maybe Lichess.Chess.Move
     , drag : Maybe Drag
+    , layout : Layout
     }
     -> Ui.Element UiId
-view { position, side, selected, lastMove, premove, drag } =
+view { position, side, selected, lastMove, premove, drag, layout } =
     let
+        { squareSize, copies } =
+            layout
+
         -- The piece that is drawn under the mouse instead of on its square.
         dragged =
             keepIf (\{ from, moved } -> moved && selected == Just from) drag
 
         over =
-            Maybe.andThen (\{ at } -> squareUnder side at) dragged
+            Maybe.andThen (squareUnder side) dragged
 
         targets =
             case selected of
@@ -313,6 +372,14 @@ view { position, side, selected, lastMove, premove, drag } =
         premoveSquares =
             Maybe.withDefault [] (Maybe.map (\{ from, to } -> [ from, to ]) premove)
 
+        ( inCheck, checkedThrough ) =
+            case Lichess.Chess.checks position of
+                Just { king, attackers } ->
+                    ( king :: List.map .from attackers, List.concatMap .through attackers )
+
+                Nothing ->
+                    ( [], [] )
+
         upwards =
             List.range 0 7
 
@@ -327,13 +394,24 @@ view { position, side, selected, lastMove, premove, drag } =
                 Lichess.Chess.Black ->
                     ( upwards, downwards )
 
-        squareAt rank file =
+        columns =
+            List.map
+                (\column ->
+                    { copy = floor (toFloat column / 8)
+                    , file = List.head (List.drop (modBy 8 column) files) |> Maybe.withDefault 0
+                    }
+                )
+                (List.range -copies (7 + copies))
+
+        squareAt rank { copy, file } =
             let
                 square =
                     rank * 8 + file
             in
             squareView
                 { square = square
+                , copy = copy
+                , squareSize = squareSize
                 , piece =
                     if Maybe.map .from dragged == Just square then
                         Nothing
@@ -344,20 +422,57 @@ view { position, side, selected, lastMove, premove, drag } =
                     if List.member square premoveSquares then
                         Premoved
 
-                    else if selected == Just square || List.member square lastSquares || (over == Just square && List.member square targets) then
+                    else if selected == Just square || (over == Just square && List.member square targets) then
+                        Marked
+
+                    else if List.member square inCheck then
+                        InCheck
+
+                    else if List.member square lastSquares then
                         Marked
 
                     else
                         Unmarked
-                , target = List.member square targets
+                , dot =
+                    if List.member square targets then
+                        Just Color.chessTargetColor
+
+                    else if List.member square checkedThrough then
+                        Just Color.chessCheckColor
+
+                    else
+                        Nothing
                 }
+
+        -- In the middle of a row or column's side: a letter is about 10 wide and 22 high.
+        rankLabel row rank =
+            ( Coord.xy 4 (row * squareSize + (squareSize - 22) // 2)
+            , Ui.colorText Color.dimTextColor (String.fromInt (rank + 1))
+            )
+
+        fileLabel column file =
+            ( Coord.xy (labelRoom + (copies + column) * squareSize + (squareSize - 10) // 2) (8 * squareSize)
+            , Ui.colorText Color.dimTextColor (String.left 1 (Lichess.Chess.squareName file))
+            )
+
+        squares =
+            Ui.column 0 (List.map (\rank -> Ui.row 0 (List.map (squareAt rank) columns)) ranks)
     in
     Ui.inFront
-        [ ( Coord.origin, Ui.column 0 (List.map (\rank -> Ui.row 0 (List.map (squareAt rank) files)) ranks) )
+        (( Coord.xy labelRoom 0, withDragged layout position dragged squares )
+            :: List.indexedMap rankLabel ranks
+            ++ List.indexedMap fileLabel files
+        )
+
+
+withDragged : Layout -> Lichess.Chess.Position -> Maybe Drag -> Ui.Element id -> Ui.Element id
+withDragged layout position dragged squares =
+    Ui.inFront
+        [ ( Coord.origin, squares )
         , ( Coord.origin
           , case dragged of
                 Just { from, at } ->
-                    draggedView (Lichess.Chess.pieceAt from position) at
+                    draggedView layout (Lichess.Chess.pieceAt from position) at
 
                 Nothing ->
                     Ui.empty
@@ -368,21 +483,21 @@ view { position, side, selected, lastMove, premove, drag } =
 {-| A piece with its middle under the mouse, or at the board's edge once the mouse is beyond it.
 The element covers the board, as only what is inside an element is drawn.
 -}
-draggedView : Maybe Lichess.Chess.Piece -> Coord Units.UiPixels -> Ui.Element id
-draggedView piece at =
+draggedView : Layout -> Maybe Lichess.Chess.Piece -> Coord Units.UiPixels -> Ui.Element id
+draggedView { squareSize, copies } piece at =
     let
         board =
-            Coord.xy size size
+            Coord.xy ((8 + 2 * copies) * squareSize) (8 * squareSize)
 
         middle =
-            Coord.componentMax Coord.origin (Coord.componentMin board at)
+            Coord.componentMax Coord.origin (Coord.componentMin board (Coord.plus (Coord.xy (copies * squareSize) 0) at))
     in
     Ui.triangles
         { size = board
         , triangles =
             Sprite.move
                 (Coord.minus (Coord.xy (squareSize // 2) (squareSize // 2)) middle)
-                (pieceTriangles piece)
+                (pieceTriangles squareSize piece)
         }
 
 
@@ -398,10 +513,14 @@ type Mark
     | -- Part of the last move, or the piece picked up.
       Marked
     | Premoved
+    | -- The king in check, or a piece attacking it.
+      InCheck
 
 
-squareView : { square : Int, piece : Maybe Lichess.Chess.Piece, mark : Mark, target : Bool } -> Ui.Element UiId
-squareView { square, piece, mark, target } =
+squareView :
+    { square : Int, copy : Int, squareSize : Int, piece : Maybe Lichess.Chess.Piece, mark : Mark, dot : Maybe Color }
+    -> Ui.Element UiId
+squareView { square, copy, squareSize, piece, mark, dot } =
     let
         dark =
             modBy 2 (square // 8 + modBy 8 square) == 0
@@ -417,6 +536,9 @@ squareView { square, piece, mark, target } =
                 Premoved ->
                     ( Color.chessDarkPremoveColor, Color.chessLightPremoveColor )
 
+                InCheck ->
+                    ( Color.chessDarkCheckColor, Color.chessLightCheckColor )
+
         color =
             if dark then
                 darkColor
@@ -430,26 +552,66 @@ squareView { square, piece, mark, target } =
         background =
             Sprite.rectangle color { topLeft = Coord.origin, bottomRight = area } Coord.origin area
 
-        dot =
-            if target then
-                Sprite.circle Color.chessTargetColor 1 ( toFloat squareSize / 2, toFloat squareSize / 2 ) 7
+        dotTriangles =
+            case dot of
+                Just dotColor ->
+                    Sprite.circle dotColor 1 ( toFloat squareSize / 2, toFloat squareSize / 2 ) (toFloat squareSize / 7)
+
+                Nothing ->
+                    []
+
+        ( id, fade ) =
+            if copy == 0 then
+                ( Lichess.Types.Square square, [] )
 
             else
-                []
+                ( Lichess.Types.SquareCopy square copy
+                , Sprite.rectangle Color.chessFadeColor { topLeft = Coord.origin, bottomRight = area } Coord.origin area
+                )
     in
-    Ui.elWithId (UiId.Lichess (Lichess.Types.Square square))
+    Ui.elWithId (UiId.Lichess id)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles { size = area, triangles = background ++ pieceTriangles piece ++ dot })
+        (Ui.triangles { size = area, triangles = background ++ pieceTriangles squareSize piece ++ dotTriangles ++ fade })
 
 
-pieceTriangles : Maybe Lichess.Chess.Piece -> List (Sprite.Triangle Units.UiPixels)
-pieceTriangles piece =
+{-| The pieces a side has more of, small, and how much it is ahead in pawns, as Lichess shows it
+beside each player. Always as high, so what is below it stays where it is.
+-}
+materialView : Lichess.Chess.Side -> Lichess.Chess.Position -> Ui.Element id
+materialView side position =
+    let
+        { more, worth } =
+            Lichess.Chess.materialLead side position
+
+        pieceView index kind =
+            Sprite.move (Coord.xy (index * 15) 0) (pieceSpriteTriangles 24 Color.dimTextColor kind)
+    in
+    Ui.row 6
+        [ Ui.triangles
+            { size =
+                Coord.xy
+                    (if List.isEmpty more then
+                        0
+
+                     else
+                        List.length more * 15 + 9
+                    )
+                    24
+            , triangles = List.concat (List.indexedMap pieceView more)
+            }
+        , if worth > 0 then
+            Ui.colorText Color.dimTextColor ("+" ++ String.fromInt worth)
+
+          else
+            Ui.empty
+        ]
+
+
+pieceTriangles : Int -> Maybe Lichess.Chess.Piece -> List (Sprite.Triangle Units.UiPixels)
+pieceTriangles squareSize piece =
     case piece of
         Just { side, kind } ->
             let
-                ( fill, line ) =
-                    pieceSprites kind
-
                 fillColor =
                     case side of
                         Lichess.Chess.White ->
@@ -458,11 +620,28 @@ pieceTriangles piece =
                         Lichess.Chess.Black ->
                             Color.chessBlackPieceColor
             in
-            Sprite.wholeSprite fillColor fill Coord.origin
-                ++ Sprite.wholeSprite Color.black line Coord.origin
+            pieceSpriteTriangles (toFloat squareSize) fillColor kind
 
         Nothing ->
             []
+
+
+{-| A piece on a square of this size. Its sprites leave out most of the empty edge of the square
+(tools/make-chess-sprites.py draws them so): they are 41/48 of it, from 3.5/48 across and
+3.2/48 down.
+-}
+pieceSpriteTriangles : Float -> Color -> Lichess.Chess.PieceKind -> List (Sprite.Triangle Units.UiPixels)
+pieceSpriteTriangles squareSize fillColor kind =
+    let
+        ( fill, line ) =
+            pieceSprites kind
+
+        unit =
+            squareSize / 48
+    in
+    (Sprite.wholeSprite fillColor fill Coord.origin ++ Sprite.wholeSprite Color.black line Coord.origin)
+        |> Sprite.sampled Sprite.Linear
+        |> Sprite.scaleAndMove (unit * 41 / 96) ( unit * 3.5, unit * 3.2 )
 
 
 pieceSprites : Lichess.Chess.PieceKind -> ( Sprites.Name, Sprites.Name )

@@ -5601,7 +5601,7 @@ field_Lichess_Connection put value i =
 
 
 tree_Lichess_Game put value =
-    ModelTree.record [ "id", "connection", "full", "state", "stateAt", "position", "selected", "promoting", "pending", "premove", "gone", "confirmResign" ] (field_Lichess_Game put value)
+    ModelTree.record [ "id", "connection", "full", "state", "stateAt", "position", "plays", "selected", "promoting", "pending", "premove", "gone", "confirmResign" ] (field_Lichess_Game put value)
 
 
 field_Lichess_Game put value i =
@@ -5625,18 +5625,21 @@ field_Lichess_Game put value i =
             tree_Lichess_Chess_Position (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
 
         6 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
+            ModelTree.list tree_Lichess_History_Play (ModelTree.Put (\x -> ModelTree.apply put { value | plays = x })) value.plays
 
         7 ->
-            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "from", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | from = x1 })) value1.from ), ( "to", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | to = x1 })) value1.to ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | promoting = x })) value.promoting
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
 
         8 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | pending = x })) value.pending
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "from", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | from = x1 })) value1.from ), ( "to", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | to = x1 })) value1.to ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | promoting = x })) value.promoting
 
         9 ->
-            ModelTree.maybe tree_Lichess_Chess_Move (ModelTree.Put (\x -> ModelTree.apply put { value | premove = x })) value.premove
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | pending = x })) value.pending
 
         10 ->
+            ModelTree.maybe tree_Lichess_Chess_Move (ModelTree.Put (\x -> ModelTree.apply put { value | premove = x })) value.premove
+
+        11 ->
             ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "at", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ), ( "claimAfter", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | claimAfter = x1 })) value1.claimAfter ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | gone = x })) value.gone
 
         _ ->
@@ -5644,7 +5647,7 @@ field_Lichess_Game put value i =
 
 
 tree_Lichess_Model put value =
-    ModelTree.record [ "token", "tokenTyped", "account", "loggingIn", "challengeName", "timeControl", "rated", "games", "challenges", "events", "waiting", "expecting", "game", "computer", "sounds", "drag", "error", "connectionCount", "retryAt" ] (field_Lichess_Model put value)
+    ModelTree.record [ "token", "tokenTyped", "account", "loggingIn", "challengeName", "timeControl", "rated", "games", "challenges", "events", "waiting", "expecting", "game", "computer", "sounds", "drag", "browsing", "error", "connectionCount", "retryAt" ] (field_Lichess_Model put value)
 
 
 field_Lichess_Model put value i =
@@ -5698,9 +5701,12 @@ field_Lichess_Model put value i =
             ModelTree.maybe tree_Lichess_Board_Drag (ModelTree.Put (\x -> ModelTree.apply put { value | drag = x })) value.drag
 
         16 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+            ModelTree.maybe tree_Lichess_History_Browsing (ModelTree.Put (\x -> ModelTree.apply put { value | browsing = x })) value.browsing
 
         17 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+        18 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | connectionCount = x })) value.connectionCount
 
         _ ->
@@ -5859,7 +5865,7 @@ field_Lichess_Api_Player put value i =
 
 
 tree_Lichess_Board_Drag put value =
-    ModelTree.record [ "from", "again", "start", "at", "moved" ] (field_Lichess_Board_Drag put value)
+    ModelTree.record [ "from", "again", "start", "at", "moved", "layout" ] (field_Lichess_Board_Drag put value)
 
 
 field_Lichess_Board_Drag put value i =
@@ -5876,8 +5882,24 @@ field_Lichess_Board_Drag put value i =
         3 ->
             tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | at = x })) value.at
 
-        _ ->
+        4 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | moved = x })) value.moved
+
+        _ ->
+            tree_Lichess_Board_Layout (ModelTree.Put (\x -> ModelTree.apply put { value | layout = x })) value.layout
+
+
+tree_Lichess_Board_Layout put value =
+    ModelTree.record [ "squareSize", "copies" ] (field_Lichess_Board_Layout put value)
+
+
+field_Lichess_Board_Layout put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | squareSize = x })) value.squareSize
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | copies = x })) value.copies
 
 
 tree_Lichess_Bot_Job put value =
@@ -6103,7 +6125,7 @@ field_Lichess_Computer_Clock put value i =
 
 
 tree_Lichess_Computer_Game put value =
-    ModelTree.record [ "level", "side", "seed", "moves", "position", "earlier", "clock", "thinking", "selected", "promoting", "premove", "result", "confirmResign" ] (field_Lichess_Computer_Game put value)
+    ModelTree.record [ "level", "side", "seed", "moves", "moveNames", "position", "earlier", "clock", "thinking", "selected", "promoting", "premove", "result", "confirmResign" ] (field_Lichess_Computer_Game put value)
 
 
 field_Lichess_Computer_Game put value i =
@@ -6121,27 +6143,30 @@ field_Lichess_Computer_Game put value i =
             ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
 
         4 ->
-            tree_Lichess_Chess_Position (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moveNames = x })) value.moveNames
 
         5 ->
-            ModelTree.list tree_Lichess_Chess_Position (ModelTree.Put (\x -> ModelTree.apply put { value | earlier = x })) value.earlier
+            tree_Lichess_Chess_Position (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
 
         6 ->
-            ModelTree.maybe tree_Lichess_Computer_Clock (ModelTree.Put (\x -> ModelTree.apply put { value | clock = x })) value.clock
+            ModelTree.list tree_Lichess_Chess_Position (ModelTree.Put (\x -> ModelTree.apply put { value | earlier = x })) value.earlier
 
         7 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | thinking = x })) value.thinking
+            ModelTree.maybe tree_Lichess_Computer_Clock (ModelTree.Put (\x -> ModelTree.apply put { value | clock = x })) value.clock
 
         8 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
+            ModelTree.maybe tree_Lichess_Computer_Thinking (ModelTree.Put (\x -> ModelTree.apply put { value | thinking = x })) value.thinking
 
         9 ->
-            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "from", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | from = x1 })) value1.from ), ( "to", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | to = x1 })) value1.to ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | promoting = x })) value.promoting
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
 
         10 ->
-            ModelTree.maybe tree_Lichess_Chess_Move (ModelTree.Put (\x -> ModelTree.apply put { value | premove = x })) value.premove
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "from", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | from = x1 })) value1.from ), ( "to", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | to = x1 })) value1.to ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | promoting = x })) value.promoting
 
         11 ->
+            ModelTree.maybe tree_Lichess_Chess_Move (ModelTree.Put (\x -> ModelTree.apply put { value | premove = x })) value.premove
+
+        12 ->
             ModelTree.maybe tree_Lichess_Computer_Outcome (ModelTree.Put (\x -> ModelTree.apply put { value | result = x })) value.result
 
         _ ->
@@ -6190,6 +6215,51 @@ field_Lichess_Computer_Outcome put value i =
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | why = x })) value.why
+
+
+tree_Lichess_Computer_Thinking put value =
+    ModelTree.record [ "id", "since", "found" ] (field_Lichess_Computer_Thinking put value)
+
+
+field_Lichess_Computer_Thinking put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | since = x })) value.since
+
+        _ ->
+            ModelTree.maybe tree_Lichess_Chess_Move (ModelTree.Put (\x -> ModelTree.apply put { value | found = x })) value.found
+
+
+tree_Lichess_History_Browsing put value =
+    ModelTree.record [ "id", "moves" ] (field_Lichess_History_Browsing put value)
+
+
+field_Lichess_History_Browsing put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
+
+
+tree_Lichess_History_Play put value =
+    ModelTree.record [ "name", "uci", "after" ] (field_Lichess_History_Play put value)
+
+
+field_Lichess_History_Play put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | uci = x })) value.uci
+
+        _ ->
+            tree_Lichess_Chess_Position (ModelTree.Put (\x -> ModelTree.apply put { value | after = x })) value.after
 
 
 tree_Lichess_Sounds_Model put value =
@@ -6457,11 +6527,17 @@ tree_Lichess_Types_UiId put value =
         Lichess.Types.Square _ ->
             ModelTree.variant "Square" 1 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
 
+        Lichess.Types.SquareCopy _ _ ->
+            ModelTree.variant "SquareCopy" 2 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
+
         Lichess.Types.Promote _ ->
             ModelTree.variant "Promote" 1 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
 
         Lichess.Types.CancelPromotion ->
             ModelTree.variant "CancelPromotion" 0 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
+
+        Lichess.Types.ShowMove _ ->
+            ModelTree.variant "ShowMove" 1 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
 
         Lichess.Types.Resign ->
             ModelTree.variant "Resign" 0 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
@@ -6538,11 +6614,22 @@ args_Lichess_Types_UiId put value i =
         Lichess.Types.Square a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Lichess.Types.Square new))) a0
 
+        Lichess.Types.SquareCopy a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Lichess.Types.SquareCopy new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Lichess.Types.SquareCopy a0 new))) a1
+
         Lichess.Types.Promote a0 ->
             tree_Lichess_Chess_PieceKind (ModelTree.Put (\new -> ModelTree.apply put (Lichess.Types.Promote new))) a0
 
         Lichess.Types.CancelPromotion ->
             ModelTree.noChild i
+
+        Lichess.Types.ShowMove a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Lichess.Types.ShowMove new))) a0
 
         Lichess.Types.Resign ->
             ModelTree.noChild i

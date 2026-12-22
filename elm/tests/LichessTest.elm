@@ -8,6 +8,7 @@ import Bytes.Encode
 import Coord
 import Effect exposing (Effect)
 import Expect
+import Keyboard
 import Lichess
 import Lichess.Api
 import Lichess.Board
@@ -186,6 +187,58 @@ chess =
                 in
                 Expect.equal ( Nothing, 20, 392 )
                     ( Lichess.Chess.ending [ wrapped ], count 1 wrapped, count 2 wrapped )
+            )
+        , Test.test "moves are named as they are usually written down"
+            (\_ ->
+                Expect.equal
+                    [ "Nf3", "exd5", "O-O", "O-O-O", "Qh4#", "Rad1", "R1e2", "exd8=Q+", "exd6" ]
+                    [ Lichess.Chess.moveName "g1f3" Lichess.Chess.start
+                    , Lichess.Chess.moveName "e4d5" (after "e2e4 d7d5")
+                    , Lichess.Chess.moveName "e1g1" (fromFen "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1")
+                    , Lichess.Chess.moveName "e1c1" (fromFen "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1")
+                    , Lichess.Chess.moveName "d8h4" (after "f2f3 e7e5 g2g4")
+                    , Lichess.Chess.moveName "a1d1" (fromFen "4k3/8/8/8/8/8/4K3/R6R w - - 0 1")
+                    , Lichess.Chess.moveName "e1e2" (fromFen "7k/8/8/4R3/8/8/8/K3R3 w - - 0 1")
+                    , Lichess.Chess.moveName "e7d8q" (fromFen "3r3k/4P3/8/8/8/8/8/K7 w - - 0 1")
+                    , Lichess.Chess.moveName "e5d6" (after "e2e4 a7a6 e4e5 d7d5")
+                    ]
+            )
+        , Test.test "the pieces a side is ahead by"
+            (\_ ->
+                let
+                    position =
+                        fromFen "rn2k3/pppp4/8/8/8/8/PPP5/R2QK3 w - - 0 1"
+                in
+                Expect.equal
+                    [ { more = [ Lichess.Chess.Queen ], worth = 5 }
+                    , { more = [ Lichess.Chess.Knight, Lichess.Chess.Pawn ], worth = -5 }
+                    , { more = [], worth = 0 }
+                    ]
+                    [ Lichess.Chess.materialLead Lichess.Chess.White position
+                    , Lichess.Chess.materialLead Lichess.Chess.Black position
+                    , Lichess.Chess.materialLead Lichess.Chess.White Lichess.Chess.start
+                    ]
+            )
+        , Test.test "what gives check, and the way it does, also round the side"
+            (\_ ->
+                let
+                    named =
+                        Maybe.map
+                            (\{ king, attackers } ->
+                                ( Lichess.Chess.squareName king
+                                , List.map (\{ from, through } -> ( Lichess.Chess.squareName from, List.map Lichess.Chess.squareName through )) attackers
+                                )
+                            )
+                in
+                Expect.equal
+                    [ Nothing
+                    , Just ( "b4", [ ( "h4", [ "a4" ] ) ] )
+                    , Just ( "e8", [ ( "e1", [ "e2", "e3", "e4", "e5", "e6", "e7" ] ), ( "f6", [] ) ] )
+                    ]
+                    [ named (Lichess.Chess.checks (fromFen "8/8/8/8/1k1P3R/8/8/4K3 b - - 0 1"))
+                    , named (Lichess.Chess.checks (wrapping "8/8/8/8/1k1P3R/8/8/4K3 b - - 0 1"))
+                    , named (Lichess.Chess.checks (fromFen "4k3/8/5N2/8/8/8/8/4R2K b - - 0 1"))
+                    ]
             )
         , Test.test "premoves go as if nothing were in the way"
             (\_ ->
@@ -676,7 +729,7 @@ answerWithEffects ( model, effects ) =
                 Effect.Async { id, job } ->
                     case Workers.run job of
                         Workers.ChessMoved move ->
-                            Lichess.computerMoved (String.replace "async_" "" id) move (Tuple.first soFar)
+                            ( Lichess.computerMoved (String.replace "async_" "" id) move (Tuple.first soFar), [] )
 
                         _ ->
                             soFar
@@ -686,6 +739,10 @@ answerWithEffects ( model, effects ) =
         )
         ( model, [] )
         effects
+        |> (\( found, _ ) ->
+                -- The computer takes half a second at least.
+                Lichess.tick False 500 (Tuple.first (Lichess.tick False 0 found))
+           )
 
 
 {-| Clicks these squares in turn, giving the last click's effects.
@@ -698,6 +755,29 @@ clicks names model =
 gameOf : Lichess.Model -> Maybe Lichess.Computer.Game
 gameOf model =
     model.computer.game
+
+
+{-| The same, on a board with two files of its copies on each side.
+-}
+dragBeside : Int -> Int -> Lichess.Board.Drag
+dragBeside x y =
+    let
+        drag =
+            dragAt x y
+    in
+    { drag | layout = { squareSize = 48, copies = 2 } }
+
+
+{-| The mouse holding a piece at this point of a board with squares of 48.
+-}
+dragAt : Int -> Int -> Lichess.Board.Drag
+dragAt x y =
+    { from = 0, again = False, start = Coord.origin, at = Coord.xy x y, moved = True, layout = { squareSize = 48, copies = 0 } }
+
+
+key : Keyboard.Key -> Lichess.Model -> Lichess.Model
+key pressed model =
+    Tuple.first (Lichess.onKey TestEvent.event { key = pressed, repeat = False } model)
 
 
 computer : Test
@@ -743,6 +823,61 @@ computer =
                       outcome [ "g1", "f3", "e5" ]
                     ]
             )
+        , Test.test "the computer takes at least half a second"
+            (\_ ->
+                let
+                    ( asked, job ) =
+                        clicks [ "e2", "e4" ] (computerGame "")
+
+                    found =
+                        List.foldl
+                            (\effect model ->
+                                case effect of
+                                    Effect.Async { id } ->
+                                        Lichess.computerMoved (String.replace "async_" "" id)
+                                            (Just { from = 52, to = 36, promotion = Nothing })
+                                            model
+
+                                    _ ->
+                                        model
+                            )
+                            asked
+                            job
+
+                    movesAt times =
+                        List.foldl (\now model -> Tuple.first (Lichess.tick True now model)) found times
+                            |> gameOf
+                            |> Maybe.map (\game -> List.length game.moves)
+                in
+                Expect.equal [ Just 1, Just 1, Just 2 ]
+                    [ movesAt [], movesAt [ 1000, 1499 ], movesAt [ 1000, 1499, 1500 ] ]
+            )
+        , Test.test "the arrows go back and forth through the moves, and a click on the board back to now"
+            (\_ ->
+                let
+                    played =
+                        answer (clicks [ "e2", "e4" ] (computerGame ""))
+
+                    shown model =
+                        Maybe.map .moves model.browsing
+
+                    back =
+                        key Keyboard.ArrowLeft played
+
+                    start =
+                        key Keyboard.ArrowLeft (key Keyboard.ArrowLeft back)
+                in
+                Expect.equal
+                    [ Nothing, Just 1, Just 0, Just 1, Nothing, Nothing, Just 1 ]
+                    [ shown played
+                    , shown back
+                    , shown start
+                    , shown (key Keyboard.ArrowRight start)
+                    , shown (key Keyboard.ArrowRight back)
+                    , shown (Tuple.first (click (squareId "d2") start))
+                    , shown (Tuple.first (click (Lichess.Types.ShowMove 1) played))
+                    ]
+            )
         , Test.test "a piece picked up while the computer thinks stays picked up"
             (\_ ->
                 let
@@ -768,8 +903,8 @@ computer =
                                 Lichess.Chess.squareFromName name |> Maybe.withDefault -1
                         in
                         Tuple.first (click (squareId name) model)
-                            |> Lichess.mouseDown { before = model, square = square, within = Coord.xy 24 24 }
-                            |> Lichess.dragBy (Coord.xy (across * 48) (up * -48))
+                            |> Lichess.mouseDown { before = model, square = square, copy = 0, within = Coord.xy 24 24, windowSize = Coord.xy 1920 1080 }
+                            |> Lichess.dragBy (Coord.xy (across * 125) (up * -125))
                             |> Lichess.mouseUp
 
                     summary ( model, effects ) =
@@ -801,13 +936,17 @@ computer =
             )
         , Test.test "the board's squares are found from either side"
             (\_ ->
-                Expect.equal [ Just "a8", Just "h1", Just "h1", Just "a8", Nothing ]
+                Expect.equal [ Just "a8", Just "h1", Just "h1", Just "a8", Nothing, Just "h8", Just "a8", Nothing ]
                     (List.map (Maybe.map Lichess.Chess.squareName)
-                        [ Lichess.Board.squareUnder Lichess.Chess.White (Coord.xy 0 0)
-                        , Lichess.Board.squareUnder Lichess.Chess.White (Coord.xy 383 383)
-                        , Lichess.Board.squareUnder Lichess.Chess.Black (Coord.xy 0 0)
-                        , Lichess.Board.squareUnder Lichess.Chess.Black (Coord.xy 383 383)
-                        , Lichess.Board.squareUnder Lichess.Chess.White (Coord.xy 384 10)
+                        [ Lichess.Board.squareUnder Lichess.Chess.White (dragAt 0 0)
+                        , Lichess.Board.squareUnder Lichess.Chess.White (dragAt 383 383)
+                        , Lichess.Board.squareUnder Lichess.Chess.Black (dragAt 0 0)
+                        , Lichess.Board.squareUnder Lichess.Chess.Black (dragAt 383 383)
+                        , Lichess.Board.squareUnder Lichess.Chess.White (dragAt 384 10)
+                        , -- On the copies.
+                          Lichess.Board.squareUnder Lichess.Chess.White (dragBeside -1 10)
+                        , Lichess.Board.squareUnder Lichess.Chess.White (dragBeside 384 10)
+                        , Lichess.Board.squareUnder Lichess.Chess.White (dragBeside -97 10)
                         ]
                     )
             )

@@ -3,9 +3,13 @@ module Color exposing
     , black
     , checkerColor
     , chessBlackPieceColor
+    , chessCheckColor
+    , chessDarkCheckColor
     , chessDarkColor
     , chessDarkMarkedColor
     , chessDarkPremoveColor
+    , chessFadeColor
+    , chessLightCheckColor
     , chessLightColor
     , chessLightMarkedColor
     , chessLightPremoveColor
@@ -680,6 +684,33 @@ chessDarkPremoveColor =
 chessLightPremoveColor : Color
 chessLightPremoveColor =
     rgb255 130 160 190
+
+
+{-| The squares of a king in check and of the pieces attacking it.
+-}
+chessDarkCheckColor : Color
+chessDarkCheckColor =
+    rgb255 165 60 50
+
+
+chessLightCheckColor : Color
+chessLightCheckColor =
+    rgb255 215 110 95
+
+
+{-| Over the copies of the board beside it, on one whose sides wrap round: the window's
+`fillColor`, mostly.
+-}
+chessFadeColor : Color
+chessFadeColor =
+    rgba255 44 41 39 165
+
+
+{-| The dots along the way from a piece giving check to the king.
+-}
+chessCheckColor : Color
+chessCheckColor =
+    rgb255 200 50 40
 
 
 chessWhitePieceColor : Color

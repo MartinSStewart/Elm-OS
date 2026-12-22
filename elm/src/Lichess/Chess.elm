@@ -9,12 +9,15 @@ module Lichess.Chess exposing
     , applyUci
     , canMate
     , candidates
+    , checks
     , ending
     , fromFen
     , inCheck
     , isLegal
     , isPromotion
     , legalFrom
+    , materialLead
+    , moveName
     , other
     , pieceAt
     , pieceCount
@@ -292,9 +295,19 @@ Castling may be written as the king going two squares (e1g1) or onto its rook (e
 -}
 applyUci : String -> Position -> Position
 applyUci uci position =
+    case fromUci uci of
+        Just move ->
+            apply move position
+
+        Nothing ->
+            position
+
+
+fromUci : String -> Maybe Move
+fromUci uci =
     case ( squareFromName (String.slice 0 2 uci), squareFromName (String.slice 2 4 uci) ) of
         ( Just from, Just to ) ->
-            apply
+            Just
                 { from = from
                 , to = to
                 , promotion =
@@ -305,10 +318,121 @@ applyUci uci position =
                         _ ->
                             Nothing
                 }
-                position
 
         _ ->
-            position
+            Nothing
+
+
+{-| A move in UCI, from this position, the way games are written down (standard algebraic
+notation): Nf3, exd5, Rad1, O-O, e8=Q+, Qxf7#.
+-}
+moveName : String -> Position -> String
+moveName uci position =
+    case fromUci uci of
+        Just move ->
+            case pieceAt move.from position of
+                Just piece ->
+                    let
+                        next =
+                            apply move position
+
+                        check =
+                            if not (inCheck next.turn next) then
+                                ""
+
+                            else if List.all (\reply -> play reply next == Nothing) (candidates next) then
+                                "#"
+
+                            else
+                                "+"
+                    in
+                    nameWithoutCheck move piece position ++ check
+
+                Nothing ->
+                    uci
+
+        Nothing ->
+            uci
+
+
+nameWithoutCheck : Move -> Piece -> Position -> String
+nameWithoutCheck move piece position =
+    let
+        target =
+            squareName move.to
+
+        file =
+            String.left 1 (squareName move.from)
+
+        rank =
+            String.dropLeft 1 (squareName move.from)
+
+        capture =
+            if pieceAt move.to position /= Nothing then
+                "x"
+
+            else
+                ""
+
+        -- The other pieces of the kind that could go there too: the move says which it was.
+        rivals =
+            Dict.keys (Dict.filter (\_ other_ -> other_ == piece) position.pieces)
+                |> List.filter (\square -> square /= move.from && List.member move.to (legalFrom square position))
+
+        which =
+            if List.isEmpty rivals then
+                ""
+
+            else if List.all (\square -> fileOf square /= fileOf move.from) rivals then
+                file
+
+            else if List.all (\square -> rankOf square /= rankOf move.from) rivals then
+                rank
+
+            else
+                file ++ rank
+    in
+    case piece.kind of
+        Pawn ->
+            (if fileOf move.from == fileOf move.to then
+                target
+
+             else
+                file ++ "x" ++ target
+            )
+                ++ (case move.promotion of
+                        Just kind ->
+                            "=" ++ String.toUpper (letterOf kind)
+
+                        Nothing ->
+                            ""
+                   )
+
+        King ->
+            if isCastling move position then
+                if fileOf move.to > fileOf move.from then
+                    "O-O"
+
+                else
+                    "O-O-O"
+
+            else
+                "K" ++ capture ++ target
+
+        _ ->
+            String.toUpper (letterOf piece.kind) ++ which ++ capture ++ target
+
+
+{-| Whether a king's move is castling: two squares, or onto its own rook.
+-}
+isCastling : Move -> Position -> Bool
+isCastling move position =
+    let
+        ownRook =
+            Maybe.map (\king -> { side = king.side, kind = Rook }) (pieceAt move.from position)
+    in
+    (pieceAt move.to position /= Nothing && pieceAt move.to position == ownRook)
+        || (abs (fileOf move.to - fileOf move.from) == 2)
 
 
 apply : Move -> Position -> Position
@@ -335,14 +459,8 @@ apply move position =
                         _ ->
                             False
 
-                ownRook =
-                    pieceAt move.to position == Just { side = piece.side, kind = Rook }
-
-                isCastling =
-                    isKing && (ownRook || abs (fileOf move.to - fileOf move.from) == 2)
-
                 moved =
-                    if isCastling then
+                    if isKing && isCastling move position then
                         let
                             first =
                                 rankOf move.from * 8
@@ -652,6 +770,36 @@ canMate side position =
             True
 
 
+{-| The pieces a side has more of than the other, the most valuable first, and how much
+more all its pieces are worth in pawns (below 0 if they are worth less).
+-}
+materialLead : Side -> Position -> { more : List PieceKind, worth : Int }
+materialLead side position =
+    let
+        -- How many more of a kind this side has.
+        difference kind =
+            Dict.foldl
+                (\_ piece sum ->
+                    if piece.kind /= kind then
+                        sum
+
+                    else if piece.side == side then
+                        sum + 1
+
+                    else
+                        sum - 1
+                )
+                0
+                position.pieces
+    in
+    [ ( Queen, 9 ), ( Rook, 5 ), ( Bishop, 3 ), ( Knight, 3 ), ( Pawn, 1 ) ]
+        |> List.foldl
+            (\( kind, value ) { more, worth } ->
+                { more = more ++ List.repeat (difference kind) kind, worth = worth + value * difference kind }
+            )
+            { more = [], worth = 0 }
+
+
 inCheck : Side -> Position -> Bool
 inCheck side position =
     Dict.foldl
@@ -660,6 +808,43 @@ inCheck side position =
         )
         False
         position.pieces
+
+
+{-| What gives check to the side to move: the king's square, and the pieces attacking it, each
+with the squares it does that `through`, which are none next to the king and for a knight.
+-}
+checks : Position -> Maybe { king : Int, attackers : List { from : Int, through : List Int } }
+checks position =
+    let
+        attacker king ( from, piece ) =
+            if piece.side == position.turn || not (List.member king (attacks from piece position)) then
+                Nothing
+
+            else
+                Just
+                    { from = from
+                    , through =
+                        -- Where the sides wrap round, there can be two ways to the king.
+                        List.map (slide from position) (directions piece.kind)
+                            |> List.filter (List.member king)
+                            |> List.concat
+                            |> List.filter (\square -> square /= king)
+                    }
+
+        kings =
+            Dict.keys (Dict.filter (\_ piece -> piece == { side = position.turn, kind = King }) position.pieces)
+    in
+    case kings of
+        king :: _ ->
+            case List.filterMap (attacker king) (Dict.toList position.pieces) of
+                [] ->
+                    Nothing
+
+                attackers ->
+                    Just { king = king, attackers = attackers }
+
+        [] ->
+            Nothing
 
 
 {-| Whether a piece of this side attacks the square: looks outwards from the square for one
@@ -712,13 +897,37 @@ attacks from piece position =
             offsets position from (straight ++ diagonal)
 
         Bishop ->
-            List.concatMap (slide from position) diagonal
+            List.concatMap (slide from position) (directions piece.kind)
 
         Rook ->
-            List.concatMap (slide from position) straight
+            List.concatMap (slide from position) (directions piece.kind)
 
         Queen ->
-            List.concatMap (slide from position) (straight ++ diagonal)
+            List.concatMap (slide from position) (directions piece.kind)
+
+
+{-| Which ways a piece goes any number of squares.
+-}
+directions : PieceKind -> List ( Int, Int )
+directions kind =
+    case kind of
+        Pawn ->
+            []
+
+        Knight ->
+            []
+
+        Bishop ->
+            diagonal
+
+        Rook ->
+            straight
+
+        Queen ->
+            straight ++ diagonal
+
+        King ->
+            []
 
 
 {-| Where a piece could move, not minding its king (and not counting castling).

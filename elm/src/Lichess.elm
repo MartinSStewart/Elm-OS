@@ -60,6 +60,7 @@ import Lichess.Api
 import Lichess.Board
 import Lichess.Chess
 import Lichess.Computer
+import Lichess.History
 import Lichess.Sounds
 import Lichess.Stream
 import Lichess.Types
@@ -97,6 +98,8 @@ type alias Game =
     , -- When `state` came (ms), for counting the clocks down.
       stateAt : Int
     , position : Lichess.Chess.Position
+    , -- The moves in `state`.
+      plays : List Lichess.History.Play
     , -- The square of the piece picked up.
       selected : Maybe Int
     , -- A pawn move waiting for the choice of the new piece.
@@ -137,6 +140,8 @@ type alias Model =
     , sounds : Lichess.Sounds.Model
     , -- The piece the mouse holds, in the game shown.
       drag : Maybe Lichess.Board.Drag
+    , -- Going back through the moves of the game shown.
+      browsing : Maybe Lichess.History.Browsing
     , error : Maybe String
     , connectionCount : Int
     , -- No connection is opened before this (ms).
@@ -172,6 +177,7 @@ init =
     , computer = Lichess.Computer.init
     , sounds = Lichess.Sounds.init
     , drag = Nothing
+    , browsing = Nothing
     , error = Nothing
     , connectionCount = 0
     , retryAt = 0
@@ -318,7 +324,7 @@ running game =
             True
 
 
-{-| Every frame: counts down the clock of the game against the computer, starts the sounds of
+{-| Every frame: counts down the clock of the game against the computer and plays its moves, starts the sounds of
 what changed on the board, drops the connections that have gone silent, and opens those that
 should be open.
 -}
@@ -328,7 +334,7 @@ tick appOpen now model =
         shown =
             appOpen && model.game == Nothing
 
-        computer =
+        ( computer, computerEffects ) =
             Lichess.Computer.tick shown now model.computer
 
         watched =
@@ -343,8 +349,16 @@ tick appOpen now model =
         now
         { model
             | computer = computer
+            , browsing =
+                -- Forgotten once its move was taken back or another game is shown.
+                if browsed model == Nothing then
+                    Nothing
+
+                else
+                    model.browsing
             , sounds = Lichess.Sounds.tick { shown = appOpen, now = Time.millisToPosix now } watched model.sounds
         }
+        |> Tuple.mapSecond (\effects -> computerEffects ++ effects)
 
 
 {-| The game on Lichess for its sounds, once Lichess has said how it stands. A move of ours
@@ -628,6 +642,7 @@ newGame id =
     , state = Nothing
     , stateAt = 0
     , position = Lichess.Chess.start
+    , plays = []
     , selected = Nothing
     , promoting = Nothing
     , pending = Nothing
@@ -754,23 +769,30 @@ moveList moves =
     String.words moves
 
 
+{-| The position a game started from.
+-}
+startOf : Game -> Lichess.Chess.Position
+startOf game =
+    case game.full of
+        Just full ->
+            if full.initialFen == "startpos" then
+                Lichess.Chess.start
+
+            else
+                Lichess.Chess.fromFen full.initialFen |> Maybe.withDefault Lichess.Chess.start
+
+        Nothing ->
+            Lichess.Chess.start
+
+
 gotState : Int -> Lichess.Api.GameState -> Game -> Game
 gotState now state game =
     let
-        initial =
-            case game.full of
-                Just full ->
-                    if full.initialFen == "startpos" then
-                        Lichess.Chess.start
-
-                    else
-                        Lichess.Chess.fromFen full.initialFen |> Maybe.withDefault Lichess.Chess.start
-
-                Nothing ->
-                    Lichess.Chess.start
+        plays =
+            Lichess.History.plays (startOf game) (moveList state.moves)
 
         position =
-            List.foldl Lichess.Chess.applyUci initial (moveList state.moves)
+            List.head (List.reverse plays) |> Maybe.map .after |> Maybe.withDefault (startOf game)
 
         movesBefore =
             Maybe.withDefault "" (Maybe.map .moves game.state)
@@ -786,6 +808,7 @@ gotState now state game =
         | state = Just state
         , stateAt = now
         , position = position
+        , plays = plays
         , pending =
             if movesBefore == state.moves then
                 game.pending
@@ -1218,23 +1241,72 @@ sideShown model =
 
 
 
+-- GOING BACK THROUGH THE MOVES
+
+
+{-| The moves of the game shown.
+-}
+history : Model -> Maybe Lichess.History.History
+history model =
+    case model.game of
+        Just game ->
+            Just { id = game.id, start = startOf game, plays = game.plays }
+
+        Nothing ->
+            Lichess.Computer.history model.computer
+
+
+{-| The board as it was, if that is what is shown.
+-}
+browsed : Model -> Maybe { position : Lichess.Chess.Position, lastMove : Maybe String }
+browsed model =
+    Maybe.andThen
+        (\played ->
+            Maybe.map (\moves -> Lichess.History.at moves played) (Lichess.History.shownMoves model.browsing played)
+        )
+        (history model)
+
+
+{-| This many moves further, or back if it is negative.
+-}
+browse : Int -> Model -> Model
+browse by model =
+    { model | browsing = Maybe.andThen (Lichess.History.step by model.browsing) (history model) }
+
+
+{-| How the board is laid out in a window of this size.
+-}
+boardLayout : Coord Units.UiPixels -> Model -> Lichess.Board.Layout
+boardLayout windowSize model =
+    Lichess.Board.layoutIn
+        { wraps = model.game == Nothing && Lichess.Computer.wrapsShown model.computer }
+        windowSize
+
+
+
 -- DRAGGING A PIECE
 
 
 {-| The mouse pressed a square, `within` it: its click has been handled already, and
 `before` is the model from before that. If it picked up a piece, the mouse holds it.
+`windowSize` is the app window's.
 -}
-mouseDown : { before : Model, square : Int, within : Coord Units.UiPixels } -> Model -> Model
-mouseDown { before, square, within } model =
+mouseDown :
+    { before : Model, square : Int, copy : Int, within : Coord Units.UiPixels, windowSize : Coord Units.UiPixels }
+    -> Model
+    -> Model
+mouseDown { before, square, copy, within, windowSize } model =
     { model
         | drag =
-            if selectedSquare model == Just square then
+            if selectedSquare model == Just square && browsed before == Nothing then
                 Just
                     (Lichess.Board.grab
                         { side = sideShown model
                         , square = square
+                        , copy = copy
                         , again = selectedSquare before == Just square
                         , within = within
+                        , layout = boardLayout windowSize model
                         }
                     )
 
@@ -1261,7 +1333,7 @@ mouseUp model =
 
                 target =
                     if drag.moved then
-                        Lichess.Board.squareUnder (sideShown model) drag.at
+                        Lichess.Board.squareUnder (sideShown model) drag
 
                     else
                         Just drag.from
@@ -1286,10 +1358,9 @@ mouseUp model =
 
 {-| The computer's move, from the worker that looked for it (Workers.WorkOutChessMove).
 -}
-computerMoved : String -> Maybe Lichess.Chess.Move -> Model -> ( Model, List Effect )
+computerMoved : String -> Maybe Lichess.Chess.Move -> Model -> Model
 computerMoved job move model =
-    Lichess.Computer.answered job move model.computer
-        |> Tuple.mapFirst (\computer -> { model | computer = computer })
+    { model | computer = Lichess.Computer.answered job move model.computer }
 
 
 withComputer : Model -> ( Lichess.Computer.Model, List Effect ) -> ( Model, OutMsg )
@@ -1392,7 +1463,18 @@ onClick event id model =
             host (openGame now gameId model)
 
         Lichess.Types.Square square ->
-            host (pressSquare square model)
+            if browsed model == Nothing then
+                host (pressSquare square model)
+
+            else
+                -- Back to the game as it stands.
+                ( { model | browsing = Nothing }, NoOutMsg )
+
+        Lichess.Types.SquareCopy square _ ->
+            onClick event (Lichess.Types.Square square) model
+
+        Lichess.Types.ShowMove moves ->
+            ( { model | browsing = Maybe.andThen (Lichess.History.show moves) (history model) }, NoOutMsg )
 
         Lichess.Types.Computer computerId ->
             withComputer model (Lichess.Computer.onClick now computerId model.computer)
@@ -1458,7 +1540,8 @@ onClick event id model =
                 )
 
 
-{-| Enter in a text box does what its button does.
+{-| Enter in a text box does what its button does, and the left and right arrows go through the
+moves of the game.
 -}
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event { key, repeat } model =
@@ -1475,6 +1558,12 @@ onKey event { key, repeat } model =
 
             else
                 ( model, NoOutMsg )
+
+        Keyboard.ArrowLeft ->
+            ( browse -1 model, NoOutMsg )
+
+        Keyboard.ArrowRight ->
+            ( browse 1 model, NoOutMsg )
 
         _ ->
             ( model, NoOutMsg )
@@ -1530,27 +1619,51 @@ view windowSize time model =
         (App.smallWindow
             { title = "Lichess", size = windowSize }
             (\_ ->
-                Ui.row 10
-                    [ boardView model
-                    , case model.game of
-                        Just game ->
-                            gameView now model game
-
-                        Nothing ->
-                            case Lichess.Computer.view model.computer of
-                                Just computer ->
-                                    computer
-
-                                Nothing ->
-                                    case model.account of
-                                        Just account ->
-                                            lobbyView account model
-
-                                        Nothing ->
-                                            loginView model
+                Ui.row Lichess.Board.panelGap
+                    [ boardView (boardLayout windowSize model) model
+                    , panelView (Coord.yRaw windowSize - 50) now model
                     ]
             )
         )
+
+
+{-| What is beside the board: about the game, with its moves in the rest of the height.
+-}
+panelView : Int -> Int -> Model -> Ui.Element UiId
+panelView height now model =
+    let
+        earlier =
+            Maybe.map .position (browsed model)
+
+        about =
+            case model.game of
+                Just game ->
+                    gameView now (Maybe.withDefault (shownPosition game) earlier) model game
+
+                Nothing ->
+                    case Lichess.Computer.view earlier model.computer of
+                        Just computer ->
+                            computer
+
+                        Nothing ->
+                            case model.account of
+                                Just account ->
+                                    lobbyView account model
+
+                                Nothing ->
+                                    loginView model
+    in
+    Ui.column 12
+        [ about
+        , case history model of
+            Just played ->
+                Lichess.History.view
+                    { height = height - Coord.yRaw (Ui.size about) - 12, browsing = model.browsing }
+                    played
+
+            Nothing ->
+                Ui.empty
+        ]
 
 
 errorView : Model -> Ui.Element id
@@ -1712,8 +1825,8 @@ clockLeft now game side =
             0
 
 
-playerView : Int -> Game -> Lichess.Chess.Side -> Ui.Element id
-playerView now game side =
+playerView : Int -> Lichess.Chess.Position -> Game -> Lichess.Chess.Side -> Ui.Element id
+playerView now shown game side =
     case game.full of
         Just full ->
             let
@@ -1735,6 +1848,7 @@ playerView now game side =
             in
             Ui.column 0
                 [ Ui.text (player.name ++ rating)
+                , Lichess.Board.materialView side shown
                 , Ui.bigText (Lichess.Board.clockText (clockLeft now game side))
                 ]
 
@@ -1812,16 +1926,16 @@ statusText model game =
             "Loading the game..."
 
 
-gameView : Int -> Model -> Game -> Ui.Element UiId
-gameView now model game =
+gameView : Int -> Lichess.Chess.Position -> Model -> Game -> Ui.Element UiId
+gameView now shown model game =
     let
         side =
             mySide model game
     in
     Ui.column 8
-        [ playerView now game (Lichess.Chess.other side)
+        [ playerView now shown game (Lichess.Chess.other side)
         , Lichess.Board.paragraph Color.textColor (statusText model game)
-        , playerView now game side
+        , playerView now shown game side
         , gameButtons now model game
         , errorView model
         , Lichess.Board.button Lichess.Types.BackToLobby "Lobby"
@@ -1905,8 +2019,28 @@ gameButtons now model game =
             Ui.empty
 
 
-boardView : Model -> Ui.Element UiId
-boardView model =
+boardView : Lichess.Board.Layout -> Model -> Ui.Element UiId
+boardView layout model =
+    case browsed model of
+        Just { position, lastMove } ->
+            Lichess.Board.view
+                { position = position
+                , side = sideShown model
+                , selected = Nothing
+                , lastMove = lastMove
+                , premove = Nothing
+                , drag = Nothing
+                , layout = layout
+                }
+
+        Nothing ->
+            boardNow layout model
+
+
+{-| The board as the game stands, or the start of one.
+-}
+boardNow : Lichess.Board.Layout -> Model -> Ui.Element UiId
+boardNow layout model =
     case model.game of
         Just game ->
             Lichess.Board.view
@@ -1922,7 +2056,8 @@ boardView model =
                             Maybe.andThen (\state -> List.head (List.reverse (moveList state.moves))) game.state
                 , premove = game.premove
                 , drag = model.drag
+                , layout = layout
                 }
 
         Nothing ->
-            Lichess.Computer.boardView model.drag model.computer
+            Lichess.Computer.boardView layout model.drag model.computer

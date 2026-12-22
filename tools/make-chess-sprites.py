@@ -2,7 +2,8 @@
 """Draws the chess pieces (the Lichess app's) as sprites:
 elm/assets/Sprites/chess-PIECE-{fill,line}.{1x,2x}.webp.
 
-The shapes are our own, on a 48 x 48 square. "fill" is a piece's silhouette and "line"
+The shapes are our own, on a 48 x 48 square, of which the sprites hold the part the pieces
+need (PART), 96 pixels wide at 1x: Lichess/Board.elm draws them scaled to the board's squares. "fill" is a piece's silhouette and "line"
 its outline and markings; both are white, so the app draws each in the colour it wants.
 Needs Pillow. Run from the repository root.
 """
@@ -10,8 +11,9 @@ Needs Pillow. Run from the repository root.
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SIZE = 48
-SUPER = 8  # drawn this many times bigger than the 2x picture, then scaled down
-S = 2 * SUPER
+PART = (3.5, 3.2, 41)  # left, top, width and height; pieceTriangles in Lichess/Board.elm knows it too
+S = 32  # drawn this many times bigger, then scaled down
+PIXELS = 96  # the 1x sprite
 
 
 def scaled(points):
@@ -111,7 +113,9 @@ def markings(name, d):
 
 
 def save(mask, path, size):
-    alpha = mask.resize((size, size), Image.LANCZOS)
+    left, top, width = PART
+    box = (left * S, top * S, (left + width) * S, (top + width) * S)
+    alpha = mask.resize((size, size), Image.LANCZOS, box=box)
     white = Image.new("L", (size, size), 255)
     Image.merge("RGBA", (white, white, white, alpha)).save(path, lossless=True, exact=True)
 
@@ -127,5 +131,5 @@ for name, shape in (("pawn", pawn), ("knight", knight), ("bishop", bishop), ("ro
     markings(name, ImageDraw.Draw(inside))
     line = ImageChops.lighter(line, ImageChops.multiply(inside, fill))
     for scale in (1, 2):
-        save(fill, f"elm/assets/Sprites/chess-{name}-fill.{scale}x.webp", SIZE * scale)
-        save(line, f"elm/assets/Sprites/chess-{name}-line.{scale}x.webp", SIZE * scale)
+        save(fill, f"elm/assets/Sprites/chess-{name}-fill.{scale}x.webp", PIXELS * scale)
+        save(line, f"elm/assets/Sprites/chess-{name}-line.{scale}x.webp", PIXELS * scale)
