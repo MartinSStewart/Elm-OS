@@ -10,10 +10,12 @@ import Duration
 import Elmboy
 import Expect
 import GameBoy
+import GameBoy.Catalogue
 import GameBoy.Types
 import Json.Decode
 import Keyboard
 import LargeData
+import SeqDict
 import SoundVolume
 import Test exposing (Test)
 import TestEvent
@@ -216,12 +218,18 @@ suite =
             (\() ->
                 downloaded rom
                     |> (\model -> ( List.map (\game -> ( game.title, game.address )) model.games, model.notice, model.address ))
-                    |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], GameBoy.Downloaded "my-game", "" )
+                    |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], GameBoy.Downloaded "my-game", "example.com/my-game.gb" )
             )
         , refuses "a web page isn't a game" (Bytes.Encode.encode (Bytes.Encode.string "<html></html>")) "it isn't a Game Boy game."
         , refuses "a zip file" (Bytes.Encode.encode (Bytes.Encode.string "PK zipped")) "it is a zip file. The address has to be of the game itself (a .gb file)."
         , refuses "a game for the Color only" (romWith [ ( 0x0143, 0xC0 ) ]) "it only works on a Game Boy Color."
         , refuses "a cartridge elmboy doesn't know" (romWith [ ( 0x0147, 0xFC ) ]) "The emulator can't play this kind of cartridge."
+        , Test.test "a cartridge that can rumble works"
+            (\() ->
+                downloaded (romWith [ ( 0x0147, 0x1E ) ])
+                    |> .notice
+                    |> Expect.equal (GameBoy.Downloaded "my-game")
+            )
         , Test.test "an error page isn't a game"
             (\() ->
                 GameBoy.init
@@ -345,32 +353,114 @@ suite =
                     |> GameBoy.isRunning
                     |> Expect.equal False
             )
-        , Test.test "only games with a license and a file to play are offered"
+        , Test.test "the games with a file to play are listed, with or without a license"
             (\() ->
-                Json.Decode.decodeString GameBoy.decodeCatalogue catalogue
+                Json.Decode.decodeString GameBoy.Catalogue.decode catalogue
                     |> Expect.equal
                         (Ok
-                            { pages = 3
+                            { pages = 1
                             , games =
                                 [ { title = "Pocket Dragster"
-                                  , author = "Jaensche"
-                                  , license = "GPL-3.0-only"
+                                  , authors = [ "Jaensche" ]
+                                  , license = Just "GPL-3.0-only"
                                   , address = "https://hh3.gbdev.io/static/database-gb/entries/pocket-dragster/PocketDragster.gb"
+                                  , picture = Just "https://hh3.gbdev.io/static/database-gb/entries/pocket-dragster/shots/title%231.png"
                                   }
                                 , { title = "Max Pirate"
-                                  , author = "Lemmy Hawkins"
-                                  , license = "MIT"
+                                  , authors = [ "Lemmy Hawkins" ]
+                                  , license = Just "MIT"
                                   , address = "https://hh3.gbdev.io/static/database-gb/entries/maxpirate/max%20pirate.gb"
+                                  , picture = Nothing
+                                  }
+                                , { title = "No license"
+                                  , authors = [ "Ann", "Jaensche" ]
+                                  , license = Nothing
+                                  , address = "https://hh3.gbdev.io/static/database-gb/entries/no-license/a.gb"
+                                  , picture = Just "https://hh3.gbdev.io/static/database-gb/entries/no-license/a.png"
+                                  }
+                                , { title = "Blank license"
+                                  , authors = []
+                                  , license = Nothing
+                                  , address = "https://hh3.gbdev.io/static/database-gb/entries/blank-license/a.gb"
+                                  , picture = Nothing
                                   }
                                 ]
                             }
                         )
             )
+        , Test.test "searches by title and by author"
+            (\() ->
+                let
+                    found search =
+                        case Json.Decode.decodeString GameBoy.Catalogue.decode catalogue of
+                            Ok { games } ->
+                                GameBoy.Catalogue.search search games |> List.map .title
+
+                            Err _ ->
+                                [ "didn't decode" ]
+                in
+                List.map found
+                    [ { title = " pirate ", author = "" }
+                    , { title = "", author = "jaen" }
+                    , { title = "license", author = "jaen" }
+                    , { title = "pirate", author = "jaen" }
+                    ]
+                    |> Expect.equal [ [ "Max Pirate" ], [ "Pocket Dragster", "No license" ], [ "No license" ], [] ]
+            )
+        , Test.test "a click on an author shows their games, and the boxes say so"
+            (\() ->
+                GameBoy.searchAuthor "Ann" { listed | search = { title = "pirate", author = "" } }
+                    |> Tuple.mapFirst .search
+                    |> Expect.equal
+                        ( { title = "", author = "Ann" }
+                        , GameBoy.ShowSearch { title = "", author = "Ann" } []
+                        )
+            )
+        , Test.test "the pictures of the games shown are fetched, a few at a time"
+            (\() ->
+                let
+                    addresses number =
+                        "https://hh3.gbdev.io/static/database-gb/entries/game-" ++ String.fromInt number ++ "/a.png"
+
+                    answer number ( model, _ ) =
+                        GameBoy.gotPicture (GameBoy.PictureRequest number) (Err "broken") model
+
+                    start =
+                        GameBoy.gotHttpRequest
+                            (GameBoy.CatalogueRequest 1)
+                            (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string manyGames)) })
+                            { init | catalogue = GameBoy.LoadingPage 1 [] }
+
+                    init =
+                        GameBoy.init
+
+                    asked ( _, effects ) =
+                        List.filterMap
+                            (\effect ->
+                                case effect of
+                                    GameBoy.HttpGet _ address ->
+                                        Just address
+
+                                    GameBoy.Decode _ _ _ ->
+                                        Nothing
+                            )
+                            effects
+
+                    everyAnswer =
+                        List.foldl answer start (List.range 0 100)
+                in
+                Expect.all
+                    [ \() -> asked start |> Expect.equal (List.map addresses [ 10, 11, 12, 13 ])
+                    , \() -> asked (answer 0 start) |> Expect.equal [ addresses 14 ]
+                    , \() -> SeqDict.size (Tuple.first everyAnswer).pictures |> Expect.equal 20
+                    ]
+                    ()
+            )
         , Test.test "request ids"
             (\() ->
-                [ GameBoy.CatalogueRequest 2, GameBoy.RomRequest 7 ]
+                [ GameBoy.CatalogueRequest 2, GameBoy.RomRequest 7, GameBoy.PictureRequest 9 ]
                     |> List.map (\id -> GameBoy.stringToRequestId (String.split "_" (GameBoy.requestIdToString id)))
-                    |> Expect.equal [ Just (GameBoy.CatalogueRequest 2), Just (GameBoy.RomRequest 7) ]
+                    |> Expect.equal [ Just (GameBoy.CatalogueRequest 2), Just (GameBoy.RomRequest 7), Just (GameBoy.PictureRequest 9) ]
             )
         , Test.test "addresses"
             (\() ->
@@ -380,11 +470,44 @@ suite =
         ]
 
 
+{-| The app with the test's list loaded, whose pictures have all failed.
+-}
+listed : GameBoy.Model
+listed =
+    let
+        init =
+            GameBoy.init
+    in
+    List.foldl
+        (\number model -> GameBoy.gotPicture (GameBoy.PictureRequest number) (Err "broken") model |> Tuple.first)
+        (GameBoy.gotHttpRequest
+            (GameBoy.CatalogueRequest 1)
+            (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string catalogue)) })
+            { init | catalogue = GameBoy.LoadingPage 1 [] }
+            |> Tuple.first
+        )
+        (List.range 0 10)
+
+
+{-| 30 games with a picture each, numbered from 10.
+-}
+manyGames : String
+manyGames =
+    List.range 10 39
+        |> List.map
+            (\number ->
+                "{\"slug\":\"game-NN\",\"title\":\"Game NN\",\"typetag\":\"game\",\"files\":[{\"filename\":\"a.gb\",\"playable\":true}],\"screenshots\":[\"a.png\"]}"
+                    |> String.replace "NN" (String.fromInt number)
+            )
+        |> String.join ","
+        |> (\entries -> "{\"page_total\":1,\"entries\":[" ++ entries ++ "]}")
+
+
 catalogue : String
 catalogue =
-    """{"results":5,"page_total":3,"entries":[
-{"slug":"pocket-dragster","title":"Pocket Dragster","developer":{"name":"Jaensche"},"typetag":"game","gameLicense":"GPL-3.0-only","files":[{"filename":"notes.txt","playable":false},{"filename":"PocketDragster.gb","playable":true,"default":true}],"basepath":"database-gb"},
-{"slug":"maxpirate","title":"Max Pirate","developer":"Lemmy Hawkins","typetag":"game","license":"MIT","files":[{"filename":"max pirate.gb","playable":true}],"basepath":"database-gb"},
-{"slug":"no-license","title":"No license","developer":"A","typetag":"game","files":[{"filename":"a.gb","playable":true}],"basepath":"database-gb"},
-{"slug":"blank-license","title":"Blank license","developer":"A","typetag":"game","license":"","files":[{"filename":"a.gb","playable":true}],"basepath":"database-gb"},
+    """{"results":5,"page_total":1,"entries":[
+{"slug":"pocket-dragster","title":"Pocket Dragster","developer":{"name":"Jaensche"},"typetag":"game","gameLicense":"GPL-3.0-only","files":[{"filename":"notes.txt","playable":false},{"filename":"PocketDragster.gb","playable":true,"default":true}],"basepath":"database-gb","screenshots":["old.gif","shots/title#1.png"]},
+{"slug":"maxpirate","title":"Max Pirate","developer":"Lemmy Hawkins","typetag":"game","license":"MIT","files":[{"filename":"max pirate.gb","playable":true}],"basepath":"database-gb","screenshots":["old.gif"]},
+{"slug":"no-license","title":"No license","developer":[{"name":"Ann"},"Jaensche"],"typetag":"game","files":[{"filename":"a.gb","playable":true}],"basepath":"database-gb","screenshots":["a.png"]},
+{"slug":"blank-license","title":"Blank license","developer":null,"typetag":"game","license":"","files":[{"filename":"a.gb","playable":true}],"basepath":"database-gb"},
 {"slug":"no-files","title":"No files","typetag":"game","license":"MIT","files":null,"basepath":"database-gb"}]}"""

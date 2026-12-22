@@ -1256,6 +1256,39 @@ step event unnoted =
                             , [ asyncBug id error ]
                             )
 
+                Just (GameBoyJob picture) ->
+                    let
+                        got : Result String WebViewer.Picture.Picture -> List Effect -> ( Model, List Effect )
+                        got decoded bugs =
+                            let
+                                ( gameBoy, effects ) =
+                                    GameBoy.gotPicture picture decoded model.gameBoy
+                            in
+                            ( { model | gameBoy = gameBoy }, bugs ++ List.map gameBoyEffect effects )
+
+                        wrongAnswer : ( Model, List Effect )
+                        wrongAnswer =
+                            got (Err "not a picture") [ asyncBug id "the answer wasn't a picture's" ]
+                    in
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            got decoded []
+
+                        Ok (Workers.SelfTestDone _) ->
+                            wrongAnswer
+
+                        Ok (Workers.TypeChecked _) ->
+                            wrongAnswer
+
+                        Ok (Workers.ChessMoved _) ->
+                            wrongAnswer
+
+                        Ok (Workers.StudiedPicture _) ->
+                            wrongAnswer
+
+                        Err error ->
+                            got (Err error) [ asyncBug id error ]
+
                 Just (MapJob tile) ->
                     case result of
                         Ok (Workers.PictureDecoded decoded) ->
@@ -2038,6 +2071,18 @@ step event unnoted =
 
                                     Nothing ->
                                         openInWebViewer url model
+
+                            Nothing ->
+                                ( model, [] )
+
+                    ( UiId.GameBoy GameBoy.Types.AuthorLink, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just author ->
+                                let
+                                    ( gameBoy, outMsg ) =
+                                        GameBoy.searchAuthor author model.gameBoy
+                                in
+                                (gameBoyApp model).perform outMsg { model | gameBoy = gameBoy }
 
                             Nothing ->
                                 ( model, [] )
@@ -3741,6 +3786,8 @@ type AsyncRequestId
     | BlueskyJob Bluesky.RequestId
       -- A picture the Reddit app fetched, to decode.
     | RedditJob Reddit.RequestId
+      -- A game's picture in the Game Boy app, to decode.
+    | GameBoyJob GameBoy.RequestId
       -- The computer's move in the Lichess app (Lichess.Computer's id for it).
     | ChessJob String
       -- A picture in a blog post, to decode.
@@ -3774,6 +3821,9 @@ asyncRequestIdToString request =
 
         RedditJob picture ->
             "async_reddit_" ++ Reddit.requestIdToString picture
+
+        GameBoyJob picture ->
+            "async_gameboy_" ++ GameBoy.requestIdToString picture
 
         ChessJob job ->
             "async_" ++ job
@@ -3818,6 +3868,9 @@ stringToAsyncRequestId string =
 
         "async" :: "reddit" :: rest ->
             Reddit.stringToRequestId rest |> Maybe.map RedditJob
+
+        "async" :: "gameboy" :: rest ->
+            GameBoy.stringToRequestId rest |> Maybe.map GameBoyJob
 
         [ "async", "chess", n ] ->
             Just (ChessJob ("chess_" ++ n))
@@ -4509,6 +4562,12 @@ dragSelect focus mouse position model =
 
         UiId.GameBoy GameBoy.Types.AddressInput ->
             dragSelectSingleLine GameBoy.textInputStyle focus mouse position model
+
+        UiId.GameBoy GameBoy.Types.TitleInput ->
+            dragSelectSingleLine GameBoy.searchStyle focus mouse position model
+
+        UiId.GameBoy GameBoy.Types.AuthorInput ->
+            dragSelectSingleLine GameBoy.searchStyle focus mouse position model
 
         UiId.GameBoy _ ->
             model
@@ -6617,6 +6676,9 @@ gameBoyEffect effect =
         GameBoy.HttpGet request url ->
             httpGet (GameBoyRequest request) url
 
+        GameBoy.Decode request maxSize body ->
+            Async.run (asyncRequestIdToString (GameBoyJob request)) (Workers.DecodePicture maxSize body)
+
 
 gameBoyApp : Model -> AppWiring GameBoy.Model GameBoy.Types.UiId GameBoy.OutMsg
 gameBoyApp _ =
@@ -6635,6 +6697,20 @@ gameBoyApp _ =
 
                 GameBoy.Requests effects ->
                     ( model, List.map gameBoyEffect effects )
+
+                GameBoy.ShowSearch { title, author } effects ->
+                    ( { model
+                        | uiState =
+                            model.uiState
+                                |> Ui.insertElement
+                                    (UiId.GameBoy GameBoy.Types.TitleInput)
+                                    (Ui.TextInputState (TextInput.withText title))
+                                |> Ui.insertElement
+                                    (UiId.GameBoy GameBoy.Types.AuthorInput)
+                                    (Ui.TextInputState (TextInput.withText author))
+                      }
+                    , List.map gameBoyEffect effects
+                    )
     , handlers =
         { onAppOpen = GameBoy.onAppOpen
         , onAppClose = GameBoy.onAppClose

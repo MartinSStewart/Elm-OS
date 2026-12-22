@@ -3970,10 +3970,10 @@ args_GameBoy_Catalogue put value i =
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.LoadingPage new a1))) a0
 
                 _ ->
-                    ModelTree.list tree_GameBoy_CatalogueGame (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.LoadingPage a0 new))) a1
+                    ModelTree.list tree_GameBoy_Catalogue_Game (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.LoadingPage a0 new))) a1
 
         GameBoy.Loaded a0 ->
-            ModelTree.list tree_GameBoy_CatalogueGame (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.Loaded new))) a0
+            ModelTree.list tree_GameBoy_Catalogue_Game (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.Loaded new))) a0
 
         GameBoy.LoadFailed a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.LoadFailed new))) a0
@@ -3986,25 +3986,6 @@ names_GameBoy_Catalogue =
 
 choose_GameBoy_Catalogue put _ =
     ModelTree.apply put GameBoy.NotLoaded
-
-
-tree_GameBoy_CatalogueGame put value =
-    ModelTree.record [ "title", "author", "license", "address" ] (field_GameBoy_CatalogueGame put value)
-
-
-field_GameBoy_CatalogueGame put value i =
-    case i of
-        0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
-
-        1 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | author = x })) value.author
-
-        2 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | license = x })) value.license
-
-        _ ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
 
 
 tree_GameBoy_Download put value =
@@ -4047,7 +4028,7 @@ tree_GameBoy_Machine put value =
 
 
 tree_GameBoy_Model put value =
-    ModelTree.record [ "address", "games", "playing", "volume", "brightness", "contrast", "drag", "catalogue", "download", "requestCount", "notice", "removing" ] (field_GameBoy_Model put value)
+    ModelTree.record [ "address", "games", "playing", "volume", "brightness", "contrast", "drag", "catalogue", "search", "shownCount", "pictures", "download", "requestCount", "notice", "removing" ] (field_GameBoy_Model put value)
 
 
 field_GameBoy_Model put value i =
@@ -4077,12 +4058,21 @@ field_GameBoy_Model put value i =
             tree_GameBoy_Catalogue (ModelTree.Put (\x -> ModelTree.apply put { value | catalogue = x })) value.catalogue
 
         8 ->
-            ModelTree.maybe tree_GameBoy_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
+            tree_GameBoy_Search (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
 
         9 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | shownCount = x })) value.shownCount
 
         10 ->
+            ModelTree.seqDict ModelTree.string tree_GameBoy_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+
+        11 ->
+            ModelTree.maybe tree_GameBoy_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
+
+        12 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+
+        13 ->
             tree_GameBoy_Notice (ModelTree.Put (\x -> ModelTree.apply put { value | notice = x })) value.notice
 
         _ ->
@@ -4135,6 +4125,58 @@ field_GameBoy_Picture put value i =
             tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | image = x })) value.image
 
 
+tree_GameBoy_PictureEntry put value =
+    ModelTree.record [ "number", "state" ] (field_GameBoy_PictureEntry put value)
+
+
+field_GameBoy_PictureEntry put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        _ ->
+            tree_GameBoy_PictureState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
+tree_GameBoy_PictureState put value =
+    case value of
+        GameBoy.PictureLoading ->
+            ModelTree.variant "PictureLoading" 0 (args_GameBoy_PictureState put value) names_GameBoy_PictureState (choose_GameBoy_PictureState put)
+
+        GameBoy.PictureLoaded _ ->
+            ModelTree.variant "PictureLoaded" 1 (args_GameBoy_PictureState put value) names_GameBoy_PictureState (choose_GameBoy_PictureState put)
+
+        GameBoy.PictureFailed ->
+            ModelTree.variant "PictureFailed" 0 (args_GameBoy_PictureState put value) names_GameBoy_PictureState (choose_GameBoy_PictureState put)
+
+
+args_GameBoy_PictureState put value i =
+    case value of
+        GameBoy.PictureLoading ->
+            ModelTree.noChild i
+
+        GameBoy.PictureLoaded a0 ->
+            ModelTree.largeData tree_WebViewer_Picture_Picture (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.PictureLoaded new))) a0
+
+        GameBoy.PictureFailed ->
+            ModelTree.noChild i
+
+
+names_GameBoy_PictureState =
+    [ "PictureLoading"
+    , "PictureFailed"
+    ]
+
+
+choose_GameBoy_PictureState put i =
+    case i of
+        0 ->
+            ModelTree.apply put GameBoy.PictureLoading
+
+        _ ->
+            ModelTree.apply put GameBoy.PictureFailed
+
+
 tree_GameBoy_Playing put value =
     ModelTree.record [ "game", "machine", "isPaused", "screen", "cyclesLeft", "samples", "sounds" ] (field_GameBoy_Playing put value)
 
@@ -4163,6 +4205,19 @@ field_GameBoy_Playing put value i =
             ModelTree.list tree_GameBoy_SoundChunk (ModelTree.Put (\x -> ModelTree.apply put { value | sounds = x })) value.sounds
 
 
+tree_GameBoy_Search put value =
+    ModelTree.record [ "title", "author" ] (field_GameBoy_Search put value)
+
+
+field_GameBoy_Search put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | author = x })) value.author
+
+
 tree_GameBoy_SoundChunk put value =
     ModelTree.record [ "startAt", "source" ] (field_GameBoy_SoundChunk put value)
 
@@ -4174,6 +4229,28 @@ field_GameBoy_SoundChunk put value i =
 
         _ ->
             ModelTree.opaqueTree "Audio.Source" (ModelTree.Put (\x -> ModelTree.apply put { value | source = x })) value.source
+
+
+tree_GameBoy_Catalogue_Game put value =
+    ModelTree.record [ "title", "authors", "license", "address", "picture" ] (field_GameBoy_Catalogue_Game put value)
+
+
+field_GameBoy_Catalogue_Game put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        1 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | authors = x })) value.authors
+
+        2 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | license = x })) value.license
+
+        3 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | picture = x })) value.picture
 
 
 tree_GameBoy_Types_Slider put value =
@@ -4227,6 +4304,21 @@ tree_GameBoy_Types_UiId put value =
         GameBoy.Types.ReloadListButton ->
             ModelTree.variant "ReloadListButton" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
 
+        GameBoy.Types.TitleInput ->
+            ModelTree.variant "TitleInput" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.AuthorInput ->
+            ModelTree.variant "AuthorInput" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.ClearSearchButton ->
+            ModelTree.variant "ClearSearchButton" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.MoreButton ->
+            ModelTree.variant "MoreButton" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.AuthorLink ->
+            ModelTree.variant "AuthorLink" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
         GameBoy.Types.GamesViewport ->
             ModelTree.variant "GamesViewport" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
 
@@ -4272,6 +4364,21 @@ args_GameBoy_Types_UiId put value i =
         GameBoy.Types.ReloadListButton ->
             ModelTree.noChild i
 
+        GameBoy.Types.TitleInput ->
+            ModelTree.noChild i
+
+        GameBoy.Types.AuthorInput ->
+            ModelTree.noChild i
+
+        GameBoy.Types.ClearSearchButton ->
+            ModelTree.noChild i
+
+        GameBoy.Types.MoreButton ->
+            ModelTree.noChild i
+
+        GameBoy.Types.AuthorLink ->
+            ModelTree.noChild i
+
         GameBoy.Types.GamesViewport ->
             ModelTree.noChild i
 
@@ -4301,6 +4408,11 @@ names_GameBoy_Types_UiId =
     [ "AddressInput"
     , "DownloadAddressButton"
     , "ReloadListButton"
+    , "TitleInput"
+    , "AuthorInput"
+    , "ClearSearchButton"
+    , "MoreButton"
+    , "AuthorLink"
     , "GamesViewport"
     , "Panel"
     , "GamesButton"
@@ -4323,21 +4435,36 @@ choose_GameBoy_Types_UiId put i =
             ModelTree.apply put GameBoy.Types.ReloadListButton
 
         3 ->
-            ModelTree.apply put GameBoy.Types.GamesViewport
+            ModelTree.apply put GameBoy.Types.TitleInput
 
         4 ->
-            ModelTree.apply put GameBoy.Types.Panel
+            ModelTree.apply put GameBoy.Types.AuthorInput
 
         5 ->
-            ModelTree.apply put GameBoy.Types.GamesButton
+            ModelTree.apply put GameBoy.Types.ClearSearchButton
 
         6 ->
-            ModelTree.apply put GameBoy.Types.PauseButton
+            ModelTree.apply put GameBoy.Types.MoreButton
 
         7 ->
-            ModelTree.apply put GameBoy.Types.StartOverButton
+            ModelTree.apply put GameBoy.Types.AuthorLink
 
         8 ->
+            ModelTree.apply put GameBoy.Types.GamesViewport
+
+        9 ->
+            ModelTree.apply put GameBoy.Types.Panel
+
+        10 ->
+            ModelTree.apply put GameBoy.Types.GamesButton
+
+        11 ->
+            ModelTree.apply put GameBoy.Types.PauseButton
+
+        12 ->
+            ModelTree.apply put GameBoy.Types.StartOverButton
+
+        13 ->
             ModelTree.apply put GameBoy.Types.SoundButton
 
         _ ->
