@@ -1130,9 +1130,10 @@ protocol-tests:
 	$(CARGO) test -q --locked --manifest-path host/Cargo.toml -p protocol --target-dir $(abspath $(BUILD)/cargo-tools)
 	@echo "passed: protocol-tests" $(SAY)
 
-# /init's unit tests, on the build machine (they need nothing of eco's or musl's).
+# The unit tests of /init and of what it shares with the dev runner (host/common: the
+# CPU rasteriser), on the build machine (they need nothing of eco's or musl's).
 host-tests:
-	$(CARGO) test -q --locked --manifest-path host/Cargo.toml -p elmos-host --target-dir $(abspath $(BUILD)/cargo-tools)
+	$(CARGO) test -q --locked --manifest-path host/Cargo.toml -p elmos-host -p common --target-dir $(abspath $(BUILD)/cargo-tools)
 	@echo "passed: host-tests" $(SAY)
 
 # One after the other: they share npx's and eco's caches.
