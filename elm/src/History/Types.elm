@@ -44,13 +44,16 @@ type UiId
       -- (or on) to that commit, with a migration made here if its Model's types differ.
     | CheckoutButton String
     | DetailViewport
+      -- Asks for the commits before the oldest ones shown.
+    | OlderButton
 
 
 type alias Model =
     { -- Which refresh the answers being waited for belong to.
       generation : Int
 
-    -- The branches of the refresh that haven't answered yet, by their place in the list.
+    -- The branches of the refresh that haven't answered yet, by their place in the list, and
+    -- the older commits asked for since (History.olderCommits, not a branch).
     , waiting : List ( Int, String )
 
     -- Where each branch was at its last answer.

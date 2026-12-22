@@ -75,6 +75,13 @@ perBranch =
     50
 
 
+{-| How many commits a request for older ones asks for: the most GitHub gives at once.
+-}
+perOlderRequest : Int
+perOlderRequest =
+    100
+
+
 {-| The id of the request for the branch in place `i` of refresh `generation`, for Main's
 HttpRequestId.
 -}
@@ -217,6 +224,9 @@ click id request model =
         History.Types.RefreshButton ->
             refresh request model
 
+        History.Types.OlderButton ->
+            loadOlder request.token model
+
         History.Types.ListViewport ->
             ( model, [] )
 
@@ -308,25 +318,86 @@ refreshWith branches token model =
         , waiting = List.indexedMap (\i branch -> ( i, branch )) allBranches
         , error = Nothing
       }
-    , List.indexedMap
-        (\i branch ->
-            Effect.Http
-                { id = requestId generation i
-                , method = "GET"
-                , url =
-                    "https://api.github.com/repos/"
-                        ++ repository
-                        ++ "/commits?per_page="
-                        ++ String.fromInt perBranch
-                        ++ "&sha="
-                        ++ branch
-                , headers = githubHeaders token
-                , body = Effect.noBody
-                , timeoutMs = Just (Duration.seconds 30)
-                }
-        )
-        allBranches
+    , List.indexedMap (\i branch -> commitsRequest token (requestId generation i) perBranch branch) allBranches
     )
+
+
+{-| Asks for the newest `count` commits of a branch, or the commit with that hash and those
+before it.
+-}
+commitsRequest : String -> String -> Int -> String -> Effect
+commitsRequest token id count start =
+    Effect.Http
+        { id = id
+        , method = "GET"
+        , url =
+            "https://api.github.com/repos/"
+                ++ repository
+                ++ "/commits?per_page="
+                ++ String.fromInt count
+                ++ "&sha="
+                ++ start
+        , headers = githubHeaders token
+        , body = Effect.noBody
+        , timeoutMs = Just (Duration.seconds 30)
+        }
+
+
+{-| Stands for a branch's name in `waiting` for a request for older commits. No branch can be
+called this, as it has a space.
+-}
+olderCommits : String
+olderCommits =
+    "older commits"
+
+
+{-| The commits that aren't known but that a known one is on top of, those under the newest
+ones first: where the list stops.
+-}
+missingParents : SeqDict String History.Types.Commit -> List String
+missingParents commits =
+    SeqDict.values commits
+        |> List.sortBy (\commit -> negate commit.time)
+        |> List.concatMap .parents
+        |> List.filter (\parent -> not (SeqDict.member parent commits))
+        |> List.foldl
+            (\parent sofar ->
+                if List.member parent sofar then
+                    sofar
+
+                else
+                    parent :: sofar
+            )
+            []
+        |> List.reverse
+
+
+{-| Asks GitHub for the commits before the oldest known ones, for up to three of the lines
+that stop.
+-}
+loadOlder : String -> History.Types.Model -> ( History.Types.Model, List Effect )
+loadOlder token model =
+    if List.isEmpty model.waiting then
+        let
+            generation : Int
+            generation =
+                model.generation + 1
+
+            starts : List String
+            starts =
+                missingParents model.commits |> List.take 3
+        in
+        ( { model
+            | generation = generation
+            , asked = False
+            , waiting = List.indexedMap (\i _ -> ( i, olderCommits )) starts
+            , error = Nothing
+          }
+        , List.indexedMap (\i start -> commitsRequest token (requestId generation i) perOlderRequest start) starts
+        )
+
+    else
+        ( model, [] )
 
 
 githubHeaders : String -> List ( String, String )
@@ -722,8 +793,12 @@ gotResponse generation i result model =
                             | heads =
                                 case commits of
                                     newest :: _ ->
-                                        List.filter (\head -> head.name /= branch) model2.heads
-                                            ++ [ { name = branch, sha = newest.sha } ]
+                                        if branch == olderCommits then
+                                            model2.heads
+
+                                        else
+                                            List.filter (\head -> head.name /= branch) model2.heads
+                                                ++ [ { name = branch, sha = newest.sha } ]
 
                                     [] ->
                                         model2.heads
@@ -1045,7 +1120,7 @@ summary context model =
                                 ""
 
                             else
-                                "That commit isn't among the newest " ++ String.fromInt perBranch ++ " of each branch."
+                                "That commit isn't among the commits loaded. \"Load older commits\", under the list, finds more."
                           , Color.dimTextColor
                           )
                         ]
@@ -1248,7 +1323,17 @@ graph context model target =
             Maybe.map (\now -> Time.posixToMillis now // 1000) context.now
     in
     Ui.column2 0
-        (List.map (\row -> rowView context model nowSeconds lanes row) rows)
+        (List.map (\row -> rowView context model nowSeconds lanes row) rows
+            ++ (if List.isEmpty model.waiting && not (List.isEmpty (missingParents model.commits)) then
+                    [ \_ ->
+                        Ui.el { pad = Ui.padXY 4 6, style = Ui.NoBorderOrFill }
+                            (Ui.button { id = UiId.History History.Types.OlderButton, pad = small } (Ui.text "Load older commits"))
+                    ]
+
+                else
+                    []
+               )
+        )
         target
 
 

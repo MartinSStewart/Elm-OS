@@ -3048,6 +3048,9 @@ tree_History_Types_UiId put value =
         History.Types.DetailViewport ->
             ModelTree.variant "DetailViewport" 0 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
+        History.Types.OlderButton ->
+            ModelTree.variant "OlderButton" 0 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
+
 
 args_History_Types_UiId put value i =
     case value of
@@ -3069,12 +3072,16 @@ args_History_Types_UiId put value i =
         History.Types.DetailViewport ->
             ModelTree.noChild i
 
+        History.Types.OlderButton ->
+            ModelTree.noChild i
+
 
 names_History_Types_UiId =
     [ "RefreshButton"
     , "PullButton"
     , "ListViewport"
     , "DetailViewport"
+    , "OlderButton"
     ]
 
 
@@ -3089,8 +3096,11 @@ choose_History_Types_UiId put i =
         2 ->
             ModelTree.apply put History.Types.ListViewport
 
-        _ ->
+        3 ->
             ModelTree.apply put History.Types.DetailViewport
+
+        _ ->
+            ModelTree.apply put History.Types.OlderButton
 
 
 tree_HostMessage_StorageState put value =
