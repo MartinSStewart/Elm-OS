@@ -84,6 +84,8 @@ import Paint
 import Paint.Types
 import Persist
 import Quantity exposing (Quantity)
+import Reddit
+import Reddit.Types
 import ScreenshotViewer
 import ScreenshotViewer.Types
 import Scroll
@@ -179,6 +181,10 @@ type Input
       -- A folder on a USB stick (under /media) listed, and a file read, for the MIDI app.
     | MidiDir String (Maybe (List String))
     | MidiFile String (Maybe Bytes)
+      -- What is in /media, after Effect.MountRemovable.
+    | MediaDir (Maybe (List String))
+      -- The files the Reddit app looked for its cookie in.
+    | RedditCookieFiles (List (Maybe String))
       -- A worker's answer to Async.run, by its id (`asyncRequestIdToString`). Err is a
       -- bug (the worker crashed, or its answer couldn't be read): it is logged, and an
       -- app never sees it.
@@ -313,6 +319,9 @@ toInput message =
             if path == Brightness.backlightDir then
                 Ok (Brightness (Brightness.Dir entries))
 
+            else if path == "/media" then
+                Ok (MediaDir entries)
+
             else if MidiViewer.isMediaPath path then
                 Ok (MidiDir path entries)
 
@@ -320,7 +329,10 @@ toInput message =
                 Ok (BootInfo (BootInfo.Dir path entries))
 
         HostMessage.Files id files ->
-            if id == commandLineId then
+            if id == Reddit.cookieFilesId then
+                Ok (RedditCookieFiles (List.map Tuple.second files))
+
+            else if id == commandLineId then
                 Ok (CommandLine (List.head files |> Maybe.andThen Tuple.second))
 
             else if id == Brightness.filesId then
@@ -547,6 +559,7 @@ type alias Model =
     , lichess : Lichess.Model
     , bluesky : Bluesky.Model
     , blogs : Blogs.Model
+    , reddit : Reddit.Model
     }
 
 
@@ -592,6 +605,7 @@ allApps =
     , UiId.LichessApp
     , UiId.BlueskyApp
     , UiId.BlogsApp
+    , UiId.RedditApp
     ]
 
 
@@ -682,6 +696,7 @@ init =
     , lichess = Lichess.init
     , bluesky = Bluesky.init
     , blogs = Blogs.init
+    , reddit = Reddit.init
     }
 
 
@@ -1057,6 +1072,21 @@ step event unnoted =
         MidiInput device time data ->
             ( { model | midiViewer = MidiViewer.received device time data model.midiViewer }, [] )
 
+        MediaDir entries ->
+            -- Both the MIDI player and the Reddit app look on USB sticks.
+            let
+                ( midiViewer, midiEffects ) =
+                    MidiViewer.listed "/media" entries model.midiViewer
+
+                ( reddit, redditEffects ) =
+                    Reddit.mediaListed (Maybe.withDefault [] entries) model.reddit
+            in
+            ( { model | midiViewer = midiViewer, reddit = reddit }, midiEffects ++ List.map redditEffect redditEffects )
+
+        RedditCookieFiles files ->
+            Reddit.gotFiles files model.reddit
+                |> Tuple.mapBoth (\reddit -> { model | reddit = reddit }) (List.map redditEffect)
+
         MidiDir path entries ->
             MidiViewer.listed path entries model.midiViewer
                 |> Tuple.mapFirst (\midiViewer -> { model | midiViewer = midiViewer })
@@ -1119,6 +1149,26 @@ step event unnoted =
                       }
                     , []
                     )
+
+                Just (RedditJob picture) ->
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            ( { model | reddit = Reddit.gotPicture picture decoded model.reddit }, [] )
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            -- The picture is shown as its description, and fetched again by Refresh.
+                            ( { model | reddit = Reddit.gotPicture picture (Err error) model.reddit }
+                            , [ asyncBug id error ]
+                            )
 
                 Just (BlueskyJob picture) ->
                     case result of
@@ -1374,6 +1424,15 @@ step event unnoted =
                             in
                             ( { model | webViewer = webViewer }
                             , List.map webViewerNext requests
+                            )
+
+                        RedditRequest request ->
+                            let
+                                ( reddit, effects ) =
+                                    Reddit.gotHttpRequest request result model.reddit
+                            in
+                            ( { model | reddit = reddit }
+                            , List.map redditEffect effects
                             )
 
                         BlueskyRequest request ->
@@ -1719,6 +1778,22 @@ step event unnoted =
                           }
                         , []
                         )
+
+                    ( UiId.Reddit Reddit.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                case Reddit.openLink url model.reddit of
+                                    Just ( reddit, Reddit.Requests effects ) ->
+                                        ( { model | reddit = reddit }, List.map redditEffect effects )
+
+                                    Just ( reddit, Reddit.NoOutMsg ) ->
+                                        ( { model | reddit = reddit }, [] )
+
+                                    Nothing ->
+                                        openInWebViewer url model
+
+                            Nothing ->
+                                ( model, [] )
 
                     ( UiId.WebViewer WebViewer.Types.PageLink, { relativePositionToUi, ui } ) :: _ ->
                         case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
@@ -2338,6 +2413,9 @@ click model id =
         UiId.Blogs appId ->
             elementApp (blogsApp model) Clicked appId model
 
+        UiId.Reddit appId ->
+            elementApp (redditApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2506,6 +2584,9 @@ textChanged id text model =
 
         UiId.Blogs appId ->
             elementApp (blogsApp model) (TextChanged text) appId model
+
+        UiId.Reddit appId ->
+            elementApp (redditApp model) (TextChanged text) appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -2726,6 +2807,9 @@ appOf id =
         UiId.Blogs _ ->
             Just UiId.BlogsApp
 
+        UiId.Reddit _ ->
+            Just UiId.RedditApp
+
         UiId.UiSourceMapLine _ ->
             Nothing
 
@@ -2805,6 +2889,29 @@ performWebViewer outMsg model =
 
         WebViewer.ShowAddress url ->
             ( showAddress url, [] )
+
+
+redditEffect : Reddit.Effect -> Effect
+redditEffect effect =
+    case effect of
+        Reddit.Fetch request url headers ->
+            Effect.Http
+                { id = httpRequestIdToString (RedditRequest request)
+                , method = "GET"
+                , url = url
+                , headers = headers
+                , body = Effect.noBody
+                , timeoutMs = Just (Duration.seconds 30)
+                }
+
+        Reddit.Decode request maxSize body ->
+            Async.run (asyncRequestIdToString (RedditJob request)) (Workers.DecodePicture maxSize body)
+
+        Reddit.MountUsb ->
+            Effect.MountRemovable
+
+        Reddit.ReadCookieFiles paths ->
+            Effect.ReadFiles { id = Reddit.cookieFilesId, paths = paths }
 
 
 blueskyEffect : Bluesky.Effect -> Effect
@@ -2981,6 +3088,8 @@ type AsyncRequestId
     | WebViewerJob WebViewer.RequestId
       -- A picture the Bluesky app fetched, to decode.
     | BlueskyJob Bluesky.RequestId
+      -- A picture the Reddit app fetched, to decode.
+    | RedditJob Reddit.RequestId
       -- The computer's move in the Lichess app (Lichess.Computer's id for it).
     | ChessJob String
       -- A picture in a blog post, to decode.
@@ -3003,6 +3112,9 @@ asyncRequestIdToString request =
 
         BlueskyJob picture ->
             "async_bluesky_" ++ Bluesky.requestIdToString picture
+
+        RedditJob picture ->
+            "async_reddit_" ++ Reddit.requestIdToString picture
 
         ChessJob job ->
             "async_" ++ job
@@ -3032,6 +3144,9 @@ stringToAsyncRequestId string =
 
         "async" :: "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyJob
+
+        "async" :: "reddit" :: rest ->
+            Reddit.stringToRequestId rest |> Maybe.map RedditJob
 
         [ "async", "chess", n ] ->
             Just (ChessJob ("chess_" ++ n))
@@ -3081,6 +3196,7 @@ type HttpRequestId
     | HackerNewsRequest HackerNews.HttpRequestId
     | WebViewerRequest WebViewer.RequestId
     | BlueskyRequest Bluesky.RequestId
+    | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
       -- The Code app's commits (Code.GitHub.requestId).
     | CodeRequest Int
@@ -3118,6 +3234,9 @@ httpRequestIdToString request =
 
         BlueskyRequest request2 ->
             "bluesky_" ++ Bluesky.requestIdToString request2
+
+        RedditRequest request2 ->
+            "reddit_" ++ Reddit.requestIdToString request2
 
         BlogsRequest request2 ->
             "blogs_" ++ Blogs.requestIdToString request2
@@ -3167,6 +3286,9 @@ stringToHttpRequestId string =
 
         "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyRequest
+
+        "reddit" :: rest ->
+            Reddit.stringToRequestId rest |> Maybe.map RedditRequest
 
         "blogs" :: rest ->
             Blogs.stringToRequestId rest |> Maybe.map BlogsRequest
@@ -3650,6 +3772,15 @@ dragSelect focus mouse position model =
             dragSelectSingleLine (Blogs.textInputStyle (appUiSize UiId.BlogsApp model)) focus mouse position model
 
         UiId.Blogs _ ->
+            model
+
+        UiId.Reddit Reddit.Types.SubredditInput ->
+            dragSelectSingleLine Reddit.textInputStyle focus mouse position model
+
+        UiId.Reddit Reddit.Types.CookieInput ->
+            dragSelectSingleLine Reddit.cookieStyle focus mouse position model
+
+        UiId.Reddit _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -4774,6 +4905,9 @@ signalApp signal app model =
         UiId.BlogsApp ->
             runSignal (blogsApp model) signal model
 
+        UiId.RedditApp ->
+            runSignal (redditApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -5533,6 +5667,30 @@ blogsApp _ =
     }
 
 
+redditApp : Model -> AppWiring Reddit.Model Reddit.Types.UiId Reddit.OutMsg
+redditApp _ =
+    { app = UiId.RedditApp
+    , get = .reddit
+    , set = \reddit model -> { model | reddit = reddit }
+    , noOutMsg = Reddit.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Reddit.NoOutMsg ->
+                    ( model, [] )
+
+                Reddit.Requests effects ->
+                    ( model, List.map redditEffect effects )
+    , handlers =
+        { onAppOpen = Reddit.onAppOpen
+        , onAppClose = Reddit.onAppClose
+        , onClick = Reddit.onClick
+        , onKey = Reddit.onKey
+        , onTextInput = Reddit.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
@@ -5736,6 +5894,16 @@ appConfig app model =
             { name = "Blogs"
             , view = \size -> Blogs.view closeButton model.lazyCache size model.blogs
             , limits = Blogs.limits
+            }
+
+        UiId.RedditApp ->
+            { name = "Reddit"
+            , view = \size -> Reddit.view closeButton size model.time model.reddit
+            , limits =
+                { min = Coord.xy 500 300
+                , preferred = Coord.xy Reddit.maxWindowWidth 1100
+                , max = Coord.xy Reddit.maxWindowWidth 100000
+                }
             }
 
 

@@ -41,6 +41,8 @@ import Network
 import Network.Types
 import News.Types
 import Paint.Types
+import Reddit.Api
+import Reddit.Types
 import ScreenshotViewer.Types
 import Sprite
 import Sprites
@@ -5559,7 +5561,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -5765,8 +5767,11 @@ field_Main_Model put value i =
         66 ->
             tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
 
-        _ ->
+        67 ->
             tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
+
+        _ ->
+            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
 
 
 tree_MidiViewer_Browser put value =
@@ -7235,6 +7240,499 @@ choose_Paint_Types_UiId put i =
             ModelTree.apply put Paint.Types.FitButton
 
 
+tree_Reddit_Model put value =
+    ModelTree.record [ "cookie", "name", "visit", "back", "pictures", "counter", "revealed", "readingUsb", "loginProblem" ] (field_Reddit_Model put value)
+
+
+field_Reddit_Model put value i =
+    case i of
+        0 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | cookie = x })) value.cookie
+
+        1 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        2 ->
+            tree_Reddit_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | visit = x })) value.visit
+
+        3 ->
+            ModelTree.list tree_Reddit_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
+
+        4 ->
+            ModelTree.seqDict ModelTree.string tree_Reddit_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | counter = x })) value.counter
+
+        6 ->
+            ModelTree.seqSet ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | revealed = x })) value.revealed
+
+        7 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | readingUsb = x })) value.readingUsb
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | loginProblem = x })) value.loginProblem
+
+
+tree_Reddit_PictureEntry put value =
+    ModelTree.record [ "number", "state" ] (field_Reddit_PictureEntry put value)
+
+
+field_Reddit_PictureEntry put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        _ ->
+            ModelTree.opaqueTree "Reddit.PictureState" (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
+tree_Reddit_Visit put value =
+    ModelTree.record [ "number", "screen", "posts", "comments", "folded", "after", "waiting", "error" ] (field_Reddit_Visit put value)
+
+
+field_Reddit_Visit put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        1 ->
+            tree_Reddit_Api_Screen (ModelTree.Put (\x -> ModelTree.apply put { value | screen = x })) value.screen
+
+        2 ->
+            ModelTree.list tree_Reddit_Api_Post (ModelTree.Put (\x -> ModelTree.apply put { value | posts = x })) value.posts
+
+        3 ->
+            ModelTree.list tree_Reddit_Api_CommentRow (ModelTree.Put (\x -> ModelTree.apply put { value | comments = x })) value.comments
+
+        4 ->
+            ModelTree.seqSet ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | folded = x })) value.folded
+
+        5 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | after = x })) value.after
+
+        6 ->
+            ModelTree.opaqueTree "Reddit.Waiting" (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x })) value.waiting
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+
+tree_Reddit_Api_Comment put value =
+    ModelTree.record [ "id", "author", "score", "created", "depth", "pinned", "body" ] (field_Reddit_Api_Comment put value)
+
+
+field_Reddit_Api_Comment put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | author = x })) value.author
+
+        2 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | score = x })) value.score
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | created = x })) value.created
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | depth = x })) value.depth
+
+        5 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | pinned = x })) value.pinned
+
+        _ ->
+            ModelTree.list tree_WebViewer_Types_Block (ModelTree.Put (\x -> ModelTree.apply put { value | body = x })) value.body
+
+
+tree_Reddit_Api_CommentRow put value =
+    case value of
+        Reddit.Api.CommentRow _ ->
+            ModelTree.variant "CommentRow" 1 (args_Reddit_Api_CommentRow put value) [] (ModelTree.unchanged put value)
+
+        Reddit.Api.MoreReplies _ ->
+            ModelTree.variant "MoreReplies" 1 (args_Reddit_Api_CommentRow put value) [] (ModelTree.unchanged put value)
+
+
+args_Reddit_Api_CommentRow put value i =
+    case value of
+        Reddit.Api.CommentRow a0 ->
+            tree_Reddit_Api_Comment (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.CommentRow new))) a0
+
+        Reddit.Api.MoreReplies a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "count", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | count = x1 })) value1.count ), ( "parent", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | parent = x1 })) value1.parent ), ( "depth", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | depth = x1 })) value1.depth ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.MoreReplies new))) a0
+
+
+tree_Reddit_Api_Listing put value =
+    case value of
+        Reddit.Api.Home ->
+            ModelTree.variant "Home" 0 (args_Reddit_Api_Listing put value) names_Reddit_Api_Listing (choose_Reddit_Api_Listing put)
+
+        Reddit.Api.Popular ->
+            ModelTree.variant "Popular" 0 (args_Reddit_Api_Listing put value) names_Reddit_Api_Listing (choose_Reddit_Api_Listing put)
+
+        Reddit.Api.Subreddit _ ->
+            ModelTree.variant "Subreddit" 1 (args_Reddit_Api_Listing put value) names_Reddit_Api_Listing (choose_Reddit_Api_Listing put)
+
+
+args_Reddit_Api_Listing put value i =
+    case value of
+        Reddit.Api.Home ->
+            ModelTree.noChild i
+
+        Reddit.Api.Popular ->
+            ModelTree.noChild i
+
+        Reddit.Api.Subreddit a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.Subreddit new))) a0
+
+
+names_Reddit_Api_Listing =
+    [ "Home"
+    , "Popular"
+    ]
+
+
+choose_Reddit_Api_Listing put i =
+    case i of
+        0 ->
+            ModelTree.apply put Reddit.Api.Home
+
+        _ ->
+            ModelTree.apply put Reddit.Api.Popular
+
+
+tree_Reddit_Api_Picture put value =
+    ModelTree.record [ "url", "width", "height" ] (field_Reddit_Api_Picture put value)
+
+
+field_Reddit_Api_Picture put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | height = x })) value.height
+
+
+tree_Reddit_Api_Post put value =
+    ModelTree.record [ "id", "title", "subreddit", "author", "score", "comments", "created", "permalink", "url", "domain", "flair", "pinned", "hidden", "video", "pictures", "body" ] (field_Reddit_Api_Post put value)
+
+
+field_Reddit_Api_Post put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | subreddit = x })) value.subreddit
+
+        3 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | author = x })) value.author
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | score = x })) value.score
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | comments = x })) value.comments
+
+        6 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | created = x })) value.created
+
+        7 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | permalink = x })) value.permalink
+
+        8 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+        9 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | domain = x })) value.domain
+
+        10 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | flair = x })) value.flair
+
+        11 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | pinned = x })) value.pinned
+
+        12 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | hidden = x })) value.hidden
+
+        13 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | video = x })) value.video
+
+        14 ->
+            ModelTree.list tree_Reddit_Api_Picture (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+
+        _ ->
+            ModelTree.list tree_WebViewer_Types_Block (ModelTree.Put (\x -> ModelTree.apply put { value | body = x })) value.body
+
+
+tree_Reddit_Api_Screen put value =
+    case value of
+        Reddit.Api.ListingScreen _ _ ->
+            ModelTree.variant "ListingScreen" 2 (args_Reddit_Api_Screen put value) [] (ModelTree.unchanged put value)
+
+        Reddit.Api.ThreadScreen _ ->
+            ModelTree.variant "ThreadScreen" 1 (args_Reddit_Api_Screen put value) [] (ModelTree.unchanged put value)
+
+
+args_Reddit_Api_Screen put value i =
+    case value of
+        Reddit.Api.ListingScreen a0 a1 ->
+            case i of
+                0 ->
+                    tree_Reddit_Api_Listing (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.ListingScreen new a1))) a0
+
+                _ ->
+                    tree_Reddit_Api_Sort (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.ListingScreen a0 new))) a1
+
+        Reddit.Api.ThreadScreen a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Api.ThreadScreen new))) a0
+
+
+tree_Reddit_Api_Sort put value =
+    case value of
+        Reddit.Api.Hot ->
+            ModelTree.variant "Hot" 0 ModelTree.noChild names_Reddit_Api_Sort (choose_Reddit_Api_Sort put)
+
+        Reddit.Api.New ->
+            ModelTree.variant "New" 0 ModelTree.noChild names_Reddit_Api_Sort (choose_Reddit_Api_Sort put)
+
+        Reddit.Api.Top ->
+            ModelTree.variant "Top" 0 ModelTree.noChild names_Reddit_Api_Sort (choose_Reddit_Api_Sort put)
+
+
+names_Reddit_Api_Sort =
+    [ "Hot"
+    , "New"
+    , "Top"
+    ]
+
+
+choose_Reddit_Api_Sort put i =
+    case i of
+        0 ->
+            ModelTree.apply put Reddit.Api.Hot
+
+        1 ->
+            ModelTree.apply put Reddit.Api.New
+
+        _ ->
+            ModelTree.apply put Reddit.Api.Top
+
+
+tree_Reddit_Types_UiId put value =
+    case value of
+        Reddit.Types.CookieInput ->
+            ModelTree.variant "CookieInput" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.LoginButton ->
+            ModelTree.variant "LoginButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.UsbButton ->
+            ModelTree.variant "UsbButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.LogoutButton ->
+            ModelTree.variant "LogoutButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.SubredditInput ->
+            ModelTree.variant "SubredditInput" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.GoButton ->
+            ModelTree.variant "GoButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.BackButton ->
+            ModelTree.variant "BackButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.HomeButton ->
+            ModelTree.variant "HomeButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.PopularButton ->
+            ModelTree.variant "PopularButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.RefreshButton ->
+            ModelTree.variant "RefreshButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.HotButton ->
+            ModelTree.variant "HotButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.NewButton ->
+            ModelTree.variant "NewButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.TopButton ->
+            ModelTree.variant "TopButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.MoreButton ->
+            ModelTree.variant "MoreButton" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.PostsViewport _ ->
+            ModelTree.variant "PostsViewport" 1 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.TitleButton _ ->
+            ModelTree.variant "TitleButton" 1 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.CommentsButton _ ->
+            ModelTree.variant "CommentsButton" 1 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.SubredditButton _ ->
+            ModelTree.variant "SubredditButton" 1 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.RevealButton _ ->
+            ModelTree.variant "RevealButton" 1 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.CommentButton _ ->
+            ModelTree.variant "CommentButton" 1 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.RepliesButton _ ->
+            ModelTree.variant "RepliesButton" 1 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+        Reddit.Types.PostLink ->
+            ModelTree.variant "PostLink" 0 (args_Reddit_Types_UiId put value) names_Reddit_Types_UiId (choose_Reddit_Types_UiId put)
+
+
+args_Reddit_Types_UiId put value i =
+    case value of
+        Reddit.Types.CookieInput ->
+            ModelTree.noChild i
+
+        Reddit.Types.LoginButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.UsbButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.LogoutButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.SubredditInput ->
+            ModelTree.noChild i
+
+        Reddit.Types.GoButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.BackButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.HomeButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.PopularButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.RefreshButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.HotButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.NewButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.TopButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.MoreButton ->
+            ModelTree.noChild i
+
+        Reddit.Types.PostsViewport a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Types.PostsViewport new))) a0
+
+        Reddit.Types.TitleButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Types.TitleButton new))) a0
+
+        Reddit.Types.CommentsButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Types.CommentsButton new))) a0
+
+        Reddit.Types.SubredditButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Types.SubredditButton new))) a0
+
+        Reddit.Types.RevealButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Types.RevealButton new))) a0
+
+        Reddit.Types.CommentButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Types.CommentButton new))) a0
+
+        Reddit.Types.RepliesButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Reddit.Types.RepliesButton new))) a0
+
+        Reddit.Types.PostLink ->
+            ModelTree.noChild i
+
+
+names_Reddit_Types_UiId =
+    [ "CookieInput"
+    , "LoginButton"
+    , "UsbButton"
+    , "LogoutButton"
+    , "SubredditInput"
+    , "GoButton"
+    , "BackButton"
+    , "HomeButton"
+    , "PopularButton"
+    , "RefreshButton"
+    , "HotButton"
+    , "NewButton"
+    , "TopButton"
+    , "MoreButton"
+    , "PostLink"
+    ]
+
+
+choose_Reddit_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put Reddit.Types.CookieInput
+
+        1 ->
+            ModelTree.apply put Reddit.Types.LoginButton
+
+        2 ->
+            ModelTree.apply put Reddit.Types.UsbButton
+
+        3 ->
+            ModelTree.apply put Reddit.Types.LogoutButton
+
+        4 ->
+            ModelTree.apply put Reddit.Types.SubredditInput
+
+        5 ->
+            ModelTree.apply put Reddit.Types.GoButton
+
+        6 ->
+            ModelTree.apply put Reddit.Types.BackButton
+
+        7 ->
+            ModelTree.apply put Reddit.Types.HomeButton
+
+        8 ->
+            ModelTree.apply put Reddit.Types.PopularButton
+
+        9 ->
+            ModelTree.apply put Reddit.Types.RefreshButton
+
+        10 ->
+            ModelTree.apply put Reddit.Types.HotButton
+
+        11 ->
+            ModelTree.apply put Reddit.Types.NewButton
+
+        12 ->
+            ModelTree.apply put Reddit.Types.TopButton
+
+        13 ->
+            ModelTree.apply put Reddit.Types.MoreButton
+
+        _ ->
+            ModelTree.apply put Reddit.Types.PostLink
+
+
 tree_ScreenshotViewer_Model put value =
     ModelTree.record [ "selected", "zoom", "offset", "dragging", "deleting", "position", "playingSince", "seeking" ] (field_ScreenshotViewer_Model put value)
 
@@ -8392,6 +8890,9 @@ tree_UiId_App put value =
         UiId.BlogsApp ->
             ModelTree.variant "BlogsApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.RedditApp ->
+            ModelTree.variant "RedditApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -8417,6 +8918,7 @@ names_UiId_App =
     , "LichessApp"
     , "BlueskyApp"
     , "BlogsApp"
+    , "RedditApp"
     ]
 
 
@@ -8488,8 +8990,11 @@ choose_UiId_App put i =
         21 ->
             ModelTree.apply put UiId.BlueskyApp
 
-        _ ->
+        22 ->
             ModelTree.apply put UiId.BlogsApp
+
+        _ ->
+            ModelTree.apply put UiId.RedditApp
 
 
 tree_UiId_UiId put value =
@@ -8595,6 +9100,9 @@ tree_UiId_UiId put value =
 
         UiId.Blogs _ ->
             ModelTree.variant "Blogs" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.Reddit _ ->
+            ModelTree.variant "Reddit" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -8721,6 +9229,9 @@ args_UiId_UiId put value i =
 
         UiId.Blogs a0 ->
             tree_Blogs_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Blogs new))) a0
+
+        UiId.Reddit a0 ->
+            tree_Reddit_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Reddit new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0

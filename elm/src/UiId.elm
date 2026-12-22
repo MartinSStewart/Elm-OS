@@ -28,6 +28,7 @@ import ModelViewer.Types
 import Network.Types
 import News.Types
 import Paint.Types
+import Reddit.Types
 import ScreenshotViewer.Types
 import TicTacToe.Types
 import VectorEditor.Types
@@ -71,6 +72,7 @@ type UiId
     | Lichess Lichess.Types.UiId
     | Bluesky Bluesky.Types.UiId
     | Blogs Blogs.Types.UiId
+    | Reddit Reddit.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -107,6 +109,7 @@ type App
     | LichessApp
     | BlueskyApp
     | BlogsApp
+    | RedditApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)
