@@ -11,6 +11,7 @@
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
+use std::time::Duration;
 
 const HW_PARAMS: u64 = 0xc260_4111;
 const PREPARE: u64 = 0x4140;
@@ -183,6 +184,14 @@ pub struct Pcm {
     pub card: u32,
 }
 
+/// How long after it starts the kernel has to find the speakers' sound card, in seconds:
+/// until then, `Pcm::open` waits for one.
+const CARDS_FOUND_BY: f64 = 10.0;
+
+fn is_hdmi(name: &str) -> bool {
+    name.contains("HDMI") || name.contains("DP")
+}
+
 /// The playback devices (card, device, name), from /proc/asound/pcm, the speakers' and
 /// headphones' before HDMI's.
 fn playback_devices() -> Vec<(u32, u32, String)> {
@@ -197,13 +206,19 @@ fn playback_devices() -> Vec<(u32, u32, String)> {
             Some((card.parse().ok()?, device.parse().ok()?, name))
         })
         .collect();
-    found.sort_by_key(|(card, device, name)| (name.contains("HDMI") || name.contains("DP"), *card, *device));
+    found.sort_by_key(|(card, device, name)| (is_hdmi(name), *card, *device));
     found
 }
 
 impl Pcm {
     pub fn open() -> io::Result<Pcm> {
-        let devices = playback_devices();
+        let mut devices = playback_devices();
+        // The startup sound comes as soon as the first frame is on screen, when the
+        // kernel may still be finding the sound cards, or have only the graphics card's.
+        while crate::sys::now() < CARDS_FOUND_BY && !devices.iter().any(|(_, _, name)| !is_hdmi(name)) {
+            std::thread::sleep(Duration::from_millis(50));
+            devices = playback_devices();
+        }
         if devices.is_empty() {
             return Err(io::Error::new(io::ErrorKind::NotFound, "no sound card (no playback device in /proc/asound/pcm)"));
         }

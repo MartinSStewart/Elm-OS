@@ -350,7 +350,30 @@ def sound_440():
     return found * 0.1
 
 
-# Elm plays a second of A two seconds after its first Tick (Main.testSound): the audio
+def startup_sound():
+    """Whether the recording has the startup sound (StartupSound.elm): its first note,
+    E flat (155.56 Hz), against the two notes next to it."""
+    try:
+        data = open(wav_path, "rb").read()[44:]
+    except OSError:
+        return False
+    left = struct.unpack(f"<{len(data) // 4 * 2}h", data[: len(data) // 4 * 4])[0::2]
+    window = 9600  # 0.2 s at 48 kHz
+
+    def loudness(part, hz):
+        turns = [2 * math.pi * hz * i / 48000 for i in range(len(part))]
+        return math.hypot(sum(x * math.cos(t) for x, t in zip(part, turns)), sum(x * math.sin(t) for x, t in zip(part, turns))) * 2 / len(part)
+
+    for at in range(0, len(left) - window, window // 2):
+        part = left[at:at + window]
+        if max(part) > 200:
+            note = loudness(part, 155.56)
+            if note > 200 and note > 3 * max(loudness(part, 146.83), loudness(part, 164.81)):
+                return True
+    return False
+
+
+# Elm plays a second of A five seconds after its first Tick (Main.testSound): the audio
 # process (host/init/src/audio.rs, AudioMix.elm) works out the samples, which the host
 # writes to the sound card. Under TCG the audio process can be late, which leaves gaps
 # of silence, so this asks for most of it rather than all.
@@ -361,6 +384,9 @@ while sound_440() < 0.5:
         fail(f"no 440 Hz in the recording ({sound_440():.1f} s of it): " + "\n".join(audio_log[-30:]))
     time.sleep(2)
 print(f"played the test sound: {sound_440():.1f} s of 440 Hz recorded")
+if not startup_sound():
+    fail("the startup sound isn't in the recording")
+print("played the startup sound")
 wait_for("[audio] stopped after", timeout=60)
 for line in [line for line in open(serial_path, errors="replace").read().splitlines() if "[audio]" in line][:12]:
     print("   ", line.strip())

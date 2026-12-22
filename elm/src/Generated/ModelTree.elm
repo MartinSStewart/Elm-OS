@@ -36,6 +36,7 @@ import Paint.Types
 import ScreenshotViewer.Types
 import Sprite
 import Sprites
+import StartupSound
 import TicTacToe
 import TicTacToe.Types
 import Ui
@@ -3572,7 +3573,7 @@ choose_Install_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "takingScreenshot", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -3755,15 +3756,18 @@ field_Main_Model put value i =
             ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
 
         59 ->
-            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
+            tree_StartupSound_Model (ModelTree.Put (\x -> ModelTree.apply put { value | startupSound = x })) value.startupSound
 
         60 ->
-            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
+            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
 
         61 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
 
         62 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
+
+        63 ->
             tree_HostMessage_StorageState (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x })) value.storage
 
         _ ->
@@ -5637,6 +5641,45 @@ choose_Sprites_Name put i =
 
         _ ->
             ModelTree.apply put Sprites.Solid
+
+
+tree_StartupSound_Model put value =
+    case value of
+        StartupSound.Silent ->
+            ModelTree.variant "Silent" 0 (args_StartupSound_Model put value) names_StartupSound_Model (choose_StartupSound_Model put)
+
+        StartupSound.WaitingForTime ->
+            ModelTree.variant "WaitingForTime" 0 (args_StartupSound_Model put value) names_StartupSound_Model (choose_StartupSound_Model put)
+
+        StartupSound.PlayingSince _ ->
+            ModelTree.variant "PlayingSince" 1 (args_StartupSound_Model put value) names_StartupSound_Model (choose_StartupSound_Model put)
+
+
+args_StartupSound_Model put value i =
+    case value of
+        StartupSound.Silent ->
+            ModelTree.noChild i
+
+        StartupSound.WaitingForTime ->
+            ModelTree.noChild i
+
+        StartupSound.PlayingSince a0 ->
+            ModelTree.posix (ModelTree.Put (\new -> ModelTree.apply put (StartupSound.PlayingSince new))) a0
+
+
+names_StartupSound_Model =
+    [ "Silent"
+    , "WaitingForTime"
+    ]
+
+
+choose_StartupSound_Model put i =
+    case i of
+        0 ->
+            ModelTree.apply put StartupSound.Silent
+
+        _ ->
+            ModelTree.apply put StartupSound.WaitingForTime
 
 
 tree_TextInput_Click put value =

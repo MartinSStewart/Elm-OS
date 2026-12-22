@@ -84,6 +84,7 @@ import SeqDict exposing (SeqDict)
 import SoundVolume
 import Sprite
 import SpritePictures
+import StartupSound
 import TextInput
 import TextInputMultiline
 import TicTacToe
@@ -515,6 +516,7 @@ type alias Model =
 
     -- When the test sound (the Debug app's button, and the QEMU tests) started playing.
     , testSoundAt : Maybe Time.Posix
+    , startupSound : StartupSound.Model
 
     -- The jobs for workers (Effect.Async) waiting for their answer, by id. Kept here, so
     -- they are saved with the Model and migrated with it, and started again after a
@@ -649,6 +651,7 @@ init =
     , screenshots = []
     , testFacts = Nothing
     , testSoundAt = Nothing
+    , startupSound = StartupSound.init
     , asyncJobs = SeqDict.empty
     , outOfMemory = []
     , memoryLow = False
@@ -758,6 +761,7 @@ updateHelp msg model =
                 , midiViewer = MidiViewer.expire time model.midiViewer
                 , asciiCollab = asciiCollab
                 , email = email
+                , startupSound = StartupSound.at time model.startupSound
                 , testSoundAt =
                     case model.testSoundAt of
                         Just _ ->
@@ -766,8 +770,8 @@ updateHelp msg model =
                         Nothing ->
                             case model.testFacts of
                                 Just _ ->
-                                    -- The QEMU tests record it (make test).
-                                    Just (Time.millisToPosix (Time.posixToMillis time + 2000))
+                                    -- The QEMU tests record it (make test), after the startup sound.
+                                    Just (Time.millisToPosix (Time.posixToMillis time + 5000))
 
                                 Nothing ->
                                     Nothing
@@ -1086,6 +1090,7 @@ step event unnoted =
                     { model
                         | lastFrame = Just time
                         , time = Just posix
+                        , startupSound = StartupSound.at posix model.startupSound
                         , frames = model.frames + 1
                         , frameIntervals =
                             case model.lastFrame of
@@ -1799,12 +1804,18 @@ step event unnoted =
             let
                 ( bootInfo, effects ) =
                     BootInfo.update bootInput model.bootInfo
+
+                next =
+                    { model
+                        | bootInfo = bootInfo
+                        , startupSound = StartupSound.booted model.bootInfo.boot bootInfo.boot model.startupSound
+                    }
             in
             if BootInfo.batteryLow bootInfo && not (BootInfo.batteryLow model.bootInfo) then
-                showDebug { model | bootInfo = bootInfo } |> Tuple.mapSecond (\more -> effects ++ more)
+                showDebug next |> Tuple.mapSecond (\more -> effects ++ more)
 
             else
-                ( { model | bootInfo = bootInfo }, effects )
+                ( next, effects )
 
         Brightness brightnessInput ->
             Brightness.update brightnessInput model.brightness
@@ -5275,6 +5286,7 @@ audio model =
 
             Nothing ->
                 Audio.silence
+        , StartupSound.audio model.startupSound
         , MidiViewer.audio model.time model.midiViewer
         ]
         |> SoundVolume.apply model.volume
