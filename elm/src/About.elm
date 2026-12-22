@@ -53,7 +53,10 @@ view closeApp info =
         }
         (Ui.column
             4
-            [ App.heading "Elm OS"
+            [ Ui.leftAndRight
+                (App.em 31)
+                (App.heading "Elm OS")
+                (Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close"))
             , Ui.text "A Linux kernel that boots straight into one Elm program."
             , Ui.text ""
             , line "Version" (orUnknown info.commit)
@@ -62,7 +65,7 @@ view closeApp info =
             , line "Memory"
                 (case info.memTotalMb of
                     Just mb ->
-                        String.fromInt mb ++ " MB"
+                        String.fromFloat (toFloat (round (toFloat mb / 1024 * 10)) / 10) ++ " GB"
 
                     Nothing ->
                         "?"
@@ -80,8 +83,6 @@ view closeApp info =
                         ++ "Weather: open-meteo.com, location: geojs.io."
                     )
                 )
-            , Ui.text ""
-            , Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close")
             ]
         )
 
