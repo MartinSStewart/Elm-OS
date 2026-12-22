@@ -1337,6 +1337,9 @@ tree_Code_Types_UiId put value =
         Code.Types.ProblemsViewport ->
             ModelTree.variant "ProblemsViewport" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
+        Code.Types.NextProblem ->
+            ModelTree.variant "NextProblem" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
         Code.Types.ActionButton _ ->
             ModelTree.variant "ActionButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
@@ -1451,6 +1454,9 @@ args_Code_Types_UiId put value i =
         Code.Types.ProblemsViewport ->
             ModelTree.noChild i
 
+        Code.Types.NextProblem ->
+            ModelTree.noChild i
+
         Code.Types.ActionButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ActionButton new))) a0
 
@@ -1506,6 +1512,7 @@ names_Code_Types_UiId =
     , "UsagesViewport"
     , "UsagesCloseButton"
     , "ProblemsViewport"
+    , "NextProblem"
     , "MoveTargetInput"
     , "RenameInput"
     , "NewAppButton"
@@ -1597,21 +1604,24 @@ choose_Code_Types_UiId put i =
             ModelTree.apply put Code.Types.ProblemsViewport
 
         26 ->
-            ModelTree.apply put Code.Types.MoveTargetInput
+            ModelTree.apply put Code.Types.NextProblem
 
         27 ->
-            ModelTree.apply put Code.Types.RenameInput
+            ModelTree.apply put Code.Types.MoveTargetInput
 
         28 ->
-            ModelTree.apply put Code.Types.NewAppButton
+            ModelTree.apply put Code.Types.RenameInput
 
         29 ->
-            ModelTree.apply put Code.Types.NewAppViewport
+            ModelTree.apply put Code.Types.NewAppButton
 
         30 ->
-            ModelTree.apply put Code.Types.NewAppInput
+            ModelTree.apply put Code.Types.NewAppViewport
 
         31 ->
+            ModelTree.apply put Code.Types.NewAppInput
+
+        32 ->
             ModelTree.apply put Code.Types.NewAppCreateButton
 
         _ ->

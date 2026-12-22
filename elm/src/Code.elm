@@ -606,7 +606,8 @@ onKey typeCheck event press model =
 
 {-| A key for the code (with the Alt+Enter menu closed): Ctrl+Up and Down pick a
 suggestion while any show, Tab takes it, Ctrl+S saves, Ctrl+F finds, Alt+Enter shows the
-menu, Alt+Shift+Left and Right go through the cursor's history, and Alt+Shift+Up and Down
+menu, F2 goes to the next problem the type check found (Shift+F2 to the one before),
+Alt+Shift+Left and Right go through the cursor's history, and Alt+Shift+Up and Down
 move the line. The rest go to the text box.
 -}
 textBoxKey : TypeCheck.TypeCheckCache -> CodeEditor.Style -> App.Event -> Keyboard.Key -> Model -> ( Model, OutMsg )
@@ -660,6 +661,9 @@ textBoxKey typeCheck boxStyle event key model =
 
             else if event.alt && event.shift && key == Keyboard.ArrowRight then
                 changed (cursorForward boxStyle event.uiState reset)
+
+            else if key == Keyboard.F2 then
+                changed ( reset, goToProblem (not event.shift) boxStyle typeCheck reset event.uiState )
 
             else if event.alt && event.shift && (key == Keyboard.ArrowUp || key == Keyboard.ArrowDown) then
                 changed
@@ -921,6 +925,9 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
 
         Code.Types.ProblemsViewport ->
             ( model, uiState, [] )
+
+        Code.Types.NextProblem ->
+            ( model, goToProblem True boxStyle typeCheck model uiState, [] )
 
         Code.Types.ActionButton index ->
             let
@@ -3746,6 +3753,7 @@ problemsPanel width line checked =
                                 else
                                     ""
                                )
+                            ++ "  F2 goes to the next"
                             ++ "\n\n"
                         )
                     , mono Color.textColor problem.message
@@ -3764,7 +3772,70 @@ problemsPanel width line checked =
     in
     Ui.viewport
         { id = UiId.Code Code.Types.ProblemsViewport, viewportHeight = Units.ui (problemsPanelLines * lineHeight) }
-        (Ui.customTextWrapped Sprite.Small (width |> Quantity.minus (Units.ui 16)) segments)
+        (Ui.elWithId
+            (UiId.Code Code.Types.NextProblem)
+            { pad = Ui.padXY 4 0, style = Ui.NoBorderOrFill }
+            (Ui.left
+                (width |> Quantity.minus (Units.ui 10))
+                (Ui.customTextWrapped Sprite.Small (width |> Quantity.minus (Units.ui 24)) segments)
+            )
+        )
+
+
+{-| Puts the cursor at the next problem after it that the last check of the module found, or
+the one before it, wrapping around. The code keeps (or gets) the focus.
+-}
+goToProblem : Bool -> CodeEditor.Style -> TypeCheck.TypeCheckCache -> Model -> Ui.Model UiId -> Ui.Model UiId
+goToProblem forward boxStyle typeCheck model uiState =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+
+        ( line, column ) =
+            CodeEditor.cursorLineAndColumn editor
+
+        cursor : ( Int, Int )
+        cursor =
+            ( line + 1, column + 1 )
+
+        places : List ( Int, Int )
+        places =
+            model.module_
+                |> Maybe.andThen (\name -> TypeCheck.latest name typeCheck)
+                |> Maybe.map .problems
+                |> Maybe.withDefault []
+                |> List.map (\problem -> ( problem.startLine, problem.startColumn ))
+                |> List.sort
+
+        found : Maybe ( Int, Int )
+        found =
+            if forward then
+                List.filter (\place -> place > cursor) places ++ places |> List.head
+
+            else
+                List.filter (\place -> place < cursor) places |> (\before -> List.reverse (places ++ before)) |> List.head
+    in
+    (case found of
+        Just ( problemLine, problemColumn ) ->
+            let
+                starts : Array Int
+                starts =
+                    lineStarts (CodeEditor.text editor)
+
+                position : Int
+                position =
+                    offsetOf starts ( problemLine, problemColumn )
+            in
+            Ui.insertElement
+                (UiId.Code Code.Types.Input)
+                (Ui.CodeEditorState (CodeEditor.select boxStyle position position editor))
+                uiState
+
+        Nothing ->
+            uiState
+    )
+        |> Ui.setFocus (Just (UiId.Code Code.Types.Input))
 
 
 {-| Whether the usages of a definition show under the code: only over the code of a
