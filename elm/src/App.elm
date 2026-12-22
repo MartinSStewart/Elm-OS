@@ -1,4 +1,4 @@
-module App exposing (App, Event, Handlers, KeyPress, Limits, Range, bodySize, em, fixed, heading, headingSize, layout, sans, smallWindow, smallWindow2)
+module App exposing (App, Event, Handlers, KeyPress, Limits, Range, bodySize, em, fixed, heading, headingSize, hotkeyLabel, layout, sans, smallWindow, smallWindow2)
 
 {-| What the OS needs to know about an app to name it, size its window and draw it: the
 same for every app, so Main has one place that builds this for each.
@@ -417,3 +417,23 @@ smallWindow { title, close, size } rows =
         { title = title, close = close }
         (\target -> rows (Coord.xy (Maybe.withDefault 0 target.width) (Maybe.withDefault 0 target.height)))
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
+
+
+{-| A button label whose hotkey letter is underlined: `hotkeyLabel "" "P" "lay"` is "Play" with
+the P underlined.
+-}
+hotkeyLabel : String -> String -> String -> Ui.Element id
+hotkeyLabel before key after =
+    let
+        segment decorations string =
+            { text = string
+            , color = Color.textColor
+            , font = Sprite.Sans Sprite.Regular
+            , decorations = decorations
+            , link = Nothing
+            }
+    in
+    Ui.customText Sprite.Small
+        (List.filter (\seg -> seg.text /= "")
+            [ segment [] before, segment [ Sprite.Underline ] key, segment [] after ]
+        )

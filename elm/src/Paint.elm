@@ -1292,8 +1292,8 @@ onClick event id model =
             ( click event.size id model, NoOutMsg )
 
 
-{-| A key: in the name box, Enter saves, and the rest type in it; otherwise Ctrl+Z undoes
-and Ctrl+Y (or Ctrl+Shift+Z) redoes.
+{-| A key: in the name box, Enter saves, and the rest type in it; otherwise Ctrl+Z undoes,
+Ctrl+Y (or Ctrl+Shift+Z) redoes, and the others are `hotkey`s.
 -}
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
@@ -1310,8 +1310,72 @@ onKey event press model =
     else if event.ctrl && (press.key == Keyboard.Character "y" || press.key == Keyboard.Character "Y") then
         ( redo model, NoOutMsg )
 
-    else
+    else if event.ctrl || event.alt || (press.repeat && (press.key == Keyboard.Character "k" || press.key == Keyboard.Character "l")) then
+        -- (Held down, K and L would switch back and forth.)
         ( model, NoOutMsg )
+
+    else
+        case hotkey press.key model of
+            Just id ->
+                onClick event id model
+
+            Nothing ->
+                ( model, NoOutMsg )
+
+
+{-| The button a key presses: the underlined letters, + and - to zoom, 1 for 100%, 0 to fit
+the canvas in the window, [ and ] for a smaller and a bigger brush, and Escape to go back to the canvas
+from the saved pictures.
+-}
+hotkey : Keyboard.Key -> Model -> Maybe Paint.Types.UiId
+hotkey key model =
+    case key of
+        Keyboard.Character "p" ->
+            Just (Paint.Types.ToolButton Paint.Types.Pen)
+
+        Keyboard.Character "f" ->
+            Just (Paint.Types.ToolButton Paint.Types.Fill)
+
+        Keyboard.Character "k" ->
+            Just Paint.Types.PickButton
+
+        Keyboard.Character "t" ->
+            Just Paint.Types.TransparentButton
+
+        Keyboard.Character "l" ->
+            Just Paint.Types.LoadButton
+
+        Keyboard.Character "-" ->
+            Just Paint.Types.ZoomOutButton
+
+        Keyboard.Character "+" ->
+            Just Paint.Types.ZoomInButton
+
+        Keyboard.Character "=" ->
+            -- + without shift.
+            Just Paint.Types.ZoomInButton
+
+        Keyboard.Character "1" ->
+            Just Paint.Types.ActualSizeButton
+
+        Keyboard.Character "0" ->
+            Just Paint.Types.FitButton
+
+        Keyboard.Character "[" ->
+            List.filter (\radius -> radius < model.brush) brushes |> List.maximum |> Maybe.map Paint.Types.BrushButton
+
+        Keyboard.Character "]" ->
+            List.filter (\radius -> radius > model.brush) brushes |> List.minimum |> Maybe.map Paint.Types.BrushButton
+
+        Keyboard.Escape ->
+            if model.picking then
+                Just Paint.Types.LoadButton
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 onTextInput : App.Event -> Paint.Types.UiId -> String -> Model -> ( Model, OutMsg )
@@ -1541,7 +1605,7 @@ title closeApp model width =
             , Ui.selectableButton
                 { id = UiId.Paint Paint.Types.LoadButton, pad = Ui.padXY 8 0 }
                 model.picking
-                (Ui.text "Load")
+                (App.hotkeyLabel "" "L" "oad")
             , Ui.button { id = UiId.Paint Paint.Types.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = UiId.Paint Paint.Types.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
             , Ui.button { id = UiId.Paint Paint.Types.ClearButton, pad = Ui.padXY 8 0 } (Ui.text "Clear")
@@ -1781,7 +1845,7 @@ sidebar usages model =
                     ++ [ Ui.selectableButton
                             { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3 }
                             model.pickingColor
-                            (Ui.text "Pick")
+                            (App.hotkeyLabel "Pic" "k" "")
                        ]
                 )
              ]
@@ -1790,14 +1854,14 @@ sidebar usages model =
                     (chunksOf 8 (List.indexedMap (colorButton model) Color.paintPalette ++ [ transparentButton model ]))
                 ++ [ Ui.row
                         4
-                        (List.map (toolButton model) [ ( Paint.Types.Pen, "Pen" ), ( Paint.Types.Fill, "Fill" ) ]
+                        (List.map (toolButton model) [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" ), ( Paint.Types.Fill, App.hotkeyLabel "" "F" "ill" ) ]
                             ++ List.map (brushButton model) brushes
                         )
                    , Ui.row 4
                         [ zoomButton Paint.Types.ZoomOutButton "-"
                         , zoomButton Paint.Types.ZoomInButton "+"
-                        , zoomButton Paint.Types.ActualSizeButton "100%"
-                        , zoomButton Paint.Types.FitButton "Fit"
+                        , zoomButton Paint.Types.ActualSizeButton "100% (1)"
+                        , zoomButton Paint.Types.FitButton "Fit (0)"
                         , Ui.el { pad = Ui.padXY 6 3, style = Ui.NoBorderOrFill }
                             (Ui.text (String.fromInt (round (model.zoom * 100)) ++ "%"))
                         ]
@@ -2042,11 +2106,11 @@ zoomButton id label =
     Ui.button { id = UiId.Paint id, pad = Ui.padXY 6 3 } (Ui.text label)
 
 
-toolButton : Model -> ( Paint.Types.Tool, String ) -> Ui.Element UiId
-toolButton model ( tool, name ) =
+toolButton : Model -> ( Paint.Types.Tool, Ui.Element UiId ) -> Ui.Element UiId
+toolButton model ( tool, label ) =
     Ui.selectableButton { id = UiId.Paint (Paint.Types.ToolButton tool), pad = Ui.padXY 6 3 }
         (tool == model.tool)
-        (Ui.text name)
+        label
 
 
 swatchSize : Int

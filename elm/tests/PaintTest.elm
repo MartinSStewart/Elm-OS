@@ -7,11 +7,14 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict
 import Expect
+import Keyboard
 import Paint
 import Paint.Types
 import Sprites
 import Test exposing (Test)
 import TestEvent
+import Ui
+import UiId
 import Units
 import Wire
 
@@ -156,6 +159,25 @@ suite =
                     , big = small.zoom > 8
                     , reopened = ( reopened.canvas.across, Array.length reopened.canvas.chunks )
                     , saved = List.map (\saved -> ( saved.width, saved.height )) reopened.saved
+                    }
+            )
+        , Test.test "keys pick the tool and brush and zoom, but type in the name box"
+            (\_ ->
+                let
+                    event =
+                        TestEvent.sized window
+
+                    press focus key model =
+                        Paint.onKey { event | uiState = Ui.setFocus focus Ui.init } { key = Keyboard.Character key, repeat = False } model
+                            |> Tuple.first
+
+                    typed focus =
+                        Paint.init |> press focus "f" |> press focus "]" |> press focus "="
+                in
+                Expect.equal
+                    { canvas = ( Paint.Types.Fill, 6, True ), nameBox = Paint.init }
+                    { canvas = typed Nothing |> (\model -> ( model.tool, model.brush, model.zoom > 1 ))
+                    , nameBox = typed (Just (UiId.Paint Paint.Types.NameInput))
                     }
             )
         , Test.test "the transparent colour rubs out with the pen, fills, clears, and survives Save and Load"

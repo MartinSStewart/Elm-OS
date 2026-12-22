@@ -1185,7 +1185,7 @@ files browser size =
 
 openSong : Ui.Element UiId
 openSong =
-    Ui.button { id = UiId.MidiViewer MidiViewer.Types.OpenFileButton, pad = Ui.padXY 6 3 } (hotkeyLabel "" "O" "pen .mid file")
+    Ui.button { id = UiId.MidiViewer MidiViewer.Types.OpenFileButton, pad = Ui.padXY 6 3 } (App.hotkeyLabel "" "O" "pen .mid file")
 
 
 {-| Playing the song: where it is, and buttons to move about in it.
@@ -1202,19 +1202,19 @@ songControls now model =
                 [ Ui.row 6
                     [ button MidiViewer.Types.PlayButton
                         (if isPlaying now song then
-                            hotkeyLabel "" "P" "ause"
+                            App.hotkeyLabel "" "P" "ause"
 
                          else
-                            hotkeyLabel "" "P" "lay"
+                            App.hotkeyLabel "" "P" "lay"
                         )
                     , button MidiViewer.Types.ToStartButton (Ui.text "Reset (Space)")
-                    , button MidiViewer.Types.SetStartButton (hotkeyLabel "" "S" "tart here")
+                    , button MidiViewer.Types.SetStartButton (App.hotkeyLabel "" "S" "tart here")
                     , button MidiViewer.Types.MuteButton
                         (if model.muted then
-                            hotkeyLabel "U" "m" "ute"
+                            App.hotkeyLabel "U" "m" "ute"
 
                          else
-                            hotkeyLabel "" "M" "ute"
+                            App.hotkeyLabel "" "M" "ute"
                         )
                     , Ui.el
                         { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill }
@@ -1241,26 +1241,6 @@ songControls now model =
             Ui.row
                 16
                 [ Ui.colorText Color.dimTextColor "No song open.", openSong ]
-
-
-{-| A button label whose hotkey letter is underlined: `hotkeyLabel "" "P" "lay"` is "Play" with
-the P underlined.
--}
-hotkeyLabel : String -> String -> String -> Ui.Element id
-hotkeyLabel before key after =
-    let
-        segment decorations string =
-            { text = string
-            , color = Color.textColor
-            , font = Sprite.Sans Sprite.Regular
-            , decorations = decorations
-            , link = Nothing
-            }
-    in
-    Ui.customText Sprite.Small
-        (List.filter (\seg -> seg.text /= "")
-            [ segment [] before, segment [ Sprite.Underline ] key, segment [] after ]
-        )
 
 
 {-| Minutes, seconds and tenths: 1:05.3
