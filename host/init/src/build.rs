@@ -711,16 +711,15 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
 }
 
 /// How many pieces eco can compile at once in the memory that's free now, the quick
-/// build's included. Measured on Elm OS itself (2026-12-11, eco f6efcbb, sixteen pieces):
-/// 4.6 GB at the peak with one piece at a time (13.4 min) and with four (6.6 min). The
-/// peak is the front end's, before the pieces, which then take 4.05 GB with one at a time
-/// and 4.3 GB with four: about 0.1 GB each. It grows with the program (4.4 + 0.8 per piece
-/// was the estimate on 2026-12-01, with eco 7d2b5e8 and four big pieces), hence the margin,
-/// and a compile killed anyway is tried again with one piece at a time. Running out
-/// would first slow everything down (there's no swap), the quick build too, and then
-/// kill the compile anyway.
+/// build's included. Measured on Elm OS itself (2026-12-22, eco 8a6c82a, sixteen pieces, four
+/// at once): 6.8 GB at the peak, which is the front end's, before the pieces; those then
+/// take about 4 GB, and 0.1 GB more for each one at once. The peak grows with the program
+/// (it was 4.6 GB on 2026-12-11), so measure it again now and then: too low here, and the
+/// compile first slows everything down (there's no swap), the quick build too, and is then
+/// killed. One killed anyway is tried again with one piece at a time.
 fn codegen_workers() -> Result<usize, Failure> {
-    const BASE_MB: u64 = 4900;
+    const FRONT_END_MB: u64 = 6800;
+    const PIECES_MB: u64 = 4000;
     const PER_PIECE_MB: u64 = 200;
     const SPARE_MB: u64 = 500;
     let available_mb = std::fs::read_to_string("/proc/meminfo")
@@ -731,13 +730,13 @@ fn codegen_workers() -> Result<usize, Failure> {
         })
         .map(|kb| kb / 1024)
         .ok_or_else(|| fail("Compiling", "Couldn't read how much memory is free (/proc/meminfo)."))?;
-    let workers = available_mb.saturating_sub(BASE_MB + SPARE_MB) / PER_PIECE_MB;
-    if workers == 0 {
+    let workers = available_mb.saturating_sub(PIECES_MB + SPARE_MB) / PER_PIECE_MB;
+    if workers == 0 || available_mb < FRONT_END_MB + SPARE_MB {
         return Err(fail(
             "Compiling",
             format!(
                 "Compiling natively takes about {:.2} GiB of memory, and only {:.2} GiB is free, so the quick build stays.",
-                (BASE_MB + PER_PIECE_MB + SPARE_MB) as f64 / 1024.0,
+                (FRONT_END_MB + SPARE_MB) as f64 / 1024.0,
                 available_mb as f64 / 1024.0
             ),
         ));
