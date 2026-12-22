@@ -1304,7 +1304,17 @@ step event unnoted =
             in
             if model.paint.pickingColor then
                 -- The paint program's colour picker: this click, wherever it is, only chooses.
-                ( { model | paint = Paint.chooseColor (colorUnderMouse model) model.paint }, [] )
+                ( { model
+                    | paint =
+                        case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
+                            Just paint ->
+                                paint
+
+                            Nothing ->
+                                Paint.chooseColor (colorUnderMouse model) model.paint
+                  }
+                , []
+                )
 
             else if model.showUiBorders then
                 -- The outline mode's UI Source Map: a click on one of its lines opens the
@@ -1480,6 +1490,15 @@ step event unnoted =
               }
             , []
             )
+
+        Button 1 True ->
+            -- The right button on the paint canvas picks up the colour there.
+            case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
+                Just paint ->
+                    ( { model | paint = paint }, [] )
+
+                Nothing ->
+                    ( { model | pressed = True }, [] )
 
         Button 2 True ->
             -- The middle button over the paint canvas moves it with the mouse.

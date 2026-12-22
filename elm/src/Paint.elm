@@ -16,6 +16,7 @@ module Paint exposing
     , onKey
     , onTextInput
     , panBy
+    , pickAt
     , pixelAt
     , redo
     , save
@@ -1434,6 +1435,18 @@ Moving a slider makes it opaque again.
 chooseColor : Color -> Model -> Model
 chooseColor color model =
     { model | color = color, channels = Paint.ColorSpace.toChannels model.space color, pickingColor = False }
+
+
+{-| Chooses the colour of the canvas pixel at this point of the box, transparent ones too, if
+there is one.
+-}
+pickAt : Coord Units.UiPixels -> Model -> Maybe Model
+pickAt mouse model =
+    let
+        at =
+            canvasPoint model (Coord.toTuple mouse |> Tuple.mapBoth toFloat toFloat) |> Tuple.mapBoth floor floor
+    in
+    pixelAt at model |> Maybe.map (\pixel -> chooseColor (Color.fromInt pixel) model)
 
 
 {-| The mouse went down on a colour slider at this x (UI pixels from its left end): the

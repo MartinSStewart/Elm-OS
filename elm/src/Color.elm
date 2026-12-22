@@ -20,6 +20,7 @@ module Color exposing
     , findMatchColor
     , focusedInputColor
     , focusedUiColor
+    , fromInt
     , highlightColor
     , historyLaneColor
     , historyRunningRowColor
@@ -88,6 +89,13 @@ rgb r g b =
 toInt : Color -> Int
 toInt (Color c) =
     c
+
+
+{-| From a pixel, 0xRRGGBBAA: undoes `toInt`.
+-}
+fromInt : Int -> Color
+fromInt =
+    Color
 
 
 black : Color
