@@ -64,7 +64,7 @@ import Drawing
 import Hex
 import Image exposing (Image)
 import Keyboard
-import LargeData
+import LargeData exposing (LargeData)
 import Paint.ColorSpace
 import Paint.Types
 import Set exposing (Set)
@@ -105,6 +105,9 @@ type alias Model =
 
     -- Whether the window shows the pictures to open instead of the canvas.
     , picking : Bool
+
+    -- The saved picture whose Delete button was pressed once: pressing it again deletes it.
+    , deleting : Maybe String
 
     -- The pixels of each chunk the canvases (not the saved ones) have, by its hash (Image.Chunk). A chunk
     -- is here once however many canvases (and places in them) have it, so a snapshot holds
@@ -172,6 +175,7 @@ init =
     , redoable = []
     , saved = []
     , picking = False
+    , deleting = Nothing
     , pixels = Dict.singleton blankChunk.hash blankChunk.pixels
     , stroke = Nothing
     , zoom = 1
@@ -1277,7 +1281,16 @@ onAppClose _ model =
 the name box, which Ui keeps.
 -}
 onClick : App.Event -> Paint.Types.UiId -> Model -> ( Model, OutMsg )
-onClick event id model =
+onClick event id modelBefore =
+    let
+        -- A click on anything else takes back the first press of a Delete button.
+        model =
+            if Maybe.map Paint.Types.DeleteButton modelBefore.deleting == Just id then
+                modelBefore
+
+            else
+                { modelBefore | deleting = Nothing }
+    in
     case id of
         Paint.Types.SaveButton ->
             ( save (Ui.getTextInput nameId event.uiState |> .current |> .text) model, NoOutMsg )
@@ -1415,7 +1428,11 @@ click windowSize id model =
             openSaved windowSize name model
 
         Paint.Types.DeleteButton name ->
-            { model | saved = List.filter (\saved -> saved.name /= name) model.saved }
+            if model.deleting == Just name then
+                { model | saved = List.filter (\saved -> saved.name /= name) model.saved, deleting = Nothing }
+
+            else
+                { model | deleting = Just name }
 
         Paint.Types.SpriteButton name scale ->
             openSprite windowSize scale name model
@@ -1618,8 +1635,8 @@ title closeApp model width =
 space that's left. `mouse` is where the mouse is in the window, if it is over it: the canvas
 shows what the brush would paint there.
 -}
-view : UiId -> Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
-view closeApp windowSize mouse usages model =
+view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
+view closeApp lazyCache windowSize mouse usages model =
     let
         box =
             boxSize windowSize
@@ -1631,7 +1648,7 @@ view closeApp windowSize mouse usages model =
             , Ui.row gap
                 [ sidebar usages model
                 , if model.picking then
-                    picker box model
+                    picker lazyCache box model
 
                   else
                     canvasView box (Maybe.map (Coord.minus boxTopLeft) mouse) model
@@ -2049,8 +2066,8 @@ colorSlider model channel =
 
 {-| What Load shows in the canvas' place, as big: the saved pictures and the sprites.
 -}
-picker : Coord Units.UiPixels -> Model -> Ui.Element UiId
-picker box model =
+picker : Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+picker lazyCache box model =
     let
         width =
             Units.ui (Coord.xRaw box)
@@ -2065,11 +2082,24 @@ picker box model =
                         Ui.leftAndRight width
                             (Ui.button
                                 { id = UiId.Paint (Paint.Types.SavedButton picture.name), pad = Ui.padXY 8 3 }
-                                (Ui.text picture.name)
+                                (Ui.row 8
+                                    [ Ui.lazy2 lazyCache thumbnail ( picture.width, picture.height ) picture.file
+                                    , Ui.column 0
+                                        [ Ui.text picture.name
+                                        , Ui.colorText Color.dimTextColor
+                                            (String.fromInt picture.width ++ " × " ++ String.fromInt picture.height)
+                                        ]
+                                    ]
+                                )
                             )
                             (Ui.button
                                 { id = UiId.Paint (Paint.Types.DeleteButton picture.name), pad = Ui.padXY 8 3 }
-                                (Ui.text "Delete")
+                                (if model.deleting == Just picture.name then
+                                    Ui.colorText Color.errorColor "Click again to delete"
+
+                                 else
+                                    Ui.text "Delete"
+                                )
                             )
                     )
                     model.saved
@@ -2092,6 +2122,78 @@ picker box model =
                 :: List.map sprite SpritePictures.all
             )
         )
+
+
+{-| How big the biggest thumbnail is, in UI pixels.
+-}
+thumbnailSize : Coord Units.UiPixels
+thumbnailSize =
+    Coord.xy 96 60
+
+
+{-| A small saved picture, of this size and in this file, in the middle of `thumbnailSize`. Slow to
+make, as the whole file is decoded, so it goes through Ui.lazy2.
+-}
+thumbnail : ( Int, Int ) -> LargeData Bytes -> Ui.Element UiId
+thumbnail ( width, height ) file =
+    let
+        ( maxWidth, maxHeight ) =
+            Coord.toTuple thumbnailSize
+
+        -- Every `step`th pixel, so that the picture is at most twice as big as its thumbnail.
+        step =
+            max 1 (max (width // (2 * maxWidth)) (height // (2 * maxHeight)))
+
+        small =
+            { width = (width + step - 1) // step, height = (height + step - 1) // step }
+
+        scale =
+            min (toFloat maxWidth / toFloat small.width) (toFloat maxHeight / toFloat small.height)
+
+        size =
+            Coord.xy (round (toFloat small.width * scale)) (round (toFloat small.height * scale))
+    in
+    case WebP.decode (LargeData.get file) of
+        Just picture ->
+            let
+                pixels =
+                    (WebP.toPixels picture).pixels
+
+                image =
+                    Image.fromPixels
+                        { width = small.width
+                        , height = small.height
+                        , pixels =
+                            Array.initialize (small.width * small.height)
+                                (\i ->
+                                    Array.get (i // small.width * step * width + modBy small.width i * step) pixels
+                                        |> Maybe.withDefault 0
+                                )
+                        }
+            in
+            Ui.center { size = thumbnailSize }
+                (Ui.inFront
+                    [ ( Coord.origin
+                      , Ui.triangles { size = size, triangles = Sprite.rectangle (Color.checkerColor True) { topLeft = Coord.origin, bottomRight = size } Coord.origin size }
+                      )
+                    , ( Coord.origin
+                      , Ui.image
+                            { size = size
+                            , scale = scale
+                            , image = image
+                            , sampling =
+                                if scale > 1 then
+                                    Sprite.Nearest
+
+                                else
+                                    Sprite.Linear
+                            }
+                      )
+                    ]
+                )
+
+        Nothing ->
+            Ui.center { size = thumbnailSize } (Ui.text "?")
 
 
 sizeButton : Model -> ( Int, Int ) -> Ui.Element UiId
@@ -2152,7 +2254,7 @@ brushButton model radius =
         (radius == model.brush)
         (Ui.triangles
             { size = Coord.xy swatchSize swatchSize
-            , triangles = Sprite.circle Color.textColor 1 ( s / 2, s / 2 ) (clamp 1 (s / 2) (toFloat radius + 0.5))
+            , triangles = Sprite.circle Color.textColor 1 ( s / 2, s / 2 ) (min (s / 2) (toFloat radius + 1))
             }
         )
 

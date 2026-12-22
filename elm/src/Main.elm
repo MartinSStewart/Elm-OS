@@ -4907,7 +4907,7 @@ appConfig app model =
 
         UiId.PaintApp ->
             { name = "Paint"
-            , view = \size -> Paint.view closeButton size (mouseInWindow UiId.PaintApp model) (shownUsages Drawing.Painted model) model.paint
+            , view = \size -> Paint.view closeButton model.lazyCache size (mouseInWindow UiId.PaintApp model) (shownUsages Drawing.Painted model) model.paint
             , limits = Paint.limits
             }
 

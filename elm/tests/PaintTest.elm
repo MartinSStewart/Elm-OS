@@ -72,15 +72,27 @@ suite =
                     opened =
                         Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SavedButton "Picture 1") cleared)
 
+                    delete model =
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.DeleteButton "Picture 1") model)
+
+                    asked =
+                        delete cleared
+
+                    -- Something else clicked in between: it asks again.
+                    askedAgain =
+                        Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.UndoButton asked) |> delete
+
                     deleted =
-                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.DeleteButton "Picture 1") cleared)
+                        delete askedAgain
                 in
                 Expect.equal
-                    { names = [ "Picture 1" ], cleared = False, opened = True, undone = False, forgotten = [], chunksKept = True }
+                    { names = [ "Picture 1" ], cleared = False, opened = True, undone = False, asked = 1, askedAgain = 1, forgotten = [], chunksKept = True }
                     { names = List.map .name saved.saved
                     , cleared = black cleared 100 100
                     , opened = black opened 100 100
                     , undone = black (Paint.undo opened) 100 100
+                    , asked = List.length asked.saved
+                    , askedAgain = List.length askedAgain.saved
                     , forgotten = List.map .name deleted.saved
                     , chunksKept = Dict.size saved.pixels == Dict.size (Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.ClearButton saved)).pixels
                     }
