@@ -1,6 +1,7 @@
 module ScreenshotViewerTest exposing (suite)
 
 import Expect
+import Keyboard
 import LargeData exposing (LargeData)
 import Quantity
 import ScreenshotViewer
@@ -50,6 +51,24 @@ suite =
                     , ( ScreenshotViewer.NoOutMsg, ( Just 1, ScreenshotViewer.DeleteScreenshot 2 ) )
                     ]
                     [ delete 0, delete 2 ]
+            )
+        , Test.test "opens on the newest, and the arrow keys go through the list, no further than its ends"
+            (\_ ->
+                let
+                    press key ( model, _ ) =
+                        ScreenshotViewer.onKey scale (screenshots ()) TestEvent.event { key = key, repeat = False } model
+
+                    opened =
+                        ScreenshotViewer.onAppOpen scale (screenshots ()) TestEvent.event ScreenshotViewer.init
+                in
+                [ opened
+                , opened |> press Keyboard.ArrowUp
+                , opened |> press Keyboard.ArrowDown
+                , opened |> press Keyboard.End
+                , opened |> press Keyboard.End |> press Keyboard.ArrowDown
+                ]
+                    |> List.map (\( model, _ ) -> model.selected)
+                    |> Expect.equal [ Just 0, Just 0, Just 1, Just 2, Just 2 ]
             )
         , Test.test "a click on something else in between takes the first press of Delete back"
             (\_ ->

@@ -86,6 +86,7 @@ module Ui exposing
     , rowFromRight
     , screenshotSize
     , screenshotView
+    , scrollToShow
     , scrollViewportTo
     , scrolls
     , selectableButton
@@ -1164,6 +1165,28 @@ scrollTo viewportHeight contentSize pixels state =
             Units.ui (negate pixels) |> clampScroll viewportHeight contentSize
     in
     { state | offset = offset, target = offset, momentum = 0 }
+
+
+{-| Scrolls a viewport as little as it takes to show the part of its content from `top` to
+`bottom` (UI pixels from the top of the content). `height` is the viewport's height.
+-}
+scrollToShow : id -> { top : Int, bottom : Int, height : Int } -> Model id -> Model id
+scrollToShow id { top, bottom, height } model =
+    let
+        state : ViewportModel
+        state =
+            getViewport id model
+
+        -- How far down it is scrolled, or on its way to.
+        down : Float
+        down =
+            scrolled state.target
+
+        shown : Float
+        shown =
+            clamp (toFloat (bottom - height)) (toFloat top) down
+    in
+    insertElement id (ViewportState { state | target = Units.ui (negate shown), momentum = 0 }) model
 
 
 onWheel : id -> Scroll.By -> Element id -> Model id -> Model id

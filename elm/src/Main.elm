@@ -847,12 +847,23 @@ saveScreenshot : Model -> Model
 saveScreenshot model =
     case model.takingScreenshot of
         Just { recording } ->
-            { model
-                | takingScreenshot = Nothing
-                , screenshots =
+            let
+                screenshots : List (LargeData Ui.Screenshot)
+                screenshots =
                     LargeData.set { nodes = recording.nodes, frame = NonemptyArray.head recording.frames }
                         :: model.screenshots
-                , screenshotViewer = ScreenshotViewer.screenshotAdded model.screenshotViewer
+            in
+            { model
+                | takingScreenshot = Nothing
+                , screenshots = screenshots
+                , screenshotViewer =
+                    ScreenshotViewer.screenshotAdded
+                        { isOpen = appIsOpen UiId.ScreenshotViewerApp model
+                        , scale = Display.uiScale (displayOf UiId.ScreenshotViewerApp model)
+                        , window = appUiSize UiId.ScreenshotViewerApp model
+                        }
+                        screenshots
+                        model.screenshotViewer
             }
 
         Nothing ->
@@ -4766,11 +4777,16 @@ screenshotViewerApp model =
                     ( { model2 | screenshots = List.take index model2.screenshots ++ List.drop (index + 1) model2.screenshots }
                     , []
                     )
+
+                ScreenshotViewer.ShowInList part ->
+                    ( { model2 | uiState = Ui.scrollToShow (UiId.ScreenshotViewer ScreenshotViewer.Types.PreviewList) part model2.uiState }
+                    , []
+                    )
     , handlers =
-        { onAppOpen = ScreenshotViewer.onAppOpen
+        { onAppOpen = ScreenshotViewer.onAppOpen (Display.uiScale (displayOf UiId.ScreenshotViewerApp model)) model.screenshots
         , onAppClose = ScreenshotViewer.onAppClose
         , onClick = ScreenshotViewer.onClick (Display.uiScale (displayOf UiId.ScreenshotViewerApp model)) model.screenshots
-        , onKey = ScreenshotViewer.onKey
+        , onKey = ScreenshotViewer.onKey (Display.uiScale (displayOf UiId.ScreenshotViewerApp model)) model.screenshots
         , onTextInput = ScreenshotViewer.onTextInput
         }
     }

@@ -31,6 +31,7 @@ blocks they are; below that, they are blended (`Sprite.Linear`).
 import App
 import Color
 import Coord exposing (Coord)
+import Keyboard
 import LargeData exposing (LargeData)
 import ScreenshotViewer.Types
 import Sprite
@@ -105,6 +106,13 @@ buttonPadding =
     4
 
 
+{-| Each preview's button is this tall, whatever the shape of the picture.
+-}
+previewHeight : Int
+previewHeight =
+    Coord.yRaw previewSize + 2 * buttonPadding
+
+
 {-| The list of previews is this wide, its viewport's outline and scroll bar and all.
 -}
 listWidth : Int
@@ -131,11 +139,22 @@ areaSize window =
 -- UPDATE
 
 
-{-| A screenshot was added at the front of the list: the one shown is one place further on.
+{-| A screenshot was added at the front of the list (given with it): the one shown is one place
+further on, and if none was, or the viewer isn't open, it shows the new one.
 -}
-screenshotAdded : Model -> Model
-screenshotAdded model =
-    { model | selected = Maybe.map ((+) 1) model.selected }
+screenshotAdded : { isOpen : Bool, scale : Units.UiScale, window : Coord Units.UiPixels } -> List (LargeData Ui.Screenshot) -> Model -> Model
+screenshotAdded { isOpen, scale, window } screenshots model =
+    if isOpen then
+        case model.selected of
+            Just index ->
+                { model | selected = Just (index + 1) }
+
+            Nothing ->
+                select scale (areaSize window) screenshots 0 model
+
+    else
+        -- Its window has no size yet: `onAppOpen` picks the newest.
+        { model | selected = Nothing }
 
 
 {-| What the screenshot viewer asks of the OS.
@@ -144,20 +163,30 @@ type OutMsg
     = NoOutMsg
     | -- Drop the screenshot at this place in Main's list.
       DeleteScreenshot Int
+    | -- The list of previews scrolls to show this part of it (UI pixels).
+      ShowInList { top : Int, bottom : Int, height : Int }
 
 
-{-| The window opened: a drag doesn't carry over from before it closed.
+{-| The window opened: with nothing picked, it shows the newest screenshot. Takes what `onClick`
+does.
 -}
-onAppOpen : App.Event -> Model -> ( Model, OutMsg )
-onAppOpen _ model =
-    ( { model | dragging = False }, NoOutMsg )
+onAppOpen : Units.UiScale -> List (LargeData Ui.Screenshot) -> App.Event -> Model -> ( Model, OutMsg )
+onAppOpen scale screenshots event model =
+    ( case model.selected of
+        Just _ ->
+            { model | dragging = False }
+
+        Nothing ->
+            select scale (areaSize event.size) screenshots 0 { model | dragging = False }
+    , NoOutMsg
+    )
 
 
 {-| The window closed: a drag in progress ends.
 -}
 onAppClose : App.Event -> Model -> ( Model, OutMsg )
 onAppClose _ model =
-    ( { model | dragging = False }, NoOutMsg )
+    ( { model | dragging = False, deleting = False }, NoOutMsg )
 
 
 {-| A click on one of the viewer's buttons. Takes the UI scale of the screen the viewer is
@@ -212,9 +241,86 @@ select scale area screenshots index model =
             { model | selected = Nothing }
 
 
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
-onKey _ _ model =
-    ( model, NoOutMsg )
+{-| A key: the arrows, Home and End pick another screenshot, and the others are the buttons'
+(+ and - zoom, 1 is 100%, 0 is Fit, and Delete, pressed twice, deletes). Takes what `onClick`
+does.
+-}
+onKey : Units.UiScale -> List (LargeData Ui.Screenshot) -> App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey scale screenshots event press model =
+    let
+        button id =
+            onClick scale screenshots event id model
+
+        -- `by` places down the list, or the first one with nothing picked.
+        move by =
+            pick (Maybe.map ((+) by) model.selected |> Maybe.withDefault 0)
+
+        pick index =
+            let
+                picked =
+                    select scale (areaSize event.size) screenshots index { model | deleting = False }
+            in
+            ( picked
+            , case picked.selected of
+                Just shown ->
+                    ShowInList
+                        { top = shown * (previewHeight + gap)
+                        , bottom = shown * (previewHeight + gap) + previewHeight
+                        , height = Coord.yRaw (areaSize event.size)
+                        }
+
+                Nothing ->
+                    NoOutMsg
+            )
+    in
+    if event.ctrl || event.alt then
+        ( model, NoOutMsg )
+
+    else
+        case press.key of
+            Keyboard.ArrowUp ->
+                move -1
+
+            Keyboard.ArrowLeft ->
+                move -1
+
+            Keyboard.ArrowDown ->
+                move 1
+
+            Keyboard.ArrowRight ->
+                move 1
+
+            Keyboard.Home ->
+                pick 0
+
+            Keyboard.End ->
+                pick (List.length screenshots - 1)
+
+            Keyboard.Delete ->
+                if press.repeat then
+                    ( model, NoOutMsg )
+
+                else
+                    button ScreenshotViewer.Types.DeleteButton
+
+            Keyboard.Character "-" ->
+                button ScreenshotViewer.Types.ZoomOutButton
+
+            Keyboard.Character "+" ->
+                button ScreenshotViewer.Types.ZoomInButton
+
+            Keyboard.Character "=" ->
+                -- + without shift.
+                button ScreenshotViewer.Types.ZoomInButton
+
+            Keyboard.Character "1" ->
+                button ScreenshotViewer.Types.ActualSizeButton
+
+            Keyboard.Character "0" ->
+                button ScreenshotViewer.Types.FitButton
+
+            _ ->
+                ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> ScreenshotViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
@@ -391,8 +497,8 @@ view closeApp scale window screenshots model =
                     gap
                     [ headerButton ScreenshotViewer.Types.ZoomOutButton "-"
                     , headerButton ScreenshotViewer.Types.ZoomInButton "+"
-                    , headerButton ScreenshotViewer.Types.ActualSizeButton "100%"
-                    , headerButton ScreenshotViewer.Types.FitButton "Fit"
+                    , headerButton ScreenshotViewer.Types.ActualSizeButton "100% (1)"
+                    , headerButton ScreenshotViewer.Types.FitButton "Fit (0)"
                     , Ui.el
                         { pad = Ui.padXY 6 3, style = Ui.NoBorderOrFill }
                         (text
@@ -502,10 +608,12 @@ preview scale model index screenshot =
     Ui.selectableButton
         { id = UiId.ScreenshotViewer (ScreenshotViewer.Types.Preview index), pad = Ui.padXY buttonPadding buttonPadding }
         (model.selected == Just index)
-        (Ui.triangles
-            { size = size
-            , triangles = pictureTriangles scale zoom ( 0, 0 ) size screenshot
-            }
+        (Ui.center { size = previewSize }
+            (Ui.triangles
+                { size = size
+                , triangles = pictureTriangles scale zoom ( 0, 0 ) size screenshot
+                }
+            )
         )
 
 
