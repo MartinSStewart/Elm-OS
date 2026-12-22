@@ -424,12 +424,16 @@ gotPage result page =
         json decoder use =
             case result of
                 Ok response ->
-                    case Effect.bodyToString response.body |> Maybe.map (Json.Decode.decodeString decoder) of
-                        Just (Ok value) ->
-                            use value
+                    if response.status == 429 then
+                        failed "Wikipedia is getting too many requests from this network. Try again in a minute (Ctrl+R)."
 
-                        _ ->
-                            failed ("Wikipedia's answer couldn't be read (" ++ String.fromInt response.status ++ ").")
+                    else
+                        case Effect.bodyToString response.body |> Maybe.map (Json.Decode.decodeString decoder) of
+                            Just (Ok value) ->
+                                use value
+
+                            _ ->
+                                failed ("Wikipedia's answer couldn't be read (" ++ String.fromInt response.status ++ ").")
 
                 Err error ->
                     failed (Effect.httpErrorToString error)
@@ -622,6 +626,9 @@ view closeApp lazyCache windowSize model =
                 [ stepButton Wikipedia.Types.BackButton "< Back" model.back
                 , stepButton Wikipedia.Types.ForwardButton "Forward >" model.forward
                 , button Wikipedia.Types.RandomButton "Random article"
+
+                -- The last in a row takes the rest of its width.
+                , Ui.fixed2 Ui.empty
                 ]
             , Ui.viewport2
                 (UiId.Wikipedia (Wikipedia.Types.PageViewport model.page.number))
@@ -716,7 +723,9 @@ pageContent lazyCache state =
         Article article ->
             Ui.column2
                 0
-                (text Color.textColor Sprite.Bold article.title
+                (Ui.customText2
+                    Sprite.Big
+                    [ { text = article.title, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
                     :: List.map (viewBlock lazyCache article.images) article.blocks
                 )
 

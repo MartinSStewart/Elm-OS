@@ -192,7 +192,8 @@ decodeRandom =
 -- ARTICLES
 
 
-{-| An article's blocks and pictures. It ends before its notes and references.
+{-| An article's blocks and pictures. Its first paragraph is at the top, and it ends before
+its notes and references.
 -}
 articleContents : String -> String -> WebViewer.Page.Contents
 articleContents path html =
@@ -201,7 +202,57 @@ articleContents path html =
         contents =
             WebViewer.Page.readWithout isLeftOut (pageUrl path) html
     in
-    { contents | blocks = beforeReferences contents.blocks }
+    { contents | blocks = leadFirst (beforeReferences contents.blocks) }
+
+
+{-| The first paragraph moved above what comes before it, which is mostly the infobox: a long
+table and pictures, to scroll past to find out what the article is about.
+-}
+leadFirst : List WebViewer.Types.Block -> List WebViewer.Types.Block
+leadFirst blocks =
+    moveLead [] blocks
+
+
+moveLead : List WebViewer.Types.Block -> List WebViewer.Types.Block -> List WebViewer.Types.Block
+moveLead before blocks =
+    case blocks of
+        [] ->
+            List.reverse before
+
+        block :: rest ->
+            case block of
+                WebViewer.Types.TextBlock textBlock ->
+                    if isParagraph textBlock then
+                        WebViewer.Types.TextBlock { textBlock | spaceBefore = True } :: List.reverse before ++ rest
+
+                    else
+                        moveLead (block :: before) rest
+
+                WebViewer.Types.ImageBlock _ ->
+                    moveLead (block :: before) rest
+
+
+{-| A paragraph of prose: long, and on one line, which a table's rows aren't.
+-}
+isParagraph : { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span } -> Bool
+isParagraph textBlock =
+    case textBlock.kind of
+        WebViewer.Types.Paragraph ->
+            let
+                string : String
+                string =
+                    String.concat (List.map .text textBlock.spans)
+            in
+            String.length string >= 150 && not (String.contains "\n" string)
+
+        WebViewer.Types.BigHeading ->
+            False
+
+        WebViewer.Types.Heading ->
+            False
+
+        WebViewer.Types.Preformatted ->
+            False
 
 
 beforeReferences : List WebViewer.Types.Block -> List WebViewer.Types.Block
