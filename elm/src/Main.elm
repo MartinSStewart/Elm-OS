@@ -5603,7 +5603,7 @@ appEvent app model =
 
 
 {-| The app keys go to: the one an element of has the focus, or with nothing focused, the
-one under the mouse.
+one under the mouse. None if there is no room for its window (`windows`).
 -}
 keyTarget : Model -> Maybe UiId.App
 keyTarget model =
@@ -5616,7 +5616,7 @@ keyTarget model =
     )
         |> Maybe.andThen
             (\app ->
-                if appIsOpen app model then
+                if shownOn (displayOf app model) app model then
                     Just app
 
                 else
