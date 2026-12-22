@@ -439,6 +439,67 @@ editing =
                     |> (\editor -> ( CodeEditor.text editor, editor.cursorPosition ))
                     |> Expect.equal ( "a = 1\nb", 3 )
             )
+        , Test.test "Ctrl+/ makes the selected lines comments, lined up, and back"
+            (\_ ->
+                let
+                    commented : CodeEditor.Model
+                    commented =
+                        CodeEditor.withText "a =\n    f\n\n        x\nb"
+                            |> CodeEditor.select style 6 17
+                            |> pressCtrl (Keyboard.Character "/")
+                in
+                ( CodeEditor.text commented
+                , CodeEditor.selectedText commented
+                , CodeEditor.text (pressCtrl (Keyboard.Character "/") commented)
+                )
+                    |> Expect.equal ( "a =\n    -- f\n\n    --     x\nb", "  -- f\n\n    --   ", "a =\n    f\n\n        x\nb" )
+            )
+        , Test.test "Ctrl+D writes the line, or the selection, again"
+            (\_ ->
+                let
+                    line : CodeEditor.Model
+                    line =
+                        CodeEditor.withText "ab\ncd" |> CodeEditor.select style 1 1 |> pressCtrl (Keyboard.Character "d")
+
+                    selection : CodeEditor.Model
+                    selection =
+                        CodeEditor.withText "abc" |> CodeEditor.select style 0 2 |> pressCtrl (Keyboard.Character "d")
+                in
+                ( ( CodeEditor.text line, line.cursorPosition )
+                , ( CodeEditor.text selection, selection.cursorPosition, CodeEditor.selectedText selection )
+                )
+                    |> Expect.equal ( ( "ab\nab\ncd", 4 ), ( "ababc", 4, "ab" ) )
+            )
+        , Test.test "moveLines moves the line up and down, but not out of the text"
+            (\_ ->
+                let
+                    start : CodeEditor.Model
+                    start =
+                        CodeEditor.withText "a\nbb\nccc" |> CodeEditor.select style 3 3
+
+                    move : Bool -> CodeEditor.Model -> CodeEditor.Model
+                    move up editor =
+                        CodeEditor.moveLines style { up = up } editor
+
+                    seen : CodeEditor.Model -> ( String, Int )
+                    seen editor =
+                        ( CodeEditor.text editor, editor.cursorPosition )
+                in
+                List.map seen [ move True start, move True (move True start), move False start, move False (move False start) ]
+                    |> Expect.equal [ ( "bb\na\nccc", 1 ), ( "bb\na\nccc", 1 ), ( "a\nccc\nbb", 7 ), ( "a\nccc\nbb", 7 ) ]
+            )
+        , Test.test "moveLines moves every selected line, and not over the hidden imports"
+            (\_ ->
+                let
+                    editor : CodeEditor.Model
+                    editor =
+                        CodeEditor.withText "module A exposing (a)\n\nimport B\n\n\na = 1\nb = 2\nc = 3" |> CodeEditor.select style 34 44
+                in
+                ( CodeEditor.text (CodeEditor.moveLines style { up = False } editor)
+                , CodeEditor.text (CodeEditor.moveLines style { up = True } editor) == CodeEditor.text editor
+                )
+                    |> Expect.equal ( "module A exposing (a)\n\nimport B\n\n\nc = 3\na = 1\nb = 2", True )
+            )
         , Test.test "a change and its undo leave it saved"
             (\_ ->
                 CodeEditor.withText "a"
@@ -453,6 +514,8 @@ key : Fuzz.Fuzzer ( Bool, Bool, Keyboard.Key )
 key =
     Fuzz.oneOfValues
         [ ( False, False, Keyboard.Character "x" )
+        , ( True, False, Keyboard.Character "/" )
+        , ( True, False, Keyboard.Character "d" )
         , ( False, False, Keyboard.Enter )
         , ( False, False, Keyboard.Backspace )
         , ( False, False, Keyboard.Delete )

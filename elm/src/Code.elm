@@ -606,8 +606,8 @@ onKey typeCheck event press model =
 
 {-| A key for the code (with the Alt+Enter menu closed): Ctrl+Up and Down pick a
 suggestion while any show, Tab takes it, Ctrl+S saves, Ctrl+F finds, Alt+Enter shows the
-menu, and Alt+Shift+Left and Right go through the cursor's history. The rest go to the text
-box.
+menu, Alt+Shift+Left and Right go through the cursor's history, and Alt+Shift+Up and Down
+move the line. The rest go to the text box.
 -}
 textBoxKey : TypeCheck.TypeCheckCache -> CodeEditor.Style -> App.Event -> Keyboard.Key -> Model -> ( Model, OutMsg )
 textBoxKey typeCheck boxStyle event key model =
@@ -660,6 +660,21 @@ textBoxKey typeCheck boxStyle event key model =
 
             else if event.alt && event.shift && key == Keyboard.ArrowRight then
                 changed (cursorForward boxStyle event.uiState reset)
+
+            else if event.alt && event.shift && (key == Keyboard.ArrowUp || key == Keyboard.ArrowDown) then
+                changed
+                    ( reset
+                    , Ui.insertElement
+                        (UiId.Code Code.Types.Input)
+                        (Ui.CodeEditorState
+                            (CodeEditor.moveLines
+                                boxStyle
+                                { up = key == Keyboard.ArrowUp }
+                                (Ui.getCodeEditor (UiId.Code Code.Types.Input) event.uiState)
+                            )
+                        )
+                        event.uiState
+                    )
 
             else
                 ( reset, NoOutMsg )

@@ -24,6 +24,7 @@ module CodeEditor exposing
     , mouseDown
     , mouseDownMove
     , mouseUp
+    , moveLines
     , nextMatch
     , noUnderlines
     , overScrollbar
@@ -60,7 +61,9 @@ keeps the changes made, not copies of the text.
 The keys are the text editor's: Enter, Tab (four spaces), Up and Down (by rows, keeping
 the column), Page Up and Page Down, Home and End (of the line; with Ctrl, of the text),
 Ctrl with Left, Right, Backspace or Delete (a word at a time), Ctrl+Shift+J (join lines),
-Ctrl+A, C, X, Z, Y and Shift+Z. Shift with any move selects.
+Ctrl+A, C, X, Z, Y and Shift+Z. Shift with any move selects. And IntelliJ's: Ctrl+/ (make
+the lines comments, or code again), Ctrl+D (the line or the selection twice), and `moveLines`,
+which the Code app gives Alt+Shift+Up and Down.
 
 -}
 
@@ -1289,6 +1292,212 @@ leadingSpaces string =
         |> Tuple.first
 
 
+{-| The first and last of the lines the selection touches (not the last one if the selection
+ends at its very start), or the cursor's line.
+-}
+selectedLines : Model -> ( Int, Int )
+selectedLines model =
+    let
+        ( first, _ ) =
+            CodeEditor.Document.position (selectionMin model) model.document
+
+        ( last, lastColumn ) =
+            CodeEditor.Document.position (selectionMax model) model.document
+    in
+    ( first
+    , if lastColumn == 0 && last > first then
+        last - 1
+
+      else
+        last
+    )
+
+
+{-| Makes changes (in order, none overlapping), as one step to undo, keeping the cursor and
+the selection on the same text. Text put in where one of them is goes before it.
+-}
+changeAround : List ( Int, Int, String ) -> Model -> Model
+changeAround ranges model =
+    let
+        moved : Int -> Int
+        moved index =
+            List.foldl
+                (\( from, to, inserted ) acc ->
+                    if index >= to then
+                        acc + String.length inserted - (to - from)
+
+                    else
+                        acc - max 0 (index - from)
+                )
+                index
+                ranges
+
+        cursor : Int
+        cursor =
+            moved model.cursorPosition
+    in
+    change
+        ranges
+        { cursorPosition = cursor, cursorSize = moved (model.cursorPosition + model.cursorSize) - cursor }
+        model
+
+
+{-| Ctrl+/: makes the selected lines (or the cursor's) comments, or, if they all are
+already, code again. Blank lines stay as they are.
+-}
+toggleComments : Model -> Model
+toggleComments model =
+    let
+        ( first, last ) =
+            selectedLines model
+
+        -- Each line's start, its text and how many blanks it starts with.
+        written : List { start : Int, text : String, blanks : Int }
+        written =
+            CodeEditor.Document.lines first (last - first + 1) model.document
+                |> List.filterMap
+                    (\( n, l ) ->
+                        if String.trim l.text == "" then
+                            Nothing
+
+                        else
+                            Just
+                                { start = CodeEditor.Document.lineStart n model.document
+                                , text = l.text
+                                , blanks = List.length (takeWhileBlank (String.toList l.text))
+                                }
+                    )
+
+        -- The dashes line up, at the line that is indented least.
+        column : Int
+        column =
+            List.map .blanks written |> List.minimum |> Maybe.withDefault 0
+    in
+    if List.all (\l -> String.startsWith "--" (String.dropLeft l.blanks l.text)) written then
+        changeAround
+            (List.map
+                (\l ->
+                    ( l.start + l.blanks
+                    , l.start
+                        + l.blanks
+                        + (if String.startsWith "-- " (String.dropLeft l.blanks l.text) then
+                            3
+
+                           else
+                            2
+                          )
+                    , ""
+                    )
+                )
+                written
+            )
+            model
+
+    else
+        changeAround (List.map (\l -> ( l.start + column, l.start + column, "-- " )) written) model
+
+
+{-| Ctrl+D: the selection a second time after itself, selected, or without one, the cursor's
+line again under it, with the cursor in the new one.
+-}
+duplicate : Model -> Model
+duplicate model =
+    if model.cursorSize == 0 then
+        let
+            ( line, _ ) =
+                CodeEditor.Document.position model.cursorPosition model.document
+
+            lineText : String
+            lineText =
+                (CodeEditor.Document.line line model.document).text
+
+            length : Int
+            length =
+                String.length lineText
+
+            end : Int
+            end =
+                CodeEditor.Document.lineStart line model.document + length
+        in
+        change
+            [ ( end, end, "\n" ++ lineText ) ]
+            { cursorPosition = model.cursorPosition + length + 1, cursorSize = 0 }
+            model
+
+    else
+        let
+            copy : String
+            copy =
+                selectedText model
+        in
+        change
+            [ ( selectionMax model, selectionMax model, copy ) ]
+            { cursorPosition = model.cursorPosition + String.length copy, cursorSize = model.cursorSize }
+            model
+
+
+{-| Swaps the selected lines (or the cursor's) with the line above them, or below, keeping
+the selection on them.
+-}
+moveLines : Style -> { up : Bool } -> Model -> Model
+moveLines style { up } model0 =
+    let
+        model : Model
+        model =
+            fitted style model0
+
+        ( first, last ) =
+            selectedLines model
+
+        textOf : Int -> Int -> String
+        textOf from to =
+            CodeEditor.Document.lines from (to - from + 1) model.document
+                |> List.map (\( _, l ) -> l.text)
+                |> String.join "\n"
+
+        moving : String
+        moving =
+            textOf first last
+
+        -- Swaps two texts next to each other: `above` starts on line `from`.
+        swap : Int -> String -> String -> Int -> Model
+        swap from above below cursorMoves =
+            let
+                start : Int
+                start =
+                    CodeEditor.Document.lineStart from model.document
+            in
+            change
+                [ ( start, start + String.length above + 1 + String.length below, below ++ "\n" ++ above ) ]
+                { cursorPosition = model.cursorPosition + cursorMoves, cursorSize = model.cursorSize }
+                model
+    in
+    scrollToCursor style
+        (if up then
+            if first <= hiddenLines model.document then
+                model
+
+            else
+                let
+                    above : String
+                    above =
+                        textOf (first - 1) (first - 1)
+                in
+                swap (first - 1) above moving (negate (String.length above) - 1)
+
+         else if last >= CodeEditor.Document.lineCount model.document - 1 then
+            model
+
+         else
+            let
+                below : String
+                below =
+                    textOf (last + 1) (last + 1)
+            in
+            swap first moving below (String.length below + 1)
+        )
+
+
 {-| Join Lines (Ctrl+Shift+J): the line break after the cursor's line goes, and so does the
 next line's indentation, leaving one space between the two (none if either side is empty
 or the first ends in a space). With a selection, every line it touches is joined into one
@@ -1433,6 +1642,12 @@ keyMsg style ctrl shift key model0 =
 
             Keyboard.Character "a" ->
                 ( { model | cursorPosition = length, cursorSize = shownStart document - length }, TextInput.NoOutMsg )
+
+            Keyboard.Character "/" ->
+                edit (toggleComments model)
+
+            Keyboard.Character "d" ->
+                edit (duplicate model)
 
             Keyboard.Character "J" ->
                 if shift then
