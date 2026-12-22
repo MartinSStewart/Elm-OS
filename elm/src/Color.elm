@@ -699,19 +699,30 @@ chessTargetColor =
     rgb255 60 120 200
 
 
-{-| The Game Boy app's screen: its four shades, from 0, the lightest, to 3.
+{-| The Game Boy app's screen: its four shades, from 0, the lightest, to 3. The brightness and
+the contrast are 0 to 1, and at 0.5 the shades are as they are here.
 -}
-gameBoyShade : Int -> Color
-gameBoyShade shade =
+gameBoyShade : { a | brightness : Float, contrast : Float } -> Int -> Color
+gameBoyShade { brightness, contrast } shade =
+    let
+        adjust : Int -> Int
+        adjust channel =
+            -- From a third to three times as far from the middle, then up or down by up to half.
+            round (127.5 + (toFloat channel - 127.5) * 3 ^ (2 * contrast - 1) + (brightness - 0.5) * 255)
+
+        adjusted : Int -> Int -> Int -> Color
+        adjusted r g b =
+            rgb255 (adjust r) (adjust g) (adjust b)
+    in
     case shade of
         0 ->
-            rgb255 224 232 200
+            adjusted 224 232 200
 
         1 ->
-            rgb255 154 172 122
+            adjusted 154 172 122
 
         2 ->
-            rgb255 84 104 76
+            adjusted 84 104 76
 
         _ ->
-            rgb255 24 32 28
+            adjusted 24 32 28

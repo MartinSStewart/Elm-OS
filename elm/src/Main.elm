@@ -1795,7 +1795,7 @@ step event unnoted =
                 model2 =
                     dragScreenshot model { model | mouse = Coord.xy x y }
                         |> paintStroke model
-                        |> dragGameBoyVolume model
+                        |> dragGameBoySlider model
                         |> dragMap model
                         |> dragChessPiece model
                         |> seekMidi
@@ -1967,14 +1967,15 @@ step event unnoted =
                         , []
                         )
 
-                    ( UiId.GameBoy GameBoy.Types.VolumeSlider, { relativePositionToUi } ) :: _ ->
+                    ( UiId.GameBoy (GameBoy.Types.Slider slider), { relativePositionToUi } ) :: _ ->
                         -- The keys stay the game's.
                         focusOn
                             (Just (UiId.GameBoy GameBoy.Types.Panel))
                             { model
                                 | gameBoy =
-                                    GameBoy.startVolumeDrag
+                                    GameBoy.startDrag
                                         model.time
+                                        slider
                                         (Coord.xRaw (Coord.minus relativePositionToUi cursor))
                                         model.gameBoy
                             }
@@ -2170,7 +2171,7 @@ step event unnoted =
                 , uiState = Ui.onMouseUp model.uiState
                 , mediaViewer = MediaViewer.stopDragging model.mediaViewer |> MediaViewer.stopSeeking
                 , paint = Paint.endStroke model.paint
-                , gameBoy = GameBoy.endVolumeDrag model.gameBoy
+                , gameBoy = GameBoy.endDrag model.gameBoy
                 , map = Map.endDrag model.map
                 , midiViewer = MidiViewer.stopSeeking model.midiViewer
                 , vectorEditor =
@@ -5056,11 +5057,11 @@ seekMidi model =
         model
 
 
-{-| The mouse moved from where `before` has it to where `after` has it: the Game Boy's volume
-slider follows it while it is dragged.
+{-| The mouse moved from where `before` has it to where `after` has it: the Game Boy's
+slider being dragged follows it.
 -}
-dragGameBoyVolume : Model -> Model -> Model
-dragGameBoyVolume before after =
+dragGameBoySlider : Model -> Model -> Model
+dragGameBoySlider before after =
     let
         display : Display
         display =
@@ -5070,7 +5071,7 @@ dragGameBoyVolume before after =
         by =
             Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse) |> Coord.xRaw
     in
-    { after | gameBoy = GameBoy.slideVolumeBy after.time by after.gameBoy }
+    { after | gameBoy = GameBoy.dragBy after.time by after.gameBoy }
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: paints along the

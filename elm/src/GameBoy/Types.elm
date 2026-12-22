@@ -1,4 +1,4 @@
-module GameBoy.Types exposing (UiId(..))
+module GameBoy.Types exposing (Slider(..), UiId(..))
 
 {-| The ids of the Game Boy app's elements: here rather than in GameBoy.elm, as UiId.elm
 imports them and can't import a module that imports it.
@@ -20,5 +20,13 @@ type UiId
     | PauseButton
     | StartOverButton
     | SoundButton
-    | VolumeSlider
+    | Slider Slider
     | Link
+
+
+{-| The sliders over a game.
+-}
+type Slider
+    = Volume
+    | Brightness
+    | Contrast

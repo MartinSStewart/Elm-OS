@@ -8,13 +8,15 @@ module GameBoy exposing
     , Model
     , Notice(..)
     , OutMsg(..)
+    , Picture
     , Playing
     , RequestId(..)
     , SoundChunk
     , addFile
     , audio
     , decodeCatalogue
-    , endVolumeDrag
+    , dragBy
+    , endDrag
     , fullAddress
     , gotHttpRequest
     , init
@@ -29,8 +31,7 @@ module GameBoy exposing
     , onTextInput
     , removeFile
     , requestIdToString
-    , slideVolumeBy
-    , startVolumeDrag
+    , startDrag
     , stringToRequestId
     , textInputStyle
     , view
@@ -85,8 +86,11 @@ type alias Model =
     , playing : Maybe Playing
     , -- The games' own volume, under the computer's.
       volume : SoundVolume.Model
-    , -- Where the mouse is on the volume slider while it drags it: 0 to 1 along it, or past an end.
-      volumeDrag : Maybe Float
+    , -- How the games look, 0 to 1, and 0.5 as they are (Color.gameBoyShade).
+      brightness : Float
+    , contrast : Float
+    , -- The slider the mouse is dragging, and where on it: 0 to 1 along it, or past an end.
+      drag : Maybe { slider : GameBoy.Types.Slider, at : Float }
     , catalogue : Catalogue
     , download : Maybe Download
     , -- Counts the downloads, so an answer to an older request is told apart.
@@ -121,13 +125,19 @@ type alias Playing =
     , machine : Machine
     , isPaused : Bool
     , -- The last whole picture it drew.
-      screen : Maybe Image
+      screen : Maybe Picture
     , -- Emulated time still to do, in the processor's cycles, less than an instruction's worth.
       cyclesLeft : Float
     , -- Samples not yet enough for a SoundChunk, newest first.
       samples : List Float
     , sounds : List SoundChunk
     }
+
+
+{-| What the Game Boy drew, and that with the brightness and contrast.
+-}
+type alias Picture =
+    { drawn : Elmboy.GameBoyScreen, image : Image }
 
 
 type alias SoundChunk =
@@ -188,7 +198,9 @@ init =
     , games = []
     , playing = Nothing
     , volume = SoundVolume.initAt 1
-    , volumeDrag = Nothing
+    , brightness = 0.5
+    , contrast = 0.5
+    , drag = Nothing
     , catalogue = NotLoaded
     , download = Nothing
     , requestCount = 0
@@ -292,8 +304,8 @@ onClick event id before =
         GameBoy.Types.SoundButton ->
             ( { model | volume = SoundVolume.toggleMute event.time model.volume }, TakeFocus )
 
-        GameBoy.Types.VolumeSlider ->
-            -- Main starts a drag (startVolumeDrag).
+        GameBoy.Types.Slider _ ->
+            -- Main starts a drag (startDrag).
             ( model, NoOutMsg )
 
         GameBoy.Types.Link ->
@@ -538,7 +550,7 @@ onFrame elapsed now model =
                 playing
 
             else
-                emulate elapsed playing |> queueSound now
+                emulate (picture model) elapsed playing |> queueSound now
         )
         model
 
@@ -556,8 +568,13 @@ longestFrame =
     Duration.milliseconds 50
 
 
-emulate : Duration -> Playing -> Playing
-emulate elapsed playing =
+picture : Model -> Elmboy.GameBoyScreen -> Picture
+picture model drawn =
+    { drawn = drawn, image = GameBoy.Screen.toImage model drawn }
+
+
+emulate : (Elmboy.GameBoyScreen -> Picture) -> Duration -> Playing -> Playing
+emulate toPicture elapsed playing =
     let
         cycles : Float
         cycles =
@@ -575,7 +592,7 @@ emulate elapsed playing =
         , screen =
             case screen of
                 Just drawn ->
-                    Just (GameBoy.Screen.toImage drawn)
+                    Just (toPicture drawn)
 
                 Nothing ->
                     playing.screen
@@ -683,40 +700,74 @@ audio model =
             Audio.silence
 
 
-{-| The mouse went down on the volume slider, this many UI pixels from its left end: the volume
-goes there, and follows the mouse until the button comes up.
+{-| The mouse went down on a slider, this many UI pixels from its left end: what it sets goes
+there, and follows the mouse until the button comes up.
 -}
-startVolumeDrag : Maybe Time.Posix -> Int -> Model -> Model
-startVolumeDrag now x model =
-    dragVolumeTo now (toFloat (x - sliderMarkRadius) / toFloat sliderTravel) model
+startDrag : Maybe Time.Posix -> GameBoy.Types.Slider -> Int -> Model -> Model
+startDrag now slider x model =
+    dragTo now slider (toFloat (x - sliderMarkRadius) / toFloat (sliderTravel slider)) model
 
 
 {-| The mouse moved this many UI pixels sideways.
 -}
-slideVolumeBy : Maybe Time.Posix -> Int -> Model -> Model
-slideVolumeBy now dx model =
-    case model.volumeDrag of
-        Just at ->
+dragBy : Maybe Time.Posix -> Int -> Model -> Model
+dragBy now dx model =
+    case model.drag of
+        Just { slider, at } ->
             if dx == 0 then
                 model
 
             else
-                dragVolumeTo now (at + toFloat dx / toFloat sliderTravel) model
+                dragTo now slider (at + toFloat dx / toFloat (sliderTravel slider)) model
 
         Nothing ->
             model
 
 
-dragVolumeTo : Maybe Time.Posix -> Float -> Model -> Model
-dragVolumeTo now at model =
-    { model | volumeDrag = Just at, volume = SoundVolume.setLevel now at model.volume }
+dragTo : Maybe Time.Posix -> GameBoy.Types.Slider -> Float -> Model -> Model
+dragTo now slider at before =
+    let
+        model : Model
+        model =
+            { before | drag = Just { slider = slider, at = at } }
+    in
+    case slider of
+        GameBoy.Types.Volume ->
+            { model | volume = SoundVolume.setLevel now at model.volume }
+
+        GameBoy.Types.Brightness ->
+            repaint { model | brightness = snapToMiddle at }
+
+        GameBoy.Types.Contrast ->
+            repaint { model | contrast = snapToMiddle at }
+
+
+{-| The middle leaves the picture as it is, so it is easy to get back to.
+-}
+snapToMiddle : Float -> Float
+snapToMiddle at =
+    if abs (at - 0.5) < 0.04 then
+        0.5
+
+    else
+        clamp 0 1 at
+
+
+{-| Shows the last picture with the brightness and contrast there are now, as a paused game
+doesn't draw a new one.
+-}
+repaint : Model -> Model
+repaint model =
+    updatePlaying
+        (\playing -> { playing | screen = Maybe.map (\{ drawn } -> picture model drawn) playing.screen })
+        model
 
 
 {-| The mouse button came up.
 -}
-endVolumeDrag : Model -> Model
-endVolumeDrag model =
-    { model | volumeDrag = Nothing }
+endDrag : Model -> Model
+endDrag model =
+    { model | drag = Nothing }
 
 
 
@@ -1144,14 +1195,14 @@ usualScale =
     3
 
 
-{-| Room around the screen: the window's title and border, the buttons, the volume, and the keys.
+{-| Room around the screen: the window's title and border, the buttons, the sliders, and the keys.
 -}
 aroundScreen : Coord Units.UiPixels
 aroundScreen =
-    Coord.xy (2 * App.smallWindowPadding + 4) 138
+    Coord.xy (2 * App.smallWindowPadding + 4) 168
 
 
-{-| How big the window can be.
+{-| How big the window can be: at its smallest, wide enough for the row of two sliders.
 -}
 limits : App.Limits
 limits =
@@ -1160,7 +1211,7 @@ limits =
         sizeAt scale =
             Coord.plus aroundScreen (Coord.xy (scale * GameBoy.Screen.width) (scale * GameBoy.Screen.height))
     in
-    { min = sizeAt 2, preferred = sizeAt usualScale, max = sizeAt 6 }
+    { min = Coord.xy 380 (Coord.yRaw (sizeAt 2)), preferred = sizeAt usualScale, max = sizeAt 6 }
 
 
 {-| How the address box looks (Main reads it to select text with the mouse).
@@ -1182,7 +1233,7 @@ view closeApp windowSize model =
             in
             case model.playing of
                 Just playing ->
-                    playingView model.volume playing size
+                    playingView model playing size
 
                 Nothing ->
                     gamesView model target
@@ -1194,15 +1245,15 @@ appButton id label =
     Ui.button2 { id = UiId.GameBoy id, pad = Ui.padXY 6 0 } (Ui.fixed2 label)
 
 
-playingView : SoundVolume.Model -> Playing -> Coord Units.UiPixels -> Ui.Element UiId
-playingView volume playing size =
+playingView : Model -> Playing -> Coord Units.UiPixels -> Ui.Element UiId
+playingView model playing size =
     let
         -- Whole numbers of UI pixels, so every pixel is as big as the others.
         scale : Int
         scale =
             min
                 (Coord.xRaw size // GameBoy.Screen.width)
-                ((Coord.yRaw size - 90) // GameBoy.Screen.height)
+                ((Coord.yRaw size - 120) // GameBoy.Screen.height)
                 |> max 1
 
         screenSize : Coord Units.UiPixels
@@ -1228,16 +1279,24 @@ playingView volume playing size =
             gap
             [ appButton GameBoy.Types.SoundButton
                 (Ui.text
-                    (if volume.muted then
+                    (if model.volume.muted then
                         "Sound on"
 
                      else
                         "Sound off"
                     )
                 )
-            , Ui.fixed2 (volumeSlider (SoundVolume.shownLevel volume))
-            , dimText (SoundVolume.percentText volume)
+            , Ui.fixed2 (viewSlider GameBoy.Types.Volume (SoundVolume.shownLevel model.volume))
+            , dimText (SoundVolume.percentText model.volume)
             ]
+        , Ui.fixed2
+            (Ui.row 6
+                [ Ui.text "Brightness"
+                , viewSlider GameBoy.Types.Brightness model.brightness
+                , Ui.text "Contrast"
+                , viewSlider GameBoy.Types.Contrast model.contrast
+                ]
+            )
         , Ui.fixed2
             (Ui.centerX
                 (Coord.x size)
@@ -1245,7 +1304,7 @@ playingView volume playing size =
                     (UiId.GameBoy GameBoy.Types.Panel)
                     { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
                     (case playing.screen of
-                        Just image ->
+                        Just { image } ->
                             Ui.image { size = screenSize, scale = toFloat scale, image = image, sampling = Sprite.Nearest }
 
                         Nothing ->
@@ -1258,11 +1317,19 @@ playingView volume playing size =
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
 
-{-| How wide the volume slider is, in UI pixels.
+{-| How wide a slider is, in UI pixels.
 -}
-sliderWidth : Int
-sliderWidth =
-    160
+sliderWidth : GameBoy.Types.Slider -> Int
+sliderWidth slider =
+    case slider of
+        GameBoy.Types.Volume ->
+            160
+
+        GameBoy.Types.Brightness ->
+            100
+
+        GameBoy.Types.Contrast ->
+            100
 
 
 sliderHeight : Int
@@ -1275,37 +1342,37 @@ sliderMarkRadius =
     5
 
 
-{-| How far the slider's mark goes from one end to the other.
+{-| How far a slider's mark goes from one end to the other.
 -}
-sliderTravel : Int
-sliderTravel =
-    sliderWidth - 2 * sliderMarkRadius
+sliderTravel : GameBoy.Types.Slider -> Int
+sliderTravel slider =
+    sliderWidth slider - 2 * sliderMarkRadius
 
 
-{-| The volume slider: a line, brighter up to the mark, and the mark at `level` (0 to 1).
+{-| A slider: a line, brighter up to the mark, and the mark at `level` (0 to 1).
 -}
-volumeSlider : Float -> Ui.Element UiId
-volumeSlider level =
+viewSlider : GameBoy.Types.Slider -> Float -> Ui.Element UiId
+viewSlider slider level =
     let
         markX : Int
         markX =
-            round (level * toFloat sliderTravel)
+            round (level * toFloat (sliderTravel slider))
 
         size : Coord Units.UiPixels
         size =
-            Coord.xy sliderWidth sliderHeight
+            Coord.xy (sliderWidth slider) sliderHeight
 
         part : Color -> Coord Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.UiPixels)
         part color =
             Sprite.rectangle color { topLeft = Coord.origin, bottomRight = size }
     in
     Ui.elWithId
-        (UiId.GameBoy GameBoy.Types.VolumeSlider)
+        (UiId.GameBoy (GameBoy.Types.Slider slider))
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
         (Ui.triangles
             { size = size
             , triangles =
-                part (Color.soundSeekBarColor False) (Coord.xy 0 8) (Coord.xy sliderWidth 4)
+                part (Color.soundSeekBarColor False) (Coord.xy 0 8) (Coord.xy (sliderWidth slider) 4)
                     ++ part (Color.soundSeekBarColor True) (Coord.xy 0 8) (Coord.xy (markX + sliderMarkRadius) 4)
                     ++ part Color.textColor (Coord.xy markX 0) (Coord.xy (2 * sliderMarkRadius) sliderHeight)
             }

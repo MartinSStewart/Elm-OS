@@ -7,8 +7,9 @@ Affero General Public License, version 3 or later (licenses/elmboy-LICENSE; see 
 
 Changed for Elm OS in December 2026: elmboy's modules are merged into this one (each is a section
 below; a name that two of them had got its section's name in front), what only its web page used
-is left out, the RAM's first contents don't come from elm/random, and a cartridge has as much
-RAM as its header says.
+is left out, the RAM's first contents don't come from elm/random, a cartridge has as much RAM as
+its header says, and the window layer is drawn from its own first column, with every line as long
+as the screen is wide.
 
 It is written for speed in places, such as the functions that set one field by listing them all.
 
@@ -5123,14 +5124,18 @@ backgroundPixels mapY mapX pixelAmount lcdc mapAddress videoRam =
         tileLineIndex =
             remainderBy tileHeight mapY
 
+        skippedPixels =
+            remainderBy tileWidth mapX
+
+        -- Enough for the pixels after the skipped ones, rounded up to whole tiles.
         tileAmount =
-            (pixelAmount // tileWidth) + 1
+            (skippedPixels + pixelAmount + tileWidth - 1) // tileWidth
 
         pixels =
             fetchTileLines mapAddress lcdc (mapX // tileWidth) (mapY // tileHeight) tileLineIndex tileAmount videoRam
     in
     pixels
-        |> List.drop (remainderBy tileWidth mapX)
+        |> List.drop skippedPixels
         |> List.take pixelAmount
 
 
@@ -5229,15 +5234,13 @@ viewportBackgroundLinePixels screenY scrollY scrollX windowX windowY lcdc vram =
         windowInLine =
             windowEnabled && screenY >= windowY
 
+        -- Where on the screen the window starts: at screenWidth or past it, it is out of sight.
         windowScreenX =
-            if windowX - 7 < 0 then
-                0
+            clamp 0 screenWidth (windowX - 7)
 
-            else
-                windowX - 7
-
+        -- How much of the window is left of the screen.
         windowOffsetX =
-            abs (windowX - 7)
+            max 0 (7 - windowX)
 
         backgroundMapY =
             remainderBy (backgroundMapHeight * tileHeight) (screenY + scrollY)

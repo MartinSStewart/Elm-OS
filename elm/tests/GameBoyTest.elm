@@ -1,7 +1,9 @@
 module GameBoyTest exposing (suite)
 
-import Array
+import Array exposing (Array)
+import Bitwise
 import Bytes exposing (Bytes)
+import Bytes.Decode
 import Bytes.Encode
 import Dict exposing (Dict)
 import Duration
@@ -113,6 +115,100 @@ refuses name body message =
         )
 
 
+{-| A game that puts the window layer (what games draw a status bar with) at `windowX` - 7, its
+first tile black and everything else white, with the background scrolled 5 pixels.
+-}
+windowRom : Int -> Bytes
+windowRom windowX =
+    romWith
+        (List.indexedMap
+            (\i byte -> ( 0x0150 + i, byte ))
+            (List.concat
+                [ -- ld a,n; ldh (register),a for SCX, WX, WY, BGP and LCDC
+                  List.concatMap
+                    (\( register, value ) -> [ 0x3E, value, 0xE0, register ])
+                    [ ( 0x43, 5 ), ( 0x4B, windowX ), ( 0x4A, 0 ), ( 0x47, 0xE4 ), ( 0x40, 0xF1 ) ]
+                , -- ld a,0xFF; ld hl,0x8010; ld b,16
+                  [ 0x3E, 0xFF, 0x21, 0x10, 0x80, 0x06, 0x10 ]
+                , -- ldi (hl),a; dec b; jr nz,-4
+                  [ 0x22, 0x05, 0x20, 0xFC ]
+                , -- ld a,1; ld (0x9C00),a; jr -2
+                  [ 0x3E, 0x01, 0xEA, 0x00, 0x9C, 0x18, 0xFE ]
+                ]
+            )
+        )
+
+
+drawsWindow : String -> Int -> List Int -> Test
+drawsWindow name windowX expected =
+    Test.test name
+        (\() ->
+            let
+                bytes : Array Int
+                bytes =
+                    Bytes.Decode.decode
+                        (Bytes.Decode.loop
+                            ( 32768, [] )
+                            (\( left, before ) ->
+                                if left == 0 then
+                                    Bytes.Decode.succeed (Bytes.Decode.Done before)
+
+                                else
+                                    Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, byte :: before )) Bytes.Decode.unsignedInt8
+                            )
+                        )
+                        (windowRom windowX)
+                        |> Maybe.withDefault []
+                        |> List.reverse
+                        |> Array.fromList
+
+                -- 16 pixels each.
+                batches : List Int
+                batches =
+                    case Elmboy.cartridgeFromBytes bytes of
+                        Just cartridge ->
+                            -- elmboy draws every other frame.
+                            List.foldl
+                                (\_ ( machine, before ) ->
+                                    let
+                                        ( next, _, screen ) =
+                                            Elmboy.emulateCycles 70224 machine |> Elmboy.drainBuffers
+                                    in
+                                    ( next
+                                    , if screen == Nothing then
+                                        before
+
+                                      else
+                                        screen
+                                    )
+                                )
+                                ( Elmboy.gameBoyInit cartridge False, Nothing )
+                                (List.range 1 6)
+                                |> Tuple.second
+                                |> Maybe.map Elmboy.serializePixelBatches
+                                |> Maybe.withDefault []
+
+                        Nothing ->
+                            []
+
+                blackIn : Int -> List Int
+                blackIn y =
+                    List.drop (y * 10) batches
+                        |> List.take 10
+                        |> List.indexedMap
+                            (\i batch ->
+                                List.range 0 15
+                                    |> List.filter (\x -> Bitwise.and 3 (Bitwise.shiftRightZfBy (30 - 2 * x) batch) == 3)
+                                    |> List.map (\x -> 16 * i + x)
+                            )
+                        |> List.concat
+            in
+            Expect.equal
+                ( 1440, [ expected, expected, [], [] ] )
+                ( List.length batches, List.map blackIn [ 0, 7, 8, 143 ] )
+        )
+
+
 suite : Test
 suite =
     Test.describe "Game Boy"
@@ -155,7 +251,7 @@ suite =
                                 List.map (\sound -> Time.posixToMillis sound.startAt) playing.sounds
                         in
                         Expect.all
-                            [ \() -> Maybe.map (\image -> Array.length image.chunks) playing.screen |> Expect.equal (Just 25)
+                            [ \() -> Maybe.map (\{ image } -> Array.length image.chunks) playing.screen |> Expect.equal (Just 25)
                             , \() -> List.length starts |> Expect.atLeast 5
                             , \() -> List.map2 (-) starts (List.drop 1 starts) |> List.filter ((/=) 20) |> Expect.equal []
                             ]
@@ -193,26 +289,53 @@ suite =
             (\() ->
                 let
                     volume model =
-                        ( SoundVolume.percentText model.volume, model.volumeDrag /= Nothing )
+                        ( SoundVolume.percentText model.volume, model.drag /= Nothing )
 
                     now =
                         Just (Time.millisToPosix 1000000)
 
                     atRightEnd =
-                        GameBoy.startVolumeDrag now 155 GameBoy.init
+                        GameBoy.startDrag now GameBoy.Types.Volume 155 GameBoy.init
 
                     pastIt =
-                        GameBoy.slideVolumeBy now 75 atRightEnd
+                        GameBoy.dragBy now 75 atRightEnd
                 in
                 [ atRightEnd
                 , pastIt
-                , GameBoy.slideVolumeBy now -75 pastIt
-                , GameBoy.slideVolumeBy now -150 pastIt
-                , GameBoy.slideVolumeBy now -150 pastIt |> GameBoy.endVolumeDrag |> GameBoy.slideVolumeBy now 75
+                , GameBoy.dragBy now -75 pastIt
+                , GameBoy.dragBy now -150 pastIt
+                , GameBoy.dragBy now -150 pastIt |> GameBoy.endDrag |> GameBoy.dragBy now 75
                 ]
                     |> List.map volume
                     |> Expect.equal [ ( "100%", True ), ( "100%", True ), ( "100%", True ), ( "50%", True ), ( "50%", False ) ]
             )
+        , Test.test "brightness and contrast change the picture, also of a paused game, and the middle puts it back"
+            (\() ->
+                let
+                    paused =
+                        downloaded rom |> click (GameBoy.Types.PlayButton 0) |> frames 30 |> click GameBoy.Types.PauseButton
+
+                    screenOf model =
+                        Maybe.andThen .screen model.playing
+
+                    brighter =
+                        GameBoy.startDrag Nothing GameBoy.Types.Brightness 20 paused
+
+                    lessContrast =
+                        GameBoy.startDrag Nothing GameBoy.Types.Contrast 20 paused
+                in
+                Expect.all
+                    [ \() -> screenOf paused |> Expect.notEqual Nothing
+                    , \() -> screenOf brighter |> Expect.notEqual (screenOf paused)
+                    , \() -> screenOf lessContrast |> Expect.notEqual (screenOf paused)
+                    , \() -> GameBoy.dragBy Nothing 32 brighter |> screenOf |> Expect.equal (screenOf paused)
+                    , \() -> GameBoy.dragBy Nothing 32 lessContrast |> screenOf |> Expect.equal (screenOf paused)
+                    ]
+                    ()
+            )
+        , drawsWindow "the window layer starts with its own first column" 107 (List.range 100 107)
+        , drawsWindow "a window left of the screen's edge is cut off there" 3 (List.range 0 3)
+        , drawsWindow "a window right of the screen is out of sight" 200 []
         , Test.test "closing the window pauses"
             (\() ->
                 downloaded rom
