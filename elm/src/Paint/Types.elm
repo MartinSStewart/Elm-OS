@@ -31,6 +31,8 @@ type UiId
     | Canvas
       -- A colour of the palette, by its place in Color.paintPalette.
     | ColorButton Int
+      -- Painting with it makes pixels transparent.
+    | TransparentButton
       -- A brush, by its radius.
     | BrushButton Int
       -- A tool, by which one.

@@ -1,6 +1,7 @@
 module Color exposing
     ( Color
     , black
+    , checkerColor
     , codeCommentColor
     , codeExposedColor
     , codeExposedVariantsColor
@@ -49,6 +50,7 @@ module Color exposing
     , successColor
     , textColor
     , toInt
+    , transparent
     , unusedNameColor
     , white
     , wrapMarkerColor
@@ -96,6 +98,24 @@ black =
 white : Color
 white =
     rgb255 255 255 255
+
+
+{-| Nothing at all, which the paint program can paint with too.
+-}
+transparent : Color
+transparent =
+    rgba255 0 0 0 0
+
+
+{-| The two greys of the squares that show through where a picture is transparent.
+-}
+checkerColor : Bool -> Color
+checkerColor light =
+    if light then
+        rgb255 153 153 153
+
+    else
+        rgb255 102 102 102
 
 
 

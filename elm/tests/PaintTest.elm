@@ -133,6 +133,41 @@ suite =
                     , black (size 5 3) 100 100
                     ]
             )
+        , Test.test "the transparent colour rubs out with the pen, fills, clears, and survives Save and Load"
+            (\_ ->
+                let
+                    click id model =
+                        Tuple.first (Paint.onClick (TestEvent.sized window) id model)
+
+                    transparent =
+                        click Paint.Types.TransparentButton Paint.init
+
+                    dab x y model =
+                        model |> Paint.startStroke (Coord.xy x y) |> Paint.endStroke
+
+                    rubbed =
+                        dab 100 100 transparent
+
+                    filled =
+                        dab 100 100 { transparent | tool = Paint.Types.Fill }
+
+                    cleared =
+                        click Paint.Types.ClearButton transparent
+
+                    reopened =
+                        Paint.save "Cat" rubbed |> click Paint.Types.ClearButton |> click (Paint.Types.SavedButton "Cat")
+
+                    at x model =
+                        Paint.pixelAt ( x, 100 ) model
+                in
+                Expect.equal
+                    { rubbed = ( Just 0, white ), filled = ( Just 0, white ), cleared = ( Just 0, Just 0 ), reopened = ( Just 0, white ) }
+                    { rubbed = ( at 100 rubbed, at 200 rubbed )
+                    , filled = ( at 100 filled, at 200 filled )
+                    , cleared = ( at 100 cleared, at 200 cleared )
+                    , reopened = ( at 100 reopened, at 200 reopened )
+                    }
+            )
         , Test.test "fills only up to five times the brush radius"
             (\_ ->
                 let
@@ -258,6 +293,11 @@ suite =
 fillModel : Int -> Paint.Model
 fillModel radius =
     { init | tool = Paint.Types.Fill, color = red, brush = radius }
+
+
+white : Maybe Int
+white =
+    Just (Color.toInt Color.white)
 
 
 window : Coord Units.UiPixels

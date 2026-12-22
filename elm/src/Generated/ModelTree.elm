@@ -5017,6 +5017,9 @@ tree_Paint_Types_UiId put value =
         Paint.Types.ColorButton _ ->
             ModelTree.variant "ColorButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
+        Paint.Types.TransparentButton ->
+            ModelTree.variant "TransparentButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
         Paint.Types.BrushButton _ ->
             ModelTree.variant "BrushButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
@@ -5080,6 +5083,9 @@ args_Paint_Types_UiId put value i =
         Paint.Types.ColorButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.ColorButton new))) a0
 
+        Paint.Types.TransparentButton ->
+            ModelTree.noChild i
+
         Paint.Types.BrushButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.BrushButton new))) a0
 
@@ -5141,6 +5147,7 @@ names_Paint_Types_UiId =
     , "UndoButton"
     , "RedoButton"
     , "Canvas"
+    , "TransparentButton"
     , "SaveButton"
     , "NameInput"
     , "LoadButton"
@@ -5165,18 +5172,21 @@ choose_Paint_Types_UiId put i =
             ModelTree.apply put Paint.Types.Canvas
 
         4 ->
-            ModelTree.apply put Paint.Types.SaveButton
+            ModelTree.apply put Paint.Types.TransparentButton
 
         5 ->
-            ModelTree.apply put Paint.Types.NameInput
+            ModelTree.apply put Paint.Types.SaveButton
 
         6 ->
-            ModelTree.apply put Paint.Types.LoadButton
+            ModelTree.apply put Paint.Types.NameInput
 
         7 ->
-            ModelTree.apply put Paint.Types.PicturesViewport
+            ModelTree.apply put Paint.Types.LoadButton
 
         8 ->
+            ModelTree.apply put Paint.Types.PicturesViewport
+
+        9 ->
             ModelTree.apply put Paint.Types.UsagesViewport
 
         _ ->

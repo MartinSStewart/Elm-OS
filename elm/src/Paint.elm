@@ -42,6 +42,9 @@ The canvas is 32 x 32 pixel chunks (as in an Image), one of the `sizes` (a pixel
 at a zoom of 1). It, and each canvas that can be undone or redone, is a grid of the chunks'
 hashes, with their pixels kept once in `pixels`, so that a snapshot (and memory) holds each
 different chunk once: changing a few chunks of a 9 MB canvas costs the history only those.
+Pixels can be transparent, which the canvas shows as grey squares (`checkerboard`): the
+transparent colour, beside the palette, rubs out with either tool, and Clear with it chosen
+clears to transparent rather than white.
 A stroke rebuilds the chunks it touches; Sprite.image draws the canvas (`canvasImage`). The window
 shows the canvas through a box that takes what's left of the window (`boxSize`), zoomed by `zoom`
 with its top left corner at `offset` in the box (UI pixels). The mouse positions that come
@@ -257,6 +260,22 @@ blank across down =
 blankChunk : Image.Chunk
 blankChunk =
     Image.chunkFromPixels (Array.repeat (chunkSize * chunkSize) (Color.toInt Color.white))
+
+
+transparentChunk : Image.Chunk
+transparentChunk =
+    Image.chunkFromPixels (Array.repeat (chunkSize * chunkSize) (Color.toInt Color.transparent))
+
+
+{-| What Clear fills the canvas with: white, or nothing while the transparent colour is chosen.
+-}
+clearedChunk : Model -> Image.Chunk
+clearedChunk model =
+    if model.color == Color.transparent then
+        transparentChunk
+
+    else
+        blankChunk
 
 
 {-| The canvas made `across` x `down` chunks big: the chunks it has stay where they are
@@ -1281,8 +1300,15 @@ click windowSize id model =
             let
                 remembered =
                     remember model
+
+                chunk =
+                    clearedChunk model
             in
-            prune { remembered | canvas = blank model.canvas.across (chunksDown model.canvas) }
+            prune
+                { remembered
+                    | canvas = { across = model.canvas.across, chunks = Array.map (\_ -> chunk.hash) model.canvas.chunks }
+                    , pixels = Dict.insert chunk.hash chunk.pixels remembered.pixels
+                }
 
         Paint.Types.SizeButton across down ->
             let
@@ -1308,6 +1334,9 @@ click windowSize id model =
                 [] ->
                     model
 
+        Paint.Types.TransparentButton ->
+            chooseColor Color.transparent model
+
         Paint.Types.BrushButton radius ->
             { model | brush = radius }
 
@@ -1324,8 +1353,8 @@ click windowSize id model =
             { model | pickingColor = not model.pickingColor }
 
 
-{-| Makes this the brush's colour (and what the sliders show), as an opaque one, and ends the
-colour picking.
+{-| Makes this the brush's colour (and what the sliders show), and ends the colour picking.
+Moving a slider makes it opaque again.
 -}
 chooseColor : Color -> Model -> Model
 chooseColor color model =
@@ -1472,6 +1501,7 @@ canvasView box model =
             { size = box
             , triangles =
                 Sprite.rectangle Color.fillColor3 { topLeft = Coord.origin, bottomRight = box } Coord.origin box
+                    ++ checkerboard box model
                     ++ (Sprite.image (canvasImage model)
                             |> Sprite.scaleAndMove model.zoom model.offset
                             |> Sprite.clipTo { left = 0, top = 0, right = toFloat width, bottom = toFloat height }
@@ -1485,6 +1515,63 @@ canvasView box model =
                        )
             }
         )
+
+
+{-| Grey squares, the same size at every zoom, where the canvas is in the box: they show
+through its transparent pixels. They move with the canvas.
+-}
+checkerboard : Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
+checkerboard box model =
+    let
+        ( x, y ) =
+            model.offset
+
+        scale =
+            2
+
+        tile =
+            toFloat chunkSize * scale
+
+        -- Where the first tile in the box starts.
+        start offset =
+            offset + tile * toFloat (max 0 (floor (-offset / tile)))
+
+        area =
+            { left = max 0 x
+            , top = max 0 y
+            , right = min (toFloat (Coord.xRaw box)) (x + toFloat (canvasWidth model.canvas) * model.zoom)
+            , bottom = min (toFloat (Coord.yRaw box)) (y + toFloat (canvasHeight model.canvas) * model.zoom)
+            }
+
+        across =
+            max 1 (ceiling ((area.right - start x) / tile))
+
+        down =
+            max 1 (ceiling ((area.bottom - start y) / tile))
+    in
+    Sprite.image { across = across, chunks = Array.repeat (across * down) checkerChunk }
+        |> Sprite.scaleAndMove scale ( start x, start y )
+        |> Sprite.clipTo area
+
+
+{-| Squares of `checkerSize` pixels.
+-}
+checkerChunk : Image.Chunk
+checkerChunk =
+    Image.chunkFromPixels
+        (Array.initialize (chunkSize * chunkSize)
+            (\i ->
+                Color.toInt
+                    (Color.checkerColor
+                        (modBy 2 (modBy chunkSize i // checkerSize + i // chunkSize // checkerSize) == 0)
+                    )
+            )
+        )
+
+
+checkerSize : Int
+checkerSize =
+    4
 
 
 {-| The colours and tools, one under the other.
@@ -1515,8 +1602,8 @@ sidebar usages model =
                 )
              ]
                 ++ row3
-                ++ List.map (\colors -> Ui.row 4 (List.map (\( index, color ) -> colorButton model index color) colors))
-                    (chunksOf 8 (List.indexedMap Tuple.pair Color.paintPalette))
+                ++ List.map (Ui.row 4)
+                    (chunksOf 8 (List.indexedMap (colorButton model) Color.paintPalette ++ [ transparentButton model ]))
                 ++ [ Ui.row
                         4
                         (List.map (toolButton model) [ ( Paint.Types.Pen, "Pen" ), ( Paint.Types.Fill, "Fill" ) ]
@@ -1550,11 +1637,19 @@ preview model =
     Ui.row 8
         [ Ui.triangles
             { size = Coord.xy 56 28
-            , triangles = rectangle model.color 56 28
+            , triangles =
+                if model.color == Color.transparent then
+                    checkeredRectangle 56 28
+
+                else
+                    rectangle model.color 56 28
             }
         , Ui.text
             (if model.pickingColor then
                 "Click a colour anywhere"
+
+             else if model.color == Color.transparent then
+                "Transparent"
 
              else
                 hex
@@ -1567,6 +1662,29 @@ rectangle color w h =
     [ Sprite.triangle color ( 0, 0 ) ( w, 0 ) ( w, h )
     , Sprite.triangle color ( 0, 0 ) ( w, h ) ( 0, h )
     ]
+
+
+{-| Two rows of grey squares, for a transparent colour.
+-}
+checkeredRectangle : Int -> Int -> List (Sprite.Triangle units)
+checkeredRectangle w h =
+    let
+        s =
+            h // 2
+    in
+    List.concatMap
+        (\i ->
+            let
+                topLeft =
+                    Coord.xy (modBy (w // s) i * s) (i // (w // s) * s)
+            in
+            Sprite.rectangle
+                (Color.checkerColor (modBy 2 (modBy (w // s) i + i // (w // s)) == 0))
+                { topLeft = Coord.origin, bottomRight = Coord.xy w h }
+                topLeft
+                (Coord.xy s s)
+        )
+        (List.range 0 (2 * (w // s) - 1))
 
 
 spaceButton : Model -> ( Paint.Types.Space, String ) -> Ui.Element UiId
@@ -1746,6 +1864,17 @@ colorButton model index color =
         (Ui.triangles
             { size = Coord.xy swatchSize swatchSize
             , triangles = rectangle color (toFloat swatchSize) (toFloat swatchSize)
+            }
+        )
+
+
+transparentButton : Model -> Ui.Element UiId
+transparentButton model =
+    Ui.selectableButton { id = UiId.Paint Paint.Types.TransparentButton, pad = Ui.padXY 3 3 }
+        (model.color == Color.transparent)
+        (Ui.triangles
+            { size = Coord.xy swatchSize swatchSize
+            , triangles = checkeredRectangle swatchSize swatchSize
             }
         )
 
