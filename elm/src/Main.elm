@@ -92,6 +92,7 @@ import NonemptyArray
 import Paint
 import Paint.Types
 import Persist
+import PictureZoom
 import Quantity exposing (Quantity)
 import Reddit
 import Reddit.Types
@@ -547,6 +548,8 @@ type alias Model =
 
     -- What the pictures' Save buttons are doing, in every app.
     , savedPictures : SavedPictures.Model
+    , -- The picture that fills an app's window, if any.
+      pictureZoom : PictureZoom.Model
 
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
@@ -712,6 +715,7 @@ init =
     , screenCapture = Nothing
     , media = []
     , savedPictures = SavedPictures.init
+    , pictureZoom = PictureZoom.init
     , testFacts = Nothing
     , testSoundAt = Nothing
     , startupSound = StartupSound.init
@@ -1307,6 +1311,32 @@ step event unnoted =
                         Err error ->
                             ( model, [ asyncBug id error ] )
 
+                Just (ZoomPictureJob number) ->
+                    let
+                        ( pictureZoom, effects ) =
+                            case result of
+                                Ok (Workers.PictureDecoded decoded) ->
+                                    PictureZoom.gotDecoded number decoded model.pictureZoom
+                                        |> Tuple.mapSecond (List.map pictureZoomEffect)
+
+                                Ok (Workers.SelfTestDone _) ->
+                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                                Ok (Workers.TypeChecked _) ->
+                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                                Ok (Workers.StudiedPicture _) ->
+                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                                Ok (Workers.ChessMoved _) ->
+                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                                Err error ->
+                                    PictureZoom.gotDecoded number (Err error) model.pictureZoom
+                                        |> Tuple.mapSecond (\more -> asyncBug id error :: List.map pictureZoomEffect more)
+                    in
+                    ( { model | pictureZoom = pictureZoom }, effects )
+
                 Just (SavePictureJob number) ->
                     let
                         studied : Result String WebViewer.Picture.Studied -> ( Model, List Effect )
@@ -1615,6 +1645,13 @@ step event unnoted =
                             ( { model | bluesky = bluesky }
                             , List.map blueskyEffect effects
                             )
+
+                        ZoomPictureRequest number ->
+                            let
+                                ( pictureZoom, effects ) =
+                                    PictureZoom.gotHttpRequest number result model.pictureZoom
+                            in
+                            ( { model | pictureZoom = pictureZoom }, List.map pictureZoomEffect effects )
 
                         SavePictureRequest number ->
                             let
@@ -2346,7 +2383,17 @@ step event unnoted =
             else
                 case keyTarget model2 of
                     Just app ->
-                        signalApp (AppKey { key = key, repeat = repeat }) app model2
+                        case PictureZoom.zoomedIn app model2.pictureZoom of
+                            Just _ ->
+                                -- The picture covers the app, so keys don't go to it.
+                                if key == Keyboard.Escape then
+                                    ( { model2 | pictureZoom = PictureZoom.closeIn app model2.pictureZoom }, [] )
+
+                                else
+                                    ( model2, [] )
+
+                            Nothing ->
+                                signalApp (AppKey { key = key, repeat = repeat }) app model2
 
                     Nothing ->
                         ( model2, [] )
@@ -2689,6 +2736,12 @@ click model id =
         UiId.SavePictureButton source ->
             clickSave source model
 
+        UiId.ZoomPictureButton source ->
+            clickZoom source model
+
+        UiId.ClosePictureZoom ->
+            ( { model | pictureZoom = PictureZoom.init, uiState = Ui.setFocus Nothing model.uiState }, [] )
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2882,6 +2935,12 @@ textChanged id text model =
         UiId.SavePictureButton _ ->
             ( model, [] )
 
+        UiId.ZoomPictureButton _ ->
+            ( model, [] )
+
+        UiId.ClosePictureZoom ->
+            ( model, [] )
+
         UiId.PowerOffButton ->
             ( model, [] )
 
@@ -2968,6 +3027,7 @@ closeApp app model =
             app
             { model
                 | appDisplays = SeqDict.remove app model.appDisplays
+                , pictureZoom = PictureZoom.closeIn app model.pictureZoom
                 , uiState =
                     if Maybe.andThen appOf model.uiState.focus == Just app then
                         Ui.setFocus Nothing model.uiState
@@ -3126,6 +3186,12 @@ appOf id =
         UiId.SavePictureButton _ ->
             Nothing
 
+        UiId.ZoomPictureButton _ ->
+            Nothing
+
+        UiId.ClosePictureZoom ->
+            Nothing
+
         UiId.UiSourceMapLine _ ->
             Nothing
 
@@ -3189,7 +3255,9 @@ performWebViewer outMsg model =
         showAddress : String -> Model
         showAddress url =
             { model
-                | uiState =
+                | -- The new page goes where a zoomed picture of the old one would cover it.
+                  pictureZoom = PictureZoom.closeIn UiId.WebViewerApp model.pictureZoom
+                , uiState =
                     Ui.insertElement
                         (UiId.WebViewer WebViewer.Types.UrlInput)
                         (Ui.TextInputState (TextInput.withText url))
@@ -3246,6 +3314,48 @@ clickSave source model =
                     SavedPictures.save source model.savedPictures
             in
             ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
+
+
+{-| The Zoom button on a large picture (SavedPictures.saveable): it fills the window it is in.
+-}
+clickZoom : { address : String, description : String } -> Model -> ( Model, List Effect )
+clickZoom source model =
+    case windowUnderMouse model of
+        Just ( app, _ ) ->
+            let
+                ( pictureZoom, effects ) =
+                    PictureZoom.open app source model.pictureZoom
+            in
+            ( { model | pictureZoom = pictureZoom, uiState = Ui.setFocus Nothing model.uiState }
+            , List.map pictureZoomEffect effects
+            )
+
+        Nothing ->
+            ( model, [] )
+
+
+uiScaleOf : UiId.App -> Model -> Float
+uiScaleOf app model =
+    toFloat (Quantity.unwrap (Display.uiScale (displayOf app model)))
+
+
+pictureZoomEffect : PictureZoom.Effect -> Effect
+pictureZoomEffect effect =
+    case effect of
+        PictureZoom.Fetch number url ->
+            Effect.Http
+                { id = httpRequestIdToString (ZoomPictureRequest number)
+                , method = "GET"
+                , url = url
+                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png" ) ]
+                , body = Effect.noBody
+
+                -- A full-size photo is several MB, which takes a while on slow wifi.
+                , timeoutMs = Just (Duration.minutes 2)
+                }
+
+        PictureZoom.Decode number body ->
+            Async.run (asyncRequestIdToString (ZoomPictureJob number)) (Workers.DecodePicture PictureZoom.maxSize body)
 
 
 savedPicturesEffect : SavedPictures.Effect -> Effect
@@ -3542,6 +3652,8 @@ type AsyncRequestId
       -- A picture in a blog post, to decode.
     | BlogsJob Blogs.RequestId
     | WikipediaJob Wikipedia.RequestId
+      -- A picture to fill a window, to decode (PictureZoom.elm).
+    | ZoomPictureJob Int
       -- A picture being saved, to decode and read (SavedPictures.elm).
     | SavePictureJob Int
 
@@ -3581,6 +3693,9 @@ asyncRequestIdToString request =
         SavePictureJob number ->
             "async_savepicture_" ++ String.fromInt number
 
+        ZoomPictureJob number ->
+            "async_zoompicture_" ++ String.fromInt number
+
 
 {-| A worker's answer that can't happen (a bug): logged, and the job dropped.
 -}
@@ -3615,6 +3730,9 @@ stringToAsyncRequestId string =
 
         [ "async", "savepicture", number ] ->
             String.toInt number |> Maybe.map SavePictureJob
+
+        [ "async", "zoompicture", number ] ->
+            String.toInt number |> Maybe.map ZoomPictureJob
 
         "async" :: "wikipedia" :: rest ->
             Wikipedia.stringToRequestId rest |> Maybe.map WikipediaJob
@@ -3668,6 +3786,8 @@ type HttpRequestId
     | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
     | WikipediaRequest Wikipedia.RequestId
+      -- A picture to fill a window (PictureZoom.elm).
+    | ZoomPictureRequest Int
       -- A picture being saved (SavedPictures.elm).
     | SavePictureRequest Int
     | GameBoyRequest GameBoy.RequestId
@@ -3720,6 +3840,9 @@ httpRequestIdToString request =
 
         SavePictureRequest number ->
             "savepicture_" ++ String.fromInt number
+
+        ZoomPictureRequest number ->
+            "zoompicture_" ++ String.fromInt number
 
         BlogsRequest request2 ->
             "blogs_" ++ Blogs.requestIdToString request2
@@ -3784,6 +3907,9 @@ stringToHttpRequestId string =
 
         [ "savepicture", number ] ->
             String.toInt number |> Maybe.map SavePictureRequest
+
+        [ "zoompicture", number ] ->
+            String.toInt number |> Maybe.map ZoomPictureRequest
 
         "wikipedia" :: rest ->
             Wikipedia.stringToRequestId rest |> Maybe.map WikipediaRequest
@@ -4324,6 +4450,12 @@ dragSelect focus mouse position model =
             model
 
         UiId.SavePictureButton _ ->
+            model
+
+        UiId.ZoomPictureButton _ ->
+            model
+
+        UiId.ClosePictureZoom ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -5171,7 +5303,7 @@ displayUi model display =
     List.map
         (\( app, bounds ) ->
             ( bounds.topLeft
-            , (appConfig app model).view (Coord.minus bounds.topLeft bounds.bottomRight)
+            , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
                 |> (if Maybe.andThen appOf model.uiState.focus == Just app then
                         -- The focus is in it: its outline is a focused text box's.
                         Ui.withOutlineColor Color.highlightColor
@@ -5586,7 +5718,7 @@ typeKey app key model =
             , clipboard = model.clipboard
             }
             key
-            ((appConfig app model).view (appUiSize app model))
+            (windowView app model (appUiSize app model))
             model.uiState
     of
         Just result ->
@@ -6500,6 +6632,22 @@ spreadsheetApp main_ =
         , onTextInput = Spreadsheet.onTextInput
         }
     }
+
+
+{-| What an app's window shows: the app's own view (`appConfig`), or the picture zoomed to fill
+it (PictureZoom.elm).
+-}
+windowView : UiId.App -> Model -> Coord Units.UiPixels -> Ui.Element UiId
+windowView app model size =
+    case PictureZoom.zoomedIn app model.pictureZoom of
+        Just zoom ->
+            PictureZoom.view
+                (uiScaleOf app model)
+                zoom
+                { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
+
+        Nothing ->
+            (appConfig app model).view size
 
 
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the

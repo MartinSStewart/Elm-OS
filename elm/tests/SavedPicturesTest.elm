@@ -13,6 +13,7 @@ import LargeData exposing (LargeData)
 import Length
 import Map
 import PictureInfo
+import PictureZoom
 import SavedPictures
 import Test exposing (Test)
 import Time
@@ -153,7 +154,7 @@ suite =
                     hovered : Int -> List UiId
                     hovered size =
                         Ui.triangles { size = Coord.xy size size, triangles = [] }
-                            |> SavedPictures.saveable SavedPictures.init source
+                            |> SavedPictures.saveable SavedPictures.init source { width = size, height = size }
                             |> Ui.hoverIdOnly Ui.init (Coord.xy (size - 10) 10)
                             |> List.map Tuple.first
 
@@ -164,6 +165,54 @@ suite =
                 Expect.equal
                     ( [ UiId.SavePictureButton source, UiId.SaveablePicture source.address ], [] )
                     ( hovered 200, hovered 20 )
+            )
+        , Test.test "a large picture has a Zoom button beside its Save button"
+            (\_ ->
+                let
+                    ids : Int -> List UiId
+                    ids decoded =
+                        List.range 0 39
+                            |> List.concatMap
+                                (\step ->
+                                    Ui.triangles { size = Coord.xy 200 200, triangles = [] }
+                                        |> SavedPictures.saveable SavedPictures.init source { width = decoded, height = decoded }
+                                        |> Ui.hoverIdOnly Ui.init (Coord.xy (step * 5) 10)
+                                        |> List.map Tuple.first
+                                )
+
+                    source : { address : String, description : String }
+                    source =
+                        { address = "https://example.com/a.png", description = "" }
+                in
+                Expect.equal ( True, False )
+                    ( List.member (UiId.ZoomPictureButton source) (ids 750), List.member (UiId.ZoomPictureButton source) (ids 200) )
+            )
+        , Test.test "zooming fetches the full-size picture, or else the one shown"
+            (\_ ->
+                let
+                    shown : String
+                    shown =
+                        "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel.jpg/250px-Tour_Eiffel.jpg"
+
+                    ( opened, fetch ) =
+                        PictureZoom.open UiId.WikipediaApp { address = shown, description = "Tower" } PictureZoom.init
+
+                    missing : Result () { status : Int, body : LargeData Bytes }
+                    missing =
+                        Ok { status = 404, body = LargeData.set (bytes "") }
+
+                    ( second, fetchShown ) =
+                        PictureZoom.gotHttpRequest 0 missing opened
+
+                    ( givenUp, nothing ) =
+                        PictureZoom.gotHttpRequest 0 missing second
+                in
+                Expect.equal
+                    ( [ PictureZoom.Fetch 0 "https://upload.wikimedia.org/wikipedia/commons/8/85/Tour_Eiffel.jpg" ]
+                    , [ PictureZoom.Fetch 0 shown ]
+                    , ( Just PictureZoom.Failed, [] )
+                    )
+                    ( fetch, fetchShown, ( Maybe.map .state givenUp.zoom, nothing ) )
             )
         , Test.test "the map goes to where a picture was taken"
             (\_ ->

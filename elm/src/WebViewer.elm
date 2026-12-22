@@ -1318,4 +1318,4 @@ viewImage savedPictures width image =
                     else
                         Sprite.Nearest
                 }
-                |> SavedPictures.saveable savedPictures { address = image.url, description = image.alt }
+                |> SavedPictures.saveable savedPictures { address = image.url, description = image.alt } picture

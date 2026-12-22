@@ -49,6 +49,7 @@ import Network.Types
 import News.Types
 import Paint.Types
 import PictureInfo
+import PictureZoom
 import Reddit.Api
 import Reddit.Types
 import SavedPictures
@@ -6336,7 +6337,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map", "wikipedia", "music", "spreadsheet" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map", "wikipedia", "music", "spreadsheet" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -6516,51 +6517,54 @@ field_Main_Model put value i =
             tree_SavedPictures_Model (ModelTree.Put (\x -> ModelTree.apply put { value | savedPictures = x })) value.savedPictures
 
         58 ->
-            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
+            tree_PictureZoom_Model (ModelTree.Put (\x -> ModelTree.apply put { value | pictureZoom = x })) value.pictureZoom
 
         59 ->
-            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
+            ModelTree.maybe (ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string)) (ModelTree.Put (\x -> ModelTree.apply put { value | testFacts = x })) value.testFacts
 
         60 ->
-            tree_StartupSound_Model (ModelTree.Put (\x -> ModelTree.apply put { value | startupSound = x })) value.startupSound
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | testSoundAt = x })) value.testSoundAt
 
         61 ->
-            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
+            tree_StartupSound_Model (ModelTree.Put (\x -> ModelTree.apply put { value | startupSound = x })) value.startupSound
 
         62 ->
-            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
+            ModelTree.seqDict ModelTree.string tree_Workers_Job (ModelTree.Put (\x -> ModelTree.apply put { value | asyncJobs = x })) value.asyncJobs
 
         63 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | outOfMemory = x })) value.outOfMemory
 
         64 ->
-            tree_HostMessage_StorageState (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x })) value.storage
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | memoryLow = x })) value.memoryLow
 
         65 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showAppList = x })) value.showAppList
+            tree_HostMessage_StorageState (ModelTree.Put (\x -> ModelTree.apply put { value | storage = x })) value.storage
 
         66 ->
-            tree_Lichess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | lichess = x })) value.lichess
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showAppList = x })) value.showAppList
 
         67 ->
-            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
+            tree_Lichess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | lichess = x })) value.lichess
 
         68 ->
-            tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
+            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
 
         69 ->
-            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
+            tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
 
         70 ->
-            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
+            tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
 
         71 ->
-            tree_Map_Model (ModelTree.Put (\x -> ModelTree.apply put { value | map = x })) value.map
+            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
 
         72 ->
-            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
+            tree_Map_Model (ModelTree.Put (\x -> ModelTree.apply put { value | map = x })) value.map
 
         73 ->
+            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
+
+        74 ->
             tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
 
         _ ->
@@ -8890,6 +8894,80 @@ field_PictureInfo_Location put value i =
             ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\x -> ModelTree.apply put { value | altitude = x })) value.altitude
 
 
+tree_PictureZoom_Model put value =
+    ModelTree.record [ "zoom", "count" ] (field_PictureZoom_Model put value)
+
+
+field_PictureZoom_Model put value i =
+    case i of
+        0 ->
+            ModelTree.maybe tree_PictureZoom_Zoom (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | count = x })) value.count
+
+
+tree_PictureZoom_State put value =
+    case value of
+        PictureZoom.Fetching _ ->
+            ModelTree.variant "Fetching" 1 (args_PictureZoom_State put value) names_PictureZoom_State (choose_PictureZoom_State put)
+
+        PictureZoom.Decoding _ ->
+            ModelTree.variant "Decoding" 1 (args_PictureZoom_State put value) names_PictureZoom_State (choose_PictureZoom_State put)
+
+        PictureZoom.Shown _ ->
+            ModelTree.variant "Shown" 1 (args_PictureZoom_State put value) names_PictureZoom_State (choose_PictureZoom_State put)
+
+        PictureZoom.Failed ->
+            ModelTree.variant "Failed" 0 (args_PictureZoom_State put value) names_PictureZoom_State (choose_PictureZoom_State put)
+
+
+args_PictureZoom_State put value i =
+    case value of
+        PictureZoom.Fetching a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (PictureZoom.Fetching new))) a0
+
+        PictureZoom.Decoding a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (PictureZoom.Decoding new))) a0
+
+        PictureZoom.Shown a0 ->
+            ModelTree.largeData tree_WebViewer_Picture_Picture (ModelTree.Put (\new -> ModelTree.apply put (PictureZoom.Shown new))) a0
+
+        PictureZoom.Failed ->
+            ModelTree.noChild i
+
+
+names_PictureZoom_State =
+    [ "Failed"
+    ]
+
+
+choose_PictureZoom_State put _ =
+    ModelTree.apply put PictureZoom.Failed
+
+
+tree_PictureZoom_Zoom put value =
+    ModelTree.record [ "app", "number", "address", "description", "state" ] (field_PictureZoom_Zoom put value)
+
+
+field_PictureZoom_Zoom put value i =
+    case i of
+        0 ->
+            tree_UiId_App (ModelTree.Put (\x -> ModelTree.apply put { value | app = x })) value.app
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+        3 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | description = x })) value.description
+
+        _ ->
+            tree_PictureZoom_State (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
 tree_Reddit_Model put value =
     ModelTree.record [ "cookie", "name", "visit", "back", "pictures", "counter", "revealed", "readingUsb", "loginProblem" ] (field_Reddit_Model put value)
 
@@ -10850,6 +10928,12 @@ tree_UiId_UiId put value =
         UiId.SavePictureButton _ ->
             ModelTree.variant "SavePictureButton" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.ZoomPictureButton _ ->
+            ModelTree.variant "ZoomPictureButton" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.ClosePictureZoom ->
+            ModelTree.variant "ClosePictureZoom" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -11000,6 +11084,12 @@ args_UiId_UiId put value i =
         UiId.SavePictureButton a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "address", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | address = x1 })) value1.address ), ( "description", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | description = x1 })) value1.description ) ]) (ModelTree.Put (\new -> ModelTree.apply put (UiId.SavePictureButton new))) a0
 
+        UiId.ZoomPictureButton a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "address", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | address = x1 })) value1.address ), ( "description", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | description = x1 })) value1.description ) ]) (ModelTree.Put (\new -> ModelTree.apply put (UiId.ZoomPictureButton new))) a0
+
+        UiId.ClosePictureZoom ->
+            ModelTree.noChild i
+
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
 
@@ -11033,6 +11123,7 @@ names_UiId_UiId =
     , "VolumeUpButton"
     , "MuteButton"
     , "TestSoundButton"
+    , "ClosePictureZoom"
     , "AppListOverlay"
     , "AppListText"
     , "DummyId"
@@ -11072,9 +11163,12 @@ choose_UiId_UiId put i =
             ModelTree.apply put UiId.TestSoundButton
 
         10 ->
-            ModelTree.apply put UiId.AppListOverlay
+            ModelTree.apply put UiId.ClosePictureZoom
 
         11 ->
+            ModelTree.apply put UiId.AppListOverlay
+
+        12 ->
             ModelTree.apply put UiId.AppListText
 
         _ ->

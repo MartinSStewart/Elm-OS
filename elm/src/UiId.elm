@@ -87,6 +87,9 @@ type UiId
       -- (SavedPictures.saveable).
     | SaveablePicture String
     | SavePictureButton { address : String, description : String }
+      -- A large one's Zoom button, and the Close button of the zoomed picture (PictureZoom.elm).
+    | ZoomPictureButton { address : String, description : String }
+    | ClosePictureZoom
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.

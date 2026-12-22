@@ -339,34 +339,75 @@ decodePercent text =
 -- VIEW
 
 
-{-| A picture from this address, with a Save button in its top right corner while the mouse is over
-it. Not on one too small to hold the button, such as an icon.
+{-| A picture from this address, with a Save button in its top right corner while the mouse is
+over it. Not on one too small to hold the button, such as an icon. A large one, with more to see
+than the app shows, has a Zoom button beside it (PictureZoom.elm). `decoded` is the size of the
+picture the app has, which `picture` may show shrunk.
 -}
-saveable : Model -> { address : String, description : String } -> Ui.Element UiId -> Ui.Element UiId
-saveable model source picture =
+saveable : Model -> { address : String, description : String } -> { a | width : Int, height : Int } -> Ui.Element UiId -> Ui.Element UiId
+saveable model source decoded picture =
     let
-        button : Ui.Element UiId
-        button =
+        saveButton : Ui.Element UiId
+        saveButton =
             Ui.button
                 { id = UiId.SavePictureButton source, pad = Ui.padXY 6 2 }
                 (Ui.text (label (SeqDict.get source.address model.saves |> Maybe.map .state)))
+
+        ( shownWidth, shownHeight ) =
+            Coord.toTuple (Ui.size picture)
+
+        -- The app shows it smaller than it has it, it may have been shrunk as it was decoded,
+        -- or there is a bigger copy of it. (Shrinking is by a whole factor, so a shrunk picture
+        -- is more than half of the limit across or down.)
+        large : Bool
+        large =
+            max shownWidth shownHeight
+                >= 100
+                && (decoded.width
+                        > shownWidth
+                        || max decoded.width decoded.height
+                        > WebViewer.Picture.maxSize
+                        // 2
+                        || fullSizeAddress source.address
+                        /= Nothing
+                   )
 
         margin : Int
         margin =
             4
 
-        space : Coord Units.UiPixels
-        space =
-            Coord.minus (Ui.size button) (Ui.size picture)
+        fits : Ui.Element UiId -> Bool
+        fits buttons =
+            let
+                space : Coord Units.UiPixels
+                space =
+                    Coord.minus (Ui.size buttons) (Ui.size picture)
+            in
+            Coord.xRaw space >= 2 * margin && Coord.yRaw space >= 2 * margin
+
+        withButtons : Ui.Element UiId -> Ui.Element UiId
+        withButtons buttons =
+            Ui.showOnHover
+                (UiId.SaveablePicture source.address)
+                ( Coord.xy (shownWidth - Coord.xRaw (Ui.size buttons) - margin) margin, buttons )
+                picture
+
+        zoomAndSave : Ui.Element UiId
+        zoomAndSave =
+            Ui.row
+                margin
+                [ Ui.button { id = UiId.ZoomPictureButton source, pad = Ui.padXY 6 2 } (Ui.text "Zoom")
+                , saveButton
+                ]
     in
-    if Coord.xRaw space < 2 * margin || Coord.yRaw space < 2 * margin then
-        picture
+    if large && fits zoomAndSave then
+        withButtons zoomAndSave
+
+    else if fits saveButton then
+        withButtons saveButton
 
     else
-        Ui.showOnHover
-            (UiId.SaveablePicture source.address)
-            ( Coord.xy (Coord.xRaw space - margin) margin, button )
-            picture
+        picture
 
 
 label : Maybe State -> String
