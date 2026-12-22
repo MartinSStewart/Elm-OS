@@ -13,6 +13,8 @@ type UiId
     = Window
     | Input
     | ModulesViewport
+    | ModulesButton
+    | ModulesPanel
       -- The box under the list of modules that searches them (double Shift).
     | ModuleSearchInput
       -- A module in the list beside the code, by its name.

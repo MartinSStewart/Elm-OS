@@ -2394,7 +2394,7 @@ choose_Calculator_Types_UiId put _ =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "newApp", "finding", "back", "forward", "lastPlace", "moduleSearch", "lastShift", "lastKey", "usages", "actions", "suggestion" ] (field_Code_Model put value)
+    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "newApp", "finding", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggestion" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
@@ -2454,15 +2454,18 @@ field_Code_Model put value i =
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | moduleSearch = x })) value.moduleSearch
 
         18 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastShift = x })) value.lastShift
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showModules = x })) value.showModules
 
         19 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastKey = x })) value.lastKey
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastShift = x })) value.lastShift
 
         20 ->
-            ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastKey = x })) value.lastKey
 
         21 ->
+            ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
+
+        22 ->
             ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
 
         _ ->
@@ -2824,6 +2827,12 @@ tree_Code_Types_UiId put value =
         Code.Types.ModulesViewport ->
             ModelTree.variant "ModulesViewport" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
+        Code.Types.ModulesButton ->
+            ModelTree.variant "ModulesButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
+        Code.Types.ModulesPanel ->
+            ModelTree.variant "ModulesPanel" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
         Code.Types.ModuleSearchInput ->
             ModelTree.variant "ModuleSearchInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
@@ -2941,6 +2950,12 @@ args_Code_Types_UiId put value i =
         Code.Types.ModulesViewport ->
             ModelTree.noChild i
 
+        Code.Types.ModulesButton ->
+            ModelTree.noChild i
+
+        Code.Types.ModulesPanel ->
+            ModelTree.noChild i
+
         Code.Types.ModuleSearchInput ->
             ModelTree.noChild i
 
@@ -3051,6 +3066,8 @@ names_Code_Types_UiId =
     [ "Window"
     , "Input"
     , "ModulesViewport"
+    , "ModulesButton"
+    , "ModulesPanel"
     , "ModuleSearchInput"
     , "SaveButton"
     , "RevertButton"
@@ -3097,93 +3114,99 @@ choose_Code_Types_UiId put i =
             ModelTree.apply put Code.Types.ModulesViewport
 
         3 ->
-            ModelTree.apply put Code.Types.ModuleSearchInput
+            ModelTree.apply put Code.Types.ModulesButton
 
         4 ->
-            ModelTree.apply put Code.Types.SaveButton
+            ModelTree.apply put Code.Types.ModulesPanel
 
         5 ->
-            ModelTree.apply put Code.Types.RevertButton
+            ModelTree.apply put Code.Types.ModuleSearchInput
 
         6 ->
-            ModelTree.apply put Code.Types.BuildButton
+            ModelTree.apply put Code.Types.SaveButton
 
         7 ->
-            ModelTree.apply put Code.Types.DeployedButton
+            ModelTree.apply put Code.Types.RevertButton
 
         8 ->
-            ModelTree.apply put Code.Types.ErrorsCloseButton
+            ModelTree.apply put Code.Types.BuildButton
 
         9 ->
-            ModelTree.apply put Code.Types.ErrorsViewport
+            ModelTree.apply put Code.Types.DeployedButton
 
         10 ->
-            ModelTree.apply put Code.Types.CommitButton
+            ModelTree.apply put Code.Types.ErrorsCloseButton
 
         11 ->
-            ModelTree.apply put Code.Types.CommitCloseButton
+            ModelTree.apply put Code.Types.ErrorsViewport
 
         12 ->
-            ModelTree.apply put Code.Types.CommitViewport
+            ModelTree.apply put Code.Types.CommitButton
 
         13 ->
-            ModelTree.apply put Code.Types.TokenInput
+            ModelTree.apply put Code.Types.CommitCloseButton
 
         14 ->
-            ModelTree.apply put Code.Types.MessageInput
+            ModelTree.apply put Code.Types.CommitViewport
 
         15 ->
-            ModelTree.apply put Code.Types.PushButton
+            ModelTree.apply put Code.Types.TokenInput
 
         16 ->
-            ModelTree.apply put Code.Types.FindInput
+            ModelTree.apply put Code.Types.MessageInput
 
         17 ->
-            ModelTree.apply put Code.Types.ReplaceInput
+            ModelTree.apply put Code.Types.PushButton
 
         18 ->
-            ModelTree.apply put Code.Types.FindPreviousButton
+            ModelTree.apply put Code.Types.FindInput
 
         19 ->
-            ModelTree.apply put Code.Types.FindNextButton
+            ModelTree.apply put Code.Types.ReplaceInput
 
         20 ->
-            ModelTree.apply put Code.Types.ReplaceButton
+            ModelTree.apply put Code.Types.FindPreviousButton
 
         21 ->
-            ModelTree.apply put Code.Types.ReplaceAllButton
+            ModelTree.apply put Code.Types.FindNextButton
 
         22 ->
-            ModelTree.apply put Code.Types.FindCloseButton
+            ModelTree.apply put Code.Types.ReplaceButton
 
         23 ->
-            ModelTree.apply put Code.Types.UsagesViewport
+            ModelTree.apply put Code.Types.ReplaceAllButton
 
         24 ->
-            ModelTree.apply put Code.Types.UsagesCloseButton
+            ModelTree.apply put Code.Types.FindCloseButton
 
         25 ->
-            ModelTree.apply put Code.Types.ProblemsViewport
+            ModelTree.apply put Code.Types.UsagesViewport
 
         26 ->
-            ModelTree.apply put Code.Types.NextProblem
+            ModelTree.apply put Code.Types.UsagesCloseButton
 
         27 ->
-            ModelTree.apply put Code.Types.MoveTargetInput
+            ModelTree.apply put Code.Types.ProblemsViewport
 
         28 ->
-            ModelTree.apply put Code.Types.RenameInput
+            ModelTree.apply put Code.Types.NextProblem
 
         29 ->
-            ModelTree.apply put Code.Types.NewAppButton
+            ModelTree.apply put Code.Types.MoveTargetInput
 
         30 ->
-            ModelTree.apply put Code.Types.NewAppViewport
+            ModelTree.apply put Code.Types.RenameInput
 
         31 ->
-            ModelTree.apply put Code.Types.NewAppInput
+            ModelTree.apply put Code.Types.NewAppButton
 
         32 ->
+            ModelTree.apply put Code.Types.NewAppViewport
+
+        33 ->
+            ModelTree.apply put Code.Types.NewAppInput
+
+        34 ->
             ModelTree.apply put Code.Types.NewAppCreateButton
 
         _ ->

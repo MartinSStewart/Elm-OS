@@ -10,6 +10,7 @@ import Drawing
 import Effect exposing (Effect)
 import Expect
 import Keyboard
+import Quantity
 import SeqDict exposing (SeqDict)
 import SourceCode
 import Test exposing (Test)
@@ -27,7 +28,10 @@ suite : Test
 suite =
     let
         window =
-            Coord.xy 832 1035
+            Coord.xy 1920 1035
+
+        half =
+            Coord.xy 956 1080
 
         model =
             Code.init
@@ -52,6 +56,31 @@ suite =
         , Test.test "editing with the module search" (\_ -> sizeOf { model | module_ = Just "Code", moduleSearch = Just 0 } |> Expect.equal window)
         , Test.test "editing with the find bar" (\_ -> sizeOf { model | module_ = Just "Code", finding = True } |> Expect.equal window)
         , Test.test "list of modules" (\_ -> sizeOf model |> Expect.equal window)
+        , Test.test "half a screen, with the list of modules over the code"
+            (\_ -> sizeIn half { model | module_ = Just "Code", showModules = True } |> Expect.equal half)
+        , Test.test "half a screen, with the module search over the code"
+            (\_ -> sizeIn half { model | module_ = Just "Code", moduleSearch = Just 0 } |> Expect.equal half)
+        , Test.test "half a screen has a wider code box than one beside the list would be"
+            (\_ ->
+                Quantity.unwrap (Code.style half model).width
+                    |> Expect.equal (Coord.xRaw half - 16)
+            )
+        , Test.test "a click on the code closes the list of modules"
+            (\_ ->
+                Code.onClick [] TypeCheck.emptyCache (TestEvent.sized half) Code.Types.Input { model | module_ = Just "Code", showModules = True }
+                    |> Tuple.first
+                    |> .showModules
+                    |> Expect.equal False
+            )
+        , Test.test "the button opens and closes the list of modules"
+            (\_ ->
+                let
+                    press m =
+                        Code.onClick [] TypeCheck.emptyCache (TestEvent.sized half) Code.Types.ModulesButton m |> Tuple.first
+                in
+                ( (press model).showModules, (press (press model)).showModules )
+                    |> Expect.equal ( True, False )
+            )
         , Test.test "errors" (\_ -> sizeOf { model | showErrors = True, build = failed } |> Expect.equal window)
         , Test.test "commit" (\_ -> sizeOf { model | committing = True, saved = SeqDict.fromList [ ( "Code", "module Code" ) ] } |> Expect.equal window)
         , Test.test "new app" (\_ -> sizeOf { model | newApp = Just { problem = Just "That name is taken." } } |> Expect.equal window)

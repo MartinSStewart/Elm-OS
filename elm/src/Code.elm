@@ -179,6 +179,10 @@ type alias Model =
     -- results, while it shows (what is typed is in the UI's state, under ModuleSearchInput).
     , moduleSearch : Maybe Int
 
+    -- The list of modules shows over the code, in a window too narrow to have it beside
+    -- the code (`narrow`).
+    , showModules : Bool
+
     -- When Shift was last pressed (milliseconds), to tell a double press.
     , lastShift : Maybe Int
 
@@ -217,6 +221,7 @@ init =
     , forward = []
     , lastPlace = Nothing
     , moduleSearch = Nothing
+    , showModules = False
     , lastShift = Nothing
     , lastKey = Nothing
     , usages = Nothing
@@ -814,17 +819,45 @@ click pictures id boxStyle typeCheck uiState model =
 
                 _ ->
                     False
+
+        -- A click anywhere but in the list of modules (or its button) closes it, where it
+        -- is over the code.
+        inModules : Bool
+        inModules =
+            case id of
+                Code.Types.ModulesButton ->
+                    True
+
+                Code.Types.ModulesPanel ->
+                    True
+
+                Code.Types.ModulesViewport ->
+                    True
+
+                Code.Types.ModuleSearchInput ->
+                    True
+
+                _ ->
+                    False
+
+        menuClosed : Model
+        menuClosed =
+            if inMenu then
+                model
+
+            else
+                { model | actions = Nothing }
     in
     onClickHelp pictures
         id
         boxStyle
         typeCheck
         uiState
-        (if inMenu then
-            model
+        (if inModules then
+            menuClosed
 
          else
-            { model | actions = Nothing }
+            { menuClosed | showModules = False, moduleSearch = Nothing }
         )
 
 
@@ -851,6 +884,24 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
 
         Code.Types.ModulesViewport ->
             ( model, uiState, [] )
+
+        Code.Types.ModulesPanel ->
+            ( model, uiState, [] )
+
+        Code.Types.ModulesButton ->
+            if model.showModules || model.moduleSearch /= Nothing then
+                ( { model | showModules = False, moduleSearch = Nothing }, uiState, [] )
+
+            else
+                ( { model | showModules = True }
+                , case model.module_ of
+                    Just name ->
+                        showInModulesList boxStyle name model uiState
+
+                    Nothing ->
+                        uiState
+                , []
+                )
 
         Code.Types.ModuleSearchInput ->
             ( model, Ui.setFocus (Just (UiId.Code Code.Types.ModuleSearchInput)) uiState, [] )
@@ -2524,7 +2575,7 @@ as one emptied by a migration, and saving it would empty the module.)
 openModule : CodeEditor.Style -> String -> CodeEditor.Model -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
 openModule boxStyle name editor uiState model =
     if model.module_ == Just name then
-        ( { model | showErrors = False, committing = False, newApp = Nothing }
+        ( { model | showErrors = False, committing = False, newApp = Nothing, showModules = False }
         , Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState
         , []
         )
@@ -2540,7 +2591,7 @@ openModule boxStyle name editor uiState model =
                     save (CodeEditor.text editor) model
 
             ( opened, openedUiState, effects ) =
-                load name uiState { saved | module_ = Just name, committing = False, newApp = Nothing }
+                load name uiState { saved | module_ = Just name, committing = False, newApp = Nothing, showModules = False }
         in
         ( opened
         , openedUiState
@@ -3748,7 +3799,7 @@ load name uiState model =
 
 windowSizes : Nonempty Layout.Size
 windowSizes =
-    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
+    Nonempty Layout.FullScreen [ Layout.HalfScreen ]
 
 
 lineHeight : Int
@@ -3772,6 +3823,21 @@ gap =
     6
 
 
+{-| Whether a window of this size (half the screen) is too narrow to have
+the list of modules beside the code. The list then shows over the code, when asked for.
+-}
+narrow : Coord Units.UiPixels -> Bool
+narrow windowSize =
+    Coord.xRaw windowSize < 1100
+
+
+{-| The space around the list of modules when it is over the code.
+-}
+modulesPanelPad : Int
+modulesPanelPad =
+    4
+
+
 {-| The text box, as big as the window (of this size) lets it be: with the find bar over
 it, it has fewer lines.
 -}
@@ -3780,7 +3846,16 @@ style windowSize model =
     let
         width : Quantity Int Units.UiPixels
         width =
-            Units.ui (Coord.xRaw windowSize - 16 - sidebarWidth - gap)
+            Units.ui
+                (Coord.xRaw windowSize
+                    - 16
+                    - (if narrow windowSize then
+                        0
+
+                       else
+                        sidebarWidth + gap
+                      )
+                )
 
         barHeight : Int
         barHeight =
@@ -4128,40 +4203,86 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     ( Nothing, Nothing ) ->
                         Ui.center
                             { size = Coord.xy (Quantity.unwrap boxStyle.width) (Quantity.unwrap boxHeight) }
-                            (Ui.customText Sprite.Small [ segment Color.dimTextColor "Pick a module on the left" ])
+                            (Ui.customText
+                                Sprite.Small
+                                [ segment
+                                    Color.dimTextColor
+                                    (if narrow windowSize then
+                                        "Press Modules to pick a module"
+
+                                     else
+                                        "Pick a module on the left"
+                                    )
+                                ]
+                            )
+
+        -- The list of modules (or the search's results), and the New app button under it.
+        modules : Quantity Int Units.UiPixels -> Ui.Element UiId
+        modules height =
+            Ui.column
+                gap
+                [ case model.moduleSearch of
+                    Just selected ->
+                        Ui.column
+                            gap
+                            [ Ui.viewport
+                                { id = UiId.Code Code.Types.ModulesViewport
+                                , viewportHeight =
+                                    Quantity.max
+                                        (Units.ui 0)
+                                        (height |> Quantity.minus (Units.ui (moduleSearchInputHeight + gap)))
+                                }
+                                (Ui.lazy3 lazyCache moduleSearchList editing (filesOf model) ( selected, searchTyped ))
+                            , moduleSearchInput
+                            ]
+
+                    Nothing ->
+                        Ui.viewport
+                            { id = UiId.Code Code.Types.ModulesViewport, viewportHeight = height }
+                            (Ui.lazy2 lazyCache modulesList editing (filesOf model))
+                , newAppButton
+                ]
+
+        body : Ui.Element UiId
+        body =
+            if not (narrow windowSize) then
+                Ui.row gap [ modules listHeight, pane ]
+
+            else if model.showModules || model.moduleSearch /= Nothing then
+                Ui.inFront
+                    [ ( Coord.origin, pane )
+                    , ( Coord.origin
+                      , Ui.elWithId
+                            (UiId.Code Code.Types.ModulesPanel)
+                            { pad = Ui.padXY modulesPanelPad modulesPanelPad, style = Ui.windowBorderAndFill }
+                            (modules
+                                (Quantity.max
+                                    (Units.ui 0)
+                                    (listHeight |> Quantity.minus (Units.ui (2 * modulesPanelPad)))
+                                )
+                            )
+                      )
+                    ]
+
+            else
+                pane
+
+        heading : Ui.Element UiId
+        heading =
+            Ui.customText Sprite.Big [ segment Color.textColor title ]
 
         content =
             Ui.column
                 6
                 [ Ui.leftAndRight (Units.ui (Coord.xRaw windowSize - 16))
-                    (Ui.customText Sprite.Big [ segment Color.textColor title ])
-                    (Ui.row 6 buttons)
-                , Ui.row gap
-                    [ Ui.column
-                        gap
-                        [ case model.moduleSearch of
-                            Just selected ->
-                                Ui.column
-                                    gap
-                                    [ Ui.viewport
-                                        { id = UiId.Code Code.Types.ModulesViewport
-                                        , viewportHeight =
-                                            Quantity.max
-                                                (Units.ui 0)
-                                                (listHeight |> Quantity.minus (Units.ui (moduleSearchInputHeight + gap)))
-                                        }
-                                        (Ui.lazy3 lazyCache moduleSearchList editing (filesOf model) ( selected, searchTyped ))
-                                    , moduleSearchInput
-                                    ]
+                    (if narrow windowSize then
+                        Ui.row 6 [ button Code.Types.ModulesButton "Modules", heading ]
 
-                            Nothing ->
-                                Ui.viewport
-                                    { id = UiId.Code Code.Types.ModulesViewport, viewportHeight = listHeight }
-                                    (Ui.lazy2 lazyCache modulesList editing (filesOf model))
-                        , newAppButton
-                        ]
-                    , pane
-                    ]
+                     else
+                        heading
+                    )
+                    (Ui.row 6 buttons)
+                , body
                 , Ui.customText Sprite.Small (fitSegments (Coord.xRaw windowSize - 16) (fileStatus ++ checkStatus ++ buildStatus))
                 ]
 

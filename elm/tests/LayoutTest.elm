@@ -1,5 +1,6 @@
 module LayoutTest exposing (suite)
 
+import Code
 import Coord
 import Expect
 import Fuzz
@@ -75,6 +76,11 @@ suite : Test
 suite =
     Test.describe "Layout"
         [ Test.test "nothing open" (\_ -> open [] |> Expect.equal [])
+        , Test.test "a Code window saved in a quarter moves to a size it has"
+            (\_ ->
+                Layout.arrange [ { app = "code", sizes = Code.windowSizes, slot = Just (Layout.Quarter Layout.Left Layout.Top) } ]
+                    |> Expect.equal [ ( "code", Layout.Full ) ]
+            )
         , Test.test "an app alone is as big as it can be, whatever the order of its sizes"
             (\_ -> open [ paint ] |> Expect.equal [ ( "paint", Layout.Full ) ])
         , Test.test "two halves go side by side"
