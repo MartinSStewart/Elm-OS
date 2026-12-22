@@ -222,7 +222,7 @@ Builds of the Elm program can live on the data disk, in `/data/programs/<name>/e
 program with another build, without restarting the computer:
 
 1. It sends `{"t":"switching","to":NAME}`. The program shows "Upgrade to NAME in progress" in
-   the bottom right corner, takes a snapshot, and answers `switchReady`. Everything else the host
+   the top right corner (`elm/src/Notifications.elm`), takes a snapshot, and answers `switchReady`. Everything else the host
    would send waits.
 2. It stops the program, keeps a copy of the snapshot, and starts the new build, which migrates
    the snapshot if its Model is a newer version. Wifi, the data disk and HTTP requests carry on.

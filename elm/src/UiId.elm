@@ -53,6 +53,8 @@ type UiId
       -- The low-memory warning's buttons for a job (Main.outOfMemory), by its id.
     | RetryJobButton String
     | StopJobButton String
+      -- A notice in the corner of the screen (Notifications.elm), by its text.
+    | NotificationButton String
     | BrightnessDownButton
     | BrightnessUpButton
     | VolumeDownButton

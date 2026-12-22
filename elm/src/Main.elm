@@ -89,6 +89,7 @@ import Network.Types
 import News
 import News.Types
 import NonemptyArray
+import Notifications
 import Paint
 import Paint.Types
 import Persist
@@ -548,6 +549,9 @@ type alias Model =
     , code : Code.Model
     , upgradingTo : Maybe String -- the build the host is switching to, from "switching"
     , reflashNeeded : Maybe String -- the deployed build this computer can't switch to
+
+    -- The notices in the corner of the screen.
+    , notifications : Notifications.Model
     , uiState : Ui.Model UiId
     , showUiBorders : Bool
 
@@ -719,6 +723,7 @@ init =
     , code = Code.init
     , upgradingTo = Nothing
     , reflashNeeded = Nothing
+    , notifications = Notifications.init
     , uiState =
         Ui.init
             |> Ui.insertElement
@@ -1113,6 +1118,7 @@ step event unnoted =
                 | mouse = Coord.plus main_.position (Coord.xy (Coord.xRaw main_.size // 2) (Coord.yRaw main_.size // 2))
                 , upgradingTo = Nothing
                 , reflashNeeded = Nothing
+                , notifications = dismissBuildNotices model
                 , testFacts = Nothing
               }
             , Effect.ReadFiles { id = commandLineId, paths = [ "/proc/cmdline" ] }
@@ -1512,24 +1518,33 @@ step event unnoted =
                     droppedMiB =
                         LargeData.evict 0 // 1048576
                 in
-                showDebug { model | memoryLow = low }
-                    |> Tuple.mapSecond
-                        (\effects ->
-                            if droppedMiB > 0 then
-                                effects
-                                    ++ [ Effect.Log
-                                            ("low on memory: dropped "
-                                                ++ String.fromInt droppedMiB
-                                                ++ " MiB of LargeData values from memory"
-                                            )
-                                       ]
-
-                            else
-                                effects
+                ( { model
+                    | memoryLow = low
+                    , notifications = Notifications.notify DebugInfo.memoryLowNotice model.notifications
+                  }
+                , if droppedMiB > 0 then
+                    [ Effect.Log
+                        ("low on memory: dropped "
+                            ++ String.fromInt droppedMiB
+                            ++ " MiB of LargeData values from memory"
                         )
+                    ]
+
+                  else
+                    []
+                )
+
+            else if low then
+                -- Said already.
+                ( model, [] )
 
             else
-                ( { model | memoryLow = low }, [] )
+                ( { model
+                    | memoryLow = low
+                    , notifications = Notifications.dismiss DebugInfo.memoryLowNotice model.notifications
+                  }
+                , []
+                )
 
         StorageChanged storage ->
             if
@@ -1571,6 +1586,7 @@ step event unnoted =
                         , uiState =
                             Ui.onAnimationFrame elapsedTime (uiMouse model) model.uiState
                         , mediaViewer = MediaViewer.onFrame (Just posix) model.media model.mediaViewer
+                        , notifications = Notifications.onFrame elapsedTime model.notifications
                         , pictureZoom = PictureZoom.onFrame (Duration.inMilliseconds elapsedTime) model.pictureZoom
                         , gameBoy =
                             if appIsOpen UiId.GameBoyApp model then
@@ -2403,6 +2419,17 @@ step event unnoted =
                 , uiState = Code.reloadShown codeUiState code
                 , install = Install.programStarted model.install
                 , network = Network.programStarted model.network
+                , notifications =
+                    case model.system of
+                        Just before ->
+                            if before.build == info.build then
+                                model.notifications
+
+                            else
+                                Notifications.notifyFor (Duration.seconds 6) ("Now running " ++ info.build) model.notifications
+
+                        Nothing ->
+                            model.notifications
               }
             , -- Also to know whether Elm OS started from the USB stick (Install.fromUsbStick).
               [ Effect.ListDisks ]
@@ -2432,10 +2459,25 @@ step event unnoted =
         Switching build ->
             -- Persist writes the snapshot before SwitchReady goes to the host. The
             -- notice shows on the frame the host asks for after it.
-            showDebug { model | upgradingTo = Just build } |> Tuple.mapSecond (\effects -> effects ++ [ Effect.SwitchReady ])
+            ( { model
+                | upgradingTo = Just build
+                , notifications = Notifications.notify (DebugInfo.upgradingNotice build) model.notifications
+              }
+            , [ Effect.SwitchReady ]
+            )
 
         ReflashNeeded build ->
-            showDebug { model | reflashNeeded = Just build }
+            if model.reflashNeeded == Just build then
+                -- The host says it again at each check: a closed notice stays closed.
+                ( model, [] )
+
+            else
+                ( { model
+                    | reflashNeeded = Just build
+                    , notifications = Notifications.notify (DebugInfo.reflashNotice build) (dismissBuildNotices model)
+                  }
+                , []
+                )
 
         WebSocketsOpen ids ->
             webSocketInput (WebSocketsOpen ids) model
@@ -2753,6 +2795,9 @@ click model id =
             , []
             )
 
+        UiId.NotificationButton text ->
+            ( { model | notifications = Notifications.dismiss text model.notifications }, [] )
+
         UiId.BrightnessDownButton ->
             changeBrightness -1 model
 
@@ -2934,6 +2979,9 @@ elementChanged elementEvent id model =
         UiId.StopJobButton _ ->
             ( model, [] )
 
+        UiId.NotificationButton _ ->
+            ( model, [] )
+
         UiId.BrightnessDownButton ->
             ( model, [] )
 
@@ -3101,6 +3149,9 @@ appOf id =
             Nothing
 
         UiId.StopJobButton _ ->
+            Nothing
+
+        UiId.NotificationButton _ ->
             Nothing
 
         UiId.BrightnessDownButton ->
@@ -4326,6 +4377,9 @@ dragSelect focus mouse position model =
         UiId.StopJobButton _ ->
             model
 
+        UiId.NotificationButton _ ->
+            model
+
         UiId.BrightnessDownButton ->
             model
 
@@ -5506,14 +5560,30 @@ findInput id model =
 
 
 {-| Everything the UI framework draws on a display: the toolbar along the top, each
-app open on this display in the window `windows` gives it, and the brightness or volume
-slider.
+app open on this display in the window `windows` gives it, the brightness or volume
+slider, and on the main display the notifications.
 -}
 displayUi : Model -> Display -> Ui.Element UiId
 displayUi model display =
     let
         displaySize =
             Display.uiSize display
+
+        recording : ( Coord Units.UiPixels, Ui.Element UiId )
+        recording =
+            case model.screenCapture of
+                Just (Recording capture) ->
+                    if capture.display.id == display.id then
+                        recordingIcon displaySize
+
+                    else
+                        ( Coord.origin, Ui.empty )
+
+                Just (PrintScreenHeld _) ->
+                    ( Coord.origin, Ui.empty )
+
+                Nothing ->
+                    ( Coord.origin, Ui.empty )
     in
     List.map
         (\( app, bounds ) ->
@@ -5560,19 +5630,17 @@ displayUi model display =
                     displaySize
                     (Maybe.withDefault (Time.millisToPosix 0) model.time)
                     model.brightness
-           , case model.screenCapture of
-                Just (Recording recording) ->
-                    if recording.display.id == display.id then
-                        recordingIcon displaySize
+           , recording
+           , if display.id == (mainDisplay model).id then
+                Notifications.view
+                    { displayWidth = Coord.xRaw displaySize
+                    , -- Under the recording icon, when there is one.
+                      top = Coord.yRaw (Coord.plus (Tuple.first recording) (Ui.size (Tuple.second recording))) + 8
+                    }
+                    model.notifications
 
-                    else
-                        ( Coord.origin, Ui.empty )
-
-                Just (PrintScreenHeld _) ->
-                    ( Coord.origin, Ui.empty )
-
-                Nothing ->
-                    ( Coord.origin, Ui.empty )
+             else
+                ( Coord.origin, Ui.empty )
            ]
         |> Ui.inFront
 
@@ -5642,8 +5710,22 @@ sizeToString coord =
     String.fromInt (Coord.xRaw coord) ++ " x " ++ String.fromInt (Coord.yRaw coord)
 
 
-{-| Opens the Debug app on the main display as the newest window, for something in
-`notices` or `outOfMemory`.
+{-| The notifications without those about a build other than the running one.
+-}
+dismissBuildNotices : Model -> Notifications.Model
+dismissBuildNotices model =
+    List.foldl
+        Notifications.dismiss
+        model.notifications
+        (List.filterMap identity
+            [ Maybe.map DebugInfo.upgradingNotice model.upgradingTo
+            , Maybe.map DebugInfo.reflashNotice model.reflashNeeded
+            ]
+        )
+
+
+{-| Opens the Debug app on the main display as the newest window, for a problem with the
+computer in `notices` or `outOfMemory`.
 -}
 showDebug : Model -> ( Model, List Effect )
 showDebug model =

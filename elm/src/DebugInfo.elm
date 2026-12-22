@@ -1,4 +1,4 @@
-module DebugInfo exposing (Info, OutMsg(..), notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, view, windowSizes)
+module DebugInfo exposing (Info, OutMsg(..), memoryLowNotice, notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, reflashNotice, upgradingNotice, view, windowSizes)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
@@ -240,10 +240,11 @@ view model size =
         )
 
 
-{-| What needs attention, at the top of the Debug app (which opens when one comes,
-`showDebug`): an upgrade going on, a newer build that needs a reflash, low memory,
-nothing being saved, a data disk low on space, a battery nearly empty.
-Jobs whose worker ran out of memory are listed there too (`outOfMemory`).
+{-| What needs attention, at the top of the Debug app: an upgrade going on, a newer build that
+needs a reflash, low memory (which Main also shows in the corner of the screen,
+Notifications.elm), nothing being saved, a data disk low on space, a battery nearly empty (for
+which the Debug app opens, Main's `showDebug`). Jobs whose worker ran out of memory are listed
+there too, and open it (`outOfMemory`).
 -}
 notices : Info a -> List String
 notices model =
@@ -255,14 +256,10 @@ notices model =
 
           else
             Nothing
-        , Maybe.map (\build -> "Upgrade to " ++ build ++ " in progress") model.upgradingTo
-        , Maybe.map
-            (\build ->
-                "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
-            )
-            model.reflashNeeded
+        , Maybe.map upgradingNotice model.upgradingTo
+        , Maybe.map reflashNotice model.reflashNeeded
         , if model.memoryLow then
-            Just "The computer is low on memory. Closing apps frees some."
+            Just memoryLowNotice
 
           else
             Nothing
@@ -281,6 +278,21 @@ notices model =
           else
             Nothing
         ]
+
+
+upgradingNotice : String -> String
+upgradingNotice build =
+    "Upgrade to " ++ build ++ " in progress"
+
+
+reflashNotice : String -> String
+reflashNotice build =
+    "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
+
+
+memoryLowNotice : String
+memoryLowNotice =
+    "The computer is low on memory. Closing apps frees some."
 
 
 brightnessLine : Brightness.Model -> Ui.Element UiId
