@@ -31,7 +31,6 @@ and replies are hidden at first under a comment with more than 8 of them.
 import App
 import Color exposing (Color)
 import Coord exposing (Coord)
-import Dict exposing (Dict)
 import Effect
 import HackerNews.Types
 import Hex
@@ -372,13 +371,17 @@ dropOldest comments =
 
 postTitle : HackerNews.Types.PostId -> HackerNewsState -> String
 postTitle postId data =
+    findPost postId data |> Maybe.map .title |> Maybe.withDefault ""
+
+
+{-| The post with this id in the list.
+-}
+findPost : HackerNews.Types.PostId -> HackerNewsState -> Maybe HackerNews.Types.Post
+findPost postId data =
     let
-        find : List HackerNews.Types.Post -> String
+        find : List HackerNews.Types.Post -> Maybe HackerNews.Types.Post
         find posts =
-            List.filter (\post -> post.id == postId) posts
-                |> List.head
-                |> Maybe.map .title
-                |> Maybe.withDefault ""
+            List.filter (\post -> post.id == postId) posts |> List.head
     in
     case data of
         Loaded posts ->
@@ -388,13 +391,13 @@ postTitle postId data =
             find posts
 
         Loading Nothing ->
-            ""
+            Nothing
 
         NotLoading ->
-            ""
+            Nothing
 
         LoadFailed _ ->
-            ""
+            Nothing
 
 
 {-| Shows or hides the replies of the comment with this index. Indexes go up through
@@ -426,61 +429,113 @@ isExternalLink url =
 
 
 {-| The posts on the front page: each is a `<tr class="athing submission" id="...">`
-with the title in the link in its `<span class="titleline">`. The number of comments is
-in a link in a `<td class="subtext">`, in the row after (`16&nbsp;comments`, or `discuss`
-for none, and no link for a job), which is matched to the post by the id in its address.
+with the title in the link in its `<span class="titleline">`.
 -}
 parsePosts : String -> List HackerNews.Types.Post
 parsePosts html =
+    HtmlParser.parse html |> postsIn
+
+
+{-| The posts in these nodes. The row after a post's has the rest about it, in a
+`<td class="subtext">`: `<span class="score">3 points</span> by <a href="user?id=...">`,
+`<span class="age">`, and the number of comments in a link (`16&nbsp;comments`, or
+`discuss` for none, and no link for a job).
+-}
+postsIn : List HtmlParser.Node -> List HackerNews.Types.Post
+postsIn nodes =
+    HtmlParser.findAll
+        (\node -> isElement "tr" "submission" node || isElement "td" "subtext" node)
+        nodes
+        |> postsInRows
+
+
+postsInRows : List HtmlParser.Node -> List HackerNews.Types.Post
+postsInRows rows =
+    case rows of
+        [] ->
+            []
+
+        row :: rest ->
+            let
+                ( subtext, others ) =
+                    case rest of
+                        next :: afterNext ->
+                            if isElement "td" "subtext" next then
+                                ( [ next ], afterNext )
+
+                            else
+                                ( [], rest )
+
+                        [] ->
+                            ( [], [] )
+            in
+            case parsePost row subtext of
+                Just post ->
+                    post :: postsInRows others
+
+                Nothing ->
+                    postsInRows rest
+
+
+parsePost : HtmlParser.Node -> List HtmlParser.Node -> Maybe HackerNews.Types.Post
+parsePost row subtext =
     let
-        tree : List HtmlParser.Node
-        tree =
-            HtmlParser.parse html
+        subtextLinks : List HtmlParser.Node
+        subtextLinks =
+            HtmlParser.findAll (isElement "a" "") subtext
 
-        commentCounts : Dict String Int
-        commentCounts =
-            HtmlParser.findAll (isElement "td" "subtext") tree
-                |> HtmlParser.findAll (isElement "a" "")
-                |> List.filterMap
-                    (\link ->
-                        let
-                            text : String
-                            text =
-                                HtmlParser.textContent [ link ]
-                        in
-                        Maybe.map2
-                            (\href count -> ( href, count ))
-                            (attribute "href" link |> Maybe.andThen (\href -> String.split "item?id=" href |> List.drop 1 |> List.head))
-                            (if String.contains "comment" text then
-                                String.filter Char.isDigit text |> String.toInt
+        nodeText : HtmlParser.Node -> String
+        nodeText node =
+            HtmlParser.textContent [ node ] |> String.trim
 
-                             else if String.trim text == "discuss" then
-                                Just 0
-
-                             else
-                                Nothing
-                            )
-                    )
-                |> Dict.fromList
+        first : String -> String -> List HtmlParser.Node -> Maybe String
+        first name class nodes =
+            HtmlParser.findAll (isElement name class) nodes |> List.head |> Maybe.map nodeText
     in
-    HtmlParser.findAll (isElement "tr" "athing") tree
-        |> List.filterMap
-            (\row ->
-                Maybe.map2
-                    (\id title ->
-                        { id = HackerNews.Types.PostId id
-                        , title = title
-                        , comments = Dict.get id commentCounts |> Maybe.withDefault 0
-                        }
-                    )
-                    (attribute "id" row)
-                    (HtmlParser.findAll (isElement "span" "titleline") [ row ]
-                        |> List.concatMap nodeChildren
-                        |> HtmlParser.findAll (isElement "a" "")
-                        |> List.head
-                        |> Maybe.map (\link -> HtmlParser.textContent [ link ] |> String.trim)
-                    )
-            )
+    Maybe.map2
+        (\id titleLink ->
+            { id = HackerNews.Types.PostId id
+            , title = nodeText titleLink
+            , url =
+                attribute "href" titleLink
+                    |> Maybe.andThen
+                        (\href ->
+                            if isExternalLink href then
+                                Just href
+
+                            else
+                                Nothing
+                        )
+            , site = first "span" "sitestr" [ row ]
+            , points = first "span" "score" subtext |> Maybe.andThen numberIn
+            , author =
+                List.filter
+                    (\link -> attribute "href" link |> Maybe.withDefault "" |> String.startsWith "user?id=")
+                    subtextLinks
+                    |> List.head
+                    |> Maybe.map nodeText
+            , age = first "span" "age" subtext
+            , comments =
+                List.map nodeText subtextLinks
+                    |> List.filter (String.contains "comment")
+                    |> List.head
+                    |> Maybe.andThen numberIn
+                    |> Maybe.withDefault 0
+            }
+        )
+        (attribute "id" row)
+        (HtmlParser.findAll (isElement "span" "titleline") [ row ]
+            |> List.concatMap nodeChildren
+            |> HtmlParser.findAll (isElement "a" "")
+            |> List.head
+        )
+
+
+{-| The number a text like `16 comments` starts with.
+-}
+numberIn : String -> Maybe Int
+numberIn text =
+    String.filter Char.isDigit text |> String.toInt
 
 
 {-| The comments on a post's page, in a tree. Each is a `<tr class="athing comtr">` with
@@ -829,6 +884,7 @@ view lazyCache windowSize model =
             CommentsPage id title ->
                 commentsView
                     lazyCache
+                    (findPost id model.data)
                     id
                     title
                     (SeqDict.get id model.comments |> Maybe.map .state |> Maybe.withDefault CommentsLoading)
@@ -850,41 +906,116 @@ postsView lazyCache data =
         ]
 
 
+{-| A post's row: a press opens its comments, but one on its site opens the page the post
+is about.
+-}
 postView : Int -> HackerNews.Types.Post -> Ui.TargetSize -> Ui.Element UiId
-postView index { id, title, comments } =
-    Ui.customButton2
-        { id = UiId.HackerNews (HackerNews.Types.PostButton id)
-        , pad = Ui.padXY 0 postPadding
-        , inFront = []
-        , style = Ui.NoBorderOrFill
-        , borderAndFillFocus = Ui.BorderOnly { borderWidth = 2, borderColor = Color.highlightColor }
-        }
-        (Ui.rowFromLeft
+postView index post target =
+    let
+        sansText : String -> Int
+        sansText text =
+            Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) text |> Coord.xRaw
+
+        spacing : Int
+        spacing =
             8
-            [ Ui.colorText Color.dimTextColor (String.fromInt (index + 1) ++ ".")
-                |> Ui.right { width = Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) "00." |> Coord.x }
-                |> Ui.fixed2
-            , Ui.rowFromRight 8
-                [ Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Regular } title
-                , Ui.colorText
-                    Color.dimTextColor
-                    (String.fromInt comments
-                        ++ (if comments == 1 then
-                                " comment"
 
-                            else
-                                " comments"
-                           )
-                    )
-                    |> Ui.right { width = Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) "0000 comments" |> Coord.x }
-                    |> Ui.fixed2
-                ]
-            ]
-        )
+        numberWidth : Int
+        numberWidth =
+            sansText "00."
+
+        pointsWidth : Int
+        pointsWidth =
+            sansText "0000 points"
+
+        commentsWidth : Int
+        commentsWidth =
+            sansText "0000 comments"
+
+        width : Int
+        width =
+            Maybe.withDefault maxWindowWidth target.width
+
+        site : String
+        site =
+            case post.url of
+                Just _ ->
+                    Maybe.withDefault "link" post.site
+                        |> Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui (width // 4))
+
+                Nothing ->
+                    ""
+
+        title : String
+        title =
+            Sprite.ellipsis
+                Sprite.Small
+                (Sprite.Sans Sprite.Regular)
+                (Units.ui (width - numberWidth - pointsWidth - commentsWidth - sansText site - 4 * spacing))
+                post.title
+
+        rightText : Int -> String -> Ui.TargetSize -> Ui.Element UiId
+        rightText textWidth text =
+            Ui.colorText Color.dimTextColor text |> Ui.right { width = Units.ui textWidth } |> Ui.fixed2
+    in
+    Ui.inFront
+        [ ( Coord.origin
+          , Ui.customButton2
+                { id = UiId.HackerNews (HackerNews.Types.PostButton post.id)
+                , pad = Ui.padXY 0 postPadding
+                , inFront = []
+                , style = Ui.NoBorderOrFill
+                , borderAndFillFocus = Ui.BorderOnly { borderWidth = 2, borderColor = Color.highlightColor }
+                }
+                (Ui.rowFromLeft
+                    spacing
+                    [ rightText numberWidth (String.fromInt (index + 1) ++ ".")
+                    , Ui.rowFromRight spacing
+                        [ Ui.fixed2 (Ui.text title)
+                        , rightText pointsWidth (post.points |> Maybe.map (\points -> plural points "point") |> Maybe.withDefault "")
+                        , rightText commentsWidth (plural post.comments "comment")
+                        ]
+                    ]
+                )
+                target
+          )
+        , ( Coord.xy (numberWidth + spacing + sansText title + spacing) postPadding
+          , siteLink site post.url
+          )
+        ]
 
 
-commentsView : Ui.LazyCache UiId -> HackerNews.Types.PostId -> String -> CommentsState -> Ui.TargetSize -> Ui.Element UiId
-commentsView lazyCache postId title comments =
+{-| A post's site, a link to the page the post is about.
+-}
+siteLink : String -> Maybe String -> Ui.Element UiId
+siteLink site url =
+    Ui.customText
+        Sprite.Small
+        [ { text = site
+          , color = Color.linkColor
+          , font = Sprite.Sans Sprite.Regular
+          , decorations = []
+          , link = url
+          }
+        ]
+        |> Ui.links (UiId.HackerNews HackerNews.Types.CommentLink)
+
+
+plural : Int -> String -> String
+plural count thing =
+    String.fromInt count
+        ++ " "
+        ++ thing
+        ++ (if count == 1 then
+                ""
+
+            else
+                "s"
+           )
+
+
+commentsView : Ui.LazyCache UiId -> Maybe HackerNews.Types.Post -> HackerNews.Types.PostId -> String -> CommentsState -> Ui.TargetSize -> Ui.Element UiId
+commentsView lazyCache maybePost postId title comments =
     Ui.columnFromTop
         titleSpacing
         [ Ui.rowFromLeft
@@ -894,20 +1025,63 @@ commentsView lazyCache postId title comments =
             ]
         , Ui.viewport2
             (UiId.HackerNews (HackerNews.Types.CommentsViewport postId))
-            (case comments of
-                CommentsLoading ->
-                    Ui.text2 "Loading comments..."
+            (Ui.column2
+                titleSpacing
+                [ case maybePost of
+                    Just post ->
+                        aboutPost post
 
-                CommentsLoaded [] ->
-                    Ui.text2 "No comments yet."
+                    Nothing ->
+                        Ui.fixed2 Ui.empty
+                , case comments of
+                    CommentsLoading ->
+                        Ui.text2 "Loading comments..."
 
-                CommentsLoaded loaded ->
-                    commentsColumn lazyCache loaded
+                    CommentsLoaded [] ->
+                        Ui.text2 "No comments yet."
 
-                CommentsLoadFailed error ->
-                    Ui.text2 (Effect.httpErrorToString error)
+                    CommentsLoaded loaded ->
+                        commentsColumn lazyCache loaded
+
+                    CommentsLoadFailed error ->
+                        Ui.text2 (Effect.httpErrorToString error)
+                ]
             )
         ]
+
+
+{-| Above a post's comments: a link to the page it is about, and who posted it.
+-}
+aboutPost : HackerNews.Types.Post -> Ui.TargetSize -> Ui.Element UiId
+aboutPost post target =
+    let
+        segment : String -> Sprite.Segment
+        segment text =
+            { text = text, color = Color.dimTextColor, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing }
+
+        about : String
+        about =
+            List.filterMap identity
+                [ Maybe.map (\points -> plural points "point") post.points
+                , Maybe.map (\author -> "by " ++ author) post.author
+                , post.age
+                , Just (plural post.comments "comment")
+                ]
+                |> String.join ", "
+    in
+    Ui.customText2
+        Sprite.Small
+        (case post.url of
+            Just url ->
+                [ { text = url, color = Color.linkColor, font = Sprite.Sans Sprite.Regular, decorations = [ Sprite.Underline ], link = Just url }
+                , segment ("\n" ++ about)
+                ]
+
+            Nothing ->
+                [ segment about ]
+        )
+        target
+        |> Ui.links (UiId.HackerNews HackerNews.Types.CommentLink)
 
 
 commentsColumn : Ui.LazyCache UiId -> List HackerNews.Types.Comment -> Ui.TargetSize -> Ui.Element UiId

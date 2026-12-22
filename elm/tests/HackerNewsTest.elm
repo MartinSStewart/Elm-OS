@@ -42,6 +42,17 @@ frontPage =
         ++ "<tr><td class=\"subtext\"><span class=\"subline\"><a href=\"item?id=13\">discuss</a></span></td></tr></table>"
 
 
+{-| A post that links to another site, and one with only what a job has.
+-}
+detailedFrontPage : String
+detailedFrontPage =
+    "<table><tr class=\"athing submission\" id=\"21\"><td class=\"title\"><span class=\"titleline\"><a href=\"https://a.example/x?y=1&amp;z=2\">An article</a>"
+        ++ "<span class=\"sitebit comhead\"> (<a href=\"from?site=a.example\"><span class=\"sitestr\">a.example</span></a>)</span></span></td></tr>"
+        ++ "<tr><td class=\"subtext\"><span class=\"subline\"><span class=\"score\" id=\"score_21\">286 points</span> by <a href=\"user?id=ann\">ann</a> <span class=\"age\" title=\"2026-12-21T23:34:20\"><a href=\"item?id=21\">3 hours ago</a></span> | <a href=\"item?id=21\">65&nbsp;comments</a></span></td></tr>"
+        ++ "<tr class=\"athing submission\" id=\"22\"><td class=\"title\"><span class=\"titleline\"><a href=\"item?id=22\">Ask HN: Why?</a></span></td></tr>"
+        ++ "<tr><td class=\"subtext\"><span class=\"age\" title=\"2026-12-21T23:34:20\"><a href=\"item?id=22\">1 hour ago</a></span></td></tr></table>"
+
+
 commentsPage : String
 commentsPage =
     "<table>"
@@ -84,6 +95,35 @@ suite =
                     HackerNews.Loaded posts ->
                         List.map (\post -> ( post.title, post.comments )) posts
                             |> Expect.equal [ ( "First", 1 ), ( "Second", 16 ), ( "Third", 0 ) ]
+
+                    _ ->
+                        Expect.fail "posts not loaded"
+            )
+        , Test.test "reads what a post links to and who posted it"
+            (\() ->
+                case respond HackerNews.TopPostsRequest detailedFrontPage HackerNews.init |> .data of
+                    HackerNews.Loaded posts ->
+                        posts
+                            |> Expect.equal
+                                [ { id = HackerNews.Types.PostId "21"
+                                  , title = "An article"
+                                  , url = Just "https://a.example/x?y=1&z=2"
+                                  , site = Just "a.example"
+                                  , points = Just 286
+                                  , author = Just "ann"
+                                  , age = Just "3 hours ago"
+                                  , comments = 65
+                                  }
+                                , { id = HackerNews.Types.PostId "22"
+                                  , title = "Ask HN: Why?"
+                                  , url = Nothing
+                                  , site = Nothing
+                                  , points = Nothing
+                                  , author = Nothing
+                                  , age = Just "1 hour ago"
+                                  , comments = 0
+                                  }
+                                ]
 
                     _ ->
                         Expect.fail "posts not loaded"

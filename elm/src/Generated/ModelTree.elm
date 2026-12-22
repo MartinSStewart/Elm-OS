@@ -2561,7 +2561,7 @@ field_HackerNews_Model put value i =
 
 
 tree_HackerNews_Types_Post put value =
-    ModelTree.record [ "id", "title", "comments" ] (field_HackerNews_Types_Post put value)
+    ModelTree.record [ "id", "title", "url", "site", "points", "author", "age", "comments" ] (field_HackerNews_Types_Post put value)
 
 
 field_HackerNews_Types_Post put value i =
@@ -2571,6 +2571,21 @@ field_HackerNews_Types_Post put value i =
 
         1 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        2 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+        3 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | site = x })) value.site
+
+        4 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | points = x })) value.points
+
+        5 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | author = x })) value.author
+
+        6 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | age = x })) value.age
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | comments = x })) value.comments
