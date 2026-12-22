@@ -30,6 +30,7 @@ module Color exposing
     , focusedInputColor
     , focusedUiColor
     , fromInt
+    , gameBoyShade
     , highlightColor
     , historyLaneColor
     , historyRunningRowColor
@@ -696,3 +697,21 @@ chessBlackPieceColor =
 chessTargetColor : Color
 chessTargetColor =
     rgb255 60 120 200
+
+
+{-| The Game Boy app's screen: its four shades, from 0, the lightest, to 3.
+-}
+gameBoyShade : Int -> Color
+gameBoyShade shade =
+    case shade of
+        0 ->
+            rgb255 224 232 200
+
+        1 ->
+            rgb255 154 172 122
+
+        2 ->
+            rgb255 84 104 76
+
+        _ ->
+            rgb255 24 32 28

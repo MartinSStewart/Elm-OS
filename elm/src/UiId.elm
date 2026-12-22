@@ -19,6 +19,7 @@ import Code.Types
 import DebugInfo.Types
 import Editor.Types
 import Email.Types
+import GameBoy.Types
 import HackerNews.Types
 import History.Types
 import Install.Types
@@ -73,6 +74,7 @@ type UiId
     | Bluesky Bluesky.Types.UiId
     | Blogs Blogs.Types.UiId
     | Reddit Reddit.Types.UiId
+    | GameBoy GameBoy.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -110,6 +112,7 @@ type App
     | BlueskyApp
     | BlogsApp
     | RedditApp
+    | GameBoyApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

@@ -24,6 +24,8 @@ import Effect
 import ElmSyntax
 import Email
 import Email.Types
+import GameBoy
+import GameBoy.Types
 import HackerNews
 import HackerNews.Types
 import History.Types
@@ -3085,6 +3087,452 @@ choose_ElmSyntax_State put i =
             ModelTree.apply put ElmSyntax.InMultilineString
 
 
+tree_Elmboy_APU put value =
+    ModelTree.record [ "channel1", "channel2", "channel3", "channel4", "sampleBuffer", "cycleAccumulator", "frameSequencerCounter", "frameSequence", "enabled", "powerOn", "leftVolume", "rightVolume", "vinLeftEnable", "vinRightEnable", "enabledChannels" ] (field_Elmboy_APU put value)
+
+
+field_Elmboy_APU put value i =
+    case i of
+        0 ->
+            tree_Elmboy_PulseChannel (ModelTree.Put (\x -> ModelTree.apply put { value | channel1 = x })) value.channel1
+
+        1 ->
+            tree_Elmboy_PulseChannel (ModelTree.Put (\x -> ModelTree.apply put { value | channel2 = x })) value.channel2
+
+        2 ->
+            tree_Elmboy_WaveChannel (ModelTree.Put (\x -> ModelTree.apply put { value | channel3 = x })) value.channel3
+
+        3 ->
+            tree_Elmboy_NoiseChannel (ModelTree.Put (\x -> ModelTree.apply put { value | channel4 = x })) value.channel4
+
+        4 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.float ModelTree.float) (ModelTree.Put (\x -> ModelTree.apply put { value | sampleBuffer = x })) value.sampleBuffer
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cycleAccumulator = x })) value.cycleAccumulator
+
+        6 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | frameSequencerCounter = x })) value.frameSequencerCounter
+
+        7 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | frameSequence = x })) value.frameSequence
+
+        8 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | enabled = x })) value.enabled
+
+        9 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | powerOn = x })) value.powerOn
+
+        10 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | leftVolume = x })) value.leftVolume
+
+        11 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | rightVolume = x })) value.rightVolume
+
+        12 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | vinLeftEnable = x })) value.vinLeftEnable
+
+        13 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | vinRightEnable = x })) value.vinRightEnable
+
+        _ ->
+            (\put1 value1 -> ModelTree.fields [ ( "channel1Left", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | channel1Left = x1 })) value1.channel1Left ), ( "channel2Left", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | channel2Left = x1 })) value1.channel2Left ), ( "channel3Left", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | channel3Left = x1 })) value1.channel3Left ), ( "channel4Left", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | channel4Left = x1 })) value1.channel4Left ), ( "channel1Right", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | channel1Right = x1 })) value1.channel1Right ), ( "channel2Right", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | channel2Right = x1 })) value1.channel2Right ), ( "channel3Right", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | channel3Right = x1 })) value1.channel3Right ), ( "channel4Right", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | channel4Right = x1 })) value1.channel4Right ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | enabledChannels = x })) value.enabledChannels
+
+
+tree_Elmboy_CPU put value =
+    ModelTree.record [ "af", "bc", "de", "hl", "pc", "sp", "halted", "interruptFlag", "interruptEnable", "interruptMasterEnable" ] (field_Elmboy_CPU put value)
+
+
+field_Elmboy_CPU put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | af = x })) value.af
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | bc = x })) value.bc
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | de = x })) value.de
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | hl = x })) value.hl
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pc = x })) value.pc
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sp = x })) value.sp
+
+        6 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | halted = x })) value.halted
+
+        7 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | interruptFlag = x })) value.interruptFlag
+
+        8 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | interruptEnable = x })) value.interruptEnable
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | interruptMasterEnable = x })) value.interruptMasterEnable
+
+
+tree_Elmboy_Cartridge put value =
+    ModelTree.record [ "bytes", "ram", "selectedRomBank", "selectedRamBank", "ramEnabled", "mbc1BankingMode", "memoryBankController" ] (field_Elmboy_Cartridge put value)
+
+
+field_Elmboy_Cartridge put value i =
+    case i of
+        0 ->
+            ModelTree.array ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | bytes = x })) value.bytes
+
+        1 ->
+            ModelTree.opaqueTree "Elmboy.RAM" (ModelTree.Put (\x -> ModelTree.apply put { value | ram = x })) value.ram
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selectedRomBank = x })) value.selectedRomBank
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selectedRamBank = x })) value.selectedRamBank
+
+        4 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | ramEnabled = x })) value.ramEnabled
+
+        5 ->
+            ModelTree.opaqueTree "Elmboy.MBC1BankingMode" (ModelTree.Put (\x -> ModelTree.apply put { value | mbc1BankingMode = x })) value.mbc1BankingMode
+
+        _ ->
+            ModelTree.opaqueTree "Elmboy.MemoryBankController" (ModelTree.Put (\x -> ModelTree.apply put { value | memoryBankController = x })) value.memoryBankController
+
+
+tree_Elmboy_GameBoy put value =
+    ModelTree.record [ "cpu", "ppu", "timer", "apu", "workRamBank0", "workRamBank1", "hram", "bootRomDisabled", "cartridge", "joypad", "lastInstructionCycles" ] (field_Elmboy_GameBoy put value)
+
+
+field_Elmboy_GameBoy put value i =
+    case i of
+        0 ->
+            tree_Elmboy_CPU (ModelTree.Put (\x -> ModelTree.apply put { value | cpu = x })) value.cpu
+
+        1 ->
+            tree_Elmboy_PPU (ModelTree.Put (\x -> ModelTree.apply put { value | ppu = x })) value.ppu
+
+        2 ->
+            tree_Elmboy_Timer (ModelTree.Put (\x -> ModelTree.apply put { value | timer = x })) value.timer
+
+        3 ->
+            tree_Elmboy_APU (ModelTree.Put (\x -> ModelTree.apply put { value | apu = x })) value.apu
+
+        4 ->
+            ModelTree.opaqueTree "Elmboy.RAM" (ModelTree.Put (\x -> ModelTree.apply put { value | workRamBank0 = x })) value.workRamBank0
+
+        5 ->
+            ModelTree.opaqueTree "Elmboy.RAM" (ModelTree.Put (\x -> ModelTree.apply put { value | workRamBank1 = x })) value.workRamBank1
+
+        6 ->
+            ModelTree.opaqueTree "Elmboy.RAM" (ModelTree.Put (\x -> ModelTree.apply put { value | hram = x })) value.hram
+
+        7 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | bootRomDisabled = x })) value.bootRomDisabled
+
+        8 ->
+            tree_Elmboy_Cartridge (ModelTree.Put (\x -> ModelTree.apply put { value | cartridge = x })) value.cartridge
+
+        9 ->
+            tree_Elmboy_Joypad (ModelTree.Put (\x -> ModelTree.apply put { value | joypad = x })) value.joypad
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastInstructionCycles = x })) value.lastInstructionCycles
+
+
+tree_Elmboy_Joypad put value =
+    ModelTree.record [ "selectDirectionKeys", "selectButtonKeys", "upPressed", "downPressed", "leftPressed", "rightPressed", "aPressed", "bPressed", "startPressed", "selectPressed", "triggeredInterrupt" ] (field_Elmboy_Joypad put value)
+
+
+field_Elmboy_Joypad put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | selectDirectionKeys = x })) value.selectDirectionKeys
+
+        1 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | selectButtonKeys = x })) value.selectButtonKeys
+
+        2 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | upPressed = x })) value.upPressed
+
+        3 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | downPressed = x })) value.downPressed
+
+        4 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | leftPressed = x })) value.leftPressed
+
+        5 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | rightPressed = x })) value.rightPressed
+
+        6 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | aPressed = x })) value.aPressed
+
+        7 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | bPressed = x })) value.bPressed
+
+        8 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | startPressed = x })) value.startPressed
+
+        9 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | selectPressed = x })) value.selectPressed
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | triggeredInterrupt = x })) value.triggeredInterrupt
+
+
+tree_Elmboy_NoiseChannel put value =
+    ModelTree.record [ "bits", "width", "clockShift", "divisor", "timerCounter", "enabled", "volume", "lastShiftRegisterOutput", "envelopeStartingVolume", "envelopeAdd", "envelopePeriod", "envelopeCounter", "lengthCounter", "lengthEnabled" ] (field_Elmboy_NoiseChannel put value)
+
+
+field_Elmboy_NoiseChannel put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | bits = x })) value.bits
+
+        1 ->
+            ModelTree.opaqueTree "Elmboy.WidthMode" (ModelTree.Put (\x -> ModelTree.apply put { value | width = x })) value.width
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | clockShift = x })) value.clockShift
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | divisor = x })) value.divisor
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | timerCounter = x })) value.timerCounter
+
+        5 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | enabled = x })) value.enabled
+
+        6 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | volume = x })) value.volume
+
+        7 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | lastShiftRegisterOutput = x })) value.lastShiftRegisterOutput
+
+        8 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | envelopeStartingVolume = x })) value.envelopeStartingVolume
+
+        9 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | envelopeAdd = x })) value.envelopeAdd
+
+        10 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | envelopePeriod = x })) value.envelopePeriod
+
+        11 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | envelopeCounter = x })) value.envelopeCounter
+
+        12 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lengthCounter = x })) value.lengthCounter
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | lengthEnabled = x })) value.lengthEnabled
+
+
+tree_Elmboy_PPU put value =
+    ModelTree.record [ "mode", "vram", "line", "lineCompare", "scrollX", "scrollY", "windowX", "windowY", "lcdc", "sprites", "screen", "lastCompleteFrame", "cyclesSinceLastCompleteFrame", "backgroundPalette", "objectPalette0", "objectPalette1", "triggeredInterrupt", "lcdStatus", "omitFrame" ] (field_Elmboy_PPU put value)
+
+
+field_Elmboy_PPU put value i =
+    case i of
+        0 ->
+            ModelTree.opaqueTree "Elmboy.Mode" (ModelTree.Put (\x -> ModelTree.apply put { value | mode = x })) value.mode
+
+        1 ->
+            ModelTree.opaqueTree "Elmboy.RAM" (ModelTree.Put (\x -> ModelTree.apply put { value | vram = x })) value.vram
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | line = x })) value.line
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lineCompare = x })) value.lineCompare
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | scrollX = x })) value.scrollX
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | scrollY = x })) value.scrollY
+
+        6 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | windowX = x })) value.windowX
+
+        7 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | windowY = x })) value.windowY
+
+        8 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lcdc = x })) value.lcdc
+
+        9 ->
+            ModelTree.array tree_Elmboy_Sprite (ModelTree.Put (\x -> ModelTree.apply put { value | sprites = x })) value.sprites
+
+        10 ->
+            ModelTree.opaqueTree "Elmboy.GameBoyScreen" (ModelTree.Put (\x -> ModelTree.apply put { value | screen = x })) value.screen
+
+        11 ->
+            ModelTree.maybe (ModelTree.opaqueTree "Elmboy.GameBoyScreen") (ModelTree.Put (\x -> ModelTree.apply put { value | lastCompleteFrame = x })) value.lastCompleteFrame
+
+        12 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | cyclesSinceLastCompleteFrame = x })) value.cyclesSinceLastCompleteFrame
+
+        13 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | backgroundPalette = x })) value.backgroundPalette
+
+        14 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | objectPalette0 = x })) value.objectPalette0
+
+        15 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | objectPalette1 = x })) value.objectPalette1
+
+        16 ->
+            ModelTree.opaqueTree "Elmboy.PPUInterrupt" (ModelTree.Put (\x -> ModelTree.apply put { value | triggeredInterrupt = x })) value.triggeredInterrupt
+
+        17 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lcdStatus = x })) value.lcdStatus
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | omitFrame = x })) value.omitFrame
+
+
+tree_Elmboy_PulseChannel put value =
+    ModelTree.record [ "dutyCycle", "wavePosition", "volume", "enabled", "frequency", "timerValue", "sweepPeriod", "sweepNegate", "sweepShift", "sweepShadowFrequency", "sweepCounter", "sweepEnabled", "envelopeStartingVolume", "envelopeAdd", "envelopePeriod", "envelopeCounter", "lengthCounter", "lengthEnabled" ] (field_Elmboy_PulseChannel put value)
+
+
+field_Elmboy_PulseChannel put value i =
+    case i of
+        0 ->
+            ModelTree.opaqueTree "Elmboy.DutyCycle" (ModelTree.Put (\x -> ModelTree.apply put { value | dutyCycle = x })) value.dutyCycle
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | wavePosition = x })) value.wavePosition
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | volume = x })) value.volume
+
+        3 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | enabled = x })) value.enabled
+
+        4 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | frequency = x })) value.frequency
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | timerValue = x })) value.timerValue
+
+        6 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sweepPeriod = x })) value.sweepPeriod
+
+        7 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | sweepNegate = x })) value.sweepNegate
+
+        8 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sweepShift = x })) value.sweepShift
+
+        9 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sweepShadowFrequency = x })) value.sweepShadowFrequency
+
+        10 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sweepCounter = x })) value.sweepCounter
+
+        11 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | sweepEnabled = x })) value.sweepEnabled
+
+        12 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | envelopeStartingVolume = x })) value.envelopeStartingVolume
+
+        13 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | envelopeAdd = x })) value.envelopeAdd
+
+        14 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | envelopePeriod = x })) value.envelopePeriod
+
+        15 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | envelopeCounter = x })) value.envelopeCounter
+
+        16 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lengthCounter = x })) value.lengthCounter
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | lengthEnabled = x })) value.lengthEnabled
+
+
+tree_Elmboy_Sprite put value =
+    ModelTree.record [ "y", "x", "tileId", "flags" ] (field_Elmboy_Sprite put value)
+
+
+field_Elmboy_Sprite put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | y = x })) value.y
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | x = x })) value.x
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | tileId = x })) value.tileId
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | flags = x })) value.flags
+
+
+tree_Elmboy_Timer put value =
+    ModelTree.record [ "divider", "tac", "tima", "tma", "triggeredInterrupt" ] (field_Elmboy_Timer put value)
+
+
+field_Elmboy_Timer put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | divider = x })) value.divider
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | tac = x })) value.tac
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | tima = x })) value.tima
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | tma = x })) value.tma
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | triggeredInterrupt = x })) value.triggeredInterrupt
+
+
+tree_Elmboy_WaveChannel put value =
+    ModelTree.record [ "waveRam", "frequency", "wavePosition", "timerValue", "dacPower", "enabled", "volume", "lengthCounter", "lengthEnabled" ] (field_Elmboy_WaveChannel put value)
+
+
+field_Elmboy_WaveChannel put value i =
+    case i of
+        0 ->
+            ModelTree.opaqueTree "Elmboy.RAM" (ModelTree.Put (\x -> ModelTree.apply put { value | waveRam = x })) value.waveRam
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | frequency = x })) value.frequency
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | wavePosition = x })) value.wavePosition
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | timerValue = x })) value.timerValue
+
+        4 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dacPower = x })) value.dacPower
+
+        5 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | enabled = x })) value.enabled
+
+        6 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | volume = x })) value.volume
+
+        7 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lengthCounter = x })) value.lengthCounter
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | lengthEnabled = x })) value.lengthEnabled
+
+
 tree_Email_Account put value =
     ModelTree.record [ "server", "address", "password" ] (field_Email_Account put value)
 
@@ -3481,6 +3929,311 @@ choose_Email_Types_UiId put i =
 
         _ ->
             ModelTree.apply put Email.Types.MessageLink
+
+
+tree_GameBoy_Catalogue put value =
+    case value of
+        GameBoy.NotLoaded ->
+            ModelTree.variant "NotLoaded" 0 (args_GameBoy_Catalogue put value) names_GameBoy_Catalogue (choose_GameBoy_Catalogue put)
+
+        GameBoy.LoadingPage _ _ ->
+            ModelTree.variant "LoadingPage" 2 (args_GameBoy_Catalogue put value) names_GameBoy_Catalogue (choose_GameBoy_Catalogue put)
+
+        GameBoy.Loaded _ ->
+            ModelTree.variant "Loaded" 1 (args_GameBoy_Catalogue put value) names_GameBoy_Catalogue (choose_GameBoy_Catalogue put)
+
+        GameBoy.LoadFailed _ ->
+            ModelTree.variant "LoadFailed" 1 (args_GameBoy_Catalogue put value) names_GameBoy_Catalogue (choose_GameBoy_Catalogue put)
+
+
+args_GameBoy_Catalogue put value i =
+    case value of
+        GameBoy.NotLoaded ->
+            ModelTree.noChild i
+
+        GameBoy.LoadingPage a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.LoadingPage new a1))) a0
+
+                _ ->
+                    ModelTree.list tree_GameBoy_CatalogueGame (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.LoadingPage a0 new))) a1
+
+        GameBoy.Loaded a0 ->
+            ModelTree.list tree_GameBoy_CatalogueGame (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.Loaded new))) a0
+
+        GameBoy.LoadFailed a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.LoadFailed new))) a0
+
+
+names_GameBoy_Catalogue =
+    [ "NotLoaded"
+    ]
+
+
+choose_GameBoy_Catalogue put _ =
+    ModelTree.apply put GameBoy.NotLoaded
+
+
+tree_GameBoy_CatalogueGame put value =
+    ModelTree.record [ "title", "author", "license", "address" ] (field_GameBoy_CatalogueGame put value)
+
+
+field_GameBoy_CatalogueGame put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | author = x })) value.author
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | license = x })) value.license
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+
+tree_GameBoy_Download put value =
+    ModelTree.record [ "number", "title", "address" ] (field_GameBoy_Download put value)
+
+
+field_GameBoy_Download put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+
+tree_GameBoy_Game put value =
+    ModelTree.record [ "title", "address", "rom", "machine" ] (field_GameBoy_Game put value)
+
+
+field_GameBoy_Game put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+        2 ->
+            ModelTree.largeData (ModelTree.array ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | rom = x })) value.rom
+
+        _ ->
+            ModelTree.maybe tree_GameBoy_Machine (ModelTree.Put (\x -> ModelTree.apply put { value | machine = x })) value.machine
+
+
+tree_GameBoy_Machine put value =
+    tree_Elmboy_GameBoy put value
+
+
+tree_GameBoy_Model put value =
+    ModelTree.record [ "address", "games", "playing", "soundOn", "catalogue", "download", "requestCount", "message" ] (field_GameBoy_Model put value)
+
+
+field_GameBoy_Model put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+        1 ->
+            ModelTree.list tree_GameBoy_Game (ModelTree.Put (\x -> ModelTree.apply put { value | games = x })) value.games
+
+        2 ->
+            ModelTree.maybe tree_GameBoy_Playing (ModelTree.Put (\x -> ModelTree.apply put { value | playing = x })) value.playing
+
+        3 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | soundOn = x })) value.soundOn
+
+        4 ->
+            tree_GameBoy_Catalogue (ModelTree.Put (\x -> ModelTree.apply put { value | catalogue = x })) value.catalogue
+
+        5 ->
+            ModelTree.maybe tree_GameBoy_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
+
+        6 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | message = x })) value.message
+
+
+tree_GameBoy_Playing put value =
+    ModelTree.record [ "game", "machine", "isPaused", "screen", "cyclesLeft", "samples", "sounds" ] (field_GameBoy_Playing put value)
+
+
+field_GameBoy_Playing put value i =
+    case i of
+        0 ->
+            tree_GameBoy_Game (ModelTree.Put (\x -> ModelTree.apply put { value | game = x })) value.game
+
+        1 ->
+            tree_GameBoy_Machine (ModelTree.Put (\x -> ModelTree.apply put { value | machine = x })) value.machine
+
+        2 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isPaused = x })) value.isPaused
+
+        3 ->
+            ModelTree.maybe tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | screen = x })) value.screen
+
+        4 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | cyclesLeft = x })) value.cyclesLeft
+
+        5 ->
+            ModelTree.list ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | samples = x })) value.samples
+
+        _ ->
+            ModelTree.list tree_GameBoy_SoundChunk (ModelTree.Put (\x -> ModelTree.apply put { value | sounds = x })) value.sounds
+
+
+tree_GameBoy_SoundChunk put value =
+    ModelTree.record [ "startAt", "source" ] (field_GameBoy_SoundChunk put value)
+
+
+field_GameBoy_SoundChunk put value i =
+    case i of
+        0 ->
+            ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | startAt = x })) value.startAt
+
+        _ ->
+            ModelTree.opaqueTree "Audio.Source" (ModelTree.Put (\x -> ModelTree.apply put { value | source = x })) value.source
+
+
+tree_GameBoy_Types_UiId put value =
+    case value of
+        GameBoy.Types.AddressInput ->
+            ModelTree.variant "AddressInput" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.DownloadAddressButton ->
+            ModelTree.variant "DownloadAddressButton" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.PlayButton _ ->
+            ModelTree.variant "PlayButton" 1 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.RemoveButton _ ->
+            ModelTree.variant "RemoveButton" 1 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.DownloadButton _ ->
+            ModelTree.variant "DownloadButton" 1 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.ReloadListButton ->
+            ModelTree.variant "ReloadListButton" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.GamesViewport ->
+            ModelTree.variant "GamesViewport" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.Panel ->
+            ModelTree.variant "Panel" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.GamesButton ->
+            ModelTree.variant "GamesButton" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.PauseButton ->
+            ModelTree.variant "PauseButton" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.StartOverButton ->
+            ModelTree.variant "StartOverButton" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.SoundButton ->
+            ModelTree.variant "SoundButton" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+        GameBoy.Types.Link ->
+            ModelTree.variant "Link" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
+
+args_GameBoy_Types_UiId put value i =
+    case value of
+        GameBoy.Types.AddressInput ->
+            ModelTree.noChild i
+
+        GameBoy.Types.DownloadAddressButton ->
+            ModelTree.noChild i
+
+        GameBoy.Types.PlayButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.Types.PlayButton new))) a0
+
+        GameBoy.Types.RemoveButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.Types.RemoveButton new))) a0
+
+        GameBoy.Types.DownloadButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.Types.DownloadButton new))) a0
+
+        GameBoy.Types.ReloadListButton ->
+            ModelTree.noChild i
+
+        GameBoy.Types.GamesViewport ->
+            ModelTree.noChild i
+
+        GameBoy.Types.Panel ->
+            ModelTree.noChild i
+
+        GameBoy.Types.GamesButton ->
+            ModelTree.noChild i
+
+        GameBoy.Types.PauseButton ->
+            ModelTree.noChild i
+
+        GameBoy.Types.StartOverButton ->
+            ModelTree.noChild i
+
+        GameBoy.Types.SoundButton ->
+            ModelTree.noChild i
+
+        GameBoy.Types.Link ->
+            ModelTree.noChild i
+
+
+names_GameBoy_Types_UiId =
+    [ "AddressInput"
+    , "DownloadAddressButton"
+    , "ReloadListButton"
+    , "GamesViewport"
+    , "Panel"
+    , "GamesButton"
+    , "PauseButton"
+    , "StartOverButton"
+    , "SoundButton"
+    , "Link"
+    ]
+
+
+choose_GameBoy_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put GameBoy.Types.AddressInput
+
+        1 ->
+            ModelTree.apply put GameBoy.Types.DownloadAddressButton
+
+        2 ->
+            ModelTree.apply put GameBoy.Types.ReloadListButton
+
+        3 ->
+            ModelTree.apply put GameBoy.Types.GamesViewport
+
+        4 ->
+            ModelTree.apply put GameBoy.Types.Panel
+
+        5 ->
+            ModelTree.apply put GameBoy.Types.GamesButton
+
+        6 ->
+            ModelTree.apply put GameBoy.Types.PauseButton
+
+        7 ->
+            ModelTree.apply put GameBoy.Types.StartOverButton
+
+        8 ->
+            ModelTree.apply put GameBoy.Types.SoundButton
+
+        _ ->
+            ModelTree.apply put GameBoy.Types.Link
 
 
 tree_HackerNews_CommentsState put value =
@@ -5561,7 +6314,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -5770,8 +6523,11 @@ field_Main_Model put value i =
         67 ->
             tree_Blogs_Model (ModelTree.Put (\x -> ModelTree.apply put { value | blogs = x })) value.blogs
 
-        _ ->
+        68 ->
             tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
+
+        _ ->
+            tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
 
 
 tree_MediaViewer_Model put value =
@@ -8893,6 +9649,9 @@ tree_UiId_App put value =
         UiId.RedditApp ->
             ModelTree.variant "RedditApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.GameBoyApp ->
+            ModelTree.variant "GameBoyApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -8919,6 +9678,7 @@ names_UiId_App =
     , "BlueskyApp"
     , "BlogsApp"
     , "RedditApp"
+    , "GameBoyApp"
     ]
 
 
@@ -8993,8 +9753,11 @@ choose_UiId_App put i =
         22 ->
             ModelTree.apply put UiId.BlogsApp
 
-        _ ->
+        23 ->
             ModelTree.apply put UiId.RedditApp
+
+        _ ->
+            ModelTree.apply put UiId.GameBoyApp
 
 
 tree_UiId_UiId put value =
@@ -9103,6 +9866,9 @@ tree_UiId_UiId put value =
 
         UiId.Reddit _ ->
             ModelTree.variant "Reddit" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.GameBoy _ ->
+            ModelTree.variant "GameBoy" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -9232,6 +9998,9 @@ args_UiId_UiId put value i =
 
         UiId.Reddit a0 ->
             tree_Reddit_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Reddit new))) a0
+
+        UiId.GameBoy a0 ->
+            tree_GameBoy_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.GameBoy new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0

@@ -68,8 +68,8 @@ by the host, as the bytes it sends, which is quick and needs nothing from the Ms
     then the requests it is still answering are listed in `DataDisk`, and their
     answers come as usual.
   - A snapshot is taken at start (once the log is replayed), when the messages since
-    the last one add up to `snapshotAfterBytes`, before powering off or restarting,
-    and before the host replaces this program with a newer build
+    the last one add up to `snapshotAfterBytes` or enough of them were slow, before
+    powering off or restarting, and before the host replaces this program with a newer build
     (`Effect.SwitchReady`).
 
 Until the host has said whether there is a disk, and while the Model is being
@@ -139,6 +139,11 @@ type alias Config model msg =
     -- change what the Model keeps for drawing (such as last frame's `Ui.lazy`
     -- elements), and isn't saved, as replaying doesn't call it.
     , draw : msg -> model -> ( model, List Effect )
+
+    -- Whether `update` takes milliseconds for the message, with the Model as it was before it.
+    -- Replaying many of those after a restart would keep the screen black for long, so a
+    -- snapshot is written sooner (`snapshotAfterSlowMessages`).
+    , isSlowToReplay : msg -> model -> Bool
 
     -- Told after a snapshot is written (not logged: it only tells the Model how big the
     -- snapshot was, in bytes, for the debug app), so it isn't part of the snapshot itself.
@@ -453,7 +458,7 @@ type alias Arrival msg =
 type Saving
     = NotSaving
     | -- The number of the last logged message applied, and the bytes of the ones since the last snapshot.
-      Saving { dir : String, seq : Int, logBytes : Int }
+      Saving { dir : String, seq : Int, logBytes : Int, slowMessages : Int }
 
 
 type Msg msg
@@ -493,6 +498,15 @@ type Mix
 snapshotAfterBytes : Int
 snapshotAfterBytes =
     262144
+
+
+{-| Or once this many of them were slow (`isSlowToReplay`): 20 seconds of a Game Boy game's
+frames, which take a few seconds to replay. The host takes a program that draws nothing for 30
+seconds for hung. The frames of one game that fit in `snapshotAfterBytes` would take longer.
+-}
+snapshotAfterSlowMessages : Int
+snapshotAfterSlowMessages =
+    1200
 
 
 {-| The program's Model, once it is running.
@@ -777,7 +791,7 @@ resume config codecs disk restored upto arrivals =
             runAll config
                 codecs
                 (interrupted ++ sockets :: new)
-                ( Running replayed.model (Saving { dir = disk.dir, seq = replayed.seq, logBytes = 0 }) replayed.pending, [] )
+                ( Running replayed.model (Saving { dir = disk.dir, seq = replayed.seq, logBytes = 0, slowMessages = 0 }) replayed.pending, [] )
     in
     case resumed of
         Running app saving pending ->
@@ -787,7 +801,7 @@ resume config codecs disk restored upto arrivals =
                         ( noted, snapshotEffects ) =
                             writeSnapshot config codecs app pending s.seq
                     in
-                    ( Running noted (Saving { s | logBytes = 0 }) pending
+                    ( Running noted (Saving { s | logBytes = 0, slowMessages = 0 }) pending
                     , notes ++ kept ++ liveEffects ++ config.restartJobs disk.httpInFlight replayed.model ++ snapshotEffects
                     )
 
@@ -859,7 +873,21 @@ live config codecs arrival app saving pending =
                             ( next, ( nextPending, effects ) ) =
                                 apply ()
                         in
-                        saved config codecs next { s | seq = seq, logBytes = s.logBytes + arrival.bytes } nextPending effects
+                        saved config
+                            codecs
+                            next
+                            { s
+                                | seq = seq
+                                , logBytes = s.logBytes + arrival.bytes
+                                , slowMessages =
+                                    if config.isSlowToReplay arrival.msg app then
+                                        s.slowMessages + 1
+
+                                    else
+                                        s.slowMessages
+                            }
+                            nextPending
+                            effects
 
                 Nothing ->
                     let
@@ -871,15 +899,15 @@ live config codecs arrival app saving pending =
 
 {-| Writes a snapshot when the log has grown long enough, or the program is about to stop.
 -}
-saved : Config model msg -> Codecs model -> model -> { dir : String, seq : Int, logBytes : Int } -> List String -> List Effect -> ( Model model msg, List Effect )
+saved : Config model msg -> Codecs model -> model -> { dir : String, seq : Int, logBytes : Int, slowMessages : Int } -> List String -> List Effect -> ( Model model msg, List Effect )
 saved config codecs app s pending effects =
-    if s.logBytes >= snapshotAfterBytes || List.any endsThisRun effects then
+    if s.logBytes >= snapshotAfterBytes || s.slowMessages >= snapshotAfterSlowMessages || List.any endsThisRun effects then
         -- Before the effects, so it's written before the host powers off or switches builds.
         let
             ( noted, snapshotEffects ) =
                 writeSnapshot config codecs app pending s.seq
         in
-        ( Running noted (Saving { s | logBytes = 0 }) pending, snapshotEffects ++ effects )
+        ( Running noted (Saving { s | logBytes = 0, slowMessages = 0 }) pending, snapshotEffects ++ effects )
 
     else
         ( Running app (Saving s) pending, effects )

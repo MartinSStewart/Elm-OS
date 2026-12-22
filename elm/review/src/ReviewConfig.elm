@@ -62,8 +62,10 @@ config =
 
 rules : List Rule
 rules =
-    [ ExposeAllRecordFields.rule
-    , NoStaleReferences.rule
+    -- Elmboy.elm is elmboy, by Manuel Fuchs: unused code is taken out of it, but it isn't
+    -- rewritten in Elm OS's style.
+    [ ExposeAllRecordFields.rule |> Review.Rule.ignoreErrorsForFiles [ "src/Elmboy.elm" ]
+    , NoStaleReferences.rule |> Review.Rule.ignoreErrorsForFiles [ "src/Elmboy.elm" ]
 
     -- Sprite's font styles (Bold, Italic, BoldItalic) are kept for when the UI uses them.
     -- AsciiCollab/Types.elm copies ascii-collab's types whole: a custom type's tags in
@@ -107,6 +109,7 @@ rules =
         , ReviewPipelineStyles.forbid ReviewPipelineStyles.rightCompositionPipelines
             |> ReviewPipelineStyles.andCallThem "forbidden >> composition"
         ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/Elmboy.elm" ]
     , Simplify.rule Simplify.defaults
     , NoModuleOnExposedNames.rule
     , NoMissingTypeConstructor.rule

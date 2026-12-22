@@ -52,6 +52,8 @@ import Editor.Types
 import Effect exposing (Effect)
 import Email
 import Email.Types
+import GameBoy
+import GameBoy.Types
 import Generated.ModelTree
 import HackerNews
 import HackerNews.Types
@@ -560,6 +562,7 @@ type alias Model =
     , bluesky : Bluesky.Model
     , blogs : Blogs.Model
     , reddit : Reddit.Model
+    , gameBoy : GameBoy.Model
     }
 
 
@@ -606,6 +609,7 @@ allApps =
     , UiId.BlueskyApp
     , UiId.BlogsApp
     , UiId.RedditApp
+    , UiId.GameBoyApp
     ]
 
 
@@ -697,6 +701,7 @@ init =
     , bluesky = Bluesky.init
     , blogs = Blogs.init
     , reddit = Reddit.init
+    , gameBoy = GameBoy.init
     }
 
 
@@ -1320,6 +1325,12 @@ step event unnoted =
                         , uiState =
                             Ui.onAnimationFrame elapsedTime (uiMouse model) model.uiState
                         , mediaViewer = MediaViewer.onFrame (Just posix) model.screenshots model.mediaViewer
+                        , gameBoy =
+                            if appIsOpen UiId.GameBoyApp model then
+                                GameBoy.onFrame elapsedTime posix model.gameBoy
+
+                            else
+                                model.gameBoy
                     }
             in
             -- `draw` draws it, unless the message is being replayed.
@@ -1450,6 +1461,13 @@ step event unnoted =
                                     Blogs.gotHttpRequest request result model.blogs
                             in
                             ( { model | blogs = blogs }, List.map blogsEffect effects )
+
+                        GameBoyRequest request ->
+                            let
+                                ( gameBoy, effects ) =
+                                    GameBoy.gotHttpRequest request result model.gameBoy
+                            in
+                            ( { model | gameBoy = gameBoy }, List.map gameBoyEffect effects )
 
                         CodeRequest n ->
                             Code.httpResponse
@@ -1739,6 +1757,14 @@ step event unnoted =
 
                                     Nothing ->
                                         openInWebViewer url model
+
+                            Nothing ->
+                                ( model, [] )
+
+                    ( UiId.GameBoy GameBoy.Types.Link, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                openInWebViewer url model
 
                             Nothing ->
                                 ( model, [] )
@@ -2051,7 +2077,7 @@ step event unnoted =
                 ( { model2 | alt = down }, [] )
 
             else if not down then
-                ( model2, [] )
+                ( { model2 | gameBoy = GameBoy.onKeyUp key model2.gameBoy }, [] )
 
             else if key == Keyboard.BrightnessUp then
                 changeBrightness 1 model2
@@ -2416,6 +2442,9 @@ click model id =
         UiId.Reddit appId ->
             elementApp (redditApp model) Clicked appId model
 
+        UiId.GameBoy appId ->
+            elementApp (gameBoyApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2587,6 +2616,9 @@ textChanged id text model =
 
         UiId.Reddit appId ->
             elementApp (redditApp model) (TextChanged text) appId model
+
+        UiId.GameBoy appId ->
+            elementApp (gameBoyApp model) (TextChanged text) appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -2809,6 +2841,9 @@ appOf id =
 
         UiId.Reddit _ ->
             Just UiId.RedditApp
+
+        UiId.GameBoy _ ->
+            Just UiId.GameBoyApp
 
         UiId.UiSourceMapLine _ ->
             Nothing
@@ -3198,6 +3233,7 @@ type HttpRequestId
     | BlueskyRequest Bluesky.RequestId
     | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
+    | GameBoyRequest GameBoy.RequestId
       -- The Code app's commits (Code.GitHub.requestId).
     | CodeRequest Int
       -- Whether the deployed builds have the commit the Code app pushed (Code.GitHub.containsCheck).
@@ -3240,6 +3276,9 @@ httpRequestIdToString request =
 
         BlogsRequest request2 ->
             "blogs_" ++ Blogs.requestIdToString request2
+
+        GameBoyRequest request2 ->
+            "gameboy_" ++ GameBoy.requestIdToString request2
 
         CodeRequest n ->
             Code.GitHub.requestId n
@@ -3292,6 +3331,9 @@ stringToHttpRequestId string =
 
         "blogs" :: rest ->
             Blogs.stringToRequestId rest |> Maybe.map BlogsRequest
+
+        "gameboy" :: rest ->
+            GameBoy.stringToRequestId rest |> Maybe.map GameBoyRequest
 
         [ "code", n ] ->
             String.toInt n |> Maybe.map CodeRequest
@@ -3781,6 +3823,12 @@ dragSelect focus mouse position model =
             dragSelectSingleLine Reddit.cookieStyle focus mouse position model
 
         UiId.Reddit _ ->
+            model
+
+        UiId.GameBoy GameBoy.Types.AddressInput ->
+            dragSelectSingleLine GameBoy.textInputStyle focus mouse position model
+
+        UiId.GameBoy _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -4908,6 +4956,9 @@ signalApp signal app model =
         UiId.RedditApp ->
             runSignal (redditApp model) signal model
 
+        UiId.GameBoyApp ->
+            runSignal (gameBoyApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -5691,6 +5742,40 @@ redditApp _ =
     }
 
 
+gameBoyEffect : GameBoy.Effect -> Effect
+gameBoyEffect effect =
+    case effect of
+        GameBoy.HttpGet request url ->
+            httpGet (GameBoyRequest request) url
+
+
+gameBoyApp : Model -> AppWiring GameBoy.Model GameBoy.Types.UiId GameBoy.OutMsg
+gameBoyApp _ =
+    { app = UiId.GameBoyApp
+    , get = .gameBoy
+    , set = \gameBoy model -> { model | gameBoy = gameBoy }
+    , noOutMsg = GameBoy.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                GameBoy.NoOutMsg ->
+                    ( model, [] )
+
+                GameBoy.TakeFocus ->
+                    focusOn (Just (UiId.GameBoy GameBoy.Types.Panel)) model
+
+                GameBoy.Requests effects ->
+                    ( model, List.map gameBoyEffect effects )
+    , handlers =
+        { onAppOpen = GameBoy.onAppOpen
+        , onAppClose = GameBoy.onAppClose
+        , onClick = GameBoy.onClick
+        , onKey = GameBoy.onKey
+        , onTextInput = GameBoy.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
@@ -5906,6 +5991,12 @@ appConfig app model =
                 }
             }
 
+        UiId.GameBoyApp ->
+            { name = "Game Boy"
+            , view = \size -> GameBoy.view closeButton size model.gameBoy
+            , limits = GameBoy.limits
+            }
+
 
 {-| The program. The Model is kept on the data disk and comes back after a restart
 (Persist.elm). Its `main` is in build/wire/src/ElmOs.elm, which tools/wire writes along
@@ -5923,8 +6014,21 @@ persistConfig =
     , audio = audio
     , webSocketsOpen = \ids -> GotInput (Ok (WebSocketsOpen ids))
     , draw = draw
+    , isSlowToReplay = isSlowToReplay
     , snapshotWritten = SnapshotWritten
     }
+
+
+{-| Persist's isSlowToReplay: a frame of a Game Boy game takes the emulator milliseconds.
+-}
+isSlowToReplay : Msg -> Model -> Bool
+isSlowToReplay msg model =
+    case msg of
+        GotInput (Ok (Frame _ _)) ->
+            appIsOpen UiId.GameBoyApp model && GameBoy.isRunning model.gameBoy
+
+        _ ->
+            False
 
 
 {-| The frame the host asks for with a Frame message: what each display shows, with
@@ -6063,6 +6167,7 @@ audio model =
         , MidiViewer.audio model.time model.midiViewer
         , Lichess.audio model.lichess
         , WebViewer.audio model.webViewer
+        , GameBoy.audio model.gameBoy
         ]
         |> SoundVolume.apply model.volume
 
