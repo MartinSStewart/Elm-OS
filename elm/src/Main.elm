@@ -61,6 +61,8 @@ import Json.Decode
 import Json.Encode
 import Keyboard
 import LargeData exposing (LargeData)
+import Lichess
+import Lichess.Types
 import MidiViewer
 import MidiViewer.Songs
 import MidiViewer.Types
@@ -144,7 +146,7 @@ type Input
     | WebSocketOpened String (List ( String, String ))
     | WebSocketMessage String Bytes
     | WebSocketClosed String String
-      -- TLS connections (Effect.TlsOpen), only the email app's.
+      -- TLS connections (Effect.TlsOpen), the email and Lichess apps'.
     | TlsOpened String
     | TlsData String Bytes
     | TlsClosed String String
@@ -534,6 +536,7 @@ type alias Model =
     -- How the data disk is (the host says): low on space, or not written to.
     , storage : HostMessage.StorageState
     , showAppList : Bool
+    , lichess : Lichess.Model
     }
 
 
@@ -570,6 +573,7 @@ allApps =
     , UiId.HistoryApp
     , UiId.ModelViewerApp
     , UiId.MidiViewerApp
+    , UiId.LichessApp
     ]
 
 
@@ -657,6 +661,7 @@ init =
     , memoryLow = False
     , storage = { low = False, freeMiB = 0, notSaving = Nothing }
     , showAppList = True
+    , lichess = Lichess.init
     }
 
 
@@ -752,6 +757,9 @@ updateHelp msg model =
                 ( email, emailEffects ) =
                     Email.tick (Time.posixToMillis time) model.email
 
+                ( lichess, lichessEffects ) =
+                    Lichess.tick (appIsOpen UiId.LichessApp model) (Time.posixToMillis time) model.lichess
+
                 ( weatherModel, weatherEffects ) =
                     refreshWeather time model
             in
@@ -761,6 +769,7 @@ updateHelp msg model =
                 , midiViewer = MidiViewer.expire time model.midiViewer
                 , asciiCollab = asciiCollab
                 , email = email
+                , lichess = lichess
                 , startupSound = StartupSound.at time model.startupSound
                 , testSoundAt =
                     case model.testSoundAt of
@@ -779,6 +788,7 @@ updateHelp msg model =
             , bootEffects
                 ++ asciiEffects
                 ++ emailEffects
+                ++ lichessEffects
                 ++ weatherEffects
                 ++ (case Code.awaitedCommit model.code of
                         Just commit ->
@@ -1188,6 +1198,10 @@ step event unnoted =
                                     { model | news = News.Types.NewsFailed error }
                             , []
                             )
+
+                        LichessRequest tag ->
+                            Lichess.httpResponse tag result model.lichess
+                                |> Tuple.mapFirst (\lichess -> { model | lichess = lichess })
 
                         HackerNewsRequest request2 ->
                             ( { model | hackerNews = HackerNews.gotHttpRequest request2 result model.hackerNews }
@@ -1842,13 +1856,22 @@ step event unnoted =
             webSocketInput (WebSocketClosed id reason) model
 
         TlsOpened id ->
-            ( { model | email = Email.tlsOpened id model.email }, [] )
+            Lichess.tlsOpened id model.lichess
+                |> Tuple.mapFirst (\lichess -> { model | lichess = lichess, email = Email.tlsOpened id model.email })
 
         TlsData id data ->
-            Email.tlsData id data model.email |> Tuple.mapFirst (\email -> { model | email = email })
+            let
+                ( email, emailEffects ) =
+                    Email.tlsData id data model.email
+
+                ( lichess, lichessEffects ) =
+                    Lichess.tlsData (timeMillis model) id data model.lichess
+            in
+            ( { model | email = email, lichess = lichess }, emailEffects ++ lichessEffects )
 
         TlsClosed id reason ->
-            ( { model | email = Email.tlsClosed id reason model.email }, [] )
+            Lichess.tlsClosed (timeMillis model) id reason model.lichess
+                |> Tuple.mapFirst (\lichess -> { model | lichess = lichess, email = Email.tlsClosed id reason model.email })
 
         BuildUpdate status ->
             let
@@ -2050,6 +2073,9 @@ click model id =
         UiId.ScreenshotViewer appId ->
             elementApp (screenshotViewerApp model) Clicked appId model
 
+        UiId.Lichess appId ->
+            elementApp (lichessApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2209,6 +2235,9 @@ textChanged id text model =
 
         UiId.ScreenshotViewer appId ->
             elementApp (screenshotViewerApp model) (TextChanged text) appId model
+
+        UiId.Lichess appId ->
+            elementApp (lichessApp model) (TextChanged text) appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -2419,6 +2448,9 @@ appOf id =
 
         UiId.VectorEditor _ ->
             Just UiId.VectorEditorApp
+
+        UiId.Lichess _ ->
+            Just UiId.LichessApp
 
         UiId.UiSourceMapLine _ ->
             Nothing
@@ -2685,6 +2717,13 @@ webViewerNext next =
             Async.run (asyncRequestIdToString (WebViewerJob request)) (Workers.DecodePicture body)
 
 
+{-| The wall clock in milliseconds, 0 before the host has said it.
+-}
+timeMillis : Model -> Int
+timeMillis model =
+    Maybe.map Time.posixToMillis model.time |> Maybe.withDefault 0
+
+
 httpGet : HttpRequestId -> String -> Effect
 httpGet id url =
     Effect.Http
@@ -2715,6 +2754,8 @@ type HttpRequestId
     | HistoryFileRequest Int Int
       -- The History app's commits: which refresh, and which branch of it.
     | HistoryRequest Int Int
+      -- The Lichess app's (Lichess.httpResponse), by its tag.
+    | LichessRequest String
 
 
 httpRequestIdToString : HttpRequestId -> String
@@ -2756,6 +2797,9 @@ httpRequestIdToString request =
         HistoryRequest generation i ->
             History.requestId generation i
 
+        LichessRequest tag ->
+            "lichess_" ++ tag
+
 
 stringToHttpRequestId : String -> Maybe HttpRequestId
 stringToHttpRequestId string =
@@ -2780,6 +2824,9 @@ stringToHttpRequestId string =
 
         [ "codecheck" ] ->
             Just CodeDeployedCheck
+
+        [ "lichess", tag ] ->
+            Just (LichessRequest tag)
 
         [ "historydetail", sha ] ->
             Just (HistoryDetailRequest sha)
@@ -3224,6 +3271,15 @@ dragSelect focus mouse position model =
             dragSelectMidi focus mouse position model
 
         UiId.MidiViewer _ ->
+            model
+
+        UiId.Lichess Lichess.Types.TokenBox ->
+            dragSelectSingleLine Lichess.tokenStyle focus mouse position model
+
+        UiId.Lichess Lichess.Types.ChallengeBox ->
+            dragSelectSingleLine Lichess.challengeStyle focus mouse position model
+
+        UiId.Lichess _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -4268,6 +4324,9 @@ signalApp signal app model =
         UiId.WeatherApp ->
             runSignal (weatherApp model) signal model
 
+        UiId.LichessApp ->
+            runSignal (lichessApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -4951,6 +5010,41 @@ midiViewerApp _ =
     }
 
 
+lichessApp : Model -> AppWiring Lichess.Model Lichess.Types.UiId Lichess.OutMsg
+lichessApp _ =
+    { app = UiId.LichessApp
+    , get = .lichess
+    , set = \lichess model -> { model | lichess = lichess }
+    , noOutMsg = Lichess.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Lichess.NoOutMsg ->
+                    ( model, [] )
+
+                Lichess.Host effects ->
+                    ( model, effects )
+
+                Lichess.TakeFocus ->
+                    focusOn (Just (UiId.Lichess Lichess.Types.Panel)) model
+
+                Lichess.ClearTokenBox effects ->
+                    ( { model
+                        | uiState =
+                            Ui.updateElement (UiId.Lichess Lichess.Types.TokenBox) (\_ -> Nothing) model.uiState
+                      }
+                    , effects
+                    )
+    , handlers =
+        { onAppOpen = Lichess.onAppOpen
+        , onAppClose = Lichess.onAppClose
+        , onClick = Lichess.onClick
+        , onKey = Lichess.onKey
+        , onTextInput = Lichess.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
@@ -5131,6 +5225,12 @@ appConfig app model =
                         model.screenshots
                         model.screenshotViewer
             , limits = { min = Coord.xy 800 400, preferred = Coord.xy 1200 900, max = Coord.xy 100000 100000 }
+            }
+
+        UiId.LichessApp ->
+            { name = "Lichess"
+            , view = \size -> Lichess.view closeButton size model.time model.lichess
+            , limits = Lichess.limits
             }
 
 

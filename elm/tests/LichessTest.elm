@@ -1,0 +1,459 @@
+module LichessTest exposing (suite)
+
+{-| The Lichess app: the rules of chess it knows, reading Lichess's streamed responses and
+JSON, and what it asks of the host as a game is found and played.
+-}
+
+import Bytes.Encode
+import Effect exposing (Effect)
+import Expect
+import Lichess
+import Lichess.Api
+import Lichess.Chess
+import Lichess.Stream
+import Lichess.Types
+import Test exposing (Test)
+import TestEvent
+
+
+suite : Test
+suite =
+    Test.describe "Lichess"
+        [ chess
+        , stream
+        , api
+        , playing
+        ]
+
+
+
+-- CHESS
+
+
+{-| Every move from a position, promotions counted once.
+-}
+allMoves : Lichess.Chess.Position -> List ( Int, Int )
+allMoves position =
+    List.concatMap
+        (\from -> List.map (Tuple.pair from) (Lichess.Chess.legalFrom from position))
+        (List.range 0 63)
+
+
+{-| How many ways a game can go for `depth` moves.
+-}
+count : Int -> Lichess.Chess.Position -> Int
+count depth position =
+    if depth <= 0 then
+        1
+
+    else
+        List.foldl
+            (\( from, to ) total ->
+                total
+                    + count (depth - 1)
+                        (Lichess.Chess.applyUci
+                            (Lichess.Chess.toUci { from = from, to = to, promotion = Nothing })
+                            position
+                        )
+            )
+            0
+            (allMoves position)
+
+
+targets : String -> Lichess.Chess.Position -> List String
+targets square position =
+    case Lichess.Chess.squareFromName square of
+        Just from ->
+            List.sort (List.map Lichess.Chess.squareName (Lichess.Chess.legalFrom from position))
+
+        Nothing ->
+            []
+
+
+fromFen : String -> Lichess.Chess.Position
+fromFen fen =
+    Lichess.Chess.fromFen fen |> Maybe.withDefault Lichess.Chess.start
+
+
+after : String -> Lichess.Chess.Position
+after moves =
+    List.foldl Lichess.Chess.applyUci Lichess.Chess.start (String.words moves)
+
+
+pieceOn : String -> Lichess.Chess.Position -> Maybe Lichess.Chess.Piece
+pieceOn square position =
+    Lichess.Chess.squareFromName square
+        |> Maybe.andThen (\i -> Lichess.Chess.pieceAt i position)
+
+
+white : Lichess.Chess.PieceKind -> Maybe Lichess.Chess.Piece
+white kind =
+    Just { side = Lichess.Chess.White, kind = kind }
+
+
+chess : Test
+chess =
+    Test.describe "the rules"
+        [ Test.test "the games of the first three moves"
+            (\_ ->
+                Expect.equal [ 20, 400, 8902 ] (List.map (\depth -> count depth Lichess.Chess.start) [ 1, 2, 3 ])
+            )
+        , Test.test "castling, checks and pins (a well known test position)"
+            (\_ ->
+                -- Its count is 48 then 2039 (chessprogramming.org's "Kiwipete"), with no
+                -- promotions that early.
+                Expect.equal [ 48, 2039 ]
+                    (List.map
+                        (\depth ->
+                            count depth (fromFen "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")
+                        )
+                        [ 1, 2 ]
+                    )
+            )
+        , Test.test "both ways of writing a castling move the rook too"
+            (\_ ->
+                let
+                    opening =
+                        "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 "
+
+                    check position =
+                        ( pieceOn "g1" position, pieceOn "f1" position, pieceOn "h1" position )
+                in
+                Expect.equal
+                    [ ( white Lichess.Chess.King, white Lichess.Chess.Rook, Nothing )
+                    , ( white Lichess.Chess.King, white Lichess.Chess.Rook, Nothing )
+                    ]
+                    [ check (after (opening ++ "e1g1")), check (after (opening ++ "e1h1")) ]
+            )
+        , Test.test "en passant takes the pawn beside"
+            (\_ ->
+                let
+                    before =
+                        after "e2e4 a7a6 e4e5 d7d5"
+                in
+                Expect.equal ( [ "d6", "e6" ], Nothing )
+                    ( targets "e5" before, pieceOn "d5" (Lichess.Chess.applyUci "e5d6" before) )
+            )
+        , Test.test "promotion"
+            (\_ ->
+                Expect.equal (white Lichess.Chess.Knight)
+                    (pieceOn "a8" (Lichess.Chess.applyUci "a7a8n" (fromFen "8/P7/8/8/8/8/8/k1K5 w - - 0 1")))
+            )
+        ]
+
+
+
+-- STREAMS
+
+
+chunk : String -> String
+chunk text =
+    hex (String.length text) ++ "\u{000D}\n" ++ text ++ "\u{000D}\n"
+
+
+hex : Int -> String
+hex n =
+    (if n >= 16 then
+        hex (n // 16)
+
+     else
+        ""
+    )
+        ++ String.slice (modBy 16 n) (modBy 16 n + 1) "0123456789abcdef"
+
+
+head : String -> String
+head status =
+    "HTTP/1.1 "
+        ++ status
+        ++ "\u{000D}\nContent-Type: application/x-ndjson; charset=utf-8\u{000D}\nTransfer-Encoding: chunked\u{000D}\nConnection: close\u{000D}\n\u{000D}\n"
+
+
+{-| The lines and the status from a response arriving in these pieces.
+-}
+feedAll : List String -> ( Maybe Int, List String )
+feedAll pieces =
+    let
+        ( finished, lines ) =
+            List.foldl
+                (\piece ( soFar, got ) ->
+                    let
+                        ( next, more ) =
+                            Lichess.Stream.feed piece soFar
+                    in
+                    ( next, got ++ more )
+                )
+                ( Lichess.Stream.init, [] )
+                pieces
+    in
+    ( finished.status, lines )
+
+
+response : String
+response =
+    head "200 OK"
+        ++ chunk "{\"a\":1}\n"
+        ++ chunk "\n"
+        ++ chunk "{\"b\":2}\n{\"c\":"
+        ++ chunk "3}\n"
+        ++ "0\u{000D}\n\u{000D}\n"
+
+
+stream : Test
+stream =
+    Test.describe "streamed responses"
+        [ Test.test "lines from chunks, empty ones left out"
+            (\_ ->
+                Expect.equal ( Just 200, [ "{\"a\":1}", "{\"b\":2}", "{\"c\":3}" ] ) (feedAll [ response ])
+            )
+        , Test.test "however the bytes are split up"
+            (\_ ->
+                Expect.equal (feedAll [ response ])
+                    (feedAll (List.map String.fromChar (String.toList response)))
+            )
+        , Test.test "a refusal's status and reason"
+            (\_ ->
+                let
+                    ( finished, _ ) =
+                        Lichess.Stream.feed
+                            "HTTP/1.1 401 Unauthorized\u{000D}\nContent-Length: 25\u{000D}\n\u{000D}\n{\"error\":\"No such token\"}"
+                            Lichess.Stream.init
+                in
+                Expect.equal ( Just 401, Just "No such token" )
+                    ( finished.status, Lichess.Stream.finish finished |> Maybe.andThen Lichess.Api.errorText )
+            )
+        , Test.test "the request for a seek"
+            (\_ ->
+                Expect.equal
+                    [ "POST /api/board/seek HTTP/1.1"
+                    , "Host: lichess.org"
+                    , "Authorization: Bearer abc"
+                    , "Accept: application/x-ndjson"
+                    , "User-Agent: ElmOS"
+                    , "Connection: close"
+                    , "Content-Type: application/x-www-form-urlencoded"
+                    , "Content-Length: 19"
+                    , ""
+                    , "time=10&increment=0"
+                    ]
+                    (String.split "\u{000D}\n"
+                        (Lichess.Stream.request
+                            { method = "POST", path = "/api/board/seek", token = "abc", body = Just "time=10&increment=0" }
+                        )
+                    )
+            )
+        ]
+
+
+
+-- JSON (the shapes are those of the examples in lichess-org/api)
+
+
+gameStartLine : String
+gameStartLine =
+    """{"type":"gameStart","game":{"fullId":"iCy8DD3KxNmI","gameId":"iCy8DD3K","color":"black","speed":"rapid","opponent":{"id":"aaron","username":"Aaron","rating":889},"isMyTurn":false}}"""
+
+
+gameFullLine : String
+gameFullLine =
+    """{"id":"iCy8DD3K","variant":{"key":"standard","name":"Standard"},"speed":"rapid","white":{"id":"aaron","name":"Aaron","title":null,"rating":889},"black":{"id":"me","name":"Me","title":null,"rating":752,"provisional":true},"initialFen":"startpos","clock":{"initial":600000,"increment":0},"type":"gameFull","state":{"type":"gameState","moves":"e2e4","wtime":600000,"btime":600000,"winc":0,"binc":0,"status":"started"}}"""
+
+
+challengeLine : String
+challengeLine =
+    """{"type":"challenge","challenge":{"id":"cMB4MrbB","status":"created","challenger":{"name":"Adriana","id":"adriana","rating":737},"destUser":{"name":"Me","id":"me"},"variant":{"key":"standard","name":"Standard"},"rated":false,"speed":"blitz","timeControl":{"type":"clock","limit":300,"increment":3,"show":"5+3"},"color":"random"},"compat":{"bot":false,"board":true}}"""
+
+
+api : Test
+api =
+    Test.describe "what Lichess says"
+        [ Test.test "a game starting"
+            (\_ ->
+                Expect.equal
+                    (Just
+                        (Lichess.Api.GameStart
+                            { id = "iCy8DD3K", opponent = "Aaron", isMyTurn = False, speed = "rapid" }
+                        )
+                    )
+                    (Lichess.Api.event gameStartLine)
+            )
+        , Test.test "a challenge"
+            (\_ ->
+                Expect.equal
+                    (Just
+                        (Lichess.Api.ChallengeCame
+                            { id = "cMB4MrbB"
+                            , challengerId = "adriana"
+                            , challenger = "Adriana"
+                            , rating = Just 737
+                            , time = "5+3"
+                            , rated = False
+                            , variant = "standard"
+                            , board = True
+                            }
+                        )
+                    )
+                    (Lichess.Api.event challengeLine)
+            )
+        , Test.test "the game's first line"
+            (\_ ->
+                case Lichess.Api.gameEvent gameFullLine of
+                    Just (Lichess.Api.Full full) ->
+                        Expect.equal ( "Me", "e2e4", "startpos" ) ( full.black.name, full.state.moves, full.initialFen )
+
+                    _ ->
+                        Expect.fail "not read as a gameFull"
+            )
+        , Test.test "the end of a challenge"
+            (\_ ->
+                Expect.equal (Lichess.Api.WaitingDone "declined") (Lichess.Api.waitingEvent "{\"done\":\"declined\"}")
+            )
+        ]
+
+
+
+-- PLAYING
+
+
+bytesOf : String -> Bytes.Encode.Encoder
+bytesOf =
+    Bytes.Encode.string
+
+
+{-| What opens: the ids of the connections asked for, in order.
+-}
+opened : List Effect -> List String
+opened effects =
+    List.filterMap
+        (\effect ->
+            case effect of
+                Effect.TlsOpen { id } ->
+                    Just id
+
+                _ ->
+                    Nothing
+        )
+        effects
+
+
+requests : List Effect -> List String
+requests effects =
+    List.filterMap
+        (\effect ->
+            case effect of
+                Effect.Http http ->
+                    Just (http.method ++ " " ++ http.url)
+
+                _ ->
+                    Nothing
+        )
+        effects
+
+
+line : String -> String
+line text =
+    head "200 OK" ++ chunk (text ++ "\n")
+
+
+receive : String -> String -> Lichess.Model -> ( Lichess.Model, List Effect )
+receive id text model =
+    Lichess.tlsData 1000 id (Bytes.Encode.encode (bytesOf text)) model
+
+
+loggedIn : Lichess.Model
+loggedIn =
+    let
+        init =
+            Lichess.init
+    in
+    { init | token = "abc", account = Just { id = "me", username = "Me" } }
+
+
+squareId : String -> Lichess.Types.UiId
+squareId name =
+    Lichess.Types.Square (Lichess.Chess.squareFromName name |> Maybe.withDefault -1)
+
+
+click : Lichess.Types.UiId -> Lichess.Model -> ( Lichess.Model, List Effect )
+click id model =
+    let
+        ( next, outMsg ) =
+            Lichess.onClick TestEvent.event id model
+    in
+    case outMsg of
+        Lichess.Host effects ->
+            ( next, effects )
+
+        Lichess.ClearTokenBox effects ->
+            ( next, effects )
+
+        Lichess.NoOutMsg ->
+            ( next, [] )
+
+        Lichess.TakeFocus ->
+            ( next, [] )
+
+
+playing : Test
+playing =
+    Test.describe "playing"
+        [ Test.test "nothing connects while the window is closed or logged out"
+            (\_ ->
+                Expect.equal ( [], [] )
+                    ( opened (Tuple.second (Lichess.tick False 1000 loggedIn))
+                    , opened (Tuple.second (Lichess.tick True 1000 Lichess.init))
+                    )
+            )
+        , Test.test "the game that starts is followed, and a move is sent"
+            (\_ ->
+                let
+                    ( listening, effects ) =
+                        Lichess.tick True 1000 loggedIn
+
+                    eventsId =
+                        List.head (opened effects) |> Maybe.withDefault ""
+
+                    ( found, gameEffects ) =
+                        receive eventsId (line gameStartLine) listening
+
+                    gameId =
+                        List.head (opened gameEffects) |> Maybe.withDefault ""
+
+                    ( game, _ ) =
+                        receive gameId (line gameFullLine) found
+
+                    -- We play black, and white has moved: pick up the e pawn, put it on e5.
+                    ( picked, _ ) =
+                        click (squareId "e7") game
+
+                    ( moved, moveEffects ) =
+                        click (squareId "e5") picked
+                in
+                Expect.equal
+                    ( [ "POST https://lichess.org/api/board/game/iCy8DD3K/move/e7e5" ], Just (Just "e7e5") )
+                    ( requests moveEffects, Maybe.map .pending moved.game )
+            )
+        , Test.test "a silent stream is closed, and opened again"
+            (\_ ->
+                let
+                    ( listening, effects ) =
+                        Lichess.tick True 1000 loggedIn
+
+                    ( _, more ) =
+                        Lichess.tick True 60000 listening
+                in
+                Expect.equal ( 1, 1, [ Effect.TlsClose (Maybe.withDefault "" (List.head (opened effects))) ] )
+                    ( List.length (opened effects)
+                    , List.length (opened more)
+                    , List.filter (\effect -> List.isEmpty (opened [ effect ])) more
+                    )
+            )
+        , Test.test "a refused move is taken back"
+            (\_ ->
+                let
+                    failed =
+                        Lichess.httpResponse "move" (Err Effect.Timeout) loggedIn |> Tuple.first
+                in
+                Expect.equal True (failed.error /= Nothing)
+            )
+        ]

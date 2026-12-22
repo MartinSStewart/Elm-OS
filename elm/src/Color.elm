@@ -2,6 +2,13 @@ module Color exposing
     ( Color
     , black
     , checkerColor
+    , chessBlackPieceColor
+    , chessDarkColor
+    , chessDarkMarkedColor
+    , chessLightColor
+    , chessLightMarkedColor
+    , chessTargetColor
+    , chessWhitePieceColor
     , codeCommentColor
     , codeExposedColor
     , codeExposedVariantsColor
@@ -596,3 +603,44 @@ midiRollColor { blackLane, line } =
 midiStartPointColor : Color
 midiStartPointColor =
     rgb255 240 190 60
+
+
+{-| The Lichess app's board: its dark and light squares.
+-}
+chessDarkColor : Color
+chessDarkColor =
+    rgb255 119 98 84
+
+
+chessLightColor : Color
+chessLightColor =
+    rgb255 190 172 150
+
+
+{-| The squares of the last move and of the piece picked up, dark and light.
+-}
+chessDarkMarkedColor : Color
+chessDarkMarkedColor =
+    rgb255 140 135 60
+
+
+chessLightMarkedColor : Color
+chessLightMarkedColor =
+    rgb255 200 195 105
+
+
+chessWhitePieceColor : Color
+chessWhitePieceColor =
+    rgb255 244 242 236
+
+
+chessBlackPieceColor : Color
+chessBlackPieceColor =
+    rgb255 62 64 72
+
+
+{-| The dot on a square the piece picked up may move to.
+-}
+chessTargetColor : Color
+chessTargetColor =
+    rgb255 60 120 200
