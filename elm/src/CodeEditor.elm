@@ -13,6 +13,7 @@ module CodeEditor exposing
     , declarations
     , declaresCustomType
     , exposed
+    , forgetChanges
     , init
     , insertAtLines
     , isSaved
@@ -149,6 +150,13 @@ syncChanges key baseline model =
                     |> List.filter (\n -> n < CodeEditor.Document.lineCount model.document)
         in
         { model | changes = { revision = model.revision, key = key, ranges = toRanges lines } }
+
+
+{-| So that `syncChanges` compares the text again, whatever it was last compared with.
+-}
+forgetChanges : Model -> Model
+forgetChanges model =
+    { model | changes = { revision = -1, key = "", ranges = [] } }
 
 
 toRanges : List Int -> List ( Int, Int )

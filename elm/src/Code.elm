@@ -1237,14 +1237,15 @@ syncChanges model uiState =
     case model.module_ of
         Just name ->
             let
-                baseline : String
-                baseline =
+                -- The key names the text by the commit that pushed it: comparing the texts
+                -- themselves for every event would cost more.
+                ( key, baseline ) =
                     case SeqDict.get name model.git.pushed of
                         Just pushed ->
-                            pushed
+                            ( name ++ ":" ++ model.git.base, pushed )
 
                         Nothing ->
-                            Maybe.withDefault "" (SeqDict.get name builtFrom)
+                            ( name ++ ":built", Maybe.withDefault "" (SeqDict.get name builtFrom) )
 
                 editor : CodeEditor.Model
                 editor =
@@ -1252,7 +1253,7 @@ syncChanges model uiState =
 
                 synced : CodeEditor.Model
                 synced =
-                    CodeEditor.syncChanges (name ++ ":" ++ String.fromInt (String.length baseline)) baseline editor
+                    CodeEditor.syncChanges key baseline editor
             in
             if synced.changes == editor.changes then
                 uiState
@@ -2447,7 +2448,8 @@ fuzzyScore query name =
 
 {-| As a program starts: shows the open module's text again if the text box has no
 changes of its own but doesn't hold it, as after a migration that couldn't carry the box
-over (it comes back empty).
+over (it comes back empty). The lines marked as changed are found again, as this program
+may be built from another text.
 -}
 reloadShown : Ui.Model UiId -> Model -> Ui.Model UiId
 reloadShown uiState model =
@@ -2462,7 +2464,10 @@ reloadShown uiState model =
                 Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText text)) uiState
 
             else
-                uiState
+                Ui.insertElement
+                    (UiId.Code Code.Types.Input)
+                    (Ui.CodeEditorState (CodeEditor.forgetChanges editor))
+                    uiState
 
         Nothing ->
             uiState
