@@ -8,7 +8,6 @@ module VectorEditor exposing
     , OutMsg(..)
     , endPan
     , init
-    , limits
     , mouseDown
     , mouseMoved
     , mouseUp
@@ -24,6 +23,7 @@ module VectorEditor exposing
     , startPan
     , view
     , wheel
+    , windowSizes
     )
 
 {-| A vector graphics editor: layers of closed shapes, each shape a loop of points joined
@@ -52,6 +52,8 @@ import Coord exposing (Coord)
 import Drawing
 import Keyboard
 import LargeData
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity
 import Sprite
 import TextInput
@@ -1289,8 +1291,8 @@ nameStyle =
     { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 160, masked = False }
 
 
-title : UiId -> Int -> Ui.Element UiId
-title closeApp width =
+title : Int -> Ui.Element UiId
+title width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Vector editor")
         (Ui.row 4
@@ -1298,7 +1300,6 @@ title closeApp width =
             , Ui.button { id = UiId.VectorEditor VectorEditor.Types.SaveButton, pad = Ui.padXY 8 0 } (Ui.text "Save")
             , Ui.button { id = UiId.VectorEditor VectorEditor.Types.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = UiId.VectorEditor VectorEditor.Types.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
-            , Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "×")
             ]
         )
 
@@ -1310,15 +1311,15 @@ boxSize : Coord Units.UiPixels -> Coord Units.UiPixels
 boxSize windowSize =
     Coord.xy
         (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
-        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title UiId.DummyId 1000)) - gap))
+        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title 1000)) - gap))
 
 
-view : UiId -> Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
-view closeApp windowSize usages model =
+view : Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
+view windowSize usages model =
     Ui.el
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
-            [ title closeApp (Coord.xRaw windowSize - 16)
+            [ title (Coord.xRaw windowSize - 16)
             , Ui.row gap
                 [ sidebar windowSize usages model
                 , canvasView windowSize model
@@ -1842,16 +1843,6 @@ grid ( width, height ) model =
         ++ lines topLeft.y bottomRight.y width False
 
 
-limits : App.Limits
-limits =
-    let
-        sidebarHeight =
-            Coord.yRaw (Ui.size (sidebar (Coord.xy 1100 800) Nothing init))
-
-        titleHeight =
-            Coord.yRaw (Ui.size (title UiId.DummyId 1000))
-    in
-    { min = Coord.xy (16 + sidebarWidth + gap + 200) (16 + titleHeight + gap + sidebarHeight)
-    , preferred = Coord.xy 1100 800
-    , max = Coord.xy 100000 100000
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen ]

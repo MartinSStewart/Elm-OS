@@ -2,7 +2,7 @@ module Main exposing (Model, Msg, PowerAction, ScreenCapture, persistConfig)
 
 {-| Elm OS: a mouse cursor, a toolbar with a clock, and apps that open from the toolbar,
 drawn by the UI framework (Ui.elm, from town-collab). Each open app gets a window, laid
-out automatically by its size limits (Layout.elm, `windows`). Among them: the debug app,
+out automatically by the sizes it can be (Layout.elm, `windows`). Among them: the debug app,
 the network app (wired Ethernet: plug in a cable; wifi: pick a network, type its
 password, join it; networks joined before are joined again by themselves), the weather
 once either is connected, and a calculator (Calculator.elm).
@@ -67,6 +67,7 @@ import Json.Decode
 import Json.Encode
 import Keyboard
 import LargeData
+import Layout
 import Lichess
 import Lichess.Computer
 import Lichess.Types
@@ -92,6 +93,7 @@ import NonemptyArray
 import Paint
 import Paint.Types
 import Persist
+import PictureZoom
 import Quantity exposing (Quantity)
 import Reddit
 import Reddit.Types
@@ -104,6 +106,8 @@ import Spreadsheet.Types
 import Sprite
 import SpritePictures
 import StartupSound
+import Syncthing
+import Syncthing.Types
 import TextInput
 import TextInputMultiline
 import TicTacToe
@@ -170,6 +174,11 @@ type Input
     | TlsOpened String
     | TlsData String Bytes
     | TlsClosed String String
+      -- Syncthing's: the certificate it asked for, a connection open to the device with this
+      -- certificate, and a packet from the local network.
+    | CertificateMade { certificate : Bytes, key : Bytes }
+    | TlsPeerOpened String Bytes
+    | UdpPacket { portNumber : Int, from : String, data : Bytes }
       -- How a build of Elm OS made here is going (the Code app's Build button).
     | BuildUpdate Code.Types.BuildStatus
       -- A build of Elm OS made here needs a migration from the running Model's types.
@@ -396,6 +405,15 @@ toInput message =
         HostMessage.TlsClosed id reason ->
             Ok (TlsClosed id reason)
 
+        HostMessage.Certificate made ->
+            Ok (CertificateMade made)
+
+        HostMessage.TlsPeerOpened id certificate ->
+            Ok (TlsPeerOpened id certificate)
+
+        HostMessage.UdpPacket portNumber from data ->
+            Ok (UdpPacket { portNumber = portNumber, from = from, data = data })
+
         HostMessage.Build status ->
             Ok (BuildUpdate status)
 
@@ -475,6 +493,9 @@ type alias Model =
     , -- The apps open, oldest first, and the display each shows on, by Display.name; the
       -- main one if it isn't connected.
       appDisplays : SeqDict UiId.App String
+    , -- Where the window of each app was on its display when an app last opened or closed.
+      -- Apps not in it get a place (Layout.elm).
+      windowSlots : SeqDict UiId.App Layout.Slot
     , mouse : Coord Units.DevicePixels
     , colorIndex : Int
     , pressed : Bool
@@ -547,6 +568,8 @@ type alias Model =
 
     -- What the pictures' Save buttons are doing, in every app.
     , savedPictures : SavedPictures.Model
+    , -- The picture that fills an app's window, if any.
+      pictureZoom : PictureZoom.Model
 
     -- With ELMOS_TEST=1 on the kernel's command line, the facts the QEMU tests check, as
     -- last written to the log (see `testFacts`); Nothing otherwise.
@@ -581,6 +604,7 @@ type alias Model =
     , wikipedia : Wikipedia.Model
     , music : Music.Model
     , spreadsheet : Spreadsheet.Model
+    , syncthing : Syncthing.Model
     }
 
 
@@ -632,6 +656,7 @@ allApps =
     , UiId.WikipediaApp
     , UiId.MusicApp
     , UiId.SpreadsheetApp
+    , UiId.SyncthingApp
     ]
 
 
@@ -649,6 +674,7 @@ init : Model
 init =
     { displays = []
     , appDisplays = SeqDict.empty
+    , windowSlots = SeqDict.empty
     , mouse = Coord.xy 320 240
     , colorIndex = 0
     , pressed = False
@@ -712,6 +738,7 @@ init =
     , screenCapture = Nothing
     , media = []
     , savedPictures = SavedPictures.init
+    , pictureZoom = PictureZoom.init
     , testFacts = Nothing
     , testSoundAt = Nothing
     , startupSound = StartupSound.init
@@ -729,6 +756,7 @@ init =
     , wikipedia = Wikipedia.init
     , music = Music.init
     , spreadsheet = Spreadsheet.init
+    , syncthing = Syncthing.init
     }
 
 
@@ -833,8 +861,12 @@ updateHelp msg model =
                 ( lichess, lichessEffects ) =
                     Lichess.tick (appIsOpen UiId.LichessApp model) (Time.posixToMillis time) model.lichess
 
+                ( synced, syncthingEffects ) =
+                    Syncthing.tick { diskLow = model.storage.low } (Time.posixToMillis time) model.syncthing
+                        |> syncthingActions model
+
                 ( weatherModel, weatherEffects ) =
-                    refreshWeather time model
+                    refreshWeather time synced
             in
             ( { weatherModel
                 | bootInfo = bootInfo
@@ -862,6 +894,7 @@ updateHelp msg model =
                 ++ asciiEffects
                 ++ emailEffects
                 ++ lichessEffects
+                ++ syncthingEffects
                 ++ weatherEffects
                 ++ (case Code.awaitedCommit model.code of
                         Just commit ->
@@ -1223,6 +1256,39 @@ step event unnoted =
                             , [ asyncBug id error ]
                             )
 
+                Just (GameBoyJob picture) ->
+                    let
+                        got : Result String WebViewer.Picture.Picture -> List Effect -> ( Model, List Effect )
+                        got decoded bugs =
+                            let
+                                ( gameBoy, effects ) =
+                                    GameBoy.gotPicture picture decoded model.gameBoy
+                            in
+                            ( { model | gameBoy = gameBoy }, bugs ++ List.map gameBoyEffect effects )
+
+                        wrongAnswer : ( Model, List Effect )
+                        wrongAnswer =
+                            got (Err "not a picture") [ asyncBug id "the answer wasn't a picture's" ]
+                    in
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            got decoded []
+
+                        Ok (Workers.SelfTestDone _) ->
+                            wrongAnswer
+
+                        Ok (Workers.TypeChecked _) ->
+                            wrongAnswer
+
+                        Ok (Workers.ChessMoved _) ->
+                            wrongAnswer
+
+                        Ok (Workers.StudiedPicture _) ->
+                            wrongAnswer
+
+                        Err error ->
+                            got (Err error) [ asyncBug id error ]
+
                 Just (MapJob tile) ->
                     case result of
                         Ok (Workers.PictureDecoded decoded) ->
@@ -1289,8 +1355,7 @@ step event unnoted =
                 Just (ChessJob job) ->
                     case result of
                         Ok (Workers.ChessMoved move) ->
-                            Lichess.computerMoved job move model.lichess
-                                |> Tuple.mapFirst (\lichess -> { model | lichess = lichess })
+                            ( { model | lichess = Lichess.computerMoved job move model.lichess }, [] )
 
                         Ok (Workers.SelfTestDone _) ->
                             ( model, [ asyncBug id "the answer wasn't a chess move" ] )
@@ -1307,6 +1372,32 @@ step event unnoted =
                         Err error ->
                             ( model, [ asyncBug id error ] )
 
+                Just (ZoomPictureJob number) ->
+                    let
+                        ( pictureZoom, effects ) =
+                            case result of
+                                Ok (Workers.PictureDecoded decoded) ->
+                                    PictureZoom.gotDecoded number decoded model.pictureZoom
+                                        |> Tuple.mapSecond (List.map pictureZoomEffect)
+
+                                Ok (Workers.SelfTestDone _) ->
+                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                                Ok (Workers.TypeChecked _) ->
+                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                                Ok (Workers.StudiedPicture _) ->
+                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                                Ok (Workers.ChessMoved _) ->
+                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                                Err error ->
+                                    PictureZoom.gotDecoded number (Err error) model.pictureZoom
+                                        |> Tuple.mapSecond (\more -> asyncBug id error :: List.map pictureZoomEffect more)
+                    in
+                    ( { model | pictureZoom = pictureZoom }, effects )
+
                 Just (SavePictureJob number) ->
                     let
                         studied : Result String WebViewer.Picture.Studied -> ( Model, List Effect )
@@ -1321,7 +1412,16 @@ step event unnoted =
 
                                 model2 : Model
                                 model2 =
-                                    { model | savedPictures = savedPictures }
+                                    { model
+                                        | savedPictures = savedPictures
+                                        , syncthing =
+                                            case ( answer, SavedPictures.addressOf number model.savedPictures ) of
+                                                ( Err reason, Just address ) ->
+                                                    Syncthing.pictureRejected address reason model.syncthing
+
+                                                _ ->
+                                                    model.syncthing
+                                    }
                             in
                             ( case maybeSaved of
                                 Just saved ->
@@ -1472,6 +1572,7 @@ step event unnoted =
                         , uiState =
                             Ui.onAnimationFrame elapsedTime (uiMouse model) model.uiState
                         , mediaViewer = MediaViewer.onFrame (Just posix) model.media model.mediaViewer
+                        , pictureZoom = PictureZoom.onFrame (Duration.inMilliseconds elapsedTime) model.pictureZoom
                         , gameBoy =
                             if appIsOpen UiId.GameBoyApp model then
                                 GameBoy.onFrame elapsedTime posix model.gameBoy
@@ -1616,6 +1717,13 @@ step event unnoted =
                             , List.map blueskyEffect effects
                             )
 
+                        ZoomPictureRequest number ->
+                            let
+                                ( pictureZoom, effects ) =
+                                    PictureZoom.gotHttpRequest number result model.pictureZoom
+                            in
+                            ( { model | pictureZoom = pictureZoom }, List.map pictureZoomEffect effects )
+
                         SavePictureRequest number ->
                             let
                                 ( savedPictures, effects ) =
@@ -1724,7 +1832,9 @@ step event unnoted =
 
                 model2 =
                     dragScreenshot model { model | mouse = Coord.xy x y }
+                        |> dragZoom model
                         |> paintStroke model
+                        |> dragGameBoySlider model
                         |> dragMap model
                         |> dragChessPiece model
                         |> seekMidi
@@ -1804,6 +1914,20 @@ step event unnoted =
                         , []
                         )
 
+            else if zoomUnderMouse model /= Nothing then
+                ( case zoomUnderMouse model of
+                    Just { window, mouse } ->
+                        { model
+                            | pictureZoom = PictureZoom.press window mouse model.pictureZoom
+                            , pressed = True
+                            , uiState = Ui.setFocus Nothing model.uiState
+                        }
+
+                    Nothing ->
+                        model
+                , []
+                )
+
             else
                 case hover model of
                     ( UiId.MediaViewer MediaViewer.Types.ImageArea, _ ) :: _ ->
@@ -1867,22 +1991,10 @@ step event unnoted =
                         )
 
                     ( UiId.Lichess (Lichess.Types.Square square), { relativePositionToUi } ) :: _ ->
-                        let
-                            ( clicked, effects ) =
-                                click { model | uiState = Ui.setFocus Nothing model.uiState }
-                                    (UiId.Lichess (Lichess.Types.Square square))
-                        in
-                        ( { clicked
-                            | lichess =
-                                Lichess.mouseDown
-                                    { before = model.lichess
-                                    , square = square
-                                    , within = Coord.minus relativePositionToUi cursor
-                                    }
-                                    clicked.lichess
-                          }
-                        , effects
-                        )
+                        pressChessSquare { square = square, copy = 0, within = Coord.minus relativePositionToUi cursor } model
+
+                    ( UiId.Lichess (Lichess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
+                        pressChessSquare { square = square, copy = copy, within = Coord.minus relativePositionToUi cursor } model
 
                     ( UiId.Paint (Paint.Types.ColorSlider channel), { relativePositionToUi } ) :: _ ->
                         ( { model
@@ -1895,6 +2007,19 @@ step event unnoted =
                           }
                         , []
                         )
+
+                    ( UiId.GameBoy (GameBoy.Types.Slider slider), { relativePositionToUi } ) :: _ ->
+                        -- The keys stay the game's.
+                        focusOn
+                            (Just (UiId.GameBoy GameBoy.Types.Panel))
+                            { model
+                                | gameBoy =
+                                    GameBoy.startDrag
+                                        model.time
+                                        slider
+                                        (Coord.xRaw (Coord.minus relativePositionToUi cursor))
+                                        model.gameBoy
+                            }
 
                     ( UiId.AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
                         ( { model
@@ -1949,6 +2074,18 @@ step event unnoted =
 
                                     Nothing ->
                                         openInWebViewer url model
+
+                            Nothing ->
+                                ( model, [] )
+
+                    ( UiId.GameBoy GameBoy.Types.AuthorLink, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just author ->
+                                let
+                                    ( gameBoy, outMsg ) =
+                                        GameBoy.searchAuthor author model.gameBoy
+                                in
+                                (gameBoyApp model).perform outMsg { model | gameBoy = gameBoy }
 
                             Nothing ->
                                 ( model, [] )
@@ -2086,7 +2223,9 @@ step event unnoted =
                 , selectingText = False
                 , uiState = Ui.onMouseUp model.uiState
                 , mediaViewer = MediaViewer.stopDragging model.mediaViewer |> MediaViewer.stopSeeking
+                , pictureZoom = PictureZoom.release model.pictureZoom
                 , paint = Paint.endStroke model.paint
+                , gameBoy = GameBoy.endDrag model.gameBoy
                 , map = Map.endDrag model.map
                 , midiViewer = MidiViewer.stopSeeking model.midiViewer
                 , vectorEditor =
@@ -2100,13 +2239,17 @@ step event unnoted =
             )
 
         Button 1 True ->
-            -- The right button on the paint canvas picks up the colour there.
-            case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
-                Just paint ->
-                    ( { model | paint = paint }, [] )
+            if model.showAppList then
+                closeUnderMouse model
 
-                Nothing ->
-                    ( { model | pressed = True }, [] )
+            else
+                -- The right button on the paint canvas picks up the colour there.
+                case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
+                    Just paint ->
+                        ( { model | paint = paint }, [] )
+
+                    Nothing ->
+                        ( { model | pressed = True }, [] )
 
         Button 2 True ->
             -- The middle button over the paint canvas moves it with the mouse.
@@ -2132,102 +2275,28 @@ step event unnoted =
             ( { model | pressed = down }, [] )
 
         Wheel clicks ->
-            case paintCanvasUnderMouse model of
-                Just mouse ->
-                    ( { model
-                        | paint =
-                            Paint.wheel
-                                (appUiSize UiId.PaintApp model)
-                                mouse
-                                model.ctrl
-                                model.shift
-                                clicks
-                                model.paint
-                      }
-                    , []
-                    )
+            case zoomUnderMouse model of
+                Just { window, mouse } ->
+                    ( { model | pictureZoom = PictureZoom.wheel window mouse clicks model.pictureZoom }, [] )
 
                 Nothing ->
-                    case vectorCanvasUnderMouse model of
-                        Just mouse ->
-                            ( { model
-                                | vectorEditor =
-                                    VectorEditor.wheel
-                                        (appUiSize UiId.VectorEditorApp model)
-                                        mouse
-                                        clicks
-                                        model.vectorEditor
-                              }
-                            , []
-                            )
-
-                        Nothing ->
-                            case mapCanvasUnderMouse model of
-                                Just mouse ->
-                                    ( { model | map = Map.wheel (appUiSize UiId.MapApp model) mouse clicks model.map }, [] )
-
-                                Nothing ->
-                                    scrollUnderMouse (Scroll.WheelClicks clicks) model
+                    wheelTurned clicks model
 
         Scroll across pixels pinch ->
-            case paintCanvasUnderMouse model of
-                Just mouse ->
-                    ( { model
-                        | paint =
-                            Paint.scrolledBy
-                                (appUiSize UiId.PaintApp model)
-                                mouse
-                                model.ctrl
-                                ( across, pixels )
-                                pinch
-                                model.paint
-                      }
-                    , []
-                    )
+            case zoomUnderMouse model of
+                Just { window, mouse } ->
+                    ( { model | pictureZoom = PictureZoom.scrolledBy window mouse ( across, pixels ) pinch model.pictureZoom }, [] )
 
                 Nothing ->
-                    case vectorCanvasUnderMouse model of
-                        Just mouse ->
-                            ( { model
-                                | vectorEditor =
-                                    VectorEditor.scrolledBy
-                                        (appUiSize UiId.VectorEditorApp model)
-                                        mouse
-                                        model.ctrl
-                                        ( across, pixels )
-                                        pinch
-                                        model.vectorEditor
-                              }
-                            , []
-                            )
-
-                        Nothing ->
-                            case mapCanvasUnderMouse model of
-                                Just mouse ->
-                                    ( { model
-                                        | map =
-                                            Map.scrolledBy
-                                                (appUiSize UiId.MapApp model)
-                                                mouse
-                                                model.ctrl
-                                                ( across, pixels )
-                                                pinch
-                                                model.map
-                                      }
-                                    , []
-                                    )
-
-                                Nothing ->
-                                    case pictureUnderMouse model of
-                                        Just mouse ->
-                                            ( updateMediaViewer (MediaViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
-
-                                        Nothing ->
-                                            scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
+                    touchpadScrolled across pixels pinch model
 
         ScrollMomentum velocity ->
             if velocity == 0 then
                 ( { model | uiState = Ui.stopMomentum model.uiState }, [] )
+
+            else if zoomUnderMouse model /= Nothing then
+                -- The page behind a zoomed picture stays where it is.
+                ( model, [] )
 
             else
                 scrollUnderMouse (Scroll.Momentum velocity) model
@@ -2346,7 +2415,16 @@ step event unnoted =
             else
                 case keyTarget model2 of
                     Just app ->
-                        signalApp (AppKey { key = key, repeat = repeat }) app model2
+                        if PictureZoom.holding app model2.pictureZoom then
+                            -- The picture covers the app, so keys don't go to it.
+                            if key == Keyboard.Escape then
+                                ( { model2 | pictureZoom = PictureZoom.closeIn app model2.pictureZoom }, [] )
+
+                            else
+                                ( model2, [] )
+
+                        else
+                            signalApp (AppKey { key = key, repeat = repeat }) app model2
 
                     Nothing ->
                         ( model2, [] )
@@ -2389,12 +2467,7 @@ step event unnoted =
                 , network = Network.programStarted model.network
               }
             , -- Also to know whether Elm OS started from the USB stick (Install.fromUsbStick).
-              Effect.ListDisks
-                -- The host's texture atlas is the last program's, or empty: this one's
-                -- own, made from elm/assets.
-                :: List.map
-                    (\w -> Effect.WriteTexture { texture = Effect.AtlasTexture, left = w.left, top = w.top, width = w.width, pixels = w.pixels })
-                    (Atlas.writes ())
+              [ Effect.ListDisks ]
             )
 
         BootInfo bootInput ->
@@ -2449,12 +2522,32 @@ step event unnoted =
 
                 ( lichess, lichessEffects ) =
                     Lichess.tlsData (timeMillis model) id data model.lichess
+
+                ( model2, syncthingEffects ) =
+                    Syncthing.tlsData (timeMillis model) id data model.syncthing
+                        |> syncthingActions { model | email = email, lichess = lichess }
             in
-            ( { model | email = email, lichess = lichess }, emailEffects ++ lichessEffects )
+            ( model2, emailEffects ++ lichessEffects ++ syncthingEffects )
 
         TlsClosed id reason ->
             Lichess.tlsClosed (timeMillis model) id reason model.lichess
-                |> Tuple.mapFirst (\lichess -> { model | lichess = lichess, email = Email.tlsClosed id reason model.email })
+                |> Tuple.mapFirst
+                    (\lichess ->
+                        { model
+                            | lichess = lichess
+                            , email = Email.tlsClosed id reason model.email
+                            , syncthing = Syncthing.tlsClosed (timeMillis model) id reason model.syncthing
+                        }
+                    )
+
+        CertificateMade made ->
+            ( { model | syncthing = Syncthing.certificateMade made model.syncthing }, [] )
+
+        TlsPeerOpened id certificate ->
+            Syncthing.tlsPeerOpened (timeMillis model) id certificate model.syncthing |> syncthingActions model
+
+        UdpPacket packet ->
+            ( { model | syncthing = Syncthing.udpPacket (timeMillis model) packet model.syncthing }, [] )
 
         BuildUpdate status ->
             let
@@ -2683,11 +2776,20 @@ click model id =
         UiId.Spreadsheet appId ->
             elementApp (spreadsheetApp model) Clicked appId model
 
+        UiId.Syncthing appId ->
+            elementApp (syncthingApp model) Clicked appId model
+
         UiId.SaveablePicture _ ->
             ( model, [] )
 
         UiId.SavePictureButton source ->
             clickSave source model
+
+        UiId.ZoomPictureButton source ->
+            clickZoom source model
+
+        UiId.PictureZoomOverlay ->
+            ( model, [] )
 
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
@@ -2780,12 +2882,6 @@ click model id =
             else
                 openApp app display model
 
-        UiId.DummyId ->
-            ( model, [] )
-
-        UiId.CloseApp app ->
-            closeApp app model
-
 
 {-| A text box of an app's has new text (typed, pasted...).
 -}
@@ -2876,10 +2972,19 @@ textChanged id text model =
         UiId.Spreadsheet appId ->
             elementApp (spreadsheetApp model) (TextChanged text) appId model
 
+        UiId.Syncthing appId ->
+            elementApp (syncthingApp model) (TextChanged text) appId model
+
         UiId.SaveablePicture _ ->
             ( model, [] )
 
         UiId.SavePictureButton _ ->
+            ( model, [] )
+
+        UiId.ZoomPictureButton _ ->
+            ( model, [] )
+
+        UiId.PictureZoomOverlay ->
             ( model, [] )
 
         UiId.PowerOffButton ->
@@ -2933,30 +3038,39 @@ textChanged id text model =
         UiId.AppListStart _ ->
             ( model, [] )
 
-        UiId.DummyId ->
-            ( model, [] )
-
-        UiId.CloseApp _ ->
-            ( model, [] )
-
 
 {-| Opens an app on a display, as the newest window there, and lets it know
-(`onAppOpen`). An app that is open already only moves.
+(`onAppOpen`). An app that is open already only moves. The other windows there make room for
+it, and the apps there is no room for any more close.
 -}
 openApp : UiId.App -> Display -> Model -> ( Model, List Effect )
 openApp app display model =
     let
         moved : Model
         moved =
-            { model
-                | appDisplays = SeqDict.remove app model.appDisplays |> SeqDict.insert app display.name
-            }
-    in
-    if appIsOpen app model then
-        ( moved, [] )
+            keepWindowSlots
+                { model
+                    | appDisplays = SeqDict.remove app model.appDisplays |> SeqDict.insert app display.name
+                    , windowSlots = SeqDict.remove app model.windowSlots
+                }
 
-    else
-        onAppOpen app moved
+        noRoomFor : List UiId.App
+        noRoomFor =
+            SeqDict.keys moved.appDisplays
+                |> List.filter (\other -> (displayOf other moved).id == display.id && not (shownOn display other moved))
+
+        closeNext : UiId.App -> ( Model, List Effect ) -> ( Model, List Effect )
+        closeNext other ( soFar, effects ) =
+            closeApp other soFar |> Tuple.mapSecond (\more -> effects ++ more)
+    in
+    List.foldl closeNext
+        (if appIsOpen app model then
+            ( moved, [] )
+
+         else
+            onAppOpen app moved
+        )
+        noRoomFor
 
 
 {-| Closes an app, if it is open, and lets it know (`onAppClose`). Keys stop going to it.
@@ -2966,18 +3080,49 @@ closeApp app model =
     if appIsOpen app model then
         onAppClose
             app
-            { model
+            ({ model
                 | appDisplays = SeqDict.remove app model.appDisplays
+                , pictureZoom = PictureZoom.closeIn app model.pictureZoom
                 , uiState =
                     if Maybe.andThen appOf model.uiState.focus == Just app then
                         Ui.setFocus Nothing model.uiState
 
                     else
                         model.uiState
-            }
+             }
+                |> keepWindowSlots
+            )
 
     else
         ( model, [] )
+
+
+{-| A right click while the list of apps is shown closes the app whose window is there, or
+whose button in the list it is on.
+-}
+closeUnderMouse : Model -> ( Model, List Effect )
+closeUnderMouse model =
+    let
+        hovered : List ( UiId, { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId } )
+        hovered =
+            hover model
+
+        inList : Maybe UiId.App
+        inList =
+            List.filter (\app -> List.any (\( id, _ ) -> id == UiId.AppListStart app) hovered) allApps
+                |> List.head
+    in
+    case inList of
+        Just app ->
+            closeApp app model
+
+        Nothing ->
+            case windowBehindMouse model of
+                Just ( app, _ ) ->
+                    closeApp app model
+
+                Nothing ->
+                    ( model, [] )
 
 
 {-| What an app does as it opens. It is in appDisplays already.
@@ -3119,11 +3264,20 @@ appOf id =
         UiId.Spreadsheet _ ->
             Just UiId.SpreadsheetApp
 
+        UiId.Syncthing _ ->
+            Just UiId.SyncthingApp
+
         UiId.SaveablePicture _ ->
             -- Any app's that shows pictures.
             Nothing
 
         UiId.SavePictureButton _ ->
+            Nothing
+
+        UiId.ZoomPictureButton _ ->
+            Nothing
+
+        UiId.PictureZoomOverlay ->
             Nothing
 
         UiId.UiSourceMapLine _ ->
@@ -3140,12 +3294,6 @@ appOf id =
 
         UiId.AppListStart _ ->
             Nothing
-
-        UiId.DummyId ->
-            Nothing
-
-        UiId.CloseApp app ->
-            Just app
 
 
 {-| Opens an app on the display the mouse is on, unless it is open already (then it stays
@@ -3189,7 +3337,9 @@ performWebViewer outMsg model =
         showAddress : String -> Model
         showAddress url =
             { model
-                | uiState =
+                | -- The new page goes where a zoomed picture of the old one would cover it.
+                  pictureZoom = PictureZoom.closeIn UiId.WebViewerApp model.pictureZoom
+                , uiState =
                     Ui.insertElement
                         (UiId.WebViewer WebViewer.Types.UrlInput)
                         (Ui.TextInputState (TextInput.withText url))
@@ -3248,6 +3398,48 @@ clickSave source model =
             ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
 
 
+{-| The Zoom button on a large picture (SavedPictures.saveable): it fills the window it is in.
+-}
+clickZoom : { address : String, description : String } -> Model -> ( Model, List Effect )
+clickZoom source model =
+    case windowUnderMouse model of
+        Just ( app, _ ) ->
+            let
+                ( pictureZoom, effects ) =
+                    PictureZoom.open app source model.pictureZoom
+            in
+            ( { model | pictureZoom = pictureZoom, uiState = Ui.setFocus Nothing model.uiState }
+            , List.map pictureZoomEffect effects
+            )
+
+        Nothing ->
+            ( model, [] )
+
+
+uiScaleOf : UiId.App -> Model -> Float
+uiScaleOf app model =
+    toFloat (Quantity.unwrap (Display.uiScale (displayOf app model)))
+
+
+pictureZoomEffect : PictureZoom.Effect -> Effect
+pictureZoomEffect effect =
+    case effect of
+        PictureZoom.Fetch number url ->
+            Effect.Http
+                { id = httpRequestIdToString (ZoomPictureRequest number)
+                , method = "GET"
+                , url = url
+                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ]
+                , body = Effect.noBody
+
+                -- A full-size photo is several MB, which takes a while on slow wifi.
+                , timeoutMs = Just (Duration.minutes 2)
+                }
+
+        PictureZoom.Decode number body ->
+            Async.run (asyncRequestIdToString (ZoomPictureJob number)) (Workers.DecodePicture PictureZoom.maxSize body)
+
+
 savedPicturesEffect : SavedPictures.Effect -> Effect
 savedPicturesEffect effect =
     case effect of
@@ -3256,7 +3448,7 @@ savedPicturesEffect effect =
                 { id = httpRequestIdToString (SavePictureRequest number)
                 , method = "GET"
                 , url = url
-                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png" ) ]
+                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ]
                 , body = Effect.noBody
 
                 -- A full-size photo is several MB, which takes a while on slow wifi.
@@ -3537,11 +3729,15 @@ type AsyncRequestId
     | BlueskyJob Bluesky.RequestId
       -- A picture the Reddit app fetched, to decode.
     | RedditJob Reddit.RequestId
+      -- A game's picture in the Game Boy app, to decode.
+    | GameBoyJob GameBoy.RequestId
       -- The computer's move in the Lichess app (Lichess.Computer's id for it).
     | ChessJob String
       -- A picture in a blog post, to decode.
     | BlogsJob Blogs.RequestId
     | WikipediaJob Wikipedia.RequestId
+      -- A picture to fill a window, to decode (PictureZoom.elm).
+    | ZoomPictureJob Int
       -- A picture being saved, to decode and read (SavedPictures.elm).
     | SavePictureJob Int
 
@@ -3569,6 +3765,9 @@ asyncRequestIdToString request =
         RedditJob picture ->
             "async_reddit_" ++ Reddit.requestIdToString picture
 
+        GameBoyJob picture ->
+            "async_gameboy_" ++ GameBoy.requestIdToString picture
+
         ChessJob job ->
             "async_" ++ job
 
@@ -3580,6 +3779,9 @@ asyncRequestIdToString request =
 
         SavePictureJob number ->
             "async_savepicture_" ++ String.fromInt number
+
+        ZoomPictureJob number ->
+            "async_zoompicture_" ++ String.fromInt number
 
 
 {-| A worker's answer that can't happen (a bug): logged, and the job dropped.
@@ -3610,11 +3812,17 @@ stringToAsyncRequestId string =
         "async" :: "reddit" :: rest ->
             Reddit.stringToRequestId rest |> Maybe.map RedditJob
 
+        "async" :: "gameboy" :: rest ->
+            GameBoy.stringToRequestId rest |> Maybe.map GameBoyJob
+
         [ "async", "chess", n ] ->
             Just (ChessJob ("chess_" ++ n))
 
         [ "async", "savepicture", number ] ->
             String.toInt number |> Maybe.map SavePictureJob
+
+        [ "async", "zoompicture", number ] ->
+            String.toInt number |> Maybe.map ZoomPictureJob
 
         "async" :: "wikipedia" :: rest ->
             Wikipedia.stringToRequestId rest |> Maybe.map WikipediaJob
@@ -3668,6 +3876,8 @@ type HttpRequestId
     | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
     | WikipediaRequest Wikipedia.RequestId
+      -- A picture to fill a window (PictureZoom.elm).
+    | ZoomPictureRequest Int
       -- A picture being saved (SavedPictures.elm).
     | SavePictureRequest Int
     | GameBoyRequest GameBoy.RequestId
@@ -3720,6 +3930,9 @@ httpRequestIdToString request =
 
         SavePictureRequest number ->
             "savepicture_" ++ String.fromInt number
+
+        ZoomPictureRequest number ->
+            "zoompicture_" ++ String.fromInt number
 
         BlogsRequest request2 ->
             "blogs_" ++ Blogs.requestIdToString request2
@@ -3784,6 +3997,9 @@ stringToHttpRequestId string =
 
         [ "savepicture", number ] ->
             String.toInt number |> Maybe.map SavePictureRequest
+
+        [ "zoompicture", number ] ->
+            String.toInt number |> Maybe.map ZoomPictureRequest
 
         "wikipedia" :: rest ->
             Wikipedia.stringToRequestId rest |> Maybe.map WikipediaRequest
@@ -4290,6 +4506,12 @@ dragSelect focus mouse position model =
         UiId.GameBoy GameBoy.Types.AddressInput ->
             dragSelectSingleLine GameBoy.textInputStyle focus mouse position model
 
+        UiId.GameBoy GameBoy.Types.TitleInput ->
+            dragSelectSingleLine GameBoy.searchStyle focus mouse position model
+
+        UiId.GameBoy GameBoy.Types.AuthorInput ->
+            dragSelectSingleLine GameBoy.searchStyle focus mouse position model
+
         UiId.GameBoy _ ->
             model
 
@@ -4320,10 +4542,22 @@ dragSelect focus mouse position model =
         UiId.Spreadsheet _ ->
             model
 
+        UiId.Syncthing Syncthing.Types.AddressInput ->
+            dragSelectSingleLine Syncthing.textInputStyle focus mouse position model
+
+        UiId.Syncthing _ ->
+            model
+
         UiId.SaveablePicture _ ->
             model
 
         UiId.SavePictureButton _ ->
+            model
+
+        UiId.ZoomPictureButton _ ->
+            model
+
+        UiId.PictureZoomOverlay ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -4339,12 +4573,6 @@ dragSelect focus mouse position model =
             model
 
         UiId.AppListStart _ ->
-            model
-
-        UiId.DummyId ->
-            model
-
-        UiId.CloseApp _ ->
             model
 
 
@@ -4719,6 +4947,18 @@ mouseInWindow app model =
 -}
 windowUnderMouse : Model -> Maybe ( UiId.App, Coord Units.UiPixels )
 windowUnderMouse model =
+    if model.showAppList then
+        -- The list of apps is over the windows.
+        Nothing
+
+    else
+        windowBehindMouse model
+
+
+{-| As `windowUnderMouse`, but also while the list of apps is over the windows.
+-}
+windowBehindMouse : Model -> Maybe ( UiId.App, Coord Units.UiPixels )
+windowBehindMouse model =
     let
         display : Display
         display =
@@ -4728,14 +4968,9 @@ windowUnderMouse model =
         mouse =
             uiMouse model
     in
-    if model.showAppList then
-        -- The list of apps is over the windows.
-        Nothing
-
-    else
-        List.filter (\( _, bounds ) -> Bounds.contains mouse bounds) (windows model display)
-            |> List.head
-            |> Maybe.map (\( app, bounds ) -> ( app, Coord.minus bounds.topLeft mouse ))
+    List.filter (\( _, bounds ) -> Bounds.contains mouse bounds) (windows model display)
+        |> List.head
+        |> Maybe.map (\( app, bounds ) -> ( app, Coord.minus bounds.topLeft mouse ))
 
 
 {-| How far right the mouse is of the left side of an app's window, which it needn't be over, and
@@ -4778,6 +5013,148 @@ uiMouse model =
 uiMouseOn : Display -> Coord Units.DevicePixels -> Coord Units.UiPixels
 uiMouseOn display point =
     Coord.toUi (Display.uiScale display) (Display.local display point)
+
+
+{-| The window the mouse is over, if a zoomed picture has it: its size, and where the mouse is in it.
+-}
+zoomUnderMouse : Model -> Maybe { window : Coord Units.UiPixels, mouse : Coord Units.UiPixels }
+zoomUnderMouse model =
+    case windowUnderMouse model of
+        Just ( app, mouse ) ->
+            if PictureZoom.holding app model.pictureZoom then
+                Just { window = appUiSize app model, mouse = mouse }
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| The mouse moved from where `before` has it to where `after` has it: moves a zoomed picture
+being dragged with it.
+-}
+dragZoom : Model -> Model -> Model
+dragZoom before after =
+    case after.pictureZoom.zoom of
+        Just zoom ->
+            let
+                display : Display
+                display =
+                    displayOf zoom.app after
+            in
+            { after
+                | pictureZoom =
+                    PictureZoom.dragged
+                        (appUiSize zoom.app after)
+                        (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse))
+                        after.pictureZoom
+            }
+
+        Nothing ->
+            after
+
+
+{-| The wheel turned: what is under the mouse takes it.
+-}
+wheelTurned : Int -> Model -> ( Model, List Effect )
+wheelTurned clicks model =
+    case paintCanvasUnderMouse model of
+        Just mouse ->
+            ( { model
+                | paint =
+                    Paint.wheel
+                        (appUiSize UiId.PaintApp model)
+                        mouse
+                        model.ctrl
+                        model.shift
+                        clicks
+                        model.paint
+              }
+            , []
+            )
+
+        Nothing ->
+            case vectorCanvasUnderMouse model of
+                Just mouse ->
+                    ( { model
+                        | vectorEditor =
+                            VectorEditor.wheel
+                                (appUiSize UiId.VectorEditorApp model)
+                                mouse
+                                clicks
+                                model.vectorEditor
+                      }
+                    , []
+                    )
+
+                Nothing ->
+                    case mapCanvasUnderMouse model of
+                        Just mouse ->
+                            ( { model | map = Map.wheel (appUiSize UiId.MapApp model) mouse clicks model.map }, [] )
+
+                        Nothing ->
+                            scrollUnderMouse (Scroll.WheelClicks clicks) model
+
+
+{-| Two fingers moved on the touchpad, or pinched: what is under the mouse takes it.
+-}
+touchpadScrolled : Float -> Float -> Float -> Model -> ( Model, List Effect )
+touchpadScrolled across pixels pinch model =
+    case paintCanvasUnderMouse model of
+        Just mouse ->
+            ( { model
+                | paint =
+                    Paint.scrolledBy
+                        (appUiSize UiId.PaintApp model)
+                        mouse
+                        model.ctrl
+                        ( across, pixels )
+                        pinch
+                        model.paint
+              }
+            , []
+            )
+
+        Nothing ->
+            case vectorCanvasUnderMouse model of
+                Just mouse ->
+                    ( { model
+                        | vectorEditor =
+                            VectorEditor.scrolledBy
+                                (appUiSize UiId.VectorEditorApp model)
+                                mouse
+                                model.ctrl
+                                ( across, pixels )
+                                pinch
+                                model.vectorEditor
+                      }
+                    , []
+                    )
+
+                Nothing ->
+                    case mapCanvasUnderMouse model of
+                        Just mouse ->
+                            ( { model
+                                | map =
+                                    Map.scrolledBy
+                                        (appUiSize UiId.MapApp model)
+                                        mouse
+                                        model.ctrl
+                                        ( across, pixels )
+                                        pinch
+                                        model.map
+                              }
+                            , []
+                            )
+
+                        Nothing ->
+                            case pictureUnderMouse model of
+                                Just mouse ->
+                                    ( updateMediaViewer (MediaViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
+
+                                Nothing ->
+                                    scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: moves a screenshot
@@ -4847,6 +5224,23 @@ seekMidi model =
         model
 
 
+{-| The mouse moved from where `before` has it to where `after` has it: the Game Boy's
+slider being dragged follows it.
+-}
+dragGameBoySlider : Model -> Model -> Model
+dragGameBoySlider before after =
+    let
+        display : Display
+        display =
+            displayOf UiId.GameBoyApp after
+
+        by : Int
+        by =
+            Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse) |> Coord.xRaw
+    in
+    { after | gameBoy = GameBoy.dragBy after.time by after.gameBoy }
+
+
 {-| The mouse moved from where `before` has it to where `after` has it: paints along the
 way if a stroke is being drawn.
 -}
@@ -4879,6 +5273,29 @@ paintStroke before after =
 
             else
                 after
+
+
+{-| The mouse pressed a square of the chess board (`copy` is as in Lichess.Types.SquareCopy).
+-}
+pressChessSquare : { square : Int, copy : Int, within : Coord Units.UiPixels } -> Model -> ( Model, List Effect )
+pressChessSquare { square, copy, within } model =
+    let
+        ( clicked, effects ) =
+            click { model | uiState = Ui.setFocus Nothing model.uiState } (UiId.Lichess (Lichess.Types.Square square))
+    in
+    ( { clicked
+        | lichess =
+            Lichess.mouseDown
+                { before = model.lichess
+                , square = square
+                , copy = copy
+                , windowSize = appUiSize UiId.LichessApp model
+                , within = within
+                }
+                clicked.lichess
+      }
+    , effects
+    )
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: moves the chess piece it
@@ -5171,7 +5588,7 @@ displayUi model display =
     List.map
         (\( app, bounds ) ->
             ( bounds.topLeft
-            , (appConfig app model).view (Coord.minus bounds.topLeft bounds.bottomRight)
+            , windowView app model (Coord.minus bounds.topLeft bounds.bottomRight)
                 |> (if Maybe.andThen appOf model.uiState.focus == Just app then
                         -- The focus is in it: its outline is a focused text box's.
                         Ui.withOutlineColor Color.highlightColor
@@ -5308,17 +5725,40 @@ showDebug model =
 
 
 {-| Where each app open on a display goes, in UI pixels from the display's top left
-corner: laid out by Layout.elm under the toolbar, in the order they were opened (the
-ones open from the start first). The oldest are left out when there isn't room for them
-all; they stay open, and their toolbar buttons bring them back.
+corner, in the order they were opened. An app only is without a window when a display was
+unplugged and the one its apps show on instead has no room for them all.
 -}
 windows : Model -> Display -> List ( UiId.App, Bounds Units.UiPixels )
 windows model display =
+    slotsOn display model
+        |> List.map (\( app, slot ) -> ( app, Layout.bounds windowGap (Display.uiSize display) slot ))
+
+
+slotsOn : Display -> Model -> List ( UiId.App, Layout.Slot )
+slotsOn display model =
     SeqDict.keys model.appDisplays
         |> List.filter (\app -> (displayOf app model).id == display.id)
-        |> List.map (\app -> ( app, (appConfig app model).limits ))
-        |> App.layout windowGap (Display.uiSize display)
-        |> List.map (\( app, bounds ) -> ( app, { topLeft = bounds.topLeft, bottomRight = bounds.bottomRight } ))
+        |> List.map
+            (\app -> { app = app, sizes = (appConfig app model).sizes, slot = SeqDict.get app model.windowSlots })
+        |> Layout.arrange
+
+
+{-| Notes where the windows are now, so they stay there when an app opens or closes. The
+windows of a display that isn't connected keep the place they had on it.
+-}
+keepWindowSlots : Model -> Model
+keepWindowSlots model =
+    let
+        now : SeqDict UiId.App Layout.Slot
+        now =
+            List.concatMap (\display -> slotsOn display model) model.displays
+                |> List.filter (\( app, _ ) -> SeqDict.get app model.appDisplays == Just (displayOf app model).name)
+                |> SeqDict.fromList
+    in
+    { model
+        | windowSlots =
+            SeqDict.union now (SeqDict.filter (\app _ -> appIsOpen app model) model.windowSlots)
+    }
 
 
 {-| Whether an app has a window on a display: it is open there, and there was room for it.
@@ -5328,7 +5768,7 @@ shownOn display app model =
     List.any (\( windowApp, _ ) -> windowApp == app) (windows model display)
 
 
-{-| Space between windows, and around them.
+{-| Space between windows.
 -}
 windowGap : Int
 windowGap =
@@ -5512,6 +5952,9 @@ signalApp signal app model =
         UiId.SpreadsheetApp ->
             runSignal (spreadsheetApp model) signal model
 
+        UiId.SyncthingApp ->
+            runSignal (syncthingApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -5586,7 +6029,7 @@ typeKey app key model =
             , clipboard = model.clipboard
             }
             key
-            ((appConfig app model).view (appUiSize app model))
+            (windowView app model (appUiSize app model))
             model.uiState
     of
         Just result ->
@@ -6342,6 +6785,9 @@ gameBoyEffect effect =
         GameBoy.HttpGet request url ->
             httpGet (GameBoyRequest request) url
 
+        GameBoy.Decode request maxSize body ->
+            Async.run (asyncRequestIdToString (GameBoyJob request)) (Workers.DecodePicture maxSize body)
+
 
 gameBoyApp : Model -> AppWiring GameBoy.Model GameBoy.Types.UiId GameBoy.OutMsg
 gameBoyApp _ =
@@ -6360,6 +6806,20 @@ gameBoyApp _ =
 
                 GameBoy.Requests effects ->
                     ( model, List.map gameBoyEffect effects )
+
+                GameBoy.ShowSearch { title, author } effects ->
+                    ( { model
+                        | uiState =
+                            model.uiState
+                                |> Ui.insertElement
+                                    (UiId.GameBoy GameBoy.Types.TitleInput)
+                                    (Ui.TextInputState (TextInput.withText title))
+                                |> Ui.insertElement
+                                    (UiId.GameBoy GameBoy.Types.AuthorInput)
+                                    (Ui.TextInputState (TextInput.withText author))
+                      }
+                    , List.map gameBoyEffect effects
+                    )
     , handlers =
         { onAppOpen = GameBoy.onAppOpen
         , onAppClose = GameBoy.onAppClose
@@ -6502,57 +6962,211 @@ spreadsheetApp main_ =
     }
 
 
-{-| What the OS needs of an app: its name, window size limits, and a view that takes the
+{-| What an app's window shows: the app's own view (`appConfig`), with a zoomed picture over it
+if there is one (PictureZoom.elm).
+-}
+windowView : UiId.App -> Model -> Coord Units.UiPixels -> Ui.Element UiId
+windowView app model size =
+    case PictureZoom.zoomedIn app model.pictureZoom of
+        Just zoom ->
+            Ui.inFront
+                [ ( Coord.origin, (appConfig app model).view size )
+                , ( Coord.origin, PictureZoom.view (uiScaleOf app model) size zoom )
+                ]
+
+        Nothing ->
+            (appConfig app model).view size
+
+
+{-| What the Syncthing app asks for, with its new Model: the files that came go to their apps.
+-}
+syncthingActions : Model -> ( Syncthing.Model, List Syncthing.Action ) -> ( Model, List Effect )
+syncthingActions model ( syncthing, actions ) =
+    List.foldl
+        (\action ( sofar, effects ) ->
+            syncthingAction action sofar |> Tuple.mapSecond (\more -> effects ++ more)
+        )
+        ( { model | syncthing = syncthing }, [] )
+        actions
+
+
+syncthingAction : Syncthing.Action -> Model -> ( Model, List Effect )
+syncthingAction action model =
+    case action of
+        Syncthing.Do effect ->
+            ( model, [ effect ] )
+
+        Syncthing.Arrived kind file bytes ->
+            case kind of
+                Syncthing.Song ->
+                    case Music.addFile model.time { url = file.address, name = file.name } bytes model.music of
+                        Ok music ->
+                            ( { model | music = music }, [] )
+
+                        Err reason ->
+                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
+
+                Syncthing.Picture ->
+                    let
+                        without : Model
+                        without =
+                            removePicture file.address model
+
+                        ( savedPictures, effects ) =
+                            SavedPictures.add file.address bytes without.savedPictures
+                    in
+                    ( { without | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
+
+                Syncthing.Game ->
+                    case GameBoy.addFile { address = file.address, title = file.name } bytes model.gameBoy of
+                        Ok gameBoy ->
+                            ( { model | gameBoy = gameBoy }, [] )
+
+                        Err reason ->
+                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
+
+                Syncthing.Text ->
+                    -- It waits in the Syncthing app until it is opened.
+                    ( model, [] )
+
+        Syncthing.Gone kind file ->
+            case kind of
+                Syncthing.Song ->
+                    ( { model | music = Music.removeFile model.time file.address model.music }, [] )
+
+                Syncthing.Picture ->
+                    ( removePicture file.address model, [] )
+
+                Syncthing.Game ->
+                    ( { model | gameBoy = GameBoy.removeFile file.address model.gameBoy }, [] )
+
+                Syncthing.Text ->
+                    ( model, [] )
+
+        Syncthing.OpenText file bytes ->
+            case Effect.bodyToString bytes of
+                Just text ->
+                    { model
+                        | uiState =
+                            Ui.updateElement
+                                (UiId.Editor Editor.Types.Input)
+                                (\_ ->
+                                    Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState
+                                        |> TextInputMultiline.replaceText (String.replace "\u{000D}" "" text)
+                                        |> Ui.TextInputMultilineState
+                                        |> Just
+                                )
+                                model.uiState
+                    }
+                        |> ensureOpen UiId.EditorApp
+
+                Nothing ->
+                    ( { model | syncthing = Syncthing.rejected file "It isn't text" model.syncthing }, [] )
+
+
+{-| Takes a picture that was saved from this address out of the Media viewer.
+-}
+removePicture : String -> Model -> Model
+removePicture address model =
+    let
+        isIt : ( Int, MediaViewer.Item ) -> Bool
+        isIt ( _, item ) =
+            case item of
+                MediaViewer.SavedPicture saved ->
+                    saved.shownAt == address
+
+                MediaViewer.Recording _ ->
+                    False
+
+        cancelled : Model
+        cancelled =
+            { model | savedPictures = SavedPictures.cancel address model.savedPictures }
+    in
+    case List.indexedMap Tuple.pair model.media |> List.filter isIt of
+        ( index, _ ) :: _ ->
+            { cancelled
+                | media = List.take index model.media ++ List.drop (index + 1) model.media
+                , mediaViewer =
+                    MediaViewer.itemRemoved
+                        { scale = Display.uiScale (displayOf UiId.MediaViewerApp model)
+                        , window = appUiSize UiId.MediaViewerApp model
+                        }
+                        model.media
+                        index
+                        model.mediaViewer
+            }
+
+        [] ->
+            cancelled
+
+
+syncthingApp : Model -> AppWiring Syncthing.Model Syncthing.Types.UiId Syncthing.OutMsg
+syncthingApp _ =
+    { app = UiId.SyncthingApp
+    , get = .syncthing
+    , set = \syncthing model -> { model | syncthing = syncthing }
+    , noOutMsg = Syncthing.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Syncthing.NoOutMsg ->
+                    ( model, [] )
+
+                Syncthing.Actions actions ->
+                    syncthingActions model ( model.syncthing, actions )
+    , handlers =
+        { onAppOpen = Syncthing.onAppOpen
+        , onAppClose = Syncthing.onAppClose
+        , onClick = Syncthing.onClick
+        , onKey = Syncthing.onKey
+        , onTextInput = Syncthing.onTextInput
+        }
+    }
+
+
+{-| What the OS needs of an app: its name, the sizes its window can be, and a view that takes the
 size of its App.
 -}
 appConfig : UiId.App -> Model -> App
 appConfig app model =
-    let
-        closeButton =
-            UiId.CloseApp app
-    in
     case app of
         UiId.AboutApp ->
             { name = "About"
             , view =
-                \_ ->
+                \size ->
                     About.view
-                        closeButton
+                        size
                         { commit = Maybe.map .commit model.system
                         , kernel = Maybe.map .kernel model.system
                         , cpu = Maybe.map .cpu model.system
                         , memTotalMb = Maybe.map .memTotal model.stats
                         , graphics = Maybe.map .name model.renderer
                         }
-            , limits = About.limits
+            , sizes = About.windowSizes
             }
 
         UiId.NewsApp ->
             { name = "News"
             , view = \size -> News.view model.lazyCache (Coord.x size) (Coord.y size) model.news
-            , limits = { min = Coord.xy 500 300, preferred = Coord.xy 800 1100, max = Coord.xy 1000 100000 }
+            , sizes = News.windowSizes
             }
 
         UiId.HackerNewsApp ->
             { name = "Hacker News"
-            , view = \size -> HackerNews.view closeButton model.lazyCache size model.hackerNews
-            , limits =
-                { min = Coord.xy 400 300
-                , preferred = Coord.xy HackerNews.maxWindowWidth 1100
-                , max = Coord.xy HackerNews.maxWindowWidth 100000
-                }
+            , view = \size -> HackerNews.view model.lazyCache size model.hackerNews
+            , sizes = HackerNews.windowSizes
             }
 
         UiId.EmailApp ->
             { name = "Email"
-            , view = \size -> Email.view closeButton size model.email
-            , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 700, max = Coord.xy 1200 100000 }
+            , view = \size -> Email.view size model.email
+            , sizes = Email.windowSizes
             }
 
         UiId.WebViewerApp ->
             { name = "Web viewer"
-            , view = \size -> WebViewer.view closeButton model.lazyCache model.savedPictures size model.time model.webViewer
-            , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 900, max = Coord.xy 1400 100000 }
+            , view = \size -> WebViewer.view model.lazyCache model.savedPictures size model.time model.webViewer
+            , sizes = WebViewer.windowSizes
             }
 
         UiId.AsciiCollabApp ->
@@ -6560,48 +7174,47 @@ appConfig app model =
             , view =
                 \size ->
                     AsciiCollab.view
-                        closeButton
                         size
                         (model.uiState.focus == Just (UiId.AsciiCollab AsciiCollab.Types.GridArea))
                         model.asciiCollab
-            , limits = { min = Coord.xy 400 300, preferred = Coord.xy 1200 800, max = Coord.xy 100000 100000 }
+            , sizes = AsciiCollab.windowSizes
             }
 
         UiId.CalculatorApp ->
             { name = "Calculator"
             , view =
-                \_ ->
+                \size ->
                     Calculator.view
-                        closeButton
                         (Maybe.andThen appOf model.uiState.focus == Just UiId.CalculatorApp)
+                        size
                         model.calculator
-            , limits = Calculator.appSize
+            , sizes = Calculator.windowSizes
             }
 
         UiId.TicTacToeApp ->
             { name = "Tic Tac Toe"
-            , view = \_ -> TicTacToe.view closeButton model.ticTacToe
-            , limits = TicTacToe.appSize
+            , view = \size -> TicTacToe.view size model.ticTacToe
+            , sizes = TicTacToe.windowSizes
             }
 
         UiId.PaintApp ->
             { name = "Paint"
-            , view = \size -> Paint.view closeButton model.lazyCache size (mouseInWindow UiId.PaintApp model) (shownUsages Drawing.Painted model) model.paint
-            , limits = Paint.limits
+            , view = \size -> Paint.view model.lazyCache size (mouseInWindow UiId.PaintApp model) (shownUsages Drawing.Painted model) model.paint
+            , sizes = Paint.windowSizes
             }
 
         UiId.VectorEditorApp ->
             { name = "Vector editor"
-            , view = \size -> VectorEditor.view closeButton size (shownUsages Drawing.Vector model) model.vectorEditor
-            , limits = VectorEditor.limits
+            , view = \size -> VectorEditor.view size (shownUsages Drawing.Vector model) model.vectorEditor
+            , sizes = VectorEditor.windowSizes
             }
 
         UiId.EditorApp ->
             { name = "Editor"
             , view =
                 \size ->
-                    Editor.view closeButton size (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState)
-            , limits = Editor.limits
+                    Editor.view size (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState)
+            , sizes = Editor.windowSizes
             }
 
         UiId.CodeApp ->
@@ -6609,7 +7222,6 @@ appConfig app model =
             , view =
                 \size ->
                     Code.view
-                        closeButton
                         model.lazyCache
                         size
                         (Ui.getCodeEditor (UiId.Code Code.Types.Input) model.uiState)
@@ -6620,53 +7232,52 @@ appConfig app model =
                         (model.uiState.focus == Just (UiId.Code Code.Types.Input))
                         model.typeCheck
                         model.code
-            , limits = Code.appSize
+            , sizes = Code.windowSizes
             }
 
         UiId.DebugApp ->
             { name = "Debug"
-            , view = DebugInfo.view closeButton model
-            , limits = DebugInfo.limits
+            , view = DebugInfo.view model
+            , sizes = DebugInfo.windowSizes
             }
 
         UiId.NetworkApp ->
             { name = "Network"
             , view =
                 Network.view
-                    closeButton
                     (String.length (Maybe.withDefault "" (Network.typedPassword model.uiState)) <= 63)
                     model.network
-            , limits = Network.limits
+            , sizes = Network.windowSizes
             }
 
         UiId.WeatherApp ->
             { name = "Weather"
-            , view = Weather.view closeButton (Network.isOnline model.network) model.weather
-            , limits = Weather.limits
+            , view = Weather.view (Network.isOnline model.network) model.weather
+            , sizes = Weather.windowSizes
             }
 
         UiId.InstallApp ->
             { name = "Install"
-            , view = Install.view closeButton model.install
-            , limits = Install.appSize
+            , view = Install.view model.install
+            , sizes = Install.windowSizes
             }
 
         UiId.ModelViewerApp ->
             { name = "Model viewer"
-            , view = ModelViewer.view closeButton (modelTree model) model.modelViewer
-            , limits = ModelViewer.appSize
+            , view = ModelViewer.view (modelTree model) model.modelViewer
+            , sizes = ModelViewer.windowSizes
             }
 
         UiId.MidiViewerApp ->
             { name = "MIDI viewer"
-            , view = \size -> MidiViewer.view closeButton size model.time model.midiViewer
-            , limits = MidiViewer.limits
+            , view = \size -> MidiViewer.view size model.time model.midiViewer
+            , sizes = MidiViewer.windowSizes
             }
 
         UiId.HistoryApp ->
             { name = "History"
-            , view = History.view closeButton model.lazyCache (historyContext model) model.history
-            , limits = History.appSize
+            , view = History.view model.lazyCache (historyContext model) model.history
+            , sizes = History.windowSizes
             }
 
         UiId.MediaViewerApp ->
@@ -6674,7 +7285,6 @@ appConfig app model =
             , view =
                 \size ->
                     MediaViewer.view
-                        closeButton
                         model.lazyCache
                         model.utcOffsetMinutes
                         (Display.uiScale (displayOf UiId.MediaViewerApp model))
@@ -6682,69 +7292,67 @@ appConfig app model =
                         size
                         model.media
                         model.mediaViewer
-            , limits = { min = Coord.xy 800 400, preferred = Coord.xy 1200 900, max = Coord.xy 100000 100000 }
+            , sizes = MediaViewer.windowSizes
             }
 
         UiId.LichessApp ->
             { name = "Lichess"
-            , view = \size -> Lichess.view closeButton size model.time model.lichess
-            , limits = Lichess.limits
+            , view = \size -> Lichess.view { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.LichessApp model) } size model.time model.lichess
+            , sizes = Lichess.windowSizes
             }
 
         UiId.BlueskyApp ->
             { name = "Bluesky"
-            , view = \size -> Bluesky.view closeButton model.savedPictures size model.time model.bluesky
-            , limits =
-                { min = Coord.xy 500 300
-                , preferred = Coord.xy Bluesky.maxWindowWidth 1100
-                , max = Coord.xy Bluesky.maxWindowWidth 100000
-                }
+            , view = \size -> Bluesky.view model.savedPictures size model.time model.bluesky
+            , sizes = Bluesky.windowSizes
             }
 
         UiId.BlogsApp ->
             { name = "Blogs"
-            , view = \size -> Blogs.view closeButton model.lazyCache model.savedPictures size model.blogs
-            , limits = Blogs.limits
+            , view = \size -> Blogs.view model.lazyCache model.savedPictures size model.blogs
+            , sizes = Blogs.windowSizes
             }
 
         UiId.RedditApp ->
             { name = "Reddit"
-            , view = \size -> Reddit.view closeButton model.savedPictures size model.time model.reddit
-            , limits =
-                { min = Coord.xy 500 300
-                , preferred = Coord.xy Reddit.maxWindowWidth 1100
-                , max = Coord.xy Reddit.maxWindowWidth 100000
-                }
+            , view = \size -> Reddit.view model.savedPictures size model.time model.reddit
+            , sizes = Reddit.windowSizes
             }
 
         UiId.GameBoyApp ->
             { name = "Game Boy"
-            , view = \size -> GameBoy.view closeButton size model.gameBoy
-            , limits = GameBoy.limits
+            , view = \size -> GameBoy.view size model.gameBoy
+            , sizes = GameBoy.windowSizes
             }
 
         UiId.MapApp ->
             { name = "Map"
-            , view = \size -> Map.view closeButton size model.map
-            , limits = Map.limits
+            , view = \size -> Map.view size model.map
+            , sizes = Map.windowSizes
             }
 
         UiId.WikipediaApp ->
             { name = "Wikipedia"
-            , view = \size -> Wikipedia.view closeButton model.lazyCache model.savedPictures size model.wikipedia
-            , limits = Wikipedia.limits
+            , view = \size -> Wikipedia.view model.lazyCache model.savedPictures size model.wikipedia
+            , sizes = Wikipedia.windowSizes
             }
 
         UiId.MusicApp ->
             { name = "Music"
-            , view = \size -> Music.view model.time closeButton size model.music
-            , limits = Music.limits
+            , view = \size -> Music.view model.time size model.music
+            , sizes = Music.windowSizes
             }
 
         UiId.SpreadsheetApp ->
             { name = "Spreadsheet"
-            , view = \size -> Spreadsheet.view closeButton size model.spreadsheet
-            , limits = Spreadsheet.limits
+            , view = \size -> Spreadsheet.view size model.spreadsheet
+            , sizes = Spreadsheet.windowSizes
+            }
+
+        UiId.SyncthingApp ->
+            { name = "Syncthing"
+            , view = \size -> Syncthing.view size model.syncthing
+            , sizes = Syncthing.windowSizes
             }
 
 
@@ -6782,12 +7390,22 @@ isSlowToReplay msg model =
 
 
 {-| The frame the host asks for with a Frame message: what each display shows, with
-last frame's `Ui.lazy` elements, which are kept for the next. Persist calls it after
-`update`, except while replaying the log.
+last frame's `Ui.lazy` elements, which are kept for the next. Also the texture atlas, as
+the program starts. Persist calls it after `update`, except while replaying the log.
 -}
 draw : Msg -> Model -> ( Model, List Effect )
 draw msg beforeDraw =
     case msg of
+        GotInput (Ok (System _)) ->
+            -- The host's texture atlas is the last program's, or empty: this one's own, made
+            -- from elm/assets. Here rather than in `update`, as making it takes about 0.4 s:
+            -- replaying the log would make one for every program start in it.
+            ( beforeDraw
+            , List.map
+                (\w -> Effect.WriteTexture { texture = Effect.AtlasTexture, left = w.left, top = w.top, width = w.width, pixels = w.pixels })
+                (Atlas.writes ())
+            )
+
         GotInput (Ok (Frame _ _)) ->
             let
                 -- The Code app's type check goes further (TypeCheck.frame), here rather
@@ -7243,6 +7861,15 @@ appOpenList display model width =
                     Ui.bigText typed
                 )
 
+        hint : Ui.Element UiId
+        hint =
+            if List.isEmpty shown then
+                Ui.empty
+
+            else
+                Ui.el { pad = { top = 0, bottom = 8, left = 0, right = 0 }, style = Ui.NoBorderOrFill }
+                    (Ui.colorText Color.dimTextColor "Right click an open app to close it")
+
         small =
             Ui.padXY 12 6
 
@@ -7296,6 +7923,7 @@ appOpenList display model width =
             )
             { rows = [], currentRow = [], width = 0 }
         |> (\state -> row state.currentRow :: state.rows |> List.reverse)
+        |> (::) (Ui.centerX width hint)
         |> (::) (Ui.centerX width typedLine)
         |> Ui.column 4
 

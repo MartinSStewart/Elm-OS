@@ -37,6 +37,10 @@ A copy differs from its module in these ways:
     `Restored`. Ui.lazy's keys are never saved (see `isLazyKey` in Generate.elm),
     and its real variants are only written into the build.
 
+While a migration is being written, the version also has the program's starting values of
+the types it copied (`startingValues`), an app's `init` say, so that the migration can
+use them right away.
+
 What is needed is worked out from the names the code mentions, outside strings and
 comments: a name counts as used wherever it could refer to a declaration, even if a
 local variable of the same name hides it, so this can keep a little too much but
@@ -71,17 +75,22 @@ type alias Frozen =
     }
 
 
+type alias Roots =
+    { modules : List Source, names : List ( String, String ), always : List String, startingValues : Bool }
+
+
 {-| The copies of `program`'s modules for version `version`. `earlier` are the frozen
 modules there already (`Evergreen.V<j>.<Module>`), which are shared where they are
 the same. `roots` says what must be kept: whole modules (the migrations, whose names
 to `Evergreen.V<version>.<Module>` are names of modules in `program`), declarations
 (`( module, name )`) in `program`, and modules that are always copied (the Model's).
+`startingValues` is whether to keep those too (see the function of that name).
 -}
 freeze :
     Int
     -> List Source
     -> List Source
-    -> { modules : List Source, names : List ( String, String ), always : List String }
+    -> Roots
     -> Frozen
 freeze version program earlier roots =
     freezeAs (frozenPrefix version) (latestEarlier version earlier |> Dict.map (\_ ( j, s ) -> ( frozenPrefix j, s ))) program roots
@@ -94,7 +103,7 @@ shared: every module needed is copied.
 -}
 freezeLocal :
     List Source
-    -> { modules : List Source, names : List ( String, String ), always : List String }
+    -> Roots
     -> Frozen
 freezeLocal program roots =
     freezeAs "Evergreen.Local." Dict.empty program roots
@@ -108,7 +117,7 @@ are the same, as `freeze` shares an earlier version's.
 freezeLocalNew :
     List Source
     -> List Source
-    -> { modules : List Source, names : List ( String, String ), always : List String }
+    -> Roots
     -> Frozen
 freezeLocalNew program local roots =
     freezeAs "Evergreen.LocalNew."
@@ -125,7 +134,7 @@ freezeAs :
     String
     -> Dict String ( String, Source )
     -> List Source
-    -> { modules : List Source, names : List ( String, String ), always : List String }
+    -> Roots
     -> Frozen
 freezeAs prefix earlierByModule program roots =
     let
@@ -148,27 +157,114 @@ freezeAs prefix earlierByModule program roots =
                 )
                 roots.modules
 
-        start =
-            List.concatMap (\info -> List.concatMap (refsOf infos info) info.decls) rootInfos
-                ++ roots.names
-
         kept =
-            reachAll infos start Set.empty
+            reachAll infos (List.concatMap (\info -> List.concatMap (refsOf infos info) info.decls) rootInfos ++ roots.names) Set.empty
 
-        programNames =
-            Set.fromList (List.map .name program)
+        plan =
+            planOf prefix earlierByModule infos roots.always kept
+    in
+    if roots.startingValues then
+        withStartingValues prefix earlierByModule infos roots.always plan (startingValues prefix infos plan)
+            |> frozenFiles prefix infos roots.modules
 
-        keptModule m =
-            Dict.get m infos |> Maybe.map (\info -> List.any (\d -> Set.member ( m, d.key ) kept) info.decls) |> Maybe.withDefault False
+    else
+        frozenFiles prefix infos roots.modules plan
 
-        keptInfos =
-            program
-                |> List.map .name
-                |> List.filter keptModule
-                |> List.filterMap (\m -> Dict.get m infos)
 
-        ctx found =
-            { prefix = prefix, homes = found, programNames = programNames, infos = infos, kept = kept }
+{-| What a version keeps (declarations, as `( module, key )`), and where each module of
+it is, in the order they were decided in.
+-}
+type alias Plan =
+    { kept : Set ( String, String )
+    , decided : Dict String ( Home, Decision )
+    , order : List String
+    }
+
+
+{-| The program's starting values of the types that the version has a new copy of:
+values with the signature `name : TheType`, like an app's `init : Model`. A migration to
+a changed or new type often needs one. Only those that belong to the type count, which are
+in its module or the one that is a part of (`VectorEditor` for `VectorEditor.Types`):
+elsewhere, a value of the type is usually something else, like the id of a button.
+-}
+startingValues : String -> Dict String Info -> Plan -> List ( String, String )
+startingValues prefix infos plan =
+    let
+        copied m =
+            Dict.get m plan.decided |> Maybe.map (\( home, _ ) -> home.shared == prefix ++ m) |> Maybe.withDefault False
+
+        isCopiedType m ( typeModule, key ) =
+            copied typeModule
+                && Set.member ( typeModule, key ) plan.kept
+                && (typeModule == m || String.startsWith (m ++ ".") typeModule)
+    in
+    infos
+        |> Dict.toList
+        |> List.concatMap
+            (\( m, info ) ->
+                info.decls
+                    |> List.filter
+                        (\d ->
+                            case d.valueOf of
+                                Just typeName ->
+                                    List.any (isCopiedType m) (resolve infos info typeName)
+
+                                Nothing ->
+                                    False
+                        )
+                    |> List.map (\d -> ( m, d.key ))
+            )
+
+
+{-| `plan` with `values` too, and what they use. They mustn't cost anything but files: a
+value that would have the version copy a module it otherwise shares (by using a type that
+the earlier copy doesn't have, say) is left out, since the types in that module would then
+be new ones, which the migration has to convert.
+-}
+withStartingValues : String -> Dict String ( String, Source ) -> Dict String Info -> List String -> Plan -> List ( String, String ) -> Plan
+withStartingValues prefix earlierByModule infos always plan values =
+    let
+        more =
+            planOf prefix earlierByModule infos always (reachAll infos values plan.kept)
+
+        homeIn p m =
+            Dict.get m p.decided |> Maybe.map (Tuple.first >> .shared)
+
+        -- The first module that would be copied: the ones after it may only be
+        -- because they use it.
+        moved =
+            more.order
+                |> List.filter (\m -> homeIn plan m /= Nothing && homeIn plan m /= homeIn more m)
+                |> List.head
+    in
+    case moved of
+        Nothing ->
+            more
+
+        Just m ->
+            let
+                addsTo value =
+                    reachAll infos [ value ] Set.empty
+                        |> Set.toList
+                        |> List.any (\( n, key ) -> n == m && not (Set.member ( n, key ) plan.kept))
+
+                rest =
+                    List.filter (not << addsTo) values
+            in
+            if List.length rest == List.length values then
+                plan
+
+            else
+                withStartingValues prefix earlierByModule infos always plan rest
+
+
+{-| Where each module is that has a declaration in `kept`.
+-}
+planOf : String -> Dict String ( String, Source ) -> Dict String Info -> List String -> Set ( String, String ) -> Plan
+planOf prefix earlierByModule infos always kept =
+    let
+        ordered =
+            dependencyOrder infos (keptInfosOf infos kept)
 
         decided =
             List.foldl
@@ -181,13 +277,13 @@ freezeAs prefix earlierByModule program roots =
                             ( { shared = prefix ++ m, extra = Set.empty }, Copy )
                     in
                     Dict.insert m
-                        (if List.member m roots.always then
+                        (if List.member m always then
                             own
 
                          else
                             case Dict.get m earlierByModule of
                                 Just ( earlierPrefix, old ) ->
-                                    case compareWithEarlier (ctx (Dict.map (\_ -> Tuple.first) acc)) info old of
+                                    case compareWithEarlier (contextOf prefix infos kept acc) info old of
                                         Same ->
                                             ( { shared = earlierPrefix ++ m, extra = Set.empty }, Shared )
 
@@ -203,23 +299,44 @@ freezeAs prefix earlierByModule program roots =
                         acc
                 )
                 Dict.empty
-                (dependencyOrder infos keptInfos)
+                ordered
+    in
+    { kept = kept, decided = decided, order = List.map (.source >> .name) ordered }
 
-        homes =
-            Dict.map (\_ -> Tuple.first) decided
 
+contextOf : String -> Dict String Info -> Set ( String, String ) -> Dict String ( Home, Decision ) -> Context
+contextOf prefix infos kept decided =
+    { prefix = prefix
+    , homes = Dict.map (\_ -> Tuple.first) decided
+    , programNames = Set.fromList (Dict.keys infos)
+    , infos = infos
+    , kept = kept
+    }
+
+
+{-| The modules that have a declaration in `kept`.
+-}
+keptInfosOf : Dict String Info -> Set ( String, String ) -> List Info
+keptInfosOf infos kept =
+    Dict.values infos
+        |> List.filter (\info -> List.any (\d -> Set.member ( info.source.name, d.key ) kept) info.decls)
+
+
+frozenFiles : String -> Dict String Info -> List Source -> Plan -> Frozen
+frozenFiles prefix infos rootModules plan =
+    let
         c =
-            ctx homes
+            contextOf prefix infos plan.kept plan.decided
     in
     { files =
-        keptInfos
+        keptInfosOf infos plan.kept
             |> List.filterMap
                 (\info ->
                     let
                         path =
                             String.replace "." "/" (prefix ++ info.source.name) ++ ".elm"
                     in
-                    case Dict.get info.source.name decided |> Maybe.map Tuple.second of
+                    case Dict.get info.source.name plan.decided |> Maybe.map Tuple.second of
                         Just Shared ->
                             Nothing
 
@@ -227,16 +344,16 @@ freezeAs prefix earlierByModule program roots =
                             Just { path = path, source = supplement c info old }
 
                         _ ->
-                            Just { path = path, source = copy c (\d -> Set.member ( info.source.name, d.key ) kept) Nothing info }
+                            Just { path = path, source = copy c (\d -> Set.member ( info.source.name, d.key ) plan.kept) Nothing info }
                 )
-    , homes = Dict.map (\_ -> .shared) homes
+    , homes = Dict.map (\_ -> .shared) c.homes
     , roots =
-        roots.modules
+        rootModules
             |> List.filterMap
                 (\s ->
                     let
                         rewritten =
-                            redirect prefix homes s
+                            redirect prefix c.homes s
                     in
                     if rewritten == s.source then
                         Nothing
@@ -702,6 +819,10 @@ type alias Decl =
 
     -- A function or value (not a type, alias or port).
     , isValue : Bool
+
+    -- For a value with the signature `name : Type`, that type's name as it's written
+    -- (without its arguments, if it has any).
+    , valueOf : Maybe String
     }
 
 
@@ -767,7 +888,7 @@ declOf (Node range decl) =
             { range | start = List.foldl earliest range.start (List.filterMap (Maybe.map (Syntax.range >> .start)) docs) }
 
         plain key names r =
-            Just { key = key, names = names, range = r, isPort = False, isLazyKey = Nothing, isValue = False }
+            Just { key = key, names = names, range = r, isPort = False, isLazyKey = Nothing, isValue = False, valueOf = Nothing }
     in
     case decl of
         FunctionDeclaration f ->
@@ -776,7 +897,7 @@ declOf (Node range decl) =
                     Syntax.value (Syntax.value f.declaration).name
             in
             plain name [ name ] (from [ Maybe.map (Syntax.map (\_ -> ())) f.documentation, Maybe.map (Syntax.map (\_ -> ())) f.signature ])
-                |> Maybe.map (\d -> { d | isValue = True })
+                |> Maybe.map (\d -> { d | isValue = True, valueOf = Maybe.andThen (Syntax.value >> .typeAnnotation >> Syntax.value >> typeNamed) f.signature })
 
         AliasDeclaration a ->
             plain (Syntax.value a.name) [ Syntax.value a.name ] (from [ Maybe.map (Syntax.map (\_ -> ())) a.documentation ])
@@ -792,6 +913,7 @@ declOf (Node range decl) =
                 , range = from [ Maybe.map (Syntax.map (\_ -> ())) t.documentation ]
                 , isPort = False
                 , isValue = False
+                , valueOf = Nothing
                 , isLazyKey =
                     case ( name, t.constructors, List.reverse t.constructors ) of
                         ( "LazyKey", (Node first _) :: _, (Node last _) :: _ ) ->
@@ -802,7 +924,34 @@ declOf (Node range decl) =
                 }
 
         PortDeclaration sig ->
-            Just { key = Syntax.value sig.name, names = [ Syntax.value sig.name ], range = range, isPort = True, isLazyKey = Nothing, isValue = False }
+            Just { key = Syntax.value sig.name, names = [ Syntax.value sig.name ], range = range, isPort = True, isLazyKey = Nothing, isValue = False, valueOf = Nothing }
+
+
+{-| `Paint.Model` for the type `Paint.Model`, and nothing for a function's, a record's ...
+-}
+typeNamed : TypeAnnotation -> Maybe String
+typeNamed annotation =
+    case annotation of
+        Typed (Node _ ( qualifier, name )) _ ->
+            Just (String.join "." (qualifier ++ [ name ]))
+
+        GenericType _ ->
+            Nothing
+
+        Unit ->
+            Nothing
+
+        Tupled _ ->
+            Nothing
+
+        Record _ ->
+            Nothing
+
+        GenericRecord _ _ ->
+            Nothing
+
+        FunctionTypeAnnotation _ _ ->
+            Nothing
 
 
 earliest : Location -> Location -> Location

@@ -3,9 +3,13 @@ module Color exposing
     , black
     , checkerColor
     , chessBlackPieceColor
+    , chessCheckColor
+    , chessDarkCheckColor
     , chessDarkColor
     , chessDarkMarkedColor
     , chessDarkPremoveColor
+    , chessFadeColor
+    , chessLightCheckColor
     , chessLightColor
     , chessLightMarkedColor
     , chessLightPremoveColor
@@ -48,6 +52,7 @@ module Color exposing
     , midiSeekBarColor
     , midiStartPointColor
     , midiUserKeyColor
+    , multiply
     , outlineColor
     , paintPalette
     , pressColor
@@ -88,6 +93,18 @@ would turn red values over 127 negative.
 rgba255 : Int -> Int -> Int -> Int -> Color
 rgba255 r g b a =
     Color (clamp 0 255 r * 16777216 + clamp 0 255 g * 65536 + clamp 0 255 b * 256 + clamp 0 255 a)
+
+
+{-| Each part of one colour times the same part of the other, with 255 as 1: white changes nothing,
+and black gives black.
+-}
+multiply : Color -> Color -> Color
+multiply (Color a) (Color b) =
+    let
+        part unit =
+            modBy 256 (a // unit) * modBy 256 (b // unit) // 255
+    in
+    rgba255 (part 16777216) (part 65536) (part 256) (part 1)
 
 
 rgb255 : Int -> Int -> Int -> Color
@@ -682,6 +699,33 @@ chessLightPremoveColor =
     rgb255 130 160 190
 
 
+{-| The squares of a king in check and of the pieces attacking it.
+-}
+chessDarkCheckColor : Color
+chessDarkCheckColor =
+    rgb255 165 60 50
+
+
+chessLightCheckColor : Color
+chessLightCheckColor =
+    rgb255 215 110 95
+
+
+{-| Over the copies of the board beside it, on one whose sides wrap round: the window's
+`fillColor`, mostly.
+-}
+chessFadeColor : Color
+chessFadeColor =
+    rgba255 44 41 39 165
+
+
+{-| The dots along the way from a piece giving check to the king.
+-}
+chessCheckColor : Color
+chessCheckColor =
+    rgb255 200 50 40
+
+
 chessWhitePieceColor : Color
 chessWhitePieceColor =
     rgb255 244 242 236
@@ -699,19 +743,30 @@ chessTargetColor =
     rgb255 60 120 200
 
 
-{-| The Game Boy app's screen: its four shades, from 0, the lightest, to 3.
+{-| The Game Boy app's screen: its four shades, from 0, the lightest, to 3. The brightness and
+the contrast are 0 to 1, and at 0.5 the shades are as they are here.
 -}
-gameBoyShade : Int -> Color
-gameBoyShade shade =
+gameBoyShade : { a | brightness : Float, contrast : Float } -> Int -> Color
+gameBoyShade { brightness, contrast } shade =
+    let
+        adjust : Int -> Int
+        adjust channel =
+            -- From a third to three times as far from the middle, then up or down by up to half.
+            round (127.5 + (toFloat channel - 127.5) * 3 ^ (2 * contrast - 1) + (brightness - 0.5) * 255)
+
+        adjusted : Int -> Int -> Int -> Color
+        adjusted r g b =
+            rgb255 (adjust r) (adjust g) (adjust b)
+    in
     case shade of
         0 ->
-            rgb255 224 232 200
+            adjusted 224 232 200
 
         1 ->
-            rgb255 154 172 122
+            adjusted 154 172 122
 
         2 ->
-            rgb255 84 104 76
+            adjusted 84 104 76
 
         _ ->
-            rgb255 24 32 28
+            adjusted 24 32 28

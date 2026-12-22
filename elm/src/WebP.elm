@@ -1,10 +1,9 @@
-module WebP exposing (Image, cacheIndex, decode, pixel, planeDistance, toPixels)
+module WebP exposing (Image, cacheIndex, decode, isWebP, picture, pixel, planeDistance, toPixels)
 
-{-| Lossless WebP (VP8L) pictures: what the sprites in elm/assets/Sprites and the pixel font
-in elm/assets/Fonts are saved as. Lossy WebP (VP8) isn't read.
-
-After the WebP Lossless Bitstream Specification (RFC 9649). Speed isn't the point: the
-pictures this reads are small, and it reads them once as a program starts.
+{-| WebP pictures (<https://www.rfc-editor.org/rfc/rfc9649>). `decode` reads the lossless ones
+(VP8L) that the sprites in elm/assets/Sprites and the pixel font in elm/assets/Fonts are saved
+as, and `picture` any file from the web: lossless or lossy (VP8, Vp8.elm), with or without
+transparency, and the first picture of an animation.
 
 -}
 
@@ -12,7 +11,10 @@ import Array exposing (Array)
 import Bitwise
 import ByteWords
 import Bytes exposing (Bytes)
+import Bytes.Decode
 import FlatArray exposing (FlatArray)
+import Image
+import Vp8
 
 
 {-| A picture: `width` x `height` pixels, row by row, each 0xAARRGGBB.
@@ -54,15 +56,113 @@ toPixels image =
 -}
 decode : Bytes -> Maybe Image
 decode bytes =
-    let
-        words =
-            ByteWords.fromBytes bytes
+    case findPicture bytes of
+        Just ( words, Lossless at _ ) ->
+            vp8l words (8 * at)
 
-        size =
-            Bytes.width bytes
+        Just ( _, Lossy _ _ _ ) ->
+            Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| Whether the bytes start like a WebP file.
+-}
+isWebP : Bytes -> Bool
+isWebP bytes =
+    let
+        word : Bytes.Decode.Decoder Int
+        word =
+            Bytes.Decode.unsignedInt32 Bytes.BE
     in
-    if fourCc words 0 == "RIFF" && fourCc words 8 == "WEBP" then
-        findVp8l words size 12
+    -- "RIFF", the file's size and "WEBP".
+    Bytes.Decode.decode (Bytes.Decode.map3 (\riff _ webp -> riff == 0x52494646 && webp == 0x57454250) word word word) bytes == Just True
+
+
+{-| The most pixels a lossless picture can have: it is kept whole until it is all read.
+-}
+maxPixels : Int
+maxPixels =
+    16000000
+
+
+{-| The picture, shrunk to at most `limit` pixels across and down (Image.rows).
+-}
+picture : Int -> Bytes -> Result String Image.Pixels
+picture limit bytes =
+    case findPicture bytes of
+        Just ( words, Lossless at length ) ->
+            let
+                size : { width : Int, height : Int }
+                size =
+                    vp8lSize words (8 * at)
+            in
+            if at + length > Bytes.width bytes then
+                Err "WebP cut short"
+
+            else if size.width * size.height > maxPixels then
+                Err "WebP too big"
+
+            else
+                case vp8l words (8 * at) of
+                    Just image ->
+                        Ok (Image.shrink limit (toPixels image))
+
+                    Nothing ->
+                        Err "broken WebP"
+
+        Just ( words, Lossy alpha at length ) ->
+            if at + length > Bytes.width bytes then
+                Err "WebP cut short"
+
+            else
+                case alpha of
+                    Just alphaChunk ->
+                        case Vp8.size words at of
+                            Just { width, height } ->
+                                if width * height > maxPixels then
+                                    Err "WebP too big"
+
+                                else
+                                    case alphaRows words alphaChunk width height of
+                                        Just rows ->
+                                            Vp8.decode limit rows words at length
+
+                                        Nothing ->
+                                            Err "broken WebP"
+
+                            Nothing ->
+                                Err "broken WebP"
+
+                    Nothing ->
+                        Vp8.decode limit [] words at length
+
+        Nothing ->
+            Err "broken WebP"
+
+
+
+-- THE FILE
+
+
+{-| Where in a file its picture's data starts, and how many bytes it has. A lossy picture's alpha
+is in a chunk of its own.
+-}
+type Found
+    = Lossless Int Int
+    | Lossy (Maybe { at : Int, length : Int }) Int Int
+
+
+findPicture : Bytes -> Maybe ( FlatArray Int, Found )
+findPicture bytes =
+    if isWebP bytes then
+        let
+            words : FlatArray Int
+            words =
+                ByteWords.fromBytes bytes
+        in
+        findChunk words (Bytes.width bytes) 12 Nothing |> Maybe.map (Tuple.pair words)
 
     else
         Nothing
@@ -82,24 +182,136 @@ u32At words at =
     List.foldr (\i acc -> acc * 256 + ByteWords.byteAt (at + i) words) 0 [ 0, 1, 2, 3 ]
 
 
-{-| Walks the RIFF chunks from this byte to the VP8L one (an extended file, VP8X, has
-others first).
+{-| Walks the RIFF chunks from this byte to the first picture's (an extended file, VP8X, has others
+first).
 -}
-findVp8l : FlatArray Int -> Int -> Int -> Maybe Image
-findVp8l words size at =
+findChunk : FlatArray Int -> Int -> Int -> Maybe { at : Int, length : Int } -> Maybe Found
+findChunk words size at alpha =
     if at + 8 > size then
         Nothing
 
     else
         let
-            chunkSize =
+            length : Int
+            length =
                 u32At words (at + 4)
-        in
-        if fourCc words at == "VP8L" then
-            vp8l words (8 * (at + 8))
 
-        else
-            findVp8l words size (at + 8 + chunkSize + modBy 2 chunkSize)
+            next : Int
+            next =
+                at + 8 + length + modBy 2 length
+        in
+        case fourCc words at of
+            "VP8L" ->
+                Just (Lossless (at + 8) length)
+
+            "VP8 " ->
+                Just (Lossy alpha (at + 8) length)
+
+            "ALPH" ->
+                findChunk words size next (Just { at = at + 8, length = length })
+
+            "ANMF" ->
+                -- A picture of an animation: 16 bytes about it, and then its own chunks.
+                findChunk words size (at + 8 + 16) Nothing
+
+            _ ->
+                findChunk words size next alpha
+
+
+
+-- A LOSSY PICTURE'S ALPHA
+
+
+{-| The rows of an ALPH chunk, each a number from 0 (transparent) to 255 for each pixel.
+-}
+alphaRows : FlatArray Int -> { at : Int, length : Int } -> Int -> Int -> Maybe (List (FlatArray Int))
+alphaRows words { at, length } width height =
+    let
+        info : Int
+        info =
+            ByteWords.byteAt at words
+
+        filter : Int
+        filter =
+            Bitwise.and 3 (Bitwise.shiftRightBy 2 info)
+
+        unfiltered : (Int -> Int) -> List (FlatArray Int)
+        unfiltered valueAt =
+            List.foldl
+                (\y ( above, done ) ->
+                    let
+                        row : FlatArray Int
+                        row =
+                            alphaRow filter width above (\x -> valueAt (y * width + x))
+                    in
+                    ( Just row, row :: done )
+                )
+                ( Nothing, [] )
+                (List.range 0 (height - 1))
+                |> Tuple.second
+                |> List.reverse
+    in
+    case Bitwise.and 3 info of
+        0 ->
+            if length > width * height then
+                Just (unfiltered (\i -> ByteWords.byteAt (at + 1 + i) words))
+
+            else
+                Nothing
+
+        1 ->
+            vp8lPixels width height { words = words, pos = 8 * (at + 1) }
+                |> Maybe.map (\values -> unfiltered (\i -> Array.get i values |> Maybe.withDefault 0 |> channel 8))
+
+        _ ->
+            Nothing
+
+
+{-| A row of alpha from how much each value differs from the one predicted: 0 (no filter), or the
+one to the left (1), above (2), or both minus the one between them (3).
+-}
+alphaRow : Int -> Int -> Maybe (FlatArray Int) -> (Int -> Int) -> FlatArray Int
+alphaRow filter width maybeAbove valueAt =
+    let
+        aboveAt : FlatArray Int -> Int -> Int
+        aboveAt above x =
+            FlatArray.get x above |> Maybe.withDefault 0
+
+        fromLeft : (Int -> Int -> Int) -> Int -> FlatArray Int
+        fromLeft predicted start =
+            List.foldl
+                (\x ( left, done ) ->
+                    let
+                        value : Int
+                        value =
+                            Bitwise.and 255 (predicted x left + valueAt x)
+                    in
+                    ( value, value :: done )
+                )
+                ( start, [] )
+                (List.range 0 (width - 1))
+                |> Tuple.second
+                |> List.reverse
+                |> FlatArray.fromList
+    in
+    if filter == 0 then
+        FlatArray.initialize width valueAt
+
+    else
+        case maybeAbove of
+            Nothing ->
+                fromLeft (\_ left -> left) 0
+
+            Just above ->
+                case filter of
+                    1 ->
+                        fromLeft (\_ left -> left) (aboveAt above 0)
+
+                    2 ->
+                        FlatArray.initialize width (\x -> Bitwise.and 255 (aboveAt above x + valueAt x))
+
+                    _ ->
+                        fromLeft (\x left -> clamp255 (left + aboveAt above x - aboveAt above (max 0 (x - 1)))) (aboveAt above 0)
 
 
 
@@ -151,49 +363,38 @@ read n r =
 -- THE BITSTREAM
 
 
+{-| The size a VP8L chunk says its picture has, from bit `pos`: after a byte that is always 0x2F.
+-}
+vp8lSize : FlatArray Int -> Int -> { width : Int, height : Int }
+vp8lSize words pos =
+    { width = bitsAt words (pos + 8) 14 + 1, height = bitsAt words (pos + 22) 14 + 1 }
+
+
 vp8l : FlatArray Int -> Int -> Maybe Image
 vp8l words pos =
     let
-        r0 =
-            { words = words, pos = pos }
-
-        ( signature, r1 ) =
-            read 8 r0
-
-        ( widthMinus1, r2 ) =
-            read 14 r1
-
-        ( heightMinus1, r3 ) =
-            read 14 r2
-
-        ( _, r4 ) =
-            read 1 r3
-
-        ( version, r5 ) =
-            read 3 r4
-
-        width =
-            widthMinus1 + 1
-
-        height =
-            heightMinus1 + 1
+        { width, height } =
+            vp8lSize words pos
     in
-    if signature /= 0x2F || version /= 0 then
+    -- After the size come whether alpha is used (a hint) and the version.
+    if bitsAt words pos 8 /= 0x2F || bitsAt words (pos + 37) 3 /= 0 then
         Nothing
 
     else
-        readTransforms width height [] r5
-            |> Maybe.andThen
-                (\( transforms, xSize, r6 ) ->
-                    imageStream True xSize height r6
-                        |> Maybe.map
-                            (\( coded, _ ) ->
-                                { width = width
-                                , height = height
-                                , argb = List.foldl (\t acc -> undo width height t acc) coded transforms
-                                }
-                            )
-                )
+        vp8lPixels width height { words = words, pos = pos + 40 }
+            |> Maybe.map (\argbs -> { width = width, height = height, argb = argbs })
+
+
+{-| The pixels, from after the size.
+-}
+vp8lPixels : Int -> Int -> Reader -> Maybe (Array Int)
+vp8lPixels width height reader =
+    readTransforms width height [] reader
+        |> Maybe.andThen
+            (\( transforms, xSize, afterTransforms ) ->
+                imageStream True xSize height afterTransforms
+                    |> Maybe.map (\( coded, _ ) -> List.foldl (\transform acc -> undo width height transform acc) coded transforms)
+            )
 
 
 {-| A transform the picture was coded with: the predictor and colour transforms with

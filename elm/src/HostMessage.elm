@@ -169,6 +169,12 @@ type ToElm
     | Memory Bool
       -- The data disk: at start, and when it changes.
     | Storage StorageState
+      -- What Effect.MakeCertificate made.
+    | Certificate { certificate : Bytes, key : Bytes }
+      -- id, the peer's certificate: the connection is open (Effect.TlsOpenPeer).
+    | TlsPeerOpened String Bytes
+      -- The port, the address it came from and what it says (Effect.UdpListen).
+    | UdpPacket Int String Bytes
 
 
 {-| How the data disk is (host persist.rs): whether it is low on space (under a tenth
@@ -431,6 +437,17 @@ decoder =
                             Postcard.decodeBool
                             Postcard.decodeUnsigned
                             (Postcard.decodeMaybe Postcard.decodeString)
+
+                    54 ->
+                        Bytes.Decode.map2 (\certificate key -> Certificate { certificate = certificate, key = key })
+                            Postcard.decodeBytes
+                            Postcard.decodeBytes
+
+                    55 ->
+                        Bytes.Decode.map2 TlsPeerOpened Postcard.decodeString Postcard.decodeBytes
+
+                    56 ->
+                        Bytes.Decode.map3 UdpPacket Postcard.decodeUnsigned Postcard.decodeString Postcard.decodeBytes
 
                     _ ->
                         Bytes.Decode.fail

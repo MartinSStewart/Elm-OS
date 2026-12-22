@@ -4,6 +4,9 @@ module SavedPictures exposing
     , Save
     , SavedPicture
     , State(..)
+    , add
+    , addressOf
+    , cancel
     , deleted
     , fullSizeAddress
     , gotHttpRequest
@@ -139,6 +142,28 @@ save { address, description } model =
             start
 
 
+{-| Saves a picture's file that another app got (Syncthing). `address` tells it apart, and its last
+part is the picture's name.
+-}
+add : String -> LargeData Bytes -> Model -> ( Model, List Effect )
+add address file model =
+    ( { saves =
+            SeqDict.insert address
+                { number = model.count, description = "", state = Studying address file }
+                model.saves
+      , count = model.count + 1
+      }
+    , [ Study model.count file ]
+    )
+
+
+{-| Whatever is being saved from this address isn't any more.
+-}
+cancel : String -> Model -> Model
+cancel address model =
+    { model | saves = SeqDict.remove address model.saves }
+
+
 gotHttpRequest : Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
 gotHttpRequest number result model =
     case find number model of
@@ -233,6 +258,13 @@ deleted picture model =
     { model | saves = SeqDict.remove picture.shownAt model.saves }
 
 
+{-| What the save with this number is of, by the address it was shown from.
+-}
+addressOf : Int -> Model -> Maybe String
+addressOf number model =
+    find number model |> Maybe.map Tuple.first
+
+
 find : Int -> Model -> Maybe ( String, Save )
 find number model =
     SeqDict.toList model.saves |> List.filter (\( _, saving ) -> saving.number == number) |> List.head
@@ -282,7 +314,7 @@ fullSizeAddress address =
 
 isPictureName : String -> Bool
 isPictureName name =
-    List.any (\ending -> String.endsWith ending (String.toLower name)) [ ".jpg", ".jpeg", ".png" ]
+    List.any (\ending -> String.endsWith ending (String.toLower name)) [ ".jpg", ".jpeg", ".png", ".webp" ]
 
 
 withoutQuery : String -> String
@@ -339,34 +371,75 @@ decodePercent text =
 -- VIEW
 
 
-{-| A picture from this address, with a Save button in its top right corner while the mouse is over
-it. Not on one too small to hold the button, such as an icon.
+{-| A picture from this address, with a Save button in its top right corner while the mouse is
+over it. Not on one too small to hold the button, such as an icon. A large one, with more to see
+than the app shows, has a Zoom button beside it (PictureZoom.elm). `decoded` is the size of the
+picture the app has, which `picture` may show shrunk.
 -}
-saveable : Model -> { address : String, description : String } -> Ui.Element UiId -> Ui.Element UiId
-saveable model source picture =
+saveable : Model -> { address : String, description : String } -> { a | width : Int, height : Int } -> Ui.Element UiId -> Ui.Element UiId
+saveable model source decoded picture =
     let
-        button : Ui.Element UiId
-        button =
+        saveButton : Ui.Element UiId
+        saveButton =
             Ui.button
                 { id = UiId.SavePictureButton source, pad = Ui.padXY 6 2 }
                 (Ui.text (label (SeqDict.get source.address model.saves |> Maybe.map .state)))
+
+        ( shownWidth, shownHeight ) =
+            Coord.toTuple (Ui.size picture)
+
+        -- The app shows it smaller than it has it, it may have been shrunk as it was decoded,
+        -- or there is a bigger copy of it. (Shrinking is by a whole factor, so a shrunk picture
+        -- is more than half of the limit across or down.)
+        large : Bool
+        large =
+            max shownWidth shownHeight
+                >= 100
+                && (decoded.width
+                        > shownWidth
+                        || max decoded.width decoded.height
+                        > WebViewer.Picture.maxSize
+                        // 2
+                        || fullSizeAddress source.address
+                        /= Nothing
+                   )
 
         margin : Int
         margin =
             4
 
-        space : Coord Units.UiPixels
-        space =
-            Coord.minus (Ui.size button) (Ui.size picture)
+        fits : Ui.Element UiId -> Bool
+        fits buttons =
+            let
+                space : Coord Units.UiPixels
+                space =
+                    Coord.minus (Ui.size buttons) (Ui.size picture)
+            in
+            Coord.xRaw space >= 2 * margin && Coord.yRaw space >= 2 * margin
+
+        withButtons : Ui.Element UiId -> Ui.Element UiId
+        withButtons buttons =
+            Ui.showOnHover
+                (UiId.SaveablePicture source.address)
+                ( Coord.xy (shownWidth - Coord.xRaw (Ui.size buttons) - margin) margin, buttons )
+                picture
+
+        zoomAndSave : Ui.Element UiId
+        zoomAndSave =
+            Ui.row
+                margin
+                [ Ui.button { id = UiId.ZoomPictureButton source, pad = Ui.padXY 6 2 } (Ui.text "Zoom")
+                , saveButton
+                ]
     in
-    if Coord.xRaw space < 2 * margin || Coord.yRaw space < 2 * margin then
-        picture
+    if large && fits zoomAndSave then
+        withButtons zoomAndSave
+
+    else if fits saveButton then
+        withButtons saveButton
 
     else
-        Ui.showOnHover
-            (UiId.SaveablePicture source.address)
-            ( Coord.xy (Coord.xRaw space - margin) margin, button )
-            picture
+        picture
 
 
 label : Maybe State -> String

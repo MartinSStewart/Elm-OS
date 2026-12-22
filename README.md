@@ -82,7 +82,8 @@ reproducible builds: [docs/builds.md](docs/builds.md).
 - Needs a Haswell or newer CPU (eco targets AVX2); QEMU needs `-cpu max` or KVM.
 - GPU drawing on Intel and NVIDIA (GTX 900 to RTX 20, nouveau); everything else draws on the CPU.
 - IPv4 only; wifi on Intel cards, WPA2 (no WPA3-only networks, 802.1X or captive portals).
-- The whole Model is rewritten at each snapshot, so it suits a small Model.
+- The whole Model is in RAM, and is read and decoded at start, in one message of at most 256 MB
+  (snapshots write only what changed).
 
 ## License
 

@@ -744,7 +744,12 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
             , lamdera = False
             , formats = largeData.formats
             , loaders = Set.fromList (List.map .key largeData.loaders)
+            , pieces = piecesOf defs
             }
+
+        splits : Set Key
+        splits =
+            splitReach ctx (TNamed modelKey []) Set.empty
 
         lamderaCtx =
             { ctx | lamdera = True }
@@ -786,7 +791,7 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
                         else
                             case Dict.get m.name byModule of
                                 Just ds ->
-                                    { path = m.path, source = addToModule m (List.sortBy (\( c, d ) -> ( d.name, codecPrefix c )) ds) }
+                                    { path = m.path, source = addToModule splits m (List.sortBy (\( c, d ) -> ( d.name, codecPrefix c )) ds) }
 
                                 Nothing ->
                                     { path = m.path, source = m.source }
@@ -3131,6 +3136,9 @@ type alias Ctx =
     -- The LargeData value types (by their current names) that the loaders module
     -- (`largeDataModule`) can read from older versions.
     , loaders : Set Key
+
+    -- How the types are split into pieces (`splitFunction`).
+    , pieces : PiecesPlan
     }
 
 
@@ -3214,14 +3222,38 @@ builtinCodec ctx name =
                 name
 
 
-addToModule : Module -> List ( Ctx, Def ) -> String
-addToModule m defs =
+addToModule : Set Key -> Module -> List ( Ctx, Def ) -> String
+addToModule splits m defs =
     let
+        isSplit : ( Ctx, Def ) -> Bool
+        isSplit ( c, d ) =
+            not c.lamdera && Set.member ( d.moduleName, d.name ) splits
+
         names =
-            List.concatMap (\( c, d ) -> [ codecPrefix c ++ "encode_" ++ d.name, codecPrefix c ++ "decode_" ++ d.name ]) defs
+            List.concatMap
+                (\( c, d ) ->
+                    [ codecPrefix c ++ "encode_" ++ d.name, codecPrefix c ++ "decode_" ++ d.name ]
+                        ++ (if isSplit ( c, d ) then
+                                [ splitterName d.name ]
+
+                            else
+                                []
+                           )
+                )
+                defs
 
         code =
-            List.concatMap (\( c, d ) -> [ encoder c m d, decoder c m d ]) defs
+            List.concatMap
+                (\( c, d ) ->
+                    [ encoder c m d, decoder c m d ]
+                        ++ (if isSplit ( c, d ) then
+                                [ splitFunction c m d ]
+
+                            else
+                                []
+                           )
+                )
+                defs
 
         joined =
             String.join "\n\n\n" code
@@ -3233,6 +3265,15 @@ addToModule m defs =
                 |> addImport m
                 |> (if String.contains (largeDataModule ++ ".") joined then
                         addImportAfter m ("import " ++ largeDataModule)
+
+                    else
+                        identity
+                   )
+                |> (if
+                        String.contains (piecesModule ++ ".") joined
+                            && not (List.any (\i -> Syntax.value (Syntax.value i).moduleName == [ piecesModule ]) m.file.imports)
+                    then
+                        addImportAfter m ("import " ++ piecesModule)
 
                     else
                         identity
@@ -3331,7 +3372,17 @@ addImportAfter m line lines =
                 before ++ (line :: rest)
 
             else
-                before ++ (line :: after)
+                -- After an import added before this one, which a second blank line may follow.
+                case rest of
+                    blank :: others ->
+                        if String.startsWith "import " next && String.trim blank == "" then
+                            before ++ (line :: next :: others)
+
+                        else
+                            before ++ (line :: after)
+
+                    [] ->
+                        before ++ (line :: after)
 
         [] ->
             before ++ [ line ]
@@ -3449,6 +3500,479 @@ decoder ctx m def =
                 ++ "                _ ->\n                    Wire.fail\n        )"
     in
     signature ++ "\n" ++ name ++ args ++ " =\n" ++ body
+
+
+{-| The module of the functions that split the Model (elm/src/Pieces.elm).
+-}
+piecesModule : String
+piecesModule =
+    "Pieces"
+
+
+splitterName : String -> String
+splitterName typeName =
+    "w3_split_" ++ typeName
+
+
+{-| What the types' splitters depend on.
+-}
+type alias PiecesPlan =
+    { -- The types whose values can get big: with a String, Bytes or a collection in them.
+      big : Set Key
+
+    -- The types with a LargeData in them, which are encoded for every snapshot
+    -- (Pieces.EncodeAgain).
+    , largeData : Set Key
+
+    -- The types with a cache or a JSON value in them, whose values can't be compared
+    -- (Pieces.DontCompare).
+    , incomparable : Set Key
+    }
+
+
+piecesOf : Dict Key Def -> PiecesPlan
+piecesOf defs =
+    let
+        -- What each type mentions, but for what is in a LargeData.
+        mentions : Dict Key (Set Key)
+        mentions =
+            Dict.map
+                (\key def ->
+                    if isUnsaved key then
+                        Set.empty
+
+                    else
+                        List.foldl (\ty acc -> Set.union (mentionedOutsideLargeData ty) acc) Set.empty (bodyTypes def.body)
+                )
+                defs
+
+        mentionedBy : Dict Key (Set Key)
+        mentionedBy =
+            Dict.foldl
+                (\key keys acc ->
+                    Set.foldl (\k -> Dict.update k (\by -> Just (Set.insert key (Maybe.withDefault Set.empty by)))) acc keys
+                )
+                Dict.empty
+                mentions
+
+        leadingTo : List Key -> Set Key
+        leadingTo keys =
+            List.foldl (\key acc -> Set.union (reachableFrom mentionedBy key) acc) (Set.fromList keys) keys
+    in
+    { big = leadingTo bigBuiltins
+    , largeData = leadingTo [ ( "LargeData", "LargeData" ) ]
+    , incomparable =
+        leadingTo
+            ([ ( "Json.Encode", "Value" ), ( "Json.Decode", "Value" ) ]
+                ++ List.filter isUnsaved (Dict.keys defs)
+            )
+    }
+
+
+bigBuiltins : List Key
+bigBuiltins =
+    [ ( "String", "String" )
+    , ( "Bytes", "Bytes" )
+    , ( "List", "List" )
+    , ( "Array", "Array" )
+    , ( "Set", "Set" )
+    , ( "Dict", "Dict" )
+    , ( "SeqSet", "SeqSet" )
+    , ( "SeqDict", "SeqDict" )
+    , ( "Kv", "Kv" )
+    , ( "Interned", "Interner" )
+    , ( "Json.Encode", "Value" )
+    , ( "Json.Decode", "Value" )
+    ]
+
+
+isUnsaved : Key -> Bool
+isUnsaved key =
+    unsavedCache key /= Nothing || Tuple.second key == "LazyKey"
+
+
+{-| The named types a type mentions, but for what is in a LargeData.
+-}
+mentionedOutsideLargeData : Ty -> Set Key
+mentionedOutsideLargeData ty =
+    case ty of
+        TNamed ( "LargeData", "LargeData" ) _ ->
+            Set.singleton ( "LargeData", "LargeData" )
+
+        TNamed key args ->
+            List.foldl (\arg acc -> Set.union (mentionedOutsideLargeData arg) acc) (Set.singleton key) args
+
+        TTuple parts ->
+            List.foldl (\part acc -> Set.union (mentionedOutsideLargeData part) acc) Set.empty parts
+
+        TRecord fields ->
+            List.foldl (\( _, part ) acc -> Set.union (mentionedOutsideLargeData part) acc) Set.empty fields
+
+        TVar _ ->
+            Set.empty
+
+        TUnit ->
+            Set.empty
+
+        TFunction ->
+            Set.empty
+
+        TExtensibleRecord ->
+            Set.empty
+
+        TUnknown _ ->
+            Set.empty
+
+
+mentionsAny : Set Key -> Ty -> Bool
+mentionsAny keys ty =
+    not (Set.isEmpty (Set.intersect keys (mentionedOutsideLargeData ty)))
+
+
+isBig : Ctx -> Ty -> Bool
+isBig ctx ty =
+    mentionsAny ctx.pieces.big ty
+
+
+unchangedOf : Ctx -> Ty -> String
+unchangedOf ctx ty =
+    if mentionsAny ctx.pieces.incomparable ty then
+        "Pieces.DontCompare"
+
+    else if mentionsAny ctx.pieces.largeData ty then
+        "Pieces.EncodeAgain"
+
+    else
+        "Pieces.Keep"
+
+
+{-| The program's types that get a splitter: those that can be big, and that a big Model's
+parts are made of. A type with type variables isn't split: it is one piece.
+-}
+splitReach : Ctx -> Ty -> Set Key -> Set Key
+splitReach ctx ty seen =
+    let
+        all : List Ty -> Set Key
+        all types =
+            List.foldl (splitReach ctx) seen types
+    in
+    if not (isBig ctx ty) then
+        seen
+
+    else
+        case ty of
+            TTuple parts ->
+                all parts
+
+            TRecord fields ->
+                all (List.map Tuple.second fields)
+
+            TNamed key args ->
+                if Set.member key splitBuiltins then
+                    all args
+
+                else
+                    case ( Dict.get key ctx.defs, args ) of
+                        ( Just def, [] ) ->
+                            if Set.member key seen || isUnsaved key then
+                                seen
+
+                            else
+                                List.foldl (splitReach ctx) (Set.insert key seen) (bodyTypes def.body)
+
+                        _ ->
+                            seen
+
+            TVar _ ->
+                seen
+
+            TUnit ->
+                seen
+
+            TFunction ->
+                seen
+
+            TExtensibleRecord ->
+                seen
+
+            TUnknown _ ->
+                seen
+
+
+{-| The packages' types that Pieces.elm splits, by the function that does.
+-}
+splitBuiltins : Set Key
+splitBuiltins =
+    Set.fromList
+        [ ( "List", "List" )
+        , ( "Array", "Array" )
+        , ( "Set", "Set" )
+        , ( "Dict", "Dict" )
+        , ( "SeqSet", "SeqSet" )
+        , ( "SeqDict", "SeqDict" )
+        , ( "Kv", "Kv" )
+        , ( "Maybe", "Maybe" )
+        ]
+
+
+{-| `w3_split_T`: a `T` as pieces, given what it was in the last snapshot (Pieces.elm).
+-}
+splitFunction : Ctx -> Module -> Def -> String
+splitFunction ctx m def =
+    let
+        name =
+            splitterName def.name
+
+        body =
+            case def.body of
+                Alias (TRecord fields) ->
+                    "    " ++ splitRecord ctx m 4 "w3_old" "w3_v" fields
+
+                Alias ty ->
+                    "    (" ++ splitterFor ctx m 4 ty ++ ").split w3_old w3_v"
+
+                Custom variants ->
+                    "    case w3_v of\n"
+                        ++ String.join "\n\n" (List.map (splitVariant ctx m variants) variants)
+    in
+    name
+        ++ " : Pieces.Before "
+        ++ def.name
+        ++ " -> "
+        ++ def.name
+        ++ " -> Pieces.Draft\n"
+        ++ name
+        ++ " w3_old w3_v =\n"
+        ++ body
+
+
+splitVariant : Ctx -> Module -> List ( String, List Ty ) -> ( String, List Ty ) -> String
+splitVariant ctx m variants ( ctor, tys ) =
+    let
+        var i =
+            "w3_x" ++ String.fromInt i
+
+        pattern =
+            "        " ++ String.join " " (ctor :: List.indexedMap (\i _ -> var i) tys) ++ " ->\n            "
+
+        -- An argument's value in a value that is this variant.
+        getter i =
+            "(\\w3_o ->\n                    case w3_o of\n                        "
+                ++ String.join " "
+                    (ctor
+                        :: List.indexedMap
+                            (\j _ ->
+                                if i == j then
+                                    "w3_y"
+
+                                else
+                                    "_"
+                            )
+                            tys
+                    )
+                ++ " ->\n                            Just w3_y"
+                ++ (if List.length variants > 1 then
+                        "\n\n                        _ ->\n                            Nothing"
+
+                    else
+                        ""
+                   )
+                ++ "\n                  )"
+
+        parts =
+            splitParts
+                (List.indexedMap Tuple.pair tys |> List.map (\( i, ty ) -> ( ( i, isBig ctx ty ), ty )))
+                (\( _, big ) -> big)
+    in
+    pattern
+        ++ layoutGroup 12
+            "w3_old"
+            (List.indexedMap
+                (\index part ->
+                    case part of
+                        SmallParts small ->
+                            let
+                                encoded =
+                                    List.map (\( ( i, _ ), ty ) -> encApply ctx m 1 ty (var i)) small
+                            in
+                            if index == 0 then
+                                "Pieces.fixed (Wire.encodeCustom " ++ String.fromInt (tagOf variants ctor) ++ " [ " ++ String.join ", " encoded ++ " ])"
+
+                            else
+                                "Pieces.fixed (Wire.encodeRecord [ " ++ String.join ", " encoded ++ " ])"
+
+                        BigPart ( ( i, _ ), ty ) ->
+                            "Pieces.argument w3_old " ++ String.fromInt index ++ " " ++ getter i ++ " (" ++ splitterFor ctx m 16 ty ++ ") " ++ var i
+                )
+                (case parts of
+                    (SmallParts _) :: _ ->
+                        parts
+
+                    _ ->
+                        -- The variant's number.
+                        SmallParts [] :: parts
+                )
+            )
+
+
+type SplitPart a
+    = SmallParts (List a)
+    | BigPart a
+
+
+{-| Each big part on its own, and the small ones between them together.
+-}
+splitParts : List ( a, b ) -> (a -> Bool) -> List (SplitPart ( a, b ))
+splitParts all isBigPart =
+    List.foldr
+        (\part done ->
+            if isBigPart (Tuple.first part) then
+                BigPart part :: done
+
+            else
+                case done of
+                    (SmallParts small) :: rest ->
+                        SmallParts (part :: small) :: rest
+
+                    _ ->
+                        SmallParts [ part ] :: done
+        )
+        []
+        all
+
+
+splitRecord : Ctx -> Module -> Int -> String -> String -> List ( String, Ty ) -> String
+splitRecord ctx m indent old value fields =
+    layoutGroup indent
+        old
+        (splitParts (List.map (\( f, ty ) -> ( ( f, isBig ctx ty ), ty )) (byName fields)) Tuple.second
+            |> List.indexedMap
+                (\index part ->
+                    case part of
+                        SmallParts small ->
+                            "Pieces.fixed (Wire.encodeRecord [ "
+                                ++ String.join ", " (List.map (\( ( f, _ ), ty ) -> encApply ctx m 1 ty (value ++ "." ++ f)) small)
+                                ++ " ])"
+
+                        BigPart ( ( f, _ ), ty ) ->
+                            "Pieces.field " ++ old ++ " " ++ String.fromInt index ++ " ." ++ f ++ " (" ++ splitterFor ctx m (indent + 4) ty ++ ") " ++ value
+                )
+        )
+
+
+layoutGroup : Int -> String -> List String -> String
+layoutGroup indent old parts =
+    let
+        pad =
+            "\n" ++ String.repeat (indent + 4) " "
+    in
+    "Pieces.group " ++ old ++ pad ++ "[ " ++ String.join (pad ++ ", ") parts ++ pad ++ "]"
+
+
+{-| An expression for the Pieces.Splitter of a `ty`, without parentheses around it.
+-}
+splitterFor : Ctx -> Module -> Int -> Ty -> String
+splitterFor ctx m indent ty =
+    let
+        unchanged =
+            unchangedOf ctx ty
+
+        leaf =
+            "Pieces.leaf " ++ unchanged ++ " " ++ encoderArgument (encFn ctx m 1 ty)
+
+        nested item =
+            " (" ++ splitterFor ctx m indent item ++ ")"
+
+        items function args =
+            "Pieces." ++ function ++ " Wire.encodeSnapshotInt" ++ String.concat (List.map nested args)
+    in
+    if not (isBig ctx ty) then
+        leaf
+
+    else
+        case ty of
+            TTuple parts ->
+                "Pieces.tuple" ++ String.fromInt (List.length parts) ++ String.concat (List.map nested parts)
+
+            TRecord fields ->
+                let
+                    -- Nested records' names mustn't clash.
+                    suffix =
+                        String.fromInt indent
+                in
+                "Pieces.splitter "
+                    ++ unchanged
+                    ++ " "
+                    ++ encoderArgument (encFn ctx m 1 ty)
+                    ++ " (\\w3_old"
+                    ++ suffix
+                    ++ " w3_v"
+                    ++ suffix
+                    ++ " -> "
+                    ++ splitRecord ctx m (indent + 4) ("w3_old" ++ suffix) ("w3_v" ++ suffix) fields
+                    ++ ")"
+
+            TNamed key args ->
+                case ( key, args ) of
+                    ( ( "List", "List" ), [ item ] ) ->
+                        items "list" [ item ]
+
+                    ( ( "Array", "Array" ), [ item ] ) ->
+                        items "array" [ item ]
+
+                    ( ( "Set", "Set" ), [ item ] ) ->
+                        items "set" [ item ]
+
+                    ( ( "SeqSet", "SeqSet" ), [ item ] ) ->
+                        items "seqSet" [ item ]
+
+                    ( ( "Dict", "Dict" ), [ k, v ] ) ->
+                        items "dict" [ k, v ]
+
+                    ( ( "SeqDict", "SeqDict" ), [ k, v ] ) ->
+                        items "seqDict" [ k, v ]
+
+                    ( ( "Kv", "Kv" ), [ k, v ] ) ->
+                        items "kv" [ k, v ]
+
+                    ( ( "Maybe", "Maybe" ), [ item ] ) ->
+                        "Pieces.maybe" ++ nested item
+
+                    ( _, [] ) ->
+                        if Dict.member key ctx.defs && not (isUnsaved key) then
+                            "Pieces.splitter " ++ unchanged ++ " " ++ encoderArgument (encFn ctx m 1 ty) ++ " " ++ qualify m (Tuple.first key) (splitterName (Tuple.second key))
+
+                        else
+                            leaf
+
+                    _ ->
+                        leaf
+
+            TVar _ ->
+                leaf
+
+            TUnit ->
+                leaf
+
+            TFunction ->
+                leaf
+
+            TExtensibleRecord ->
+                leaf
+
+            TUnknown _ ->
+                leaf
+
+
+{-| An encoder as an argument: `encFn` gives a name, or an expression in parentheses.
+-}
+encoderArgument : String -> String
+encoderArgument encoderExpr =
+    if String.contains " " encoderExpr && not (String.startsWith "(" encoderExpr) then
+        "(" ++ encoderExpr ++ ")"
+
+    else
+        encoderExpr
 
 
 usedOf : Ctx -> Def -> List String
@@ -4121,6 +4645,7 @@ entryModule options configKey modelKey msgKey shapes =
                , "codecs : Persist.Codecs " ++ modelType
                , "codecs ="
                , "    { encodeModel = " ++ Tuple.first modelKey ++ ".w3_encode_" ++ Tuple.second modelKey
+               , "    , splitModel = " ++ Tuple.first modelKey ++ "." ++ splitterName (Tuple.second modelKey)
                , "    , modelDecoder = " ++ Tuple.first modelKey ++ ".w3_decode_" ++ Tuple.second modelKey
                , "    , version = " ++ String.fromInt latest
                , "    , modelShape = " ++ stringLiteral shapes.model
@@ -4410,7 +4935,8 @@ describeChanges old new =
 {-| `make migration`: freezes the program as version `version` (by default the one
 after the newest frozen one): a copy of every module in Evergreen.V<version> (see
 Freeze.elm), and the migration to it from the version before, as far as tools/wire
-can write it, unless that version doesn't exist or the migration already does. The
+can write it, unless that version doesn't exist or the migration already does. While the
+migration has holes to fill in, the copy has the types' starting values too. The
 files to add to the source directory.
 
 With no frozen version yet, the version is the first.
@@ -4476,14 +5002,17 @@ freezeWith original givenVersion _ modules modelKey _ _ =
                 |> List.filter (\m -> not (isFrozen m.name))
                 |> List.concatMap (\m -> Dict.keys m.types |> List.filterMap (unsavedValue m) |> List.filter (not << startsUpper) |> List.map (Tuple.pair m.name))
 
+        writesMigration =
+            List.member (version - 1) versions && not (Dict.member (migrationModule version) modules)
+
         frozen =
             Freeze.freeze version
                 program
                 earlier
-                { modules = rootModules, names = modelKey :: unsavedRoots, always = [ Tuple.first modelKey ] }
+                { modules = rootModules, names = modelKey :: unsavedRoots, always = [ Tuple.first modelKey ], startingValues = writesMigration || List.any (.source >> hasHoles) rootModules }
 
         migration =
-            if List.member (version - 1) versions && not (Dict.member (migrationModule version) modules) then
+            if writesMigration then
                 [ migrationFile defs used modelKey (version - 1) frozen.homes ]
 
             else
@@ -4573,7 +5102,7 @@ freezeLocal options running program =
                             reach defs (usedParams defs) [ ( modelKey, keyName modelKey ) ] Set.empty []
                     in
                     if List.isEmpty reachErrors then
-                        Ok (Freeze.freezeLocal (programSources runningOriginal.modules) { modules = [], names = modelKey :: unsavedRootsOf runningOriginal.modules, always = [ Tuple.first modelKey ] })
+                        Ok (Freeze.freezeLocal (programSources runningOriginal.modules) { modules = [], names = modelKey :: unsavedRootsOf runningOriginal.modules, always = [ Tuple.first modelKey ], startingValues = False })
 
                     else
                         Err (List.reverse reachErrors)
@@ -4602,7 +5131,7 @@ freezeLocal options running program =
                                             , Freeze.freezeLocalNew
                                                 (programSources programOriginal.modules)
                                                 (List.map toFreezeSource (Dict.values localParsed.modules))
-                                                { modules = rootModules, names = modelKey :: unsavedRootsOf programOriginal.modules, always = [ Tuple.first modelKey ] }
+                                                { modules = rootModules, names = modelKey :: unsavedRootsOf programOriginal.modules, always = [ Tuple.first modelKey ], startingValues = List.isEmpty existingMigration || List.any (.source >> hasHoles) rootModules }
                                             )
                                     )
                                     |> Tuple.second
@@ -4962,7 +5491,9 @@ migrationFile defs used modelKey old newHomes =
              , ""
              , "tools/wire (`make migration`) wrote this. Where it couldn't tell what to do, it"
              , "wrote `Unimplemented`, which doesn't compile: replace each one. The rest is"
-             , "yours to change too; it's only ever written once."
+             , "yours to change too; it's only ever written once. Starting values of the types that"
+             , "changed or are new, such as an app's `init : Model`, are there to use, as"
+             , "`Evergreen.V" ++ String.fromInt mig.new ++ ".<Module>.init`; `make migration` drops the unused ones once this is filled in."
              ]
                 ++ (if List.isEmpty shared then
                         []
@@ -5198,6 +5729,14 @@ balanced s =
         0
         s
         == 0
+
+
+{-| Whether a migration's text still has a `hole` to fill in. (Its comments name the
+word too, so the word alone isn't one.)
+-}
+hasHoles : String -> Bool
+hasHoles migration =
+    String.contains "Unimplemented {-" migration
 
 
 hole : String -> String

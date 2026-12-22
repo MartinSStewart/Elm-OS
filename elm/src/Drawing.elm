@@ -12,6 +12,7 @@ module Drawing exposing
     , painted
     , save
     , size
+    , smooth
     , usagesList
     , vector
     , view
@@ -37,7 +38,7 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Code.Index
-import Color
+import Color exposing (Color)
 import Coord exposing (Coord)
 import Image exposing (Image)
 import LargeData exposing (LargeData)
@@ -157,6 +158,38 @@ view scale (Drawing entry) =
                     LargeData.get (Wire.asset "Drawing.Vector" vectorLayers entry.key)
                         |> VectorEditor.Shape.triangles scale
                         |> List.map (\( color, ( a, b, c ) ) -> Sprite.triangle color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y ))
+                }
+
+
+{-| A vector picture, `width` UI pixels across, with smooth edges on a display of this scale,
+which `view` doesn't have. `tint` multiplies its colours: its white parts are drawn in
+`tint`, its black ones stay black. It is quick to draw, but slow to make (a few
+milliseconds), so use it inside a `Ui.lazy`. (A picture from Paint is drawn as `view` does.)
+-}
+smooth : { width : Int, tint : Color, uiScale : Units.UiScale } -> Drawing -> Ui.Element id
+smooth { width, tint, uiScale } (Drawing entry) =
+    case entry.kind of
+        Painted ->
+            view (toFloat width / toFloat entry.width) (Drawing entry)
+
+        Vector ->
+            let
+                pixels =
+                    width * Units.scaleInt uiScale
+            in
+            Ui.image
+                { size = Coord.xy width width
+                , scale = 1 / toFloat (Units.scaleInt uiScale)
+                , image =
+                    Image.fromPixels
+                        { width = pixels
+                        , height = pixels
+                        , pixels =
+                            LargeData.get (Wire.asset "Drawing.Vector" vectorLayers entry.key)
+                                |> List.map (\layer -> { layer | color = Color.multiply tint layer.color })
+                                |> VectorEditor.Shape.pixels pixels
+                        }
+                , sampling = Sprite.Nearest
                 }
 
 

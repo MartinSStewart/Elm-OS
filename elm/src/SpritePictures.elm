@@ -65,42 +65,6 @@ label name =
         Sprites.Solid ->
             "Solid"
 
-        Sprites.ChessPawnFill ->
-            "Chess pawn fill"
-
-        Sprites.ChessPawnLine ->
-            "Chess pawn line"
-
-        Sprites.ChessKnightFill ->
-            "Chess knight fill"
-
-        Sprites.ChessKnightLine ->
-            "Chess knight line"
-
-        Sprites.ChessBishopFill ->
-            "Chess bishop fill"
-
-        Sprites.ChessBishopLine ->
-            "Chess bishop line"
-
-        Sprites.ChessRookFill ->
-            "Chess rook fill"
-
-        Sprites.ChessRookLine ->
-            "Chess rook line"
-
-        Sprites.ChessQueenFill ->
-            "Chess queen fill"
-
-        Sprites.ChessQueenLine ->
-            "Chess queen line"
-
-        Sprites.ChessKingFill ->
-            "Chess king fill"
-
-        Sprites.ChessKingLine ->
-            "Chess king line"
-
 
 {-| A sprite at one UI scale: the 2x picture from scale 2 up.
 -}

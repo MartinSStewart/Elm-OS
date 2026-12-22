@@ -6,20 +6,22 @@ module Music exposing
     , RequestId
     , Screen
     , Song
+    , addFile
     , audio
     , gotHttpRequest
     , init
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
     , onKey
     , onTextInput
+    , removeFile
     , requestIdToString
     , seek
     , stringToRequestId
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The Music app: a library of MP3s, which it plays one after another, and songs to add to
@@ -34,14 +36,18 @@ song by itself: which song is heard now is worked out from the time (`current`).
 import App
 import Audio exposing (Audio)
 import AudioFile exposing (AudioFile)
+import Bytes exposing (Bytes)
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Duration exposing (Duration)
 import Effect
 import Json.Decode
 import Keyboard
+import LargeData exposing (LargeData)
+import Layout
 import Music.Archive
 import Music.Types
+import Nonempty exposing (Nonempty(..))
 import Quantity
 import Sprite
 import TextInput
@@ -517,6 +523,49 @@ gotHttpRequest now requestId result model =
                     model
 
 
+{-| Adds a song that another app got (Syncthing). `url` tells it apart, and the song there was
+with the same one goes.
+-}
+addFile : Maybe Time.Posix -> { url : String, name : String } -> LargeData Bytes -> Model -> Result String Model
+addFile now { url, name } bytes model =
+    AudioFile.fromBytes bytes
+        |> Result.map
+            (\file ->
+                let
+                    rest : Model
+                    rest =
+                        rebase now (removeFile now url model)
+
+                    ( artist, title ) =
+                        case String.split " - " (withoutExtension name) of
+                            by :: first :: others ->
+                                ( by, String.join " - " (first :: others) )
+
+                            _ ->
+                                ( "", withoutExtension name )
+                in
+                { rest
+                    | songs = rest.songs ++ [ { id = rest.requests + 1, title = title, artist = artist, licence = "", url = url, file = file } ]
+                    , requests = rest.requests + 1
+                }
+            )
+
+
+withoutExtension : String -> String
+withoutExtension name =
+    case List.reverse (String.split "." name) of
+        _ :: (first :: others) ->
+            String.join "." (List.reverse (first :: others))
+
+        _ ->
+            name
+
+
+removeFile : Maybe Time.Posix -> String -> Model -> Model
+removeFile now url model =
+    List.filter (\song -> song.url == url) model.songs |> List.foldl (\song -> remove now song.id) model
+
+
 audioFile : Effect.HttpResponse -> Result String AudioFile
 audioFile response =
     okBody response |> Result.andThen (\ok -> AudioFile.fromBytes ok.body)
@@ -858,11 +907,9 @@ remove now songId model =
 -- VIEW
 
 
-{-| How big the window can be.
--}
-limits : App.Limits
-limits =
-    { min = Coord.xy 340 300, preferred = Coord.xy 460 520, max = Coord.xy 700 1000 }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.QuarterScreen [ Layout.EighthScreen ]
 
 
 {-| How the text boxes look (Main reads it to select text with the mouse).
@@ -877,10 +924,10 @@ gap =
     6
 
 
-view : Maybe Time.Posix -> UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view now closeApp windowSize model =
+view : Maybe Time.Posix -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view now windowSize model =
     App.smallWindow2
-        { title = "Music", close = closeApp }
+        { title = "Music" }
         (case model.screen of
             LibraryScreen ->
                 libraryView now model

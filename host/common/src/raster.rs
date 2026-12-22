@@ -12,8 +12,41 @@ pub struct Textures<'a> {
     pub images: &'a [u8],
 }
 
-fn edge(ax: f32, ay: f32, bx: f32, by: f32, px: f32, py: f32) -> f32 {
-    (bx - ax) * (py - ay) - (by - ay) * (px - ax)
+/// The line through two corners of a triangle: which side of it a point is on. The two
+/// triangles that share an edge see it in opposite directions, and `at` gives them
+/// exactly opposite numbers, rounding included: it measures from the same end for both,
+/// and depends only on the point (not on where the row started). So every pixel along
+/// the edge is in one of the two, never in neither or both.
+struct Edge {
+    from: [f32; 2],
+    dx: f32,
+    dy: f32,
+    /// Whether a pixel centre exactly on the edge is in the triangle. It must be for only
+    /// one of the two triangles: the one whose edge points down (or left, when flat).
+    owns: bool,
+}
+
+impl Edge {
+    fn new(a: [f32; 4], b: [f32; 4]) -> Edge {
+        let from = if (a[0], a[1]) < (b[0], b[1]) { [a[0], a[1]] } else { [b[0], b[1]] };
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        Edge { from, dx, dy, owns: dy > 0.0 || (dy == 0.0 && dx < 0.0) }
+    }
+
+    /// The part of `at` that is the same all along a row.
+    fn row(&self, y: f32) -> f32 {
+        self.dx * (y - self.from[1])
+    }
+
+    /// Above 0 inside the triangle, below 0 outside: twice the area of the triangle
+    /// between the edge and the point.
+    fn at(&self, row: f32, x: f32) -> f32 {
+        row - self.dy * (x - self.from[0])
+    }
+
+    fn inside(&self, at: f32) -> bool {
+        at > 0.0 || (at == 0.0 && self.owns)
+    }
 }
 
 /// Texture pixel `i` along one axis, wrapped into `start..start + len` if len isn't 0
@@ -89,7 +122,7 @@ pub fn fill_triangle_rows(back: &mut [u32], stride: usize, w: u32, y0: u32, y1: 
     let image = t.flags & Tri::IMAGE != 0;
     let p0 = t.p[0];
     let (mut p1, mut p2) = (t.p[1], t.p[2]);
-    let mut area = edge(p0[0], p0[1], p1[0], p1[1], p2[0], p2[1]);
+    let mut area = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
     if area == 0.0 {
         return;
     }
@@ -115,32 +148,24 @@ pub fn fill_triangle_rows(back: &mut [u32], stride: usize, w: u32, y0: u32, y1: 
     if minx >= maxx || miny >= maxy {
         return;
     }
-    // A pixel centre exactly on an edge belongs to only one of the two triangles that
-    // share it, or the pair's diagonal would be blended in twice (a darker line through
-    // antialiased glyphs). The triangle whose edge points down (or left, when flat)
-    // keeps it; its neighbour sees the same edge pointing the other way.
-    let owns = |a: [f32; 4], b: [f32; 4]| b[1] > a[1] || (b[1] == a[1] && b[0] < a[0]);
-    let (own0, own1, own2) = (owns(p1, p2), owns(p2, p0), owns(p0, p1));
-    // Each edge function grows by a fixed step per pixel along x.
-    let (dw0, dw1, dw2) = (-(p2[1] - p1[1]), -(p0[1] - p2[1]), -(p1[1] - p0[1]));
+    let (edge0, edge1, edge2) = (Edge::new(p1, p2), Edge::new(p2, p0), Edge::new(p0, p1));
     for y in miny..maxy {
         let start = (y as u32 - y0) as usize * stride;
         let row = &mut back[start + minx as usize..start + maxx as usize];
         let py = y as f32 + 0.5;
-        let px = minx as f32 + 0.5;
-        let mut w0 = edge(p1[0], p1[1], p2[0], p2[1], px, py);
-        let mut w1 = edge(p2[0], p2[1], p0[0], p0[1], px, py);
-        let mut w2 = edge(p0[0], p0[1], p1[0], p1[1], px, py);
-        for dst in row.iter_mut() {
-            let (e0, e1, e2) = (w0, w1, w2);
-            w0 += dw0;
-            w1 += dw1;
-            w2 += dw2;
-            let outside = |e: f32, own: bool| e < 0.0 || (e == 0.0 && !own);
-            if outside(e0, own0) || outside(e1, own1) || outside(e2, own2) {
+        let (row0, row1, row2) = (edge0.row(py), edge1.row(py), edge2.row(py));
+        let mut entered = false;
+        for (x, dst) in (minx..maxx).zip(row.iter_mut()) {
+            let px = x as f32 + 0.5;
+            let (w0, w1, w2) = (edge0.at(row0, px), edge1.at(row1, px), edge2.at(row2, px));
+            if !(edge0.inside(w0) && edge1.inside(w1) && edge2.inside(w2)) {
+                // A row crosses the triangle once, so after it there is nothing more.
+                if entered {
+                    break;
+                }
                 continue;
             }
-            let (w0, w1, w2) = (e0, e1, e2);
+            entered = true;
             if image {
                 let u = (w0 * p0[2] + w1 * p1[2] + w2 * p2[2]) * inv;
                 let v = (w0 * p0[3] + w1 * p1[3] + w2 * p2[3]) * inv;
@@ -239,6 +264,36 @@ mod tests {
             }
             assert_eq!(&back[..4], &want, "{rgba:08x}");
             assert_eq!(&back[4..], &want, "{rgba:08x}");
+        }
+    }
+
+    /// A picture is a grid of tiles, each of two triangles. Zoomed to any size, every
+    /// pixel in it is drawn exactly once: one left out shows the background as a stray
+    /// dot, and one drawn twice is too bright here, where the tiles are half transparent.
+    #[test]
+    fn tiles_cover_each_pixel_once() {
+        let atlas = vec![255u8; ATLAS_W * ATLAS_H];
+        let textures = Textures { atlas: &atlas, images: &[] };
+        let (w, h) = (400u32, 300u32);
+        for step in 0..60 {
+            let size = 40.0 + step as f32 * 1.37;
+            let (left, top) = (3.3 + step as f32 * 0.17, 1.7 + step as f32 * 0.29);
+            let corner = |i: u32, j: u32| [left + i as f32 * size, top + j as f32 * size, 4.0, 4.0];
+            let mut back = vec![0u32; (w * h) as usize];
+            for j in 0..8 {
+                for i in 0..10 {
+                    let (tl, tr, bl, br) = (corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1));
+                    for p in [[tl, tr, br], [tl, br, bl]] {
+                        let t = Tri { p, rgba: 0xffff_ff80, flags: 0, tile: [0; 4] };
+                        fill_triangle(&mut back, w as usize, w, h, textures, &t);
+                    }
+                }
+            }
+            for y in top.ceil() as u32..h {
+                for x in left.ceil() as u32..w {
+                    assert_eq!(back[(y * w + x) as usize], 0x80_8080, "{x}, {y} (tiles of {size})");
+                }
+            }
         }
     }
 }

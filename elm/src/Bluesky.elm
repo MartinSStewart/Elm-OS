@@ -10,7 +10,6 @@ module Bluesky exposing
     , gotHttpRequest
     , gotPicture
     , init
-    , maxWindowWidth
     , onAppClose
     , onAppOpen
     , onClick
@@ -21,6 +20,7 @@ module Bluesky exposing
     , stringToRequestId
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The Bluesky app: reads Bluesky without an account. It starts on the popular posts; a
@@ -40,6 +40,8 @@ import Effect
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import SavedPictures
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
@@ -806,11 +808,6 @@ pixelsFor url model =
 -- VIEW
 
 
-maxWindowWidth : Int
-maxWindowWidth =
-    700
-
-
 windowPadding : Int
 windowPadding =
     4
@@ -848,8 +845,13 @@ textInputStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 250, masked = False }
 
 
-view : UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp savedPictures windowSize time model =
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
+
+
+view : SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view savedPictures windowSize time model =
     let
         visit : Visit
         visit =
@@ -876,11 +878,7 @@ view closeApp savedPictures windowSize time model =
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap
-            [ Ui.rowFromRight
-                gap
-                [ Ui.customText2 Sprite.Small [ { text = "Bluesky", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
-                , Ui.button2 { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text2 "Close")
-                ]
+            [ Ui.customText2 Sprite.Small [ { text = "Bluesky", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
             , Ui.rowFromLeft
                 gap
                 [ Ui.fixed2 (Ui.textInput { id = UiId.Bluesky Bluesky.Types.HandleInput, style = textInputStyle, isValid = True })
@@ -1115,7 +1113,7 @@ pictureView savedPictures pictures ( boxWidth, boxHeight ) picture target =
         Just (PictureLoaded data) ->
             Ui.fixed2
                 (fitImage ( width, boxHeight ) (LargeData.get data)
-                    |> SavedPictures.saveable savedPictures { address = picture.url, description = picture.alt }
+                    |> SavedPictures.saveable savedPictures { address = picture.url, description = picture.alt } (LargeData.get data)
                 )
                 target
 

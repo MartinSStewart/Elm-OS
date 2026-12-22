@@ -22,6 +22,7 @@ module Email exposing
     , tlsData
     , tlsOpened
     , view
+    , windowSizes
     )
 
 {-| The email app: link an account, then list the inbox and read messages. Read only:
@@ -49,6 +50,8 @@ import Effect exposing (Effect)
 import Email.Imap
 import Email.Types
 import Keyboard
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
 import Sprite
 import TextInput
@@ -1024,8 +1027,13 @@ passwordStyle =
     { inputStyle | masked = True }
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
+
+
+view : Coord Units.UiPixels -> Model -> Ui.Element UiId
+view windowSize model =
     let
         width : Int
         width =
@@ -1035,12 +1043,12 @@ view closeApp windowSize model =
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         ((case model.account of
             Nothing ->
-                formView closeApp width model
+                formView width model
 
             Just account ->
                 case model.page of
                     InboxPage ->
-                        inboxView closeApp windowSize width account model
+                        inboxView windowSize width account model
 
                     MessagePage page ->
                         messageView windowSize width model page
@@ -1063,8 +1071,8 @@ wrapped width color text =
         [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
 
 
-formView : UiId -> Int -> Model -> Ui.Element UiId
-formView closeApp width model =
+formView : Int -> Model -> Ui.Element UiId
+formView width model =
     let
         field : String -> Email.Types.Field -> TextInput.Style -> Ui.Element UiId
         field label field2 style =
@@ -1076,7 +1084,7 @@ formView closeApp width model =
     in
     Ui.column
         gap
-        [ closeRow closeApp width "Email" Nothing
+        [ heading "Email"
         , wrapped width Color.textColor "Link an email account to read its messages. This app only reads: it can't send, delete or change anything."
         , field "Email address" Email.Types.AddressField inputStyle
         , field "App password" Email.Types.PasswordField passwordStyle
@@ -1100,23 +1108,8 @@ formView closeApp width model =
         ]
 
 
-{-| The title with the window's Close button at the right, and `extra` to the left of it.
--}
-closeRow : UiId -> Int -> String -> Maybe (Ui.Element UiId) -> Ui.Element UiId
-closeRow closeApp width title extra =
-    let
-        close : Ui.Element UiId
-        close =
-            Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "Close")
-    in
-    Ui.leftAndRight
-        (Units.ui width)
-        (Ui.row gap [ heading title, Maybe.withDefault Ui.empty extra ])
-        (Ui.right { width = Coord.x (Ui.size close) } close)
-
-
-inboxView : UiId -> Coord Units.UiPixels -> Int -> Account -> Model -> Ui.Element UiId
-inboxView closeApp windowSize width account model =
+inboxView : Coord Units.UiPixels -> Int -> Account -> Model -> Ui.Element UiId
+inboxView windowSize width account model =
     let
         refresh : Ui.Element UiId
         refresh =
@@ -1130,7 +1123,7 @@ inboxView closeApp windowSize width account model =
         header =
             Ui.column
                 gap
-                [ closeRow closeApp width "Email" (Just (Ui.colorText Color.dimTextColor account.address))
+                [ Ui.row gap [ heading "Email", Ui.colorText Color.dimTextColor account.address ]
                 , Ui.rowFromLeft gap [ Ui.fixed2 refresh, Ui.fixed2 signOut, status model ] { width = Just width, height = Nothing }
                 ]
     in

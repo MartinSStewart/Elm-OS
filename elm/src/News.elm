@@ -10,6 +10,7 @@ module News exposing
     , parseWikitext
     , request
     , view
+    , windowSizes
     )
 
 {-| Wikipedia's "Portal:Current events": what happened in the world, day by day.
@@ -37,13 +38,20 @@ import Date exposing (Date)
 import Duration
 import Effect exposing (Effect)
 import Json.Decode
+import Layout
 import News.Types
+import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
 import Sprite
 import Time
 import Ui
 import UiId exposing (UiId)
 import Units
+
+
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
 
 
 {-| The window, this tall (UI pixels): the days scroll inside it.

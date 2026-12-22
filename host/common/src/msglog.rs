@@ -15,6 +15,7 @@
 //! last entry cut short: it, and anything after it, is ignored, and cut off when the
 //! file is opened again, so that new entries follow the good ones.
 
+use crate::pieces;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -193,7 +194,8 @@ pub fn write_atomically(path: &Path, data: &[u8]) -> io::Result<()> {
     File::open(path.parent().unwrap_or(Path::new("/")))?.sync_all()
 }
 
-/// The snapshot file for this snapshot: `LENGTH CRC32 DATA\n`, the length (of DATA, in
+/// The snapshot file as it was before snapshots were in pieces (pieces.rs), which is still
+/// read: `LENGTH CRC32 DATA\n`, the length (of DATA, in
 /// bytes) and the CRC-32 in ASCII, as decimal and 8 lower-case hex digits
 /// (`unframe_snapshot` reads it).
 pub fn frame_snapshot(data: &[u8]) -> Vec<u8> {
@@ -233,6 +235,9 @@ pub fn frame_snapshot_with_large(data: &[u8], large: &[String]) -> Vec<u8> {
 /// The LargeData files a snapshot file (`frame_snapshot_with_large`) says its snapshot
 /// needs; None if it doesn't say, or isn't intact.
 pub fn snapshot_large(file: &[u8]) -> Option<Vec<String>> {
+    if pieces::is_root(file) {
+        return pieces::read_root(file).map(|root| root.large);
+    }
     let data = unframe_snapshot(file)?;
     // The second entry starts after the first one's header (two fields, each ending in
     // a space), data and newline.
@@ -297,19 +302,27 @@ pub enum SnapshotFile {
     Missing,
     /// What it holds: its length and CRC-32 check out.
     Intact(Vec<u8>),
-    /// Cut short, or not its CRC-32: moved to snapshot-unreadable (`kept`), to look into.
+    /// Cut short, not its checksum, or without one of its pieces: moved to
+    /// snapshot-unreadable (`kept`), to look into.
     Damaged { kept: io::Result<()> },
 }
 
-/// Reads the snapshot file at `path` (`frame_snapshot`); a damaged one is moved to
+/// Reads the snapshot at `path` (`pieces::Pieces::write`, or an older one's
+/// `frame_snapshot`); a damaged one is moved to
 /// `unreadable`, next to it.
 pub fn read_snapshot(path: &Path, unreadable: &Path) -> SnapshotFile {
     let Ok(file) = std::fs::read(path) else { return SnapshotFile::Missing };
     if file.is_empty() {
         return SnapshotFile::Missing;
     }
-    match unframe_snapshot(&file) {
-        Some(data) => SnapshotFile::Intact(data.to_vec()),
+    // One from before snapshots were in pieces has all of it in the one file.
+    let data = if pieces::is_root(&file) {
+        pieces::join(&file, &path.with_file_name(pieces::DIR))
+    } else {
+        unframe_snapshot(&file).map(<[u8]>::to_vec)
+    };
+    match data {
+        Some(data) => SnapshotFile::Intact(data),
         None => SnapshotFile::Damaged { kept: std::fs::rename(path, unreadable) },
     }
 }

@@ -34,7 +34,7 @@ suite =
             Code.init
 
         sizeOf m =
-            Ui.size (Code.view UiId.DummyId Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing False TypeCheck.emptyCache m)
+            Ui.size (Code.view Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing False TypeCheck.emptyCache m)
 
         failed =
             Just (Code.Types.BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))

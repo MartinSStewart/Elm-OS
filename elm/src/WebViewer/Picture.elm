@@ -9,6 +9,7 @@ import Image exposing (Image)
 import Jpeg
 import PictureInfo
 import Png
+import WebP
 
 
 {-| A decoded picture: its size in pixels, and its pixels (filled out with transparent
@@ -33,7 +34,7 @@ maxSize =
 -}
 isPicture : Bytes -> Bool
 isPicture body =
-    Png.isPng body || Jpeg.isJpeg body
+    Png.isPng body || Jpeg.isJpeg body || WebP.isWebP body
 
 
 {-| A fetched picture, decoded, turned upright and shrunk to at most `limit` pixels across and
@@ -52,8 +53,11 @@ decodePixels limit body =
      else if Jpeg.isJpeg body then
         Jpeg.decode limit body
 
+     else if WebP.isWebP body then
+        WebP.picture limit body
+
      else
-        Err "not a PNG or JPEG"
+        Err "not a PNG, JPEG or WebP"
     )
         |> Result.map (Image.turn (PictureInfo.orientation body))
 
@@ -105,4 +109,4 @@ study body =
                     )
 
         Nothing ->
-            Err "not a PNG or JPEG"
+            Err "not a PNG, JPEG or WebP"

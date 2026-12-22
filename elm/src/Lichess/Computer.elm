@@ -3,10 +3,12 @@ module Lichess.Computer exposing
     , Game
     , Model
     , Outcome
+    , Thinking
     , answered
     , boardView
     , cancelPromotion
     , dropPiece
+    , history
     , init
     , isShown
     , numberStyle
@@ -18,6 +20,7 @@ module Lichess.Computer exposing
     , tick
     , view
     , watched
+    , wrapsShown
     )
 
 {-| A chess game against the computer, played here: Lichess has no part in it, so it needs
@@ -35,6 +38,7 @@ import Effect exposing (Effect)
 import Lichess.Board
 import Lichess.Bot
 import Lichess.Chess
+import Lichess.History
 import Lichess.Sounds
 import Lichess.Types
 import TextInput
@@ -67,13 +71,14 @@ type alias Game =
     , seed : Int
     , -- In UCI, the last one first.
       moves : List String
+    , -- The same moves as the list beside the board has them.
+      moveNames : List String
     , position : Lichess.Chess.Position
     , -- The positions before it, the last one first.
       earlier : List Lichess.Chess.Position
     , -- Nothing when playing without a clock.
       clock : Maybe Clock
-    , -- The computer's move being looked for, by its id.
-      thinking : Maybe String
+    , thinking : Maybe Thinking
     , selected : Maybe Int
     , promoting : Maybe { from : Int, to : Int }
     , -- The player's next move, chosen while the computer is thinking.
@@ -81,6 +86,24 @@ type alias Game =
     , result : Maybe Outcome
     , confirmResign : Bool
     }
+
+
+{-| The computer's move being looked for, by a worker's job with this id.
+-}
+type alias Thinking =
+    { id : String
+    , -- The first tick since it was asked for (ms).
+      since : Maybe Int
+    , -- Found, and waiting for `thinkingMs` to pass.
+      found : Maybe Lichess.Chess.Move
+    }
+
+
+{-| The computer takes at least this long for a move, so the player can follow what happens.
+-}
+thinkingMs : Int
+thinkingMs =
+    500
 
 
 {-| In milliseconds.
@@ -119,10 +142,34 @@ watched : Model -> Maybe Lichess.Sounds.Watched
 watched model =
     Maybe.map
         (\game ->
-            { id = "computer " ++ String.fromInt game.seed
+            { id = gameId game
             , moves = List.length game.moves
             , position = game.position
             , isOver = game.result /= Nothing
+            }
+        )
+        model.game
+
+
+gameId : Game -> String
+gameId game =
+    "computer " ++ String.fromInt game.seed
+
+
+{-| The moves of the game, for going back through them.
+-}
+history : Model -> Maybe Lichess.History.History
+history model =
+    Maybe.map
+        (\game ->
+            { id = gameId game
+            , start = List.head (List.reverse game.earlier) |> Maybe.withDefault game.position
+            , plays =
+                List.map3 (\name uci after -> { name = name, uci = uci, after = after })
+                    game.moveNames
+                    game.moves
+                    (game.position :: game.earlier)
+                    |> List.reverse
             }
         )
         model.game
@@ -167,6 +214,7 @@ start now model =
                             , side = side
                             , seed = modBy 1000003 now
                             , moves = []
+                            , moveNames = []
                             , position = { usual | wraps = model.wraps }
                             , earlier = []
                             , clock =
@@ -206,7 +254,7 @@ computerToMove model =
                     id =
                         "chess_" ++ String.fromInt model.jobCount
                 in
-                ( { model | jobCount = model.jobCount + 1, game = Just { game | thinking = Just id } }
+                ( { model | jobCount = model.jobCount + 1, game = Just { game | thinking = Just { id = id, since = Nothing, found = Nothing } } }
                 , [ Async.run ("async_" ++ id)
                         (Workers.WorkOutChessMove
                             { level = levelInTime game, seed = game.seed, moves = List.reverse game.moves, wraps = game.position.wraps }
@@ -255,29 +303,59 @@ addTime side ms clock =
             { clock | black = max 0 (clock.black + ms) }
 
 
-{-| The computer's move, if it is the one being waited for. The player's premove follows it
-at once, if it is legal.
+{-| The computer's move, if it is the one being waited for. `tick` plays it.
 -}
-answered : String -> Maybe Lichess.Chess.Move -> Model -> ( Model, List Effect )
+answered : String -> Maybe Lichess.Chess.Move -> Model -> Model
 answered id move model =
-    case ( model.game, move ) of
-        ( Just game, Just found ) ->
-            if game.thinking == Just id && game.result == Nothing then
-                let
-                    after =
-                        moved found game
-                in
-                case game.premove of
-                    Just premove ->
-                        choose premove after model
-
-                    Nothing ->
-                        ( { model | game = Just after }, [] )
+    case Maybe.andThen .thinking model.game of
+        Just thinking ->
+            if thinking.id == id then
+                { model | game = Maybe.map (\game -> { game | thinking = Just { thinking | found = move } }) model.game }
 
             else
-                ( model, [] )
+                model
 
-        _ ->
+        Nothing ->
+            model
+
+
+{-| Plays the move the computer found, once it has thought long enough. The player's premove
+follows it at once, if it is legal.
+-}
+playFound : Int -> Model -> ( Model, List Effect )
+playFound now model =
+    case model.game of
+        Just game ->
+            case ( game.thinking, game.result ) of
+                ( Just thinking, Nothing ) ->
+                    case ( thinking.since, thinking.found ) of
+                        ( Nothing, _ ) ->
+                            ( { model | game = Just { game | thinking = Just { thinking | since = Just now } } }, [] )
+
+                        ( Just since, Just found ) ->
+                            -- `now` is before `since` if the clock was set back.
+                            if now - since >= thinkingMs || now < since then
+                                let
+                                    after =
+                                        moved found game
+                                in
+                                case game.premove of
+                                    Just premove ->
+                                        choose premove after model
+
+                                    Nothing ->
+                                        ( { model | game = Just after }, [] )
+
+                            else
+                                ( model, [] )
+
+                        ( Just _, Nothing ) ->
+                            ( model, [] )
+
+                _ ->
+                    ( model, [] )
+
+        Nothing ->
             ( model, [] )
 
 
@@ -298,6 +376,7 @@ moved move game =
     in
     { game
         | moves = uci :: game.moves
+        , moveNames = Lichess.Chess.moveName uci game.position :: game.moveNames
         , position = position
         , earlier = earlier
         , clock = Maybe.map (\clock -> addTime game.position.turn clock.increment clock) game.clock
@@ -332,11 +411,18 @@ endingResult mover ending =
             { winner = Nothing, why = "as neither can checkmate" }
 
 
+{-| Every frame: counts the clock down, and plays the computer's move when it is time.
+-}
+tick : Bool -> Int -> Model -> ( Model, List Effect )
+tick shown now model =
+    playFound now (countDown shown now model)
+
+
 {-| Counts the clock down while the game is `shown`. It stops while it isn't, and doesn't
 count a long time without ticks (the computer was off or asleep).
 -}
-tick : Bool -> Int -> Model -> Model
-tick shown now model =
+countDown : Bool -> Int -> Model -> Model
+countDown shown now model =
     case model.game of
         Just game ->
             case ( game.clock, game.result ) of
@@ -562,6 +648,7 @@ takeBack game =
                 position :: earlier ->
                     { game
                         | moves = List.drop count game.moves
+                        , moveNames = List.drop count game.moveNames
                         , position = position
                         , earlier = earlier
                         , thinking = Nothing
@@ -652,13 +739,14 @@ button id label =
     Lichess.Board.button (Lichess.Types.Computer id) label
 
 
-{-| The panel beside the board, while there is a game or one is being set up.
+{-| The panel beside the board, while there is a game or one is being set up. `browsed` is an
+earlier position that the board shows.
 -}
-view : Model -> Maybe (Ui.Element UiId)
-view model =
+view : Lichess.Board.Screen -> Maybe Lichess.Chess.Position -> Model -> Maybe (Ui.Element UiId)
+view screen browsed model =
     case model.game of
         Just game ->
-            Just (gameView game)
+            Just (gameView screen (Maybe.withDefault game.position browsed) game)
 
         Nothing ->
             if model.settingUp then
@@ -721,8 +809,8 @@ levelName level =
             "Hard"
 
 
-gameView : Game -> Ui.Element UiId
-gameView game =
+gameView : Lichess.Board.Screen -> Lichess.Chess.Position -> Game -> Ui.Element UiId
+gameView screen shown game =
     let
         clockView side =
             case game.clock of
@@ -748,10 +836,12 @@ gameView game =
 
           else
             Ui.empty
+        , Lichess.Board.materialView screen (Lichess.Chess.other game.side) shown
         , clockView (Lichess.Chess.other game.side)
-        , Lichess.Board.paragraph Color.textColor (statusText game)
-        , Ui.text "You"
+        , Ui.text ("You (" ++ sideName game.side ++ ")")
+        , Lichess.Board.materialView screen game.side shown
         , clockView game.side
+        , Lichess.Board.paragraph Color.textColor (statusText game)
         , if game.result /= Nothing then
             Ui.column 6
                 [ Ui.row 6
@@ -776,6 +866,16 @@ gameView game =
                 , takeBackButton
                 ]
         ]
+
+
+sideName : Lichess.Chess.Side -> String
+sideName side =
+    case side of
+        Lichess.Chess.White ->
+            "White"
+
+        Lichess.Chess.Black ->
+            "Black"
 
 
 statusText : Game -> String
@@ -819,27 +919,45 @@ sideShown model =
             Maybe.withDefault Lichess.Chess.White model.side
 
 
-{-| The game's board, or the start of one.
+{-| Whether the board has sides that wrap round.
 -}
-boardView : Maybe Lichess.Board.Drag -> Model -> Ui.Element UiId
-boardView drag model =
+wrapsShown : Model -> Bool
+wrapsShown model =
     case model.game of
         Just game ->
-            Lichess.Board.view
+            game.position.wraps
+
+        Nothing ->
+            model.wraps
+
+
+{-| The game's board, or the start of one.
+-}
+boardView : Lichess.Board.Screen -> Lichess.Board.Layout -> Maybe Lichess.Board.Drag -> Model -> Ui.Element UiId
+boardView screen layout drag model =
+    case model.game of
+        Just game ->
+            Lichess.Board.view screen
                 { position = game.position
                 , side = game.side
                 , selected = game.selected
                 , lastMove = List.head game.moves
                 , premove = game.premove
                 , drag = drag
+                , layout = layout
                 }
 
         Nothing ->
-            Lichess.Board.view
-                { position = Lichess.Chess.start
+            let
+                usual =
+                    Lichess.Chess.start
+            in
+            Lichess.Board.view screen
+                { position = { usual | wraps = model.wraps }
                 , side = sideShown model
                 , selected = Nothing
                 , lastMove = Nothing
                 , premove = Nothing
                 , drag = Nothing
+                , layout = layout
                 }

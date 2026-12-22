@@ -10,7 +10,6 @@ module Weather exposing
     , defaultWeatherUrl
     , fixed
     , forecastUrl
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -18,6 +17,7 @@ module Weather exposing
     , onTextInput
     , refreshDue
     , view
+    , windowSizes
     )
 
 {-| The weather where this computer is: its rough location from its public IP address
@@ -31,6 +31,8 @@ import Color
 import Coord exposing (Coord)
 import Effect
 import Json.Decode
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity
 import Sprite
 import Time
@@ -48,19 +50,17 @@ type WeatherState
     | WeatherFailed Effect.HttpError
 
 
-{-| The weather app's window size, from a forecast, which is the most it shows, once.
--}
-limits : App.Limits
-limits =
-    App.fixed ( App.em 28, Units.ui 400 )
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.EighthScreen []
 
 
 {-| The weather app's App. It offers to get the weather only when `online`.
 -}
-view : UiId -> Bool -> WeatherState -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp online weather size =
+view : Bool -> WeatherState -> Coord Units.UiPixels -> Ui.Element UiId
+view online weather size =
     App.smallWindow
-        { title = "Weather", close = closeApp, size = size }
+        { title = "Weather", size = size }
         (rows online weather)
 
 

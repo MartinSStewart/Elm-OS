@@ -20,19 +20,17 @@ height =
     144
 
 
-{-| The four shades, lightest first, as an Image has them.
--}
-shades : Array Int
-shades =
-    Array.fromList (List.map (\shade -> Color.toInt (Color.gameBoyShade shade)) [ 0, 1, 2, 3 ])
-
-
 {-| Elmboy gives the screen as Ints of 16 pixels, two bits each, the first pixel in the
-highest bits. The chunks of the last row reach under the screen: those pixels are transparent.
+highest bits. The chunks of the last row reach under the screen: those pixels are transparent. The look is Color.gameBoyShade's.
 -}
-toImage : Elmboy.GameBoyScreen -> Image
-toImage screen =
+toImage : { a | brightness : Float, contrast : Float } -> Elmboy.GameBoyScreen -> Image
+toImage look screen =
     let
+        -- Lightest first, as an Image has them.
+        shades : Array Int
+        shades =
+            Array.fromList (List.map (\shade -> Color.toInt (Color.gameBoyShade look shade)) [ 0, 1, 2, 3 ])
+
         batches : Array Int
         batches =
             Array.fromList (Elmboy.serializePixelBatches screen)

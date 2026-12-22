@@ -8,7 +8,6 @@ module Paint exposing
     , endPan
     , endStroke
     , init
-    , limits
     , nameStyle
     , onAppClose
     , onAppOpen
@@ -30,6 +29,7 @@ module Paint exposing
     , undo
     , view
     , wheel
+    , windowSizes
     )
 
 {-| A paint program: pick a colour, a brush and a tool, and draw on the canvas with the mouse.
@@ -65,6 +65,8 @@ import Hex
 import Image exposing (Image)
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Paint.ColorSpace
 import Paint.Types
 import Set exposing (Set)
@@ -210,14 +212,14 @@ boxSize : Coord Units.UiPixels -> Coord Units.UiPixels
 boxSize windowSize =
     Coord.xy
         (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
-        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title UiId.DummyId init 1000)) - gap))
+        (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title init 1000)) - gap))
 
 
 {-| Where the box the canvas is seen through is in the window (see `boxSize`).
 -}
 boxTopLeft : Coord Units.UiPixels
 boxTopLeft =
-    Coord.xy (8 + sidebarWidth + gap) (8 + Coord.yRaw (Ui.size (title UiId.DummyId init 1000)) + gap)
+    Coord.xy (8 + sidebarWidth + gap) (8 + Coord.yRaw (Ui.size (title init 1000)) + gap)
 
 
 {-| The canvas sizes to pick from, in chunks across and down. The canvas takes 4 bytes a
@@ -1612,8 +1614,8 @@ nameStyle =
     { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 160, masked = False }
 
 
-title : UiId -> Model -> Int -> Ui.Element UiId
-title closeApp model width =
+title : Model -> Int -> Ui.Element UiId
+title model width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Paint")
         (Ui.row 4
@@ -1626,7 +1628,6 @@ title closeApp model width =
             , Ui.button { id = UiId.Paint Paint.Types.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = UiId.Paint Paint.Types.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
             , Ui.button { id = UiId.Paint Paint.Types.ClearButton, pad = Ui.padXY 8 0 } (Ui.text "Clear")
-            , Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "×")
             ]
         )
 
@@ -1635,8 +1636,8 @@ title closeApp model width =
 space that's left. `mouse` is where the mouse is in the window, if it is over it: the canvas
 shows what the brush would paint there.
 -}
-view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
-view closeApp lazyCache windowSize mouse usages model =
+view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
+view lazyCache windowSize mouse usages model =
     let
         box =
             boxSize windowSize
@@ -1644,7 +1645,7 @@ view closeApp lazyCache windowSize mouse usages model =
     Ui.el
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
-            [ title closeApp model (Coord.xRaw windowSize - 16)
+            [ title model (Coord.xRaw windowSize - 16)
             , Ui.row gap
                 [ sidebar usages model
                 , if model.picking then
@@ -2259,19 +2260,6 @@ brushButton model radius =
         )
 
 
-{-| The window's sizes: at least what the sidebar and a bit of canvas need, and as much as
-there is room for.
--}
-limits : App.Limits
-limits =
-    let
-        sidebarHeight =
-            Coord.yRaw (Ui.size (sidebar Nothing init))
-
-        titleHeight =
-            Coord.yRaw (Ui.size (title UiId.DummyId init 1000))
-    in
-    { min = Coord.xy (16 + sidebarWidth + gap + 200) (max 300 (16 + titleHeight + gap + sidebarHeight))
-    , preferred = Coord.xy 1100 800
-    , max = Coord.xy 100000 100000
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen ]

@@ -3,6 +3,7 @@ module BlogsTest exposing (suite)
 import Blogs
 import Blogs.Address
 import Blogs.Rss
+import Blogs.Search
 import Blogs.Substack
 import Blogs.Types
 import Bytes.Encode
@@ -53,6 +54,24 @@ suite =
                     |> Result.map (List.map (\(Blogs.Types.Comment comment) -> ( comment.author, comment.date, comment.descendants )))
                     |> Expect.equal (Ok [ ( "A", "2026-12-21 02:54", 1 ) ])
             )
+        , Test.test "searching Substack percent encodes what is typed"
+            (\() ->
+                Blogs.Search.substackUrl "caf\u{00E9} & tea"
+                    |> Expect.equal "https://substack.com/api/v1/profile/search?page=0&query=caf%C3%A9%20%26%20tea"
+            )
+        , Test.test "Substack's search: each writer's own publication, but not of those who never posted"
+            (\() ->
+                Json.Decode.decodeString Blogs.Search.decodeSubstack
+                    """{"results":[{"name":"Ann","hasPosts":true,"subscriberCountString":"10 subscribers","publicationUsers":[{"is_primary":false,"publication":{"name":"Other","subdomain":"other"}},{"is_primary":true,"publication":{"name":"Ann's","subdomain":"ann","custom_domain":"ann.example","custom_domain_optional":false,"hero_text":null}}]},{"name":"Bo","hasPosts":false,"publicationUsers":[{"is_primary":true,"publication":{"name":"Bo's","subdomain":"bo","custom_domain":null}}]},{"name":"Cy","publicationUsers":[]}],"more":true}"""
+                    |> Expect.equal (Ok [ { title = "Ann's", source = substack "www.ann.example", about = "Ann, 10 subscribers" } ])
+            )
+        , Test.test "Medium's search: publications, then writers"
+            (\() ->
+                Json.Decode.decodeString Blogs.Search.decodeMedium
+                    """{"data":{"search":{"collections":{"items":[{"name":"Netflix TechBlog","slug":"netflix-techblog","domain":"netflixtechblog.com","description":"Learn"},{"name":"Plain","slug":"plain","domain":null}]},"people":{"items":[{"name":"Ev","username":"ev","bio":""}]}}}}"""
+                    |> Result.map (List.map .source)
+                    |> Expect.equal (Ok [ feed "https://netflixtechblog.com/feed", feed "https://medium.com/feed/plain", feed "https://medium.com/feed/@ev" ])
+            )
         , Test.test "a Medium post opened by its address: the feed, the post, then its responses" mediumPost
         ]
 
@@ -84,6 +103,7 @@ mediumPost () =
                         , nextCursor = Nothing
                         , state = Blogs.ListLoading
                         , wanted = Just "1a2b3c4d5e6f"
+                        , fromSearch = False
                         }
             }
 

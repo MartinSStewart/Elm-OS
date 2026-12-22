@@ -2,7 +2,6 @@ module Calculator exposing
     ( Entry(..)
     , Model
     , OutMsg(..)
-    , appSize
     , display
     , expression
     , format
@@ -15,6 +14,7 @@ module Calculator exposing
     , onTextInput
     , press
     , view
+    , windowSizes
     )
 
 {-| A basic calculator: digits, a decimal point, + − × ÷, ±, delete, clear and equals.
@@ -34,6 +34,8 @@ import Calculator.Types
 import Color
 import Coord exposing (Coord)
 import Keyboard
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity
 import Sprite
 import Ui
@@ -574,26 +576,14 @@ gap =
     4
 
 
-buttonSize : Coord Units.UiPixels
-buttonSize =
-    Coord.xy 48 (Quantity.unwrap (Sprite.lineHeight Sprite.Big) + 6)
-
-
 sans : Sprite.Font
 sans =
     Sprite.Sans Sprite.Regular
 
 
-{-| Four buttons and the gaps between them.
--}
-width : Int
-width =
-    4 * Coord.xRaw buttonSize + 3 * gap
-
-
-appSize : App.Limits
-appSize =
-    App.fixed (Ui.size (view UiId.DummyId False init))
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.EighthScreen []
 
 
 {-| What the calculator asks of the OS.
@@ -725,8 +715,28 @@ onTextInput _ _ _ model =
 {-| The calculator's App. `focused` when keys go to it: then its display has the
 focus colour around it.
 -}
-view : UiId -> Bool -> Model -> Ui.Element UiId
-view closeApp focused model =
+view : Bool -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view focused windowSize model =
+    Ui.elWithId (UiId.Calculator Calculator.Types.Panel)
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (App.smallWindow
+            { title = "Calculator", size = windowSize }
+            (\size ->
+                let
+                    number : Ui.Element UiId
+                    number =
+                        displayBox focused (Coord.xRaw size) model
+                in
+                Ui.column gap
+                    (number :: keypad (size |> Coord.minus (Coord.xy 0 (Coord.yRaw (Ui.size number) + gap))) model)
+            )
+        )
+
+
+{-| What is typed or worked out so far, this wide.
+-}
+displayBox : Bool -> Int -> Model -> Ui.Element UiId
+displayBox focused width model =
     let
         displayPadding =
             6
@@ -750,34 +760,22 @@ view closeApp focused model =
 
             else
                 line Sprite.Small Color.textColor (Sprite.ellipsis Sprite.Small sans (Units.ui inner) big)
-
-        displayBox =
-            Ui.el
-                { pad = Ui.padXY displayPadding 4
-                , style =
-                    Ui.BorderAndFill
-                        { borderWidth = 2
-                        , borderColor =
-                            if focused then
-                                Color.focusedUiColor
-
-                            else
-                                Color.outlineColor
-                        , fillColor = Color.fillColor3
-                        }
-                }
-                (Ui.column 0 [ line Sprite.Small Color.dimTextColor (expression model), bigLine ])
-
-        title =
-            Ui.leftAndRight (Units.ui width)
-                (Ui.text "Calculator")
-                (Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "×"))
     in
-    Ui.elWithId (UiId.Calculator Calculator.Types.Panel)
-        { pad = Ui.padXY 8 8
-        , style = Ui.windowBorderAndFill
+    Ui.el
+        { pad = Ui.padXY displayPadding 4
+        , style =
+            Ui.BorderAndFill
+                { borderWidth = 2
+                , borderColor =
+                    if focused then
+                        Color.focusedUiColor
+
+                    else
+                        Color.outlineColor
+                , fillColor = Color.fillColor3
+                }
         }
-        (Ui.column gap (title :: displayBox :: List.map (keyRow model) keys))
+        (Ui.column 0 [ line Sprite.Small Color.dimTextColor (expression model), bigLine ])
 
 
 keys : List (List ( Calculator.Types.Key, String, Int ))
@@ -790,10 +788,29 @@ keys =
     ]
 
 
+{-| The rows of buttons, sharing this much room evenly.
+-}
+keypad : Coord Units.UiPixels -> Model -> List (Ui.Element UiId)
+keypad size model =
+    let
+        rows : Int
+        rows =
+            List.length keys
+
+        -- A row has four columns.
+        buttonSize : Coord Units.UiPixels
+        buttonSize =
+            Coord.xy
+                ((Coord.xRaw size - 3 * gap) // 4)
+                ((Coord.yRaw size - (rows - 1) * gap) // rows)
+    in
+    List.map (keyRow buttonSize model) keys
+
+
 {-| A row of buttons; the third number is how many columns a button spans.
 -}
-keyRow : Model -> List ( Calculator.Types.Key, String, Int ) -> Ui.Element UiId
-keyRow model row =
+keyRow : Coord Units.UiPixels -> Model -> List ( Calculator.Types.Key, String, Int ) -> Ui.Element UiId
+keyRow buttonSize model row =
     Ui.row
         gap
         (List.map

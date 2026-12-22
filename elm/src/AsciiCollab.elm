@@ -21,6 +21,7 @@ module AsciiCollab exposing
     , webSocketOpened
     , webSocketsOpen
     , wheel
+    , windowSizes
     )
 
 {-| ascii-collab.app (github.com/MartinSStewart/ascii-collab) in Elm OS: an endless grid
@@ -65,6 +66,8 @@ import Dict
 import Effect exposing (Effect)
 import Hex
 import Keyboard
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity(..))
 import SeqSet
 import Sprite
@@ -873,8 +876,13 @@ localChange change model =
 -- VIEW
 
 
-view : UiId -> Coord Units.UiPixels -> Bool -> Model -> Ui.Element UiId
-view closeApp screen focused model =
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen, Layout.EighthScreen ]
+
+
+view : Coord Units.UiPixels -> Bool -> Model -> Ui.Element UiId
+view screen focused model =
     let
         ( cols, rows ) =
             gridSize screen
@@ -907,15 +915,11 @@ view closeApp screen focused model =
         place =
             String.fromInt (Coord.xRaw model.viewPoint) ++ ", " ++ String.fromInt (Coord.yRaw model.viewPoint)
 
-        buttons : Ui.Element UiId
-        buttons =
-            Ui.row
-                8
-                [ Ui.button
-                    { id = UiId.AsciiCollab AsciiCollab.Types.StartButton, pad = Ui.padXY 6 3 }
-                    (Ui.text "Start (Home)")
-                , Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close")
-                ]
+        startButton : Ui.Element UiId
+        startButton =
+            Ui.button
+                { id = UiId.AsciiCollab AsciiCollab.Types.StartButton, pad = Ui.padXY 6 3 }
+                (Ui.text "Start (Home)")
     in
     Ui.el2
         { pad = Ui.padXY pad pad, style = Ui.windowBorderAndFill }
@@ -926,9 +930,9 @@ view closeApp screen focused model =
                 (Ui.ellipsisText2
                     { color = Color.textColor, font = Sprite.Sans Sprite.Regular }
                     ("ascii-collab.app at " ++ place ++ ": " ++ status)
-                    { width = Just (cols * charWidth - Coord.xRaw (Ui.size buttons) - 8), height = Nothing }
+                    { width = Just (cols * charWidth - Coord.xRaw (Ui.size startButton) - 8), height = Nothing }
                 )
-                buttons
+                startButton
             , Ui.elWithId
                 (UiId.AsciiCollab AsciiCollab.Types.GridArea)
                 { pad = Ui.noPadding, style = Ui.NoBorderOrFill }

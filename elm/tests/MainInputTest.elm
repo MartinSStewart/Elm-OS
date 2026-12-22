@@ -78,6 +78,29 @@ typedInEditor newerApps =
         |> .text
 
 
+{-| Opens Paint from the app list: P, A, I, N, T, Enter.
+-}
+openPaint : Main.Model -> Main.Model
+openPaint model =
+    send
+        (List.concatMap
+            (\key -> [ HostMessage.Key key True False, HostMessage.Key key False False ])
+            [ 25, 30, 23, 49, 20, 28 ]
+        )
+        { model | showAppList = True }
+
+
+{-| The apps open after a right click at this place, with or without the app list shown.
+-}
+rightClick : Int -> Int -> Main.Model -> Bool -> List UiId.App
+rightClick x y model showAppList =
+    (send
+        [ HostMessage.Mouse x y, HostMessage.Button 1 True, HostMessage.Button 1 False ]
+        { model | showAppList = showAppList }
+    ).appDisplays
+        |> SeqDict.keys
+
+
 suite : Test
 suite =
     Test.describe "Which app input reaches"
@@ -92,4 +115,29 @@ suite =
                 typedInEditor [ UiId.CodeApp, UiId.PaintApp, UiId.HackerNewsApp, UiId.WebViewerApp, UiId.VectorEditorApp ]
                     |> Expect.equal ""
             )
+        , Test.test "opening an app closes the oldest one when they can't all have a window"
+            (\_ ->
+                (withApps [ UiId.DebugApp, UiId.VectorEditorApp ] |> openPaint).appDisplays
+                    |> SeqDict.keys
+                    |> Expect.equal [ UiId.VectorEditorApp, UiId.PaintApp ]
+            )
+        , Test.test "an app that can be smaller makes room for a new one, and isn't closed"
+            (\_ ->
+                (withApps [ UiId.HackerNewsApp, UiId.CalculatorApp ] |> openPaint).appDisplays
+                    |> SeqDict.keys
+                    |> Expect.equal [ UiId.HackerNewsApp, UiId.CalculatorApp, UiId.PaintApp ]
+            )
+        , Test.test "with the app list shown, a right click on a window closes that app only"
+            (\_ ->
+                -- The Debug app has the left half, and the calculator is right of it.
+                rightClick 20 700 (withApps [ UiId.DebugApp, UiId.CalculatorApp ]) True
+                    |> Expect.equal [ UiId.CalculatorApp ]
+            )
+        , Test.test "with the app list shown, a right click where there is no window closes nothing"
+            (\_ ->
+                rightClick 1260 780 (withApps [ UiId.DebugApp, UiId.CalculatorApp ]) True
+                    |> Expect.equal [ UiId.DebugApp, UiId.CalculatorApp ]
+            )
+        , Test.test "without the app list, a right click closes nothing"
+            (\_ -> rightClick 20 700 (withApps [ UiId.DebugApp ]) False |> Expect.equal [ UiId.DebugApp ])
         ]

@@ -1,5 +1,5 @@
-# Writes elm/tests/ImageDecodeTest.elm: small PNG and JPEG files made by Pillow, with the
-# pixels Pillow reads from them, for Png.elm and Jpeg.elm to match.
+# Writes elm/tests/ImageDecodeTest.elm: small PNG, JPEG and WebP files made by Pillow, with the
+# pixels Pillow reads from them, for Png.elm, Jpeg.elm and WebP.elm to match.
 #   usage: python3 -I scripts/make-image-decode-test.py elm/tests/ImageDecodeTest.elm
 import io, math, sys
 from PIL import Image
@@ -104,13 +104,27 @@ b = io.BytesIO(); smooth_rgb().save(b, "JPEG", quality=50); data = bytearray(b.g
 sof = data.index(b"\xff\xc0")
 data[sof + 5 : sof + 9] = b"\xff\xff\xff\xff"
 cases.append(("jpeg 65535x65535", bytes(data), None, "JPEG too big", W, H, 1000))
-out = ["module ImageDecodeTest exposing (suite)", "", "{-| Pictures made by Python's Pillow (scripts/make-image-decode-test.py), with the pixels Pillow reads", "from them.", "-}", "", "import Array exposing (Array)", "import Bytes exposing (Bytes)", "import Bytes.Encode", "import Expect", "import Jpeg", "import Png", "import Test exposing (Test)", "", ""]
+# WebP: lossy ones have to match to the last bit too, as Vp8.elm rounds the way libwebp does.
+def webp(name, im, **kw):
+    b = io.BytesIO(); im.save(b, "WEBP", **kw); data = b.getvalue()
+    assert (b"VP8L" in data) == kw.get("lossless", False)
+    back = Image.open(io.BytesIO(data)).convert("RGBA")
+    cases.append((name, data, list(back.get_flattened_data()), 0, W, H, 1000))
+webp("webp lossy", smooth_rgb(), quality=75)
+webp("webp lossy noise", noise_rgb(), quality=100)
+webp("webp lossy, smoothed a lot", noise_rgb(), quality=5)
+webp("webp lossy with alpha", rgba_img(), quality=80)
+webp("webp lossless", rgba_img(), lossless=True)
+webp("webp animation's first picture", smooth_rgb(), save_all=True, append_images=[noise_rgb()], quality=60)
+b = io.BytesIO(); smooth_rgb().save(b, "WEBP", quality=75); data = b.getvalue()
+cases.append(("webp cut short", data[: len(data) // 2], None, "WebP cut short", W, H, 1000))
+out = ["module ImageDecodeTest exposing (suite)", "", "{-| Pictures made by Python's Pillow (scripts/make-image-decode-test.py), with the pixels Pillow reads", "from them.", "-}", "", "import Array exposing (Array)", "import Bytes exposing (Bytes)", "import Bytes.Encode", "import Expect", "import Jpeg", "import Png", "import Test exposing (Test)", "import WebP", "", ""]
 out.append("suite : Test")
 out.append("suite =")
-out.append('    Test.describe "Png and Jpeg"')
+out.append('    Test.describe "Png, Jpeg and WebP"')
 lines = []
 for i, (name, data, pixels, tol, w, h, limit) in enumerate(cases):
-    dec = f"Jpeg.decode {limit}" if name.startswith("jpeg") else f"Png.decode {limit}"
+    dec = {"jpeg": "Jpeg.decode", "png": "Png.decode", "webp": "WebP.picture"}[name.split()[0]] + f" {limit}"
     if pixels is None:
         lines.append(f'Test.test "{name} is refused" (\\_ -> {dec} (bytes file{i}) |> Result.map (\\_ -> ()) |> Expect.equal (Err "{tol}"))')
     else:

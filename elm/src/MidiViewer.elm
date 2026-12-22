@@ -12,7 +12,6 @@ module MidiViewer exposing
     , init
     , inputStyle
     , isMediaPath
-    , limits
     , listed
     , loadSong
     , onAppClose
@@ -30,6 +29,7 @@ module MidiViewer exposing
     , stopSeeking
     , testFact
     , view
+    , windowSizes
     )
 
 {-| The MIDI app: what is being played on a piano keyboard plugged in by USB, live. An
@@ -62,11 +62,13 @@ import Effect exposing (Effect)
 import Json.Encode
 import Keyboard
 import LargeData
+import Layout
 import MidiViewer.Midi
 import MidiViewer.MidiFile
 import MidiViewer.Piano
 import MidiViewer.Songs
 import MidiViewer.Types
+import Nonempty exposing (Nonempty(..))
 import Sprite
 import TextInput
 import Time
@@ -1087,17 +1089,17 @@ bytesToList bytes =
 -- VIEW
 
 
-limits : App.Limits
-limits =
-    { min = Coord.xy 420 260, preferred = Coord.xy 1920 1080, max = Coord.xy 1920 1080 }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen, Layout.EighthScreen ]
 
 
 {-| The window, `size` big, at wall-clock time `now` (the last frame's).
 -}
-view : UiId -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp size now model =
+view : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view size now model =
     App.smallWindow
-        { title = "MIDI", close = closeApp, size = size }
+        { title = "MIDI", size = size }
         (rows now model)
 
 

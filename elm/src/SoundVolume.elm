@@ -2,7 +2,10 @@ module SoundVolume exposing
     ( Model
     , apply
     , init
+    , initAt
     , percentText
+    , setLevel
+    , shownLevel
     , step
     , toggleMute
     , view
@@ -12,6 +15,8 @@ module SoundVolume exposing
 and it scales everything the program plays (Main.audio) before the audio process mixes
 it (AudioMix.elm). The sound card's own mixer stays where host/init/src/alsa.rs puts
 it, at its loudest, so this is the only volume there is.
+
+The Game Boy app has one of these of its own, for its games' sound, which this one scales too.
 
   - Steps of 5%. The loudness follows the level's cube, as PulseAudio's volume does:
     a straight line in level is closer to a straight line in how loud it sounds than
@@ -47,7 +52,14 @@ type alias Model =
 
 init : Model
 init =
-    { level = 0.6, muted = False, lastAdjusted = Nothing, gainBefore = gain { level = 0.6, muted = False } }
+    initAt 0.6
+
+
+{-| A volume that starts at this level (0 to 1).
+-}
+initAt : Float -> Model
+initAt level =
+    { level = level, muted = False, lastAdjusted = Nothing, gainBefore = gain { level = level, muted = False } }
 
 
 {-| A volume key or button: one step up (1) or down (-1), on a grid of 5% steps.
@@ -67,7 +79,14 @@ step now direction model =
             else
                 toFloat (ceiling (steps - 0.001) - 1) / stepsPerFull
     in
-    { level = clamp 0 1 next
+    setLevel now next model
+
+
+{-| Sets it to this level (0 to 1, others go to the nearest end), as a slider does.
+-}
+setLevel : Maybe Time.Posix -> Float -> Model -> Model
+setLevel now level model =
+    { level = clamp 0 1 level
     , muted = False
     , lastAdjusted = now
     , gainBefore = currentGain now model
@@ -112,6 +131,17 @@ percentText model =
         String.fromInt (round (model.level * 100)) ++ "%"
 
 
+{-| Where a slider shows it: 0 while muted.
+-}
+shownLevel : Model -> Float
+shownLevel model =
+    if model.muted then
+        0
+
+    else
+        model.level
+
+
 {-| The slider at the bottom of the screen, for a few seconds after a change.
 -}
 view : Coord Units.UiPixels -> Time.Posix -> Model -> ( Coord Units.UiPixels, Ui.Element id )
@@ -122,12 +152,7 @@ view windowSize time model =
                 windowSize
                 time
                 { lastAdjusted = lastAdjusted
-                , level =
-                    if model.muted then
-                        0
-
-                    else
-                        model.level
+                , level = shownLevel model
                 , text =
                     if model.muted then
                         "Muted"

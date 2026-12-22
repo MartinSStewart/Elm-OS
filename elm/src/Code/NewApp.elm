@@ -50,10 +50,11 @@ type alias Names =
 
 
 {-| Makes the app called `name`, given the text of Main and UiId, and the names of every
-module there is, the packages' too, as an app can't have those. The error says what to do
-about it.
+module there is, the packages' too, as an app can't have those. `changedHere` are the modules
+with local changes, which a place that can't be found is likely to come from. The error says
+what to do about it.
 -}
-create : { main : String, uiId : String, moduleNames : List String } -> String -> Result String NewApp
+create : { main : String, uiId : String, moduleNames : List String, changedHere : List String } -> String -> Result String NewApp
 create modules name =
     let
         main_ : List String
@@ -79,9 +80,25 @@ create modules name =
                             ]
                         }
                     )
-                    (wireMain names (appIdVariants uiId) (variantsOf "App" uiId) main_ |> Result.andThen (parsed "Main"))
-                    (wireUiId names uiId |> Result.andThen (parsed "UiId"))
+                    (wireMain names (appIdVariants uiId) (variantsOf "App" uiId) main_ |> Result.andThen (parsed "Main") |> Result.mapError (withLocalChanges modules.changedHere))
+                    (wireUiId names uiId |> Result.andThen (parsed "UiId") |> Result.mapError (withLocalChanges modules.changedHere))
             )
+
+
+{-| The problem with wiring an app up, and that local changes to Main or UiId may be why: they
+can be from before the way apps are wired up last changed.
+-}
+withLocalChanges : List String -> String -> String
+withLocalChanges changedHere problem =
+    case List.filter (\name -> List.member name changedHere) [ "Main", "UiId" ] of
+        [] ->
+            problem
+
+        changed ->
+            problem
+                ++ " There are local changes to "
+                ++ String.join " and " changed
+                ++ ", which may be the cause. Reverting them may fix it."
 
 
 {-| A new module's text, formatted (which puts its imports in order, wherever its own name comes).
@@ -331,8 +348,8 @@ wireMain names uiIdVariants appVariants lines =
             (onApp "appConfig"
                 [ "        " ++ app ++ " ->"
                 , "            { name = \"" ++ names.title ++ "\""
-                , "            , view = \\size -> " ++ names.module_ ++ ".view closeButton size model." ++ names.field
-                , "            , limits = " ++ names.module_ ++ ".limits"
+                , "            , view = \\size -> " ++ names.module_ ++ ".view size model." ++ names.field
+                , "            , sizes = " ++ names.module_ ++ ".windowSizes"
                 , "            }"
                 ]
             )
@@ -422,7 +439,6 @@ appModule names =
     ( Model
     , OutMsg(..)
     , init
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -430,6 +446,7 @@ appModule names =
     , onTextInput
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The @title app. So far it is what every new app starts as: a text box, and a button that
@@ -439,6 +456,8 @@ shows what was typed in it.
 import @Module.Types
 import App
 import Coord exposing (Coord)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Sprite
 import TextInput
 import Ui
@@ -520,11 +539,11 @@ onTextInput _ id text model =
 -- VIEW
 
 
-{-| How big the window can be.
+{-| How big the window can be: one or more of Layout.Size's.
 -}
-limits : App.Limits
-limits =
-    App.fixed (Coord.xy 400 110)
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.EighthScreen []
 
 
 {-| How the text box looks (Main reads it to select text with the mouse).
@@ -534,10 +553,10 @@ textInputStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 250, masked = False }
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : Coord Units.UiPixels -> Model -> Ui.Element UiId
+view windowSize model =
     App.smallWindow
-        { title = "@title", close = closeApp, size = windowSize }
+        { title = "@title", size = windowSize }
         (\\size ->
             Ui.column
                 8

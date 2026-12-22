@@ -3,7 +3,6 @@ module Code exposing
     , OutMsg(..)
     , actionsKey
     , afterEvent
-    , appSize
     , awaitedCommit
     , buildUpdate
     , changeDrawings
@@ -47,6 +46,7 @@ module Code exposing
     , uncommittedChanges
     , uncommittedModules
     , view
+    , windowSizes
     )
 
 {-| The Code app: Elm OS's own Elm modules, coloured as code (ElmSyntax.elm), to read
@@ -98,6 +98,8 @@ import History.Diff
 import Json.Encode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import Set exposing (Set)
@@ -1020,6 +1022,7 @@ createApp boxStyle uiState model =
             { main = textOf "Main"
             , uiId = textOf "UiId"
             , moduleNames = moduleNames saved.saved ++ Set.toList packageModules
+            , changedHere = SeqDict.keys saved.saved
             }
             (inputText Code.Types.NewAppInput uiState)
     of
@@ -3239,14 +3242,9 @@ load name uiState model =
 -- VIEW
 
 
-{-| How big the window can be.
--}
-appSize : App.Limits
-appSize =
-    { min = Coord.xy (sidebarWidth + 400) 250
-    , preferred = Coord.xy 900 (chrome + 30 * lineHeight)
-    , max = Coord.xy 1600 100000
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
 lineHeight : Int
@@ -3313,8 +3311,7 @@ build went. `input` is the text box's model, and `moveTarget` what is typed in t
 menu's box for the module to move to.
 -}
 view :
-    UiId
-    -> Ui.LazyCache UiId
+    Ui.LazyCache UiId
     -> Coord Units.UiPixels
     -> CodeEditor.Model
     -> String
@@ -3325,7 +3322,7 @@ view :
     -> TypeCheck.TypeCheckCache
     -> Model
     -> Ui.Element UiId
-view closeApp lazyCache windowSize input moveTarget searchTyped running switchingTo codeFocused typeCheck model =
+view lazyCache windowSize input moveTarget searchTyped running switchingTo codeFocused typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -3336,9 +3333,6 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
 
         button id label =
             Ui.button { id = UiId.Code id, pad = Ui.padXY 6 3 } (Ui.text label)
-
-        closeButton =
-            Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close")
 
         ( line, column ) =
             CodeEditor.cursorLineAndColumn input
@@ -3467,19 +3461,17 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
         buttons =
             case ( model.showErrors, editing ) of
                 ( True, _ ) ->
-                    [ button Code.Types.ErrorsCloseButton "Back to code", closeButton ]
+                    [ button Code.Types.ErrorsCloseButton "Back to code" ]
 
                 ( False, Nothing ) ->
                     if model.committing then
-                        [ button Code.Types.CommitCloseButton "Back to code"
-                        , closeButton
-                        ]
+                        [ button Code.Types.CommitCloseButton "Back to code" ]
 
                     else if model.newApp /= Nothing then
-                        [ button Code.Types.NewAppCloseButton "Back to code", closeButton ]
+                        [ button Code.Types.NewAppCloseButton "Back to code" ]
 
                     else
-                        buildButton ++ [ closeButton ]
+                        buildButton
 
                 ( False, Just name ) ->
                     (if unsaved then
@@ -3502,7 +3494,6 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                                 []
                            )
                         ++ buildButton
-                        ++ [ closeButton ]
 
         boxHeight =
             Units.ui (Coord.yRaw (CodeEditor.size boxStyle))

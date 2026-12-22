@@ -1,12 +1,17 @@
-module About exposing (Info, OutMsg(..), limits, onAppClose, onAppOpen, onClick, onKey, onTextInput, view)
+module About exposing (Info, OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onTextInput, view, windowSizes)
 
 {-| The About app: what Elm OS is, and what it is running on.
 -}
 
 import App
+import Coord exposing (Coord)
+import Layout
+import Nonempty exposing (Nonempty(..))
+import Quantity
 import Sprite
 import Ui
 import UiId exposing (UiId)
+import Units
 
 
 {-| What the host says about this computer, where it has said.
@@ -20,70 +25,58 @@ type alias Info =
     }
 
 
-{-| The app's window size, from a view with nothing known, once.
--}
-limits : App.Limits
-limits =
-    App.fixed
-        (Ui.size
-            (view
-                UiId.DummyId
-                { commit = Nothing, kernel = Nothing, cpu = Nothing, memTotalMb = Nothing, graphics = Nothing }
-            )
-        )
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.EighthScreen []
 
 
-view : UiId -> Info -> Ui.Element UiId
-view closeApp info =
+view : Coord Units.UiPixels -> Info -> Ui.Element UiId
+view windowSize info =
     let
-        valueWidth =
-            App.em 26
-
-        line label value =
+        line label value size =
             Ui.row
                 0
-                [ Ui.left (App.em 5) (Ui.text label), Ui.text (Sprite.ellipsis App.bodySize App.sans valueWidth value) ]
+                [ Ui.left (App.em 5) (Ui.text label)
+                , Ui.text (Sprite.ellipsis App.bodySize App.sans (Coord.x size |> Quantity.minus (App.em 5)) value)
+                ]
 
         orUnknown =
             Maybe.withDefault "?"
     in
-    Ui.el
-        { pad = Ui.padXY 12 10
-        , style = Ui.windowBorderAndFill
-        }
-        (Ui.column
-            4
-            [ Ui.leftAndRight
-                (App.em 31)
-                (App.heading "Elm OS")
-                (Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close"))
-            , Ui.text "A Linux kernel that boots straight into one Elm program."
-            , Ui.text ""
-            , line "Version" (orUnknown info.commit)
-            , line "Kernel" (orUnknown info.kernel)
-            , line "CPU" (orUnknown info.cpu)
-            , line "Memory"
-                (case info.memTotalMb of
-                    Just mb ->
-                        String.fromFloat (toFloat (round (toFloat mb / 1024 * 10)) / 10) ++ " GB"
+    App.smallWindow
+        { title = "Elm OS", size = windowSize }
+        (\size ->
+            Ui.column
+                4
+                [ Ui.text (Sprite.wrap App.bodySize App.sans (Coord.x size) "A Linux kernel that boots straight into one Elm program.")
+                , Ui.text ""
+                , line "Version" (orUnknown info.commit) size
+                , line "Kernel" (orUnknown info.kernel) size
+                , line "CPU" (orUnknown info.cpu) size
+                , line "Memory"
+                    (case info.memTotalMb of
+                        Just mb ->
+                            String.fromFloat (toFloat (round (toFloat mb / 1024 * 10)) / 10) ++ " GB"
 
-                    Nothing ->
-                        "?"
-                )
-            , line "Graphics"
-                (orUnknown info.graphics)
-            , Ui.text ""
-            , Ui.text
-                (Sprite.wrap App.bodySize
-                    App.sans
-                    (App.em 31)
-                    ("The Elm program is compiled to native code by eco (github.com/eco-lang/eco-compiler). "
-                        ++ "The UI framework and the debug app's pixel font are from town-collab. "
-                        ++ "Text is in Noto Sans (SIL Open Font License), emoji are Twemoji's (CC-BY 4.0). "
-                        ++ "Weather: open-meteo.com, location: geojs.io."
+                        Nothing ->
+                            "?"
                     )
-                )
-            ]
+                    size
+                , line "Graphics"
+                    (orUnknown info.graphics)
+                    size
+                , Ui.text ""
+                , Ui.text
+                    (Sprite.wrap App.bodySize
+                        App.sans
+                        (Coord.x size)
+                        ("The Elm program is compiled to native code by eco (github.com/eco-lang/eco-compiler). "
+                            ++ "The UI framework and the debug app's pixel font are from town-collab. "
+                            ++ "Text is in Noto Sans (SIL Open Font License), emoji are Twemoji's (CC-BY 4.0). "
+                            ++ "Weather: open-meteo.com, location: geojs.io."
+                        )
+                    )
+                ]
         )
 
 

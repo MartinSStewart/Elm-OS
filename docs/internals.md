@@ -68,7 +68,7 @@ The details behind the short overview in the [README](../README.md).
 appends every message it sends Elm to a log on the data disk before sending it, numbered (the
 bytes it sends, so Elm encodes nothing per message), and now and then (at start, when the
 messages since the last one add up to 256 KB, and before powering off or restarting) Elm writes
-the whole Model as a snapshot with the number of the last message it has, and the host drops
+the Model as a snapshot (only what changed since the one before is encoded and written) with the number of the last message it has, and the host drops
 the logged messages up to there. At start Elm loads the snapshot and asks the host for the
 logged messages after it, and replays them through `update`. This works because `update` is
 deterministic: time (`HostMessage.Tick`, `Frame`), input and every answer from the host arrive as
@@ -79,14 +79,25 @@ Drawing is left out of `update` (`Main.draw`), so replaying is quick.
   and `build/data-qemu.img` in QEMU. `host/init/src/persist.rs` waits up to 5 s for it at start
   (a USB stick appears a second or two after boot; `ELMOS_DATA_WAIT` on the kernel command line
   changes that), mounts it at `/data` and tells Elm. Without one, nothing is saved.
-- **Files:** `/data/snapshot` is its length in bytes, its CRC-32 and then the Model in Lamdera's
-  Wire3 bytes (see below), ending in a newline.
+- **Pieces:** a snapshot is the Model in Lamdera's Wire3 bytes (see below), cut into pieces of
+  up to about 256 KB (`elm/src/Pieces.elm`). Elm keeps the Model of the last snapshot it wrote, and
+  a part of the Model that is `==` to what it was then isn't encoded: Elm only says that its
+  pieces are the same as before. `tools/wire` generates, for each of the Model's types that can
+  be big, the `w3_split_T` function that does this. The pieces of one snapshot, joined up, are
+  exactly what encoding the Model whole gives, so reading a snapshot and migrating it know
+  nothing of pieces. Values with a `LargeData` in them are encoded every time, because encoding
+  is how `LargeData` finds the files a snapshot needs. After a restart the first snapshot is
+  encoded whole, but the host writes only the pieces it doesn't have.
+- **Files:** `/data/snapshot` lists the pieces, with a CRC-32 of its own
+  (`host/common/src/pieces.rs`). A piece of 32 KB or more is a file in `/data/pieces`, named by its
+  SHA-256; smaller ones are in the list itself.
   `/data/log` is binary (`host/common/src/msglog.rs`): each entry has its length, CRC-32 and
   number. Either way a write cut short by a power cut is recognised and ignored, along with
   anything after it. Messages the snapshot already has are skipped by their numbers.
-- **Writes:** one host thread does them, in order. A snapshot goes to a new file, which is
-  fsynced and renamed over the old one, and only then is the log trimmed (rewritten the same
-  way). Log appends are fsynced within a second (a USB stick is slow to fsync and wears), so a
+- **Writes:** one host thread does them, in order. A snapshot's new pieces are fsynced
+  first; then the list goes to a new file, which is fsynced and renamed over the old one; and
+  only then is the log trimmed (rewritten the same way) and are the pieces deleted that no
+  snapshot file names. So a power cut leaves the old snapshot or the new one, whole. Log appends are fsynced within a second (a USB stick is slow to fsync and wears), so a
   power cut loses at most the last second.
 - **HTTP requests in flight:** a request doesn't outlive the host, so the snapshot keeps the ids
   of requests not yet answered (worked out from the logged messages, so no extra write before each
@@ -116,9 +127,13 @@ Evergreen does, so a Model saved by an older build is migrated rather than lost:
    Dicts, Maybes and the like); where it can't (a new field, a variant that's gone, a type that
    changed) it writes `Unimplemented`, which doesn't compile.
 3. Replace each `Unimplemented`. The migration can call the program's own code as it is now,
-   frozen: `Evergreen.V<n+1>.HackerNews.init`, say, rather than a copy written out by hand. Then
-   run `make migration` again: while version n+1 isn't committed, it copies the program again from
+   frozen: `Evergreen.V<n+1>.HackerNews.init`, say, rather than a copy written out by hand. The
+   starting values of the types that changed or are new are there already: every value whose
+   signature is just the type (`init : Model`), in the type's own module or its parent
+   (`VectorEditor` for `VectorEditor.Types`), with what it uses. Then run
+   `make migration` again: while version n+1 isn't committed, it copies the program again from
    the code as it is now, with whatever the migration calls, and leaves the migration as it is.
+   Starting values the migration doesn't use go once it has no `Unimplemented` left.
 4. Build, and commit the change, the frozen version and the migration together. Run
    `make check-migration` (or `make check`) before committing: a commit without its migration
    fails CI, so `deployed` doesn't move to it.

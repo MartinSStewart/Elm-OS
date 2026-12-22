@@ -13,6 +13,7 @@ import Main
 import Network
 import Network.Types
 import Persist
+import Pieces
 import Test exposing (Test)
 import Time
 import Unsafe
@@ -66,6 +67,9 @@ with its number), the number of the last message logged, and other files by path
 type alias Host =
     { snapshot : Maybe Bytes
 
+    -- The pieces of the last snapshot written, by their numbers.
+    , pieces : Dict Int Bytes
+
     -- The snapshot file is cut short or isn't its CRC-32 (the host checks them).
     , damaged : Bool
     , log : List ( Int, HostIn )
@@ -76,7 +80,7 @@ type alias Host =
 
 emptyHost : Host
 emptyHost =
-    { snapshot = Nothing, damaged = False, log = [], last = 0, files = Dict.empty }
+    { snapshot = Nothing, pieces = Dict.empty, damaged = False, log = [], last = 0, files = Dict.empty }
 
 
 type alias State =
@@ -145,8 +149,31 @@ hostEffect upto effect ( answers, host ) =
             , host
             )
 
-        Effect.WriteSnapshot { data, seq } ->
-            ( answers, { host | snapshot = Just data, log = List.filter (\( n, _ ) -> n > seq) host.log } )
+        Effect.WriteSnapshot { pieces, seq } ->
+            let
+                stored : List ( Int, Maybe Bytes )
+                stored =
+                    List.map
+                        (\piece ->
+                            case piece of
+                                Pieces.New id data ->
+                                    ( id, Just data )
+
+                                Pieces.Again id ->
+                                    ( id, Dict.get id host.pieces )
+                        )
+                        pieces
+            in
+            ( answers
+            , { host
+                | snapshot =
+                    -- Nothing if a piece isn't one the host has.
+                    List.foldr (\( _, data ) rest -> Maybe.map2 (::) data rest) (Just []) stored
+                        |> Maybe.map (\all -> Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.bytes all)))
+                , pieces = List.filterMap (\( id, data ) -> Maybe.map (Tuple.pair id) data) stored |> Dict.fromList
+                , log = List.filter (\( n, _ ) -> n > seq) host.log
+              }
+            )
 
         Effect.WriteFile { path, data } ->
             ( answers, { host | files = Dict.insert path data host.files } )

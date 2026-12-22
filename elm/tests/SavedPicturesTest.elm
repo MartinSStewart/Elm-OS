@@ -3,7 +3,7 @@ module SavedPicturesTest exposing (suite)
 import Array
 import Bytes exposing (Bytes)
 import Bytes.Encode
-import Coord
+import Coord exposing (Coord)
 import Duration
 import Effect
 import Expect
@@ -13,11 +13,13 @@ import LargeData exposing (LargeData)
 import Length
 import Map
 import PictureInfo
+import PictureZoom
 import SavedPictures
 import Test exposing (Test)
 import Time
 import Ui
 import UiId exposing (UiId)
+import Units
 import WebViewer.Picture
 
 
@@ -52,6 +54,25 @@ suite =
                             [ \_ -> Expect.equal ( PictureInfo.Png, 3, 2 ) ( info.format, info.width, info.height )
                             , \_ -> Expect.equal ( Just "A title", Just "Zürich", Just "Bob" ) ( info.title, info.description, info.author )
                             , \_ -> Expect.equal (Just ( 473750, -85000, Just 400 )) (Maybe.map roundedLocation info.location)
+                            ]
+                            ()
+
+                    Nothing ->
+                        Expect.fail "not a picture"
+            )
+        , Test.test "reads a WebP's size and its Exif"
+            (\_ ->
+                case PictureInfo.read (bytes exifWebP) of
+                    Just info ->
+                        Expect.all
+                            [ \_ -> Expect.equal ( PictureInfo.WebP, 48, 32 ) ( info.format, info.width, info.height )
+                            , \_ -> Expect.equal ( Just "Pixel 9", Just "A tram" ) ( info.camera, info.description )
+                            , \_ -> Expect.equal PictureInfo.RightTop (PictureInfo.orientation (bytes exifWebP))
+                            , \_ ->
+                                -- The sizes of the ones that say nothing else are in the pixels' own headers.
+                                Expect.equal [ Just ( 32, 48 ), Just ( 32, 48 ) ]
+                                    (List.map (\file -> PictureInfo.read (bytes file) |> Maybe.map (\{ width, height } -> ( width, height ))) [ plainWebP, losslessWebP ])
+                            , \_ -> Expect.equal (Ok ( 48, 32 )) (WebViewer.Picture.decode 100 (bytes exifWebP) |> Result.map (\{ width, height } -> ( width, height )))
                             ]
                             ()
 
@@ -153,7 +174,7 @@ suite =
                     hovered : Int -> List UiId
                     hovered size =
                         Ui.triangles { size = Coord.xy size size, triangles = [] }
-                            |> SavedPictures.saveable SavedPictures.init source
+                            |> SavedPictures.saveable SavedPictures.init source { width = size, height = size }
                             |> Ui.hoverIdOnly Ui.init (Coord.xy (size - 10) 10)
                             |> List.map Tuple.first
 
@@ -164,6 +185,80 @@ suite =
                 Expect.equal
                     ( [ UiId.SavePictureButton source, UiId.SaveablePicture source.address ], [] )
                     ( hovered 200, hovered 20 )
+            )
+        , Test.test "a large picture has a Zoom button beside its Save button"
+            (\_ ->
+                let
+                    ids : Int -> List UiId
+                    ids decoded =
+                        List.range 0 39
+                            |> List.concatMap
+                                (\step ->
+                                    Ui.triangles { size = Coord.xy 200 200, triangles = [] }
+                                        |> SavedPictures.saveable SavedPictures.init source { width = decoded, height = decoded }
+                                        |> Ui.hoverIdOnly Ui.init (Coord.xy (step * 5) 10)
+                                        |> List.map Tuple.first
+                                )
+
+                    source : { address : String, description : String }
+                    source =
+                        { address = "https://example.com/a.png", description = "" }
+                in
+                Expect.equal ( True, False )
+                    ( List.member (UiId.ZoomPictureButton source) (ids 750), List.member (UiId.ZoomPictureButton source) (ids 200) )
+            )
+        , Test.test "zooming fetches the full-size picture, or else the one shown"
+            (\_ ->
+                let
+                    shown : String
+                    shown =
+                        "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel.jpg/250px-Tour_Eiffel.jpg"
+
+                    ( opened, fetch ) =
+                        PictureZoom.open UiId.WikipediaApp { address = shown, description = "Tower" } PictureZoom.init
+
+                    missing : Result () { status : Int, body : LargeData Bytes }
+                    missing =
+                        Ok { status = 404, body = LargeData.set (bytes "") }
+
+                    ( second, fetchShown ) =
+                        PictureZoom.gotHttpRequest 0 missing opened
+
+                    ( givenUp, nothing ) =
+                        PictureZoom.gotHttpRequest 0 missing second
+                in
+                Expect.equal
+                    ( [ PictureZoom.Fetch 0 "https://upload.wikimedia.org/wikipedia/commons/8/85/Tour_Eiffel.jpg" ]
+                    , [ PictureZoom.Fetch 0 shown ]
+                    , ( Just PictureZoom.Failed, [] )
+                    )
+                    ( fetch, fetchShown, ( Maybe.map .state givenUp.zoom, nothing ) )
+            )
+        , Test.test "a press beside a zoomed picture closes it, and one on it holds it"
+            (\_ ->
+                Expect.equal ( Just True, Nothing )
+                    ( (PictureZoom.press window (Coord.xy 500 300) (zoomedPicture ())).zoom |> Maybe.map .dragging
+                    , (PictureZoom.press window (Coord.xy 10 300) (zoomedPicture ())).zoom
+                    )
+            )
+        , Test.test "a zoomed picture dragged nearly off the window flies off, and is gone"
+            (\_ ->
+                let
+                    drag : Int -> PictureZoom.Model
+                    drag across =
+                        zoomedPicture ()
+                            |> PictureZoom.press window (Coord.xy 500 300)
+                            |> PictureZoom.dragged window (Coord.xy across 0)
+
+                    leaving : PictureZoom.Model -> Maybe Bool
+                    leaving model =
+                        Maybe.map (\zoom -> zoom.leaving /= Nothing) model.zoom
+                in
+                Expect.equal
+                    ( ( Just False, Just True ), ( Just True, Nothing ) )
+                    ( ( leaving (drag 300), leaving (drag 800) )
+                    , ( leaving (PictureZoom.onFrame 100 (drag 800)), (PictureZoom.onFrame 300 (drag -800)).zoom )
+                    )
             )
         , Test.test "the map goes to where a picture was taken"
             (\_ ->
@@ -180,6 +275,32 @@ suite =
                         Expect.fail error
             )
         ]
+
+
+{-| A 1000 x 600 window, which a zoomed 32 x 48 picture fills from 312 to 688 across.
+-}
+window : Coord Units.UiPixels
+window =
+    Coord.xy 1000 600
+
+
+{-| A function, so that its LargeData is made in the test that uses it.
+-}
+zoomedPicture : () -> PictureZoom.Model
+zoomedPicture () =
+    let
+        opened : PictureZoom.Model
+        opened =
+            PictureZoom.open UiId.WebViewerApp { address = "https://example.com/a.jpg", description = "" } PictureZoom.init
+                |> Tuple.first
+
+        fetched : PictureZoom.Model
+        fetched =
+            PictureZoom.gotHttpRequest 0 (Ok { status = 200, body = LargeData.set (bytes "") }) opened
+                |> Tuple.first
+    in
+    PictureZoom.gotDecoded 0 (Result.map .picture (WebViewer.Picture.study (bytes cameraJpeg))) fetched
+        |> Tuple.first
 
 
 {-| In ten-thousandths of a degree, and metres.
@@ -215,3 +336,24 @@ cameraJpeg =
 textPng : String
 textPng =
     "89504e470d0a1a0a0000000d49484452000000030000000208020000001216f14d0000000d744558745469746c650041207469746c65df7fd99100000017695458744465736372697074696f6e00000000005ac3bc726963681ae236330000000a74455874417574686f7200426f62e52e3ddc000000ec655849664d4d002a000000080005011a0005000000010000004a011b0005000000010000005201280003000000010002000002130003000000010001000088250004000000010000005a0000000000000048000000010000004800000001000700000001000000040203000000010002000000024e0000000002000500000003000000b40003000200000002570000000004000500000003000000cc0005000100000001000000000006000500000001000000e4000000000000002f0000000100000016000000010000001e0000000100000008000000010000001e0000000100000000000000010000019000000001be886a210000001a49444154789c05c18101002008c020ec72bd7c81107ac3de960f39840680c0a710710000000049454e44ae426082"
+
+
+{-| A lossy WebP file, 32 x 48 pixels, whose Exif says it has to be turned a quarter.
+-}
+exifWebP : String
+exifWebP =
+    "52494646a200000057454250565038580a000000080000001f00002f0000565038203a0000003003009d012a200030003ed166ac50a825a422a56801001a096700cb2c0f0a9a080000fee969111868d7ffe378fee53fc53e3fc79b3aba15640045584946420000004d4d002a000000080003010e0002000000070000003201100002000000080000003a0112000300000001000600000000000041207472616d0000506978656c203900"
+
+
+{-| A lossy WebP file without anything else in it, 32 x 48 pixels.
+-}
+plainWebP : String
+plainWebP =
+    "524946464600000057454250565038203a0000003003009d012a200030003ed166ac50a825a422a56801001a096700cb2c0f0a9a080000fee969111868d7ffe378fee53fc53e3fc79b3aba156400"
+
+
+{-| A lossless WebP file, 32 x 48 pixels.
+-}
+losslessWebP : String
+losslessWebP =
+    "524946461e000000574542505650384c110000002f1fc00b0007508f2297a7ff8188e87f0000"

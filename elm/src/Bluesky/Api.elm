@@ -378,8 +378,7 @@ decodeAuthor =
         labels
 
 
-{-| Bluesky's picture server answers with WebP, which Elm OS can't show, unless asked
-for a JPEG.
+{-| Bluesky's picture server answers with WebP unless asked for a JPEG, which is quicker to decode.
 -}
 jpeg : String -> String
 jpeg url =

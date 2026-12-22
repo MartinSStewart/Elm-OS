@@ -5,6 +5,7 @@ module MediaViewer exposing
     , dragged
     , init
     , itemAdded
+    , itemRemoved
     , keepInSight
     , onAppClose
     , onAppOpen
@@ -22,6 +23,7 @@ module MediaViewer exposing
     , stopSeeking
     , view
     , wheel
+    , windowSizes
     )
 
 {-| The media viewer app: a list of previews of the screenshots, screen recordings and pictures
@@ -52,8 +54,11 @@ import Effect
 import ImageCache
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
 import Length
 import MediaViewer.Types
+import Nonempty exposing (Nonempty(..))
+import PanZoom
 import PictureInfo
 import Quantity
 import SavedPictures
@@ -136,25 +141,9 @@ selectedPicture items model =
     Maybe.andThen (\index -> nth index (pictures items)) model.selected
 
 
-minZoom : Float
-minZoom =
-    1 / 32
-
-
-maxZoom : Float
-maxZoom =
-    32
-
-
-{-| How much each wheel click, or press of a zoom button, zooms.
--}
-zoomStep : Float
-zoomStep =
-    1.25
-
-
-
--- LAYOUT
+zoomLimits : PanZoom.Limits
+zoomLimits =
+    { min = 1 / 32, max = 32 }
 
 
 windowPadding : Int
@@ -195,7 +184,7 @@ listWidth =
 
 headerHeight : Int
 headerHeight =
-    Coord.yRaw (Ui.size (closeButton UiId.DummyId))
+    Coord.yRaw (Ui.size (headerButton MediaViewer.Types.DeleteButton "Delete"))
 
 
 {-| The row under the picture: a recording's Play button, seek bar and time, or when a
@@ -259,6 +248,26 @@ itemAdded { isOpen, scale, window } items model =
     else
         -- Its window has no size yet: `onAppOpen` picks the newest.
         { model | selected = Nothing }
+
+
+{-| The item at this place in the list (given as it was with it) was taken out by another app: the
+picture shown stays, unless it was that one.
+-}
+itemRemoved : { scale : Units.UiScale, window : Coord Units.UiPixels } -> List Item -> Int -> Model -> Model
+itemRemoved { scale, window } items index model =
+    case model.selected of
+        Just selected ->
+            if selected == index then
+                deleted scale window items index { model | deleting = False, dragging = False }
+
+            else if selected > index then
+                { model | selected = Just (selected - 1) }
+
+            else
+                model
+
+        Nothing ->
+            model
 
 
 {-| What the media viewer asks of the OS.
@@ -508,13 +517,13 @@ click scale window items id model =
             model
 
         MediaViewer.Types.ZoomInButton ->
-            zoomAbout (centre area) zoomStep model
+            PanZoom.zoomAbout zoomLimits (centre area) PanZoom.step model
 
         MediaViewer.Types.ZoomOutButton ->
-            zoomAbout (centre area) (1 / zoomStep) model
+            PanZoom.zoomAbout zoomLimits (centre area) (1 / PanZoom.step) model
 
         MediaViewer.Types.ActualSizeButton ->
-            zoomAbout (centre area) (1 / model.zoom) model
+            PanZoom.zoomAbout zoomLimits (centre area) (1 / model.zoom) model
 
         MediaViewer.Types.FitButton ->
             case selectedPicture items model of
@@ -720,20 +729,15 @@ zooms in for clicks up (positive), keeping the point under the mouse where it is
 -}
 wheel : Coord Units.UiPixels -> Int -> Model -> Model
 wheel mouse clicks model =
-    zoomAbout (toFloats mouse) (zoomStep ^ toFloat clicks) model
+    PanZoom.wheel zoomLimits (toFloats mouse) clicks model
 
 
 {-| Two fingers on the touchpad moved over the picture by this many UI pixels across and down,
-or they pinched by this factor (see HostMessage.Gesture): moves the picture the other way, as a
-viewport's content goes, or zooms it about the mouse.
+or they pinched by this factor (PanZoom.scrolled).
 -}
 scrolledBy : Coord Units.UiPixels -> ( Float, Float ) -> Float -> Model -> Model
-scrolledBy mouse ( dx, dy ) pinch model =
-    if pinch /= 1 then
-        zoomAbout (toFloats mouse) pinch model
-
-    else
-        { model | offset = Tuple.mapBoth (\x -> x - dx) (\y -> y - dy) model.offset }
+scrolledBy mouse delta pinch model =
+    PanZoom.scrolled zoomLimits (toFloats mouse) delta pinch model
 
 
 {-| Moves the picture back if none of it, or only a sliver, is left in its area. Takes the UI
@@ -782,7 +786,7 @@ stopDragging model =
 dragged : Coord Units.UiPixels -> Model -> Model
 dragged by model =
     if model.dragging then
-        { model | offset = Tuple.mapBoth ((+) (toFloat (Coord.xRaw by))) ((+) (toFloat (Coord.yRaw by))) model.offset }
+        PanZoom.moved (toFloats by) model
 
     else
         model
@@ -793,26 +797,14 @@ scale.
 -}
 fit : Units.UiScale -> Coord Units.UiPixels -> Picture -> Model -> Model
 fit scale window picture model =
-    let
-        area : Coord Units.UiPixels
-        area =
-            areaSize (Just picture) window
-
+    PanZoom.fit
+        zoomLimits
+        (toFloats (areaSize (Just picture) window))
         -- The picture's size in UI pixels of this screen at a zoom of 1.
-        ( w, h ) =
-            pictureSize picture
-                |> Tuple.mapBoth (\x -> x * uiPerScreenPixel scale) (\y -> y * uiPerScreenPixel scale)
-
-        ( areaW, areaH ) =
-            Coord.toTuple area |> Tuple.mapBoth toFloat toFloat
-
-        zoom =
-            clamp minZoom maxZoom (min (areaW / max 1 w) (areaH / max 1 h))
-    in
-    { model
-        | zoom = zoom
-        , offset = ( toFloat (round ((areaW - w * zoom) / 2)), toFloat (round ((areaH - h * zoom) / 2)) )
-    }
+        (pictureSize picture
+            |> Tuple.mapBoth (\x -> x * uiPerScreenPixel scale) (\y -> y * uiPerScreenPixel scale)
+        )
+        model
 
 
 {-| How many pixels a picture has across and down.
@@ -875,26 +867,6 @@ centre area =
     ( toFloat (Coord.xRaw area) / 2, toFloat (Coord.yRaw area) / 2 )
 
 
-{-| Zooms by a factor with the given point of the area staying where it is on the picture.
--}
-zoomAbout : ( Float, Float ) -> Float -> Model -> Model
-zoomAbout ( x, y ) factor model =
-    let
-        zoom =
-            clamp minZoom maxZoom (model.zoom * factor)
-
-        k =
-            zoom / model.zoom
-
-        ( offsetX, offsetY ) =
-            model.offset
-    in
-    { model
-        | zoom = zoom
-        , offset = ( toFloat (round (x - (x - offsetX) * k)), toFloat (round (y - (y - offsetY) * k)) )
-    }
-
-
 nth : Int -> List a -> Maybe a
 nth index list =
     List.drop index list |> List.head
@@ -904,11 +876,16 @@ nth index list =
 -- VIEW
 
 
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
+
+
 {-| The viewer's window, filling a window of the given size (UI pixels). The offset (minutes from
 UTC) is for the time the screenshot shown was taken.
 -}
-view : UiId -> Ui.LazyCache UiId -> Maybe Int -> Units.UiScale -> Maybe Time.Posix -> Coord Units.UiPixels -> List Item -> Model -> Ui.Element UiId
-view closeApp lazyCache utcOffsetMinutes scale now window items model =
+view : Ui.LazyCache UiId -> Maybe Int -> Units.UiScale -> Maybe Time.Posix -> Coord Units.UiPixels -> List Item -> Model -> Ui.Element UiId
+view lazyCache utcOffsetMinutes scale now window items model =
     let
         selected : Maybe Picture
         selected =
@@ -956,7 +933,7 @@ view closeApp lazyCache utcOffsetMinutes scale now window items model =
                     ]
                 )
                 (Ui.row gap
-                    ((case selectedItem items model of
+                    (case selectedItem items model of
                         Just _ ->
                             [ Ui.button
                                 { id = UiId.MediaViewer MediaViewer.Types.DeleteButton, pad = Ui.padXY 6 3 }
@@ -970,8 +947,6 @@ view closeApp lazyCache utcOffsetMinutes scale now window items model =
 
                         Nothing ->
                             []
-                     )
-                        ++ [ closeButton closeApp ]
                     )
                 )
     in
@@ -1080,6 +1055,9 @@ details utcOffsetMinutes height saved =
 
                 PictureInfo.Png ->
                     "PNG"
+
+                PictureInfo.WebP ->
+                    "WebP"
     in
     Ui.viewport
         { id = UiId.MediaViewer MediaViewer.Types.DetailsViewport, viewportHeight = Units.ui height }
@@ -1272,11 +1250,6 @@ seekBar width position length =
 headerButton : MediaViewer.Types.UiId -> String -> Ui.Element UiId
 headerButton id label =
     Ui.button { id = UiId.MediaViewer id, pad = Ui.padXY 6 3 } (text label)
-
-
-closeButton : UiId -> Ui.Element UiId
-closeButton closeApp =
-    Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (text "Close")
 
 
 text : String -> Ui.Element UiId

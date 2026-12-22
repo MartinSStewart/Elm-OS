@@ -9,6 +9,7 @@ module TextInputMultiline exposing
     , mouseUp
     , overScrollbar
     , paste
+    , replaceText
     , scroll
     , size
     , view
@@ -97,6 +98,21 @@ init =
 withText : String -> Model
 withText text =
     { init | input = { current = { cursorPosition = 0, cursorSize = 0, text = text }, undoHistory = [], redoHistory = [], lastClick = Nothing } }
+
+
+{-| The box with `text` in it instead, the cursor at its start. Undo brings back what was there.
+-}
+replaceText : String -> Model -> Model
+replaceText text model =
+    { init
+        | input =
+            limitHistory
+                { current = { cursorPosition = 0, cursorSize = 0, text = text }
+                , undoHistory = model.input.current :: model.input.undoHistory
+                , redoHistory = []
+                , lastClick = Nothing
+                }
+    }
 
 
 {-| How many undo steps are kept. Every key that changes the text is one, and each holds

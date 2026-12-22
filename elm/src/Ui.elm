@@ -64,6 +64,7 @@ module Ui exposing
     , insertElement
     , lazy2
     , lazy3
+    , lazy4
     , lazy6
     , lazyCache
     , lazyKeyed
@@ -1969,7 +1970,7 @@ lazy6 _ func a b c d e f =
 
 {-| `f a b c`, built only when `a`, `b` or `c` has changed since the last frame; like
 `Html.Lazy.lazy3`, for parts of the UI that are slow to build and seldom change, such
-as a long list of wrapped text. (`lazy`, `lazy2`, `lazy4` and so on can join it once something
+as a long list of wrapped text. (`lazy`, `lazy5` and so on can join it once something
 uses them: elm-review allows no unused exports.)
 
 This is what you write; as it stands it just calls `f`. At build time tools/wire
@@ -1984,6 +1985,11 @@ app's `<App>/Types.elm`), as UiId.elm imports them.
 lazy3 : LazyCache id -> (a -> b -> c -> Element id) -> a -> b -> c -> Element id
 lazy3 _ f a b c =
     f a b c
+
+
+lazy4 : LazyCache id -> (a -> b -> c -> d -> Element id) -> a -> b -> c -> d -> Element id
+lazy4 _ f a b c d =
+    f a b c d
 
 
 lazy2 : LazyCache id -> (a -> b -> Element id) -> a -> b -> Element id
@@ -2181,7 +2187,9 @@ contentPosition data =
     Coord.xy 0 (round (Quantity.unwrap data.offset))
 
 
-{-| The inside of a viewport at `position`, which its content shows through.
+{-| The inside of a viewport at `position`, which its content shows through: all but the
+outline, so that nothing covers it. The content isn't moved in to make room for the outline (it
+stays lined up with what is above and below the viewport), so its outermost pixels are hidden.
 -}
 viewportInside :
     Coord Units.UiPixels
@@ -2198,6 +2206,12 @@ viewportInside position data child =
             )
             position
     }
+        |> Bounds.shrink (Units.ui viewportOutlineWidth)
+
+
+viewportOutlineWidth : Int
+viewportOutlineWidth =
+    1
 
 
 rowSize : Int -> List (Element id) -> Coord Units.UiPixels
@@ -3906,7 +3920,7 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                         scale
                         viewport3
                         position
-                        (BorderOnly { borderWidth = 1, borderColor = Color.outlineColor })
+                        (BorderOnly { borderWidth = viewportOutlineWidth, borderColor = Color.outlineColor })
                         (viewportSize data child)
                         ++ (case Bounds.intersection viewport3 (viewportInside position data child) of
                                 Just inside ->
@@ -3919,18 +3933,18 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                                         inside
                                         (Coord.plus (contentPosition viewportModel) position)
                                         child
+                                        ++ (Scrollbar.view
+                                                inside
+                                                -- The scroll bar's strip, over the right of the content.
+                                                (Coord.plus (Coord.xy (Coord.xRaw childSize - Scrollbar.width) 0) position)
+                                                (viewportGeometry data.viewportHeight childSize)
+                                                (scrolled viewportModel.offset)
+                                                viewportModel
+                                                |> Sprite.toDevice scale
+                                           )
 
                                 Nothing ->
                                     []
-                           )
-                        ++ (Scrollbar.view
-                                viewport3
-                                -- The scroll bar's strip, over the right of the content.
-                                (Coord.plus (Coord.xy (Coord.xRaw childSize - Scrollbar.width) 0) position)
-                                (viewportGeometry data.viewportHeight childSize)
-                                (scrolled viewportModel.offset)
-                                viewportModel
-                                |> Sprite.toDevice scale
                            )
 
                 Lazy _ _ child ->

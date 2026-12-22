@@ -3,7 +3,6 @@ module TicTacToe exposing
     , Model
     , OutMsg(..)
     , Status(..)
-    , appSize
     , init
     , onAppClose
     , onAppOpen
@@ -13,6 +12,7 @@ module TicTacToe exposing
     , press
     , status
     , view
+    , windowSizes
     )
 
 {-| Noughts and crosses for two people on one computer. X starts. Click a square to
@@ -26,6 +26,8 @@ import App
 import Color
 import Coord exposing (Coord)
 import Keyboard
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Sprite
 import TicTacToe.Types
 import Ui
@@ -164,18 +166,6 @@ gap =
     4
 
 
-squareSize : Coord Units.UiPixels
-squareSize =
-    Coord.xy 56 56
-
-
-{-| The width of the board: three squares and the gaps between them.
--}
-width : Int
-width =
-    3 * Coord.xRaw squareSize + 2 * gap
-
-
 sans : Sprite.Font
 sans =
     Sprite.Sans Sprite.Regular
@@ -258,26 +248,42 @@ onTextInput _ _ _ model =
 
 {-| The game's window: its title, what to do next, the board and a button to start again.
 -}
-view : UiId -> Model -> Ui.Element UiId
-view closeApp model =
-    let
-        title =
-            Ui.leftAndRight (Units.ui width)
-                (Ui.text "Tic Tac Toe")
-                (Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "×"))
-
-        board =
-            Ui.column gap (List.map (boardRow model) [ [ 0, 1, 2 ], [ 3, 4, 5 ], [ 6, 7, 8 ] ])
-
-        newGame =
-            Ui.button { id = UiId.TicTacToe TicTacToe.Types.NewGameButton, pad = Ui.padXY 8 3 } (Ui.text "New game")
-    in
+view : Coord Units.UiPixels -> Model -> Ui.Element UiId
+view windowSize model =
     Ui.elWithId
         (UiId.TicTacToe TicTacToe.Types.Panel)
-        { pad = Ui.padXY 8 8
-        , style = Ui.windowBorderAndFill
-        }
-        (Ui.column gap [ title, Ui.text (message model), board, newGame ])
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (App.smallWindow
+            { title = "Tic Tac Toe", size = windowSize }
+            (\size ->
+                let
+                    newGame : Ui.Element UiId
+                    newGame =
+                        Ui.button
+                            { id = UiId.TicTacToe TicTacToe.Types.NewGameButton, pad = Ui.padXY 8 3 }
+                            (Ui.text "New game")
+
+                    text : Ui.Element UiId
+                    text =
+                        Ui.text (message model)
+
+                    -- The board is square, and as big as there is room for.
+                    squareSize : Int
+                    squareSize =
+                        (min
+                            (Coord.xRaw size)
+                            (Coord.yRaw size - Coord.yRaw (Ui.size text) - Coord.yRaw (Ui.size newGame) - 2 * gap)
+                            - (2 * gap)
+                        )
+                            // 3
+                in
+                Ui.column gap
+                    [ text
+                    , Ui.column gap (List.map (boardRow squareSize model) [ [ 0, 1, 2 ], [ 3, 4, 5 ], [ 6, 7, 8 ] ])
+                    , newGame
+                    ]
+            )
+        )
 
 
 message : Model -> String
@@ -303,13 +309,13 @@ markName mark =
             "O"
 
 
-boardRow : Model -> List Int -> Ui.Element UiId
-boardRow model row =
-    Ui.row gap (List.map (squareView model) row)
+boardRow : Int -> Model -> List Int -> Ui.Element UiId
+boardRow squareSize model row =
+    Ui.row gap (List.map (squareView squareSize model) row)
 
 
-squareView : Model -> Int -> Ui.Element UiId
-squareView model i =
+squareView : Int -> Model -> Int -> Ui.Element UiId
+squareView squareSize model i =
     let
         ( label, color ) =
             case squareAt i model of
@@ -337,7 +343,7 @@ squareView model i =
     Ui.selectableButton { id = UiId.TicTacToe (TicTacToe.Types.Square i), pad = Ui.noPadding }
         isWinning
         (Ui.center
-            { size = squareSize }
+            { size = Coord.xy squareSize squareSize }
             (Ui.customText
                 Sprite.Big
                 [ { text = label, color = color, font = sans, decorations = [], link = Nothing } ]
@@ -345,8 +351,6 @@ squareView model i =
         )
 
 
-{-| The window's size, worked out once.
--}
-appSize : App.Limits
-appSize =
-    App.fixed (Ui.size (view UiId.DummyId init))
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.EighthScreen []

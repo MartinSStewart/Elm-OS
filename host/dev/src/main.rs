@@ -60,6 +60,8 @@ mod files;
 mod http;
 #[path = "../../init/src/tls_socket.rs"]
 mod tls_socket;
+#[path = "../../init/src/udp.rs"]
+mod udp;
 #[path = "../../init/src/websocket.rs"]
 mod websocket;
 #[path = "../../init/src/stats.rs"]
@@ -193,6 +195,8 @@ struct Runner {
     atlas: Vec<u8>,
     images: Vec<u8>,
     data: PathBuf,
+    /// The last snapshot's.
+    pieces: common::pieces::Pieces,
     run_dir: PathBuf,
     tx: Sender<FromProgram>,
     rx: Receiver<FromProgram>,
@@ -491,6 +495,11 @@ impl Runner {
             Effect::TlsOpen { id, host, port } => tls_socket::open(id, host, port),
             Effect::TlsSend { id, data } => tls_socket::send(&id, data),
             Effect::TlsClose { id } => tls_socket::close(&id),
+            Effect::MakeCertificate { name } => tls_socket::make_certificate(&name),
+            Effect::TlsOpenPeer { id, host, port, certificate, key, protocol } => {
+                tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
+            }
+            Effect::UdpListen { port } => udp::listen(port),
             Effect::WriteTexture { texture, left, top, width, pixels } => {
                 let texture = match texture {
                     protocol::Texture::Atlas => Texture::Atlas,
@@ -525,19 +534,15 @@ impl Runner {
             Effect::ReadSnapshot => {
                 let file = common::msglog::read_snapshot(&self.data.join("snapshot"), &self.data.join("snapshot-unreadable"));
                 if let common::msglog::SnapshotFile::Damaged { kept } = &file {
-                    log!("dev", "the snapshot is cut short or not its CRC-32; kept as snapshot-unreadable: {kept:?}");
+                    log!("dev", "the snapshot is cut short, not its checksum or lacks a piece; kept as snapshot-unreadable: {kept:?}");
                 }
                 let (data, damaged) = file.answer();
                 elm::send(&ToElm::Snapshot { data, damaged });
             }
-            Effect::WriteSnapshot { data, seq, large } => {
-                let path = self.data.join("snapshot");
-                if let Err(e) = common::msglog::write_atomically(&path, &common::msglog::frame_snapshot_with_large(&data, &large)) {
-                    log!("dev", "writing {}: {e}", path.display());
-                } else {
-                    elm::trim_log(seq);
-                }
-            }
+            Effect::WriteSnapshot { pieces, seq, large } => match self.pieces.write(&self.data, pieces, large) {
+                Ok(_) => elm::trim_log(seq),
+                Err(e) => log!("dev", "writing the snapshot: {e}"),
+            },
             Effect::ReplayLog { after } => elm::replay_log(after),
             // Building happens on Elm OS itself (host/init/src/build.rs), with the
             // tools partition; here `make dev` rebuilds when elm/src changes instead.
@@ -977,6 +982,7 @@ fn main() {
         atlas: Texture::Atlas.empty(),
         images: Texture::Images.empty(),
         data,
+        pieces: common::pieces::Pieces::default(),
         run_dir,
         tx,
         rx,

@@ -7,8 +7,9 @@ Affero General Public License, version 3 or later (licenses/elmboy-LICENSE; see 
 
 Changed for Elm OS in December 2026: elmboy's modules are merged into this one (each is a section
 below; a name that two of them had got its section's name in front), what only its web page used
-is left out, the RAM's first contents don't come from elm/random, and a cartridge has as much
-RAM as its header says.
+is left out, the RAM's first contents don't come from elm/random, a cartridge has as much RAM as
+its header says, cartridges that rumble work (without rumbling), and the window layer is drawn
+from its own first column, with every line as long as the screen is wide.
 
 It is written for speed in places, such as the functions that set one field by listing them all.
 
@@ -3767,6 +3768,15 @@ cartridgeFromBytes romBytes =
                 MBC5RamBattery ->
                     Just MBC5
 
+                MBC5Rumble ->
+                    Just MBC5
+
+                MBC5RumbleRam ->
+                    Just MBC5
+
+                MBC5RumbleRamBattery ->
+                    Just MBC5
+
                 _ ->
                     Nothing
     in
@@ -3897,7 +3907,15 @@ cartridgeWriteWord8 address value cartridge =
         setSelectedRomBank modifiedValue cartridge
 
     else if address >= 0x4000 && address <= 0x5FFF then
-        setSelectedRamBank value cartridge
+        setSelectedRamBank
+            (if cartridge.memoryBankController == MBC5 then
+                -- Only the banks there are: cartridges that rumble have the motor in bit 3.
+                modBy (cartridgeRamSize cartridge.bytes // ramBankSize) value
+
+             else
+                value
+            )
+            cartridge
 
     else if address >= 0x6000 && address <= 0x7FFF && cartridge.memoryBankController == MBC1 then
         let
@@ -5123,14 +5141,18 @@ backgroundPixels mapY mapX pixelAmount lcdc mapAddress videoRam =
         tileLineIndex =
             remainderBy tileHeight mapY
 
+        skippedPixels =
+            remainderBy tileWidth mapX
+
+        -- Enough for the pixels after the skipped ones, rounded up to whole tiles.
         tileAmount =
-            (pixelAmount // tileWidth) + 1
+            (skippedPixels + pixelAmount + tileWidth - 1) // tileWidth
 
         pixels =
             fetchTileLines mapAddress lcdc (mapX // tileWidth) (mapY // tileHeight) tileLineIndex tileAmount videoRam
     in
     pixels
-        |> List.drop (remainderBy tileWidth mapX)
+        |> List.drop skippedPixels
         |> List.take pixelAmount
 
 
@@ -5229,15 +5251,13 @@ viewportBackgroundLinePixels screenY scrollY scrollX windowX windowY lcdc vram =
         windowInLine =
             windowEnabled && screenY >= windowY
 
+        -- Where on the screen the window starts: at screenWidth or past it, it is out of sight.
         windowScreenX =
-            if windowX - 7 < 0 then
-                0
+            clamp 0 screenWidth (windowX - 7)
 
-            else
-                windowX - 7
-
+        -- How much of the window is left of the screen.
         windowOffsetX =
-            abs (windowX - 7)
+            max 0 (7 - windowX)
 
         backgroundMapY =
             remainderBy (backgroundMapHeight * tileHeight) (screenY + scrollY)

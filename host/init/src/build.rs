@@ -710,10 +710,10 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
 }
 
 /// eco's garbage collector settings (ECO_HEAP_CONFIG) for the native build: by default it
-/// lets garbage grow to three times what is in use before it collects it. This takes half a
-/// gigabyte off the peak, for a few seconds more.
+/// lets garbage grow to three times what is in use before it collects it. This takes a
+/// gigabyte off the peak, for about 30 seconds more.
 const ECO_HEAP: &str =
-    r#"{"major_gc_live_budget":0.6,"major_gc_garbage_fraction":0.3,"major_gc_target_utilization":0.8}"#;
+    r#"{"major_gc_live_budget":0.05,"major_gc_garbage_fraction":0.3,"major_gc_target_utilization":0.8}"#;
 
 /// Has eco check the program's types, which it keeps on disk, in a process of its own. The
 /// compile then starts from those, without the gigabytes checking them leaves in use: 5.3 GB
@@ -749,7 +749,7 @@ fn stopped_for_memory() -> Failure {
 /// the compile first slows everything down (there's no swap), the quick build too, and is
 /// then killed. One killed anyway is tried again with one piece at a time.
 fn codegen_workers() -> Result<usize, Failure> {
-    const FRONT_END_MB: u64 = 5400;
+    const FRONT_END_MB: u64 = 5350;
     const PIECES_MB: u64 = 4000;
     const PER_PIECE_MB: u64 = 200;
     const SPARE_MB: u64 = 500;

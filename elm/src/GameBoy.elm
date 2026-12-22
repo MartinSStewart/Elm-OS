@@ -1,22 +1,28 @@
 module GameBoy exposing
     ( Catalogue(..)
-    , CatalogueGame
     , Download
     , Effect(..)
     , Game
     , Machine
     , Model
+    , Notice(..)
     , OutMsg(..)
+    , Picture
+    , PictureEntry
+    , PictureState(..)
     , Playing
     , RequestId(..)
+    , Search
     , SoundChunk
+    , addFile
     , audio
-    , decodeCatalogue
+    , dragBy
+    , endDrag
     , fullAddress
     , gotHttpRequest
+    , gotPicture
     , init
     , isRunning
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -24,18 +30,22 @@ module GameBoy exposing
     , onKey
     , onKeyUp
     , onTextInput
+    , removeFile
     , requestIdToString
+    , searchAuthor
+    , searchStyle
+    , startDrag
     , stringToRequestId
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The Game Boy app: plays Game Boy games with elmboy (Elmboy.elm), an emulator by Manuel
 Fuchs (Malax).
 
 The first page lists the games downloaded, and where to get more: an address typed in, or the
-games on Homebrew Hub (<https://hh.gbdev.io>, games people made themselves) whose license lets
-them be shared. The other page is the game being played.
+games on Homebrew Hub (<https://hh.gbdev.io>, games people made themselves; GameBoy.Catalogue). The other page is the game being played.
 
 A game goes on where it was left, also after a restart: all of the Game Boy is in the Model. The
 game itself (its ROM) isn't in the Game Boy that is saved, but next to it as LargeData, as it
@@ -50,22 +60,27 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Color exposing (Color)
 import Coord exposing (Coord)
-import Dict
 import Duration exposing (Duration)
 import Effect
 import Elmboy
+import GameBoy.Catalogue
 import GameBoy.Screen
 import GameBoy.Types
 import Image exposing (Image)
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
+import SeqDict exposing (SeqDict)
+import SoundVolume
 import Sprite
 import TextInput
 import Time
 import Ui
 import UiId exposing (UiId)
 import Units
+import WebViewer.Picture
 
 
 {-| What the app remembers, also after a restart.
@@ -76,13 +91,25 @@ type alias Model =
     , -- The games downloaded, newest first.
       games : List Game
     , playing : Maybe Playing
-    , soundOn : Bool
+    , -- The games' own volume, under the computer's.
+      volume : SoundVolume.Model
+    , -- How the games look, 0 to 1, and 0.5 as they are (Color.gameBoyShade).
+      brightness : Float
+    , contrast : Float
+    , -- The slider the mouse is dragging, and where on it: 0 to 1 along it, or past an end.
+      drag : Maybe { slider : GameBoy.Types.Slider, at : Float }
     , catalogue : Catalogue
+    , -- What is typed to search it.
+      search : Search
+    , -- How many of the games found are shown.
+      shownCount : Int
+    , -- Games' screenshots, by their addresses.
+      pictures : SeqDict String PictureEntry
     , download : Maybe Download
-    , -- Counts the downloads, so an answer to an older request is told apart.
+    , -- Counts the downloads (the pictures' too), so an answer to an older request is told apart.
       requestCount : Int
-    , -- Why the last download didn't work, on the first page.
-      message : String
+    , -- How the last download went, on the first page.
+      notice : Notice
     , -- The address of the game whose Remove button was pressed once: pressing it again
       -- removes the game, and what it saved with it.
       removing : Maybe String
@@ -111,13 +138,19 @@ type alias Playing =
     , machine : Machine
     , isPaused : Bool
     , -- The last whole picture it drew.
-      screen : Maybe Image
+      screen : Maybe Picture
     , -- Emulated time still to do, in the processor's cycles, less than an instruction's worth.
       cyclesLeft : Float
     , -- Samples not yet enough for a SoundChunk, newest first.
       samples : List Float
     , sounds : List SoundChunk
     }
+
+
+{-| What the Game Boy drew, and that with the brightness and contrast.
+-}
+type alias Picture =
+    { drawn : Elmboy.GameBoyScreen, image : Image }
 
 
 type alias SoundChunk =
@@ -129,30 +162,47 @@ type alias SoundChunk =
 type Catalogue
     = NotLoaded
     | -- The games in the pages so far.
-      LoadingPage Int (List CatalogueGame)
-    | Loaded (List CatalogueGame)
+      LoadingPage Int (List GameBoy.Catalogue.Game)
+    | Loaded (List GameBoy.Catalogue.Game)
     | LoadFailed String
 
 
-type alias CatalogueGame =
-    { title : String
-    , author : String
-    , license : String
-    , address : String
-    }
+type alias Search =
+    { title : String, author : String }
+
+
+type alias PictureEntry =
+    { number : Int, state : PictureState }
+
+
+type PictureState
+    = PictureLoading
+    | PictureLoaded (LargeData WebViewer.Picture.Picture)
+    | PictureFailed
 
 
 type alias Download =
     { number : Int, title : String, address : String }
 
 
+type Notice
+    = NoNotice
+    | -- Something didn't work, and why.
+      Problem String
+    | -- The title of a game that was downloaded.
+      Downloaded String
+
+
 type RequestId
     = CatalogueRequest Int
     | RomRequest Int
+    | PictureRequest Int
 
 
 type Effect
     = HttpGet RequestId String
+    | -- Decode a picture in a worker, shrunk to at most this many pixels across and down.
+      Decode RequestId Int (LargeData Bytes)
 
 
 {-| What the app asks of the OS. Main does what each one says (`gameBoyApp`).
@@ -162,6 +212,8 @@ type OutMsg
     | -- The window has the focus, so its keys are the Game Boy's.
       TakeFocus
     | Requests (List Effect)
+    | -- Put these in the search boxes.
+      ShowSearch Search (List Effect)
 
 
 init : Model
@@ -169,11 +221,17 @@ init =
     { address = ""
     , games = []
     , playing = Nothing
-    , soundOn = True
+    , volume = SoundVolume.initAt 1
+    , brightness = 0.5
+    , contrast = 0.5
+    , drag = Nothing
     , catalogue = NotLoaded
+    , search = noSearch
+    , shownCount = morePerClick
+    , pictures = SeqDict.empty
     , download = Nothing
     , requestCount = 0
-    , message = ""
+    , notice = NoNotice
     , removing = Nothing
     }
 
@@ -186,7 +244,7 @@ init =
 -}
 onAppOpen : App.Event -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
-    case model.catalogue of
+    (case model.catalogue of
         NotLoaded ->
             loadCatalogue model
 
@@ -198,6 +256,8 @@ onAppOpen _ model =
 
         Loaded _ ->
             ( model, NoOutMsg )
+    )
+        |> withPictures
 
 
 {-| The window closed: the game waits until it is opened again.
@@ -210,14 +270,14 @@ onAppClose _ model =
 {-| One of the app's elements was clicked.
 -}
 onClick : App.Event -> GameBoy.Types.UiId -> Model -> ( Model, OutMsg )
-onClick _ id before =
+onClick event id before =
     let
         -- A press anywhere else cancels a removal.
         model : Model
         model =
             { before | removing = Nothing }
     in
-    case id of
+    (case id of
         GameBoy.Types.AddressInput ->
             ( model, NoOutMsg )
 
@@ -271,10 +331,32 @@ onClick _ id before =
             ( updatePlaying startOver model, TakeFocus )
 
         GameBoy.Types.SoundButton ->
-            ( { model | soundOn = not model.soundOn }, TakeFocus )
+            ( { model | volume = SoundVolume.toggleMute event.time model.volume }, TakeFocus )
+
+        GameBoy.Types.Slider _ ->
+            -- Main starts a drag (startDrag).
+            ( model, NoOutMsg )
+
+        GameBoy.Types.TitleInput ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.AuthorInput ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.ClearSearchButton ->
+            ( { model | search = noSearch, shownCount = morePerClick }, ShowSearch noSearch [] )
+
+        GameBoy.Types.MoreButton ->
+            ( { model | shownCount = model.shownCount + morePerClick }, NoOutMsg )
+
+        GameBoy.Types.AuthorLink ->
+            -- Main finds which author it is (searchAuthor).
+            ( model, NoOutMsg )
 
         GameBoy.Types.Link ->
             ( model, NoOutMsg )
+    )
+        |> withPictures
 
 
 {-| A key was pressed: the Game Boy's buttons while a game is played, and Enter downloads
@@ -328,11 +410,46 @@ onKeyUp key model =
 -}
 onTextInput : App.Event -> GameBoy.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ id text model =
+    let
+        search : Search
+        search =
+            model.search
+    in
     if id == GameBoy.Types.AddressInput then
         ( { model | address = text }, NoOutMsg )
 
+    else if id == GameBoy.Types.TitleInput then
+        ( { model | search = { search | title = text }, shownCount = morePerClick }, NoOutMsg ) |> withPictures
+
+    else if id == GameBoy.Types.AuthorInput then
+        ( { model | search = { search | author = text }, shownCount = morePerClick }, NoOutMsg ) |> withPictures
+
     else
         ( model, NoOutMsg )
+
+
+{-| An author's name was clicked: their games, whatever their titles.
+-}
+searchAuthor : String -> Model -> ( Model, OutMsg )
+searchAuthor author model =
+    let
+        search : Search
+        search =
+            { title = "", author = author }
+    in
+    ( { model | search = search, shownCount = morePerClick }, ShowSearch search [] ) |> withPictures
+
+
+noSearch : Search
+noSearch =
+    { title = "", author = "" }
+
+
+{-| How many games the list starts with, and how many more a press of its button shows.
+-}
+morePerClick : Int
+morePerClick =
+    20
 
 
 
@@ -403,15 +520,15 @@ play : Game -> Model -> Model
 play game model =
     case game.machine of
         Just machine ->
-            { model | playing = Just (start game machine) }
+            { model | playing = Just (start game machine), notice = NoNotice }
 
         Nothing ->
             case newMachine (LargeData.get game.rom) of
                 Just machine ->
-                    { model | playing = Just (start game machine) }
+                    { model | playing = Just (start game machine), notice = NoNotice }
 
                 Nothing ->
-                    { model | message = unsupported }
+                    { model | notice = Problem unsupported }
 
 
 start : Game -> Machine -> Playing
@@ -515,7 +632,7 @@ onFrame elapsed now model =
                 playing
 
             else
-                emulate elapsed playing |> queueSound now
+                emulate (picture model) elapsed playing |> queueSound now
         )
         model
 
@@ -533,8 +650,13 @@ longestFrame =
     Duration.milliseconds 50
 
 
-emulate : Duration -> Playing -> Playing
-emulate elapsed playing =
+picture : Model -> Elmboy.GameBoyScreen -> Picture
+picture model drawn =
+    { drawn = drawn, image = GameBoy.Screen.toImage model drawn }
+
+
+emulate : (Elmboy.GameBoyScreen -> Picture) -> Duration -> Playing -> Playing
+emulate toPicture elapsed playing =
     let
         cycles : Float
         cycles =
@@ -552,7 +674,7 @@ emulate elapsed playing =
         , screen =
             case screen of
                 Just drawn ->
-                    Just (GameBoy.Screen.toImage drawn)
+                    Just (toPicture drawn)
 
                 Nothing ->
                     playing.screen
@@ -653,14 +775,81 @@ audio : Model -> Audio
 audio model =
     case model.playing of
         Just playing ->
-            if model.soundOn then
-                Audio.group (List.map (\sound -> Audio.audio sound.source sound.startAt) playing.sounds)
-
-            else
-                Audio.silence
+            Audio.group (List.map (\sound -> Audio.audio sound.source sound.startAt) playing.sounds)
+                |> SoundVolume.apply model.volume
 
         Nothing ->
             Audio.silence
+
+
+{-| The mouse went down on a slider, this many UI pixels from its left end: what it sets goes
+there, and follows the mouse until the button comes up.
+-}
+startDrag : Maybe Time.Posix -> GameBoy.Types.Slider -> Int -> Model -> Model
+startDrag now slider x model =
+    dragTo now slider (toFloat (x - sliderMarkRadius) / toFloat (sliderTravel slider)) model
+
+
+{-| The mouse moved this many UI pixels sideways.
+-}
+dragBy : Maybe Time.Posix -> Int -> Model -> Model
+dragBy now dx model =
+    case model.drag of
+        Just { slider, at } ->
+            if dx == 0 then
+                model
+
+            else
+                dragTo now slider (at + toFloat dx / toFloat (sliderTravel slider)) model
+
+        Nothing ->
+            model
+
+
+dragTo : Maybe Time.Posix -> GameBoy.Types.Slider -> Float -> Model -> Model
+dragTo now slider at before =
+    let
+        model : Model
+        model =
+            { before | drag = Just { slider = slider, at = at } }
+    in
+    case slider of
+        GameBoy.Types.Volume ->
+            { model | volume = SoundVolume.setLevel now at model.volume }
+
+        GameBoy.Types.Brightness ->
+            repaint { model | brightness = snapToMiddle at }
+
+        GameBoy.Types.Contrast ->
+            repaint { model | contrast = snapToMiddle at }
+
+
+{-| The middle leaves the picture as it is, so it is easy to get back to.
+-}
+snapToMiddle : Float -> Float
+snapToMiddle at =
+    if abs (at - 0.5) < 0.04 then
+        0.5
+
+    else
+        clamp 0 1 at
+
+
+{-| Shows the last picture with the brightness and contrast there are now, as a paused game
+doesn't draw a new one.
+-}
+repaint : Model -> Model
+repaint model =
+    updatePlaying
+        (\playing -> { playing | screen = Maybe.map (\{ drawn } -> picture model drawn) playing.screen })
+        model
+
+
+{-| The mouse button came up.
+-}
+endDrag : Model -> Model
+endDrag model =
+    { model | drag = Nothing }
 
 
 
@@ -674,7 +863,7 @@ downloadTyped model =
             download (titleOfAddress address) address model
 
         Nothing ->
-            ( { model | message = "Type the address of a Game Boy game (a .gb file)." }, NoOutMsg )
+            ( { model | notice = Problem "Type the address of a Game Boy game (a .gb file)." }, NoOutMsg )
 
 
 {-| What was typed as a whole address, `https://` added if it had none.
@@ -725,13 +914,13 @@ titleOfAddress address =
 download : String -> String -> Model -> ( Model, OutMsg )
 download title address model =
     if List.any (\game -> game.address == address) model.games then
-        ( { model | message = title ++ " is in your games already." }, NoOutMsg )
+        ( { model | notice = Problem (title ++ " is in your games already.") }, NoOutMsg )
 
     else
         ( { model
             | download = Just { number = model.requestCount, title = title, address = address }
             , requestCount = model.requestCount + 1
-            , message = ""
+            , notice = NoNotice
           }
         , Requests [ HttpGet (RomRequest model.requestCount) address ]
         )
@@ -739,19 +928,19 @@ download title address model =
 
 loadCatalogue : Model -> ( Model, OutMsg )
 loadCatalogue model =
-    ( { model | catalogue = LoadingPage 1 [] }, Requests [ cataloguePage 1 ] )
+    ( { model
+        | catalogue = LoadingPage 1 []
+        , pictures = SeqDict.filter (\_ entry -> entry.state /= PictureFailed) model.pictures
+      }
+    , Requests [ cataloguePage 1 ]
+    )
 
 
 cataloguePage : Int -> Effect
 cataloguePage page =
     HttpGet
         (CatalogueRequest page)
-        (homebrewHub ++ "/api/search?platform=GB&typetag=game&results=100&page=" ++ String.fromInt page)
-
-
-homebrewHub : String
-homebrewHub =
-    "https://hh3.gbdev.io"
+        (GameBoy.Catalogue.homebrewHub ++ "/api/search?platform=GB&typetag=game&results=100&page=" ++ String.fromInt page)
 
 
 requestIdToString : RequestId -> String
@@ -763,6 +952,9 @@ requestIdToString request =
         RomRequest number ->
             "rom_" ++ String.fromInt number
 
+        PictureRequest number ->
+            "picture_" ++ String.fromInt number
+
 
 stringToRequestId : List String -> Maybe RequestId
 stringToRequestId list =
@@ -772,6 +964,9 @@ stringToRequestId list =
 
         [ "rom", number ] ->
             String.toInt number |> Maybe.map RomRequest
+
+        [ "picture", number ] ->
+            String.toInt number |> Maybe.map PictureRequest
 
         _ ->
             Nothing
@@ -802,13 +997,154 @@ gotHttpRequest request result model =
             case model.download of
                 Just wanted ->
                     if wanted.number == number then
-                        ( gotRom wanted (okBody result) { model | download = Nothing }, [] )
+                        gotRom wanted (okBody result) { model | download = Nothing } |> fetchPictures
 
                     else
                         ( model, [] )
 
                 Nothing ->
                     ( model, [] )
+
+        PictureRequest number ->
+            if List.any (\entry -> entry.number == number) (SeqDict.values model.pictures) then
+                case okBody result of
+                    Ok body ->
+                        ( model, [ Decode request thumbnailPixels body ] )
+
+                    Err _ ->
+                        setPicture number PictureFailed model |> fetchPictures
+
+            else
+                ( model, [] )
+
+
+{-| A worker's answer to a `Decode`.
+-}
+gotPicture : RequestId -> Result String WebViewer.Picture.Picture -> Model -> ( Model, List Effect )
+gotPicture request result model =
+    case request of
+        PictureRequest number ->
+            setPicture number
+                (case result of
+                    Ok decoded ->
+                        PictureLoaded (LargeData.set decoded)
+
+                    Err _ ->
+                        PictureFailed
+                )
+                model
+                |> fetchPictures
+
+        CatalogueRequest _ ->
+            ( model, [] )
+
+        RomRequest _ ->
+            ( model, [] )
+
+
+setPicture : Int -> PictureState -> Model -> Model
+setPicture number state model =
+    { model
+        | pictures =
+            SeqDict.map
+                (\_ entry ->
+                    if entry.number == number then
+                        { entry | state = state }
+
+                    else
+                        entry
+                )
+                model.pictures
+    }
+
+
+{-| Pictures are decoded at up to this many pixels across and down, which is as big as the Game
+Boy's screen: sharp also where a UI pixel is two of the screen's.
+-}
+thumbnailPixels : Int
+thumbnailPixels =
+    160
+
+
+{-| How many pictures are fetched at a time. The rest wait, so while someone types a search only
+those of the games then shown are asked for.
+-}
+picturesAtOnce : Int
+picturesAtOnce =
+    4
+
+
+{-| Past this many pictures those of games that aren't shown go.
+-}
+maxPictures : Int
+maxPictures =
+    200
+
+
+{-| Asks for the next pictures of the games shown that aren't there yet.
+-}
+fetchPictures : Model -> ( Model, List Effect )
+fetchPictures model =
+    let
+        shown : List String
+        shown =
+            List.filterMap (\game -> catalogueGame game model) model.games
+                ++ List.take model.shownCount (offered model)
+                |> List.filterMap .picture
+
+        kept : SeqDict String PictureEntry
+        kept =
+            if SeqDict.size model.pictures > maxPictures then
+                SeqDict.filter (\address entry -> entry.state == PictureLoading || List.member address shown) model.pictures
+
+            else
+                model.pictures
+
+        loading : Int
+        loading =
+            SeqDict.values kept |> List.filter (\entry -> entry.state == PictureLoading) |> List.length
+
+        add : String -> ( Model, List Effect ) -> ( Model, List Effect )
+        add address ( model2, effects ) =
+            if List.length effects + loading >= picturesAtOnce || SeqDict.member address model2.pictures then
+                ( model2, effects )
+
+            else
+                ( { model2
+                    | pictures = SeqDict.insert address { number = model2.requestCount, state = PictureLoading } model2.pictures
+                    , requestCount = model2.requestCount + 1
+                  }
+                , HttpGet (PictureRequest model2.requestCount) address :: effects
+                )
+    in
+    List.foldl add ( { model | pictures = kept }, [] ) shown |> Tuple.mapSecond List.reverse
+
+
+{-| `fetchPictures` after an event, with what the event asks for.
+-}
+withPictures : ( Model, OutMsg ) -> ( Model, OutMsg )
+withPictures ( model, outMsg ) =
+    let
+        ( fetching, effects ) =
+            fetchPictures model
+    in
+    case outMsg of
+        NoOutMsg ->
+            if List.isEmpty effects then
+                ( model, NoOutMsg )
+
+            else
+                ( fetching, Requests effects )
+
+        TakeFocus ->
+            -- A game is played, so the lists are out of sight.
+            ( model, TakeFocus )
+
+        Requests others ->
+            ( fetching, Requests (others ++ effects) )
+
+        ShowSearch search others ->
+            ( fetching, ShowSearch search (others ++ effects) )
 
 
 okBody : Result Effect.HttpError Effect.HttpResponse -> Result String (LargeData Bytes)
@@ -833,14 +1169,14 @@ maxCataloguePages =
     20
 
 
-gotCataloguePage : Int -> List CatalogueGame -> Result String (LargeData Bytes) -> Model -> ( Model, List Effect )
+gotCataloguePage : Int -> List GameBoy.Catalogue.Game -> Result String (LargeData Bytes) -> Model -> ( Model, List Effect )
 gotCataloguePage page before result model =
     case
         result
             |> Result.andThen (\body -> Effect.bodyToString body |> Result.fromMaybe "the answer isn't text")
             |> Result.andThen
                 (\text ->
-                    Json.Decode.decodeString decodeCatalogue text
+                    Json.Decode.decodeString GameBoy.Catalogue.decode text
                         |> Result.mapError (\_ -> "the answer isn't a list of games")
                 )
     of
@@ -849,105 +1185,10 @@ gotCataloguePage page before result model =
                 ( { model | catalogue = LoadingPage (page + 1) (before ++ games) }, [ cataloguePage (page + 1) ] )
 
             else
-                ( { model | catalogue = Loaded (byTitle (before ++ games)) }, [] )
+                { model | catalogue = Loaded (GameBoy.Catalogue.byTitle (before ++ games)) } |> fetchPictures
 
         Err error ->
             ( { model | catalogue = LoadFailed error }, [] )
-
-
-{-| The games by title, each once: the pages aren't always in the same order, so one can be in two.
--}
-byTitle : List CatalogueGame -> List CatalogueGame
-byTitle games =
-    List.map (\game -> ( ( String.toLower game.title, game.address ), game )) games
-        |> Dict.fromList
-        |> Dict.values
-
-
-{-| A page of Homebrew Hub's search: how many pages there are, and the games in this one that say
-their license, which are the ones their makers let anyone share, and have a file to play.
--}
-decodeCatalogue : Json.Decode.Decoder { pages : Int, games : List CatalogueGame }
-decodeCatalogue =
-    Json.Decode.map2 (\pages games -> { pages = pages, games = List.filterMap identity games })
-        (Json.Decode.field "page_total" Json.Decode.int)
-        (Json.Decode.field "entries" (Json.Decode.list decodeCatalogueGame))
-
-
-decodeCatalogueGame : Json.Decode.Decoder (Maybe CatalogueGame)
-decodeCatalogueGame =
-    let
-        optional : String -> Json.Decode.Decoder a -> Json.Decode.Decoder (Maybe a)
-        optional field decoder =
-            Json.Decode.maybe (Json.Decode.field field decoder)
-
-        author : Json.Decode.Decoder String
-        author =
-            Json.Decode.oneOf [ Json.Decode.string, Json.Decode.field "name" Json.Decode.string ]
-
-        -- Those that can be played, the main one first.
-        files : Json.Decode.Decoder (List String)
-        files =
-            Json.Decode.map3
-                (\name isPlayable isDefault -> { name = name, isPlayable = isPlayable == Just True, isDefault = isDefault == Just True })
-                (Json.Decode.field "filename" Json.Decode.string)
-                (optional "playable" Json.Decode.bool)
-                (optional "default" Json.Decode.bool)
-                |> Json.Decode.list
-                |> Json.Decode.map
-                    (\all ->
-                        List.filter (\file -> file.isPlayable && String.endsWith ".gb" (String.toLower file.name)) all
-                            |> List.partition .isDefault
-                            |> (\( main_, others ) -> List.map .name (main_ ++ others))
-                    )
-    in
-    Json.Decode.map8
-        (\slug title maybeAuthor license gameLicense typetag maybeFiles basePath ->
-            case ( firstJust license gameLicense, Maybe.withDefault [] maybeFiles ) of
-                ( Just named, file :: _ ) ->
-                    if typetag == Just "game" then
-                        Just
-                            { title = title
-                            , author = Maybe.withDefault "" maybeAuthor
-                            , license = named
-                            , address =
-                                String.join "/"
-                                    [ homebrewHub
-                                    , "static"
-                                    , Maybe.withDefault "database-gb" basePath
-                                    , "entries"
-                                    , slug
-                                    , String.replace " " "%20" file
-                                    ]
-                            }
-
-                    else
-                        Nothing
-
-                ( Just _, [] ) ->
-                    Nothing
-
-                ( Nothing, _ ) ->
-                    Nothing
-        )
-        (Json.Decode.field "slug" Json.Decode.string)
-        (Json.Decode.field "title" Json.Decode.string)
-        (optional "developer" author)
-        (optional "license" Json.Decode.string)
-        (optional "gameLicense" Json.Decode.string)
-        (optional "typetag" Json.Decode.string)
-        (optional "files" files)
-        (optional "basepath" Json.Decode.string)
-
-
-firstJust : Maybe a -> Maybe a -> Maybe a
-firstJust a b =
-    case a of
-        Just _ ->
-            a
-
-        Nothing ->
-            b
 
 
 gotRom : Download -> Result String (LargeData Bytes) -> Model -> Model
@@ -956,16 +1197,35 @@ gotRom wanted result model =
         Ok rom ->
             { model
                 | games = { title = wanted.title, address = wanted.address, rom = LargeData.set rom, machine = Nothing } :: model.games
-                , address =
-                    if fullAddress model.address == Just wanted.address then
-                        ""
-
-                    else
-                        model.address
+                , notice = Downloaded wanted.title
             }
 
         Err error ->
-            { model | message = "Couldn't download " ++ wanted.title ++ ": " ++ error }
+            { model | notice = Problem ("Couldn't download " ++ wanted.title ++ ": " ++ error) }
+
+
+{-| Adds a game that another app got (Syncthing). `address` tells it apart, and the game there was
+with the same one goes.
+-}
+addFile : { address : String, title : String } -> LargeData Bytes -> Model -> Result String Model
+addFile { address, title } bytes model =
+    readRom (LargeData.get bytes)
+        |> Result.map
+            (\rom ->
+                { model
+                    | games =
+                        { title = title, address = address, rom = LargeData.set rom, machine = Nothing }
+                            :: List.filter (\game -> game.address /= address) model.games
+                }
+            )
+
+
+{-| Takes out a game that was deleted where it came from, unless it has been played: how far
+someone got in it is only here.
+-}
+removeFile : String -> Model -> Model
+removeFile address model =
+    { model | games = List.filter (\game -> game.address /= address || game.machine /= Nothing) model.games }
 
 
 {-| The biggest Game Boy games there are.
@@ -1041,30 +1301,9 @@ gap =
     6
 
 
-{-| How many UI pixels a Game Boy pixel is across, in the window's usual size.
--}
-usualScale : Int
-usualScale =
-    3
-
-
-{-| Room around the screen: the window's title and border, the buttons, and the keys.
--}
-aroundScreen : Coord Units.UiPixels
-aroundScreen =
-    Coord.xy (2 * App.smallWindowPadding + 4) 108
-
-
-{-| How big the window can be.
--}
-limits : App.Limits
-limits =
-    let
-        sizeAt : Int -> Coord Units.UiPixels
-        sizeAt scale =
-            Coord.plus aroundScreen (Coord.xy (scale * GameBoy.Screen.width) (scale * GameBoy.Screen.height))
-    in
-    { min = sizeAt 2, preferred = sizeAt usualScale, max = sizeAt 6 }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
 {-| How the address box looks (Main reads it to select text with the mouse).
@@ -1074,10 +1313,17 @@ textInputStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 200, masked = False }
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+{-| How the two search boxes look.
+-}
+searchStyle : TextInput.Style
+searchStyle =
+    { font = App.sans, fontSize = App.bodySize, width = Units.ui 120, masked = False }
+
+
+view : Coord Units.UiPixels -> Model -> Ui.Element UiId
+view windowSize model =
     App.smallWindow
-        { title = "Game Boy", close = closeApp, size = windowSize }
+        { title = "Game Boy", size = windowSize }
         (\size ->
             let
                 target : Ui.TargetSize
@@ -1086,7 +1332,7 @@ view closeApp windowSize model =
             in
             case model.playing of
                 Just playing ->
-                    playingView model.soundOn playing size
+                    playingView model playing size
 
                 Nothing ->
                     gamesView model target
@@ -1098,15 +1344,15 @@ appButton id label =
     Ui.button2 { id = UiId.GameBoy id, pad = Ui.padXY 6 0 } (Ui.fixed2 label)
 
 
-playingView : Bool -> Playing -> Coord Units.UiPixels -> Ui.Element UiId
-playingView soundOn playing size =
+playingView : Model -> Playing -> Coord Units.UiPixels -> Ui.Element UiId
+playingView model playing size =
     let
         -- Whole numbers of UI pixels, so every pixel is as big as the others.
         scale : Int
         scale =
             min
                 (Coord.xRaw size // GameBoy.Screen.width)
-                ((Coord.yRaw size - 60) // GameBoy.Screen.height)
+                ((Coord.yRaw size - 120) // GameBoy.Screen.height)
                 |> max 1
 
         screenSize : Coord Units.UiPixels
@@ -1126,17 +1372,30 @@ playingView soundOn playing size =
                     App.hotkeyLabel "" "P" "ause"
                 )
             , appButton GameBoy.Types.StartOverButton (Ui.text "Start over")
-            , appButton GameBoy.Types.SoundButton
-                (Ui.text
-                    (if soundOn then
-                        "Sound off"
-
-                     else
-                        "Sound on"
-                    )
-                )
             , appButton GameBoy.Types.GamesButton (Ui.text "Games")
             ]
+        , Ui.rowFromLeft
+            gap
+            [ appButton GameBoy.Types.SoundButton
+                (Ui.text
+                    (if model.volume.muted then
+                        "Sound on"
+
+                     else
+                        "Sound off"
+                    )
+                )
+            , Ui.fixed2 (viewSlider GameBoy.Types.Volume (SoundVolume.shownLevel model.volume))
+            , dimText (SoundVolume.percentText model.volume)
+            ]
+        , Ui.fixed2
+            (Ui.row 6
+                [ Ui.text "Brightness"
+                , viewSlider GameBoy.Types.Brightness model.brightness
+                , Ui.text "Contrast"
+                , viewSlider GameBoy.Types.Contrast model.contrast
+                ]
+            )
         , Ui.fixed2
             (Ui.centerX
                 (Coord.x size)
@@ -1144,7 +1403,7 @@ playingView soundOn playing size =
                     (UiId.GameBoy GameBoy.Types.Panel)
                     { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
                     (case playing.screen of
-                        Just image ->
+                        Just { image } ->
                             Ui.image { size = screenSize, scale = toFloat scale, image = image, sampling = Sprite.Nearest }
 
                         Nothing ->
@@ -1155,6 +1414,68 @@ playingView soundOn playing size =
         , dimText "Arrow keys, X is A, Z is B, Enter is Start, Backspace is Select"
         ]
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
+
+
+{-| How wide a slider is, in UI pixels.
+-}
+sliderWidth : GameBoy.Types.Slider -> Int
+sliderWidth slider =
+    case slider of
+        GameBoy.Types.Volume ->
+            160
+
+        GameBoy.Types.Brightness ->
+            100
+
+        GameBoy.Types.Contrast ->
+            100
+
+
+sliderHeight : Int
+sliderHeight =
+    20
+
+
+sliderMarkRadius : Int
+sliderMarkRadius =
+    5
+
+
+{-| How far a slider's mark goes from one end to the other.
+-}
+sliderTravel : GameBoy.Types.Slider -> Int
+sliderTravel slider =
+    sliderWidth slider - 2 * sliderMarkRadius
+
+
+{-| A slider: a line, brighter up to the mark, and the mark at `level` (0 to 1).
+-}
+viewSlider : GameBoy.Types.Slider -> Float -> Ui.Element UiId
+viewSlider slider level =
+    let
+        markX : Int
+        markX =
+            round (level * toFloat (sliderTravel slider))
+
+        size : Coord Units.UiPixels
+        size =
+            Coord.xy (sliderWidth slider) sliderHeight
+
+        part : Color -> Coord Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.UiPixels)
+        part color =
+            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = size }
+    in
+    Ui.elWithId
+        (UiId.GameBoy (GameBoy.Types.Slider slider))
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (Ui.triangles
+            { size = size
+            , triangles =
+                part (Color.soundSeekBarColor False) (Coord.xy 0 8) (Coord.xy (sliderWidth slider) 4)
+                    ++ part (Color.soundSeekBarColor True) (Coord.xy 0 8) (Coord.xy (markX + sliderMarkRadius) 4)
+                    ++ part Color.textColor (Coord.xy markX 0) (Coord.xy (2 * sliderMarkRadius) sliderHeight)
+            }
+        )
 
 
 dimText : String -> Ui.TargetSize -> Ui.Element UiId
@@ -1176,7 +1497,7 @@ gamesView : Model -> Ui.TargetSize -> Ui.Element UiId
 gamesView model =
     Ui.columnFromBottom
         gap
-        [ Ui.viewport2
+        (Ui.viewport2
             (UiId.GameBoy GameBoy.Types.GamesViewport)
             (Ui.el2 { pad = Ui.padXY 6 4, style = Ui.NoBorderOrFill }
                 (Ui.column2
@@ -1186,7 +1507,7 @@ gamesView model =
                                 [ dimText "None yet. Download one below, or from the address of a .gb file:" ]
 
                             else
-                                List.indexedMap (gameRow model.removing) model.games
+                                List.indexedMap (gameRow model) model.games
                                     ++ [ dimText "Add one from the address of a .gb file:" ]
                            )
                         ++ [ Ui.rowFromLeft
@@ -1198,62 +1519,80 @@ gamesView model =
                                 , \_ -> appButton GameBoy.Types.DownloadAddressButton (Ui.text "Download") { width = Nothing, height = Nothing }
                                 ]
                            ]
-                        ++ (case model.download of
-                                Just wanted ->
-                                    [ dimText ("Downloading " ++ wanted.title ++ "...") ]
-
-                                Nothing ->
-                                    []
-                           )
-                        ++ (if String.isEmpty model.message then
-                                []
-
-                            else
-                                [ Ui.customText2 App.bodySize [ plain Color.errorColor model.message ] ]
-                           )
                         ++ bold "Free games from Homebrew Hub"
                         :: catalogueRows model
                     )
                 )
             )
-        , credits
-        ]
+            :: downloadStatus model
+            ++ [ credits ]
+        )
 
 
-gameRow : Maybe String -> Int -> Game -> Ui.TargetSize -> Ui.Element UiId
-gameRow removing index game =
-    Ui.rowFromRight
-        gap
-        [ Ui.ellipsisText2 { color = Color.textColor, font = App.sans } game.title
-        , appButton (GameBoy.Types.PlayButton index)
-            (Ui.text
-                (case game.machine of
-                    Just _ ->
-                        "Continue"
-
-                    Nothing ->
-                        "Play"
-                )
-            )
-        , appButton (GameBoy.Types.RemoveButton index)
-            (Ui.text
-                (if removing == Just game.address then
-                    "Remove it and its save?"
-
-                 else
-                    "Remove"
-                )
-            )
-        ]
-
-
-{-| The games in Homebrew Hub's list that aren't downloaded yet.
+{-| How a download is going or went. It's under the list rather than in it, so that it shows
+however far the list is scrolled.
 -}
-offered : Model -> List CatalogueGame
-offered model =
+downloadStatus : Model -> List (Ui.TargetSize -> Ui.Element UiId)
+downloadStatus model =
+    case model.download of
+        Just wanted ->
+            [ Ui.customText2 App.bodySize [ plain Color.textColor ("Downloading " ++ wanted.title ++ "...") ] ]
+
+        Nothing ->
+            case model.notice of
+                NoNotice ->
+                    []
+
+                Problem problem ->
+                    [ Ui.customText2 App.bodySize [ plain Color.errorColor problem ] ]
+
+                Downloaded title ->
+                    [ Ui.customText2 App.bodySize [ plain Color.successColor (title ++ " is in your games now, at the top of the list.") ] ]
+
+
+gameRow : Model -> Int -> Game -> Ui.TargetSize -> Ui.Element UiId
+gameRow model index game =
+    Ui.rowFromLeft
+        gap
+        [ Ui.fixed2 (thumbnail model.pictures (catalogueGame game model))
+        , Ui.rowFromRight
+            gap
+            [ Ui.ellipsisText2 { color = Color.textColor, font = App.sans } game.title
+            , appButton (GameBoy.Types.PlayButton index)
+                (Ui.text
+                    (case game.machine of
+                        Just _ ->
+                            "Continue"
+
+                        Nothing ->
+                            "Play"
+                    )
+                )
+            , appButton (GameBoy.Types.RemoveButton index)
+                (Ui.text
+                    (if model.removing == Just game.address then
+                        "Remove it and its save?"
+
+                     else
+                        "Remove"
+                    )
+                )
+            ]
+        ]
+
+
+{-| What Homebrew Hub's list says about one of the player's games, if it is from there.
+-}
+catalogueGame : Game -> Model -> Maybe GameBoy.Catalogue.Game
+catalogueGame game model =
+    List.filter (\offer -> offer.address == game.address) (loadedCatalogue model) |> List.head
+
+
+loadedCatalogue : Model -> List GameBoy.Catalogue.Game
+loadedCatalogue model =
     case model.catalogue of
         Loaded games ->
-            List.filter (\offer -> not (List.any (\game -> game.address == offer.address) model.games)) games
+            games
 
         NotLoaded ->
             []
@@ -1263,6 +1602,15 @@ offered model =
 
         LoadFailed _ ->
             []
+
+
+{-| The games in Homebrew Hub's list that are searched for and aren't downloaded yet.
+-}
+offered : Model -> List GameBoy.Catalogue.Game
+offered model =
+    loadedCatalogue model
+        |> List.filter (\offer -> not (List.any (\game -> game.address == offer.address) model.games))
+        |> GameBoy.Catalogue.search model.search
 
 
 catalogueRows : Model -> List (Ui.TargetSize -> Ui.Element UiId)
@@ -1275,7 +1623,45 @@ catalogueRows model =
             [ dimText "Loading the list..." ]
 
         Loaded _ ->
-            List.indexedMap offerRow (offered model)
+            let
+                found : List GameBoy.Catalogue.Game
+                found =
+                    offered model
+
+                count : Int
+                count =
+                    List.length found
+            in
+            searchRow
+                :: Ui.rowFromRight
+                    gap
+                    [ dimText
+                        (if count == 0 then
+                            "No games found"
+
+                         else if count == 1 then
+                            "1 game"
+
+                         else
+                            String.fromInt count ++ " games"
+                        )
+                    , appButton GameBoy.Types.ClearSearchButton (Ui.text "Clear search")
+                    , appButton GameBoy.Types.ReloadListButton (Ui.text "Reload list")
+                    ]
+                :: List.indexedMap
+                    (offerRow model.pictures (Maybe.map .address model.download))
+                    (List.take model.shownCount found)
+                ++ (if count > model.shownCount then
+                        [ Ui.rowFromLeft
+                            gap
+                            [ appButton GameBoy.Types.MoreButton (Ui.text ("Show " ++ String.fromInt (min morePerClick (count - model.shownCount)) ++ " more"))
+                            , Ui.fixed2 Ui.empty
+                            ]
+                        ]
+
+                    else
+                        []
+                   )
 
         LoadFailed error ->
             [ Ui.customText2 App.bodySize [ plain Color.errorColor ("Couldn't load the list: " ++ error) ]
@@ -1283,25 +1669,115 @@ catalogueRows model =
             ]
 
 
-offerRow : Int -> CatalogueGame -> Ui.TargetSize -> Ui.Element UiId
-offerRow index offer =
-    Ui.rowFromRight
-        gap
-        [ Ui.customText2 App.bodySize
-            [ plain Color.textColor offer.title
-            , plain Color.dimTextColor
-                ("\n"
-                    ++ (if String.isEmpty offer.author then
-                            ""
+searchRow : Ui.TargetSize -> Ui.Element UiId
+searchRow =
+    let
+        box : GameBoy.Types.UiId -> Ui.Element UiId
+        box id =
+            Ui.textInput { id = UiId.GameBoy id, style = searchStyle, isValid = True }
+    in
+    Ui.fixed2
+        (Ui.row
+            gap
+            [ Ui.text "Title", box GameBoy.Types.TitleInput, Ui.text "Author", box GameBoy.Types.AuthorInput ]
+        )
 
-                        else
-                            "by " ++ offer.author ++ ", "
-                       )
-                    ++ offer.license
+
+{-| A game in Homebrew Hub's list. A click on an author's name searches for their games: the
+name is a link to itself (Main asks `Ui.linkAt` for it).
+-}
+offerRow : SeqDict String PictureEntry -> Maybe String -> Int -> GameBoy.Catalogue.Game -> Ui.TargetSize -> Ui.Element UiId
+offerRow pictures downloading index offer =
+    let
+        authorLink : String -> Sprite.Segment
+        authorLink author =
+            { text = author, color = Color.linkColor, font = App.sans, decorations = [], link = Just author }
+    in
+    Ui.rowFromLeft
+        gap
+        [ Ui.fixed2 (thumbnail pictures (Just offer))
+        , Ui.rowFromRight
+            gap
+            [ \target ->
+                Ui.customText2 App.bodySize
+                    (plain Color.textColor (offer.title ++ "\n")
+                        :: (if List.isEmpty offer.authors then
+                                []
+
+                            else
+                                plain Color.dimTextColor "by "
+                                    :: List.intersperse (plain Color.dimTextColor ", ") (List.map authorLink offer.authors)
+                                    ++ [ plain Color.dimTextColor "\n" ]
+                           )
+                        ++ [ plain Color.dimTextColor (Maybe.withDefault "no license given" offer.license) ]
+                    )
+                    target
+                    |> Ui.links (UiId.GameBoy GameBoy.Types.AuthorLink)
+            , appButton (GameBoy.Types.DownloadButton index)
+                (Ui.text
+                    (if downloading == Just offer.address then
+                        "Downloading..."
+
+                     else
+                        "Download"
+                    )
                 )
             ]
-        , appButton (GameBoy.Types.DownloadButton index) (Ui.text "Download")
         ]
+
+
+{-| How big a game's picture is in the lists: half as big as the Game Boy's screen.
+-}
+thumbnailSize : Coord Units.UiPixels
+thumbnailSize =
+    Coord.xy 80 72
+
+
+{-| A game's screenshot, or as much room while there is none.
+-}
+thumbnail : SeqDict String PictureEntry -> Maybe GameBoy.Catalogue.Game -> Ui.Element UiId
+thumbnail pictures game =
+    Ui.center
+        { size = thumbnailSize }
+        (case Maybe.andThen .picture game |> Maybe.andThen (\address -> SeqDict.get address pictures) of
+            Just entry ->
+                case entry.state of
+                    PictureLoaded data ->
+                        let
+                            loaded : WebViewer.Picture.Picture
+                            loaded =
+                                LargeData.get data
+
+                            scale : Float
+                            scale =
+                                min
+                                    (toFloat (Coord.xRaw thumbnailSize) / toFloat (max 1 loaded.width))
+                                    (toFloat (Coord.yRaw thumbnailSize) / toFloat (max 1 loaded.height))
+                        in
+                        Ui.image
+                            { size =
+                                Coord.xy
+                                    (max 1 (floor (toFloat loaded.width * scale)))
+                                    (max 1 (floor (toFloat loaded.height * scale)))
+                            , scale = scale
+                            , image = loaded.image
+                            , sampling = Sprite.Linear
+                            }
+
+                    PictureLoading ->
+                        Ui.empty
+
+                    PictureFailed ->
+                        noPicture
+
+            Nothing ->
+                noPicture
+        )
+
+
+noPicture : Ui.Element UiId
+noPicture =
+    Ui.colorText Color.dimTextColor "No picture"
 
 
 {-| Who made the emulator, and its license, which asks for a way to its source code.

@@ -15,7 +15,6 @@ module Network exposing
     , init
     , isOnline
     , isWiredConnected
-    , limits
     , onAppClose
     , onAppOpen
     , onClick
@@ -27,6 +26,7 @@ module Network exposing
     , reconnect
     , typedPassword
     , view
+    , windowSizes
     )
 
 {-| The network app (wired Ethernet: plug in a cable; wifi: pick a network, type its
@@ -39,9 +39,11 @@ import Color exposing (Color)
 import Coord exposing (Coord)
 import Effect exposing (Effect)
 import Keyboard
+import Layout
 import Network.Ipv4
 import Network.Types
 import Network.Wpa2Password
+import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import Sprite
@@ -367,11 +369,9 @@ bodySize =
     Sprite.Small
 
 
-{-| The network app's window size.
--}
-limits : App.Limits
-limits =
-    App.fixed ( em 28, Units.ui 400 )
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.EighthScreen []
 
 
 {-| What the network app asks of the OS.
@@ -523,10 +523,10 @@ passwordId =
 {-| `passwordValid`: what is typed in the password box can be a password (WPA's have at
 most 63 characters).
 -}
-view : UiId -> Bool -> Network -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp passwordValid network size =
+view : Bool -> Network -> Coord Units.UiPixels -> Ui.Element UiId
+view passwordValid network size =
     App.smallWindow2
-        { title = "Network", close = closeApp }
+        { title = "Network" }
         (rows passwordValid network)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

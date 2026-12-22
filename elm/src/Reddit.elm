@@ -13,7 +13,6 @@ module Reddit exposing
     , gotHttpRequest
     , gotPicture
     , init
-    , maxWindowWidth
     , mediaListed
     , onAppClose
     , onAppOpen
@@ -25,6 +24,7 @@ module Reddit exposing
     , stringToRequestId
     , textInputStyle
     , view
+    , windowSizes
     )
 
 {-| The Reddit app: reads Reddit as the person logged in to it.
@@ -45,6 +45,8 @@ import Effect
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Reddit.Api
 import Reddit.Types
 import SavedPictures
@@ -806,7 +808,7 @@ fetchPictures model =
                     , counter = model2.counter + 1
                   }
                   -- Pictures need no login, so the cookie isn't sent to their server.
-                , Fetch (PictureRequest model2.counter) picture.url [ userAgent, ( "Accept", "image/jpeg,image/png" ) ] :: fetches
+                , Fetch (PictureRequest model2.counter) picture.url [ userAgent, ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ] :: fetches
                 )
 
         ( added, reversed ) =
@@ -836,11 +838,6 @@ setPicture number state model =
 
 
 -- VIEW
-
-
-maxWindowWidth : Int
-maxWindowWidth =
-    700
 
 
 windowPadding : Int
@@ -890,29 +887,30 @@ cookieStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 250, masked = True }
 
 
-view : UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp savedPictures windowSize time model =
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
+
+
+view : SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view savedPictures windowSize time model =
     let
         header : Ui.TargetSize -> Ui.Element UiId
         header =
-            Ui.rowFromRight
-                gap
-                [ Ui.customText2 Sprite.Small
-                    [ { text = "Reddit", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing }
-                    , { text =
-                            case model.name of
-                                Just name ->
-                                    "  u/" ++ name
+            Ui.customText2 Sprite.Small
+                [ { text = "Reddit", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing }
+                , { text =
+                        case model.name of
+                            Just name ->
+                                "  u/" ++ name
 
-                                Nothing ->
-                                    ""
-                      , color = Color.dimTextColor
-                      , font = Sprite.Sans Sprite.Regular
-                      , decorations = []
-                      , link = Nothing
-                      }
-                    ]
-                , Ui.button2 { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text2 "Close")
+                            Nothing ->
+                                ""
+                  , color = Color.dimTextColor
+                  , font = Sprite.Sans Sprite.Regular
+                  , decorations = []
+                  , link = Nothing
+                  }
                 ]
     in
     Ui.el2
@@ -1159,7 +1157,7 @@ pictureView savedPictures title pictures ( boxWidth, boxHeight ) picture target 
         Just (PictureLoaded data) ->
             Ui.fixed2
                 (fitImage ( min boxWidth (Maybe.withDefault boxWidth target.width), boxHeight ) (LargeData.get data)
-                    |> SavedPictures.saveable savedPictures { address = picture.url, description = title }
+                    |> SavedPictures.saveable savedPictures { address = picture.url, description = title } (LargeData.get data)
                 )
                 target
 

@@ -29,6 +29,7 @@ module WebViewer exposing
     , urlStyle
     , view
     , viewImage
+    , windowSizes
     )
 
 {-| The website viewer: type an address, and it fetches the page and shows it as the
@@ -36,7 +37,7 @@ text in it with its links and pictures (WebViewer.Page), or as the raw HTML stri
 press on a link opens it here, and Back and Forward go through the pages opened.
 
 It has no scripts or styles: it is a way to read a page and to look at what a server
-sends. Pictures are PNG and JPEG (Png.elm, Jpeg.elm), fetched once the page is in (each
+sends. Pictures are PNG, JPEG and WebP (Png.elm, Jpeg.elm, WebP.elm), fetched once the page is in (each
 address once, however often the page shows it), decoded in a worker process
 (Workers.elm), as that takes a while, and kept as LargeData.
 
@@ -56,6 +57,8 @@ import Duration exposing (Duration)
 import Effect
 import Keyboard
 import LargeData exposing (LargeData)
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity
 import SavedPictures
 import Sprite
@@ -875,8 +878,13 @@ urlStyle windowSize =
     }
 
 
-view : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp lazyCache savedPictures windowSize now model =
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
+
+
+view : Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view lazyCache savedPictures windowSize now model =
     let
         modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.TargetSize -> Ui.Element UiId
         modeButton id mode label =
@@ -889,11 +897,7 @@ view closeApp lazyCache savedPictures windowSize now model =
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap
-            [ Ui.rowFromRight
-                gap
-                [ Ui.customText2 Sprite.Small [ { text = "Web viewer", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
-                , Ui.button2 { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text2 "Close")
-                ]
+            [ Ui.customText2 Sprite.Small [ { text = "Web viewer", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
             , Ui.rowFromLeft
                 gap
                 [ Ui.fixed2 (Ui.textInput { id = UiId.WebViewer WebViewer.Types.UrlInput, style = urlStyle windowSize, isValid = True })
@@ -1318,4 +1322,4 @@ viewImage savedPictures width image =
                     else
                         Sprite.Nearest
                 }
-                |> SavedPictures.saveable savedPictures { address = image.url, description = image.alt }
+                |> SavedPictures.saveable savedPictures { address = image.url, description = image.alt } picture

@@ -34,6 +34,7 @@ import News.Types
 import Paint.Types
 import Reddit.Types
 import Spreadsheet.Types
+import Syncthing.Types
 import TicTacToe.Types
 import VectorEditor.Types
 import Weather.Types
@@ -83,10 +84,14 @@ type UiId
     | Wikipedia Wikipedia.Types.UiId
     | Music Music.Types.UiId
     | Spreadsheet Spreadsheet.Types.UiId
+    | Syncthing Syncthing.Types.UiId
       -- A picture that can be saved, and its Save button, by the address it is shown from
       -- (SavedPictures.saveable).
     | SaveablePicture String
     | SavePictureButton { address : String, description : String }
+      -- A large one's Zoom button, and what a zoomed picture covers a window with (PictureZoom.elm).
+    | ZoomPictureButton { address : String, description : String }
+    | PictureZoomOverlay
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -95,8 +100,6 @@ type UiId
     | AppListStart App
       -- What is typed in the app list, to find an app: nothing to click, only its text's place.
     | AppListText
-    | DummyId
-    | CloseApp App
 
 
 type App
@@ -129,6 +132,7 @@ type App
     | WikipediaApp
     | MusicApp
     | SpreadsheetApp
+    | SyncthingApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

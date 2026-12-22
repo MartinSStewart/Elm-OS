@@ -46,6 +46,7 @@ import Install.Types
 import LargeData exposing (LargeData)
 import Network.Types
 import Network.Wpa2Password
+import Pieces
 import Postcard
 import Sprite
 import Units
@@ -103,11 +104,11 @@ type Effect
     | SwitchReady
       -- The Model on the data disk (Persist.elm, host/init/src/persist.rs). The host
       -- logs every message it sends; ReadSnapshot is answered with the snapshot file's
-      -- bytes, WriteSnapshot replaces it (the host adds its length and checksum) and
+      -- bytes, WriteSnapshot replaces it (sent in pieces: Pieces.elm) and
       -- drops the logged messages up to that number, and ReplayLog has the host send
       -- the logged messages after that number again, then ReplayDone.
     | ReadSnapshot
-    | WriteSnapshot { data : Bytes, seq : Int, large : List String }
+    | WriteSnapshot { pieces : List Pieces.Piece, seq : Int, large : List String }
     | ReplayLog { after : Int }
       -- WebSockets (host/init/src/websocket.rs), ws:// or wss://, with extra request
       -- headers (a cookie, say). Answered on `fromHost` with webSocketOpened, a
@@ -170,6 +171,15 @@ type Effect
     | MountRemovable
       -- A whole file (at most 16 MiB), answered with HostMessage.File.
     | ReadFile String
+      -- A new key and a certificate signed with it, for TlsOpenPeer. Answered with
+      -- HostMessage.Certificate.
+    | MakeCertificate String
+      -- Like TlsOpen, to a peer known by its certificate (host/init/src/tls_socket.rs),
+      -- which HostMessage.TlsPeerOpened brings: check it before sending anything.
+    | TlsOpenPeer { id : String, host : String, portNumber : Int, certificate : Bytes, key : Bytes, protocol : String }
+      -- The UDP packets to this port, broadcasts too, come as HostMessage.UdpPacket until
+      -- the computer restarts. Asking again changes nothing.
+    | UdpListen Int
 
 
 {-| The textures triangles sample (Sprite.elm), which Elm fills with WriteTexture.
@@ -404,8 +414,8 @@ encode effect =
         ReadSnapshot ->
             Postcard.variant 16 []
 
-        WriteSnapshot { data, seq, large } ->
-            Postcard.variant 17 [ Postcard.bytes data, Postcard.unsigned seq, Postcard.list Postcard.string large ]
+        WriteSnapshot { pieces, seq, large } ->
+            Postcard.variant 17 [ Postcard.list encodePiece pieces, Postcard.unsigned seq, Postcard.list Postcard.string large ]
 
         ReplayLog { after } ->
             Postcard.variant 18 [ Postcard.unsigned after ]
@@ -516,6 +526,22 @@ encode effect =
         ReadFile path ->
             Postcard.variant 37 [ Postcard.string path ]
 
+        MakeCertificate name ->
+            Postcard.variant 38 [ Postcard.string name ]
+
+        TlsOpenPeer { id, host, portNumber, certificate, key, protocol } ->
+            Postcard.variant 39
+                [ Postcard.string id
+                , Postcard.string host
+                , Postcard.unsigned portNumber
+                , Postcard.bytes certificate
+                , Postcard.bytes key
+                , Postcard.string protocol
+                ]
+
+        UdpListen portNumber ->
+            Postcard.variant 40 [ Postcard.unsigned portNumber ]
+
 
 encodeTexture : Texture -> Bytes.Encode.Encoder
 encodeTexture texture =
@@ -525,3 +551,13 @@ encodeTexture texture =
 
         ImageTexture ->
             Postcard.variant 1 []
+
+
+encodePiece : Pieces.Piece -> Bytes.Encode.Encoder
+encodePiece piece =
+    case piece of
+        Pieces.New id data ->
+            Postcard.variant 0 [ Postcard.unsigned id, Postcard.bytes data ]
+
+        Pieces.Again id ->
+            Postcard.variant 1 [ Postcard.unsigned id ]

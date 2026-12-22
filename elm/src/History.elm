@@ -1,7 +1,6 @@
 module History exposing
     ( OutMsg(..)
     , Request
-    , appSize
     , baseRequestId
     , checkedOut
     , checkoutFileRequestId
@@ -25,6 +24,7 @@ module History exposing
     , testFact
     , uncommittedSha
     , view
+    , windowSizes
     )
 
 {-| The History app: Elm OS's commits drawn as a graph, like a git GUI does, to see which
@@ -54,6 +54,8 @@ import History.Types
 import Json.Decode
 import Json.Encode
 import Keyboard
+import Layout
+import Nonempty exposing (Nonempty(..))
 import Quantity
 import SeqDict exposing (SeqDict)
 import Set exposing (Set)
@@ -1188,18 +1190,15 @@ timeText nowSeconds then_ =
 -- VIEW
 
 
-appSize : App.Limits
-appSize =
-    { min = ( App.em 40, Units.ui 260 )
-    , preferred = ( App.em 72, Units.ui 520 )
-    , max = ( App.em 120, Units.ui 900 )
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
-view : UiId -> Ui.LazyCache UiId -> History.Types.Context -> History.Types.Model -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp lazyCache context model size =
+view : Ui.LazyCache UiId -> History.Types.Context -> History.Types.Model -> Coord Units.UiPixels -> Ui.Element UiId
+view lazyCache context model size =
     App.smallWindow2
-        { title = "Git History", close = closeApp }
+        { title = "Git History" }
         (body lazyCache context model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

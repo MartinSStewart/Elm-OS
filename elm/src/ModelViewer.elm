@@ -1,7 +1,6 @@
 module ModelViewer exposing
     ( Model
     , OutMsg(..)
-    , appSize
     , init
     , onAppClose
     , onAppOpen
@@ -9,6 +8,7 @@ module ModelViewer exposing
     , onKey
     , onTextInput
     , view
+    , windowSizes
     )
 
 {-| The Model viewer: the whole running Model as a tree, to look through and change.
@@ -32,8 +32,10 @@ import App
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Keyboard
+import Layout
 import ModelTree
 import ModelViewer.Types
+import Nonempty exposing (Nonempty(..))
 import Set exposing (Set)
 import Sprite
 import TextInput
@@ -59,12 +61,9 @@ init =
     }
 
 
-appSize : App.Limits
-appSize =
-    { min = Coord.xy 400 260
-    , preferred = Coord.xy 720 620
-    , max = Coord.xy 1400 1400
-    }
+windowSizes : Nonempty Layout.Size
+windowSizes =
+    Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
 
 
 {-| A click on the row of the value `path` leads to, in the tree `root`: opens or closes
@@ -256,10 +255,10 @@ editId =
     UiId.ModelViewer ModelViewer.Types.EditInput
 
 
-view : UiId -> ModelTree.Node root -> Model -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp root model size =
+view : ModelTree.Node root -> Model -> Coord Units.UiPixels -> Ui.Element UiId
+view root model size =
     App.smallWindow2
-        { title = "Model", close = closeApp }
+        { title = "Model" }
         (\target ->
             Ui.columnFromBottom 8
                 [ Ui.viewport2 (UiId.ModelViewer ModelViewer.Types.ListViewport) (Ui.fixed2 (Ui.column 0 (children (Coord.xRaw size - 40) model 0 [] root)))

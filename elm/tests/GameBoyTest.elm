@@ -1,17 +1,22 @@
 module GameBoyTest exposing (suite)
 
-import Array
+import Array exposing (Array)
+import Bitwise
 import Bytes exposing (Bytes)
+import Bytes.Decode
 import Bytes.Encode
 import Dict exposing (Dict)
 import Duration
 import Elmboy
 import Expect
 import GameBoy
+import GameBoy.Catalogue
 import GameBoy.Types
 import Json.Decode
 import Keyboard
 import LargeData
+import SeqDict
+import SoundVolume
 import Test exposing (Test)
 import TestEvent
 import Time
@@ -107,8 +112,102 @@ refuses name body message =
     Test.test name
         (\() ->
             downloaded body
-                |> (\model -> ( model.message, List.length model.games ))
-                |> Expect.equal ( "Couldn't download my-game: " ++ message, 0 )
+                |> (\model -> ( model.notice, List.length model.games ))
+                |> Expect.equal ( GameBoy.Problem ("Couldn't download my-game: " ++ message), 0 )
+        )
+
+
+{-| A game that puts the window layer (what games draw a status bar with) at `windowX` - 7, its
+first tile black and everything else white, with the background scrolled 5 pixels.
+-}
+windowRom : Int -> Bytes
+windowRom windowX =
+    romWith
+        (List.indexedMap
+            (\i byte -> ( 0x0150 + i, byte ))
+            (List.concat
+                [ -- ld a,n; ldh (register),a for SCX, WX, WY, BGP and LCDC
+                  List.concatMap
+                    (\( register, value ) -> [ 0x3E, value, 0xE0, register ])
+                    [ ( 0x43, 5 ), ( 0x4B, windowX ), ( 0x4A, 0 ), ( 0x47, 0xE4 ), ( 0x40, 0xF1 ) ]
+                , -- ld a,0xFF; ld hl,0x8010; ld b,16
+                  [ 0x3E, 0xFF, 0x21, 0x10, 0x80, 0x06, 0x10 ]
+                , -- ldi (hl),a; dec b; jr nz,-4
+                  [ 0x22, 0x05, 0x20, 0xFC ]
+                , -- ld a,1; ld (0x9C00),a; jr -2
+                  [ 0x3E, 0x01, 0xEA, 0x00, 0x9C, 0x18, 0xFE ]
+                ]
+            )
+        )
+
+
+drawsWindow : String -> Int -> List Int -> Test
+drawsWindow name windowX expected =
+    Test.test name
+        (\() ->
+            let
+                bytes : Array Int
+                bytes =
+                    Bytes.Decode.decode
+                        (Bytes.Decode.loop
+                            ( 32768, [] )
+                            (\( left, before ) ->
+                                if left == 0 then
+                                    Bytes.Decode.succeed (Bytes.Decode.Done before)
+
+                                else
+                                    Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, byte :: before )) Bytes.Decode.unsignedInt8
+                            )
+                        )
+                        (windowRom windowX)
+                        |> Maybe.withDefault []
+                        |> List.reverse
+                        |> Array.fromList
+
+                -- 16 pixels each.
+                batches : List Int
+                batches =
+                    case Elmboy.cartridgeFromBytes bytes of
+                        Just cartridge ->
+                            -- elmboy draws every other frame.
+                            List.foldl
+                                (\_ ( machine, before ) ->
+                                    let
+                                        ( next, _, screen ) =
+                                            Elmboy.emulateCycles 70224 machine |> Elmboy.drainBuffers
+                                    in
+                                    ( next
+                                    , if screen == Nothing then
+                                        before
+
+                                      else
+                                        screen
+                                    )
+                                )
+                                ( Elmboy.gameBoyInit cartridge False, Nothing )
+                                (List.range 1 6)
+                                |> Tuple.second
+                                |> Maybe.map Elmboy.serializePixelBatches
+                                |> Maybe.withDefault []
+
+                        Nothing ->
+                            []
+
+                blackIn : Int -> List Int
+                blackIn y =
+                    List.drop (y * 10) batches
+                        |> List.take 10
+                        |> List.indexedMap
+                            (\i batch ->
+                                List.range 0 15
+                                    |> List.filter (\x -> Bitwise.and 3 (Bitwise.shiftRightZfBy (30 - 2 * x) batch) == 3)
+                                    |> List.map (\x -> 16 * i + x)
+                            )
+                        |> List.concat
+            in
+            Expect.equal
+                ( 1440, [ expected, expected, [], [] ] )
+                ( List.length batches, List.map blackIn [ 0, 7, 8, 143 ] )
         )
 
 
@@ -118,13 +217,19 @@ suite =
         [ Test.test "a game downloaded from an address is in the list"
             (\() ->
                 downloaded rom
-                    |> (\model -> ( List.map (\game -> ( game.title, game.address )) model.games, model.message, model.address ))
-                    |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], "", "" )
+                    |> (\model -> ( List.map (\game -> ( game.title, game.address )) model.games, model.notice, model.address ))
+                    |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], GameBoy.Downloaded "my-game", "example.com/my-game.gb" )
             )
         , refuses "a web page isn't a game" (Bytes.Encode.encode (Bytes.Encode.string "<html></html>")) "it isn't a Game Boy game."
         , refuses "a zip file" (Bytes.Encode.encode (Bytes.Encode.string "PK zipped")) "it is a zip file. The address has to be of the game itself (a .gb file)."
         , refuses "a game for the Color only" (romWith [ ( 0x0143, 0xC0 ) ]) "it only works on a Game Boy Color."
         , refuses "a cartridge elmboy doesn't know" (romWith [ ( 0x0147, 0xFC ) ]) "The emulator can't play this kind of cartridge."
+        , Test.test "a cartridge that can rumble works"
+            (\() ->
+                downloaded (romWith [ ( 0x0147, 0x1E ) ])
+                    |> .notice
+                    |> Expect.equal (GameBoy.Downloaded "my-game")
+            )
         , Test.test "an error page isn't a game"
             (\() ->
                 GameBoy.init
@@ -133,8 +238,8 @@ suite =
                     |> click GameBoy.Types.DownloadAddressButton
                     |> GameBoy.gotHttpRequest (GameBoy.RomRequest 0) (Ok { status = 404, body = LargeData.set rom })
                     |> Tuple.first
-                    |> .message
-                    |> Expect.equal "Couldn't download my-game: the website answered with error 404"
+                    |> .notice
+                    |> Expect.equal (GameBoy.Problem "Couldn't download my-game: the website answered with error 404")
             )
         , Test.test "the game sees keys pressed and let go of"
             (\() ->
@@ -154,7 +259,7 @@ suite =
                                 List.map (\sound -> Time.posixToMillis sound.startAt) playing.sounds
                         in
                         Expect.all
-                            [ \() -> Maybe.map (\image -> Array.length image.chunks) playing.screen |> Expect.equal (Just 25)
+                            [ \() -> Maybe.map (\{ image } -> Array.length image.chunks) playing.screen |> Expect.equal (Just 25)
                             , \() -> List.length starts |> Expect.atLeast 5
                             , \() -> List.map2 (-) starts (List.drop 1 starts) |> List.filter ((/=) 20) |> Expect.equal []
                             ]
@@ -188,6 +293,57 @@ suite =
                     ]
                     ()
             )
+        , Test.test "the volume slider follows the mouse, also from past its end"
+            (\() ->
+                let
+                    volume model =
+                        ( SoundVolume.percentText model.volume, model.drag /= Nothing )
+
+                    now =
+                        Just (Time.millisToPosix 1000000)
+
+                    atRightEnd =
+                        GameBoy.startDrag now GameBoy.Types.Volume 155 GameBoy.init
+
+                    pastIt =
+                        GameBoy.dragBy now 75 atRightEnd
+                in
+                [ atRightEnd
+                , pastIt
+                , GameBoy.dragBy now -75 pastIt
+                , GameBoy.dragBy now -150 pastIt
+                , GameBoy.dragBy now -150 pastIt |> GameBoy.endDrag |> GameBoy.dragBy now 75
+                ]
+                    |> List.map volume
+                    |> Expect.equal [ ( "100%", True ), ( "100%", True ), ( "100%", True ), ( "50%", True ), ( "50%", False ) ]
+            )
+        , Test.test "brightness and contrast change the picture, also of a paused game, and the middle puts it back"
+            (\() ->
+                let
+                    paused =
+                        downloaded rom |> click (GameBoy.Types.PlayButton 0) |> frames 30 |> click GameBoy.Types.PauseButton
+
+                    screenOf model =
+                        Maybe.andThen .screen model.playing
+
+                    brighter =
+                        GameBoy.startDrag Nothing GameBoy.Types.Brightness 20 paused
+
+                    lessContrast =
+                        GameBoy.startDrag Nothing GameBoy.Types.Contrast 20 paused
+                in
+                Expect.all
+                    [ \() -> screenOf paused |> Expect.notEqual Nothing
+                    , \() -> screenOf brighter |> Expect.notEqual (screenOf paused)
+                    , \() -> screenOf lessContrast |> Expect.notEqual (screenOf paused)
+                    , \() -> GameBoy.dragBy Nothing 32 brighter |> screenOf |> Expect.equal (screenOf paused)
+                    , \() -> GameBoy.dragBy Nothing 32 lessContrast |> screenOf |> Expect.equal (screenOf paused)
+                    ]
+                    ()
+            )
+        , drawsWindow "the window layer starts with its own first column" 107 (List.range 100 107)
+        , drawsWindow "a window left of the screen's edge is cut off there" 3 (List.range 0 3)
+        , drawsWindow "a window right of the screen is out of sight" 200 []
         , Test.test "closing the window pauses"
             (\() ->
                 downloaded rom
@@ -197,32 +353,114 @@ suite =
                     |> GameBoy.isRunning
                     |> Expect.equal False
             )
-        , Test.test "only games with a license and a file to play are offered"
+        , Test.test "the games with a file to play are listed, with or without a license"
             (\() ->
-                Json.Decode.decodeString GameBoy.decodeCatalogue catalogue
+                Json.Decode.decodeString GameBoy.Catalogue.decode catalogue
                     |> Expect.equal
                         (Ok
-                            { pages = 3
+                            { pages = 1
                             , games =
                                 [ { title = "Pocket Dragster"
-                                  , author = "Jaensche"
-                                  , license = "GPL-3.0-only"
+                                  , authors = [ "Jaensche" ]
+                                  , license = Just "GPL-3.0-only"
                                   , address = "https://hh3.gbdev.io/static/database-gb/entries/pocket-dragster/PocketDragster.gb"
+                                  , picture = Just "https://hh3.gbdev.io/static/database-gb/entries/pocket-dragster/shots/title%231.png"
                                   }
                                 , { title = "Max Pirate"
-                                  , author = "Lemmy Hawkins"
-                                  , license = "MIT"
+                                  , authors = [ "Lemmy Hawkins" ]
+                                  , license = Just "MIT"
                                   , address = "https://hh3.gbdev.io/static/database-gb/entries/maxpirate/max%20pirate.gb"
+                                  , picture = Nothing
+                                  }
+                                , { title = "No license"
+                                  , authors = [ "Ann", "Jaensche" ]
+                                  , license = Nothing
+                                  , address = "https://hh3.gbdev.io/static/database-gb/entries/no-license/a.gb"
+                                  , picture = Just "https://hh3.gbdev.io/static/database-gb/entries/no-license/a.png"
+                                  }
+                                , { title = "Blank license"
+                                  , authors = []
+                                  , license = Nothing
+                                  , address = "https://hh3.gbdev.io/static/database-gb/entries/blank-license/a.gb"
+                                  , picture = Nothing
                                   }
                                 ]
                             }
                         )
             )
+        , Test.test "searches by title and by author"
+            (\() ->
+                let
+                    found search =
+                        case Json.Decode.decodeString GameBoy.Catalogue.decode catalogue of
+                            Ok { games } ->
+                                GameBoy.Catalogue.search search games |> List.map .title
+
+                            Err _ ->
+                                [ "didn't decode" ]
+                in
+                List.map found
+                    [ { title = " pirate ", author = "" }
+                    , { title = "", author = "jaen" }
+                    , { title = "license", author = "jaen" }
+                    , { title = "pirate", author = "jaen" }
+                    ]
+                    |> Expect.equal [ [ "Max Pirate" ], [ "Pocket Dragster", "No license" ], [ "No license" ], [] ]
+            )
+        , Test.test "a click on an author shows their games, and the boxes say so"
+            (\() ->
+                GameBoy.searchAuthor "Ann" { listed | search = { title = "pirate", author = "" } }
+                    |> Tuple.mapFirst .search
+                    |> Expect.equal
+                        ( { title = "", author = "Ann" }
+                        , GameBoy.ShowSearch { title = "", author = "Ann" } []
+                        )
+            )
+        , Test.test "the pictures of the games shown are fetched, a few at a time"
+            (\() ->
+                let
+                    addresses number =
+                        "https://hh3.gbdev.io/static/database-gb/entries/game-" ++ String.fromInt number ++ "/a.png"
+
+                    answer number ( model, _ ) =
+                        GameBoy.gotPicture (GameBoy.PictureRequest number) (Err "broken") model
+
+                    start =
+                        GameBoy.gotHttpRequest
+                            (GameBoy.CatalogueRequest 1)
+                            (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string manyGames)) })
+                            { init | catalogue = GameBoy.LoadingPage 1 [] }
+
+                    init =
+                        GameBoy.init
+
+                    asked ( _, effects ) =
+                        List.filterMap
+                            (\effect ->
+                                case effect of
+                                    GameBoy.HttpGet _ address ->
+                                        Just address
+
+                                    GameBoy.Decode _ _ _ ->
+                                        Nothing
+                            )
+                            effects
+
+                    everyAnswer =
+                        List.foldl answer start (List.range 0 100)
+                in
+                Expect.all
+                    [ \() -> asked start |> Expect.equal (List.map addresses [ 10, 11, 12, 13 ])
+                    , \() -> asked (answer 0 start) |> Expect.equal [ addresses 14 ]
+                    , \() -> SeqDict.size (Tuple.first everyAnswer).pictures |> Expect.equal 20
+                    ]
+                    ()
+            )
         , Test.test "request ids"
             (\() ->
-                [ GameBoy.CatalogueRequest 2, GameBoy.RomRequest 7 ]
+                [ GameBoy.CatalogueRequest 2, GameBoy.RomRequest 7, GameBoy.PictureRequest 9 ]
                     |> List.map (\id -> GameBoy.stringToRequestId (String.split "_" (GameBoy.requestIdToString id)))
-                    |> Expect.equal [ Just (GameBoy.CatalogueRequest 2), Just (GameBoy.RomRequest 7) ]
+                    |> Expect.equal [ Just (GameBoy.CatalogueRequest 2), Just (GameBoy.RomRequest 7), Just (GameBoy.PictureRequest 9) ]
             )
         , Test.test "addresses"
             (\() ->
@@ -232,10 +470,44 @@ suite =
         ]
 
 
+{-| The app with the test's list loaded, whose pictures have all failed.
+-}
+listed : GameBoy.Model
+listed =
+    let
+        init =
+            GameBoy.init
+    in
+    List.foldl
+        (\number model -> GameBoy.gotPicture (GameBoy.PictureRequest number) (Err "broken") model |> Tuple.first)
+        (GameBoy.gotHttpRequest
+            (GameBoy.CatalogueRequest 1)
+            (Ok { status = 200, body = LargeData.set (Bytes.Encode.encode (Bytes.Encode.string catalogue)) })
+            { init | catalogue = GameBoy.LoadingPage 1 [] }
+            |> Tuple.first
+        )
+        (List.range 0 10)
+
+
+{-| 30 games with a picture each, numbered from 10.
+-}
+manyGames : String
+manyGames =
+    List.range 10 39
+        |> List.map
+            (\number ->
+                "{\"slug\":\"game-NN\",\"title\":\"Game NN\",\"typetag\":\"game\",\"files\":[{\"filename\":\"a.gb\",\"playable\":true}],\"screenshots\":[\"a.png\"]}"
+                    |> String.replace "NN" (String.fromInt number)
+            )
+        |> String.join ","
+        |> (\entries -> "{\"page_total\":1,\"entries\":[" ++ entries ++ "]}")
+
+
 catalogue : String
 catalogue =
-    """{"results":4,"page_total":3,"entries":[
-{"slug":"pocket-dragster","title":"Pocket Dragster","developer":{"name":"Jaensche"},"typetag":"game","gameLicense":"GPL-3.0-only","files":[{"filename":"notes.txt","playable":false},{"filename":"PocketDragster.gb","playable":true,"default":true}],"basepath":"database-gb"},
-{"slug":"maxpirate","title":"Max Pirate","developer":"Lemmy Hawkins","typetag":"game","license":"MIT","files":[{"filename":"max pirate.gb","playable":true}],"basepath":"database-gb"},
-{"slug":"no-license","title":"No license","developer":"A","typetag":"game","files":[{"filename":"a.gb","playable":true}],"basepath":"database-gb"},
+    """{"results":5,"page_total":1,"entries":[
+{"slug":"pocket-dragster","title":"Pocket Dragster","developer":{"name":"Jaensche"},"typetag":"game","gameLicense":"GPL-3.0-only","files":[{"filename":"notes.txt","playable":false},{"filename":"PocketDragster.gb","playable":true,"default":true}],"basepath":"database-gb","screenshots":["old.gif","shots/title#1.png"]},
+{"slug":"maxpirate","title":"Max Pirate","developer":"Lemmy Hawkins","typetag":"game","license":"MIT","files":[{"filename":"max pirate.gb","playable":true}],"basepath":"database-gb","screenshots":["old.gif"]},
+{"slug":"no-license","title":"No license","developer":[{"name":"Ann"},"Jaensche"],"typetag":"game","files":[{"filename":"a.gb","playable":true}],"basepath":"database-gb","screenshots":["a.png"]},
+{"slug":"blank-license","title":"Blank license","developer":null,"typetag":"game","license":"","files":[{"filename":"a.gb","playable":true}],"basepath":"database-gb"},
 {"slug":"no-files","title":"No files","typetag":"game","license":"MIT","files":null,"basepath":"database-gb"}]}"""
