@@ -523,10 +523,10 @@ passwordId =
 {-| `passwordValid`: what is typed in the password box can be a password (WPA's have at
 most 63 characters).
 -}
-view : UiId -> Bool -> Network -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp passwordValid network size =
+view : Bool -> Network -> Coord Units.UiPixels -> Ui.Element UiId
+view passwordValid network size =
     App.smallWindow2
-        { title = "Network", close = closeApp }
+        { title = "Network" }
         (rows passwordValid network)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

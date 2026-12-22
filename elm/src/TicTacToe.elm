@@ -248,13 +248,13 @@ onTextInput _ _ _ model =
 
 {-| The game's window: its title, what to do next, the board and a button to start again.
 -}
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : Coord Units.UiPixels -> Model -> Ui.Element UiId
+view windowSize model =
     Ui.elWithId
         (UiId.TicTacToe TicTacToe.Types.Panel)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
         (App.smallWindow
-            { title = "Tic Tac Toe", close = closeApp, size = windowSize }
+            { title = "Tic Tac Toe", size = windowSize }
             (\size ->
                 let
                     newGame : Ui.Element UiId

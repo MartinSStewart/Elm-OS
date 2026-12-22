@@ -57,10 +57,10 @@ windowSizes =
 
 {-| The weather app's App. It offers to get the weather only when `online`.
 -}
-view : UiId -> Bool -> WeatherState -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp online weather size =
+view : Bool -> WeatherState -> Coord Units.UiPixels -> Ui.Element UiId
+view online weather size =
     App.smallWindow
-        { title = "Weather", close = closeApp, size = size }
+        { title = "Weather", size = size }
         (rows online weather)
 
 

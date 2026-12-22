@@ -1195,10 +1195,10 @@ windowSizes =
     Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
-view : UiId -> Ui.LazyCache UiId -> History.Types.Context -> History.Types.Model -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp lazyCache context model size =
+view : Ui.LazyCache UiId -> History.Types.Context -> History.Types.Model -> Coord Units.UiPixels -> Ui.Element UiId
+view lazyCache context model size =
     App.smallWindow2
-        { title = "Git History", close = closeApp }
+        { title = "Git History" }
         (body lazyCache context model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

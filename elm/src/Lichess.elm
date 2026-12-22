@@ -1519,8 +1519,8 @@ challengeStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 140, masked = False }
 
 
-view : UiId -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp windowSize time model =
+view : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view windowSize time model =
     let
         now =
             Maybe.map Time.posixToMillis time |> Maybe.withDefault 0
@@ -1528,7 +1528,7 @@ view closeApp windowSize time model =
     Ui.elWithId (UiId.Lichess Lichess.Types.Panel)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
         (App.smallWindow
-            { title = "Lichess", close = closeApp, size = windowSize }
+            { title = "Lichess", size = windowSize }
             (\_ ->
                 Ui.row 10
                     [ boardView model

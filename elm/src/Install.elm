@@ -305,10 +305,10 @@ windowSizes =
     Nonempty Layout.HalfScreen []
 
 
-view : UiId -> Model -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp model size =
+view : Model -> Coord Units.UiPixels -> Ui.Element UiId
+view model size =
     App.smallWindow2
-        { title = "Install Elm OS", close = closeApp }
+        { title = "Install Elm OS" }
         (body model)
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

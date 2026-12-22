@@ -924,10 +924,10 @@ gap =
     6
 
 
-view : Maybe Time.Posix -> UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view now closeApp windowSize model =
+view : Maybe Time.Posix -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view now windowSize model =
     App.smallWindow2
-        { title = "Music", close = closeApp }
+        { title = "Music" }
         (case model.screen of
             LibraryScreen ->
                 libraryView now model

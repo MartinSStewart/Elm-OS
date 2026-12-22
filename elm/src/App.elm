@@ -133,19 +133,13 @@ smallWindowPadding =
 
 {-| `smallWindow` made exactly the target size, with its rows given the room under the title.
 -}
-smallWindow2 : { title : String, close : UiId } -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
-smallWindow2 { title, close } rows =
+smallWindow2 : { title : String } -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
+smallWindow2 { title } rows =
     Ui.el2
         { pad = { left = smallWindowPadding, right = smallWindowPadding, bottom = 6, top = 2 }, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             4
-            [ Ui.rowFromRight
-                0
-                [ Ui.fixed2 (heading title)
-                , Ui.el2
-                    { pad = { left = 0, right = 0, bottom = 0, top = 4 }, style = Ui.NoBorderOrFill }
-                    (Ui.button2 { id = close, pad = Ui.padXY 6 3 } (Ui.text2 "Close"))
-                ]
+            [ Ui.fixed2 (heading title)
 
             -- A lambda, not `rows` itself: eco 0.2.0-rc3 then calls every function in
             -- this list as if it were the first one, and crashes (SSCCE
@@ -155,12 +149,12 @@ smallWindow2 { title, close } rows =
         )
 
 
-{-| A small app's window: a bordered box with a title and a Close button above its rows.
+{-| A small app's window: a bordered box with a title above its rows.
 -}
-smallWindow : { title : String, close : UiId, size : Coord Units.UiPixels } -> (Coord Units.UiPixels -> Ui.Element UiId) -> Ui.Element UiId
-smallWindow { title, close, size } rows =
+smallWindow : { title : String, size : Coord Units.UiPixels } -> (Coord Units.UiPixels -> Ui.Element UiId) -> Ui.Element UiId
+smallWindow { title, size } rows =
     smallWindow2
-        { title = title, close = close }
+        { title = title }
         (\target -> rows (Coord.xy (Maybe.withDefault 0 target.width) (Maybe.withDefault 0 target.height)))
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 

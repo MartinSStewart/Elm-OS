@@ -2235,13 +2235,17 @@ step event unnoted =
             )
 
         Button 1 True ->
-            -- The right button on the paint canvas picks up the colour there.
-            case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
-                Just paint ->
-                    ( { model | paint = paint }, [] )
+            if model.showAppList then
+                closeUnderMouse model
 
-                Nothing ->
-                    ( { model | pressed = True }, [] )
+            else
+                -- The right button on the paint canvas picks up the colour there.
+                case paintCanvasUnderMouse model |> Maybe.andThen (\mouse -> Paint.pickAt mouse model.paint) of
+                    Just paint ->
+                        ( { model | paint = paint }, [] )
+
+                    Nothing ->
+                        ( { model | pressed = True }, [] )
 
         Button 2 True ->
             -- The middle button over the paint canvas moves it with the mouse.
@@ -2949,12 +2953,6 @@ click model id =
             else
                 openApp app display model
 
-        UiId.DummyId ->
-            ( model, [] )
-
-        UiId.CloseApp app ->
-            closeApp app model
-
 
 {-| A text box of an app's has new text (typed, pasted...).
 -}
@@ -3111,12 +3109,6 @@ textChanged id text model =
         UiId.AppListStart _ ->
             ( model, [] )
 
-        UiId.DummyId ->
-            ( model, [] )
-
-        UiId.CloseApp _ ->
-            ( model, [] )
-
 
 {-| Opens an app on a display, as the newest window there, and lets it know
 (`onAppOpen`). An app that is open already only moves. The other windows there make room for
@@ -3174,6 +3166,34 @@ closeApp app model =
 
     else
         ( model, [] )
+
+
+{-| A right click while the list of apps is shown closes the app whose window is there, or
+whose button in the list it is on.
+-}
+closeUnderMouse : Model -> ( Model, List Effect )
+closeUnderMouse model =
+    let
+        hovered : List ( UiId, { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId } )
+        hovered =
+            hover model
+
+        inList : Maybe UiId.App
+        inList =
+            List.filter (\app -> List.any (\( id, _ ) -> id == UiId.AppListStart app) hovered) allApps
+                |> List.head
+    in
+    case inList of
+        Just app ->
+            closeApp app model
+
+        Nothing ->
+            case windowBehindMouse model of
+                Just ( app, _ ) ->
+                    closeApp app model
+
+                Nothing ->
+                    ( model, [] )
 
 
 {-| What an app does as it opens. It is in appDisplays already.
@@ -3345,12 +3365,6 @@ appOf id =
 
         UiId.AppListStart _ ->
             Nothing
-
-        UiId.DummyId ->
-            Nothing
-
-        UiId.CloseApp app ->
-            Just app
 
 
 {-| Opens an app on the display the mouse is on, unless it is open already (then it stays
@@ -4632,12 +4646,6 @@ dragSelect focus mouse position model =
         UiId.AppListStart _ ->
             model
 
-        UiId.DummyId ->
-            model
-
-        UiId.CloseApp _ ->
-            model
-
 
 {-| Selects in the Code app's text box while the mouse drags.
 -}
@@ -5010,6 +5018,18 @@ mouseInWindow app model =
 -}
 windowUnderMouse : Model -> Maybe ( UiId.App, Coord Units.UiPixels )
 windowUnderMouse model =
+    if model.showAppList then
+        -- The list of apps is over the windows.
+        Nothing
+
+    else
+        windowBehindMouse model
+
+
+{-| As `windowUnderMouse`, but also while the list of apps is over the windows.
+-}
+windowBehindMouse : Model -> Maybe ( UiId.App, Coord Units.UiPixels )
+windowBehindMouse model =
     let
         display : Display
         display =
@@ -5019,14 +5039,9 @@ windowUnderMouse model =
         mouse =
             uiMouse model
     in
-    if model.showAppList then
-        -- The list of apps is over the windows.
-        Nothing
-
-    else
-        List.filter (\( _, bounds ) -> Bounds.contains mouse bounds) (windows model display)
-            |> List.head
-            |> Maybe.map (\( app, bounds ) -> ( app, Coord.minus bounds.topLeft mouse ))
+    List.filter (\( _, bounds ) -> Bounds.contains mouse bounds) (windows model display)
+        |> List.head
+        |> Maybe.map (\( app, bounds ) -> ( app, Coord.minus bounds.topLeft mouse ))
 
 
 {-| How far right the mouse is of the left side of an app's window, which it needn't be over, and
@@ -7015,22 +7030,17 @@ syncthingApp _ =
     }
 
 
-{-| What the OS needs of an app: its name, window size limits, and a view that takes the
+{-| What the OS needs of an app: its name, the sizes its window can be, and a view that takes the
 size of its App.
 -}
 appConfig : UiId.App -> Model -> App
 appConfig app model =
-    let
-        closeButton =
-            UiId.CloseApp app
-    in
     case app of
         UiId.AboutApp ->
             { name = "About"
             , view =
                 \size ->
                     About.view
-                        closeButton
                         size
                         { commit = Maybe.map .commit model.system
                         , kernel = Maybe.map .kernel model.system
@@ -7049,19 +7059,19 @@ appConfig app model =
 
         UiId.HackerNewsApp ->
             { name = "Hacker News"
-            , view = \size -> HackerNews.view closeButton model.lazyCache size model.hackerNews
+            , view = \size -> HackerNews.view model.lazyCache size model.hackerNews
             , sizes = HackerNews.windowSizes
             }
 
         UiId.EmailApp ->
             { name = "Email"
-            , view = \size -> Email.view closeButton size model.email
+            , view = \size -> Email.view size model.email
             , sizes = Email.windowSizes
             }
 
         UiId.WebViewerApp ->
             { name = "Web viewer"
-            , view = \size -> WebViewer.view closeButton model.lazyCache model.savedPictures size model.time model.webViewer
+            , view = \size -> WebViewer.view model.lazyCache model.savedPictures size model.time model.webViewer
             , sizes = WebViewer.windowSizes
             }
 
@@ -7070,7 +7080,6 @@ appConfig app model =
             , view =
                 \size ->
                     AsciiCollab.view
-                        closeButton
                         size
                         (model.uiState.focus == Just (UiId.AsciiCollab AsciiCollab.Types.GridArea))
                         model.asciiCollab
@@ -7082,7 +7091,6 @@ appConfig app model =
             , view =
                 \size ->
                     Calculator.view
-                        closeButton
                         (Maybe.andThen appOf model.uiState.focus == Just UiId.CalculatorApp)
                         size
                         model.calculator
@@ -7091,19 +7099,19 @@ appConfig app model =
 
         UiId.TicTacToeApp ->
             { name = "Tic Tac Toe"
-            , view = \size -> TicTacToe.view closeButton size model.ticTacToe
+            , view = \size -> TicTacToe.view size model.ticTacToe
             , sizes = TicTacToe.windowSizes
             }
 
         UiId.PaintApp ->
             { name = "Paint"
-            , view = \size -> Paint.view closeButton model.lazyCache size (mouseInWindow UiId.PaintApp model) (shownUsages Drawing.Painted model) model.paint
+            , view = \size -> Paint.view model.lazyCache size (mouseInWindow UiId.PaintApp model) (shownUsages Drawing.Painted model) model.paint
             , sizes = Paint.windowSizes
             }
 
         UiId.VectorEditorApp ->
             { name = "Vector editor"
-            , view = \size -> VectorEditor.view closeButton size (shownUsages Drawing.Vector model) model.vectorEditor
+            , view = \size -> VectorEditor.view size (shownUsages Drawing.Vector model) model.vectorEditor
             , sizes = VectorEditor.windowSizes
             }
 
@@ -7111,7 +7119,7 @@ appConfig app model =
             { name = "Editor"
             , view =
                 \size ->
-                    Editor.view closeButton size (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState)
+                    Editor.view size (Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState)
             , sizes = Editor.windowSizes
             }
 
@@ -7120,7 +7128,6 @@ appConfig app model =
             , view =
                 \size ->
                     Code.view
-                        closeButton
                         model.lazyCache
                         size
                         (Ui.getCodeEditor (UiId.Code Code.Types.Input) model.uiState)
@@ -7136,7 +7143,7 @@ appConfig app model =
 
         UiId.DebugApp ->
             { name = "Debug"
-            , view = DebugInfo.view closeButton model
+            , view = DebugInfo.view model
             , sizes = DebugInfo.windowSizes
             }
 
@@ -7144,7 +7151,6 @@ appConfig app model =
             { name = "Network"
             , view =
                 Network.view
-                    closeButton
                     (String.length (Maybe.withDefault "" (Network.typedPassword model.uiState)) <= 63)
                     model.network
             , sizes = Network.windowSizes
@@ -7152,31 +7158,31 @@ appConfig app model =
 
         UiId.WeatherApp ->
             { name = "Weather"
-            , view = Weather.view closeButton (Network.isOnline model.network) model.weather
+            , view = Weather.view (Network.isOnline model.network) model.weather
             , sizes = Weather.windowSizes
             }
 
         UiId.InstallApp ->
             { name = "Install"
-            , view = Install.view closeButton model.install
+            , view = Install.view model.install
             , sizes = Install.windowSizes
             }
 
         UiId.ModelViewerApp ->
             { name = "Model viewer"
-            , view = ModelViewer.view closeButton (modelTree model) model.modelViewer
+            , view = ModelViewer.view (modelTree model) model.modelViewer
             , sizes = ModelViewer.windowSizes
             }
 
         UiId.MidiViewerApp ->
             { name = "MIDI viewer"
-            , view = \size -> MidiViewer.view closeButton size model.time model.midiViewer
+            , view = \size -> MidiViewer.view size model.time model.midiViewer
             , sizes = MidiViewer.windowSizes
             }
 
         UiId.HistoryApp ->
             { name = "History"
-            , view = History.view closeButton model.lazyCache (historyContext model) model.history
+            , view = History.view model.lazyCache (historyContext model) model.history
             , sizes = History.windowSizes
             }
 
@@ -7185,7 +7191,6 @@ appConfig app model =
             , view =
                 \size ->
                     MediaViewer.view
-                        closeButton
                         model.lazyCache
                         model.utcOffsetMinutes
                         (Display.uiScale (displayOf UiId.MediaViewerApp model))
@@ -7198,61 +7203,61 @@ appConfig app model =
 
         UiId.LichessApp ->
             { name = "Lichess"
-            , view = \size -> Lichess.view closeButton size model.time model.lichess
+            , view = \size -> Lichess.view size model.time model.lichess
             , sizes = Lichess.windowSizes
             }
 
         UiId.BlueskyApp ->
             { name = "Bluesky"
-            , view = \size -> Bluesky.view closeButton model.savedPictures size model.time model.bluesky
+            , view = \size -> Bluesky.view model.savedPictures size model.time model.bluesky
             , sizes = Bluesky.windowSizes
             }
 
         UiId.BlogsApp ->
             { name = "Blogs"
-            , view = \size -> Blogs.view closeButton model.lazyCache model.savedPictures size model.blogs
+            , view = \size -> Blogs.view model.lazyCache model.savedPictures size model.blogs
             , sizes = Blogs.windowSizes
             }
 
         UiId.RedditApp ->
             { name = "Reddit"
-            , view = \size -> Reddit.view closeButton model.savedPictures size model.time model.reddit
+            , view = \size -> Reddit.view model.savedPictures size model.time model.reddit
             , sizes = Reddit.windowSizes
             }
 
         UiId.GameBoyApp ->
             { name = "Game Boy"
-            , view = \size -> GameBoy.view closeButton size model.gameBoy
+            , view = \size -> GameBoy.view size model.gameBoy
             , sizes = GameBoy.windowSizes
             }
 
         UiId.MapApp ->
             { name = "Map"
-            , view = \size -> Map.view closeButton size model.map
+            , view = \size -> Map.view size model.map
             , sizes = Map.windowSizes
             }
 
         UiId.WikipediaApp ->
             { name = "Wikipedia"
-            , view = \size -> Wikipedia.view closeButton model.lazyCache model.savedPictures size model.wikipedia
+            , view = \size -> Wikipedia.view model.lazyCache model.savedPictures size model.wikipedia
             , sizes = Wikipedia.windowSizes
             }
 
         UiId.MusicApp ->
             { name = "Music"
-            , view = \size -> Music.view model.time closeButton size model.music
+            , view = \size -> Music.view model.time size model.music
             , sizes = Music.windowSizes
             }
 
         UiId.SpreadsheetApp ->
             { name = "Spreadsheet"
-            , view = \size -> Spreadsheet.view closeButton size model.spreadsheet
+            , view = \size -> Spreadsheet.view size model.spreadsheet
             , sizes = Spreadsheet.windowSizes
             }
 
         UiId.SyncthingApp ->
             { name = "Syncthing"
-            , view = \size -> Syncthing.view closeButton size model.syncthing
+            , view = \size -> Syncthing.view size model.syncthing
             , sizes = Syncthing.windowSizes
             }
 
@@ -7762,6 +7767,15 @@ appOpenList display model width =
                     Ui.bigText typed
                 )
 
+        hint : Ui.Element UiId
+        hint =
+            if List.isEmpty shown then
+                Ui.empty
+
+            else
+                Ui.el { pad = { top = 0, bottom = 8, left = 0, right = 0 }, style = Ui.NoBorderOrFill }
+                    (Ui.colorText Color.dimTextColor "Right click an open app to close it")
+
         small =
             Ui.padXY 12 6
 
@@ -7815,6 +7829,7 @@ appOpenList display model width =
             )
             { rows = [], currentRow = [], width = 0 }
         |> (\state -> row state.currentRow :: state.rows |> List.reverse)
+        |> (::) (Ui.centerX width hint)
         |> (::) (Ui.centerX width typedLine)
         |> Ui.column 4
 

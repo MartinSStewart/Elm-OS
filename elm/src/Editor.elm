@@ -1,6 +1,6 @@
 module Editor exposing (OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onTextInput, style, view, windowSizes)
 
-{-| The text editor: a title and a Close button, the text, and where the cursor is. The
+{-| The text editor: a title, the text, and where the cursor is. The
 text stays when the window closes and when Elm OS restarts.
 -}
 
@@ -52,8 +52,8 @@ chrome =
 
 {-| The window, in a window this big, with the text box's state.
 -}
-view : UiId -> Coord Units.UiPixels -> TextInputMultiline.Model -> Ui.Element UiId
-view closeApp windowSize textInput =
+view : Coord Units.UiPixels -> TextInputMultiline.Model -> Ui.Element UiId
+view windowSize textInput =
     let
         textStyle =
             style windowSize
@@ -94,9 +94,7 @@ view closeApp windowSize textInput =
         (Ui.columnFromTop
             6
             [ \_ ->
-                Ui.leftAndRight textStyle.width
-                    (App.heading "Text editor")
-                    (Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close"))
+                App.heading "Text editor"
             , \_ ->
                 Ui.textInputMultiline
                     { id = UiId.Editor Editor.Types.Input

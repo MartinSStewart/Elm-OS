@@ -1076,13 +1076,13 @@ windowSizes =
 
 {-| The window, filling a window this big (UI pixels).
 -}
-view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp lazyCache windowSize model =
+view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view lazyCache windowSize model =
     Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (case model.page of
             PostsPage ->
-                postsView closeApp lazyCache model
+                postsView lazyCache model
 
             CommentsPage id title ->
                 commentsView
@@ -1095,8 +1095,8 @@ view closeApp lazyCache windowSize model =
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
 
 
-postsView : UiId -> Ui.LazyCache UiId -> Model -> Ui.TargetSize -> Ui.Element UiId
-postsView closeApp lazyCache model =
+postsView : Ui.LazyCache UiId -> Model -> Ui.TargetSize -> Ui.Element UiId
+postsView lazyCache model =
     let
         posts : List HackerNews.Types.Post
         posts =
@@ -1119,15 +1119,11 @@ postsView closeApp lazyCache model =
     in
     Ui.columnFromTop
         titleSpacing
-        [ Ui.rowFromRight
+        [ Ui.rowFromLeft
             8
-            [ Ui.rowFromLeft
-                8
-                [ Ui.customText2 Sprite.Small [ { text = "Hacker News", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
-                , refreshButton
-                , status
-                ]
-            , Ui.button2 { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text2 "Close")
+            [ Ui.customText2 Sprite.Small [ { text = "Hacker News", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+            , refreshButton
+            , status
             ]
         , Ui.viewport2
             (UiId.HackerNews HackerNews.Types.PostsViewport)

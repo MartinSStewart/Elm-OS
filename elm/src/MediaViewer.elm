@@ -199,7 +199,7 @@ listWidth =
 
 headerHeight : Int
 headerHeight =
-    Coord.yRaw (Ui.size (closeButton UiId.DummyId))
+    Coord.yRaw (Ui.size (headerButton MediaViewer.Types.DeleteButton "Delete"))
 
 
 {-| The row under the picture: a recording's Play button, seek bar and time, or when a
@@ -936,8 +936,8 @@ windowSizes =
 {-| The viewer's window, filling a window of the given size (UI pixels). The offset (minutes from
 UTC) is for the time the screenshot shown was taken.
 -}
-view : UiId -> Ui.LazyCache UiId -> Maybe Int -> Units.UiScale -> Maybe Time.Posix -> Coord Units.UiPixels -> List Item -> Model -> Ui.Element UiId
-view closeApp lazyCache utcOffsetMinutes scale now window items model =
+view : Ui.LazyCache UiId -> Maybe Int -> Units.UiScale -> Maybe Time.Posix -> Coord Units.UiPixels -> List Item -> Model -> Ui.Element UiId
+view lazyCache utcOffsetMinutes scale now window items model =
     let
         selected : Maybe Picture
         selected =
@@ -985,7 +985,7 @@ view closeApp lazyCache utcOffsetMinutes scale now window items model =
                     ]
                 )
                 (Ui.row gap
-                    ((case selectedItem items model of
+                    (case selectedItem items model of
                         Just _ ->
                             [ Ui.button
                                 { id = UiId.MediaViewer MediaViewer.Types.DeleteButton, pad = Ui.padXY 6 3 }
@@ -999,8 +999,6 @@ view closeApp lazyCache utcOffsetMinutes scale now window items model =
 
                         Nothing ->
                             []
-                     )
-                        ++ [ closeButton closeApp ]
                     )
                 )
     in
@@ -1304,11 +1302,6 @@ seekBar width position length =
 headerButton : MediaViewer.Types.UiId -> String -> Ui.Element UiId
 headerButton id label =
     Ui.button { id = UiId.MediaViewer id, pad = Ui.padXY 6 3 } (text label)
-
-
-closeButton : UiId -> Ui.Element UiId
-closeButton closeApp =
-    Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (text "Close")
 
 
 text : String -> Ui.Element UiId

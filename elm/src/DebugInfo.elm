@@ -82,10 +82,10 @@ line label value size2 =
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings.
 -}
-view : UiId -> Info a -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp model size =
+view : Info a -> Coord Units.UiPixels -> Ui.Element UiId
+view model size =
     App.smallWindow
-        { title = "Elm OS debug", close = closeApp, size = size }
+        { title = "Elm OS debug", size = size }
         (\size2 ->
             let
                 rendererLine =

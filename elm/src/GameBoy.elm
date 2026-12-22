@@ -1320,10 +1320,10 @@ searchStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 120, masked = False }
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : Coord Units.UiPixels -> Model -> Ui.Element UiId
+view windowSize model =
     App.smallWindow
-        { title = "Game Boy", close = closeApp, size = windowSize }
+        { title = "Game Boy", size = windowSize }
         (\size ->
             let
                 target : Ui.TargetSize

@@ -147,7 +147,7 @@ names =
         -- What else has the names it would use.
         , refused "Mute button" "UiId has a variant called MuteButton"
         , refused "Displays" "Main's Model has a field called displays"
-        , refused "Close" "UiId has a variant called CloseApp"
+        , refused "Lazy" "UiId has a variant called Lazy"
         , refused "View" "Main has a function called view"
         ]
 

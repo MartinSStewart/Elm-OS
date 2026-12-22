@@ -715,12 +715,12 @@ onTextInput _ _ _ model =
 {-| The calculator's App. `focused` when keys go to it: then its display has the
 focus colour around it.
 -}
-view : UiId -> Bool -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp focused windowSize model =
+view : Bool -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view focused windowSize model =
     Ui.elWithId (UiId.Calculator Calculator.Types.Panel)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
         (App.smallWindow
-            { title = "Calculator", close = closeApp, size = windowSize }
+            { title = "Calculator", size = windowSize }
             (\size ->
                 let
                     number : Ui.Element UiId

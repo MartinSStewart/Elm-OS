@@ -218,7 +218,7 @@ suite =
                     collapsed =
                         Tuple.first (HackerNews.onClick TestEvent.event (HackerNews.Types.CommentToggle 0) commentsModel)
                 in
-                draw (HackerNews.view closeApp (Ui.lazyCache [ view Ui.noLazyCache commentsModel ]) uiScreen collapsed)
+                draw (HackerNews.view (Ui.lazyCache [ view Ui.noLazyCache commentsModel ]) uiScreen collapsed)
                     |> Expect.equal (draw (view Ui.noLazyCache collapsed))
             )
         , Test.test "a screenshot of an Element with Ui.lazy in it can be saved, and is the same when loaded"
@@ -277,12 +277,7 @@ uiScreen =
 
 view : Ui.LazyCache UiId -> HackerNews.Model -> Ui.Element UiId
 view lazyCache model =
-    HackerNews.view closeApp lazyCache uiScreen model
-
-
-closeApp : UiId
-closeApp =
-    UiId.CloseApp UiId.HackerNewsApp
+    HackerNews.view lazyCache uiScreen model
 
 
 draw : Ui.Element UiId -> List (Sprite.Triangle Units.DevicePixels)

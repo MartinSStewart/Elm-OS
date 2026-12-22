@@ -883,8 +883,8 @@ windowSizes =
     Nonempty Layout.FullScreen [ Layout.HalfScreen, Layout.QuarterScreen ]
 
 
-view : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp lazyCache savedPictures windowSize now model =
+view : Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view lazyCache savedPictures windowSize now model =
     let
         modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.TargetSize -> Ui.Element UiId
         modeButton id mode label =
@@ -897,11 +897,7 @@ view closeApp lazyCache savedPictures windowSize now model =
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap
-            [ Ui.rowFromRight
-                gap
-                [ Ui.customText2 Sprite.Small [ { text = "Web viewer", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
-                , Ui.button2 { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text2 "Close")
-                ]
+            [ Ui.customText2 Sprite.Small [ { text = "Web viewer", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
             , Ui.rowFromLeft
                 gap
                 [ Ui.fixed2 (Ui.textInput { id = UiId.WebViewer WebViewer.Types.UrlInput, style = urlStyle windowSize, isValid = True })

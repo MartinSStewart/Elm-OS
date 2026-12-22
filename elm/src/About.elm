@@ -30,8 +30,8 @@ windowSizes =
     Nonempty Layout.EighthScreen []
 
 
-view : UiId -> Coord Units.UiPixels -> Info -> Ui.Element UiId
-view closeApp windowSize info =
+view : Coord Units.UiPixels -> Info -> Ui.Element UiId
+view windowSize info =
     let
         line label value size =
             Ui.row
@@ -44,7 +44,7 @@ view closeApp windowSize info =
             Maybe.withDefault "?"
     in
     App.smallWindow
-        { title = "Elm OS", close = closeApp, size = windowSize }
+        { title = "Elm OS", size = windowSize }
         (\size ->
             Ui.column
                 4

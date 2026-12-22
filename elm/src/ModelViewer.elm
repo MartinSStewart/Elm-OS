@@ -255,10 +255,10 @@ editId =
     UiId.ModelViewer ModelViewer.Types.EditInput
 
 
-view : UiId -> ModelTree.Node root -> Model -> Coord Units.UiPixels -> Ui.Element UiId
-view closeApp root model size =
+view : ModelTree.Node root -> Model -> Coord Units.UiPixels -> Ui.Element UiId
+view root model size =
     App.smallWindow2
-        { title = "Model", close = closeApp }
+        { title = "Model" }
         (\target ->
             Ui.columnFromBottom 8
                 [ Ui.viewport2 (UiId.ModelViewer ModelViewer.Types.ListViewport) (Ui.fixed2 (Ui.column 0 (children (Coord.xRaw size - 40) model 0 [] root)))

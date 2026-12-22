@@ -1726,10 +1726,10 @@ dimText =
     Ui.colorText2 Color.dimTextColor
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : Coord Units.UiPixels -> Model -> Ui.Element UiId
+view windowSize model =
     App.smallWindow2
-        { title = "Syncthing", close = closeApp }
+        { title = "Syncthing" }
         (Ui.columnFromTop
             gap
             [ Ui.viewport2

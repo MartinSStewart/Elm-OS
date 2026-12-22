@@ -3310,8 +3310,7 @@ build went. `input` is the text box's model, and `moveTarget` what is typed in t
 menu's box for the module to move to.
 -}
 view :
-    UiId
-    -> Ui.LazyCache UiId
+    Ui.LazyCache UiId
     -> Coord Units.UiPixels
     -> CodeEditor.Model
     -> String
@@ -3322,7 +3321,7 @@ view :
     -> TypeCheck.TypeCheckCache
     -> Model
     -> Ui.Element UiId
-view closeApp lazyCache windowSize input moveTarget searchTyped running switchingTo codeFocused typeCheck model =
+view lazyCache windowSize input moveTarget searchTyped running switchingTo codeFocused typeCheck model =
     let
         boxStyle : CodeEditor.Style
         boxStyle =
@@ -3333,9 +3332,6 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
 
         button id label =
             Ui.button { id = UiId.Code id, pad = Ui.padXY 6 3 } (Ui.text label)
-
-        closeButton =
-            Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close")
 
         ( line, column ) =
             CodeEditor.cursorLineAndColumn input
@@ -3464,19 +3460,17 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
         buttons =
             case ( model.showErrors, editing ) of
                 ( True, _ ) ->
-                    [ button Code.Types.ErrorsCloseButton "Back to code", closeButton ]
+                    [ button Code.Types.ErrorsCloseButton "Back to code" ]
 
                 ( False, Nothing ) ->
                     if model.committing then
-                        [ button Code.Types.CommitCloseButton "Back to code"
-                        , closeButton
-                        ]
+                        [ button Code.Types.CommitCloseButton "Back to code" ]
 
                     else if model.newApp /= Nothing then
-                        [ button Code.Types.NewAppCloseButton "Back to code", closeButton ]
+                        [ button Code.Types.NewAppCloseButton "Back to code" ]
 
                     else
-                        buildButton ++ [ closeButton ]
+                        buildButton
 
                 ( False, Just name ) ->
                     (if unsaved then
@@ -3499,7 +3493,6 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                                 []
                            )
                         ++ buildButton
-                        ++ [ closeButton ]
 
         boxHeight =
             Units.ui (Coord.yRaw (CodeEditor.size boxStyle))

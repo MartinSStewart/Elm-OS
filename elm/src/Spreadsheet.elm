@@ -522,15 +522,15 @@ textInputStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui (gridWidth - 56), masked = False }
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : Coord Units.UiPixels -> Model -> Ui.Element UiId
+view windowSize model =
     let
         values : Dict Int Spreadsheet.Formula.Value
         values =
             Spreadsheet.Formula.evaluate model.cells
     in
     App.smallWindow
-        { title = "Spreadsheet", close = closeApp, size = windowSize }
+        { title = "Spreadsheet", size = windowSize }
         (\_ ->
             Ui.column
                 4

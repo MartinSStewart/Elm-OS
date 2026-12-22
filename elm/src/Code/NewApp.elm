@@ -331,7 +331,7 @@ wireMain names uiIdVariants appVariants lines =
             (onApp "appConfig"
                 [ "        " ++ app ++ " ->"
                 , "            { name = \"" ++ names.title ++ "\""
-                , "            , view = \\size -> " ++ names.module_ ++ ".view closeButton size model." ++ names.field
+                , "            , view = \\size -> " ++ names.module_ ++ ".view size model." ++ names.field
                 , "            , sizes = " ++ names.module_ ++ ".windowSizes"
                 , "            }"
                 ]
@@ -536,10 +536,10 @@ textInputStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 250, masked = False }
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : Coord Units.UiPixels -> Model -> Ui.Element UiId
+view windowSize model =
     App.smallWindow
-        { title = "@title", close = closeApp, size = windowSize }
+        { title = "@title", size = windowSize }
         (\\size ->
             Ui.column
                 8

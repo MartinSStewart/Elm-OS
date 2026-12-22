@@ -11725,12 +11725,6 @@ tree_UiId_UiId put value =
         UiId.AppListText ->
             ModelTree.variant "AppListText" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
-        UiId.DummyId ->
-            ModelTree.variant "DummyId" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
-
-        UiId.CloseApp _ ->
-            ModelTree.variant "CloseApp" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
-
 
 args_UiId_UiId put value i =
     case value of
@@ -11884,12 +11878,6 @@ args_UiId_UiId put value i =
         UiId.AppListText ->
             ModelTree.noChild i
 
-        UiId.DummyId ->
-            ModelTree.noChild i
-
-        UiId.CloseApp a0 ->
-            tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.CloseApp new))) a0
-
 
 names_UiId_UiId =
     [ "PowerOffButton"
@@ -11905,7 +11893,6 @@ names_UiId_UiId =
     , "ClosePictureZoom"
     , "AppListOverlay"
     , "AppListText"
-    , "DummyId"
     ]
 
 
@@ -11947,11 +11934,8 @@ choose_UiId_UiId put i =
         11 ->
             ModelTree.apply put UiId.AppListOverlay
 
-        12 ->
-            ModelTree.apply put UiId.AppListText
-
         _ ->
-            ModelTree.apply put UiId.DummyId
+            ModelTree.apply put UiId.AppListText
 
 
 tree_Units_UiScale put value =

@@ -613,17 +613,13 @@ textInputStyle windowSize =
     }
 
 
-view : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp lazyCache savedPictures windowSize model =
+view : Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view lazyCache savedPictures windowSize model =
     Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap
-            [ Ui.rowFromRight
-                gap
-                [ Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Bold } (headerText model.page)
-                , Ui.button2 { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text2 "Close")
-                ]
+            [ Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Bold } (headerText model.page)
             , Ui.rowFromLeft
                 gap
                 [ Ui.fixed2 (Ui.textInput { id = searchInputId, style = textInputStyle windowSize, isValid = True })

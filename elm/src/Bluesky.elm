@@ -850,8 +850,8 @@ windowSizes =
     Nonempty Layout.HalfScreen [ Layout.QuarterScreen, Layout.EighthScreen ]
 
 
-view : UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp savedPictures windowSize time model =
+view : SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view savedPictures windowSize time model =
     let
         visit : Visit
         visit =
@@ -878,11 +878,7 @@ view closeApp savedPictures windowSize time model =
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap
-            [ Ui.rowFromRight
-                gap
-                [ Ui.customText2 Sprite.Small [ { text = "Bluesky", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
-                , Ui.button2 { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text2 "Close")
-                ]
+            [ Ui.customText2 Sprite.Small [ { text = "Bluesky", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
             , Ui.rowFromLeft
                 gap
                 [ Ui.fixed2 (Ui.textInput { id = UiId.Bluesky Bluesky.Types.HandleInput, style = textInputStyle, isValid = True })

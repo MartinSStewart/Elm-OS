@@ -1075,29 +1075,29 @@ textInputStyle windowSize =
     }
 
 
-view : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp lazyCache savedPictures windowSize model =
+view : Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view lazyCache savedPictures windowSize model =
     Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (case model.page of
             BlogsPage ->
-                blogsView closeApp windowSize model
+                blogsView windowSize model
 
             PostsPage ->
                 case model.blog of
                     Just blog ->
-                        postsView closeApp blog
+                        postsView blog
 
                     Nothing ->
-                        blogsView closeApp windowSize model
+                        blogsView windowSize model
 
             PostPage ->
                 case model.post of
                     Just post ->
-                        postView closeApp lazyCache savedPictures post
+                        postView lazyCache savedPictures post
 
                     Nothing ->
-                        blogsView closeApp windowSize model
+                        blogsView windowSize model
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
 
@@ -1107,22 +1107,18 @@ button id label =
     Ui.button2 { id = UiId.Blogs id, pad = Ui.padXY 6 0 } (Ui.text2 label)
 
 
-header : UiId -> List (Ui.TargetSize -> Ui.Element UiId) -> String -> Ui.TargetSize -> Ui.Element UiId
-header closeApp buttons title =
-    Ui.rowFromRight
+header : List (Ui.TargetSize -> Ui.Element UiId) -> String -> Ui.TargetSize -> Ui.Element UiId
+header buttons title =
+    Ui.rowFromLeft
         gap
-        [ Ui.rowFromLeft
-            gap
-            (buttons ++ [ Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Bold } title ])
-        , Ui.button2 { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text2 "Close")
-        ]
+        (buttons ++ [ Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Bold } title ])
 
 
-blogsView : UiId -> Coord Units.UiPixels -> Model -> Ui.TargetSize -> Ui.Element UiId
-blogsView closeApp windowSize model =
+blogsView : Coord Units.UiPixels -> Model -> Ui.TargetSize -> Ui.Element UiId
+blogsView windowSize model =
     Ui.columnFromTop
         gap
-        [ header closeApp [] "Blogs"
+        [ header [] "Blogs"
         , Ui.rowFromLeft
             gap
             [ Ui.fixed2 (Ui.textInput { id = addressInputId, style = textInputStyle windowSize, isValid = True })
@@ -1167,11 +1163,11 @@ plain color style string =
     { text = string, color = color, font = Sprite.Sans style, decorations = [], link = Nothing }
 
 
-postsView : UiId -> BlogState -> Ui.TargetSize -> Ui.Element UiId
-postsView closeApp blog =
+postsView : BlogState -> Ui.TargetSize -> Ui.Element UiId
+postsView blog =
     Ui.columnFromTop
         gap
-        [ header closeApp
+        [ header
             [ button Blogs.Types.BlogsButton "< Blogs", button Blogs.Types.RefreshButton "Refresh" ]
             blog.title
         , Ui.viewport2
@@ -1257,8 +1253,8 @@ aboutText post =
         |> String.join ", "
 
 
-postView : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> PostState -> Ui.TargetSize -> Ui.Element UiId
-postView closeApp lazyCache savedPictures state =
+postView : Ui.LazyCache UiId -> SavedPictures.Model -> PostState -> Ui.TargetSize -> Ui.Element UiId
+postView lazyCache savedPictures state =
     let
         title : String
         title =
@@ -1266,7 +1262,7 @@ postView closeApp lazyCache savedPictures state =
     in
     Ui.columnFromTop
         gap
-        [ header closeApp
+        [ header
             [ button Blogs.Types.PostsButton "< Posts", button Blogs.Types.RefreshButton "Refresh" ]
             title
         , Ui.viewport2

@@ -1096,10 +1096,10 @@ windowSizes =
 
 {-| The window, `size` big, at wall-clock time `now` (the last frame's).
 -}
-view : UiId -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp size now model =
+view : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view size now model =
     App.smallWindow
-        { title = "MIDI", close = closeApp, size = size }
+        { title = "MIDI", size = size }
         (rows now model)
 
 

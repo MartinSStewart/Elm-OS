@@ -850,8 +850,8 @@ textInputStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 200, masked = False }
 
 
-header : UiId -> Ui.Element UiId
-header closeApp =
+header : Ui.Element UiId
+header =
     let
         button : Map.Types.UiId -> String -> Ui.Element UiId
         button id label =
@@ -863,7 +863,6 @@ header closeApp =
         , button Map.Types.SearchButton "Search"
         , button Map.Types.ZoomInButton "+"
         , button Map.Types.ZoomOutButton "-"
-        , Ui.button { id = closeApp, pad = Ui.padXY 6 2 } (Ui.text "Close")
         ]
 
 
@@ -885,7 +884,7 @@ canvasSize windowSize =
                 - 2
                 * windowPadding
                 - 2
-                - Coord.yRaw (Ui.size (header UiId.DummyId))
+                - Coord.yRaw (Ui.size header)
                 - Coord.yRaw (Ui.size credit)
                 - 2
                 * gap
@@ -893,8 +892,8 @@ canvasSize windowSize =
         )
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : Coord Units.UiPixels -> Model -> Ui.Element UiId
+view windowSize model =
     let
         canvas : Coord Units.UiPixels
         canvas =
@@ -908,7 +907,7 @@ view closeApp windowSize model =
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
         (Ui.columnFromTop
             gap
-            [ Ui.fixed2 (header closeApp)
+            [ Ui.fixed2 header
             , \_ ->
                 case model.search of
                     Found _ places ->
