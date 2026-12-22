@@ -1,4 +1,4 @@
-module Spreadsheet.Formula exposing (Error(..), Value(..), columnName, columns, evaluate, indexOf, message, name, rows, shortCode)
+module Spreadsheet.Formula exposing (Error(..), Value(..), columnName, columns, evaluate, indexOf, message, moved, name, rows, shortCode)
 
 {-| Works out what every cell of a sheet shows. A cell's text is a formula if it starts with
 "=", otherwise a number if it reads as one, otherwise words.
@@ -192,6 +192,64 @@ valueOf cells visiting index done =
                                     ( Words source, done )
                 in
                 ( value2, Dict.insert index value2 done2 )
+
+
+
+-- COPYING
+
+
+{-| A formula's text as pasted `right` columns and `down` rows from where it was copied: the
+cells it names move along, so "=A1+A2" one column on is "=B1+B2". A name that would leave the
+sheet stays as it is. Text that isn't a formula is unchanged.
+-}
+moved : Int -> Int -> String -> String
+moved right down source =
+    if String.startsWith "=" (String.trim source) then
+        String.fromList (movedHelp right down (String.toList source) [])
+
+    else
+        source
+
+
+movedHelp : Int -> Int -> List Char -> List Char -> List Char
+movedHelp right down chars done =
+    case chars of
+        [] ->
+            List.reverse done
+
+        char :: rest ->
+            if Char.isAlphaNum char || char == '.' then
+                let
+                    ( word, after ) =
+                        takeWhile (\c -> Char.isAlphaNum c || c == '.') chars []
+                in
+                movedHelp right down after (List.foldl (::) done (String.toList (movedWord right down word)))
+
+            else
+                movedHelp right down rest (char :: done)
+
+
+movedWord : Int -> Int -> String -> String
+movedWord right down word =
+    case cellCalled (String.toUpper word) of
+        Ok index ->
+            let
+                column : Int
+                column =
+                    modBy columns index + right
+
+                row : Int
+                row =
+                    index // columns + down
+            in
+            if column >= 0 && column < columns && row >= 0 && row < rows then
+                name (indexOf column row)
+
+            else
+                word
+
+        Err _ ->
+            word
 
 
 

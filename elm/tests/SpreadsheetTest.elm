@@ -58,6 +58,18 @@ suite =
         , check "off the sheet" [] "=Z1" (failed (Spreadsheet.Formula.NoSuchCell "Z1"))
         , check "unknown function" [] "=FOO(1)" (failed (Spreadsheet.Formula.UnknownFunction "FOO"))
         , check "a range on its own" [] "=A1:A2" (failed Spreadsheet.Formula.RangeAlone)
+        , Test.test "a pasted formula names cells further along"
+            (\_ ->
+                Expect.equal
+                    "=SUM(B3:B4)+B3*2.5"
+                    (Spreadsheet.Formula.moved 1 2 "=SUM(a1:A2)+A1*2.5")
+            )
+        , Test.test "a name that would leave the sheet, and words, stay"
+            (\_ ->
+                Expect.equal
+                    [ "=A1+B1", "A1" ]
+                    [ Spreadsheet.Formula.moved -1 0 "=A1+C1", Spreadsheet.Formula.moved 1 1 "A1" ]
+            )
         , Test.test "unfinished formulas are syntax errors"
             (\_ ->
                 Expect.equal

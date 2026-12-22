@@ -17,8 +17,8 @@ module Spreadsheet exposing
 to replace what it holds (Enter or F2 to change it instead). The bar at the top shows what
 the selected cell holds. See Spreadsheet.Formula for formulas.
 
-Delete empties a cell, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste one, and Ctrl+Z and
-Ctrl+Y undo and redo.
+Delete empties a cell, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste one (a pasted formula
+names cells as far from it as the original's were), and Ctrl+Z and Ctrl+Y undo and redo.
 
 -}
 
@@ -48,6 +48,9 @@ type alias Model =
     , -- The cells as they were before each change, newest first.
       undo : List (Dict Int String)
     , redo : List (Dict Int String)
+    , -- The cell last copied or cut and its text, so pasting it elsewhere moves the cells its
+      -- formula names.
+      copied : Maybe { cell : Int, text : String }
     }
 
 
@@ -67,7 +70,7 @@ type OutMsg
 
 init : Model
 init =
-    { cells = Dict.empty, selected = 0, editing = Nothing, undo = [], redo = [] }
+    { cells = Dict.empty, selected = 0, editing = Nothing, undo = [], redo = [], copied = Nothing }
 
 
 maxUndo : Int
@@ -284,17 +287,62 @@ gridShortcut clipboard key model =
             redo model
 
         Keyboard.Character "c" ->
-            ( model, Copy { cell = model.selected, text = source model.selected model } )
+            copy model
 
         Keyboard.Character "x" ->
-            ( replace "" { model | editing = Nothing }, Copy { cell = model.selected, text = source model.selected model } )
+            let
+                ( copiedModel, outMsg ) =
+                    copy model
+            in
+            ( replace "" { copiedModel | editing = Nothing }, outMsg )
 
         Keyboard.Character "v" ->
-            select model.selected
-                (replace (String.replace "\n" " " clipboard) { model | editing = Nothing })
+            select model.selected (paste clipboard { model | editing = Nothing })
 
         _ ->
             ( model, NoOutMsg )
+
+
+copy : Model -> ( Model, OutMsg )
+copy model =
+    let
+        selection : { cell : Int, text : String }
+        selection =
+            { cell = model.selected, text = source model.selected model }
+    in
+    ( { model | copied = Just selection }, Copy selection )
+
+
+{-| Text copied from a cell here has its formula's cells moved as far as it is pasted from
+there. Anything else is pasted as it is.
+-}
+paste : String -> Model -> Model
+paste clipboard model =
+    let
+        text : String
+        text =
+            String.replace "\n" " " clipboard
+
+        columns : Int
+        columns =
+            Spreadsheet.Formula.columns
+    in
+    case model.copied of
+        Just from ->
+            replace
+                (if from.text == clipboard then
+                    Spreadsheet.Formula.moved
+                        (modBy columns model.selected - modBy columns from.cell)
+                        (model.selected // columns - from.cell // columns)
+                        text
+
+                 else
+                    text
+                )
+                model
+
+        Nothing ->
+            replace text model
 
 
 gridKey : App.Event -> Keyboard.Key -> Model -> ( Model, OutMsg )

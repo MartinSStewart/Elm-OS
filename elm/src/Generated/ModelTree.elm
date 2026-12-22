@@ -9238,7 +9238,7 @@ field_SoundVolume_Model put value i =
 
 
 tree_Spreadsheet_Model put value =
-    ModelTree.record [ "cells", "selected", "editing", "undo", "redo" ] (field_Spreadsheet_Model put value)
+    ModelTree.record [ "cells", "selected", "editing", "undo", "redo", "copied" ] (field_Spreadsheet_Model put value)
 
 
 field_Spreadsheet_Model put value i =
@@ -9255,8 +9255,11 @@ field_Spreadsheet_Model put value i =
         3 ->
             ModelTree.list (ModelTree.dict ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | undo = x })) value.undo
 
-        _ ->
+        4 ->
             ModelTree.list (ModelTree.dict ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | redo = x })) value.redo
+
+        _ ->
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "cell", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | cell = x1 })) value1.cell ), ( "text", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | text = x1 })) value1.text ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | copied = x })) value.copied
 
 
 tree_Spreadsheet_Types_UiId put value =
