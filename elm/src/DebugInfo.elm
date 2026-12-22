@@ -14,7 +14,7 @@ import Coord exposing (Coord)
 import DebugInfo.Types
 import Display exposing (Display)
 import HostMessage
-import Quantity
+import Quantity exposing (Quantity)
 import SoundVolume
 import Sprite
 import Time
@@ -58,13 +58,25 @@ limits =
     App.fixed (Coord.xy 600 760)
 
 
+{-| A label and its value, on as many lines as the value needs.
+-}
 line : String -> String -> Coord Units.UiPixels -> Ui.Element id
 line label value size2 =
+    let
+        room : Quantity Int Units.UiPixels
+        room =
+            Quantity.minus (Units.ui (10 * 10)) (Coord.x size2)
+    in
     Ui.row
         0
         [ Ui.monoText (String.padRight 10 ' ' label)
         , Ui.monoText
-            (Sprite.ellipsis Sprite.Small Sprite.Mono (Quantity.minus (Units.ui (10 * 10)) (Coord.x size2)) value)
+            (if Coord.x (Sprite.textSize Sprite.Small Sprite.Mono value) |> Quantity.lessThanOrEqualTo room then
+                value
+
+             else
+                Sprite.wrap Sprite.Small Sprite.Mono room value
+            )
         ]
 
 
@@ -202,10 +214,8 @@ view closeApp model size =
                            , cursorLine
                            , line "Frame" (frameText model.frameIntervals) size2
                            , line "Snapshot" (snapshotText model) size2
-                           , Ui.monoText
-                                ("Last pressed keys "
-                                    ++ String.join ", " (List.map String.fromInt model.lastPressedKeys)
-                                )
+                           , line "Keys" (String.join ", " (List.map String.fromInt model.lastPressedKeys)) size2
+                           , line "Battery" (Maybe.withDefault "none" (BootInfo.batteryText model.bootInfo)) size2
                            ]
                         ++ restartLines model size2
                         ++ sleepLines model size2
