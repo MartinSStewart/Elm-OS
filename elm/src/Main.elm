@@ -1617,7 +1617,12 @@ step event unnoted =
                             )
 
                         Nothing ->
-                            scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
+                            case screenshotUnderMouse model of
+                                Just mouse ->
+                                    ( updateScreenshotViewer (ScreenshotViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
+
+                                Nothing ->
+                                    scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
 
         ScrollMomentum velocity ->
             if velocity == 0 then
@@ -3678,12 +3683,13 @@ dragScreenshot before after =
         display =
             displayOf UiId.ScreenshotViewerApp after
     in
-    { after
-        | screenshotViewer =
-            ScreenshotViewer.dragged
-                (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse))
-                after.screenshotViewer
-    }
+    if after.screenshotViewer.dragging then
+        updateScreenshotViewer
+            (ScreenshotViewer.dragged (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)))
+            after
+
+    else
+        after
 
 
 {-| The mouse moved: the MIDI app's song follows it if its seek bar is held.
@@ -3813,33 +3819,54 @@ paintCanvasUnderMouse model =
             Nothing
 
 
+{-| Where the mouse is in the area the Screenshot viewer shows a screenshot in, if it is over it
+(UI pixels from its top left corner).
+-}
+screenshotUnderMouse : Model -> Maybe (Coord Units.UiPixels)
+screenshotUnderMouse model =
+    case List.filter (\( id, _ ) -> id == UiId.ScreenshotViewer ScreenshotViewer.Types.ImageArea) (hover model) of
+        ( _, { relativePositionToUi } ) :: _ ->
+            Just (Coord.minus relativePositionToUi (uiMouse model))
+
+        [] ->
+            Nothing
+
+
+{-| Moves or zooms the screenshot shown, some of it staying in sight.
+-}
+updateScreenshotViewer : (ScreenshotViewer.Model -> ScreenshotViewer.Model) -> Model -> Model
+updateScreenshotViewer change model =
+    { model
+        | screenshotViewer =
+            change model.screenshotViewer
+                |> ScreenshotViewer.keepInSight
+                    (Display.uiScale (displayOf UiId.ScreenshotViewerApp model))
+                    (appUiSize UiId.ScreenshotViewerApp model)
+                    model.screenshots
+    }
+
+
 {-| The wheel or a touchpad scrolled: the grid or the innermost scrolling element under
 the mouse scrolls.
 -}
 scrollUnderMouse : Scroll.By -> Model -> ( Model, List Effect )
 scrollUnderMouse scrollBy model =
-    case List.filter (\( id, _ ) -> id == UiId.ScreenshotViewer ScreenshotViewer.Types.ImageArea) (hover model) of
-        ( _, { relativePositionToUi } ) :: _ ->
-            -- The wheel zooms the screenshot; two fingers on a touchpad move it.
-            ( { model
-                | screenshotViewer =
-                    case scrollBy of
-                        Scroll.WheelClicks clicks ->
-                            ScreenshotViewer.wheel
-                                (Coord.minus relativePositionToUi (uiMouse model))
-                                clicks
-                                model.screenshotViewer
+    case screenshotUnderMouse model of
+        Just mouse ->
+            ( case scrollBy of
+                Scroll.WheelClicks clicks ->
+                    updateScreenshotViewer (ScreenshotViewer.wheel mouse clicks) model
 
-                        Scroll.ScrollPixels pixels ->
-                            ScreenshotViewer.scrolledBy model.shift (Quantity.unwrap pixels) model.screenshotViewer
+                Scroll.ScrollPixels _ ->
+                    -- `Scroll` moves it, both ways at once.
+                    model
 
-                        Scroll.Momentum _ ->
-                            model.screenshotViewer
-              }
+                Scroll.Momentum _ ->
+                    model
             , []
             )
 
-        [] ->
+        Nothing ->
             case List.filter (\( id, _ ) -> id == UiId.MidiViewer MidiViewer.Types.RollArea) (hover model) of
                 _ :: _ ->
                     -- The wheel and the touchpad move through the song.

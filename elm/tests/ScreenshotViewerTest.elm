@@ -1,5 +1,6 @@
 module ScreenshotViewerTest exposing (suite)
 
+import Coord
 import Expect
 import Keyboard
 import LargeData exposing (LargeData)
@@ -69,6 +70,22 @@ suite =
                 ]
                     |> List.map (\( model, _ ) -> model.selected)
                     |> Expect.equal [ Just 0, Just 0, Just 1, Just 2, Just 2 ]
+            )
+        , Test.test "two fingers move the picture both ways, and some of it stays in sight"
+            (\_ ->
+                let
+                    ( opened, _ ) =
+                        ScreenshotViewer.onAppOpen scale (screenshots ()) TestEvent.event ScreenshotViewer.init
+
+                    move by =
+                        (ScreenshotViewer.scrolledBy Coord.origin by 1 opened).offset
+
+                    kept =
+                        ScreenshotViewer.scrolledBy Coord.origin ( 1.0e6, 1.0e6 ) 1 opened
+                            |> ScreenshotViewer.keepInSight scale TestEvent.event.size (screenshots ())
+                in
+                ( move ( 5, 7 ), Tuple.mapBoth (\x -> x > -1.0e5) (\y -> y > -1.0e5) kept.offset )
+                    |> Expect.equal ( Tuple.mapBoth (\x -> x - 5) (\y -> y - 7) opened.offset, ( True, True ) )
             )
         , Test.test "a click on something else in between takes the first press of Delete back"
             (\_ ->

@@ -3,6 +3,7 @@ module ScreenshotViewer exposing
     , OutMsg(..)
     , dragged
     , init
+    , keepInSight
     , onAppClose
     , onAppOpen
     , onClick
@@ -368,26 +369,51 @@ zooms in for clicks up (positive), keeping the point under the mouse where it is
 -}
 wheel : Coord Units.UiPixels -> Int -> Model -> Model
 wheel mouse clicks model =
-    zoomAbout (Coord.toTuple mouse |> Tuple.mapBoth toFloat toFloat) (zoomStep ^ toFloat clicks) model
+    zoomAbout (toFloats mouse) (zoomStep ^ toFloat clicks) model
 
 
-{-| Two fingers scrolled the touchpad over the picture by this many UI pixels (positive is
-down, the picture following): moves it, across when `across` (shift is held).
+{-| Two fingers on the touchpad moved over the picture by this many UI pixels across and down,
+or they pinched by this factor (see HostMessage.Gesture): moves the picture the other way, as a
+viewport's content goes, or zooms it about the mouse.
 -}
-scrolledBy : Bool -> Float -> Model -> Model
-scrolledBy across pixels model =
-    let
-        ( x, y ) =
-            model.offset
-    in
-    { model
-        | offset =
-            if across then
-                ( x - pixels, y )
+scrolledBy : Coord Units.UiPixels -> ( Float, Float ) -> Float -> Model -> Model
+scrolledBy mouse ( dx, dy ) pinch model =
+    if pinch /= 1 then
+        zoomAbout (toFloats mouse) pinch model
 
-            else
-                ( x, y - pixels )
-    }
+    else
+        { model | offset = Tuple.mapBoth (\x -> x - dx) (\y -> y - dy) model.offset }
+
+
+{-| Moves the picture back if none of it, or only a sliver, is left in its area. Takes the UI
+scale of the screen the viewer is on, the window's size and the screenshots.
+-}
+keepInSight : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Model
+keepInSight scale window screenshots model =
+    case Maybe.andThen (\index -> nth index screenshots) model.selected of
+        Just screenshot ->
+            let
+                ( w, h ) =
+                    pictureSize (LargeData.get screenshot)
+
+                ( areaW, areaH ) =
+                    toFloats (areaSize window)
+
+                keep =
+                    32
+
+                limit size areaLength =
+                    clamp (keep - size * model.zoom * uiPerScreenPixel scale) (areaLength - keep)
+            in
+            { model | offset = Tuple.mapBoth (limit w areaW) (limit h areaH) model.offset }
+
+        Nothing ->
+            model
+
+
+toFloats : Coord Units.UiPixels -> ( Float, Float )
+toFloats coord =
+    Coord.toTuple coord |> Tuple.mapBoth toFloat toFloat
 
 
 startDragging : Model -> Model
