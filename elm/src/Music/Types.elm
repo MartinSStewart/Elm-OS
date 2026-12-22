@@ -25,3 +25,4 @@ type UiId
       -- By its place in the list.
     | AlbumButton Int
     | TrackButton Int
+    | AddAllButton

@@ -44,6 +44,9 @@ library count =
                 ( downloading, Music.HttpGet request _ ) ->
                     Music.gotHttpRequest (at 0) request (Ok { status = 200, body = LargeData.set ToneMp3.bytes }) downloading
 
+                ( downloading, Music.HttpGetAll _ ) ->
+                    downloading
+
                 ( downloading, Music.NoOutMsg ) ->
                     downloading
         )
@@ -75,6 +78,7 @@ tests =
                 library 3
                     |> click 0 (Music.Types.SongButton 1)
                     -- Now well into the second song.
+                    |> click (toneMs + 100) (Music.Types.RemoveButton 1)
                     |> click (toneMs + 100) (Music.Types.RemoveButton 1)
                     |> playingId
                     |> Expect.equal (Just 2)

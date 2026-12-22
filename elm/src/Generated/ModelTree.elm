@@ -7610,7 +7610,7 @@ field_Music_Download put value i =
 
 
 tree_Music_Model put value =
-    ModelTree.record [ "songs", "playback", "screen", "address", "search", "albums", "album", "downloads", "requests", "loading", "error" ] (field_Music_Model put value)
+    ModelTree.record [ "songs", "playback", "screen", "address", "search", "albums", "album", "downloads", "requests", "loading", "error", "removing" ] (field_Music_Model put value)
 
 
 field_Music_Model put value i =
@@ -7645,8 +7645,11 @@ field_Music_Model put value i =
         9 ->
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | loading = x })) value.loading
 
-        _ ->
+        10 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+        _ ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | removing = x })) value.removing
 
 
 tree_Music_Playback put value =
@@ -7778,6 +7781,9 @@ tree_Music_Types_UiId put value =
         Music.Types.TrackButton _ ->
             ModelTree.variant "TrackButton" 1 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
 
+        Music.Types.AddAllButton ->
+            ModelTree.variant "AddAllButton" 0 (args_Music_Types_UiId put value) names_Music_Types_UiId (choose_Music_Types_UiId put)
+
 
 args_Music_Types_UiId put value i =
     case value of
@@ -7832,6 +7838,9 @@ args_Music_Types_UiId put value i =
         Music.Types.TrackButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Music.Types.TrackButton new))) a0
 
+        Music.Types.AddAllButton ->
+            ModelTree.noChild i
+
 
 names_Music_Types_UiId =
     [ "LibraryButton"
@@ -7847,6 +7856,7 @@ names_Music_Types_UiId =
     , "SearchButton"
     , "BackButton"
     , "FindViewport"
+    , "AddAllButton"
     ]
 
 
@@ -7888,8 +7898,11 @@ choose_Music_Types_UiId put i =
         11 ->
             ModelTree.apply put Music.Types.BackButton
 
-        _ ->
+        12 ->
             ModelTree.apply put Music.Types.FindViewport
+
+        _ ->
+            ModelTree.apply put Music.Types.AddAllButton
 
 
 tree_Network_Network put value =

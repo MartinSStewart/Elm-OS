@@ -68,6 +68,8 @@ type alias Model =
     , -- The number of the search or album request waited for.
       loading : Maybe Int
     , error : String
+    , -- The song whose Remove button was just pressed: pressing it again removes it.
+      removing : Maybe Int
     }
 
 
@@ -138,6 +140,7 @@ stringToRequestId string =
 type OutMsg
     = NoOutMsg
     | HttpGet RequestId String
+    | HttpGetAll (List ( RequestId, String ))
 
 
 init : Model
@@ -153,6 +156,7 @@ init =
     , requests = 0
     , loading = Nothing
     , error = ""
+    , removing = Nothing
     }
 
 
@@ -171,13 +175,19 @@ onAppOpen _ model =
 -}
 onAppClose : App.Event -> Model -> ( Model, OutMsg )
 onAppClose event model =
-    ( pause event.time model, NoOutMsg )
+    ( pause event.time { model | removing = Nothing }, NoOutMsg )
 
 
 {-| One of the app's elements was clicked.
 -}
 onClick : App.Event -> Music.Types.UiId -> Model -> ( Model, OutMsg )
-onClick event id model =
+onClick event id before =
+    let
+        -- A press on anything else calls off removing.
+        model : Model
+        model =
+            { before | removing = Nothing }
+    in
     case id of
         Music.Types.LibraryButton ->
             ( { model | screen = LibraryScreen, error = "" }, NoOutMsg )
@@ -215,7 +225,11 @@ onClick event id model =
             ( { model | playback = Just { from = songId, position = Quantity.zero, since = event.time } }, NoOutMsg )
 
         Music.Types.RemoveButton songId ->
-            ( remove event.time songId model, NoOutMsg )
+            if before.removing == Just songId then
+                ( remove event.time songId model, NoOutMsg )
+
+            else
+                ( { model | removing = Just songId }, NoOutMsg )
 
         Music.Types.SearchInput ->
             ( model, NoOutMsg )
@@ -242,6 +256,31 @@ onClick event id model =
                     )
 
                 [] ->
+                    ( model, NoOutMsg )
+
+        Music.Types.AddAllButton ->
+            case model.album of
+                Just { album, tracks } ->
+                    let
+                        ( added, requests ) =
+                            List.foldl
+                                (\track ( sofar, gets ) ->
+                                    case download { title = track.title, artist = track.artist, licence = album.licence, url = track.url } sofar of
+                                        ( downloading, HttpGet request url ) ->
+                                            ( downloading, ( request, url ) :: gets )
+
+                                        ( same, HttpGetAll _ ) ->
+                                            ( same, gets )
+
+                                        ( same, NoOutMsg ) ->
+                                            ( same, gets )
+                                )
+                                ( model, [] )
+                                tracks
+                    in
+                    ( added, HttpGetAll (List.reverse requests) )
+
+                Nothing ->
                     ( model, NoOutMsg )
 
         Music.Types.TrackButton index ->
@@ -913,7 +952,7 @@ libraryView now model =
                             [ dimText "No songs yet. Find music, or type an MP3's address above (up to 16 MB)." ]
 
                          else
-                            List.map (songRow found) model.songs
+                            List.map (songRow found model.removing) model.songs
                         )
                     )
                ]
@@ -1015,8 +1054,8 @@ clock duration =
     String.fromInt (seconds // 60) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 seconds))
 
 
-songRow : Maybe Current -> Song -> Ui.TargetSize -> Ui.Element UiId
-songRow found song =
+songRow : Maybe Current -> Maybe Int -> Song -> Ui.TargetSize -> Ui.Element UiId
+songRow found removing song =
     Ui.rowFromRight
         gap
         [ Ui.selectableButton2
@@ -1027,7 +1066,15 @@ songRow found song =
                 , dimText (byLine song.artist (byLine song.licence (clock (AudioFile.duration song.file))))
                 ]
             )
-        , Ui.fixed2 (button (Music.Types.RemoveButton song.id) "Remove")
+        , Ui.fixed2
+            (button (Music.Types.RemoveButton song.id)
+                (if removing == Just song.id then
+                    "Really remove?"
+
+                 else
+                    "Remove"
+                )
+            )
         ]
 
 
@@ -1064,6 +1111,12 @@ findView model =
                                 , Ui.text2 album.title
                                 , dimText (byLine album.artist album.licence)
                                 ]
+                                    ++ (if List.all (\track -> isAdded track.url model || isDownloading track.url model) tracks then
+                                            []
+
+                                        else
+                                            [ \_ -> button Music.Types.AddAllButton "Add all" ]
+                                       )
                                     ++ List.indexedMap (trackRow model) tracks
                         )
                     )

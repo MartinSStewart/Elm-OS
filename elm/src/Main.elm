@@ -6391,6 +6391,20 @@ wikipediaApp _ =
     }
 
 
+musicGet : Music.RequestId -> String -> Effect
+musicGet request url =
+    Effect.Http
+        { id = httpRequestIdToString (MusicRequest request)
+        , method = "GET"
+        , url = url
+        , headers = []
+        , body = Effect.noBody
+
+        -- A song is up to 16 MB, which takes a while on slow wifi.
+        , timeoutMs = Just (Duration.minutes 5)
+        }
+
+
 musicApp : Model -> AppWiring Music.Model Music.Types.UiId Music.OutMsg
 musicApp _ =
     { app = UiId.MusicApp
@@ -6404,19 +6418,10 @@ musicApp _ =
                     ( model, [] )
 
                 Music.HttpGet request url ->
-                    ( model
-                    , [ Effect.Http
-                            { id = httpRequestIdToString (MusicRequest request)
-                            , method = "GET"
-                            , url = url
-                            , headers = []
-                            , body = Effect.noBody
+                    ( model, [ musicGet request url ] )
 
-                            -- A song is up to 16 MB, which takes a while on slow wifi.
-                            , timeoutMs = Just (Duration.minutes 5)
-                            }
-                      ]
-                    )
+                Music.HttpGetAll requests ->
+                    ( model, List.map (\( request, url ) -> musicGet request url) requests )
     , handlers =
         { onAppOpen = Music.onAppOpen
         , onAppClose = Music.onAppClose
