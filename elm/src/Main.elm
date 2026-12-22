@@ -3847,7 +3847,8 @@ windowGap =
 
 {-| How Main reaches an app: where its Model is in Main's, its event handlers
 (App.Handlers), and what to do with the `OutMsg` they give. Each app has one, made the same
-way: a new app needs its own, and a line in `signalApp`, `click` and `textChanged`.
+way: a new app needs its own, and a line in `signalApp`, `click` and `textChanged`, which
+Code.NewApp writes (the Code app's "New app" button, or `make new-app NAME=...`).
 -}
 type alias AppWiring appModel id outMsg =
     { app : UiId.App

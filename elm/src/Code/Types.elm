@@ -54,6 +54,13 @@ type UiId
     | MoveTargetButton String
       -- The box the new name is typed in, to rename it.
     | RenameInput
+      -- Under the list of modules: shows the pane that makes a new app (Code.NewApp), with
+      -- the box for its name.
+    | NewAppButton
+    | NewAppViewport
+    | NewAppInput
+    | NewAppCreateButton
+    | NewAppCloseButton
 
 
 {-| The menu Alt+Enter shows by the cursor, for the top level declaration it is on

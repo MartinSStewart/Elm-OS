@@ -47,6 +47,7 @@ suite =
         , Test.test "list of modules" (\_ -> sizeOf model |> Expect.equal window)
         , Test.test "errors" (\_ -> sizeOf { model | showErrors = True, build = failed } |> Expect.equal window)
         , Test.test "commit" (\_ -> sizeOf { model | committing = True, saved = SeqDict.fromList [ ( "Code", "module Code" ) ] } |> Expect.equal window)
+        , Test.test "new app" (\_ -> sizeOf { model | newApp = Just { problem = Just "That name is taken." } } |> Expect.equal window)
         , Test.test "editing with the usages of a definition"
             (\_ ->
                 sizeOf

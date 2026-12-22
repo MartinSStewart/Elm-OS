@@ -74,6 +74,7 @@ import Code.Imports
 import Code.Index
 import Code.Locals
 import Code.Move
+import Code.NewApp
 import Code.Suggest
 import Code.Types
 import CodeEditor
@@ -129,6 +130,10 @@ type alias Model =
     , committing : Bool
     , git : Code.Types.Git
 
+    -- The box for a new app's name shows instead of the text, and why the last name typed
+    -- couldn't be used, if it couldn't.
+    , newApp : Maybe { problem : Maybe String }
+
     -- The find and replace bar shows over the code (what is typed in it is in the UI's
     -- state, under FindInput and ReplaceInput).
     , finding : Bool
@@ -177,6 +182,7 @@ init =
     , showErrors = False
     , committing = False
     , git = Code.GitHub.init
+    , newApp = Nothing
     , finding = False
     , back = []
     , forward = []
@@ -190,6 +196,13 @@ init =
     , checkedOut = Nothing
     , removed = []
     }
+
+
+{-| Whether the module being edited (if any) shows, and not something else in its place.
+-}
+codeShown : Model -> Bool
+codeShown model =
+    not model.showErrors && not model.committing && model.newApp == Nothing
 
 
 {-| A module's text: as saved here, or as Elm OS was built.
@@ -581,6 +594,9 @@ onKey typeCheck event press model =
     else if focused Code.Types.RenameInput then
         handled (renameKey boxStyle press.key event.uiState model)
 
+    else if focused Code.Types.NewAppInput && press.key == Keyboard.Enter then
+        handled (Just (createApp boxStyle event.uiState model))
+
     else if findShown model && (focused Code.Types.FindInput || focused Code.Types.ReplaceInput) then
         handled (findKeyDown boxStyle (focused Code.Types.FindInput) event.shift press.key model event.uiState)
 
@@ -664,6 +680,9 @@ onTextInput event id _ model =
         Code.Types.FindInput ->
             ( model, Changed (findChanged (style event.size model) event.uiState) [] )
 
+        Code.Types.NewAppInput ->
+            ( { model | newApp = Maybe.map (\_ -> { problem = Nothing }) model.newApp }, NoOutMsg )
+
         _ ->
             ( model, NoOutMsg )
 
@@ -722,7 +741,7 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
     case id of
         Code.Types.Window ->
             -- A click around the text still types into it.
-            if model.module_ == Nothing || model.showErrors || model.committing then
+            if model.module_ == Nothing || not (codeShown model) then
                 ( model, uiState, [] )
 
             else
@@ -807,7 +826,7 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
                     else
                         saveShown boxStyle uiState model
             in
-            ( { saved | committing = True, showErrors = False }
+            ( { saved | committing = True, showErrors = False, newApp = Nothing }
             , Ui.setFocus
                 (Just
                     (UiId.Code
@@ -908,6 +927,126 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             in
             ( next, nextUi, [] )
 
+        Code.Types.NewAppButton ->
+            ( { model | newApp = Just { problem = Nothing }, committing = False, showErrors = False }
+            , Ui.setFocus (Just (UiId.Code Code.Types.NewAppInput)) uiState
+            , []
+            )
+
+        Code.Types.NewAppViewport ->
+            ( model, uiState, [] )
+
+        Code.Types.NewAppInput ->
+            ( model, uiState, [] )
+
+        Code.Types.NewAppCreateButton ->
+            let
+                ( next, nextUi ) =
+                    createApp boxStyle uiState model
+            in
+            ( next, nextUi, [] )
+
+        Code.Types.NewAppCloseButton ->
+            ( { model | newApp = Nothing }, Ui.setFocus Nothing uiState, [] )
+
+
+
+-- NEW APPS
+
+
+{-| Makes a new app (Code.NewApp) with the name typed in NewAppInput: its modules, Main and
+UiId go among the saved ones, and its own module shows in the text box. What was being
+edited is saved first, as it may be one of those.
+-}
+createApp : CodeEditor.Style -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+createApp boxStyle uiState model =
+    let
+        ( saved, savedUiState ) =
+            if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) then
+                ( model, uiState )
+
+            else
+                saveShown boxStyle uiState model
+
+        textOf : String -> String
+        textOf name =
+            Maybe.withDefault "" (moduleText name saved)
+    in
+    case
+        Code.NewApp.create
+            { main = textOf "Main"
+            , uiId = textOf "UiId"
+            , moduleNames = moduleNames saved.saved ++ Set.toList packageModules
+            }
+            (inputText Code.Types.NewAppInput uiState)
+    of
+        Ok app ->
+            let
+                ( opened, openedUiState, _ ) =
+                    openModule
+                        app.module_
+                        (Ui.getCodeEditor (UiId.Code Code.Types.Input) savedUiState)
+                        (Ui.insertElement (UiId.Code Code.Types.NewAppInput) (Ui.TextInputState TextInput.init) savedUiState)
+                        (List.foldl (\( name, text ) acc -> saveModule name text acc) saved app.modules)
+            in
+            ( { opened
+                | actions =
+                    Just
+                        { module_ = app.module_
+                        , declaration = ""
+                        , unannotated = False
+                        , step =
+                            Code.Types.ActionMessage
+                                True
+                                ("Made the modules "
+                                    ++ namesList (List.map Tuple.first app.modules |> List.filter (String.startsWith app.module_))
+                                    ++ ", and wired the app up in Main and UiId. Build and run to try it."
+                                )
+                        }
+              }
+            , openedUiState
+            )
+
+        Err problem ->
+            ( { saved | newApp = Just { problem = Just problem } }, savedUiState )
+
+
+{-| What shows instead of the code while making a new app.
+-}
+newAppView : Quantity Int Units.UiPixels -> Maybe String -> Ui.Element UiId
+newAppView width problem =
+    let
+        line : Color -> String -> Ui.Element UiId
+        line color text =
+            Ui.customTextWrapped
+                Sprite.Small
+                (width |> Quantity.minus (Units.ui 16))
+                [ { text = text, color = color, font = Sprite.Sans Sprite.Regular, decorations = [], link = Nothing } ]
+    in
+    Ui.left width
+        (Ui.el
+            { pad = Ui.padXY 8 8, style = Ui.NoBorderOrFill }
+            (Ui.column 8
+                ([ line Color.dimTextColor "The app's name, such as Stop watch"
+                 , Ui.textInput
+                    { id = UiId.Code Code.Types.NewAppInput
+                    , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 300, masked = False }
+                    , isValid = problem == Nothing
+                    }
+                 , line Color.dimTextColor "It starts with a text box and a button, in a module of its own, wired up in Main and UiId."
+                 , Ui.button { id = UiId.Code Code.Types.NewAppCreateButton, pad = Ui.padXY 6 3 } (Ui.text "Create")
+                 ]
+                    ++ (case problem of
+                            Just text ->
+                                [ line Color.errorColor text ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+            )
+        )
+
 
 
 -- FIND AND REPLACE
@@ -917,7 +1056,7 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
 -}
 findShown : Model -> Bool
 findShown model =
-    model.finding && not model.showErrors && not model.committing && model.module_ /= Nothing
+    model.finding && codeShown model && model.module_ /= Nothing
 
 
 {-| Ctrl+F: shows the bar (or goes back to it), with what is selected in the code, if it is
@@ -1507,7 +1646,14 @@ migrationNeeded need model =
                         ++ need.changes
                         ++ "), so this build needs a migration from them: "
                         ++ name
-                        ++ ", which is among the modules now. Fill in each Unimplemented in it, then Build and run again.\n\nIt is never committed: going back to a commit later makes a migration again, the same way."
+                        ++ ", which is among the modules now. "
+                        ++ (if String.contains "Unimplemented {-" need.text then
+                                "Fill in each Unimplemented in it, then Build and run again."
+
+                            else
+                                "It has nothing left to fill in, so Build and run again to use it."
+                           )
+                        ++ "\n\nIt is never committed: going back to a commit later makes a migration again, the same way."
                     )
                 )
         , showErrors = True
@@ -1843,7 +1989,7 @@ as one emptied by a migration, and saving it would empty the module.)
 openModule : String -> CodeEditor.Model -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
 openModule name editor uiState model =
     if model.module_ == Just name then
-        ( { model | showErrors = False, committing = False }
+        ( { model | showErrors = False, committing = False, newApp = Nothing }
         , Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState
         , []
         )
@@ -1858,7 +2004,7 @@ openModule name editor uiState model =
                 else
                     save (CodeEditor.text editor) model
         in
-        load name uiState { saved | module_ = Just name, committing = False }
+        load name uiState { saved | module_ = Just name, committing = False, newApp = Nothing }
 
 
 {-| Shift was pressed (`time` in milliseconds): twice within a moment shows the search over
@@ -2907,7 +3053,7 @@ goToLine windowSize name line uiState model =
             jump
                 -- The text box as it will be with the module open: when none was, it has
                 -- no problems panel yet, and is taller.
-                (style windowSize { model | module_ = Just name, showErrors = False, committing = False })
+                (style windowSize { model | module_ = Just name, showErrors = False, committing = False, newApp = Nothing })
                 { module_ = name
                 , position = Array.get (line - 1) (lineStarts text) |> Maybe.withDefault (String.length text)
                 , line = line - 1
@@ -3071,11 +3217,11 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
             CodeEditor.cursorLineAndColumn input
 
         editing =
-            if model.showErrors || model.committing then
-                Nothing
+            if codeShown model then
+                model.module_
 
             else
-                model.module_
+                Nothing
 
         title =
             case ( model.showErrors, editing ) of
@@ -3085,6 +3231,9 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                 ( False, Nothing ) ->
                     if model.committing then
                         "Commit and push"
+
+                    else if model.newApp /= Nothing then
+                        "New app"
 
                     else
                         "Code"
@@ -3129,11 +3278,11 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                     ]
 
                 Nothing ->
-                    if model.showErrors || model.committing then
-                        []
+                    if codeShown model then
+                        [ segment Color.dimTextColor "Pick a module to read or change" ]
 
                     else
-                        [ segment Color.dimTextColor "Pick a module to read or change" ]
+                        []
 
         buildStatus =
             case model.build of
@@ -3198,6 +3347,9 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                         [ button Code.Types.CommitCloseButton "Back to code"
                         , closeButton
                         ]
+
+                    else if model.newApp /= Nothing then
+                        [ button Code.Types.NewAppCloseButton "Back to code", closeButton ]
 
                     else
                         buildButton ++ [ closeButton ]
@@ -3311,8 +3463,13 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                     )
 
             else
-                case editing of
-                    Just _ ->
+                case ( model.newApp, editing ) of
+                    ( Just { problem }, _ ) ->
+                        Ui.viewport
+                            { id = UiId.Code Code.Types.NewAppViewport, viewportHeight = boxHeight }
+                            (newAppView boxStyle.width problem)
+
+                    ( Nothing, Just _ ) ->
                         Ui.column
                             gap
                             ((if findShown model then
@@ -3335,7 +3492,7 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                                 ++ [ problemsPanel boxStyle.width line checked ]
                             )
 
-                    Nothing ->
+                    ( Nothing, Nothing ) ->
                         Ui.center
                             { size = Coord.xy (Quantity.unwrap boxStyle.width) (Quantity.unwrap boxHeight) }
                             (Ui.customText Sprite.Small [ segment Color.dimTextColor "Pick a module on the left" ])
@@ -3347,29 +3504,42 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                     (Ui.customText Sprite.Big [ segment Color.textColor title ])
                     (Ui.row 6 buttons)
                 , Ui.row gap
-                    [ case model.moduleSearch of
-                        Just selected ->
-                            Ui.column
-                                gap
-                                [ Ui.viewport
-                                    { id = UiId.Code Code.Types.ModulesViewport
-                                    , viewportHeight =
-                                        Quantity.max
-                                            (Units.ui 0)
-                                            (boxHeight |> Quantity.minus (Units.ui (moduleSearchInputHeight + gap)))
-                                    }
-                                    (Ui.lazy3 lazyCache moduleSearchList editing model.saved ( selected, searchTyped ))
-                                , moduleSearchInput
-                                ]
+                    [ Ui.column
+                        gap
+                        [ case model.moduleSearch of
+                            Just selected ->
+                                Ui.column
+                                    gap
+                                    [ Ui.viewport
+                                        { id = UiId.Code Code.Types.ModulesViewport
+                                        , viewportHeight =
+                                            Quantity.max
+                                                (Units.ui 0)
+                                                (listHeight |> Quantity.minus (Units.ui (moduleSearchInputHeight + gap)))
+                                        }
+                                        (Ui.lazy3 lazyCache moduleSearchList editing model.saved ( selected, searchTyped ))
+                                    , moduleSearchInput
+                                    ]
 
-                        Nothing ->
-                            Ui.viewport
-                                { id = UiId.Code Code.Types.ModulesViewport, viewportHeight = boxHeight }
-                                (Ui.lazy2 lazyCache modulesList editing model.saved)
+                            Nothing ->
+                                Ui.viewport
+                                    { id = UiId.Code Code.Types.ModulesViewport, viewportHeight = listHeight }
+                                    (Ui.lazy2 lazyCache modulesList editing model.saved)
+                        , newAppButton
+                        ]
                     , pane
                     ]
                 , Ui.customText Sprite.Small (fileStatus ++ checkStatus ++ buildStatus)
                 ]
+
+        newAppButton : Ui.Element UiId
+        newAppButton =
+            button Code.Types.NewAppButton "New app"
+
+        -- What the list of modules (and its search) has, over the New app button.
+        listHeight : Quantity Int Units.UiPixels
+        listHeight =
+            Quantity.max (Units.ui 0) (boxHeight |> Quantity.minus (Units.ui (Coord.yRaw (Ui.size newAppButton) + gap)))
 
         moduleSearchInput : Ui.Element UiId
         moduleSearchInput =
@@ -3515,7 +3685,7 @@ module's code shows, so the code's height doesn't change as problems come and go
 -}
 problemsShown : Model -> Bool
 problemsShown model =
-    not model.showErrors && not model.committing && model.module_ /= Nothing
+    codeShown model && model.module_ /= Nothing
 
 
 {-| How tall the problems panel is, with the gap above it.
@@ -3597,7 +3767,7 @@ module.
 -}
 usagesShown : Model -> Bool
 usagesShown model =
-    model.usages /= Nothing && not model.showErrors && not model.committing && model.module_ /= Nothing
+    model.usages /= Nothing && codeShown model && model.module_ /= Nothing
 
 
 {-| How tall the usages' panel is, and what it takes from the code's height with the gap
@@ -4176,7 +4346,7 @@ shownActions : Model -> Maybe Code.Types.Actions
 shownActions model =
     case model.actions of
         Just actions ->
-            if model.module_ == Just actions.module_ && not model.showErrors && not model.committing then
+            if model.module_ == Just actions.module_ && codeShown model then
                 Just actions
 
             else
@@ -4946,7 +5116,7 @@ suggestions : TypeCheck.TypeCheckCache -> Bool -> CodeEditor.Model -> Model -> L
 suggestions typeCheck codeFocused input model =
     case model.module_ of
         Just thisModule ->
-            if codeFocused && not model.showErrors && not model.committing && shownActions model == Nothing then
+            if codeFocused && codeShown model && shownActions model == Nothing then
                 let
                     -- The open module's as it is now, the others' as last checked.
                     fieldNames : () -> List String

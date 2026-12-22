@@ -4469,6 +4469,15 @@ freezeLocal options running program =
             Err problems
 
         ( Ok runningOriginal, Ok programOriginal ) ->
+            let
+                newApps : Set String
+                newApps =
+                    Dict.diff programOriginal.modules runningOriginal.modules
+                        |> Dict.values
+                        |> List.filter startsAsInit
+                        |> List.map .name
+                        |> Set.fromList
+            in
             withModules options
                 Dict.empty
                 running
@@ -4525,7 +4534,7 @@ freezeLocal options running program =
                                                             defs =
                                                                 allDefs modules
                                                         in
-                                                        Ok (local.files ++ new.files ++ [ localMigrationFile defs (usedParams defs) modelKey new.homes ])
+                                                        Ok (local.files ++ new.files ++ [ localMigrationFile defs (usedParams defs) modelKey new.homes newApps ])
                                                     )
                                                     |> Tuple.second
 
@@ -4541,10 +4550,10 @@ localMigrationPath =
 
 
 {-| Evergreen/Migrate/Local.elm: `model`, from the types frozen as Evergreen.Local to
-those frozen as Evergreen.LocalNew (where each module is: `newHomes`).
+those frozen as Evergreen.LocalNew (where each module is: `newHomes`). `newApps` is `Mig`'s.
 -}
-localMigrationFile : Dict Key Def -> Dict Key (List Bool) -> Key -> Dict String String -> SourceFile
-localMigrationFile defs used modelKey newHomes =
+localMigrationFile : Dict Key Def -> Dict Key (List Bool) -> Key -> Dict String String -> Set String -> SourceFile
+localMigrationFile defs used modelKey newHomes newApps =
     let
         mig =
             { defs = defs
@@ -4554,6 +4563,7 @@ localMigrationFile defs used modelKey newHomes =
             , newLabel = "the new build"
             , oldHome = \m -> "Evergreen.Local." ++ m
             , newHome = \m -> Dict.get m newHomes |> Maybe.withDefault ("Evergreen.LocalNew." ++ m)
+            , newApps = newApps
             }
 
         functions =
@@ -4587,7 +4597,8 @@ localMigrationFile defs used modelKey newHomes =
              , "Made on this computer, for this build only, and never committed. Evergreen.Local is a copy"
              , "of the running build's types and code, and Evergreen.LocalNew of this build's (sharing the"
              , "modules that didn't change, whose types are passed on as they are). Where tools/wire couldn't"
-             , "tell what to do, it wrote `Unimplemented`, which doesn't compile: replace each one. It can"
+             , "tell what to do, it wrote `Unimplemented`, which doesn't compile: replace each one. (A new"
+             , "app's Model starts as its `init`.) It can"
              , "call either build's code, such as `Evergreen.LocalNew.Calculator.init`."
              , "-}"
              , ""
@@ -4795,6 +4806,10 @@ type alias Mig =
     -- copy (Evergreen.V<n>.Ui) or an earlier version's that it shares (see Freeze.elm).
     , oldHome : String -> String
     , newHome : String -> String
+
+    -- The modules that are new and whose `Model` starts as their `init`, as an app's
+    -- does: a new field holding one gets that instead of a hole.
+    , newApps : Set String
     }
 
 
@@ -4814,6 +4829,7 @@ migrationFile defs used modelKey old newHomes =
             , newLabel = "version " ++ String.fromInt (old + 1)
             , oldHome = \m -> Dict.get m oldHomes |> Maybe.withDefault (frozenModuleName old m)
             , newHome = \m -> Dict.get m newHomes |> Maybe.withDefault (frozenModuleName (old + 1) m)
+            , newApps = Set.empty
             }
 
         -- Where the old version's types are: the modules its Model is made of.
@@ -5142,7 +5158,7 @@ convRecordFields env depth oldFields newFields value =
                             conv env depth oldTy newTy (value ++ "." ++ f) |> Tuple.mapFirst (\c -> ( f ++ " = " ++ c.expr, c.same ))
 
                         Nothing ->
-                            ( ( f ++ " = " ++ hole (f ++ " is new in " ++ env.mig.newLabel), False ), Set.empty )
+                            ( ( f ++ " = " ++ newField env.mig f newTy, False ), Set.empty )
                 )
                 newFields
     in
@@ -5150,6 +5166,22 @@ convRecordFields env depth oldFields newFields value =
     , needs = List.foldl (\( _, n ) acc -> Set.union n acc) Set.empty converted
     , same = List.length oldFields == List.length newFields && List.all (Tuple.first >> Tuple.second) converted
     }
+
+
+{-| What a field that the old type doesn't have starts as.
+-}
+newField : Mig -> String -> Ty -> String
+newField mig field ty =
+    case ty of
+        TNamed ( moduleName, "Model" ) [] ->
+            if Set.member moduleName mig.newApps then
+                mig.newHome moduleName ++ ".init"
+
+            else
+                hole (field ++ " is new in " ++ mig.newLabel)
+
+        _ ->
+            hole (field ++ " is new in " ++ mig.newLabel)
 
 
 sameConv : String -> ( Conv, Set Key )
@@ -5772,6 +5804,13 @@ exposesValue m name =
                 Explicit items ->
                     List.any (\item -> Syntax.value item == FunctionExpose name) items
            )
+
+
+{-| Whether the module exposes `init : Model`.
+-}
+startsAsInit : Module -> Bool
+startsAsInit m =
+    exposesValue m "init" && String.contains "\ninit : Model\n" m.source
 
 
 {-| The named types the tree shows the insides of, from `queue`: not those inside an
