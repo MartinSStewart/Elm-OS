@@ -111,7 +111,7 @@ organizeUses modules name uses =
                 Nothing
 
             else
-                pathTo modules.importsOf name [ module_, name ] (Set.singleton module_) module_
+                pathTo modules.importsOf name module_
 
         circles : List ( String, List String )
         circles =
@@ -228,33 +228,32 @@ lineAt lines n =
     List.head (List.drop n lines)
 
 
-{-| A path of imports from `from` to `target`, `path` being the way so far (backwards).
+{-| The shortest path of imports from `from` to `target`, as `target`, `from`, ..., `target`:
+breadth first, looking at each module's imports once (`importsOf` lexes the module).
 -}
-pathTo : (String -> List String) -> String -> List String -> Set String -> String -> Maybe (List String)
-pathTo importsOf target path seen from =
+pathTo : (String -> List String) -> String -> String -> Maybe (List String)
+pathTo importsOf target from =
     let
-        step : List String -> Set String -> Maybe (List String)
-        step nexts seen2 =
-            case nexts of
-                next :: rest ->
-                    if next == target then
-                        Just (List.reverse (next :: path))
-
-                    else if Set.member next seen2 then
-                        step rest seen2
-
-                    else
-                        case pathTo importsOf target (next :: path) (Set.insert next seen2) next of
-                            Just found ->
-                                Just found
-
-                            Nothing ->
-                                step rest (Set.insert next seen2)
-
+        go : List ( String, List String ) -> Set String -> Maybe (List String)
+        go queue seen =
+            case queue of
                 [] ->
                     Nothing
+
+                ( module_, back ) :: rest ->
+                    let
+                        nexts : List String
+                        nexts =
+                            List.filter (\next -> not (Set.member next seen)) (importsOf module_)
+                    in
+                    if List.member target nexts then
+                        Just (List.reverse (target :: back))
+
+                    else
+                        go (rest ++ List.map (\next -> ( next, next :: back )) nexts)
+                            (List.foldl Set.insert seen nexts)
     in
-    step (importsOf from) seen
+    go [ ( from, [ from, target ] ) ] (Set.singleton from)
 
 
 {-| Modules Elm imports by default, which need no import.
