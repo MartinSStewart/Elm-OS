@@ -52,6 +52,7 @@ import History.Graph
 import History.Types
 import Json.Decode
 import Json.Encode
+import Keyboard
 import Quantity
 import SeqDict exposing (SeqDict)
 import Set exposing (Set)
@@ -86,25 +87,16 @@ requestId generation i =
 -}
 type OutMsg
     = NoOutMsg
-    | Host (List Effect)
-
-
-toOutMsg : ( model, List Effect ) -> ( model, OutMsg )
-toOutMsg ( model, effects ) =
-    ( model
-    , if List.isEmpty effects then
-        NoOutMsg
-
-      else
-        Host effects
-    )
+    | -- The elements' state (where the viewports are scrolled) is now this, and the host
+      -- effects to do.
+      Changed (Ui.Model UiId) (List Effect)
 
 
 {-| The window opened: ask for the branches again.
 -}
 onAppOpen : Request -> App.Event -> History.Types.Model -> ( History.Types.Model, OutMsg )
-onAppOpen request _ model =
-    refresh request model |> toOutMsg
+onAppOpen request event model =
+    refresh request model |> Tuple.mapSecond (Changed event.uiState)
 
 
 onAppClose : App.Event -> History.Types.Model -> ( History.Types.Model, OutMsg )
@@ -113,13 +105,98 @@ onAppClose _ model =
 
 
 onClick : Request -> App.Event -> History.Types.UiId -> History.Types.Model -> ( History.Types.Model, OutMsg )
-onClick request _ id model =
-    click id request model |> toOutMsg
+onClick request event id model =
+    let
+        ( clicked, effects ) =
+            click id request model
+    in
+    ( clicked, Changed (detailFromTop model clicked event.uiState) effects )
 
 
-onKey : App.Event -> App.KeyPress -> History.Types.Model -> ( History.Types.Model, OutMsg )
-onKey _ _ model =
-    ( model, NoOutMsg )
+{-| Up and Down go through the commits, showing what each changed, and Escape closes that.
+Holding a key down goes no further: each commit is a request to GitHub, which allows only 60
+an hour without a token.
+-}
+onKey : Request -> App.Event -> App.KeyPress -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onKey request event press model =
+    let
+        shas : List String
+        shas =
+            (if List.isEmpty request.uncommitted then
+                []
+
+             else
+                [ uncommittedSha ]
+            )
+                ++ List.map .sha (History.Graph.order (SeqDict.values model.commits))
+
+        at : Maybe Int
+        at =
+            Maybe.andThen
+                (\selected ->
+                    List.indexedMap Tuple.pair shas
+                        |> List.filter (\( _, sha ) -> sha == selected)
+                        |> List.head
+                        |> Maybe.map Tuple.first
+                )
+                model.selected
+
+        goTo : Int -> ( History.Types.Model, OutMsg )
+        goTo row =
+            case List.drop row shas of
+                sha :: _ ->
+                    let
+                        ( selected, effects ) =
+                            select request sha model
+                    in
+                    ( selected
+                    , Changed
+                        (detailFromTop model selected event.uiState
+                            |> Ui.scrollViewportTo
+                                (UiId.History History.Types.ListViewport)
+                                ((row - rowsAboveSelected) * rowHeight)
+                        )
+                        effects
+                    )
+
+                [] ->
+                    ( model, NoOutMsg )
+    in
+    if press.repeat then
+        ( model, NoOutMsg )
+
+    else
+        case press.key of
+            Keyboard.ArrowDown ->
+                goTo (Maybe.map (\row -> row + 1) at |> Maybe.withDefault 0)
+
+            Keyboard.ArrowUp ->
+                goTo (Maybe.map (\row -> max 0 (row - 1)) at |> Maybe.withDefault 0)
+
+            Keyboard.Escape ->
+                ( { model | selected = Nothing }, NoOutMsg )
+
+            _ ->
+                ( model, NoOutMsg )
+
+
+{-| How many commits stay in view above the one Up and Down picked.
+-}
+rowsAboveSelected : Int
+rowsAboveSelected =
+    4
+
+
+{-| Another commit's changes show from their top, not from where the last one's were
+scrolled to.
+-}
+detailFromTop : History.Types.Model -> History.Types.Model -> Ui.Model UiId -> Ui.Model UiId
+detailFromTop before after uiState =
+    if before.selected == after.selected then
+        uiState
+
+    else
+        Ui.scrollViewportTo (UiId.History History.Types.DetailViewport) 0 uiState
 
 
 onTextInput : App.Event -> History.Types.UiId -> String -> History.Types.Model -> ( History.Types.Model, OutMsg )
@@ -153,22 +230,34 @@ click id request model =
             if model.selected == Just sha then
                 ( { model | selected = Nothing }, [] )
 
-            else if sha == uncommittedSha then
-                fetchBases request { model | selected = Just sha }
-
             else
-                case SeqDict.get sha model.details of
-                    Just (History.Types.DetailFiles _) ->
-                        ( { model | selected = Just sha }, [] )
+                select request sha model
 
-                    Just History.Types.DetailLoading ->
-                        ( { model | selected = Just sha }, [] )
 
-                    Just (History.Types.DetailFailed _) ->
-                        fetchDetail request.token sha { model | selected = Just sha }
+{-| Shows what a commit (or the uncommitted changes) changed, asking GitHub for it if it isn't
+known.
+-}
+select : Request -> String -> History.Types.Model -> ( History.Types.Model, List Effect )
+select request sha model =
+    if model.selected == Just sha then
+        ( model, [] )
 
-                    Nothing ->
-                        fetchDetail request.token sha { model | selected = Just sha }
+    else if sha == uncommittedSha then
+        fetchBases request { model | selected = Just sha }
+
+    else
+        case SeqDict.get sha model.details of
+            Just (History.Types.DetailFiles _) ->
+                ( { model | selected = Just sha }, [] )
+
+            Just History.Types.DetailLoading ->
+                ( { model | selected = Just sha }, [] )
+
+            Just (History.Types.DetailFailed _) ->
+                fetchDetail request.token sha { model | selected = Just sha }
+
+            Nothing ->
+                fetchDetail request.token sha { model | selected = Just sha }
 
 
 {-| What a refresh needs: branches besides the usual three, and a GitHub token ("" if

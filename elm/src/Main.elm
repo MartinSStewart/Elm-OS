@@ -4696,13 +4696,13 @@ historyApp model =
                 History.NoOutMsg ->
                     ( model2, [] )
 
-                History.Host effects ->
-                    ( model2, effects )
+                History.Changed uiState effects ->
+                    ( { model2 | uiState = uiState }, effects )
     , handlers =
         { onAppOpen = History.onAppOpen (historyRequest model)
         , onAppClose = History.onAppClose
         , onClick = History.onClick (historyRequest model)
-        , onKey = History.onKey
+        , onKey = History.onKey (historyRequest model)
         , onTextInput = History.onTextInput
         }
     }

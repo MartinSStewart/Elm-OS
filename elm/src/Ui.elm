@@ -86,6 +86,7 @@ module Ui exposing
     , rowFromRight
     , screenshotSize
     , screenshotView
+    , scrollViewportTo
     , scrolls
     , selectableButton
     , selectableButton2
@@ -711,6 +712,23 @@ getViewport id model =
 
         _ ->
             initViewportModel
+
+
+{-| Scrolls a viewport so that `pixels` of its content are above it, at once. Past the end of
+the content shows the end.
+-}
+scrollViewportTo : id -> Int -> Model id -> Model id
+scrollViewportTo id pixels model =
+    let
+        viewportModel : ViewportModel
+        viewportModel =
+            getViewport id model
+
+        offset : Quantity Float Units.UiPixels
+        offset =
+            Units.ui (negate (toFloat (max 0 pixels)))
+    in
+    insertElement id (ViewportState { viewportModel | offset = offset, target = offset, momentum = 0 }) model
 
 
 {-| A viewport's state, its offset kept inside its content as it is now: content that got

@@ -2026,17 +2026,7 @@ shiftPressed time uiState model =
                             , lastClick = Nothing
                             }
                         )
-                    |> Ui.insertElement
-                        (UiId.Code Code.Types.ModulesViewport)
-                        (Ui.ViewportState
-                            (let
-                                viewport : Ui.ViewportModel
-                                viewport =
-                                    Ui.getViewport (UiId.Code Code.Types.ModulesViewport) uiState
-                             in
-                             { viewport | offset = Quantity.zero, target = Quantity.zero, momentum = 0 }
-                            )
-                        )
+                    |> Ui.scrollViewportTo (UiId.Code Code.Types.ModulesViewport) 0
                     |> Ui.setFocus (Just (UiId.Code Code.Types.ModuleSearchInput))
                 )
 
