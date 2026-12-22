@@ -336,6 +336,58 @@ suite =
                     |> .cursorPosition
                     |> Expect.equal 39
             )
+        , Test.test "in Noto Sans a long line wraps between words, and a word too long for a row within it"
+            (\_ ->
+                let
+                    sans : TextInputMultiline.Style
+                    sans =
+                        { style | font = Sprite.Sans Sprite.Regular }
+
+                    downs : String -> List Int
+                    downs text =
+                        List.range 1 3
+                            |> List.map
+                                (\count ->
+                                    List.foldl
+                                        (\key m -> TextInputMultiline.keyMsg sans False False key m |> Tuple.first)
+                                        (TextInputMultiline.withText text)
+                                        (List.repeat count Keyboard.ArrowDown)
+                                        |> .input
+                                        |> .current
+                                        |> .cursorPosition
+                                )
+
+                    words : List Int
+                    words =
+                        downs (String.repeat 100 "word ")
+
+                    letters : List Int
+                    letters =
+                        downs (String.repeat 300 "a")
+                in
+                Expect.all
+                    [ \_ -> List.map (modBy 5) words |> Expect.equal [ 0, 0, 0 ]
+                    , \_ -> words |> Expect.equal (List.sort words)
+                    , \_ -> List.head words |> Expect.notEqual (Just 500)
+                    , \_ -> List.head letters |> Expect.notEqual (Just 300)
+                    , \_ -> letters |> Expect.equal (List.sort letters)
+                    ]
+                    ()
+            )
+        , Test.test "a line that fits, or ends in many spaces, stays on one row"
+            (\_ ->
+                TextInputMultiline.keyMsg
+                    { style | font = Sprite.Sans Sprite.Regular }
+                    False
+                    False
+                    Keyboard.ArrowDown
+                    (TextInputMultiline.withText ("word" ++ String.repeat 300 " "))
+                    |> Tuple.first
+                    |> .input
+                    |> .current
+                    |> .cursorPosition
+                    |> Expect.equal 304
+            )
         , Test.test "wrapped rows count for scrolling"
             (\_ ->
                 -- 12 rows of 39 or 38: two more than the box shows

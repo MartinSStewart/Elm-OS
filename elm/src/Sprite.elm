@@ -41,6 +41,7 @@ module Sprite exposing
     , wrapMarker
     , wrapSegments
     , wrapWithSize
+    , wrapWords
     )
 
 {-| Turning things into textured triangles for the render port, after town-collab's Sprite.
@@ -2466,30 +2467,134 @@ width64 fontSize font string =
                         code =
                             Char.toCode char
                     in
-                    if code < 128 && previous < 128 then
-                        ( pen + (FlatArray.get (previous * 128 + code) m.asciiPairs |> Maybe.withDefault 0), code )
-
-                    else
-                        let
-                            kern : Int
-                            kern =
-                                case FlatArray.get previous m.kerning of
-                                    Just after ->
-                                        if Dict.isEmpty after then
-                                            0
-
-                                        else
-                                            Dict.get code after |> Maybe.withDefault 0
-
-                                    Nothing ->
-                                        0
-                        in
-                        ( pen + kern + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance), code )
+                    ( pen + advanceAfter m previous code, code )
                 )
                 ( 0, Char.toCode ' ' )
                 string
                 |> Tuple.first
                 |> unitsTo64 (sansSize fontSize)
+
+
+{-| How far a character moves the pen after `previous`, kerning and all, in font units.
+-}
+advanceAfter : Metrics -> Int -> Int -> Int
+advanceAfter m previous code =
+    if code < 128 && previous < 128 then
+        FlatArray.get (previous * 128 + code) m.asciiPairs |> Maybe.withDefault 0
+
+    else
+        let
+            kern : Int
+            kern =
+                case FlatArray.get previous m.kerning of
+                    Just after ->
+                        if Dict.isEmpty after then
+                            0
+
+                        else
+                            Dict.get code after |> Maybe.withDefault 0
+
+                    Nothing ->
+                        0
+        in
+        kern + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance)
+
+
+{-| Where the rows of one line of Noto Sans start and end when it wraps to `limit` UI pixels:
+after the last space that fits, or within a word that is wider than a row by itself. Unlike
+`wrapLines`, every character is on a row, for text that is edited: the spaces a row ends with
+may go past its edge.
+-}
+wrapWords : FontSize -> Style -> Int -> String -> List ( Int, Int )
+wrapWords fontSize style limit line =
+    let
+        m : Metrics
+        m =
+            metrics style
+
+        size : Int
+        size =
+            sansSize fontSize
+
+        fits : Int -> Bool
+        fits units =
+            unitsTo64 size units <= limit * 64
+
+        step : Char -> WordWrap -> WordWrap
+        step char state =
+            let
+                code : Int
+                code =
+                    Char.toCode char
+
+                -- Where in the String (UTF-16) the character ends.
+                next : Int
+                next =
+                    if code > 0xFFFF then
+                        state.index + 2
+
+                    else
+                        state.index + 1
+
+                end : Int
+                end =
+                    state.pen + advanceAfter m state.previous code
+            in
+            if char == ' ' then
+                { state | index = next, pen = end, previous = code, break = next, breakPen = end }
+
+            else if fits (end - state.startPen) then
+                { state | index = next, pen = end, previous = code }
+
+            else
+                let
+                    -- What is left of the word on the new row, which may still be too wide.
+                    ( start, startPen, done ) =
+                        if state.break > state.start && fits (end - state.breakPen) then
+                            ( state.break, state.breakPen, ( state.start, state.break ) :: state.done )
+
+                        else if state.break > state.start && state.break < state.index then
+                            ( state.index, state.pen, ( state.break, state.index ) :: ( state.start, state.break ) :: state.done )
+
+                        else if state.index > state.start then
+                            ( state.index, state.pen, ( state.start, state.index ) :: state.done )
+
+                        else
+                            ( state.start, state.startPen, state.done )
+                in
+                { state
+                    | index = next
+                    , pen = end
+                    , previous = code
+                    , start = start
+                    , startPen = startPen
+                    , done = done
+                }
+
+        wrapped : WordWrap
+        wrapped =
+            String.foldl
+                step
+                { done = [], start = 0, startPen = 0, break = 0, breakPen = 0, index = 0, pen = 0, previous = Char.toCode ' ' }
+                line
+    in
+    List.reverse (( wrapped.start, String.length line ) :: wrapped.done)
+
+
+{-| Where `wrapWords` has got to: the rows done (last first), where the current row starts, the
+last place it could wrap, and the next character (each with where the pen is there, in font
+units).
+-}
+type alias WordWrap =
+    { done : List ( Int, Int )
+    , start : Int
+    , startPen : Int
+    , break : Int
+    , breakPen : Int
+    , index : Int
+    , pen : Int
+    , previous : Int
+    }
 
 
 {-| A Noto Sans style's advances and kerning (font units, the same at every size), in
