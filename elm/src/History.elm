@@ -21,6 +21,7 @@ module History exposing
     , parseTime
     , relativeTime
     , requestId
+    , standing
     , testFact
     , uncommittedSha
     , view
@@ -820,6 +821,32 @@ collect commits todo seen =
                         collect commits rest seen
 
 
+{-| Whether what is known can't rule out that `sha`, which wasn't found among `found` (the
+known commits before some commit), is before that commit too: one of them has a parent that
+isn't known, and isn't older than `sha`.
+-}
+mayBeBefore : SeqDict String History.Types.Commit -> Set String -> String -> Bool
+mayBeBefore commits found sha =
+    let
+        time : Int
+        time =
+            SeqDict.get sha commits |> Maybe.map .time |> Maybe.withDefault 0
+    in
+    Set.foldl
+        (\known unsure ->
+            unsure
+                || (case SeqDict.get known commits of
+                        Just commit ->
+                            commit.time >= time && List.any (\parent -> not (SeqDict.member parent commits)) commit.parents
+
+                        Nothing ->
+                            False
+                   )
+        )
+        False
+        found
+
+
 {-| Where the running version stands against a branch.
 -}
 standing : SeqDict String History.Types.Commit -> String -> History.Types.Head -> String
@@ -846,6 +873,12 @@ standing commits running head =
 
     else if Set.member head.sha fromRunning then
         head.name ++ ": older than this version"
+
+    else if mayBeBefore commits fromRunning head.sha then
+        head.name ++ ": older than this version, or on another line of commits (not enough commits are loaded to tell)"
+
+    else if mayBeBefore commits fromHead running then
+        head.name ++ ": newer than this version, or on another line of commits (not enough commits are loaded to tell)"
 
     else
         head.name ++ ": on another line of commits than this version"

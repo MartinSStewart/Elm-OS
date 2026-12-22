@@ -4,6 +4,7 @@ import Expect
 import History
 import History.Graph
 import History.Types
+import SeqDict exposing (SeqDict)
 import Test exposing (Test)
 
 
@@ -77,6 +78,40 @@ suite =
                 Expect.equal
                     [ Just 0, Just 1764165273 ]
                     [ History.parseTime "1970-01-01T00:00:00Z", History.parseTime "2025-11-26T13:54:33Z" ]
+            )
+        , Test.test "standing says how the running version compares with a branch, or that it can't tell"
+            (\_ ->
+                let
+                    commits : SeqDict String History.Types.Commit
+                    commits =
+                        [ commit "new" [ "mid" ] 9
+                        , commit "mid" [ "gone" ] 8
+                        , commit "old" [ "older" ] 3
+                        , commit "older" [] 1
+                        , commit "side" [ "older" ] 4
+                        ]
+                            |> List.map (\c -> ( c.sha, c ))
+                            |> SeqDict.fromList
+
+                    standing : String -> String -> String
+                    standing running head =
+                        History.standing commits running { name = "main", sha = head }
+                in
+                Expect.equal
+                    [ "main: this is the newest"
+                    , "main: 1 newer commit waiting"
+                    , "main: older than this version"
+                    , "main: older than this version, or on another line of commits (not enough commits are loaded to tell)"
+                    , "main: newer than this version, or on another line of commits (not enough commits are loaded to tell)"
+                    , "main: on another line of commits than this version"
+                    ]
+                    [ standing "new" "new"
+                    , standing "mid" "new"
+                    , standing "new" "mid"
+                    , standing "new" "old"
+                    , standing "old" "new"
+                    , standing "side" "old"
+                    ]
             )
         , Test.test "relativeTime says how long ago"
             (\_ ->
