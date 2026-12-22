@@ -11,15 +11,16 @@ every frame. `line n` gives line `n` (from 0), or `Nothing` past the last.
 
 
 {-| How many lines at the top are the header: none if the text doesn't start with a
-`module` line. A block comment before the imports is the module's doc comment; after them,
-the first declaration's.
+`module` line. A block comment before the imports is the module's; after them, the first
+declaration's. With no imports, only the first one is the module's, and not even that if a
+declaration comes right after it, on the next line.
 -}
 length : (Int -> Maybe String) -> Int
 length line =
     case line 0 of
         Just first ->
             if isModuleLine first then
-                lengthHelper line False False 1 1
+                lengthHelper line { noComment = True, imports = False } 1 1
 
             else
                 0
@@ -34,25 +35,32 @@ isModuleLine text =
 
 
 {-| `end` is the line after the last one that isn't blank, and `n` the line to look at.
+`noComment` is whether no block comment came yet, and `imports` whether an import did.
 -}
-lengthHelper : (Int -> Maybe String) -> Bool -> Bool -> Int -> Int -> Int
-lengthHelper line inComment afterImport end n =
+lengthHelper : (Int -> Maybe String) -> { noComment : Bool, imports : Bool } -> Int -> Int -> Int
+lengthHelper line before end n =
     case line n of
         Just text ->
-            if inComment then
-                lengthHelper line (not (String.contains "-}" text)) afterImport (n + 1) (n + 1)
-
-            else if String.trim text == "" then
-                lengthHelper line False afterImport end (n + 1)
+            if String.trim text == "" then
+                lengthHelper line before end (n + 1)
 
             else if String.startsWith " " text && n == end then
-                lengthHelper line False afterImport (n + 1) (n + 1)
+                lengthHelper line before (n + 1) (n + 1)
 
             else if String.startsWith "import " text then
-                lengthHelper line False True (n + 1) (n + 1)
+                lengthHelper line { before | imports = True } (n + 1) (n + 1)
 
-            else if String.startsWith "{-" text && not afterImport then
-                lengthHelper line (not (String.contains "-}" (String.dropLeft 2 text))) afterImport (n + 1) (n + 1)
+            else if String.startsWith "{-" text && not before.imports then
+                let
+                    after : Int
+                    after =
+                        commentEnd line n (String.dropLeft 2 text)
+                in
+                if (before.noComment && isBlank (line after)) || importFollows line after then
+                    lengthHelper line { before | noComment = False } after after
+
+                else
+                    min n (end + 2)
 
             else if String.startsWith "--" text then
                 -- The formatter puts three blank lines before a comment.
@@ -63,6 +71,48 @@ lengthHelper line inComment afterImport end n =
 
         Nothing ->
             min n (end + 2)
+
+
+{-| The line after the block comment that `text`, in line `n`, is in.
+-}
+commentEnd : (Int -> Maybe String) -> Int -> String -> Int
+commentEnd line n text =
+    if String.contains "-}" text then
+        n + 1
+
+    else
+        case line (n + 1) of
+            Just next ->
+                commentEnd line (n + 1) next
+
+            Nothing ->
+                n + 1
+
+
+{-| Whether a line is blank, or past the last.
+-}
+isBlank : Maybe String -> Bool
+isBlank line =
+    String.trim (Maybe.withDefault "" line) == ""
+
+
+{-| Whether an import is next from line `n` on, after blank lines and other block comments.
+-}
+importFollows : (Int -> Maybe String) -> Int -> Bool
+importFollows line n =
+    case line n of
+        Just text ->
+            if String.trim text == "" then
+                importFollows line (n + 1)
+
+            else if String.startsWith "{-" text then
+                importFollows line (commentEnd line n (String.dropLeft 2 text))
+
+            else
+                String.startsWith "import " text
+
+        Nothing ->
+            False
 
 
 {-| How many lines the `module` line takes (it goes on over the indented lines after it),

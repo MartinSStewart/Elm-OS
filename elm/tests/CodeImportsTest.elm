@@ -92,6 +92,16 @@ suite =
                 CodeEditor.Header.length (lineOf "module A exposing (a)\n\nimport B\n\n\n    x\na =\n    1\n")
                     |> Expect.equal 5
             )
+        , Test.test "without imports, the first declaration's doc comment is the code's"
+            (\_ ->
+                CodeEditor.Header.length (lineOf "module A exposing (a)\n\n\n{-| a's docs\n-}\na =\n    1\n")
+                    |> Expect.equal 3
+            )
+        , Test.test "without imports, only the first of two doc comments is the module's"
+            (\_ ->
+                CodeEditor.Header.length (lineOf "module A exposing (a)\n\n{-| Docs\n-}\n\n\n{-| a's docs\n-}\na =\n    1\n")
+                    |> Expect.equal 6
+            )
         , Test.test "exposing another list"
             (\_ ->
                 CodeEditor.Header.withExposing [ ( "a", False ), ( "T", True ) ] "module A exposing\n    ( a\n    )\n\nimport B\n"
