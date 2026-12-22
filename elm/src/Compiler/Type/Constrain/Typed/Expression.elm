@@ -507,6 +507,10 @@ constrainWithIds rtv ((A.At region exprInfo) as expr) expected =
         Can.Shader _ types ->
             constrainGenericWithIds region exprInfo.id expected (constrainShaderWithIds region types expected)
 
+        Can.Hole ->
+            -- Text that didn't parse: any type fits.
+            constrainGenericWithIds region exprInfo.id expected (IO.pure CTrue)
+
 
 {-| Builds the constraint for a Group B node with id `exprId`, given the
 action `nodeCon` that builds the node's own constraint.

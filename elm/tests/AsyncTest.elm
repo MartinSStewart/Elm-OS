@@ -1,7 +1,7 @@
 module AsyncTest exposing (suite)
 
 import Async
-import Bytes.Encode as BE
+import Bytes.Encode
 import Effect exposing (Effect)
 import Expect
 import HostMessage
@@ -21,7 +21,7 @@ receive message model =
     Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) model
 
 
-{-| Under ELMOS_TEST=1, Main starts a SelfTest job.
+{-| Under ELMOS\_TEST=1, Main starts a SelfTest job.
 -}
 testing : ( Main.Model, List Effect )
 testing =
@@ -46,7 +46,7 @@ suite =
             )
         , Test.test "a job from another build gets an answer nobody can read"
             (\() ->
-                BE.encode (BE.unsignedInt8 200)
+                Bytes.Encode.encode (Bytes.Encode.unsignedInt8 200)
                     |> Main.persistConfig.runJob
                     |> LargeData.set
                     |> Async.answer

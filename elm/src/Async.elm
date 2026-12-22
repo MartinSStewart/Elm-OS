@@ -20,7 +20,7 @@ that crashes (a bug) is logged and its job dropped, unanswered.
 -}
 
 import Bytes exposing (Bytes)
-import Bytes.Encode as BE
+import Bytes.Encode
 import Effect exposing (Effect)
 import LargeData exposing (LargeData)
 import Wire
@@ -46,7 +46,7 @@ runJob job =
             Wire.toBytes (WireCodecs.encodeAnswer (Workers.run decoded))
 
         Nothing ->
-            BE.encode (BE.sequence [])
+            Bytes.Encode.encode (Bytes.Encode.sequence [])
 
 
 {-| A worker's answer (HostMessage.AsyncAnswer's bytes, in a file when they are big).

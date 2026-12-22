@@ -1,6 +1,7 @@
 module Paint exposing
     ( Canvas
     , Model
+    , OutMsg(..)
     , Saved
     , Stroke
     , chooseColor
@@ -12,18 +13,21 @@ module Paint exposing
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
+    , onTextInput
     , panBy
+    , pickAt
     , pixelAt
     , redo
     , save
     , scrolledBy
+    , sidebarWidth
     , slideBy
     , startPan
     , startSlider
     , startStroke
     , strokeBy
     , undo
-    , undoOrRedo
     , view
     , wheel
     )
@@ -31,7 +35,7 @@ module Paint exposing
 {-| A paint program: pick a colour, a brush and a tool, and draw on the canvas with the mouse.
 
 The fill tool fills the pixels of the colour under the mouse that are joined to it, but only
-those within `fillRadiusFactor` times the brush's radius from the mouse by walking distance. Dragging fills again from
+those within `fillRadiusFactor` times the brush's radius (at least a pixel) from the mouse by walking distance. Dragging fills again from
 wherever the mouse is, but only the colour that was under the mouse when it went down, and the
 pixels the stroke has already filled count as that colour.
 
@@ -39,10 +43,14 @@ The canvas is 32 x 32 pixel chunks (as in an Image), one of the `sizes` (a pixel
 at a zoom of 1). It, and each canvas that can be undone or redone, is a grid of the chunks'
 hashes, with their pixels kept once in `pixels`, so that a snapshot (and memory) holds each
 different chunk once: changing a few chunks of a 9 MB canvas costs the history only those.
+Pixels can be transparent, which the canvas shows as grey squares (`checkerboard`): the
+transparent colour, beside the palette, rubs out with either tool, and Clear with it chosen
+clears to transparent rather than white.
 A stroke rebuilds the chunks it touches; Sprite.image draws the canvas (`canvasImage`). The window
 shows the canvas through a box that takes what's left of the window (`boxSize`), zoomed by `zoom`
 with its top left corner at `offset` in the box (UI pixels). The mouse positions that come
-in are in the box. Choosing another size keeps the canvas' top left part.
+in are in the box. Choosing another size keeps the canvas' top left part, and that or opening a
+picture zooms to show all of the canvas (`fit`).
 
 -}
 
@@ -55,17 +63,18 @@ import Dict exposing (Dict)
 import Drawing
 import Hex
 import Image exposing (Image)
-import LargeData
-import Paint.ColorSpace as ColorSpace
-import Paint.Types exposing (Space(..))
+import Keyboard
+import LargeData exposing (LargeData)
+import Paint.ColorSpace
+import Paint.Types
 import Set exposing (Set)
-import Sprite exposing (Font(..), FontSize(..), Style(..))
+import Sprite
 import SpritePictures
 import Sprites
 import TextInput
-import Ui exposing (Element)
-import UiId exposing (UiId(..))
-import Units exposing (UiPixels)
+import Ui
+import UiId exposing (UiId)
+import Units
 import WebP
 import WebPEncode
 
@@ -76,7 +85,7 @@ type alias Model =
 
     -- The colour's channels in the space the sliders show (Paint.ColorSpace), 0 to 1. They
     -- are kept apart from the colour so that a grey doesn't lose its hue as you drag.
-    , space : Space
+    , space : Paint.Types.Space
     , channels : ( Float, Float, Float )
 
     -- Which slider's channel the mouse is dragging.
@@ -96,6 +105,9 @@ type alias Model =
 
     -- Whether the window shows the pictures to open instead of the canvas.
     , picking : Bool
+
+    -- The saved picture whose Delete button was pressed once: pressing it again deletes it.
+    , deleting : Maybe String
 
     -- The pixels of each chunk the canvases (not the saved ones) have, by its hash (Image.Chunk). A chunk
     -- is here once however many canvases (and places in them) have it, so a snapshot holds
@@ -153,8 +165,8 @@ init : Model
 init =
     { canvas = blank initialChunksAcross initialChunksDown
     , color = Color.black
-    , space = Rgb
-    , channels = ColorSpace.toChannels Rgb Color.black
+    , space = Paint.Types.Rgb
+    , channels = Paint.ColorSpace.toChannels Paint.Types.Rgb Color.black
     , slider = Nothing
     , pickingColor = False
     , brush = 3
@@ -163,6 +175,7 @@ init =
     , redoable = []
     , saved = []
     , picking = False
+    , deleting = Nothing
     , pixels = Dict.singleton blankChunk.hash blankChunk.pixels
     , stroke = Nothing
     , zoom = 1
@@ -193,11 +206,18 @@ gap =
 {-| The size of the box the canvas is seen through, from the window's size: what's left of
 the window beside the sidebar and under the title.
 -}
-boxSize : Coord UiPixels -> Coord UiPixels
+boxSize : Coord Units.UiPixels -> Coord Units.UiPixels
 boxSize windowSize =
     Coord.xy
         (max 1 (Coord.xRaw windowSize - 16 - sidebarWidth - gap))
         (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title UiId.DummyId init 1000)) - gap))
+
+
+{-| Where the box the canvas is seen through is in the window (see `boxSize`).
+-}
+boxTopLeft : Coord Units.UiPixels
+boxTopLeft =
+    Coord.xy (8 + sidebarWidth + gap) (8 + Coord.yRaw (Ui.size (title UiId.DummyId init 1000)) + gap)
 
 
 {-| The canvas sizes to pick from, in chunks across and down. The canvas takes 4 bytes a
@@ -206,7 +226,17 @@ pixel, in memory and in each snapshot, for the chunks that aren't the same as an
 -}
 sizes : List ( Int, Int )
 sizes =
-    [ ( 10, 6 ), ( 20, 12 ), ( 40, 24 ), ( 60, 36 ) ]
+    List.concat sizeRows
+
+
+{-| The rows of buttons for the `sizes`, smallest first. The small ones are for sprites.
+-}
+sizeRows : List (List ( Int, Int ))
+sizeRows =
+    [ [ ( 1, 1 ), ( 2, 2 ), ( 4, 4 ) ]
+    , [ ( 10, 6 ), ( 20, 12 ) ]
+    , [ ( 40, 24 ), ( 60, 36 ) ]
+    ]
 
 
 initialChunksAcross : Int
@@ -236,11 +266,11 @@ chunksDown canvas =
     Array.length canvas.chunks // canvas.across
 
 
-{-| The radii of the brushes to pick from.
+{-| The radii of the brushes to pick from. The first is a single pixel.
 -}
 brushes : List Int
 brushes =
-    [ 1, 3, 6, 12 ]
+    [ 0, 1, 3, 6, 12 ]
 
 
 {-| A white canvas: every chunk is `blankChunk`, which `pixels` always has.
@@ -253,6 +283,22 @@ blank across down =
 blankChunk : Image.Chunk
 blankChunk =
     Image.chunkFromPixels (Array.repeat (chunkSize * chunkSize) (Color.toInt Color.white))
+
+
+transparentChunk : Image.Chunk
+transparentChunk =
+    Image.chunkFromPixels (Array.repeat (chunkSize * chunkSize) (Color.toInt Color.transparent))
+
+
+{-| What Clear fills the canvas with: white, or nothing while the transparent colour is chosen.
+-}
+clearedChunk : Model -> Image.Chunk
+clearedChunk model =
+    if model.color == Color.transparent then
+        transparentChunk
+
+    else
+        blankChunk
 
 
 {-| The canvas made `across` x `down` chunks big: the chunks it has stay where they are
@@ -343,7 +389,7 @@ prune model =
 
 {-| The mouse went down on the canvas, at this pixel of it.
 -}
-startStroke : Coord UiPixels -> Model -> Model
+startStroke : Coord Units.UiPixels -> Model -> Model
 startStroke point model0 =
     let
         model =
@@ -366,18 +412,19 @@ startStroke point model0 =
             fill [ at ] { model | stroke = Just stroke }
 
 
-{-| How many changes can be undone. Each takes only the chunks it changed (`pixels`).
+{-| How many changes to this canvas can be undone. Each takes only the chunks it changed
+(`pixels`) and the canvas' grid of hashes, so smaller canvases have more of them.
 -}
-historySize : Int
-historySize =
-    10
+historySize : Canvas -> Int
+historySize canvas =
+    clamp 10 100 (24000 // max 1 (Array.length canvas.chunks))
 
 
 {-| Keeps the canvas as it is, to go back to, and forgets what was undone.
 -}
 remember : Model -> Model
 remember model =
-    prune { model | undoable = List.take historySize (model.canvas :: model.undoable), redoable = [] }
+    prune { model | undoable = List.take (historySize model.canvas) (model.canvas :: model.undoable), redoable = [] }
 
 
 undo : Model -> Model
@@ -413,7 +460,7 @@ undoOrRedo shift model =
 
 {-| The mouse moved by this much while drawing: paints along the way.
 -}
-strokeBy : Coord UiPixels -> Model -> Model
+strokeBy : Coord Units.UiPixels -> Model -> Model
 strokeBy ( dx, dy ) model =
     case model.stroke of
         Just stroke ->
@@ -491,7 +538,7 @@ canvasPoint model ( x, y ) =
 
 {-| Moves the canvas by this much (UI pixels), keeping some of it in the box.
 -}
-panBy : Coord UiPixels -> ( Float, Float ) -> Model -> Model
+panBy : Coord Units.UiPixels -> ( Float, Float ) -> Model -> Model
 panBy windowSize ( dx, dy ) model =
     let
         box =
@@ -526,7 +573,7 @@ endPan model =
 
 {-| Zooms by this factor, keeping the point of the box under the mouse where it is.
 -}
-zoomBy : Coord UiPixels -> Coord UiPixels -> Float -> Model -> Model
+zoomBy : Coord Units.UiPixels -> Coord Units.UiPixels -> Float -> Model -> Model
 zoomBy windowSize mouse factor model =
     let
         ( mx, my ) =
@@ -541,10 +588,52 @@ zoomBy windowSize mouse factor model =
     panBy windowSize ( 0, 0 ) { model | zoom = zoom, offset = ( mx - cx * zoom, my - cy * zoom ) }
 
 
+{-| Zooms by this factor, keeping what's in the middle of the box where it is.
+-}
+zoomMiddle : Coord Units.UiPixels -> Float -> Model -> Model
+zoomMiddle windowSize factor model =
+    let
+        ( width, height ) =
+            Coord.toTuple (boxSize windowSize)
+    in
+    zoomBy windowSize (Coord.xy (width // 2) (height // 2)) factor model
+
+
+{-| Shows the whole canvas, in the middle of the box: as big as fits, but by a whole number when
+that makes it bigger, so that its pixels are all the same size.
+-}
+fit : Coord Units.UiPixels -> Model -> Model
+fit windowSize model =
+    let
+        ( boxWidth, boxHeight ) =
+            Coord.toTuple (boxSize windowSize) |> Tuple.mapBoth toFloat toFloat
+
+        ( width, height ) =
+            ( toFloat (canvasWidth model.canvas), toFloat (canvasHeight model.canvas) )
+
+        most =
+            min (boxWidth / width) (boxHeight / height)
+
+        zoom =
+            clamp minZoom
+                maxZoom
+                (if most >= 1 then
+                    toFloat (floor most)
+
+                 else
+                    most
+                )
+
+        middle boxLength length =
+            toFloat (round ((boxLength - length * zoom) / 2))
+    in
+    { model | zoom = zoom, offset = ( middle boxWidth width, middle boxHeight height ) }
+
+
 {-| The wheel turned over the canvas: zooms (up is in) with Ctrl, else moves it down for
 clicks up (across with shift).
 -}
-wheel : Coord UiPixels -> Coord UiPixels -> Bool -> Bool -> Int -> Model -> Model
+wheel : Coord Units.UiPixels -> Coord Units.UiPixels -> Bool -> Bool -> Int -> Model -> Model
 wheel windowSize mouse ctrl across clicks model =
     if ctrl then
         zoomBy windowSize mouse (zoomStep ^ toFloat clicks) model
@@ -559,7 +648,7 @@ wheel windowSize mouse ctrl across clicks model =
 {-| Two fingers on the touchpad moved over the canvas (see HostMessage.Scroll): it follows
 them, or with Ctrl, they zoom (down is in), or they pinched by this factor.
 -}
-scrolledBy : Coord UiPixels -> Coord UiPixels -> Bool -> ( Float, Float ) -> Float -> Model -> Model
+scrolledBy : Coord Units.UiPixels -> Coord Units.UiPixels -> Bool -> ( Float, Float ) -> Float -> Model -> Model
 scrolledBy windowSize mouse ctrl ( dx, dy ) pinch model =
     if pinch /= 1 then
         zoomBy windowSize mouse pinch model
@@ -706,7 +795,7 @@ fillRadiusFactor =
 
 fillRadius : Model -> Int
 fillRadius model =
-    model.brush * fillRadiusFactor
+    max 1 model.brush * fillRadiusFactor
 
 
 {-| The chunks being filled, as pixels, which of them changed, the pixels filled in the stroke
@@ -1049,7 +1138,7 @@ canvasPixels model =
 
 {-| Makes a saved picture the canvas, which can be undone.
 -}
-openSaved : Coord UiPixels -> String -> Model -> Model
+openSaved : Coord Units.UiPixels -> String -> Model -> Model
 openSaved windowSize name model =
     case List.filter (\saved -> saved.name == name) model.saved of
         saved :: _ ->
@@ -1059,7 +1148,9 @@ openSaved windowSize name model =
                         pixels =
                             WebP.toPixels picture
                     in
-                    openPicture windowSize pixels.width pixels.height pixels.pixels model
+                    -- A canvas the picture's own size, so that saving it again doesn't
+                    -- change its size.
+                    openPicture windowSize (chunksFor pixels.width pixels.height) pixels.width pixels.height pixels.pixels model
 
                 Nothing ->
                     model
@@ -1068,15 +1159,34 @@ openSaved windowSize name model =
             model
 
 
-{-| Opens a sprite of the texture atlas, at a UI scale (1 or 2), as the canvas.
+{-| How many chunks across and down a picture of this many pixels takes.
 -}
-openSprite : Coord UiPixels -> Int -> Sprites.Name -> Model -> Model
+chunksFor : Int -> Int -> ( Int, Int )
+chunksFor width height =
+    ( (width + chunkSize - 1) // chunkSize, (height + chunkSize - 1) // chunkSize )
+
+
+{-| Opens a sprite of the texture atlas, at a UI scale (1 or 2), as the canvas. The canvas
+keeps its size if the sprite fits, and else is the smallest of the `sizes` it fits.
+-}
+openSprite : Coord Units.UiPixels -> Int -> Sprites.Name -> Model -> Model
 openSprite windowSize scale name model =
     let
         picture =
             SpritePictures.get scale name
+
+        ( needAcross, needDown ) =
+            chunksFor picture.width picture.height
     in
     openPicture windowSize
+        (if needAcross <= model.canvas.across && needDown <= chunksDown model.canvas then
+            ( model.canvas.across, chunksDown model.canvas )
+
+         else
+            List.filter (\( across, down ) -> needAcross <= across && needDown <= down) sizes
+                |> List.head
+                |> Maybe.withDefault ( model.canvas.across, chunksDown model.canvas )
+        )
         picture.width
         picture.height
         (Array.initialize (picture.width * picture.height)
@@ -1086,28 +1196,12 @@ openSprite windowSize scale name model =
 
 
 {-| Opens a picture (`pixels` are 0xRRGGBBAA, row by row) as the canvas, which can be undone,
-at its top left corner. The canvas keeps its size if the picture fits, and else is the
-smallest of the `sizes` it fits (or the biggest, which cuts the picture). Around the picture
-it is white; the picture's own transparent pixels stay transparent.
+at its top left corner, `across` x `down` chunks big. Around the picture it is white; the
+picture's own transparent pixels stay transparent.
 -}
-openPicture : Coord UiPixels -> Int -> Int -> Array Int -> Model -> Model
-openPicture windowSize width height pixels model =
+openPicture : Coord Units.UiPixels -> ( Int, Int ) -> Int -> Int -> Array Int -> Model -> Model
+openPicture windowSize ( across, down ) width height pixels model =
     let
-        needAcross =
-            (width + chunkSize - 1) // chunkSize
-
-        needDown =
-            (height + chunkSize - 1) // chunkSize
-
-        ( across, down ) =
-            if needAcross <= model.canvas.across && needDown <= chunksDown model.canvas then
-                ( model.canvas.across, chunksDown model.canvas )
-
-            else
-                List.filter (\( a, d ) -> needAcross <= a && needDown <= d) sizes
-                    |> List.head
-                    |> Maybe.withDefault ( model.canvas.across, chunksDown model.canvas )
-
         chunkAtIndex : Int -> Image.Chunk
         chunkAtIndex index =
             let
@@ -1146,8 +1240,7 @@ openPicture windowSize width height pixels model =
         remembered =
             remember model
     in
-    panBy windowSize
-        ( 0, 0 )
+    fit windowSize
         { remembered
             | canvas = { across = across, chunks = Array.map .hash chunks }
             , pixels = Array.foldl (\chunk dict -> Dict.insert chunk.hash chunk.pixels dict) remembered.pixels chunks
@@ -1162,22 +1255,154 @@ openPicture windowSize width height pixels model =
 -- CLICKS
 
 
-{-| The window opened: no stroke or pan carries over from before it closed.
+{-| What Paint asks of the OS.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    { model | stroke = Nothing, panning = False }
+type OutMsg
+    = NoOutMsg
+    | -- Show the place the open picture is used at (in its list of them) in the Code app.
+      OpenUsage Int
+    | -- The name box says this name (of the picture just opened).
+      ShowName String
+    | -- The name box lets go of the keys.
+      LeaveName
 
 
-{-| The window closed: a stroke or pan in progress ends.
+onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    ( { model | stroke = Nothing, panning = False }, NoOutMsg )
+
+
+onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose _ model =
+    ( { model | stroke = Nothing, panning = False }, NoOutMsg )
+
+
+{-| A click on one of the app's elements. Save saves the picture with the name typed in
+the name box, which Ui keeps.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    { model | stroke = Nothing, panning = False }
+onClick : App.Event -> Paint.Types.UiId -> Model -> ( Model, OutMsg )
+onClick event id modelBefore =
+    let
+        -- A click on anything else takes back the first press of a Delete button.
+        model =
+            if Maybe.map Paint.Types.DeleteButton modelBefore.deleting == Just id then
+                modelBefore
+
+            else
+                { modelBefore | deleting = Nothing }
+    in
+    case id of
+        Paint.Types.SaveButton ->
+            ( save (Ui.getTextInput nameId event.uiState |> .current |> .text) model, NoOutMsg )
+
+        Paint.Types.SavedButton name ->
+            ( click event.size id model, ShowName name )
+
+        Paint.Types.UsageButton index ->
+            ( model, OpenUsage index )
+
+        _ ->
+            ( click event.size id model, NoOutMsg )
 
 
-onClick : Coord UiPixels -> Paint.Types.UiId -> Model -> Model
-onClick windowSize id model =
+{-| A key: in the name box, Enter saves, and the rest type in it; otherwise Ctrl+Z undoes,
+Ctrl+Y (or Ctrl+Shift+Z) redoes, and the others are `hotkey`s.
+-}
+onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey event press model =
+    if event.uiState.focus == Just nameId then
+        if press.key == Keyboard.Enter && not event.ctrl then
+            ( Tuple.first (onClick event Paint.Types.SaveButton model), LeaveName )
+
+        else
+            ( model, NoOutMsg )
+
+    else if event.ctrl && (press.key == Keyboard.Character "z" || press.key == Keyboard.Character "Z") then
+        ( undoOrRedo event.shift model, NoOutMsg )
+
+    else if event.ctrl && (press.key == Keyboard.Character "y" || press.key == Keyboard.Character "Y") then
+        ( redo model, NoOutMsg )
+
+    else if event.ctrl || event.alt || (press.repeat && (press.key == Keyboard.Character "k" || press.key == Keyboard.Character "l")) then
+        -- (Held down, K and L would switch back and forth.)
+        ( model, NoOutMsg )
+
+    else
+        case hotkey press.key model of
+            Just id ->
+                onClick event id model
+
+            Nothing ->
+                ( model, NoOutMsg )
+
+
+{-| The button a key presses: the underlined letters, + and - to zoom, 1 for 100%, 0 to fit
+the canvas in the window, [ and ] for a smaller and a bigger brush, and Escape to go back to the canvas
+from the saved pictures.
+-}
+hotkey : Keyboard.Key -> Model -> Maybe Paint.Types.UiId
+hotkey key model =
+    case key of
+        Keyboard.Character "p" ->
+            Just (Paint.Types.ToolButton Paint.Types.Pen)
+
+        Keyboard.Character "f" ->
+            Just (Paint.Types.ToolButton Paint.Types.Fill)
+
+        Keyboard.Character "k" ->
+            Just Paint.Types.PickButton
+
+        Keyboard.Character "t" ->
+            Just Paint.Types.TransparentButton
+
+        Keyboard.Character "l" ->
+            Just Paint.Types.LoadButton
+
+        Keyboard.Character "-" ->
+            Just Paint.Types.ZoomOutButton
+
+        Keyboard.Character "+" ->
+            Just Paint.Types.ZoomInButton
+
+        Keyboard.Character "=" ->
+            -- + without shift.
+            Just Paint.Types.ZoomInButton
+
+        Keyboard.Character "1" ->
+            Just Paint.Types.ActualSizeButton
+
+        Keyboard.Character "0" ->
+            Just Paint.Types.FitButton
+
+        Keyboard.Character "[" ->
+            List.filter (\radius -> radius < model.brush) brushes |> List.maximum |> Maybe.map Paint.Types.BrushButton
+
+        Keyboard.Character "]" ->
+            List.filter (\radius -> radius > model.brush) brushes |> List.minimum |> Maybe.map Paint.Types.BrushButton
+
+        Keyboard.Escape ->
+            if model.picking then
+                Just Paint.Types.LoadButton
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+onTextInput : App.Event -> Paint.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
+
+
+nameId : UiId
+nameId =
+    UiId.Paint Paint.Types.NameInput
+
+
+click : Coord Units.UiPixels -> Paint.Types.UiId -> Model -> Model
+click windowSize id model =
     case id of
         Paint.Types.SaveButton ->
             -- Main saves, with the name typed in NameInput.
@@ -1192,11 +1417,22 @@ onClick windowSize id model =
         Paint.Types.PicturesViewport ->
             model
 
+        Paint.Types.UsagesViewport ->
+            model
+
+        Paint.Types.UsageButton _ ->
+            -- Main shows the place in Code.
+            model
+
         Paint.Types.SavedButton name ->
             openSaved windowSize name model
 
         Paint.Types.DeleteButton name ->
-            { model | saved = List.filter (\saved -> saved.name /= name) model.saved }
+            if model.deleting == Just name then
+                { model | saved = List.filter (\saved -> saved.name /= name) model.saved, deleting = Nothing }
+
+            else
+                { model | deleting = Just name }
 
         Paint.Types.SpriteButton name scale ->
             openSprite windowSize scale name model
@@ -1211,16 +1447,22 @@ onClick windowSize id model =
             let
                 remembered =
                     remember model
+
+                chunk =
+                    clearedChunk model
             in
-            prune { remembered | canvas = blank model.canvas.across (chunksDown model.canvas) }
+            prune
+                { remembered
+                    | canvas = { across = model.canvas.across, chunks = Array.map (\_ -> chunk.hash) model.canvas.chunks }
+                    , pixels = Dict.insert chunk.hash chunk.pixels remembered.pixels
+                }
 
         Paint.Types.SizeButton across down ->
             let
                 remembered =
                     remember model
             in
-            panBy windowSize
-                ( 0, 0 )
+            fit windowSize
                 { remembered
                     | canvas = resized across down model.canvas
                     , stroke = Nothing
@@ -1238,6 +1480,9 @@ onClick windowSize id model =
                 [] ->
                     model
 
+        Paint.Types.TransparentButton ->
+            chooseColor Color.transparent model
+
         Paint.Types.BrushButton radius ->
             { model | brush = radius }
 
@@ -1248,18 +1493,42 @@ onClick windowSize id model =
             model
 
         Paint.Types.SpaceButton space ->
-            { model | space = space, channels = ColorSpace.toChannels space model.color }
+            { model | space = space, channels = Paint.ColorSpace.toChannels space model.color }
 
         Paint.Types.PickButton ->
             { model | pickingColor = not model.pickingColor }
 
+        Paint.Types.ZoomOutButton ->
+            zoomMiddle windowSize (1 / zoomStep) model
 
-{-| Makes this the brush's colour (and what the sliders show), as an opaque one, and ends the
-colour picking.
+        Paint.Types.ZoomInButton ->
+            zoomMiddle windowSize zoomStep model
+
+        Paint.Types.ActualSizeButton ->
+            zoomMiddle windowSize (1 / model.zoom) model
+
+        Paint.Types.FitButton ->
+            fit windowSize model
+
+
+{-| Makes this the brush's colour (and what the sliders show), and ends the colour picking.
+Moving a slider makes it opaque again.
 -}
 chooseColor : Color -> Model -> Model
 chooseColor color model =
-    { model | color = color, channels = ColorSpace.toChannels model.space color, pickingColor = False }
+    { model | color = color, channels = Paint.ColorSpace.toChannels model.space color, pickingColor = False }
+
+
+{-| Chooses the colour of the canvas pixel at this point of the box, transparent ones too, if
+there is one.
+-}
+pickAt : Coord Units.UiPixels -> Model -> Maybe Model
+pickAt mouse model =
+    let
+        at =
+            canvasPoint model (Coord.toTuple mouse |> Tuple.mapBoth toFloat toFloat) |> Tuple.mapBoth floor floor
+    in
+    pixelAt at model |> Maybe.map (\pixel -> chooseColor (Color.fromInt pixel) model)
 
 
 {-| The mouse went down on a colour slider at this x (UI pixels from its left end): the
@@ -1317,7 +1586,7 @@ setChannel channel value model =
                 _ ->
                     ( a, b, v )
     in
-    { model | channels = channels, color = ColorSpace.fromChannels model.space 255 channels }
+    { model | channels = channels, color = Paint.ColorSpace.fromChannels model.space 255 channels }
 
 
 
@@ -1340,33 +1609,34 @@ sliderHeight =
 -}
 nameStyle : TextInput.Style
 nameStyle =
-    { font = Sans Regular, fontSize = Small, width = Units.ui 160, masked = False }
+    { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 160, masked = False }
 
 
-title : UiId -> Model -> Int -> Element UiId
+title : UiId -> Model -> Int -> Ui.Element UiId
 title closeApp model width =
     Ui.leftAndRight (Units.ui width)
         (Ui.text "Paint")
         (Ui.row 4
-            [ Ui.textInput { id = Paint Paint.Types.NameInput, style = nameStyle, isValid = True }
-            , Ui.button { id = Paint Paint.Types.SaveButton, pad = Ui.padXY 8 0 } (Ui.text "Save")
+            [ Ui.textInput { id = UiId.Paint Paint.Types.NameInput, style = nameStyle, isValid = True }
+            , Ui.button { id = UiId.Paint Paint.Types.SaveButton, pad = Ui.padXY 8 0 } (Ui.text "Save")
             , Ui.selectableButton
-                { id = Paint Paint.Types.LoadButton, pad = Ui.padXY 8 0 }
+                { id = UiId.Paint Paint.Types.LoadButton, pad = Ui.padXY 8 0 }
                 model.picking
-                (Ui.text "Load")
-            , Ui.button { id = Paint Paint.Types.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
-            , Ui.button { id = Paint Paint.Types.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
-            , Ui.button { id = Paint Paint.Types.ClearButton, pad = Ui.padXY 8 0 } (Ui.text "Clear")
+                (App.hotkeyLabel "" "L" "oad")
+            , Ui.button { id = UiId.Paint Paint.Types.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
+            , Ui.button { id = UiId.Paint Paint.Types.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
+            , Ui.button { id = UiId.Paint Paint.Types.ClearButton, pad = Ui.padXY 8 0 } (Ui.text "Clear")
             , Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "×")
             ]
         )
 
 
 {-| The window: the title, and under it the sidebar and the canvas, which has all the
-space that's left.
+space that's left. `mouse` is where the mouse is in the window, if it is over it: the canvas
+shows what the brush would paint there.
 -}
-view : UiId -> Coord UiPixels -> Model -> Element UiId
-view closeApp windowSize model =
+view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
+view closeApp lazyCache windowSize mouse usages model =
     let
         box =
             boxSize windowSize
@@ -1376,19 +1646,19 @@ view closeApp windowSize model =
         (Ui.column gap
             [ title closeApp model (Coord.xRaw windowSize - 16)
             , Ui.row gap
-                [ sidebar model
+                [ sidebar usages model
                 , if model.picking then
-                    picker box model
+                    picker lazyCache box model
 
                   else
-                    canvasView box model
+                    canvasView box (Maybe.map (Coord.minus boxTopLeft) mouse) model
                 ]
             ]
         )
 
 
-canvasView : Coord UiPixels -> Model -> Element UiId
-canvasView box model =
+canvasView : Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Model -> Ui.Element UiId
+canvasView box mouse model =
     let
         width =
             Coord.xRaw box
@@ -1396,12 +1666,13 @@ canvasView box model =
         height =
             Coord.yRaw box
     in
-    Ui.elWithId (Paint Paint.Types.Canvas)
+    Ui.elWithId (UiId.Paint Paint.Types.Canvas)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
         (Ui.triangles
             { size = box
             , triangles =
                 Sprite.rectangle Color.fillColor3 { topLeft = Coord.origin, bottomRight = box } Coord.origin box
+                    ++ checkerboard box model
                     ++ (Sprite.image (canvasImage model)
                             |> Sprite.scaleAndMove model.zoom model.offset
                             |> Sprite.clipTo { left = 0, top = 0, right = toFloat width, bottom = toFloat height }
@@ -1413,14 +1684,165 @@ canvasView box model =
                                     Sprite.Linear
                                 )
                        )
+                    ++ (case mouse of
+                            Just at ->
+                                if model.pickingColor || model.panning || model.slider /= Nothing then
+                                    []
+
+                                else
+                                    brushOutline at model
+                                        |> Sprite.clipTo { left = 0, top = 0, right = toFloat width, bottom = toFloat height }
+
+                            Nothing ->
+                                []
+                       )
             }
         )
 
 
+{-| A line around the pixels the brush paints with the mouse at this point of the box (for the fill
+tool, around how far it reaches), white between black so that it shows on any colour. Nothing
+when that is so small that the line would hide it.
+-}
+brushOutline : Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
+brushOutline mouse model =
+    let
+        -- The radius, and the square of how far a pixel in reach can be (as `paintChunk` and
+        -- `fillAround` have it).
+        ( r, limit ) =
+            case model.tool of
+                Paint.Types.Pen ->
+                    ( model.brush, model.brush * model.brush + model.brush )
+
+                Paint.Types.Fill ->
+                    ( fillRadius model, fillRadius model * fillRadius model )
+
+        ( cx, cy ) =
+            canvasPoint model (Coord.toTuple mouse |> Tuple.mapBoth toFloat toFloat)
+                |> Tuple.mapBoth floor floor
+
+        -- How far the brush reaches to each side in the row this far from its middle, or -1
+        -- above and below it.
+        reach dy =
+            if abs dy > r then
+                -1
+
+            else
+                floor (sqrt (toFloat (limit - dy * dy)))
+
+        toBoxX x =
+            toFloat (round (Tuple.first model.offset + toFloat x * model.zoom))
+
+        toBoxY y =
+            toFloat (round (Tuple.second model.offset + toFloat y * model.zoom))
+
+        -- Lines along the edges of pixels, from one corner of a pixel to another.
+        edge x1 y1 x2 y2 =
+            { left = toBoxX x1, top = toBoxY y1, right = toBoxX x2, bottom = toBoxY y2 }
+
+        -- The sides of a row, and where it or the row above it reaches further than the other.
+        rowEdges dy =
+            let
+                here =
+                    reach dy
+
+                above =
+                    reach (dy - 1)
+
+                y =
+                    cy + dy
+
+                sides =
+                    if here < 0 then
+                        []
+
+                    else
+                        [ edge (cx - here) y (cx - here) (y + 1), edge (cx + here + 1) y (cx + here + 1) (y + 1) ]
+            in
+            if here == above then
+                sides
+
+            else
+                edge (cx - max here above) y (cx - min here above) y
+                    :: edge (cx + min here above + 1) y (cx + max here above + 1) y
+                    :: sides
+
+        edges =
+            List.concatMap rowEdges (List.range -r (r + 1))
+
+        thick n color { left, top, right, bottom } =
+            [ Sprite.triangle color ( left - n, top - n ) ( right + n + 1, top - n ) ( right + n + 1, bottom + n + 1 )
+            , Sprite.triangle color ( left - n, top - n ) ( right + n + 1, bottom + n + 1 ) ( left - n, bottom + n + 1 )
+            ]
+    in
+    if toFloat (2 * r + 1) * model.zoom < 6 then
+        []
+
+    else
+        List.concatMap (thick 1 Color.black) edges ++ List.concatMap (thick 0 Color.white) edges
+
+
+{-| Grey squares, the same size at every zoom, where the canvas is in the box: they show
+through its transparent pixels. They move with the canvas.
+-}
+checkerboard : Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
+checkerboard box model =
+    let
+        ( x, y ) =
+            model.offset
+
+        scale =
+            2
+
+        tile =
+            toFloat chunkSize * scale
+
+        -- Where the first tile in the box starts.
+        start offset =
+            offset + tile * toFloat (max 0 (floor (-offset / tile)))
+
+        area =
+            { left = max 0 x
+            , top = max 0 y
+            , right = min (toFloat (Coord.xRaw box)) (x + toFloat (canvasWidth model.canvas) * model.zoom)
+            , bottom = min (toFloat (Coord.yRaw box)) (y + toFloat (canvasHeight model.canvas) * model.zoom)
+            }
+
+        across =
+            max 1 (ceiling ((area.right - start x) / tile))
+
+        down =
+            max 1 (ceiling ((area.bottom - start y) / tile))
+    in
+    Sprite.image { across = across, chunks = Array.repeat (across * down) checkerChunk }
+        |> Sprite.scaleAndMove scale ( start x, start y )
+        |> Sprite.clipTo area
+
+
+{-| Squares of `checkerSize` pixels.
+-}
+checkerChunk : Image.Chunk
+checkerChunk =
+    Image.chunkFromPixels
+        (Array.initialize (chunkSize * chunkSize)
+            (\i ->
+                Color.toInt
+                    (Color.checkerColor
+                        (modBy 2 (modBy chunkSize i // checkerSize + i // chunkSize // checkerSize) == 0)
+                    )
+            )
+        )
+
+
+checkerSize : Int
+checkerSize =
+    4
+
+
 {-| The colours and tools, one under the other.
 -}
-sidebar : Model -> Element UiId
-sidebar model =
+sidebar : Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
+sidebar usages model =
     let
         row3 =
             List.range 0 2 |> List.map (colorSlider model)
@@ -1436,32 +1858,47 @@ sidebar model =
         (Ui.column gap
             ([ preview model
              , Ui.row 4
-                (List.map (spaceButton model) [ ( Rgb, "RGB" ), ( Hsl, "HSL" ), ( Hsv, "HSV" ), ( Lab, "Lab" ) ]
+                (List.map (spaceButton model) [ ( Paint.Types.Rgb, "RGB" ), ( Paint.Types.Hsl, "HSL" ), ( Paint.Types.Hsv, "HSV" ), ( Paint.Types.Lab, "Lab" ) ]
                     ++ [ Ui.selectableButton
-                            { id = Paint Paint.Types.PickButton, pad = Ui.padXY 6 3 }
+                            { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3 }
                             model.pickingColor
-                            (Ui.text "Pick")
+                            (App.hotkeyLabel "Pic" "k" "")
                        ]
                 )
              ]
                 ++ row3
-                ++ List.map (\colors -> Ui.row 4 (List.map (\( index, color ) -> colorButton model index color) colors))
-                    (chunksOf 8 (List.indexedMap Tuple.pair Color.paintPalette))
+                ++ List.map (Ui.row 4)
+                    (chunksOf 8 (List.indexedMap (colorButton model) Color.paintPalette ++ [ transparentButton model ]))
                 ++ [ Ui.row
                         4
-                        (List.map (toolButton model) [ ( Paint.Types.Pen, "Pen" ), ( Paint.Types.Fill, "Fill" ) ]
+                        (List.map (toolButton model) [ ( Paint.Types.Pen, App.hotkeyLabel "" "P" "en" ), ( Paint.Types.Fill, App.hotkeyLabel "" "F" "ill" ) ]
                             ++ List.map (brushButton model) brushes
                         )
+                   , Ui.row 4
+                        [ zoomButton Paint.Types.ZoomOutButton "-"
+                        , zoomButton Paint.Types.ZoomInButton "+"
+                        , zoomButton Paint.Types.ActualSizeButton "100% (1)"
+                        , zoomButton Paint.Types.FitButton "Fit (0)"
+                        , Ui.el { pad = Ui.padXY 6 3, style = Ui.NoBorderOrFill }
+                            (Ui.text (String.fromInt (round (model.zoom * 100)) ++ "%"))
+                        ]
                    , Ui.text "Canvas size"
                    ]
-                ++ List.map (\pair -> Ui.row 4 (List.map (sizeButton model) pair)) (chunksOf 2 sizes)
+                ++ List.map (\inRow -> Ui.row 4 (List.map (sizeButton model) inRow)) sizeRows
+                ++ (case usages of
+                        Just box ->
+                            [ Ui.text "Used in code", box ]
+
+                        Nothing ->
+                            []
+                   )
             )
         )
 
 
 {-| The colour that's chosen, as a swatch and its hex code.
 -}
-preview : Model -> Element UiId
+preview : Model -> Ui.Element UiId
 preview model =
     let
         n =
@@ -1473,11 +1910,19 @@ preview model =
     Ui.row 8
         [ Ui.triangles
             { size = Coord.xy 56 28
-            , triangles = rectangle model.color 56 28
+            , triangles =
+                if model.color == Color.transparent then
+                    checkeredRectangle 56 28
+
+                else
+                    rectangle model.color 56 28
             }
         , Ui.text
             (if model.pickingColor then
                 "Click a colour anywhere"
+
+             else if model.color == Color.transparent then
+                "Transparent"
 
              else
                 hex
@@ -1492,9 +1937,32 @@ rectangle color w h =
     ]
 
 
-spaceButton : Model -> ( Space, String ) -> Element UiId
+{-| Two rows of grey squares, for a transparent colour.
+-}
+checkeredRectangle : Int -> Int -> List (Sprite.Triangle units)
+checkeredRectangle w h =
+    let
+        s =
+            h // 2
+    in
+    List.concatMap
+        (\i ->
+            let
+                topLeft =
+                    Coord.xy (modBy (w // s) i * s) (i // (w // s) * s)
+            in
+            Sprite.rectangle
+                (Color.checkerColor (modBy 2 (modBy (w // s) i + i // (w // s)) == 0))
+                { topLeft = Coord.origin, bottomRight = Coord.xy w h }
+                topLeft
+                (Coord.xy s s)
+        )
+        (List.range 0 (2 * (w // s) - 1))
+
+
+spaceButton : Model -> ( Paint.Types.Space, String ) -> Ui.Element UiId
 spaceButton model ( space, name ) =
-    Ui.selectableButton { id = Paint (Paint.Types.SpaceButton space), pad = Ui.padXY 6 3 }
+    Ui.selectableButton { id = UiId.Paint (Paint.Types.SpaceButton space), pad = Ui.padXY 6 3 }
         (space == model.space)
         (Ui.text name)
 
@@ -1502,11 +1970,11 @@ spaceButton model ( space, name ) =
 {-| A slider for one channel: its name, a track showing the colours the channel runs
 through (the others as they are), a mark where it is, and its number.
 -}
-colorSlider : Model -> Int -> Element UiId
+colorSlider : Model -> Int -> Ui.Element UiId
 colorSlider model channel =
     let
         ( nameA, nameB, nameC ) =
-            ColorSpace.channelNames model.space
+            Paint.ColorSpace.channelNames model.space
 
         ( a, b, c ) =
             model.channels
@@ -1545,12 +2013,12 @@ colorSlider model channel =
                     toFloat i * bandWidth
             in
             [ Sprite.triangle
-                (ColorSpace.fromChannels model.space 255 (at ((toFloat i + 0.5) / toFloat bands)))
+                (Paint.ColorSpace.fromChannels model.space 255 (at ((toFloat i + 0.5) / toFloat bands)))
                 ( left, 0 )
                 ( left + bandWidth, 0 )
                 ( left + bandWidth, toFloat sliderHeight )
             , Sprite.triangle
-                (ColorSpace.fromChannels model.space 255 (at ((toFloat i + 0.5) / toFloat bands)))
+                (Paint.ColorSpace.fromChannels model.space 255 (at ((toFloat i + 0.5) / toFloat bands)))
                 ( left, 0 )
                 ( left + bandWidth, toFloat sliderHeight )
                 ( left, toFloat sliderHeight )
@@ -1582,7 +2050,7 @@ colorSlider model channel =
                         nameC
                 )
             )
-        , Ui.elWithId (Paint (Paint.Types.ColorSlider channel))
+        , Ui.elWithId (UiId.Paint (Paint.Types.ColorSlider channel))
             { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
             (Ui.triangles
                 { size = Coord.xy sliderWidth sliderHeight
@@ -1592,14 +2060,14 @@ colorSlider model channel =
                         ++ mark Color.white 1.5
                 }
             )
-        , Ui.text (ColorSpace.channelText model.space channel value)
+        , Ui.text (Paint.ColorSpace.channelText model.space channel value)
         ]
 
 
 {-| What Load shows in the canvas' place, as big: the saved pictures and the sprites.
 -}
-picker : Coord UiPixels -> Model -> Element UiId
-picker box model =
+picker : Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+picker lazyCache box model =
     let
         width =
             Units.ui (Coord.xRaw box)
@@ -1613,12 +2081,25 @@ picker box model =
                     (\picture ->
                         Ui.leftAndRight width
                             (Ui.button
-                                { id = Paint (Paint.Types.SavedButton picture.name), pad = Ui.padXY 8 3 }
-                                (Ui.text picture.name)
+                                { id = UiId.Paint (Paint.Types.SavedButton picture.name), pad = Ui.padXY 8 3 }
+                                (Ui.row 8
+                                    [ Ui.lazy2 lazyCache thumbnail ( picture.width, picture.height ) picture.file
+                                    , Ui.column 0
+                                        [ Ui.text picture.name
+                                        , Ui.colorText Color.dimTextColor
+                                            (String.fromInt picture.width ++ " × " ++ String.fromInt picture.height)
+                                        ]
+                                    ]
+                                )
                             )
                             (Ui.button
-                                { id = Paint (Paint.Types.DeleteButton picture.name), pad = Ui.padXY 8 3 }
-                                (Ui.text "Delete")
+                                { id = UiId.Paint (Paint.Types.DeleteButton picture.name), pad = Ui.padXY 8 3 }
+                                (if model.deleting == Just picture.name then
+                                    Ui.colorText Color.errorColor "Click again to delete"
+
+                                 else
+                                    Ui.text "Delete"
+                                )
                             )
                     )
                     model.saved
@@ -1627,13 +2108,13 @@ picker box model =
             Ui.leftAndRight width
                 (Ui.text spriteTitle)
                 (Ui.row 4
-                    [ Ui.button { id = Paint (Paint.Types.SpriteButton name 1), pad = Ui.padXY 8 3 } (Ui.text "1x")
-                    , Ui.button { id = Paint (Paint.Types.SpriteButton name 2), pad = Ui.padXY 8 3 } (Ui.text "2x")
+                    [ Ui.button { id = UiId.Paint (Paint.Types.SpriteButton name 1), pad = Ui.padXY 8 3 } (Ui.text "1x")
+                    , Ui.button { id = UiId.Paint (Paint.Types.SpriteButton name 2), pad = Ui.padXY 8 3 } (Ui.text "2x")
                     ]
                 )
     in
     Ui.viewport
-        { id = Paint Paint.Types.PicturesViewport, viewportHeight = Units.ui (Coord.yRaw box) }
+        { id = UiId.Paint Paint.Types.PicturesViewport, viewportHeight = Units.ui (Coord.yRaw box) }
         (Ui.column 4
             (Ui.text "Saved pictures"
                 :: saved
@@ -1643,18 +2124,95 @@ picker box model =
         )
 
 
-sizeButton : Model -> ( Int, Int ) -> Element UiId
+{-| How big the biggest thumbnail is, in UI pixels.
+-}
+thumbnailSize : Coord Units.UiPixels
+thumbnailSize =
+    Coord.xy 96 60
+
+
+{-| A small saved picture, of this size and in this file, in the middle of `thumbnailSize`. Slow to
+make, as the whole file is decoded, so it goes through Ui.lazy2.
+-}
+thumbnail : ( Int, Int ) -> LargeData Bytes -> Ui.Element UiId
+thumbnail ( width, height ) file =
+    let
+        ( maxWidth, maxHeight ) =
+            Coord.toTuple thumbnailSize
+
+        -- Every `step`th pixel, so that the picture is at most twice as big as its thumbnail.
+        step =
+            max 1 (max (width // (2 * maxWidth)) (height // (2 * maxHeight)))
+
+        small =
+            { width = (width + step - 1) // step, height = (height + step - 1) // step }
+
+        scale =
+            min (toFloat maxWidth / toFloat small.width) (toFloat maxHeight / toFloat small.height)
+
+        size =
+            Coord.xy (round (toFloat small.width * scale)) (round (toFloat small.height * scale))
+    in
+    case WebP.decode (LargeData.get file) of
+        Just picture ->
+            let
+                pixels =
+                    (WebP.toPixels picture).pixels
+
+                image =
+                    Image.fromPixels
+                        { width = small.width
+                        , height = small.height
+                        , pixels =
+                            Array.initialize (small.width * small.height)
+                                (\i ->
+                                    Array.get (i // small.width * step * width + modBy small.width i * step) pixels
+                                        |> Maybe.withDefault 0
+                                )
+                        }
+            in
+            Ui.center { size = thumbnailSize }
+                (Ui.inFront
+                    [ ( Coord.origin
+                      , Ui.triangles { size = size, triangles = Sprite.rectangle (Color.checkerColor True) { topLeft = Coord.origin, bottomRight = size } Coord.origin size }
+                      )
+                    , ( Coord.origin
+                      , Ui.image
+                            { size = size
+                            , scale = scale
+                            , image = image
+                            , sampling =
+                                if scale > 1 then
+                                    Sprite.Nearest
+
+                                else
+                                    Sprite.Linear
+                            }
+                      )
+                    ]
+                )
+
+        Nothing ->
+            Ui.center { size = thumbnailSize } (Ui.text "?")
+
+
+sizeButton : Model -> ( Int, Int ) -> Ui.Element UiId
 sizeButton model ( across, down ) =
-    Ui.selectableButton { id = Paint (Paint.Types.SizeButton across down), pad = Ui.padXY 6 3 }
+    Ui.selectableButton { id = UiId.Paint (Paint.Types.SizeButton across down), pad = Ui.padXY 6 3 }
         (across == model.canvas.across && down == chunksDown model.canvas)
         (Ui.text (String.fromInt (across * chunkSize) ++ " × " ++ String.fromInt (down * chunkSize)))
 
 
-toolButton : Model -> ( Paint.Types.Tool, String ) -> Element UiId
-toolButton model ( tool, name ) =
-    Ui.selectableButton { id = Paint (Paint.Types.ToolButton tool), pad = Ui.padXY 6 3 }
+zoomButton : Paint.Types.UiId -> String -> Ui.Element UiId
+zoomButton id label =
+    Ui.button { id = UiId.Paint id, pad = Ui.padXY 6 3 } (Ui.text label)
+
+
+toolButton : Model -> ( Paint.Types.Tool, Ui.Element UiId ) -> Ui.Element UiId
+toolButton model ( tool, label ) =
+    Ui.selectableButton { id = UiId.Paint (Paint.Types.ToolButton tool), pad = Ui.padXY 6 3 }
         (tool == model.tool)
-        (Ui.text name)
+        label
 
 
 swatchSize : Int
@@ -1662,9 +2220,9 @@ swatchSize =
     20
 
 
-colorButton : Model -> Int -> Color -> Element UiId
+colorButton : Model -> Int -> Color -> Ui.Element UiId
 colorButton model index color =
-    Ui.selectableButton { id = Paint (Paint.Types.ColorButton index), pad = Ui.padXY 3 3 }
+    Ui.selectableButton { id = UiId.Paint (Paint.Types.ColorButton index), pad = Ui.padXY 3 3 }
         (color == model.color)
         (Ui.triangles
             { size = Coord.xy swatchSize swatchSize
@@ -1673,19 +2231,30 @@ colorButton model index color =
         )
 
 
+transparentButton : Model -> Ui.Element UiId
+transparentButton model =
+    Ui.selectableButton { id = UiId.Paint Paint.Types.TransparentButton, pad = Ui.padXY 3 3 }
+        (model.color == Color.transparent)
+        (Ui.triangles
+            { size = Coord.xy swatchSize swatchSize
+            , triangles = checkeredRectangle swatchSize swatchSize
+            }
+        )
+
+
 {-| A brush, shown as a dot its size (up to what fits).
 -}
-brushButton : Model -> Int -> Element UiId
+brushButton : Model -> Int -> Ui.Element UiId
 brushButton model radius =
     let
         s =
             toFloat swatchSize
     in
-    Ui.selectableButton { id = Paint (Paint.Types.BrushButton radius), pad = Ui.padXY 3 3 }
+    Ui.selectableButton { id = UiId.Paint (Paint.Types.BrushButton radius), pad = Ui.padXY 3 3 }
         (radius == model.brush)
         (Ui.triangles
             { size = Coord.xy swatchSize swatchSize
-            , triangles = Sprite.circle Color.textColor 1 ( s / 2, s / 2 ) (min (s / 2) (toFloat radius + 0.5))
+            , triangles = Sprite.circle Color.textColor 1 ( s / 2, s / 2 ) (min (s / 2) (toFloat radius + 1))
             }
         )
 
@@ -1697,7 +2266,7 @@ limits : App.Limits
 limits =
     let
         sidebarHeight =
-            Coord.yRaw (Ui.size (sidebar init))
+            Coord.yRaw (Ui.size (sidebar Nothing init))
 
         titleHeight =
             Coord.yRaw (Ui.size (title UiId.DummyId init 1000))

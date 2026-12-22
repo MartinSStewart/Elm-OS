@@ -6,13 +6,13 @@ breaks lines longer than `maxLineLength` where it can.
 -}
 
 import Common.Format
-import Compiler.Core.Annotation as A
-import Compiler.Elm.Package as Package
-import Compiler.IR.Source as Src
-import Compiler.Lexer.Primitives as P
-import Compiler.Parse.Declaration as Decl
-import Compiler.Parse.Error as E
-import Compiler.Parse.Module as Module
+import Compiler.Core.Annotation
+import Compiler.Elm.Package
+import Compiler.IR.Source
+import Compiler.Lexer.Primitives
+import Compiler.Parse.Declaration
+import Compiler.Parse.Error
+import Compiler.Parse.Module
 import Dict exposing (Dict)
 import Set exposing (Set)
 
@@ -57,10 +57,10 @@ format text =
             )
 
 
-projectType : Module.ProjectType
+projectType : Compiler.Parse.Module.ProjectType
 projectType =
     -- As elm/core's modules are parsed: no default imports are added.
-    Module.Package Package.core
+    Compiler.Parse.Module.Package Compiler.Elm.Package.core
 
 
 {-| The longest line `format` leaves as it is, in characters, when it can break it.
@@ -117,7 +117,7 @@ breakLongLines roundsLeft text =
     else
         -- positions on the text's own rows (Common.Format's parse counts only the rows
         -- between tokens, not those inside a block comment or a """ string)
-        case P.fromByteStringWithRows (Module.chompModule projectType) E.ModuleBadEnd text of
+        case Compiler.Lexer.Primitives.fromByteStringWithRows (Compiler.Parse.Module.chompModule projectType) Compiler.Parse.Error.ModuleBadEnd text of
             Ok modu ->
                 let
                     breaks : Dict Int Int
@@ -230,8 +230,8 @@ insertLineBreaks breaks lines =
 (`previousEndRow`), that row is one of `longRows`, and nothing found earlier (an outer part,
 since parts are visited before the parts inside them) breaks that row already.
 -}
-addBreak : Set Int -> Int -> A.Position -> Dict Int Int -> Dict Int Int
-addBreak longRows previousEndRow (A.Position row column) breaks =
+addBreak : Set Int -> Int -> Compiler.Core.Annotation.Position -> Dict Int Int -> Dict Int Int
+addBreak longRows previousEndRow (Compiler.Core.Annotation.Position row column) breaks =
     if row == previousEndRow && Set.member row longRows && not (Dict.member row breaks) then
         Dict.insert row column breaks
 
@@ -239,19 +239,19 @@ addBreak longRows previousEndRow (A.Position row column) breaks =
         breaks
 
 
-startOf : A.Located a -> A.Position
-startOf (A.At (A.Region start _) _) =
+startOf : Compiler.Core.Annotation.Located a -> Compiler.Core.Annotation.Position
+startOf (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region start _) _) =
     start
 
 
-endRow : A.Located a -> Int
-endRow (A.At (A.Region _ (A.Position row _)) _) =
+endRow : Compiler.Core.Annotation.Located a -> Int
+endRow (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region _ (Compiler.Core.Annotation.Position row _)) _) =
     row
 
 
 {-| A break before the second of `items`, after the first's `end`.
 -}
-secondItemBreak : Set Int -> (item -> Int) -> (item -> A.Position) -> List item -> Dict Int Int -> Dict Int Int
+secondItemBreak : Set Int -> (item -> Int) -> (item -> Compiler.Core.Annotation.Position) -> List item -> Dict Int Int -> Dict Int Int
 secondItemBreak longRows end start items breaks =
     case items of
         first :: second :: _ ->
@@ -263,33 +263,36 @@ secondItemBreak longRows end start items breaks =
 
 {-| A break before the second of `fields` (name and value or type), after the first's value.
 -}
-secondFieldBreak : Set Int -> List ( A.Located String, A.Located value ) -> Dict Int Int -> Dict Int Int
+secondFieldBreak : Set Int -> List ( Compiler.Core.Annotation.Located String, Compiler.Core.Annotation.Located value ) -> Dict Int Int -> Dict Int Int
 secondFieldBreak longRows fields breaks =
     secondItemBreak longRows (\( _, value ) -> endRow value) (\( name, _ ) -> startOf name) fields breaks
 
 
-declBreaks : Set Int -> Decl.Decl -> Dict Int Int -> Dict Int Int
+declBreaks : Set Int -> Compiler.Parse.Declaration.Decl -> Dict Int Int -> Dict Int Int
 declBreaks longRows decl breaks =
     case decl of
-        Decl.Value _ (A.At _ (Src.Value value)) ->
+        Compiler.Parse.Declaration.Value _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Value value)) ->
             breaks
                 |> annotationBreaks longRows value.tipe
                 |> exprBreaks longRows (Tuple.second value.body)
 
-        Decl.Union _ (A.At _ (Src.Union _ _ first rest)) ->
+        Compiler.Parse.Declaration.Union _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Union _ _ first rest)) ->
             List.foldl
                 (\( _, ( _, args ) ) found -> List.foldl (\( _, arg ) -> typeBreaks longRows arg) found args)
                 breaks
                 (first :: rest)
 
-        Decl.Alias _ (A.At _ (Src.Alias alias)) ->
+        Compiler.Parse.Declaration.Alias _ (Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
             typeBreaks longRows (Tuple.second alias.tipe) breaks
 
-        Decl.Port _ (Src.Port _ _ tipe) ->
+        Compiler.Parse.Declaration.Port _ (Compiler.IR.Source.Port _ _ tipe) ->
             typeBreaks longRows tipe breaks
 
+        Compiler.Parse.Declaration.BadSyntax _ ->
+            breaks
 
-annotationBreaks : Set Int -> Maybe (Src.C1 (Src.C2 Src.Type)) -> Dict Int Int -> Dict Int Int
+
+annotationBreaks : Set Int -> Maybe (Compiler.IR.Source.C1 (Compiler.IR.Source.C2 Compiler.IR.Source.Type)) -> Dict Int Int -> Dict Int Int
 annotationBreaks longRows annotation breaks =
     case annotation of
         Just ( _, ( _, tipe ) ) ->
@@ -299,47 +302,47 @@ annotationBreaks longRows annotation breaks =
             breaks
 
 
-exprBreaks : Set Int -> Src.Expr -> Dict Int Int -> Dict Int Int
-exprBreaks longRows (A.At (A.Region (A.Position startRow _) _) expr) breaks =
+exprBreaks : Set Int -> Compiler.IR.Source.Expr -> Dict Int Int -> Dict Int Int
+exprBreaks longRows (Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position startRow _) _) expr) breaks =
     case expr of
-        Src.Chr _ ->
+        Compiler.IR.Source.Chr _ ->
             breaks
 
-        Src.Str _ _ ->
+        Compiler.IR.Source.Str _ _ ->
             breaks
 
-        Src.Int _ _ ->
+        Compiler.IR.Source.Int _ _ ->
             breaks
 
-        Src.Float _ _ ->
+        Compiler.IR.Source.Float _ _ ->
             breaks
 
-        Src.Var _ _ ->
+        Compiler.IR.Source.Var _ _ ->
             breaks
 
-        Src.VarQual _ _ _ ->
+        Compiler.IR.Source.VarQual _ _ _ ->
             breaks
 
-        Src.List items _ ->
+        Compiler.IR.Source.List items _ ->
             let
-                exprs : List Src.Expr
+                exprs : List Compiler.IR.Source.Expr
                 exprs =
                     List.map Tuple.second items
             in
             List.foldl (exprBreaks longRows) (secondItemBreak longRows endRow startOf exprs breaks) exprs
 
-        Src.Op _ ->
+        Compiler.IR.Source.Op _ ->
             breaks
 
-        Src.Negate inner ->
+        Compiler.IR.Source.Negate inner ->
             exprBreaks longRows inner breaks
 
-        Src.Binops ( first, ( _, operator ) ) rest last ->
+        Compiler.IR.Source.Binops ( first, ( _, operator ) ) rest last ->
             List.foldl (exprBreaks longRows)
                 (addBreak longRows (endRow first) (startOf operator) breaks)
                 (first :: List.map Tuple.first rest ++ [ last ])
 
-        Src.Lambda ( _, args ) ( _, body ) ->
+        Compiler.IR.Source.Lambda ( _, args ) ( _, body ) ->
             let
                 argsEndRow : Int
                 argsEndRow =
@@ -347,31 +350,31 @@ exprBreaks longRows (A.At (A.Region (A.Position startRow _) _) expr) breaks =
             in
             exprBreaks longRows body (addBreak longRows argsEndRow (startOf body) breaks)
 
-        Src.Call function ( _, firstArg ) rest ->
+        Compiler.IR.Source.Call function ( _, firstArg ) rest ->
             List.foldl (exprBreaks longRows)
                 (addBreak longRows (endRow function) (startOf firstArg) breaks)
                 (function :: firstArg :: List.map Tuple.second rest)
 
-        Src.If ( _, ( ( _, condition ), ( _, then_ ) ) ) elseIfs ( _, else_ ) ->
+        Compiler.IR.Source.If ( _, ( ( _, condition ), ( _, then_ ) ) ) elseIfs ( _, else_ ) ->
             List.foldl (exprBreaks longRows)
                 breaks
                 (condition :: then_ :: List.concatMap (\( _, ( ( _, c ), ( _, t ) ) ) -> [ c, t ]) elseIfs ++ [ else_ ])
 
-        Src.Let defs _ body ->
-            exprBreaks longRows body (List.foldl (\( _, A.At _ def ) -> defBreaks longRows def) breaks defs)
+        Compiler.IR.Source.Let defs _ body ->
+            exprBreaks longRows body (List.foldl (\( _, Compiler.Core.Annotation.At _ def ) -> defBreaks longRows def) breaks defs)
 
-        Src.Case _ ( _, subject ) branches ->
+        Compiler.IR.Source.Case _ ( _, subject ) branches ->
             List.foldl (\( _, ( _, branch ) ) -> exprBreaks longRows branch) (exprBreaks longRows subject breaks) branches
 
-        Src.Accessor _ ->
+        Compiler.IR.Source.Accessor _ ->
             breaks
 
-        Src.Access record _ ->
+        Compiler.IR.Source.Access record _ ->
             exprBreaks longRows record breaks
 
-        Src.Update ( _, record ) ( _, ( first, rest ) ) ->
+        Compiler.IR.Source.Update ( _, record ) ( _, ( first, rest ) ) ->
             let
-                fields : List ( A.Located String, Src.Expr )
+                fields : List ( Compiler.Core.Annotation.Located String, Compiler.IR.Source.Expr )
                 fields =
                     List.map fieldParts (first :: rest)
             in
@@ -384,9 +387,9 @@ exprBreaks longRows (A.At (A.Region (A.Position startRow _) _) expr) breaks =
                 [] ->
                     exprBreaks longRows record breaks
 
-        Src.Record ( _, fieldsWithComments ) ->
+        Compiler.IR.Source.Record ( _, fieldsWithComments ) ->
             let
-                fields : List ( A.Located String, Src.Expr )
+                fields : List ( Compiler.Core.Annotation.Located String, Compiler.IR.Source.Expr )
                 fields =
                     List.map fieldParts fieldsWithComments
             in
@@ -394,54 +397,60 @@ exprBreaks longRows (A.At (A.Region (A.Position startRow _) _) expr) breaks =
                 (secondFieldBreak longRows fields breaks)
                 fields
 
-        Src.Unit ->
+        Compiler.IR.Source.Unit ->
             breaks
 
-        Src.Tuple ( _, first ) ( _, second ) rest ->
+        Compiler.IR.Source.Tuple ( _, first ) ( _, second ) rest ->
             List.foldl (exprBreaks longRows)
                 (addBreak longRows (endRow first) (startOf second) breaks)
                 (first :: second :: List.map Tuple.second rest)
 
-        Src.Shader _ _ ->
+        Compiler.IR.Source.Shader _ _ ->
             breaks
 
-        Src.Parens ( _, inner ) ->
+        Compiler.IR.Source.Parens ( _, inner ) ->
             exprBreaks longRows inner breaks
 
+        Compiler.IR.Source.BadSyntax _ ->
+            breaks
 
-fieldParts : Src.C2Eol ( Src.C1 (A.Located String), Src.C1 value ) -> ( A.Located String, value )
+
+fieldParts : Compiler.IR.Source.C2Eol ( Compiler.IR.Source.C1 (Compiler.Core.Annotation.Located String), Compiler.IR.Source.C1 value ) -> ( Compiler.Core.Annotation.Located String, value )
 fieldParts ( _, ( ( _, name ), ( _, value ) ) ) =
     ( name, value )
 
 
-defBreaks : Set Int -> Src.Def -> Dict Int Int -> Dict Int Int
+defBreaks : Set Int -> Compiler.IR.Source.Def -> Dict Int Int -> Dict Int Int
 defBreaks longRows def breaks =
     case def of
-        Src.Define _ _ ( _, body ) annotation ->
+        Compiler.IR.Source.Define _ _ ( _, body ) annotation ->
             exprBreaks longRows body (annotationBreaks longRows annotation breaks)
 
-        Src.Destruct _ ( _, body ) ->
+        Compiler.IR.Source.Destruct _ ( _, body ) ->
             exprBreaks longRows body breaks
 
-
-typeBreaks : Set Int -> Src.Type -> Dict Int Int -> Dict Int Int
-typeBreaks longRows (A.At _ tipe) breaks =
-    case tipe of
-        Src.TLambda ( _, from ) ( _, to ) ->
-            typeBreaks longRows to (typeBreaks longRows from (addBreak longRows (endRow from) (startOf to) breaks))
-
-        Src.TVar _ ->
+        Compiler.IR.Source.BadDefinition _ ->
             breaks
 
-        Src.TType _ _ args ->
+
+typeBreaks : Set Int -> Compiler.IR.Source.Type -> Dict Int Int -> Dict Int Int
+typeBreaks longRows (Compiler.Core.Annotation.At _ tipe) breaks =
+    case tipe of
+        Compiler.IR.Source.TLambda ( _, from ) ( _, to ) ->
+            typeBreaks longRows to (typeBreaks longRows from (addBreak longRows (endRow from) (startOf to) breaks))
+
+        Compiler.IR.Source.TVar _ ->
+            breaks
+
+        Compiler.IR.Source.TType _ _ args ->
             List.foldl (\( _, arg ) -> typeBreaks longRows arg) breaks args
 
-        Src.TTypeQual _ _ _ args ->
+        Compiler.IR.Source.TTypeQual _ _ _ args ->
             List.foldl (\( _, arg ) -> typeBreaks longRows arg) breaks args
 
-        Src.TRecord fieldsWithComments _ ->
+        Compiler.IR.Source.TRecord fieldsWithComments _ ->
             let
-                fields : List ( A.Located String, Src.Type )
+                fields : List ( Compiler.Core.Annotation.Located String, Compiler.IR.Source.Type )
                 fields =
                     List.map fieldParts fieldsWithComments
             in
@@ -449,9 +458,9 @@ typeBreaks longRows (A.At _ tipe) breaks =
                 (secondFieldBreak longRows fields breaks)
                 fields
 
-        Src.TRecordExt ( _, extended ) first rest _ ->
+        Compiler.IR.Source.TRecordExt ( _, extended ) first rest _ ->
             let
-                fields : List ( A.Located String, Src.Type )
+                fields : List ( Compiler.Core.Annotation.Located String, Compiler.IR.Source.Type )
                 fields =
                     List.map fieldParts (first :: rest)
             in
@@ -462,15 +471,15 @@ typeBreaks longRows (A.At _ tipe) breaks =
                 )
                 fields
 
-        Src.TUnit ->
+        Compiler.IR.Source.TUnit ->
             breaks
 
-        Src.TTuple ( _, first ) ( _, second ) rest ->
+        Compiler.IR.Source.TTuple ( _, first ) ( _, second ) rest ->
             List.foldl (typeBreaks longRows)
                 (addBreak longRows (endRow first) (startOf second) breaks)
                 (first :: second :: List.map Tuple.second rest)
 
-        Src.TParens ( _, inner ) ->
+        Compiler.IR.Source.TParens ( _, inner ) ->
             typeBreaks longRows inner breaks
 
 

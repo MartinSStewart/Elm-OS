@@ -12,9 +12,9 @@ leave it outside, and the two agree.
 
 import Array exposing (Array)
 import Bitwise
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Bytes.Encode
 import Hex
 
 
@@ -34,13 +34,13 @@ hex bytes =
 
         padded : Bytes
         padded =
-            BE.encode
-                (BE.sequence
-                    [ BE.bytes bytes
-                    , BE.unsignedInt8 128
-                    , BE.sequence (List.repeat zeros (BE.unsignedInt8 0))
-                    , BE.unsignedInt32 BE (length // 536870912)
-                    , BE.unsignedInt32 BE (modBy 536870912 length * 8)
+            Bytes.Encode.encode
+                (Bytes.Encode.sequence
+                    [ Bytes.Encode.bytes bytes
+                    , Bytes.Encode.unsignedInt8 128
+                    , Bytes.Encode.sequence (List.repeat zeros (Bytes.Encode.unsignedInt8 0))
+                    , Bytes.Encode.unsignedInt32 Bytes.BE (length // 536870912)
+                    , Bytes.Encode.unsignedInt32 Bytes.BE (modBy 536870912 length * 8)
                     ]
                 )
 
@@ -50,14 +50,14 @@ hex bytes =
 
         state : State
         state =
-            BD.decode
-                (BD.loop ( blocks, initial )
+            Bytes.Decode.decode
+                (Bytes.Decode.loop ( blocks, initial )
                     (\( left, hash ) ->
                         if left <= 0 then
-                            BD.succeed (BD.Done hash)
+                            Bytes.Decode.succeed (Bytes.Decode.Done hash)
 
                         else
-                            BD.map (\words -> BD.Loop ( left - 1, compress words hash )) block
+                            Bytes.Decode.map (\words -> Bytes.Decode.Loop ( left - 1, compress words hash )) block
                     )
                 )
                 padded
@@ -87,15 +87,15 @@ initial =
 
 {-| A block's 16 words.
 -}
-block : BD.Decoder (List Int)
+block : Bytes.Decode.Decoder (List Int)
 block =
-    BD.loop ( 16, [] )
+    Bytes.Decode.loop ( 16, [] )
         (\( left, words ) ->
             if left <= 0 then
-                BD.succeed (BD.Done (List.reverse words))
+                Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse words))
 
             else
-                BD.map (\word -> BD.Loop ( left - 1, word :: words )) (BD.unsignedInt32 BE)
+                Bytes.Decode.map (\word -> Bytes.Decode.Loop ( left - 1, word :: words )) (Bytes.Decode.unsignedInt32 Bytes.BE)
         )
 
 

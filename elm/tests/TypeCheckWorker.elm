@@ -24,6 +24,9 @@ answerAll moduleText ( cache, jobs ) =
 
                     Workers.PictureDecoded _ ->
                         Err "not a type check"
+
+                    Workers.ChessMoved _ ->
+                        Err "not a type check"
                 )
                 acc
         )

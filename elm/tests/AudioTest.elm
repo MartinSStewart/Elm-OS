@@ -2,9 +2,9 @@ module AudioTest exposing (suite)
 
 import Audio exposing (Audio)
 import AudioMix
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Bytes.Encode
 import Dict
 import Duration
 import Expect
@@ -41,21 +41,32 @@ play audio startMs frames =
             Audio.voices audio
     in
     AudioMix.init
-        |> AudioMix.setGraph voices (List.map Audio.sourceData (Dict.values sources))
+        |> AudioMix.setGraph { voices = voices, files = [] } (List.map sourceData (Dict.values sources))
         |> AudioMix.mix { startMs = startMs, frames = frames, sampleRate = 1000 }
+        |> Tuple.first
         |> left frames
+
+
+sourceData : Audio.Source -> Audio.SourceData
+sourceData source =
+    case Audio.sourceContents source of
+        Audio.Samples data ->
+            data
+
+        Audio.File _ ->
+            { id = 0, sampleRate = 0, channels = 0, samples = Bytes.Encode.encode (Bytes.Encode.sequence []) }
 
 
 left : Int -> Bytes -> List Int
 left frames bytes =
-    BD.decode
-        (BD.loop ( frames, [] )
+    Bytes.Decode.decode
+        (Bytes.Decode.loop ( frames, [] )
             (\( n, acc ) ->
                 if n == 0 then
-                    BD.succeed (BD.Done (List.reverse acc))
+                    Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse acc))
 
                 else
-                    BD.map2 (\l _ -> BD.Loop ( n - 1, l :: acc )) (BD.signedInt16 LE) (BD.signedInt16 LE)
+                    Bytes.Decode.map2 (\l _ -> Bytes.Decode.Loop ( n - 1, l :: acc )) (Bytes.Decode.signedInt16 Bytes.LE) (Bytes.Decode.signedInt16 Bytes.LE)
             )
         )
         bytes
@@ -172,12 +183,13 @@ suite =
                                 ]
                             )
                 in
-                AudioMix.decodeGraph (AudioMix.encodeGraph voices) |> Expect.equal (Just voices)
+                AudioMix.decodeGraph (AudioMix.encodeGraph { onDisk = False } { voices = voices, files = [] })
+                    |> Expect.equal (Just { voices = voices, files = [] })
             )
         , Test.test "sources no voice plays are dropped"
             (\() ->
                 AudioMix.init
-                    |> AudioMix.setGraph [] [ Audio.sourceData half ]
+                    |> AudioMix.setGraph { voices = [], files = [] } [ sourceData half ]
                     |> .sources
                     |> Dict.size
                     |> Expect.equal 0
@@ -186,7 +198,7 @@ suite =
             (\() ->
                 case Audio.fromWav (wav 8000 2 [ 1, -1, 2, -2 ]) of
                     Ok source ->
-                        Audio.sourceData source
+                        sourceData source
                             |> (\data -> ( data.sampleRate, data.channels, Bytes.width data.samples ))
                             |> Expect.equal ( 8000, 2, 8 )
 
@@ -194,10 +206,10 @@ suite =
                         Expect.fail error
             )
         , Test.test "not a WAV file"
-            (\() -> Audio.fromWav (BE.encode (BE.string "hello")) |> Expect.err)
+            (\() -> Audio.fromWav (Bytes.Encode.encode (Bytes.Encode.string "hello")) |> Expect.err)
         , Test.test "the same samples get the same id, and others another"
             (\() ->
-                [ Audio.sourceData half |> .id, Audio.sourceData (Audio.fromSamples 1000 (List.repeat 100 0.5)) |> .id, Audio.sourceData ramp |> .id ]
+                [ sourceData half |> .id, sourceData (Audio.fromSamples 1000 (List.repeat 100 0.5)) |> .id, sourceData ramp |> .id ]
                     |> (\ids -> ( List.head ids == List.head (List.drop 1 ids), List.head ids == List.head (List.drop 2 ids) ))
                     |> Expect.equal ( True, False )
             )
@@ -229,26 +241,26 @@ wav sampleRate channels samples =
         data =
             2 * List.length samples
     in
-    BE.encode
-        (BE.sequence
-            ([ BE.string "RIFF"
-             , BE.unsignedInt32 LE (36 + data)
-             , BE.string "WAVE"
-             , BE.string "LIST"
-             , BE.unsignedInt32 LE 3
-             , BE.string "abc"
-             , BE.unsignedInt8 0
-             , BE.string "fmt "
-             , BE.unsignedInt32 LE 16
-             , BE.unsignedInt16 LE 1
-             , BE.unsignedInt16 LE channels
-             , BE.unsignedInt32 LE sampleRate
-             , BE.unsignedInt32 LE (sampleRate * channels * 2)
-             , BE.unsignedInt16 LE (channels * 2)
-             , BE.unsignedInt16 LE 16
-             , BE.string "data"
-             , BE.unsignedInt32 LE data
+    Bytes.Encode.encode
+        (Bytes.Encode.sequence
+            ([ Bytes.Encode.string "RIFF"
+             , Bytes.Encode.unsignedInt32 Bytes.LE (36 + data)
+             , Bytes.Encode.string "WAVE"
+             , Bytes.Encode.string "LIST"
+             , Bytes.Encode.unsignedInt32 Bytes.LE 3
+             , Bytes.Encode.string "abc"
+             , Bytes.Encode.unsignedInt8 0
+             , Bytes.Encode.string "fmt "
+             , Bytes.Encode.unsignedInt32 Bytes.LE 16
+             , Bytes.Encode.unsignedInt16 Bytes.LE 1
+             , Bytes.Encode.unsignedInt16 Bytes.LE channels
+             , Bytes.Encode.unsignedInt32 Bytes.LE sampleRate
+             , Bytes.Encode.unsignedInt32 Bytes.LE (sampleRate * channels * 2)
+             , Bytes.Encode.unsignedInt16 Bytes.LE (channels * 2)
+             , Bytes.Encode.unsignedInt16 Bytes.LE 16
+             , Bytes.Encode.string "data"
+             , Bytes.Encode.unsignedInt32 Bytes.LE data
              ]
-                ++ List.map (BE.signedInt16 LE) samples
+                ++ List.map (Bytes.Encode.signedInt16 Bytes.LE) samples
             )
         )

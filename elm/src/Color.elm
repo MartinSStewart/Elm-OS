@@ -1,7 +1,19 @@
 module Color exposing
     ( Color
     , black
+    , checkerColor
+    , chessBlackPieceColor
+    , chessDarkColor
+    , chessDarkMarkedColor
+    , chessDarkPremoveColor
+    , chessLightColor
+    , chessLightMarkedColor
+    , chessLightPremoveColor
+    , chessTargetColor
+    , chessWhitePieceColor
     , codeCommentColor
+    , codeExposedColor
+    , codeExposedVariantsColor
     , codeKeywordColor
     , codeNumberColor
     , codeOperatorColor
@@ -17,6 +29,7 @@ module Color exposing
     , findMatchColor
     , focusedInputColor
     , focusedUiColor
+    , fromInt
     , highlightColor
     , historyLaneColor
     , historyRunningRowColor
@@ -25,27 +38,36 @@ module Color exposing
     , linkColor
     , midiChannelColor
     , midiKeyColor
+    , midiKeyNameColor
     , midiLitNoteBorderColor
     , midiLitNoteColor
     , midiNoteBorderColor
     , midiPressedKeyColor
     , midiRollColor
+    , midiSeekBarColor
     , midiStartPointColor
     , midiUserKeyColor
     , outlineColor
     , paintPalette
     , pressColor
+    , recordingBackgroundColor
+    , recordingColor
+    , recordingSeekBarColor
     , rgb
     , rgb255
     , rgba255
+    , sameNameColor
     , scrollbarChangedMarkColor
     , scrollbarColor
     , scrollbarErrorMarkColor
     , scrollbarMarkColor
     , selectionColor
+    , soundSeekBarColor
     , successColor
     , textColor
     , toInt
+    , transparent
+    , unusedNameColor
     , white
     , wrapMarkerColor
     )
@@ -84,6 +106,13 @@ toInt (Color c) =
     c
 
 
+{-| From a pixel, 0xRRGGBBAA: undoes `toInt`.
+-}
+fromInt : Int -> Color
+fromInt =
+    Color
+
+
 black : Color
 black =
     rgb255 0 0 0
@@ -92,6 +121,24 @@ black =
 white : Color
 white =
     rgb255 255 255 255
+
+
+{-| Nothing at all, which the paint program can paint with too.
+-}
+transparent : Color
+transparent =
+    rgba255 0 0 0 0
+
+
+{-| The two greys of the squares that show through where a picture is transparent.
+-}
+checkerColor : Bool -> Color
+checkerColor light =
+    if light then
+        rgb255 153 153 153
+
+    else
+        rgb255 102 102 102
 
 
 
@@ -123,6 +170,40 @@ linkColor =
 errorColor : Color
 errorColor =
     rgb255 255 105 95
+
+
+{-| The recording icon in the corner of a display being recorded, and its text.
+-}
+recordingColor : Color
+recordingColor =
+    rgb255 255 70 60
+
+
+recordingBackgroundColor : Color
+recordingBackgroundColor =
+    rgba255 0 0 0 170
+
+
+{-| The screenshot viewer's seek bar for a recording: the part played, and the rest.
+-}
+recordingSeekBarColor : Bool -> Color
+recordingSeekBarColor played =
+    if played then
+        highlightColor
+
+    else
+        fillColor2
+
+
+{-| The bar that shows how far into a sound file the web viewer is: the part played, and the rest.
+-}
+soundSeekBarColor : Bool -> Color
+soundSeekBarColor played =
+    if played then
+        highlightColor
+
+    else
+        fillColor2
 
 
 {-| Text that says something worked, such as "Connected".
@@ -214,6 +295,21 @@ findMatchColor =
     rgba255 255 214 60 90
 
 
+{-| Behind the other places the name under the code editor's cursor is written: fainter
+than a search's matches.
+-}
+sameNameColor : Color
+sameNameColor =
+    rgba255 232 226 220 28
+
+
+{-| A name in the code editor that is defined but never used: darker than code.
+-}
+unusedNameColor : Color
+unusedNameColor =
+    rgb255 118 112 106
+
+
 {-| A button that does something that can't be undone, such as powering off.
 -}
 dangerColor : Color
@@ -228,11 +324,11 @@ scrollbarColor alpha =
     rgba255 232 226 220 alpha
 
 
-{-| The bars on a scroll bar's track that show which lines differ from the last commit.
+{-| The bars on a scroll bar's track that show which lines differ from the last commit, faint so the other marks read over them.
 -}
 scrollbarChangedMarkColor : Color
 scrollbarChangedMarkColor =
-    rgb255 92 170 255
+    rgba255 92 170 255 90
 
 
 {-| The bars on a scroll bar's track that show where the problems of a check are.
@@ -312,6 +408,21 @@ codeCommentColor =
 codeOperatorColor : Color
 codeOperatorColor =
     rgb255 220 200 150
+
+
+{-| The name of a top level declaration the module exposes, where it is declared.
+-}
+codeExposedColor : Color
+codeExposedColor =
+    rgb255 255 225 70
+
+
+{-| The name of a custom type the module exposes with its variants (`Type(..)`), where it
+is declared.
+-}
+codeExposedVariantsColor : Color
+codeExposedVariantsColor =
+    rgb255 255 120 80
 
 
 {-| The History app's lines and tags: lane `n` of the commit graph, going round a few
@@ -483,6 +594,13 @@ midiUserKeyColor =
     rgb255 0xFF 0xFF 0xFF
 
 
+{-| The names on the MIDI app's white piano keys.
+-}
+midiKeyNameColor : Color
+midiKeyNameColor =
+    rgb255 110 104 99
+
+
 {-| The MIDI app's piano keys, white (True) or black, when not pressed.
 -}
 midiKeyColor : Bool -> Color
@@ -492,6 +610,17 @@ midiKeyColor white_ =
 
     else
         rgb255 24 22 21
+
+
+{-| The MIDI app's bar that shows how far into the song it is: the part played, and the rest.
+-}
+midiSeekBarColor : Bool -> Color
+midiSeekBarColor played =
+    if played then
+        midiChannelShade 1 0
+
+    else
+        fillColor2
 
 
 {-| The MIDI app's piano roll behind the notes: the lanes of the white keys, of the black
@@ -514,3 +643,56 @@ midiRollColor { blackLane, line } =
 midiStartPointColor : Color
 midiStartPointColor =
     rgb255 240 190 60
+
+
+{-| The Lichess app's board: its dark and light squares.
+-}
+chessDarkColor : Color
+chessDarkColor =
+    rgb255 119 98 84
+
+
+chessLightColor : Color
+chessLightColor =
+    rgb255 190 172 150
+
+
+{-| The squares of the last move and of the piece picked up, dark and light.
+-}
+chessDarkMarkedColor : Color
+chessDarkMarkedColor =
+    rgb255 140 135 60
+
+
+chessLightMarkedColor : Color
+chessLightMarkedColor =
+    rgb255 200 195 105
+
+
+{-| The two squares of a move chosen before it is the player's turn.
+-}
+chessDarkPremoveColor : Color
+chessDarkPremoveColor =
+    rgb255 75 105 140
+
+
+chessLightPremoveColor : Color
+chessLightPremoveColor =
+    rgb255 130 160 190
+
+
+chessWhitePieceColor : Color
+chessWhitePieceColor =
+    rgb255 244 242 236
+
+
+chessBlackPieceColor : Color
+chessBlackPieceColor =
+    rgb255 62 64 72
+
+
+{-| The dot on a square the piece picked up may move to.
+-}
+chessTargetColor : Color
+chessTargetColor =
+    rgb255 60 120 200

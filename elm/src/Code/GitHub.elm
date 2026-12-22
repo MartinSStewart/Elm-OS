@@ -27,13 +27,13 @@ Each step is one request with the token in it; its answer gives the next.
 
 import BuildInfo
 import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
-import Code.Types exposing (Git, GitStatus(..), GitStep(..), GitWork)
+import Bytes.Decode
+import Bytes.Encode
+import Code.Types
 import Duration
-import Effect exposing (HttpRequest)
-import Json.Decode as D
-import Json.Encode as E
+import Effect
+import Json.Decode
+import Json.Encode
 import LargeData exposing (LargeData)
 import SeqDict exposing (SeqDict)
 
@@ -45,9 +45,9 @@ repository =
     "MartinSStewart/Elm-OS"
 
 
-init : Git
+init : Code.Types.Git
 init =
-    { base = "", branch = "", from = "", pushed = SeqDict.empty, status = GitIdle, requests = 0 }
+    { base = "", branch = "", from = "", pushed = SeqDict.empty, status = Code.Types.GitIdle, requests = 0 }
 
 
 {-| The commit the next one goes on top of, and its branch: the last push's while Elm
@@ -55,7 +55,7 @@ OS runs a build of the same commit as then, otherwise the one this build was mad
 "" for the commit when there is none (the build was made from code that wasn't
 committed).
 -}
-startingPoint : Git -> ( String, String )
+startingPoint : Code.Types.Git -> ( String, String )
 startingPoint git =
     if git.base /= "" && git.from == BuildInfo.commit then
         ( git.base, git.branch )
@@ -74,7 +74,7 @@ containsCheckId =
 {-| A request for how the `deployed` branch stands against `commit` (the compare API): its
 "status" says "ahead" or "identical" when deployed has that commit.
 -}
-containsCheck : String -> String -> HttpRequest
+containsCheck : String -> String -> Effect.HttpRequest
 containsCheck token commit =
     { id = containsCheckId
     , method = "GET"
@@ -102,7 +102,7 @@ requestId n =
 {-| Starts committing `modules` (names and texts) and `files` (paths and contents) with this
 message and token: the first request. Nothing if there's no commit to start from.
 -}
-start : { token : String, message : String, modules : SeqDict String String, files : List ( String, LargeData Bytes ) } -> Git -> Maybe ( Git, HttpRequest )
+start : { token : String, message : String, modules : SeqDict String String, files : List ( String, LargeData Bytes ) } -> Code.Types.Git -> Maybe ( Code.Types.Git, Effect.HttpRequest )
 start { token, message, modules, files } git =
     case startingPoint git of
         ( "", _ ) ->
@@ -110,10 +110,10 @@ start { token, message, modules, files } git =
 
         ( base, branch ) ->
             let
-                work : GitWork
+                work : Code.Types.GitWork
                 work =
                     { request = git.requests + 1
-                    , step = GettingBase
+                    , step = Code.Types.GettingBase
                     , token = token
                     , message = message
                     , base = base
@@ -124,7 +124,7 @@ start { token, message, modules, files } git =
                     }
             in
             Just
-                ( { git | status = GitWorking work, requests = work.request }
+                ( { git | status = Code.Types.GitWorking work, requests = work.request }
                 , request work "GET" ("/git/commits/" ++ base) Nothing
                 )
 
@@ -132,17 +132,17 @@ start { token, message, modules, files } git =
 {-| What happens after an answer.
 -}
 type Answer
-    = Next Git HttpRequest
-    | Finished Git
+    = Next Code.Types.Git Effect.HttpRequest
+    | Finished Code.Types.Git
 
 
 {-| GitHub's answer (status and body) to request number `n`. Answers to requests that
 are no longer waited for change nothing.
 -}
-respond : Int -> Result String { status : Int, body : String } -> Git -> Answer
+respond : Int -> Result String { status : Int, body : String } -> Code.Types.Git -> Answer
 respond n result git =
     case git.status of
-        GitWorking work ->
+        Code.Types.GitWorking work ->
             if work.request /= n then
                 Finished git
 
@@ -152,19 +152,19 @@ respond n result git =
                         answer work response git
 
                     Err error ->
-                        Finished { git | status = GitFailed (stepName work.step) error }
+                        Finished { git | status = Code.Types.GitFailed (stepName work.step) error }
 
-        GitIdle ->
+        Code.Types.GitIdle ->
             Finished git
 
-        GitPushed _ _ ->
+        Code.Types.GitPushed _ _ ->
             Finished git
 
-        GitFailed _ _ ->
+        Code.Types.GitFailed _ _ ->
             Finished git
 
 
-answer : GitWork -> { status : Int, body : String } -> Git -> Answer
+answer : Code.Types.GitWork -> { status : Int, body : String } -> Code.Types.Git -> Answer
 answer work response git =
     let
         ok : Bool
@@ -173,30 +173,30 @@ answer work response git =
 
         failed : String -> Answer
         failed why =
-            Finished { git | status = GitFailed (stepName work.step) why }
+            Finished { git | status = Code.Types.GitFailed (stepName work.step) why }
 
-        next : GitStep -> String -> String -> Maybe E.Value -> Answer
+        next : Code.Types.GitStep -> String -> String -> Maybe Json.Encode.Value -> Answer
         next step method path body =
             let
-                work2 : GitWork
+                work2 : Code.Types.GitWork
                 work2 =
                     { work | request = git.requests + 1, step = step }
             in
-            Next { git | status = GitWorking work2, requests = work2.request } (request work2 method path body)
+            Next { git | status = Code.Types.GitWorking work2, requests = work2.request } (request work2 method path body)
 
-        sha : D.Decoder String
+        sha : Json.Decode.Decoder String
         sha =
-            D.field "sha" D.string
+            Json.Decode.field "sha" Json.Decode.string
 
-        decoded : D.Decoder a -> (a -> Answer) -> Answer
+        decoded : Json.Decode.Decoder a -> (a -> Answer) -> Answer
         decoded decoder continue =
             if ok then
-                case D.decodeString decoder response.body of
+                case Json.Decode.decodeString decoder response.body of
                     Ok value ->
                         continue value
 
                     Err error ->
-                        failed ("GitHub's answer didn't make sense: " ++ D.errorToString error)
+                        failed ("GitHub's answer didn't make sense: " ++ Json.Decode.errorToString error)
 
             else
                 failed (httpFailure response)
@@ -209,7 +209,7 @@ answer work response git =
                     , branch = branch
                     , from = BuildInfo.commit
                     , pushed = work.modules
-                    , status = GitPushed commit branch
+                    , status = Code.Types.GitPushed commit branch
                 }
 
         newBranch : String -> Answer
@@ -220,10 +220,10 @@ answer work response git =
                     "elmos-edits-" ++ String.left 12 commit
             in
             next
-                (MakingBranch commit name)
+                (Code.Types.MakingBranch commit name)
                 "POST"
                 "/git/refs"
-                (Just (E.object [ ( "ref", E.string ("refs/heads/" ++ name) ), ( "sha", E.string commit ) ]))
+                (Just (Json.Encode.object [ ( "ref", Json.Encode.string ("refs/heads/" ++ name) ), ( "sha", Json.Encode.string commit ) ]))
 
         -- The next file to send, or the tree once all are.
         sendNext : String -> List ( String, String ) -> Answer
@@ -231,32 +231,32 @@ answer work response git =
             case List.drop (List.length blobs) work.files of
                 ( path, file ) :: _ ->
                     let
-                        sending : GitWork
+                        sending : Code.Types.GitWork
                         sending =
-                            { work | request = git.requests + 1, step = SendingFile { baseTree = baseTree, path = path }, blobs = blobs }
+                            { work | request = git.requests + 1, step = Code.Types.SendingFile { baseTree = baseTree, path = path }, blobs = blobs }
                     in
-                    Next { git | status = GitWorking sending, requests = sending.request }
+                    Next { git | status = Code.Types.GitWorking sending, requests = sending.request }
                         (request sending
                             "POST"
                             "/git/blobs"
-                            (Just (E.object [ ( "content", E.string (base64 (LargeData.get file)) ), ( "encoding", E.string "base64" ) ]))
+                            (Just (Json.Encode.object [ ( "content", Json.Encode.string (base64 (LargeData.get file)) ), ( "encoding", Json.Encode.string "base64" ) ]))
                         )
 
                 [] ->
                     let
-                        making : GitWork
+                        making : Code.Types.GitWork
                         making =
-                            { work | request = git.requests + 1, step = MakingTree, blobs = blobs }
+                            { work | request = git.requests + 1, step = Code.Types.MakingTree, blobs = blobs }
                     in
-                    Next { git | status = GitWorking making, requests = making.request }
+                    Next { git | status = Code.Types.GitWorking making, requests = making.request }
                         (request making
                             "POST"
                             "/git/trees"
                             (Just
-                                (E.object
-                                    [ ( "base_tree", E.string baseTree )
+                                (Json.Encode.object
+                                    [ ( "base_tree", Json.Encode.string baseTree )
                                     , ( "tree"
-                                      , E.list identity
+                                      , Json.Encode.list identity
                                             (List.map treeEntry (SeqDict.toList work.modules) ++ List.map blobEntry blobs)
                                       )
                                     ]
@@ -265,42 +265,42 @@ answer work response git =
                         )
     in
     case work.step of
-        GettingBase ->
-            decoded (D.at [ "tree", "sha" ] D.string) (\tree -> sendNext tree [])
+        Code.Types.GettingBase ->
+            decoded (Json.Decode.at [ "tree", "sha" ] Json.Decode.string) (\tree -> sendNext tree [])
 
-        SendingFile { baseTree, path } ->
+        Code.Types.SendingFile { baseTree, path } ->
             decoded sha (\blob -> sendNext baseTree (work.blobs ++ [ ( path, blob ) ]))
 
-        MakingTree ->
+        Code.Types.MakingTree ->
             decoded sha
                 (\tree ->
-                    next MakingCommit
+                    next Code.Types.MakingCommit
                         "POST"
                         "/git/commits"
                         (Just
-                            (E.object
-                                [ ( "message", E.string work.message )
-                                , ( "tree", E.string tree )
-                                , ( "parents", E.list E.string [ work.base ] )
+                            (Json.Encode.object
+                                [ ( "message", Json.Encode.string work.message )
+                                , ( "tree", Json.Encode.string tree )
+                                , ( "parents", Json.Encode.list Json.Encode.string [ work.base ] )
                                 ]
                             )
                         )
                 )
 
-        MakingCommit ->
+        Code.Types.MakingCommit ->
             decoded sha
                 (\commit ->
                     if work.branch == "" then
                         newBranch commit
 
                     else
-                        next (Pushing commit)
+                        next (Code.Types.Pushing commit)
                             "PATCH"
                             ("/git/refs/heads/" ++ work.branch)
-                            (Just (E.object [ ( "sha", E.string commit ), ( "force", E.bool False ) ]))
+                            (Just (Json.Encode.object [ ( "sha", Json.Encode.string commit ), ( "force", Json.Encode.bool False ) ]))
                 )
 
-        Pushing commit ->
+        Code.Types.Pushing commit ->
             if ok then
                 pushed commit work.branch
 
@@ -311,7 +311,7 @@ answer work response git =
             else
                 failed (httpFailure response)
 
-        MakingBranch commit name ->
+        Code.Types.MakingBranch commit name ->
             if ok then
                 pushed commit name
 
@@ -321,25 +321,25 @@ answer work response git =
 
 {-| A module in the new tree: its file under elm/src, with its text.
 -}
-treeEntry : ( String, String ) -> E.Value
+treeEntry : ( String, String ) -> Json.Encode.Value
 treeEntry ( name, text ) =
-    E.object
-        [ ( "path", E.string ("elm/src/" ++ String.replace "." "/" name ++ ".elm") )
-        , ( "mode", E.string "100644" )
-        , ( "type", E.string "blob" )
-        , ( "content", E.string text )
+    Json.Encode.object
+        [ ( "path", Json.Encode.string ("elm/src/" ++ String.replace "." "/" name ++ ".elm") )
+        , ( "mode", Json.Encode.string "100644" )
+        , ( "type", Json.Encode.string "blob" )
+        , ( "content", Json.Encode.string text )
         ]
 
 
 {-| A file in the new tree: a blob sent before.
 -}
-blobEntry : ( String, String ) -> E.Value
+blobEntry : ( String, String ) -> Json.Encode.Value
 blobEntry ( path, blob ) =
-    E.object
-        [ ( "path", E.string path )
-        , ( "mode", E.string "100644" )
-        , ( "type", E.string "blob" )
-        , ( "sha", E.string blob )
+    Json.Encode.object
+        [ ( "path", Json.Encode.string path )
+        , ( "mode", Json.Encode.string "100644" )
+        , ( "type", Json.Encode.string "blob" )
+        , ( "sha", Json.Encode.string blob )
         ]
 
 
@@ -391,14 +391,14 @@ base64 bytes =
                 _ ->
                     List.reverse (group left :: done)
     in
-    BD.decode
-        (BD.loop ( Bytes.width bytes, [] )
+    Bytes.Decode.decode
+        (Bytes.Decode.loop ( Bytes.width bytes, [] )
             (\( n, out ) ->
                 if n <= 0 then
-                    BD.succeed (BD.Done (List.reverse out))
+                    Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse out))
 
                 else
-                    BD.map (\byte -> BD.Loop ( n - 1, byte :: out )) BD.unsignedInt8
+                    Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( n - 1, byte :: out )) Bytes.Decode.unsignedInt8
             )
         )
         bytes
@@ -408,7 +408,7 @@ base64 bytes =
         |> String.fromList
 
 
-request : GitWork -> String -> String -> Maybe E.Value -> HttpRequest
+request : Code.Types.GitWork -> String -> String -> Maybe Json.Encode.Value -> Effect.HttpRequest
 request work method path body =
     { id = requestId work.request
     , method = method
@@ -430,7 +430,7 @@ request work method path body =
     , body =
         case body of
             Just value ->
-                BE.encode (BE.string (E.encode 0 value))
+                Bytes.Encode.encode (Bytes.Encode.string (Json.Encode.encode 0 value))
 
             Nothing ->
                 Effect.noBody
@@ -445,7 +445,7 @@ httpFailure response =
     let
         message : String
         message =
-            case D.decodeString (D.field "message" D.string) response.body of
+            case Json.Decode.decodeString (Json.Decode.field "message" Json.Decode.string) response.body of
                 Ok text ->
                     text
 
@@ -470,23 +470,23 @@ httpFailure response =
     "GitHub answered " ++ String.fromInt response.status ++ ": " ++ message ++ hint
 
 
-stepName : GitStep -> String
+stepName : Code.Types.GitStep -> String
 stepName step =
     case step of
-        GettingBase ->
+        Code.Types.GettingBase ->
             "Getting the commit to build on"
 
-        SendingFile { path } ->
+        Code.Types.SendingFile { path } ->
             "Sending " ++ path
 
-        MakingTree ->
+        Code.Types.MakingTree ->
             "Sending the modules"
 
-        MakingCommit ->
+        Code.Types.MakingCommit ->
             "Making the commit"
 
-        Pushing _ ->
+        Code.Types.Pushing _ ->
             "Pushing"
 
-        MakingBranch _ _ ->
+        Code.Types.MakingBranch _ _ ->
             "Making a new branch"

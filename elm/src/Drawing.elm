@@ -12,6 +12,7 @@ module Drawing exposing
     , painted
     , save
     , size
+    , usagesList
     , vector
     , view
     , withSaved
@@ -33,16 +34,18 @@ elm/assets/Drawings (`assetPath`). So the same Drawings works before and after a
 -}
 
 import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes.Decode
+import Bytes.Encode
+import Code.Index
+import Color
 import Coord exposing (Coord)
 import Image exposing (Image)
 import LargeData exposing (LargeData)
 import Sha256
 import Sprite
-import Ui exposing (Element)
-import Units exposing (UiPixels)
-import VectorEditor.Shape as Shape
+import Ui
+import Units
+import VectorEditor.Shape
 import WebP
 import Wire
 
@@ -87,7 +90,7 @@ save : String -> { width : Int, height : Int } -> Bytes -> Saved
 save name_ { width, height } file =
     { name = name_
     , file = LargeData.set file
-    , key = Sha256.hex (BE.encode (Wire.encodeBytes file)) ++ "-u-0"
+    , key = Sha256.hex (Bytes.Encode.encode (Wire.encodeBytes file)) ++ "-u-0"
     , width = width
     , height = height
     }
@@ -111,7 +114,7 @@ painted width height key name_ =
 -}
 vector : String -> String -> Drawing
 vector key name_ =
-    Drawing { kind = Vector, name = name_, key = key, width = round Shape.frame.size, height = round Shape.frame.size }
+    Drawing { kind = Vector, name = name_, key = key, width = round VectorEditor.Shape.frame.size, height = round VectorEditor.Shape.frame.size }
 
 
 {-| The name the picture was saved under.
@@ -123,7 +126,7 @@ name (Drawing entry) =
 
 {-| Its size in pixels at a scale of 1.
 -}
-size : Drawing -> Coord UiPixels
+size : Drawing -> Coord Units.UiPixels
 size (Drawing entry) =
     Coord.xy entry.width entry.height
 
@@ -131,10 +134,10 @@ size (Drawing entry) =
 {-| The picture, `scale` UI pixels to a pixel of it (a vector picture is sharp at any
 scale). Its file is read the first time it is drawn.
 -}
-view : Float -> Drawing -> Element id
+view : Float -> Drawing -> Ui.Element id
 view scale (Drawing entry) =
     let
-        shown : Coord UiPixels
+        shown : Coord Units.UiPixels
         shown =
             Coord.xy (round (toFloat entry.width * scale)) (round (toFloat entry.height * scale))
     in
@@ -152,7 +155,7 @@ view scale (Drawing entry) =
                 { size = shown
                 , triangles =
                     LargeData.get (Wire.asset "Drawing.Vector" vectorLayers entry.key)
-                        |> Shape.triangles scale
+                        |> VectorEditor.Shape.triangles scale
                         |> List.map (\( color, ( a, b, c ) ) -> Sprite.triangle color ( a.x, a.y ) ( b.x, b.y ) ( c.x, c.y ))
                 }
 
@@ -160,29 +163,60 @@ view scale (Drawing entry) =
 webpImage : Wire.Decoder Image
 webpImage =
     Wire.decodeBytes
-        |> BD.andThen
+        |> Bytes.Decode.andThen
             (\bytes ->
                 case WebP.decode bytes of
                     Just picture ->
-                        BD.succeed (Image.fromPixels (WebP.toPixels picture))
+                        Bytes.Decode.succeed (Image.fromPixels (WebP.toPixels picture))
 
                     Nothing ->
                         Wire.fail
             )
 
 
-vectorLayers : Wire.Decoder (List Shape.Layer)
+vectorLayers : Wire.Decoder (List VectorEditor.Shape.Layer)
 vectorLayers =
     Wire.decodeBytes
-        |> BD.andThen
+        |> Bytes.Decode.andThen
             (\bytes ->
-                case BD.decode (BD.string (Bytes.width bytes)) bytes |> Maybe.andThen Shape.decode of
+                case Bytes.Decode.decode (Bytes.Decode.string (Bytes.width bytes)) bytes |> Maybe.andThen VectorEditor.Shape.decode of
                     Just layers ->
-                        BD.succeed layers
+                        Bytes.Decode.succeed layers
 
                     Nothing ->
                         Wire.fail
             )
+
+
+{-| Where code uses a picture (`Code.drawingUsages`), one use to a line: a button that
+goes there, in a viewport `height` tall and `width` wide. Both editors show it.
+-}
+usagesList :
+    { viewport : id, button : Int -> id, width : Int, height : Int, found : List Code.Index.Usage }
+    -> Ui.Element id
+usagesList config =
+    Ui.viewport
+        { id = config.viewport, viewportHeight = Units.ui config.height }
+        (Ui.column 4
+            (if List.isEmpty config.found then
+                [ Ui.colorText Color.dimTextColor "Not used in code" ]
+
+             else
+                List.indexedMap
+                    (\index usage ->
+                        Ui.button { id = config.button index, pad = Ui.padXY 8 3 }
+                            (Ui.text
+                                (Sprite.ellipsis
+                                    Sprite.Small
+                                    (Sprite.Sans Sprite.Regular)
+                                    (Units.ui (config.width - 24))
+                                    (usage.module_ ++ ":" ++ String.fromInt (usage.line + 1) ++ "  " ++ usage.text)
+                                )
+                            )
+                    )
+                    config.found
+            )
+        )
 
 
 
@@ -190,7 +224,7 @@ vectorLayers =
 
 
 {-| The name of a picture's function in Drawings: spaces become underscores, anything
-but ASCII letters, digits and underscores is left out, and "sprite_" goes first, so it
+but ASCII letters, digits and underscores is left out, and "sprite\_" goes first, so it
 starts with a lowercase letter. Two names can give the same function (then Drawings
 keeps one of them: `withSaved`).
 -}
@@ -365,8 +399,8 @@ entriesOf text =
                                         { kind = Vector
                                         , name = unquote name_
                                         , key = unquote key
-                                        , width = round Shape.frame.size
-                                        , height = round Shape.frame.size
+                                        , width = round VectorEditor.Shape.frame.size
+                                        , height = round VectorEditor.Shape.frame.size
                                         }
                                     )
 

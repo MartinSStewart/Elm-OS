@@ -34,21 +34,21 @@ decoder give the same bytes as the host's, so the two sides can't drift apart.
 
 -}
 
-import Audio exposing (SourceData)
+import Audio
 import AudioMix
 import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes.Decode
+import Bytes.Encode
 import Color exposing (Color)
 import Cursor
 import Duration exposing (Duration)
 import Install.Types
 import LargeData exposing (LargeData)
-import Network.Types exposing (Ssid)
-import Network.Wpa2Password exposing (Wpa2Password)
+import Network.Types
+import Network.Wpa2Password
 import Postcard
-import Sprite exposing (Triangle)
-import Units exposing (DevicePixels, UiScale)
+import Sprite
+import Units
 import Wire
 import WireCodecs
 import Workers
@@ -62,16 +62,16 @@ port fromHost : (Bytes -> msg) -> Sub msg
 
 type Effect
     = -- What each display shows (by Display.id), in its own pixels.
-      Render (() -> List { display : Int, triangles : List (Triangle DevicePixels) })
+      Render (() -> List { display : Int, triangles : List (Sprite.Triangle Units.DevicePixels) })
       -- The mouse cursor: its picture for the UI scale (Cursor.image, where it is in the
       -- atlas), fill colour and the UI scale. The host draws the cursor on the display's
       -- cursor plane and moves it as the mouse moves, without waiting for a frame. The
       -- scale sets how fast the mouse moves it, so moving the mouse the same distance crosses the same amount of UI
       -- at 1x and 2x. Sent with every frame; the host redraws the cursor only when it
       -- changes.
-    | SetCursor { image : Cursor.Image, color : Color, scale : UiScale }
+    | SetCursor { image : Cursor.Image, color : Color, scale : Units.UiScale }
     | WifiScan
-    | WifiConnect { ssid : Ssid, password : Maybe Wpa2Password }
+    | WifiConnect { ssid : Network.Types.Ssid, password : Maybe Network.Wpa2Password.Wpa2Password }
     | WifiDisconnect
     | Power PowerAction
       -- Answered on `fromHost` with an httpResponse or httpError carrying the same id.
@@ -160,7 +160,7 @@ type Effect
       -- What should be playing (AudioMix.encodeGraph), with the sources the audio
       -- process doesn't have yet. Persist.elm sends it when it changes; the host passes
       -- it on to the audio process (host/init/src/audio.rs).
-    | Audio { graph : Bytes, sources : List SourceData }
+    | Audio { graph : Bytes, sources : List Audio.SourceData }
       -- From the audio process only: the samples the host asked for (HostMessage.AudioNeed),
       -- 16-bit, left and right, and whether anything plays after them (else the host
       -- stops the sound card until the next Audio).
@@ -215,7 +215,7 @@ type alias HttpResponse =
 -}
 noBody : Bytes
 noBody =
-    BE.encode (BE.sequence [])
+    Bytes.Encode.encode (Bytes.Encode.sequence [])
 
 
 {-| A body read as UTF-8 text. Bodies are bytes, as they came from the server, so they
@@ -227,7 +227,7 @@ bodyToString body =
         bytes =
             LargeData.get body
     in
-    BD.decode (BD.string (Bytes.width bytes)) bytes
+    Bytes.Decode.decode (Bytes.Decode.string (Bytes.width bytes)) bytes
 
 
 {-| A response that isn't what was asked for (its status isn't 2xx, or its body can't
@@ -293,31 +293,31 @@ toCmd effects =
 -}
 message : List Effect -> Bytes
 message effects =
-    BE.encode (Postcard.list encode effects)
+    Bytes.Encode.encode (Postcard.list encode effects)
 
 
 {-| 60 bytes per triangle, as host/protocol's `read_render` reads them (`Sprite.encoder`).
 -}
-renderBytes : List (Triangle DevicePixels) -> Bytes
+renderBytes : List (Sprite.Triangle Units.DevicePixels) -> Bytes
 renderBytes triangles =
     let
         -- A local list, so eco fuses the encoder into one loop over it.
         inAtlas =
             List.map (Sprite.inAtlas 1) triangles
     in
-    BE.encode (BE.sequence (List.map Sprite.encoder inAtlas))
+    Bytes.Encode.encode (Bytes.Encode.sequence (List.map Sprite.encoder inAtlas))
 
 
 {-| One Effect, as protocol::Effect: its variant's number there, then its fields.
 -}
-encode : Effect -> BE.Encoder
+encode : Effect -> Bytes.Encode.Encoder
 encode effect =
     case effect of
         Render scenes ->
             Postcard.variant 0
                 [ Postcard.list
                     (\{ display, triangles } ->
-                        BE.sequence [ Postcard.unsigned display, Postcard.bytes (renderBytes triangles) ]
+                        Bytes.Encode.sequence [ Postcard.unsigned display, Postcard.bytes (renderBytes triangles) ]
                     )
                     (scenes ())
                 ]
@@ -368,7 +368,7 @@ encode effect =
                 , Postcard.string request.method
                 , Postcard.string request.url
                 , Postcard.list
-                    (\( name, value ) -> BE.sequence [ Postcard.string name, Postcard.string value ])
+                    (\( name, value ) -> Bytes.Encode.sequence [ Postcard.string name, Postcard.string value ])
                     request.headers
                 , Postcard.bytes request.body
                 , Postcard.maybe (\a -> Duration.inMilliseconds a |> Postcard.float64) request.timeoutMs
@@ -415,7 +415,7 @@ encode effect =
                 [ Postcard.string id
                 , Postcard.string url
                 , Postcard.list
-                    (\( name, value ) -> BE.sequence [ Postcard.string name, Postcard.string value ])
+                    (\( name, value ) -> Bytes.Encode.sequence [ Postcard.string name, Postcard.string value ])
                     headers
                 ]
 
@@ -442,7 +442,7 @@ encode effect =
         Build { modules, running } ->
             let
                 files =
-                    Postcard.list (\( path, text ) -> BE.sequence [ Postcard.string path, Postcard.string text ])
+                    Postcard.list (\( path, text ) -> Bytes.Encode.sequence [ Postcard.string path, Postcard.string text ])
             in
             Postcard.variant 26 [ files modules, files running ]
 
@@ -462,7 +462,7 @@ encode effect =
 
                     Install.Types.WholeDisk ->
                         Postcard.variant 2 []
-                , BE.unsignedInt8
+                , Bytes.Encode.unsignedInt8
                     (if keepData then
                         1
 
@@ -479,7 +479,7 @@ encode effect =
 
         KeyboardLights { capsLock } ->
             Postcard.variant 31
-                [ BE.unsignedInt8
+                [ Bytes.Encode.unsignedInt8
                     (if capsLock then
                         1
 
@@ -501,7 +501,7 @@ encode effect =
             Postcard.variant 35
                 [ Postcard.float64 startMs
                 , Postcard.bytes samples
-                , BE.unsignedInt8
+                , Bytes.Encode.unsignedInt8
                     (if more then
                         1
 
@@ -517,7 +517,7 @@ encode effect =
             Postcard.variant 37 [ Postcard.string path ]
 
 
-encodeTexture : Texture -> BE.Encoder
+encodeTexture : Texture -> Bytes.Encode.Encoder
 encodeTexture texture =
     case texture of
         AtlasTexture ->

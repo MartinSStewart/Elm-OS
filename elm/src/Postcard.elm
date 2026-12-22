@@ -22,17 +22,17 @@ Elm's Int is exact up to 2^53, which is as far as these go.
 
 -}
 
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Bytes.Encode
 
 
 {-| An unsigned integer as a varint: 7 bits a byte, the lowest first, with the top bit
 set on every byte but the last.
 -}
-unsigned : Int -> BE.Encoder
+unsigned : Int -> Bytes.Encode.Encoder
 unsigned n =
-    BE.sequence (List.map BE.unsignedInt8 (varintBytes (max 0 n)))
+    Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 (varintBytes (max 0 n)))
 
 
 varintBytes : Int -> List Int
@@ -54,7 +54,7 @@ quotient n d =
 
 {-| A signed integer: zigzagged (0, -1, 1, -2 ... become 0, 1, 2, 3 ...), then a varint.
 -}
-int : Int -> BE.Encoder
+int : Int -> Bytes.Encode.Encoder
 int n =
     if n >= 0 then
         unsigned (2 * n)
@@ -65,72 +65,72 @@ int n =
 
 {-| An enum's variant: its number, counting from 0 in the order of the Rust enum.
 -}
-variant : Int -> List BE.Encoder -> BE.Encoder
+variant : Int -> List Bytes.Encode.Encoder -> Bytes.Encode.Encoder
 variant index fields =
-    BE.sequence (unsigned index :: fields)
+    Bytes.Encode.sequence (unsigned index :: fields)
 
 
-float64 : Float -> BE.Encoder
+float64 : Float -> Bytes.Encode.Encoder
 float64 =
-    BE.float64 LE
+    Bytes.Encode.float64 Bytes.LE
 
 
 {-| Its length in bytes, then its UTF-8.
 -}
-string : String -> BE.Encoder
+string : String -> Bytes.Encode.Encoder
 string s =
-    BE.sequence [ unsigned (BE.getStringWidth s), BE.string s ]
+    Bytes.Encode.sequence [ unsigned (Bytes.Encode.getStringWidth s), Bytes.Encode.string s ]
 
 
 {-| A byte string (serde\_bytes): its length, then the bytes.
 -}
-bytes : Bytes -> BE.Encoder
+bytes : Bytes -> Bytes.Encode.Encoder
 bytes b =
-    BE.sequence [ unsigned (Bytes.width b), BE.bytes b ]
+    Bytes.Encode.sequence [ unsigned (Bytes.width b), Bytes.Encode.bytes b ]
 
 
-list : (a -> BE.Encoder) -> List a -> BE.Encoder
+list : (a -> Bytes.Encode.Encoder) -> List a -> Bytes.Encode.Encoder
 list encode items =
-    BE.sequence (unsigned (List.length items) :: List.map encode items)
+    Bytes.Encode.sequence (unsigned (List.length items) :: List.map encode items)
 
 
 {-| A byte, 0 for Nothing and 1 for Just, then the value.
 -}
-maybe : (a -> BE.Encoder) -> Maybe a -> BE.Encoder
+maybe : (a -> Bytes.Encode.Encoder) -> Maybe a -> Bytes.Encode.Encoder
 maybe encode value =
     case value of
         Just a ->
-            BE.sequence [ BE.unsignedInt8 1, encode a ]
+            Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 1, encode a ]
 
         Nothing ->
-            BE.unsignedInt8 0
+            Bytes.Encode.unsignedInt8 0
 
 
-decodeUnsigned : BD.Decoder Int
+decodeUnsigned : Bytes.Decode.Decoder Int
 decodeUnsigned =
-    BD.loop ( 0, 1 )
+    Bytes.Decode.loop ( 0, 1 )
         (\( total, scale ) ->
             if scale > 2 ^ 49 then
                 -- A ninth byte: more than Elm's Int holds.
-                BD.fail
+                Bytes.Decode.fail
 
             else
-                BD.unsignedInt8
-                    |> BD.map
+                Bytes.Decode.unsignedInt8
+                    |> Bytes.Decode.map
                         (\byte ->
                             if byte < 128 then
-                                BD.Done (total + byte * scale)
+                                Bytes.Decode.Done (total + byte * scale)
 
                             else
-                                BD.Loop ( total + (byte - 128) * scale, scale * 128 )
+                                Bytes.Decode.Loop ( total + (byte - 128) * scale, scale * 128 )
                         )
         )
 
 
-decodeInt : BD.Decoder Int
+decodeInt : Bytes.Decode.Decoder Int
 decodeInt =
     decodeUnsigned
-        |> BD.map
+        |> Bytes.Decode.map
             (\n ->
                 if n - 2 * quotient n 2 == 0 then
                     quotient n 2
@@ -140,76 +140,76 @@ decodeInt =
             )
 
 
-decodeBool : BD.Decoder Bool
+decodeBool : Bytes.Decode.Decoder Bool
 decodeBool =
-    BD.unsignedInt8
-        |> BD.andThen
+    Bytes.Decode.unsignedInt8
+        |> Bytes.Decode.andThen
             (\byte ->
                 case byte of
                     0 ->
-                        BD.succeed False
+                        Bytes.Decode.succeed False
 
                     1 ->
-                        BD.succeed True
+                        Bytes.Decode.succeed True
 
                     _ ->
-                        BD.fail
+                        Bytes.Decode.fail
             )
 
 
-decodeFloat64 : BD.Decoder Float
+decodeFloat64 : Bytes.Decode.Decoder Float
 decodeFloat64 =
-    BD.float64 LE
+    Bytes.Decode.float64 Bytes.LE
 
 
-decodeFloat32 : BD.Decoder Float
+decodeFloat32 : Bytes.Decode.Decoder Float
 decodeFloat32 =
-    BD.float32 LE
+    Bytes.Decode.float32 Bytes.LE
 
 
-decodeString : BD.Decoder String
+decodeString : Bytes.Decode.Decoder String
 decodeString =
-    decodeUnsigned |> BD.andThen BD.string
+    decodeUnsigned |> Bytes.Decode.andThen Bytes.Decode.string
 
 
 {-| A byte string (serde\_bytes): its length, then the bytes.
 -}
-decodeBytes : BD.Decoder Bytes
+decodeBytes : Bytes.Decode.Decoder Bytes
 decodeBytes =
-    decodeUnsigned |> BD.andThen BD.bytes
+    decodeUnsigned |> Bytes.Decode.andThen Bytes.Decode.bytes
 
 
-decodeList : BD.Decoder a -> BD.Decoder (List a)
+decodeList : Bytes.Decode.Decoder a -> Bytes.Decode.Decoder (List a)
 decodeList decoder =
     decodeUnsigned
-        |> BD.andThen
+        |> Bytes.Decode.andThen
             (\length ->
-                BD.loop ( length, [] )
+                Bytes.Decode.loop ( length, [] )
                     (\( left, items ) ->
                         if left <= 0 then
-                            BD.succeed (BD.Done (List.reverse items))
+                            Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse items))
 
                         else
-                            BD.map (\item -> BD.Loop ( left - 1, item :: items )) decoder
+                            Bytes.Decode.map (\item -> Bytes.Decode.Loop ( left - 1, item :: items )) decoder
                     )
             )
 
 
-decodeMaybe : BD.Decoder a -> BD.Decoder (Maybe a)
+decodeMaybe : Bytes.Decode.Decoder a -> Bytes.Decode.Decoder (Maybe a)
 decodeMaybe decoder =
     decodeBool
-        |> BD.andThen
+        |> Bytes.Decode.andThen
             (\present ->
                 if present then
-                    BD.map Just decoder
+                    Bytes.Decode.map Just decoder
 
                 else
-                    BD.succeed Nothing
+                    Bytes.Decode.succeed Nothing
             )
 
 
 {-| A Rust tuple: its items one after the other.
 -}
-decodeTuple : BD.Decoder a -> BD.Decoder b -> BD.Decoder ( a, b )
+decodeTuple : Bytes.Decode.Decoder a -> Bytes.Decode.Decoder b -> Bytes.Decode.Decoder ( a, b )
 decodeTuple =
-    BD.map2 Tuple.pair
+    Bytes.Decode.map2 Tuple.pair

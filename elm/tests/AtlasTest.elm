@@ -2,7 +2,7 @@ module AtlasTest exposing (suite)
 
 import Atlas
 import Bytes
-import Bytes.Decode as BD
+import Bytes.Decode
 import Expect
 import LargeData
 import Sprites
@@ -58,7 +58,7 @@ suite =
                         solid.fill
 
                     at w =
-                        BD.decode (BD.bytes ((y + 4 - w.top) * w.width + (x + 4 - w.left)) |> BD.andThen (\_ -> BD.unsignedInt8)) w.pixels
+                        Bytes.Decode.decode (Bytes.Decode.bytes ((y + 4 - w.top) * w.width + (x + 4 - w.left)) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt8)) w.pixels
 
                     inside w =
                         let

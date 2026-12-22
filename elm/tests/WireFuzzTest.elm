@@ -8,8 +8,8 @@ the same test, on its own program.
 -}
 
 import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes.Decode
+import Bytes.Encode
 import ElmOs
 import Expect
 import Persist
@@ -54,7 +54,7 @@ versionTests v =
                 (\encoder ->
                     let
                         bytes =
-                            BE.encode encoder
+                            Bytes.Encode.encode encoder
                     in
                     v.roundTrip bytes |> Maybe.map byteList |> Expect.equal (Just (byteList bytes))
                 )
@@ -77,11 +77,11 @@ versionTests v =
                            )
                     )
                     (\encoder ->
-                        migrateFrom ElmOs.codecs k last (BE.encode encoder)
+                        migrateFrom ElmOs.codecs k last (Bytes.Encode.encode encoder)
                             |> Maybe.andThen
                                 (\bytes ->
                                     if ElmOs.codecs.version == last then
-                                        BD.decode ElmOs.codecs.modelDecoder bytes |> Maybe.map (\_ -> ())
+                                        Bytes.Decode.decode ElmOs.codecs.modelDecoder bytes |> Maybe.map (\_ -> ())
 
                                     else
                                         lastVersion.roundTrip bytes |> Maybe.map (\_ -> ())
@@ -110,7 +110,7 @@ keepsData v =
                 (\encoder ->
                     let
                         bytes =
-                            BE.encode encoder
+                            Bytes.Encode.encode encoder
                     in
                     ElmOs.codecs.migrate k bytes
                         |> Maybe.andThen project
@@ -136,13 +136,13 @@ migrateFrom codecs version last model =
 
 byteList : Bytes -> List Int
 byteList bytes =
-    BD.decode (BD.loop ( Bytes.width bytes, [] ) byteStep) bytes |> Maybe.withDefault []
+    Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, [] ) byteStep) bytes |> Maybe.withDefault []
 
 
-byteStep : ( Int, List Int ) -> BD.Decoder (BD.Step ( Int, List Int ) (List Int))
+byteStep : ( Int, List Int ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List Int ) (List Int))
 byteStep ( left, acc ) =
     if left <= 0 then
-        BD.succeed (BD.Done (List.reverse acc))
+        Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse acc))
 
     else
-        BD.map (\b -> BD.Loop ( left - 1, b :: acc )) BD.unsignedInt8
+        Bytes.Decode.map (\b -> Bytes.Decode.Loop ( left - 1, b :: acc )) Bytes.Decode.unsignedInt8

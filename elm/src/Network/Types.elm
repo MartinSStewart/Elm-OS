@@ -26,4 +26,5 @@ type UiId
     | ShowPasswordButton
     | ConnectButton
     | DisconnectButton
+    | ForgetButton
     | NetworkListViewport

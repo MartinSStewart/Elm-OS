@@ -55,14 +55,14 @@ import Bytes.Encode
 import Code.Annotate
 import Code.Fields
 import Code.Index
-import Compiler.Checker as Checker
-import Compiler.Core.Annotation as A
-import Compiler.IR.Canonical.Interface as I
-import Compiler.Parse.Module as Parse
+import Compiler.Checker
+import Compiler.Core.Annotation
+import Compiler.IR.Canonical.Interface
+import Compiler.Parse.Module
 import Dict exposing (Dict)
 import Formatter
 import Set exposing (Set)
-import TypeCheck.Run as Run
+import TypeCheck.Run
 import Workers
 
 
@@ -156,7 +156,7 @@ type alias Shown =
 type alias Entry =
     { text : String
     , imports : List String
-    , interface : Maybe I.Interface
+    , interface : Maybe Compiler.IR.Canonical.Interface.Interface
     , stamp : Int
 
     -- The interface encoded (Checker.encodeInterface; empty without one) and the text's
@@ -186,7 +186,7 @@ emptyCache =
 column just past the last character) and its message, as eco words it.
 -}
 type alias Problem =
-    Run.Problem
+    TypeCheck.Run.Problem
 
 
 {-| A check of a module shown: the version of its text it checked (CodeEditor's
@@ -199,7 +199,7 @@ type alias Check =
     { revision : Int
     , problems : List Problem
     , inferred : Dict String Code.Annotate.Inferred
-    , fields : Maybe (List Checker.FieldSite)
+    , fields : Maybe (List Compiler.Checker.FieldSite)
     }
 
 
@@ -431,7 +431,7 @@ send purpose module_ text ( data, jobs ) =
 didn't answer. Taken only if this cache is waiting for it and it is of the text sent;
 a module's interface only if what it imports hasn't been checked again since.
 -}
-answer : (String -> Maybe String) -> String -> Result String Run.Checked -> TypeCheckCache -> TypeCheckCache
+answer : (String -> Maybe String) -> String -> Result String TypeCheck.Run.Checked -> TypeCheckCache -> TypeCheckCache
 answer sourceText id result ((TypeCheckCache data) as cache) =
     case Dict.get id data.inFlight of
         Nothing ->
@@ -458,7 +458,7 @@ answer sourceText id result ((TypeCheckCache data) as cache) =
             in
             case result of
                 Ok checked ->
-                    if checked.hash /= Run.textHash pending.text then
+                    if checked.hash /= TypeCheck.Run.textHash pending.text then
                         TypeCheckCache answered
 
                     else
@@ -471,7 +471,7 @@ answer sourceText id result ((TypeCheckCache data) as cache) =
                                                 Dict.insert pending.module_
                                                     { text = pending.text
                                                     , imports = importNames pending.text
-                                                    , interface = Run.decodeInterface checked.interface
+                                                    , interface = TypeCheck.Run.decodeInterface checked.interface
                                                     , stamp = data.stamps + 1
                                                     , hash = checked.hash
                                                     , encoded = checked.interface
@@ -521,7 +521,7 @@ answer sourceText id result ((TypeCheckCache data) as cache) =
                                             , imports = importNames pending.text
                                             , interface = Nothing
                                             , stamp = data.stamps + 1
-                                            , hash = Run.textHash pending.text
+                                            , hash = TypeCheck.Run.textHash pending.text
                                             , encoded = Bytes.Encode.encode (Bytes.Encode.sequence [])
                                             }
                                             data.modules
@@ -606,7 +606,7 @@ importNames text =
 {-| Every interface a check can use: the packages', and the Elm OS modules' that are up
 to date.
 -}
-interfaces : Dict String I.Interface -> Dict String Entry -> Dict String I.Interface
+interfaces : Dict String Compiler.IR.Canonical.Interface.Interface -> Dict String Entry -> Dict String Compiler.IR.Canonical.Interface.Interface
 interfaces packages upToDate =
     Dict.foldl
         (\module_ entry acc ->
@@ -828,7 +828,7 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
                             (\( name, entry ) acc ->
                                 case moduleText name of
                                     Just text ->
-                                        if String.length text == entry.length && Run.textHash text == entry.hash then
+                                        if String.length text == entry.length && TypeCheck.Run.textHash text == entry.hash then
                                             Dict.insert name
                                                 { text = text
                                                 , imports = entry.imports
@@ -837,7 +837,7 @@ restore moduleText saved ((TypeCheckCache data) as cache) =
                                                         Nothing
 
                                                     else
-                                                        Run.decodeInterface entry.encoded
+                                                        TypeCheck.Run.decodeInterface entry.encoded
                                                 , stamp = entry.stamp
                                                 , encoded = entry.encoded
                                                 , hash = entry.hash
@@ -868,11 +868,11 @@ names, with their records' types, checked now against the interfaces worked out 
 for a Ctrl+click on a field when the last check isn't of this text. Takes as long as a
 check of the module.
 -}
-fieldSitesNow : String -> TypeCheckCache -> List Checker.FieldSite
+fieldSitesNow : String -> TypeCheckCache -> List Compiler.Checker.FieldSite
 fieldSitesNow text (TypeCheckCache data) =
-    Checker.fieldSites Parse.Application
-        Run.applicationPackage
-        (interfaces Run.packageInterfaces data.modules)
+    Compiler.Checker.fieldSites Compiler.Parse.Module.Application
+        TypeCheck.Run.applicationPackage
+        (interfaces TypeCheck.Run.packageInterfaces data.modules)
         (Formatter.flat text)
 
 
@@ -885,7 +885,7 @@ knownAliases (TypeCheckCache data) =
         |> List.concatMap
             (\( name, entry ) ->
                 case entry.interface of
-                    Just (I.Interface interface) ->
+                    Just (Compiler.IR.Canonical.Interface.Interface interface) ->
                         Dict.toList interface.aliases
                             |> List.filterMap (\( alias, aliasType ) -> Code.Fields.aliasOfInterface name alias aliasType)
 
@@ -940,7 +940,7 @@ startSearch moduleText modules target data =
 
                 Nothing ->
                     -- Not checked yet (the module shown, say): from its text.
-                    case moduleText target.module_ |> Maybe.map Formatter.flat |> Maybe.andThen (\text -> Parse.fromByteString Parse.Application text |> Result.toMaybe) of
+                    case moduleText target.module_ |> Maybe.map Formatter.flat |> Maybe.andThen (\text -> Compiler.Parse.Module.fromByteString Compiler.Parse.Module.Application text |> Result.toMaybe) of
                         Just parsed ->
                             Code.Fields.aliasesOf target.module_ parsed
                                 |> List.filter (\known -> known.alias == target.alias)
@@ -965,8 +965,8 @@ startSearch moduleText modules target data =
     }
 
 
-aliasIn : String -> String -> I.Interface -> Maybe Code.Fields.KnownAlias
-aliasIn moduleName aliasName (I.Interface interface) =
+aliasIn : String -> String -> Compiler.IR.Canonical.Interface.Interface -> Maybe Code.Fields.KnownAlias
+aliasIn moduleName aliasName (Compiler.IR.Canonical.Interface.Interface interface) =
     Dict.get aliasName interface.aliases |> Maybe.andThen (Code.Fields.aliasOfInterface moduleName aliasName)
 
 
@@ -1010,7 +1010,7 @@ searchStep moduleText searching data =
 {-| The look for `target`'s uses, after a worker checked module `pending.module_` for it
 (`Nothing`: it couldn't).
 -}
-searched : Code.Fields.Target -> Pending -> Maybe (List Checker.FieldSite) -> Data -> Data
+searched : Code.Fields.Target -> Pending -> Maybe (List Compiler.Checker.FieldSite) -> Data -> Data
 searched target pending maybeSites data =
     case data.search of
         Just searching ->
@@ -1044,7 +1044,7 @@ searched target pending maybeSites data =
                                             |> Maybe.map
                                                 (\sure ->
                                                     let
-                                                        (A.Region (A.Position row column) _) =
+                                                        (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position row column) _) =
                                                             site.region
 
                                                         lineText : String

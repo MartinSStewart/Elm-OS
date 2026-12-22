@@ -3,13 +3,13 @@ module Unsafe exposing
     , wpa2Password
     )
 
-import Network.Ipv4 as Ipv4 exposing (Ipv4)
-import Network.Wpa2Password as Wpa2Password exposing (Wpa2Password)
+import Network.Ipv4
+import Network.Wpa2Password
 
 
-wpa2Password : String -> Wpa2Password
+wpa2Password : String -> Network.Wpa2Password.Wpa2Password
 wpa2Password text =
-    case Wpa2Password.fromString text of
+    case Network.Wpa2Password.fromString text of
         Ok ok ->
             ok
 
@@ -17,9 +17,9 @@ wpa2Password text =
             unreachable 0
 
 
-ipv4 : String -> Ipv4
+ipv4 : String -> Network.Ipv4.Ipv4
 ipv4 text =
-    case Ipv4.fromString text of
+    case Network.Ipv4.fromString text of
         Ok ok ->
             ok
 

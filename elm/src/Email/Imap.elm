@@ -1,5 +1,7 @@
 module Email.Imap exposing
-    ( Fetched
+    ( Body
+    , BodyText(..)
+    , Fetched
     , Piece(..)
     , Response(..)
     , Status(..)
@@ -26,8 +28,8 @@ real text for the screen.
 -}
 
 import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes.Decode
+import Bytes.Encode
 import Char
 
 
@@ -256,15 +258,15 @@ quote text =
 bytesToString : Bytes -> String
 bytesToString bytes =
     let
-        step : ( Int, List Char ) -> BD.Decoder (BD.Step ( Int, List Char ) String)
+        step : ( Int, List Char ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List Char ) String)
         step ( left, chars ) =
             if left <= 0 then
-                BD.succeed (BD.Done (String.fromList (List.reverse chars)))
+                Bytes.Decode.succeed (Bytes.Decode.Done (String.fromList (List.reverse chars)))
 
             else
-                BD.map (\byte -> BD.Loop ( left - 1, Char.fromCode byte :: chars )) BD.unsignedInt8
+                Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, Char.fromCode byte :: chars )) Bytes.Decode.unsignedInt8
     in
-    BD.decode (BD.loop ( Bytes.width bytes, [] ) step) bytes |> Maybe.withDefault ""
+    Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width bytes, [] ) step) bytes |> Maybe.withDefault ""
 
 
 {-| A byte string as the text it holds, if that is valid UTF-8, or else as it is
@@ -280,11 +282,11 @@ displayText byteString =
             bytes : Bytes
             bytes =
                 String.toList byteString
-                    |> List.map (\c -> BE.unsignedInt8 (Char.toCode c))
-                    |> BE.sequence
-                    |> BE.encode
+                    |> List.map (\c -> Bytes.Encode.unsignedInt8 (Char.toCode c))
+                    |> Bytes.Encode.sequence
+                    |> Bytes.Encode.encode
         in
-        BD.decode (BD.string (Bytes.width bytes)) bytes |> Maybe.withDefault byteString
+        Bytes.Decode.decode (Bytes.Decode.string (Bytes.width bytes)) bytes |> Maybe.withDefault byteString
 
 
 
@@ -475,33 +477,102 @@ displayDate date =
 -- MESSAGE TEXT
 
 
+{-| What there is to show of a message: its text, and the names of the files with it.
+-}
+type alias Body =
+    { text : BodyText, attachments : List String }
+
+
+type BodyText
+    = PlainText String
+    | Html String
+    | NoText
+
+
 {-| The text of a message: its headers (Content-Type and Content-Transfer-Encoding are
 what matter) and its body, as byte strings. For a message in parts, the first plain
-text part, or else the first HTML part with its tags taken out.
+text part with anything in it, or else the first HTML part.
 -}
-decodeBody : List ( String, String ) -> String -> String
+decodeBody : List ( String, String ) -> String -> Body
 decodeBody headers body =
     let
-        parts : List ( Bool, String )
+        parts : List Part
         parts =
             leaves headers body
+
+        first : (Part -> Maybe String) -> Maybe String
+        first get =
+            List.filterMap get parts
+                |> List.map String.trim
+                |> List.filter (\text -> not (String.isEmpty text))
+                |> List.head
     in
-    case List.filter Tuple.first parts of
-        ( _, text ) :: _ ->
-            String.trim text
+    { text =
+        case first plainPart of
+            Just text ->
+                PlainText text
 
-        [] ->
-            case parts of
-                ( _, html ) :: _ ->
-                    String.trim (stripHtml html)
+            Nothing ->
+                case first htmlPart of
+                    Just html ->
+                        Html html
 
-                [] ->
-                    "(This message has no text.)"
+                    Nothing ->
+                        NoText
+    , attachments =
+        List.filterMap
+            (\part ->
+                case part of
+                    Attachment name ->
+                        Just name
+
+                    PlainPart _ ->
+                        Nothing
+
+                    HtmlPart _ ->
+                        Nothing
+            )
+            parts
+    }
 
 
-{-| The text parts, in order, each with whether it is plain text (not HTML).
+{-| A part of a message with no parts of its own.
 -}
-leaves : List ( String, String ) -> String -> List ( Bool, String )
+type Part
+    = PlainPart String
+    | HtmlPart String
+    | Attachment String
+
+
+plainPart : Part -> Maybe String
+plainPart part =
+    case part of
+        PlainPart text ->
+            Just text
+
+        HtmlPart _ ->
+            Nothing
+
+        Attachment _ ->
+            Nothing
+
+
+htmlPart : Part -> Maybe String
+htmlPart part =
+    case part of
+        HtmlPart html ->
+            Just html
+
+        PlainPart _ ->
+            Nothing
+
+        Attachment _ ->
+            Nothing
+
+
+{-| The parts that have no parts of their own, in order: text, and files with a name.
+-}
+leaves : List ( String, String ) -> String -> List Part
 leaves headers body =
     let
         contentType : String
@@ -512,6 +583,10 @@ leaves headers body =
 
                 value ->
                     value
+
+        disposition : String
+        disposition =
+            headerValue "content-disposition" headers
 
         kind : String
         kind =
@@ -533,7 +608,7 @@ leaves headers body =
             Nothing ->
                 []
 
-    else if String.startsWith "text/" kind && not (String.contains "attachment" (String.toLower (headerValue "content-disposition" headers))) then
+    else if String.startsWith "text/" kind && not (String.contains "attachment" (String.toLower disposition)) then
         let
             decoded : String
             decoded =
@@ -547,10 +622,25 @@ leaves headers body =
                     _ ->
                         body
         in
-        [ ( kind == "text/plain", displayText (String.replace "\u{000D}\n" "\n" decoded) ) ]
+        [ displayText (String.replace "\u{000D}\n" "\n" decoded)
+            |> (if kind == "text/html" then
+                    HtmlPart
+
+                else
+                    PlainPart
+               )
+        ]
 
     else
-        []
+        case ( parameter "filename" disposition, parameter "name" contentType ) of
+            ( Just name, _ ) ->
+                [ Attachment (displayHeader name) ]
+
+            ( Nothing, Just name ) ->
+                [ Attachment (displayHeader name) ]
+
+            ( Nothing, Nothing ) ->
+                []
 
 
 {-| The value of a `name=value` or `name="value"` parameter of a header.
@@ -616,104 +706,6 @@ dropLineEnd part =
 
         Nothing ->
             part
-
-
-{-| Plain text from HTML: tags removed (a `<br>` or the end of a paragraph is a line
-break), what's in `<style>` and `<script>` dropped, and the common entities decoded.
--}
-stripHtml : String -> String
-stripHtml html =
-    let
-        go : List Char -> Bool -> List Char -> List Char
-        go chars inTag acc =
-            case chars of
-                [] ->
-                    List.reverse acc
-
-                '<' :: rest ->
-                    let
-                        tag : String
-                        tag =
-                            takeWhile (\c -> c /= '>') rest |> String.fromList |> String.toLower
-                    in
-                    if String.startsWith "style" tag || String.startsWith "script" tag then
-                        go (skipPast (String.left 5 tag |> (\t -> "</" ++ t)) rest) False acc
-
-                    else if String.startsWith "br" tag || String.startsWith "/p" tag || String.startsWith "/div" tag || String.startsWith "/tr" tag || String.startsWith "/h" tag then
-                        go rest True ('\n' :: acc)
-
-                    else
-                        go rest True acc
-
-                '>' :: rest ->
-                    go rest False acc
-
-                c :: rest ->
-                    if inTag then
-                        go rest True acc
-
-                    else
-                        go rest False (c :: acc)
-    in
-    go (String.toList html) False []
-        |> String.fromList
-        |> String.replace "&nbsp;" " "
-        |> String.replace "&lt;" "<"
-        |> String.replace "&gt;" ">"
-        |> String.replace "&quot;" "\""
-        |> String.replace "&#39;" "'"
-        |> String.replace "&amp;" "&"
-        |> String.lines
-        |> List.map String.trim
-        |> List.foldr
-            (\line acc ->
-                case acc of
-                    "" :: _ ->
-                        if line == "" then
-                            acc
-
-                        else
-                            line :: acc
-
-                    _ ->
-                        line :: acc
-            )
-            []
-        |> String.join "\n"
-
-
-{-| What follows the first `closing` (like `</style`) in the chars after a tag's `<`,
-and its `>`.
--}
-skipPast : String -> List Char -> List Char
-skipPast closing chars =
-    let
-        text : String
-        text =
-            String.fromList chars
-    in
-    case String.indexes closing (String.toLower text) |> List.head of
-        Just at ->
-            String.dropLeft at text
-                |> String.toList
-                |> dropThrough '>'
-
-        Nothing ->
-            []
-
-
-dropThrough : Char -> List Char -> List Char
-dropThrough char chars =
-    case chars of
-        [] ->
-            []
-
-        first :: rest ->
-            if first == char then
-                rest
-
-            else
-                dropThrough char rest
 
 
 

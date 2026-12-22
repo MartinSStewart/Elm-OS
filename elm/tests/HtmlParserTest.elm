@@ -1,7 +1,7 @@
 module HtmlParserTest exposing (suite)
 
 import Expect
-import HtmlParser exposing (Node(..))
+import HtmlParser
 import Test exposing (Test)
 
 
@@ -13,16 +13,16 @@ type Plain
     | C String
 
 
-plain : Node -> Plain
+plain : HtmlParser.Node -> Plain
 plain node =
     case node of
-        Element name attributes children ->
+        HtmlParser.Element name attributes children ->
             E name (HtmlParser.attributeList attributes) (List.map plain children)
 
-        Text text ->
+        HtmlParser.Text text ->
             T text
 
-        Comment text ->
+        HtmlParser.Comment text ->
             C text
 
 
@@ -81,14 +81,14 @@ suite =
         ]
 
 
-hasClassB : Node -> Bool
+hasClassB : HtmlParser.Node -> Bool
 hasClassB node =
     case node of
-        Element _ attributes _ ->
+        HtmlParser.Element _ attributes _ ->
             HtmlParser.getAttribute "class" attributes |> Maybe.withDefault "" |> String.words |> List.member "b"
 
-        Text _ ->
+        HtmlParser.Text _ ->
             False
 
-        Comment _ ->
+        HtmlParser.Comment _ ->
             False

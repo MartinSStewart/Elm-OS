@@ -12,6 +12,8 @@ app keeps such types in `<App>/Types.elm`, not in `<App>.elm`.
 -}
 
 import AsciiCollab.Types
+import Blogs.Types
+import Bluesky.Types
 import Calculator.Types
 import Code.Types
 import DebugInfo.Types
@@ -20,6 +22,7 @@ import Email.Types
 import HackerNews.Types
 import History.Types
 import Install.Types
+import Lichess.Types
 import MidiViewer.Types
 import ModelViewer.Types
 import Network.Types
@@ -65,12 +68,17 @@ type UiId
     | ModelViewer ModelViewer.Types.UiId
     | MidiViewer MidiViewer.Types.UiId
     | VectorEditor VectorEditor.Types.UiId
+    | Lichess Lichess.Types.UiId
+    | Bluesky Bluesky.Types.UiId
+    | Blogs Blogs.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
     | Lazy LazyKey
     | AppListOverlay
     | AppListStart App
+      -- What is typed in the app list, to find an app: nothing to click, only its text's place.
+    | AppListText
     | DummyId
     | CloseApp App
 
@@ -96,6 +104,9 @@ type App
     | DebugApp
     | NetworkApp
     | WeatherApp
+    | LichessApp
+    | BlueskyApp
+    | BlogsApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

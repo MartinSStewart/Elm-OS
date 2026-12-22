@@ -24,9 +24,9 @@ place. So drawing an image never sends anything that the texture has already.
 -}
 
 import Array exposing (Array)
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Bytes.Encode
 import FlatArray exposing (FlatArray)
 
 
@@ -64,7 +64,7 @@ chunkSize =
 chunkFromPixels : Array Int -> Chunk
 chunkFromPixels pixels =
     { hash = hash pixels
-    , pixels = BE.encode (BE.sequence (List.map (BE.unsignedInt32 BE) (Array.toList pixels)))
+    , pixels = Bytes.Encode.encode (Bytes.Encode.sequence (List.map (Bytes.Encode.unsignedInt32 Bytes.BE) (Array.toList pixels)))
     }
 
 
@@ -72,14 +72,14 @@ chunkFromPixels pixels =
 -}
 chunkPixels : Chunk -> Array Int
 chunkPixels chunk =
-    BD.decode
-        (BD.loop ( chunkSize * chunkSize, [] )
+    Bytes.Decode.decode
+        (Bytes.Decode.loop ( chunkSize * chunkSize, [] )
             (\( n, pixels ) ->
                 if n <= 0 then
-                    BD.succeed (BD.Done (List.reverse pixels))
+                    Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse pixels))
 
                 else
-                    BD.map (\pixel -> BD.Loop ( n - 1, pixel :: pixels )) (BD.unsignedInt32 BE)
+                    Bytes.Decode.map (\pixel -> Bytes.Decode.Loop ( n - 1, pixel :: pixels )) (Bytes.Decode.unsignedInt32 Bytes.BE)
             )
         )
         chunk.pixels

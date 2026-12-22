@@ -2,7 +2,6 @@ module LevelPopup exposing (view)
 
 {-| The slider that shows for a few seconds at the bottom of the screen when a key
 changes the screen's brightness (Brightness.elm) or the sound's volume (SoundVolume.elm).
-
 -}
 
 import Color
@@ -11,10 +10,10 @@ import Duration
 import Sprite
 import Time
 import Ui
-import Units exposing (UiPixels)
+import Units
 
 
-sliderSize : Coord UiPixels
+sliderSize : Coord Units.UiPixels
 sliderSize =
     Coord.xy 300 48
 
@@ -27,7 +26,7 @@ outlineSize =
 {-| Where to put it in a window of this size, and the popup: nothing once 5 seconds have
 passed since `lastAdjusted`. `level` is 0 to 1; `text` is written on the slider's handle.
 -}
-view : Coord UiPixels -> Time.Posix -> { lastAdjusted : Time.Posix, level : Float, text : String } -> ( Coord UiPixels, Ui.Element id )
+view : Coord Units.UiPixels -> Time.Posix -> { lastAdjusted : Time.Posix, level : Float, text : String } -> ( Coord Units.UiPixels, Ui.Element id )
 view windowSize time { lastAdjusted, level, text } =
     let
         t =

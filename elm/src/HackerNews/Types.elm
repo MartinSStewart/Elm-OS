@@ -9,11 +9,19 @@ type PostId
     = PostId String
 
 
-{-| A post on the front page, with how many comments it has.
+{-| A post, as the front page and the post's own page have it. `url` is the page it links
+to, if that isn't on Hacker News itself, and `site` that page's site (`example.com`).
+`points` and `author` are missing for a job. `age` is how old it was when it was fetched
+(`3 hours ago`).
 -}
 type alias Post =
     { id : PostId
     , title : String
+    , url : Maybe String
+    , site : Maybe String
+    , points : Maybe Int
+    , author : Maybe String
+    , age : Maybe String
     , comments : Int
     }
 
@@ -48,6 +56,9 @@ type UiId
     | PostsViewport
     | CommentsViewport PostId
     | BackButton
+    | RefreshButton
+    | MorePostsButton
     | CommentToggle Int
-      -- A link in a comment: which one is found from where the mouse is (Ui.linkAt).
+      -- A link in a text (a comment, or a post's site or title): which one is found from
+      -- where the mouse is (Ui.linkAt).
     | CommentLink

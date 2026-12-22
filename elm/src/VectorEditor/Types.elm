@@ -29,3 +29,6 @@ type UiId
       -- A saved drawing, by its name: opens it.
     | SavedButton String
     | DeleteSavedButton String
+      -- A place in code where the open drawing is used, by its place in the list.
+    | UsagesViewport
+    | UsageButton Int

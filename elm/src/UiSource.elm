@@ -15,19 +15,19 @@ functions of two and three arguments. Nothing in elm/src calls them.
 
 -}
 
-import Ui exposing (Element)
+import Ui
 
 
-at1 : String -> Int -> String -> (a -> Element id) -> a -> Element id
+at1 : String -> Int -> String -> (a -> Ui.Element id) -> a -> Ui.Element id
 at1 module_ line function f a =
     Ui.sourced { module_ = module_, line = line, function = function } (f a)
 
 
-at2 : String -> Int -> String -> (a -> b -> Element id) -> a -> b -> Element id
+at2 : String -> Int -> String -> (a -> b -> Ui.Element id) -> a -> b -> Ui.Element id
 at2 module_ line function f a b =
     Ui.sourced { module_ = module_, line = line, function = function } (f a b)
 
 
-at3 : String -> Int -> String -> (a -> b -> c -> Element id) -> a -> b -> c -> Element id
+at3 : String -> Int -> String -> (a -> b -> c -> Ui.Element id) -> a -> b -> c -> Ui.Element id
 at3 module_ line function f a b c =
     Ui.sourced { module_ = module_, line = line, function = function } (f a b c)

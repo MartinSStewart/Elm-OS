@@ -25,8 +25,8 @@ the shape's own edge rather than a neighbour or nothing.
 import Assets.Fonts
 import Bitwise
 import ByteWords
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Encode as BE
+import Bytes exposing (Bytes)
+import Bytes.Encode
 import FlatArray exposing (FlatArray)
 import LargeData
 import Sprites
@@ -83,7 +83,7 @@ notoSans rle =
     { left = 0
     , top = 0
     , width = width
-    , pixels = BE.encode (BE.sequence (List.reverse (chunks words size total 0 { at = 0, zeros = 0 } [])))
+    , pixels = Bytes.Encode.encode (Bytes.Encode.sequence (List.reverse (chunks words size total 0 { at = 0, zeros = 0 } [])))
     }
 
 
@@ -95,7 +95,7 @@ chunkWords =
 {-| The atlas's pixels from `out` on, as chunks (last first), from where `state` has got
 to in the run-length coded bytes.
 -}
-chunks : FlatArray Int -> Int -> Int -> Int -> { at : Int, zeros : Int } -> List BE.Encoder -> List BE.Encoder
+chunks : FlatArray Int -> Int -> Int -> Int -> { at : Int, zeros : Int } -> List Bytes.Encode.Encoder -> List Bytes.Encode.Encoder
 chunks words size total out state done =
     if out >= total then
         done
@@ -105,18 +105,18 @@ chunks words size total out state done =
             ( chunk, after ) =
                 chunkOf words size (min chunkWords ((total - out) // 4)) state []
         in
-        chunks words size total (out + 4 * chunkWords) after (BE.bytes (BE.encode (BE.sequence (List.reverse chunk))) :: done)
+        chunks words size total (out + 4 * chunkWords) after (Bytes.Encode.bytes (Bytes.Encode.encode (Bytes.Encode.sequence (List.reverse chunk))) :: done)
 
 
 {-| `left` more words of pixels, each four pixels, the first the lowest byte.
 -}
-chunkOf : FlatArray Int -> Int -> Int -> { at : Int, zeros : Int } -> List BE.Encoder -> ( List BE.Encoder, { at : Int, zeros : Int } )
+chunkOf : FlatArray Int -> Int -> Int -> { at : Int, zeros : Int } -> List Bytes.Encode.Encoder -> ( List Bytes.Encode.Encoder, { at : Int, zeros : Int } )
 chunkOf words size left state done =
     if left <= 0 then
         ( done, state )
 
     else if state.zeros >= 4 then
-        chunkOf words size (left - 1) { state | zeros = state.zeros - 4 } (BE.unsignedInt32 LE 0 :: done)
+        chunkOf words size (left - 1) { state | zeros = state.zeros - 4 } (Bytes.Encode.unsignedInt32 Bytes.LE 0 :: done)
 
     else
         let
@@ -132,7 +132,7 @@ chunkOf words size left state done =
             ( highest, s3 ) =
                 next words size s2
         in
-        chunkOf words size (left - 1) s3 (BE.unsignedInt32 LE (lowest + 256 * low + 65536 * high + 16777216 * highest) :: done)
+        chunkOf words size (left - 1) s3 (Bytes.Encode.unsignedInt32 Bytes.LE (lowest + 256 * low + 65536 * high + 16777216 * highest) :: done)
 
 
 {-| The next pixel.
@@ -221,10 +221,10 @@ pixelFont file =
     , top = 0
     , width = cellsWidth
     , pixels =
-        BE.encode
-            (BE.sequence
+        Bytes.Encode.encode
+            (Bytes.Encode.sequence
                 (List.concatMap
-                    (\y -> List.map (\x -> BE.unsignedInt8 (cover x y)) (List.range 0 (cellsWidth - 1)))
+                    (\y -> List.map (\x -> Bytes.Encode.unsignedInt8 (cover x y)) (List.range 0 (cellsWidth - 1)))
                     (List.range 0 (cellsHeight - 1))
                 )
             )

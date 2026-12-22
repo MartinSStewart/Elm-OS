@@ -1,6 +1,6 @@
 module UiLazyTest exposing (suite)
 
-import Coord
+import Coord exposing (Coord)
 import Expect
 import Sprite
 import Test exposing (Test)
@@ -44,7 +44,7 @@ window lazyCache texts title =
         ]
 
 
-screen : Coord.Coord Units.DevicePixels
+screen : Coord Units.DevicePixels
 screen =
     Coord.xy 1280 800
 

@@ -1,6 +1,6 @@
 module UiScrollTest exposing (suite)
 
-import Coord
+import Coord exposing (Coord)
 import Duration
 import Expect
 import Interned
@@ -138,7 +138,7 @@ suite =
                             }
                             (Ui.triangles { size = Coord.xy 100 1000, triangles = [] })
 
-                    after : Int -> Coord.Coord Units.UiPixels -> Ui.Model () -> Ui.Model ()
+                    after : Int -> Coord Units.UiPixels -> Ui.Model () -> Ui.Model ()
                     after n mouse model =
                         List.foldl
                             (\_ m ->

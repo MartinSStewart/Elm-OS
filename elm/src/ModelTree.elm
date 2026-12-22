@@ -79,9 +79,9 @@ import Array exposing (Array)
 import Bytes exposing (Bytes)
 import Date exposing (Date)
 import Dict exposing (Dict)
-import Interned exposing (Interner)
-import Json.Decode as D
-import Json.Encode as E
+import Interned
+import Json.Decode
+import Json.Encode
 import Kv exposing (Kv)
 import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
@@ -447,9 +447,9 @@ date put value =
     TextNode (Date.toIsoString value) (\text -> Date.fromIsoString (String.trim text) |> Result.toMaybe |> Maybe.map (apply put))
 
 
-json : Tree E.Value root
+json : Tree Json.Encode.Value root
 json put value =
-    TextNode (E.encode 0 value) (\text -> D.decodeString D.value text |> Result.toMaybe |> Maybe.map (apply put))
+    TextNode (Json.Encode.encode 0 value) (\text -> Json.Decode.decodeString Json.Decode.value text |> Result.toMaybe |> Maybe.map (apply put))
 
 
 quantity : Tree number root -> Tree (Quantity number units) root
@@ -560,7 +560,7 @@ seqSet tree put values =
 {-| An Interner's values, by id. They can't be changed here: others refer to them by id,
 and a changed one could become equal to another.
 -}
-interner : Tree a root -> Tree (Interner a) root
+interner : Tree a root -> Tree (Interned.Interner a) root
 interner tree put values =
     ItemsNode "Interner"
         (Interned.size values)

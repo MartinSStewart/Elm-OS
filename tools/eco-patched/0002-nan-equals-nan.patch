@@ -1,4 +1,4 @@
-From f69404eda384a33e80bcba9f22bcf3e288d3e359 Mon Sep 17 00:00:00 2001
+From 4865855e3f0bd53a014d86c9c8ec15e947e9a425 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 19 Dec 2026 10:06:56 +0000
 Subject: [PATCH 2/2] Make NaN equal NaN for Float == and /=
@@ -399,7 +399,7 @@ index 09b441eb..2785c26f 100644
  
  ## Hardware cost
 diff --git a/design_docs/invariants.csv b/design_docs/invariants.csv
-index 897cefbb..cfec8ed1 100644
+index 225afb78..d2f174d0 100644
 --- a/design_docs/invariants.csv
 +++ b/design_docs/invariants.csv
 @@ -725,7 +725,7 @@ CGEN_082;MLIR_Codegen;ConstantThunkFolding;enforced;Constant-thunk folding (plan

@@ -11,12 +11,12 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import Code.Annotate
-import Compiler.Checker as Checker
-import Compiler.Core.Annotation as A
-import Compiler.IR.Canonical.Interface as I
-import Compiler.Parse.Module as Parse
+import Compiler.Checker
+import Compiler.Core.Annotation
+import Compiler.IR.Canonical.Interface
+import Compiler.Parse.Module
 import Dict exposing (Dict)
-import Extra.Base64 as Base64
+import Extra.Base64
 import Formatter
 import Generated.PackageInterfaces
 
@@ -43,7 +43,7 @@ type alias Checked =
     , imports : List String
     , problems : List Problem
     , inferred : Dict String Code.Annotate.Inferred
-    , fields : List Checker.FieldSite
+    , fields : List Compiler.Checker.FieldSite
     }
 
 
@@ -69,7 +69,7 @@ check job =
         text =
             Formatter.flat job.text
 
-        ifaces : Dict String I.Interface
+        ifaces : Dict String Compiler.IR.Canonical.Interface.Interface
         ifaces =
             List.foldl
                 (\( name, encoded ) acc ->
@@ -85,16 +85,16 @@ check job =
 
         ( result, fields ) =
             if job.fields then
-                Checker.checkWithFields Parse.Application applicationPackage ifaces text
+                Compiler.Checker.checkWithFields Compiler.Parse.Module.Application applicationPackage ifaces text
 
             else
-                ( Checker.check Parse.Application applicationPackage ifaces text, [] )
+                ( Compiler.Checker.check Compiler.Parse.Module.Application applicationPackage ifaces text, [] )
     in
     { hash = textHash job.text
     , interface =
         case result.interface of
             Just interface ->
-                Bytes.Encode.encode (Checker.encodeInterface interface)
+                Bytes.Encode.encode (Compiler.Checker.encodeInterface interface)
 
             Nothing ->
                 Bytes.Encode.encode (Bytes.Encode.sequence [])
@@ -113,27 +113,27 @@ check job =
 
 {-| An interface `check` encoded; `Nothing` for an empty one (a module with problems).
 -}
-decodeInterface : Bytes -> Maybe I.Interface
+decodeInterface : Bytes -> Maybe Compiler.IR.Canonical.Interface.Interface
 decodeInterface encoded =
     if Bytes.width encoded == 0 then
         Nothing
 
     else
-        Bytes.Decode.decode Checker.decodeInterface encoded
+        Bytes.Decode.decode Compiler.Checker.decodeInterface encoded
 
 
 {-| The package an application's modules are in, as eco names it.
 -}
 applicationPackage : ( String, String )
 applicationPackage =
-    Checker.packageName "author" "project"
+    Compiler.Checker.packageName "author" "project"
 
 
-packageInterfaces : Dict String I.Interface
+packageInterfaces : Dict String Compiler.IR.Canonical.Interface.Interface
 packageInterfaces =
     List.foldl
         (\( module_, encoded ) acc ->
-            case Bytes.Decode.decode Checker.decodeInterface (Base64.toBytes encoded) of
+            case Bytes.Decode.decode Compiler.Checker.decodeInterface (Extra.Base64.toBytes encoded) of
                 Just interface ->
                     Dict.insert module_ interface acc
 
@@ -144,10 +144,10 @@ packageInterfaces =
         Generated.PackageInterfaces.interfaces
 
 
-toProblem : Checker.Problem -> Problem
+toProblem : Compiler.Checker.Problem -> Problem
 toProblem problem =
     let
-        (A.Region (A.Position startLine startColumn) (A.Position endLine endColumn)) =
+        (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position startLine startColumn) (Compiler.Core.Annotation.Position endLine endColumn)) =
             problem.region
     in
     { title = problem.title

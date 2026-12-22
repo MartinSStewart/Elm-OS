@@ -25,7 +25,8 @@
 //! next time (programs/current is removed: an older build may not speak this host's
 //! protocol). The Model, its log and the builds stay. But the Model has to come through
 //! (`disk_build_choice`): a build the disk runs whose Model the stick's build can't read
-//! (types changed on that computer, or a newer version than the stick's) stays when it
+//! (types that none of the stick's frozen versions has, such as those of a migration made
+//! on that computer or of a draft, or a newer version than the stick's) stays when it
 //! speaks this host's protocol, and otherwise the update is refused before anything is
 //! written, as the stick's build would start Elm OS afresh.
 //!
@@ -947,6 +948,9 @@ struct StickProgram {
     host_version: String,
     model_version: Option<u64>,
     structure: Option<String>,
+    /// Each frozen version's structure (wire's version-structures): which saved Models
+    /// its build migrates. None from an image made before it was there.
+    versions: Option<String>,
 }
 
 /// What an update does with the build an installed disk runs (its programs/current).
@@ -975,6 +979,7 @@ fn check_disk_build(data_dev: &str) -> Result<Option<String>, String> {
         host_version: std::fs::read_to_string("/etc/elmos/host-version").unwrap_or_default().trim().to_owned(),
         model_version: std::fs::read_to_string("/etc/elmos/model-version").ok().and_then(|v| v.trim().parse().ok()),
         structure: std::fs::read_to_string("/etc/elmos/model-structure").ok(),
+        versions: std::fs::read_to_string("/etc/elmos/version-structures").ok(),
     };
     match disk_build_choice(current.as_deref(), manifest.as_deref(), &stick)? {
         DiskBuild::Drop => Ok(None),
@@ -996,9 +1001,22 @@ fn disk_build_choice(current: Option<&str>, manifest: Option<&str>, stick: &Stic
     if structure.is_some() && structure == stick.structure.as_deref().and_then(crate::build::structure_line) {
         return Ok(DiskBuild::Drop);
     }
-    let types_changed = manifest.get("typesChanged").and_then(|v| v.as_bool()) == Some(true);
     let version = manifest.get("modelVersion").and_then(|v| v.as_u64());
     let newer = matches!((version, stick.model_version), (Some(v), Some(s)) if v > s);
+    // By the frozen versions' structures when the stick has them: a build's typesChanged
+    // said false for a build made on top of one with types of its own (fixed in build.rs
+    // 2026-12-21, but such builds are on disks), and a draft's version number may be one a
+    // later commit froze with other types. Either reset the Model on 2026-12-21.
+    let types_changed = match (&structure, &stick.structure, &stick.versions) {
+        (Some(_), Some(reader), Some(versions)) => {
+            let saved = manifest.get("modelStructure").and_then(|v| v.as_str()).unwrap_or_default();
+            if crate::build::reads_model_of(reader, versions, saved) {
+                return Ok(DiskBuild::Drop);
+            }
+            !newer
+        }
+        _ => manifest.get("typesChanged").and_then(|v| v.as_bool()) == Some(true),
+    };
     if !types_changed && !newer {
         return Ok(DiskBuild::Drop);
     }
@@ -1154,7 +1172,12 @@ mod tests {
     const GIB: u64 = 1 << 30;
 
     fn stick() -> StickProgram {
-        StickProgram { host_version: "host2".into(), model_version: Some(13), structure: Some("13\nstructure;stick\nroot=@0\n".into()) }
+        StickProgram {
+            host_version: "host2".into(),
+            model_version: Some(13),
+            structure: Some("13\nstructure;stick\nroot=@0\n".into()),
+            versions: Some("12 structure;old\n13 structure;stick\n".into()),
+        }
     }
 
     fn manifest(host: &str, version: u64, structure: &str, types_changed: bool) -> String {
@@ -1196,6 +1219,24 @@ mod tests {
         let m = manifest("host1", 14, "structure;newer", false);
         let why = disk_build_choice(Some("bbbb"), Some(&m), &stick()).unwrap_err();
         assert!(why.contains("version 14") && why.contains("version 13"), "{why}");
+    }
+
+    #[test]
+    fn update_goes_by_the_types_not_the_flag() {
+        // 2026-12-21: a build made on top of one with types of its own said typesChanged
+        // false, with the number of a version the stick froze with other types.
+        let m = manifest("host1", 13, "structure;draft", false);
+        let why = disk_build_choice(Some("local-aaaa\n"), Some(&m), &stick()).unwrap_err();
+        assert!(why.contains("local-aaaa"), "{why}");
+        let m = manifest("host2", 12, "structure;draft", false);
+        assert_eq!(disk_build_choice(Some("local-aaaa\n"), Some(&m), &stick()), Ok(DiskBuild::Keep("local-aaaa".into())));
+        // Said true, but of version 12's very types (a local build that was later committed).
+        let m = manifest("host1", 12, "structure;old", true);
+        assert_eq!(disk_build_choice(Some("local-aaaa\n"), Some(&m), &stick()), Ok(DiskBuild::Drop));
+        // A stick from before version-structures goes by the flag.
+        let old = StickProgram { versions: None, ..stick() };
+        let m = manifest("host1", 13, "structure;draft", false);
+        assert_eq!(disk_build_choice(Some("local-aaaa\n"), Some(&m), &old), Ok(DiskBuild::Drop));
     }
 
     #[test]

@@ -11,16 +11,16 @@ their left, or the same as the ones above them.
 -}
 
 import Array exposing (Array)
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Encode as BE
-import Image exposing (Pixels)
+import Bytes exposing (Bytes)
+import Bytes.Encode
+import Image
 import WebP
 
 
 {-| The WebP file of the pixels (each 0xRRGGBBAA, row by row; at most 16384 across and
 down).
 -}
-encode : Pixels -> Bytes
+encode : Image.Pixels -> Bytes
 encode picture =
     let
         argb : Array Int
@@ -80,14 +80,14 @@ encode picture =
         pad =
             List.repeat (modBy 2 size) 0
     in
-    BE.encode
-        (BE.sequence
-            [ BE.string "RIFF"
-            , BE.unsignedInt32 LE (4 + 8 + size + List.length pad)
-            , BE.string "WEBP"
-            , BE.string "VP8L"
-            , BE.unsignedInt32 LE size
-            , BE.sequence (List.map BE.unsignedInt8 (data ++ pad))
+    Bytes.Encode.encode
+        (Bytes.Encode.sequence
+            [ Bytes.Encode.string "RIFF"
+            , Bytes.Encode.unsignedInt32 Bytes.LE (4 + 8 + size + List.length pad)
+            , Bytes.Encode.string "WEBP"
+            , Bytes.Encode.string "VP8L"
+            , Bytes.Encode.unsignedInt32 Bytes.LE size
+            , Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 (data ++ pad))
             ]
         )
 

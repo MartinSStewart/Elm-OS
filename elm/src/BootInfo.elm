@@ -6,6 +6,8 @@ module BootInfo exposing
     , Image
     , Input(..)
     , Model
+    , batteryLow
+    , batteryText
     , bootRows
     , buildText
     , clockText
@@ -508,7 +510,7 @@ battery files =
         case status of
             "Charging" ->
                 if haveAmounts && sum .rate > 0 then
-                    max 0 (sum .full - sum .now) / sum .rate |> Duration.seconds |> Just |> Charging
+                    max 0 (sum .full - sum .now) / sum .rate |> Duration.hours |> Just |> Charging
 
                 else
                     Charging Nothing
@@ -518,7 +520,7 @@ battery files =
 
             "Discharging" ->
                 if haveAmounts && sum .rate > 0 then
-                    sum .now / sum .rate |> Duration.seconds |> Just |> Discharging
+                    sum .now / sum .rate |> Duration.hours |> Just |> Discharging
 
                 else
                     Discharging Nothing
@@ -530,6 +532,88 @@ battery files =
 
 
 -- WHAT THE OVERLAY SHOWS
+
+
+{-| Like "85%, 3 h 20 min left", "85%, full in 50 min" or "100%". Nothing without a battery.
+-}
+batteryText : Model -> Maybe String
+batteryText model =
+    case model.battery of
+        Just info ->
+            case info.percent of
+                Just percent ->
+                    Just
+                        (String.fromInt (round percent)
+                            ++ "%"
+                            ++ (case info.status of
+                                    Charging (Just time) ->
+                                        ", full in " ++ durationText time
+
+                                    Charging Nothing ->
+                                        ", charging"
+
+                                    Discharging (Just time) ->
+                                        ", " ++ durationText time ++ " left"
+
+                                    Discharging Nothing ->
+                                        ", not charging"
+
+                                    FullyCharged ->
+                                        ""
+
+                                    BatteryStatusUnknown ->
+                                        ""
+                               )
+                        )
+
+                Nothing ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| To the nearest 5 minutes: it follows the power used from one moment to the next, so
+minutes would keep changing.
+-}
+durationText : Duration -> String
+durationText duration =
+    let
+        minutes : Int
+        minutes =
+            5 * round (Duration.inMinutes duration / 5) |> max 5
+    in
+    if minutes < 60 then
+        String.fromInt minutes ++ " min"
+
+    else if modBy 60 minutes == 0 then
+        String.fromInt (minutes // 60) ++ " h"
+
+    else
+        String.fromInt (minutes // 60) ++ " h " ++ String.fromInt (modBy 60 minutes) ++ " min"
+
+
+{-| Whether the computer runs on a battery that is nearly empty.
+-}
+batteryLow : Model -> Bool
+batteryLow model =
+    case model.battery of
+        Just info ->
+            case info.status of
+                Discharging _ ->
+                    Maybe.withDefault 100 info.percent <= 10
+
+                Charging _ ->
+                    False
+
+                FullyCharged ->
+                    False
+
+                BatteryStatusUnknown ->
+                    False
+
+        Nothing ->
+            False
 
 
 {-| The start of the boot image's SHA-256, enough to tell builds apart, and which file

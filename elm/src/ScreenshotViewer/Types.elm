@@ -14,3 +14,6 @@ type UiId
     | ZoomOutButton
     | ActualSizeButton
     | FitButton
+    | DeleteButton
+    | PlayButton
+    | SeekBar

@@ -163,6 +163,23 @@ fn queue() -> std::sync::MutexGuard<'static, Queue> {
     QUEUE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether a build is being made or switched to.
+pub fn going() -> bool {
+    queue().building
+}
+
+/// Does `f` unless a build is going, and keeps one from starting until it is done, so `f`
+/// must be quick: update.rs removes old builds with this, which could be the one a build
+/// has just put on the disk. Says whether it did it.
+pub fn unless_going(f: impl FnOnce()) -> bool {
+    let q = queue();
+    if q.building {
+        return false;
+    }
+    f();
+    true
+}
+
 /// Starts a build on a thread of its own. One asked for while another is going waits
 /// for it, except that it stops that one's native half (see the top).
 pub fn request(modules: Vec<(String, String)>, running: Vec<(String, String)>) {
@@ -360,7 +377,6 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
     running("Writing the Model's codecs");
     run("Writing the Model's codecs", &mut wire_tool(&["--draft", "yes"]))?;
     let mut shape = read_shape()?;
-    let mut types_changed = false;
     if !same_types(&shape)? {
         // The running build's types, frozen, and a migration from them (see the top).
         let step = "Writing the migration from the running build's types";
@@ -397,8 +413,11 @@ fn quick_build(request: Request) -> Result<Quick, Failure> {
         if structure_line(&local) != structure_line(&running_structure) || structure_line(&local).is_none() {
             return Err(fail(step, "tools/wire froze the running build's types, but not as the running build has them."));
         }
-        types_changed = std::fs::read_to_string(wire.join("src/types-changed")).unwrap_or_default().trim() != "no";
     }
+    // Against the newest frozen version, not the running build: a build on top of one
+    // with types of its own has the same types as it, so needs no migration, but no
+    // version's build can read its Model either.
+    let types_changed = own_types(&shape);
 
     if !Path::new(elm::NODE).exists() {
         log!("build", "no {}: an older tools partition, so no quick build", elm::NODE);
@@ -793,17 +812,52 @@ fn same_types(shape: &Shape) -> Result<bool, Failure> {
 /// build's types are its own (a build made on the computer with a local migration), nor
 /// when these sources changed the types again after their newest version.
 fn migrates_by_versions(running: &str, ours: &str, versions: &str) -> bool {
-    let version = |text: &str| text.lines().next().and_then(|l| l.trim().parse::<u64>().ok());
-    let frozen = |v: u64| {
-        versions.lines().find_map(|l| {
-            let (k, structure) = l.split_once(' ')?;
-            (k.parse::<u64>().ok()? == v).then_some(structure.trim())
-        })
-    };
-    match (version(running), version(ours), structure_line(running), structure_line(ours)) {
+    match (structure_version(running), structure_version(ours), structure_line(running), structure_line(ours)) {
         (Some(from), Some(to), Some(running_structure), Some(our_structure)) => {
-            from < to && frozen(from) == Some(running_structure) && frozen(to) == Some(our_structure)
+            from < to && frozen_structure(versions, from) == Some(running_structure) && frozen_structure(versions, to) == Some(our_structure)
         }
+        _ => false,
+    }
+}
+
+/// Whether a build's Model types (`shape`) aren't those of the newest version frozen in
+/// its sources: a migration made on this computer, or a draft built on top of one. No
+/// build of any version can read its Model then, only one with these very types.
+fn own_types(shape: &Shape) -> bool {
+    let (Some(structure), Some(versions)) = (shape.structure.as_deref().and_then(structure_line), shape.versions.as_deref()) else {
+        return true;
+    };
+    let newest = versions.lines().filter_map(|l| l.split_once(' ')?.0.parse::<u64>().ok()).max();
+    newest.and_then(|v| frozen_structure(versions, v)) != Some(structure)
+}
+
+/// The version in a model-structure file: its first line (a draft's is one past the
+/// newest frozen version, which a later commit may freeze with other types).
+pub fn structure_version(text: &str) -> Option<u64> {
+    text.lines().next().and_then(|l| l.trim().parse::<u64>().ok())
+}
+
+/// The structure version `v` was frozen with, from a version-structures file
+/// ("<k> structure;..." a line).
+pub fn frozen_structure(versions: &str, v: u64) -> Option<&str> {
+    versions.lines().find_map(|l| {
+        let (k, structure) = l.split_once(' ')?;
+        (k.parse::<u64>().ok()? == v).then_some(structure.trim())
+    })
+}
+
+/// Whether a build with model-structure `reader`, and version-structures `versions`,
+/// reads the Model a build with model-structure `saved` saved, as Persist.elm does: of
+/// the very same types, or of the types a version up to its own was frozen with (the
+/// chain of migrations). A draft's or a local build's Model, whose version number
+/// claims types it hasn't got, isn't.
+pub fn reads_model_of(reader: &str, versions: &str, saved: &str) -> bool {
+    let Some(saved_structure) = structure_line(saved) else { return false };
+    if structure_line(reader) == Some(saved_structure) {
+        return true;
+    }
+    match (structure_version(reader), structure_version(saved)) {
+        (Some(ours), Some(theirs)) => theirs <= ours && frozen_structure(versions, theirs) == Some(saved_structure),
         _ => false,
     }
 }
@@ -1135,6 +1189,37 @@ mod tests {
         assert!(!migrates_by_versions("41\nstructure;0=b\n", "43\nstructure;0=d\n", versions));
         assert!(!migrates_by_versions("42\nstructure;0=c\n", "42\nstructure;0=c\n", ""));
         assert!(!migrates_by_versions("41\nstructure;0=b\n", "42\nstructure;0=c\n", ""));
+    }
+
+    #[test]
+    fn own_types_are_against_the_newest_version_not_the_running_build() {
+        let shape = |structure: &str| Shape {
+            named: String::new(),
+            structure: Some(structure.into()),
+            versions: Some("53 structure;0=a\n54 structure;0=b\n".into()),
+        };
+        assert!(!own_types(&shape("54\nstructure;0=b\n")));
+        // A draft (version 55) on top of version 54, which a later commit may freeze with
+        // other types: what happened 2026-12-21 (7ab6af4, a build made on top of a build
+        // with the same types of its own, said typesChanged false).
+        assert!(own_types(&shape("55\nstructure;0=x\n")));
+        assert!(own_types(&Shape { versions: None, ..shape("54\nstructure;0=b\n") }));
+    }
+
+    #[test]
+    fn a_model_is_read_by_its_types_not_its_version_number() {
+        let versions = "53 structure;0=a\n54 structure;0=b\n";
+        let reader = "54\nstructure;0=b\n";
+        assert!(reads_model_of(reader, versions, "54\nstructure;0=b\n"));
+        assert!(reads_model_of(reader, versions, "53\nstructure;0=a\n"));
+        // Its own types, whatever version it says.
+        assert!(reads_model_of("54\nstructure;0=x\n", versions, "53\nstructure;0=x\n"));
+        // A draft 54 (or a local build of 53) whose types the real 54 doesn't have.
+        assert!(!reads_model_of(reader, versions, "54\nstructure;0=x\n"));
+        assert!(!reads_model_of(reader, versions, "53\nstructure;0=x\n"));
+        // Newer than the reader.
+        assert!(!reads_model_of(reader, "55 structure;0=c\n", "55\nstructure;0=c\n"));
+        assert!(!reads_model_of(reader, versions, "no version\n"));
     }
 
     #[test]

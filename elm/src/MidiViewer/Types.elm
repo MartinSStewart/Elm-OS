@@ -32,3 +32,5 @@ type UiId
     | RollArea
     | TempoInput
     | DelayInput
+      -- Where the song is, along its length: the mouse moves it.
+    | SeekBar

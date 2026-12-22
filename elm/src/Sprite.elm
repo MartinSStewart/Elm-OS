@@ -1,5 +1,6 @@
 module Sprite exposing
-    ( Decoration(..)
+    ( ColorPicture(..)
+    , Decoration(..)
     , Font(..)
     , FontSize(..)
     , Sampling(..)
@@ -11,10 +12,10 @@ module Sprite exposing
     , asciiIndex
     , atlasRectangle
     , caretPositions
-    , chunkOf
     , circle
     , clipTo
     , colorAt
+    , colorPicture
     , customText
     , customTextSize
     , dotGrid
@@ -36,11 +37,14 @@ module Sprite exposing
     , textSize
     , toDevice
     , triangle
+    , wholeSprite
+    , withoutSpecks
     , wrap
     , wrapLines
     , wrapMarker
     , wrapSegments
     , wrapWithSize
+    , wrapWords
     )
 
 {-| Turning things into textured triangles for the render port, after town-collab's Sprite.
@@ -65,22 +69,27 @@ in the same places. Glyphs start at fractional pixels across; the atlas has each
 drawn at four quarter-pixel offsets, and the nearest is drawn (`sansRunWidth`). Down, each
 line's baseline is on a whole pixel, which the light hinting fits the glyphs to.
 
+Emoji in text are colour pictures (Emoji.elm), in the image texture like `image`'s, and the
+same in every font and colour: a bit bigger than the letters, in Noto Sans as wide as that
+takes, and in the pixel font cut to the characters they are.
+
 -}
 
 import Array exposing (Array)
 import Bounds exposing (Bounds)
-import Bytes exposing (Endianness(..))
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes
+import Bytes.Decode
+import Bytes.Encode
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
+import Emoji
 import FlatArray exposing (FlatArray)
 import Image exposing (Image)
 import NotoSans
-import Quantity exposing (Quantity(..))
+import Quantity exposing (Quantity)
 import Sprites
-import Units exposing (DevicePixels, UiPixels, UiScale)
+import Units
 
 
 {-| A corner of a triangle: where it is (in the triangle's units) and where it samples the atlas (atlas pixels).
@@ -117,6 +126,8 @@ type UvSpace
       -- Pixels of an image chunk (Image.elm), 0 to 32 across and down, before it has a
       -- place in the image texture: ImageCache.place gives it one (as `InImage`).
     | InChunk Image.Chunk
+      -- The same, of a chunk of an emoji's picture.
+    | InEmoji Emoji.Part
 
 
 {-| The triangle sampling atlas pixels, from the sprite's picture for this UI scale if
@@ -132,6 +143,9 @@ inAtlas scale (Triangle t) =
             Triangle t
 
         InChunk _ ->
+            Triangle t
+
+        InEmoji _ ->
             Triangle t
 
         InSprite name ->
@@ -203,18 +217,18 @@ height \* 2^16 + 2^30 + 2^29 if it samples the image texture (`InImage`, whose u
 into the tile rather than wrap round) + 2^31 if `Linear`; all little-endian. No tile is
 all 0s.
 -}
-encoder : Triangle DevicePixels -> BE.Encoder
+encoder : Triangle Units.DevicePixels -> Bytes.Encode.Encoder
 encoder (Triangle t) =
     -- Its u, v must already be atlas pixels (`inAtlas`); Effect.renderBytes does that.
     -- Calling inAtlas here instead makes eco's bytes fusion compute it once per field.
     let
         f =
-            BE.float32 LE
+            Bytes.Encode.float32 Bytes.LE
 
         tile =
             Maybe.withDefault { left = 0, top = 0, width = 0, height = 0 } t.tile
     in
-    BE.sequence
+    Bytes.Encode.sequence
         [ f t.a.x
         , f t.a.y
         , f t.a.u
@@ -227,9 +241,9 @@ encoder (Triangle t) =
         , f t.c.y
         , f t.c.u
         , f t.c.v
-        , BE.unsignedInt32 LE (Color.toInt t.color)
-        , BE.unsignedInt32 LE (tile.left + tile.top * 65536)
-        , BE.unsignedInt32 LE
+        , Bytes.Encode.unsignedInt32 Bytes.LE (Color.toInt t.color)
+        , Bytes.Encode.unsignedInt32 Bytes.LE (tile.left + tile.top * 65536)
+        , Bytes.Encode.unsignedInt32 Bytes.LE
             (tile.width
                 + tile.height
                 * 65536
@@ -249,6 +263,9 @@ encoder (Triangle t) =
 
                     InChunk _ ->
                         -- Never sent: ImageCache.place turns these into InImage.
+                        1073741824 + 536870912
+
+                    InEmoji _ ->
                         1073741824 + 536870912
 
                     AtlasPixels ->
@@ -291,6 +308,22 @@ with `Nearest` and soft with `Linear`.
 scaleAndMove : Float -> ( Float, Float ) -> List (Triangle a) -> List (Triangle b)
 scaleAndMove factor ( dx, dy ) =
     mapCorners (\v -> { v | x = v.x * factor + dx, y = v.y * factor + dy })
+
+
+{-| Leaves out the triangles that are smaller than `size` both ways: shapes scaled so far down that
+they'd hardly show, however many there are.
+-}
+withoutSpecks : Float -> List (Triangle units) -> List (Triangle units)
+withoutSpecks size triangles =
+    List.filter
+        (\(Triangle { a, b, c }) ->
+            let
+                length p q r =
+                    max p (max q r) - min p (min q r)
+            in
+            length a.x b.x c.x >= size || length a.y b.y c.y >= size
+        )
+        triangles
 
 
 {-| Shapes cut to a rectangle: what is outside it is not drawn, and a triangle across an
@@ -414,7 +447,7 @@ move offset triangles =
 
 {-| Shapes made in UI pixels, on the screen.
 -}
-toDevice : UiScale -> List (Triangle UiPixels) -> List (Triangle DevicePixels)
+toDevice : Units.UiScale -> List (Triangle Units.UiPixels) -> List (Triangle Units.DevicePixels)
 toDevice scale triangles =
     let
         s =
@@ -586,7 +619,7 @@ chunkTriangles across index chunk =
 {-| The colour that triangles drawn in this order (the last one on top) leave at a point, as
 the screen shows it: flat colours and images (`image`), blended over what's under them. `scale` is the UI scale
 the triangles were made for (`toDevice`).
-Glyphs and the shapes of the sprites (the dot grid, the cursors) aren't known to Elm, so
+Glyphs, emoji and the shapes of the sprites (the dot grid, the cursors) aren't looked at, so
 they are left out, and the point shows what is under the text. Nothing if no flat colour or
 image covers the point.
 -}
@@ -690,8 +723,8 @@ triangleColorAt scale ( x, y ) (Triangle t) =
                         clamp 0 (size - 1) (floor (wa * t.a.v + wb * t.b.v + wc * t.c.v))
 
                     pixel =
-                        BD.decode
-                            (BD.bytes ((v * size + u) * 4) |> BD.andThen (\_ -> BD.unsignedInt32 BE))
+                        Bytes.Decode.decode
+                            (Bytes.Decode.bytes ((v * size + u) * 4) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt32 Bytes.BE))
                             chunk.pixels
                             |> Maybe.withDefault 0
 
@@ -706,6 +739,9 @@ triangleColorAt scale ( x, y ) (Triangle t) =
                     , part 1 / 255 * tintAlpha
                     )
 
+            InEmoji _ ->
+                Nothing
+
             InSprite _ ->
                 Nothing
 
@@ -713,14 +749,24 @@ triangleColorAt scale ( x, y ) (Triangle t) =
                 Nothing
 
 
-{-| The image chunk the triangle shows, if it shows one that has no place in the image
+{-| What a triangle can show that needs a place in the image texture.
+-}
+type ColorPicture
+    = ImageChunk Image.Chunk
+    | EmojiPart Emoji.Part
+
+
+{-| The colour picture the triangle shows, if it shows one that has no place in the image
 texture yet.
 -}
-chunkOf : Triangle a -> Maybe Image.Chunk
-chunkOf (Triangle t) =
+colorPicture : Triangle a -> Maybe ColorPicture
+colorPicture (Triangle t) =
     case t.uvSpace of
         InChunk chunk ->
-            Just chunk
+            Just (ImageChunk chunk)
+
+        InEmoji part ->
+            Just (EmojiPart part)
 
         AtlasPixels ->
             Nothing
@@ -732,7 +778,7 @@ chunkOf (Triangle t) =
             Nothing
 
 
-{-| A triangle showing an image chunk, showing it from the image texture, where the
+{-| A triangle showing an image chunk (or an emoji's), showing it from the image texture, where the
 chunk's top left pixel is at the given place.
 -}
 fromImageTexture : ( Int, Int ) -> Triangle a -> Triangle a
@@ -765,6 +811,28 @@ rectangle color clip position size =
         ( 2, 2 )
         ( 4, 4 )
         |> fromSprite Sprites.Solid
+
+
+{-| A whole sprite's fill in one colour, with its top left corner at `position`, the size of
+its 1x picture. Made in UI pixels, so on a 2x screen it shows the 2x picture.
+-}
+wholeSprite : Color -> Sprites.Name -> Coord units -> List (Triangle units)
+wholeSprite color name position =
+    let
+        { width, height } =
+            Sprites.get 1 name
+
+        ( left, top ) =
+            Coord.toTuple position
+    in
+    clippedSprite
+        color
+        { left = left, right = left + width, top = top, bottom = top + height }
+        ( left, top )
+        ( width, height )
+        ( 0, 0 )
+        ( width, height )
+        |> fromSprite name
 
 
 {-| The dot grid tile (elm/assets/Sprites/dot-grid.1x.webp), all of it, in its pixels.
@@ -887,6 +955,47 @@ sansSize fontSize =
 
         Big ->
             24
+
+
+{-| How many UI pixels across and down emoji are: 1.4 times the text's size, as in at-chat
+(Big's 33.6 made 32, which is one image chunk).
+-}
+emojiSize : FontSize -> Int
+emojiSize fontSize =
+    case fontSize of
+        Small ->
+            22
+
+        Big ->
+            32
+
+
+{-| How far an emoji moves the pen in Noto Sans, in font units (1/1000 of the text's size).
+-}
+emojiAdvance : Int
+emojiAdvance =
+    1400
+
+
+{-| How far the middle of an emoji is above the baseline, in UI pixels: 3/8 of the text's
+size, as in at-chat.
+-}
+emojiMiddle : FontSize -> Int
+emojiMiddle fontSize =
+    sansSize fontSize * 3 // 8
+
+
+{-| Whether the font has a glyph for a character. One it has is only drawn as an emoji if the
+text asks for that (Emoji.pieces).
+-}
+hasGlyph : Font -> Char -> Bool
+hasGlyph font char =
+    case font of
+        Mono ->
+            asciiIndex char /= Nothing
+
+        Sans style ->
+            Dict.member char (face (variant style) 0).glyphs
 
 
 monoCharSize : ( Int, Int )
@@ -1089,9 +1198,9 @@ lineMetrics fontSize =
 
 {-| How tall a line of text is, in UI pixels. It's the same for every font.
 -}
-lineHeight : FontSize -> Quantity Int UiPixels
+lineHeight : FontSize -> Quantity Int Units.UiPixels
 lineHeight fontSize =
-    Quantity (lineHeightRaw fontSize)
+    Quantity.Quantity (lineHeightRaw fontSize)
 
 
 lineHeightRaw : FontSize -> Int
@@ -1103,33 +1212,68 @@ lineHeightRaw fontSize =
     ascent + descent
 
 
-{-| Where each character of one line of text starts, in 1/64 UI pixels from the left,
-and where the line ends. Noto Sans's advances and kerning are the font's own, unhinted,
-so text is laid out the same at every UI scale and only drawn bigger.
+{-| What the caret goes past in one step, and what isn't broken across lines.
 -}
-layoutLine : FontSize -> Font -> String -> ( List ( Int, Char ), Int )
+type Cluster
+    = OneChar Char
+    | OneEmoji String
+
+
+clusterToString : Cluster -> String
+clusterToString cluster =
+    case cluster of
+        OneChar char ->
+            String.fromChar char
+
+        OneEmoji emoji ->
+            emoji
+
+
+{-| Where each character (or emoji) of one line of text starts, in 1/64 UI pixels from the
+left, and where the line ends. Noto Sans's advances and kerning are the font's own,
+unhinted, so text is laid out the same at every UI scale and only drawn bigger.
+-}
+layoutLine : FontSize -> Font -> String -> ( List ( Int, Cluster ), Int )
 layoutLine fontSize font string =
     case font of
         Mono ->
             let
+                advance : Int
                 advance =
                     Tuple.first monoCharSize * monoScale fontSize * 64
             in
-            ( String.toList string |> List.indexedMap (\i c -> ( i * advance, c ))
-            , String.length string * advance
-            )
+            List.foldl
+                (\piece state ->
+                    case piece of
+                        Emoji.Plain plain ->
+                            String.foldl
+                                (\char ( at, acc ) -> ( at + Emoji.charLength char * advance, ( at, OneChar char ) :: acc ))
+                                state
+                                plain
+
+                        Emoji.Emoji _ emoji ->
+                            let
+                                ( at, acc ) =
+                                    state
+                            in
+                            ( at + String.length emoji * advance, ( at, OneEmoji emoji ) :: acc )
+                )
+                ( 0, [] )
+                (Emoji.pieces (hasGlyph font) string)
+                |> (\( end, placed ) -> ( List.reverse placed, end ))
 
         Sans style ->
-            layoutSans (metrics style) (face (variant style) (sansSize fontSize)).size string
+            layoutSans style (metrics style) (face (variant style) (sansSize fontSize)).size string
 
 
 {-| Where each of a line's Noto Sans characters starts (1/64 device pixels), kerned, for a face
 of `size`. The pen moves in font units and is only turned into pixels for each character, so
 rounding never adds up along the line. Advances are the same in every face, so `Metrics` has them.
 -}
-layoutSans : Metrics -> Int -> String -> ( List ( Int, Char ), Int )
-layoutSans m size string =
+layoutSans : Style -> Metrics -> Int -> String -> ( List ( Int, Cluster ), Int )
+layoutSans style m size string =
     let
+        step : Char -> ( Int, Int, List ( Int, Cluster ) ) -> ( Int, Int, List ( Int, Cluster ) )
         step char ( pen, previous, acc ) =
             let
                 code : Int
@@ -1151,11 +1295,25 @@ layoutSans m size string =
             in
             ( at + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance)
             , code
-            , ( unitsTo64 size at, char ) :: acc
+            , ( unitsTo64 size at, OneChar char ) :: acc
             )
 
         ( end, _, placed ) =
-            String.foldl step ( 0, Char.toCode ' ', [] ) string
+            List.foldl
+                (\piece state ->
+                    case piece of
+                        Emoji.Plain plain ->
+                            String.foldl step state plain
+
+                        Emoji.Emoji _ emoji ->
+                            let
+                                ( pen, _, acc ) =
+                                    state
+                            in
+                            ( pen + emojiAdvance, Char.toCode ' ', ( unitsTo64 size pen, OneEmoji emoji ) :: acc )
+                )
+                ( 0, Char.toCode ' ', [] )
+                (Emoji.pieces (hasGlyph (Sans style)) string)
     in
     ( List.reverse placed, unitsTo64 size end )
 
@@ -1178,7 +1336,7 @@ layoutSegments fontSize segments =
 pixels, if there is one: segments with a `link` are links. `segments` are laid out as
 `customText` does.
 -}
-linkAt : FontSize -> List Segment -> Coord UiPixels -> Maybe String
+linkAt : FontSize -> List Segment -> Coord Units.UiPixels -> Maybe String
 linkAt fontSize segments point =
     let
         lineIndex : Int
@@ -1256,28 +1414,39 @@ textWidthRaw fontSize font string =
 
 
 {-| Where the cursor goes before each character of one line of text, and after the last,
-from its left: one more number than there are characters.
+from its left: one more number than the text's String.length. A character that counts as
+two, or an emoji that counts as more, has all its positions where it starts.
 -}
-caretPositions : FontSize -> Font -> String -> List (Quantity Int UiPixels)
+caretPositions : FontSize -> Font -> String -> List (Quantity Int Units.UiPixels)
 caretPositions fontSize font string =
     let
         ( placed, end ) =
             layoutLine fontSize font string
     in
-    List.map (\( at, _ ) -> Quantity (toUiRound at)) placed ++ [ Quantity (toUiRound end) ]
+    List.concatMap
+        (\( at, cluster ) ->
+            case cluster of
+                OneChar char ->
+                    List.repeat (Emoji.charLength char) (Quantity.Quantity (toUiRound at))
+
+                OneEmoji emoji ->
+                    List.repeat (String.length emoji) (Quantity.Quantity (toUiRound at))
+        )
+        placed
+        ++ [ Quantity.Quantity (toUiRound end) ]
 
 
 {-| Text in one colour and font at a position (its top left). '\\n' starts a new line.
 -}
 text :
-    UiScale
+    Units.UiScale
     -> Color
     -> FontSize
     -> Font
-    -> Bounds UiPixels
+    -> Bounds Units.UiPixels
     -> String
-    -> Coord UiPixels
-    -> List (Triangle DevicePixels)
+    -> Coord Units.UiPixels
+    -> List (Triangle Units.DevicePixels)
 text uiScale color fontSize font clip string position =
     customText
         uiScale
@@ -1290,7 +1459,7 @@ text uiScale color fontSize font clip string position =
 {-| Runs of text, each in its own colour and font but all the same size, one after
 another from a position (the top left). '\\n' in any of them starts a new line.
 -}
-customText : UiScale -> FontSize -> Bounds UiPixels -> List Segment -> Coord UiPixels -> List (Triangle DevicePixels)
+customText : Units.UiScale -> FontSize -> Bounds Units.UiPixels -> List Segment -> Coord Units.UiPixels -> List (Triangle Units.DevicePixels)
 customText uiScale fontSize clip segments position =
     let
         s =
@@ -1479,7 +1648,7 @@ decorationRun :
     -> Decoration
     -> NotoSans.Line
     -> List { left64 : Int, right64 : Int, segment : Segment }
-    -> List (Triangle DevicePixels)
+    -> List (Triangle Units.DevicePixels)
 decorationRun s fontSize deviceClip baseline decoration line spans =
     let
         size =
@@ -1539,7 +1708,7 @@ monoRun :
     -> Color
     -> ( Int, Int )
     -> String
-    -> List (Triangle DevicePixels)
+    -> List (Triangle Units.DevicePixels)
 monoRun s fontSize deviceClip color ( left, top ) string =
     let
         m =
@@ -1548,21 +1717,107 @@ monoRun s fontSize deviceClip color ( left, top ) string =
         ( charW, charH ) =
             monoCharSize
     in
-    String.toList string
-        |> List.indexedMap
-            (\i char ->
-                if char == ' ' then
-                    []
+    List.foldl
+        (\piece state ->
+            case piece of
+                Emoji.Plain plain ->
+                    String.foldl
+                        (\char ( x, acc ) ->
+                            ( x + Emoji.charLength char * charW * m
+                            , if char == ' ' then
+                                acc
 
-                else
-                    clippedSprite color
-                        deviceClip
-                        ( left + i * charW * m, top )
-                        ( charW * m, charH * m )
-                        (charTexturePosition char)
-                        monoCharSize
-            )
+                              else
+                                clippedSprite color
+                                    deviceClip
+                                    ( x, top )
+                                    ( charW * m, charH * m )
+                                    (charTexturePosition char)
+                                    monoCharSize
+                                    :: acc
+                            )
+                        )
+                        state
+                        plain
+
+                Emoji.Emoji number emoji ->
+                    let
+                        ( x, acc ) =
+                            state
+
+                        end : Int
+                        end =
+                            x + String.length emoji * charW * m
+                    in
+                    ( end
+                    , emojiPicture
+                        color
+                        { deviceClip | left = max x deviceClip.left, right = min end deviceClip.right }
+                        number
+                        (emojiSize fontSize * s)
+                        ( (x + end - emojiSize fontSize * s) // 2
+                        , top + (pixelBaseline * monoScale fontSize - emojiMiddle fontSize - emojiSize fontSize // 2) * s
+                        )
+                        :: acc
+                    )
+        )
+        ( left, [] )
+        (Emoji.pieces (hasGlyph Mono) string)
+        |> Tuple.second
+        |> List.reverse
         |> List.concat
+
+
+{-| An emoji's picture, `size` device pixels across and down, with its top left corner at a
+point. It has its own colours, but is as see-through as `color`.
+-}
+emojiPicture :
+    Color
+    -> { left : Int, right : Int, top : Int, bottom : Int }
+    -> Int
+    -> Int
+    -> ( Int, Int )
+    -> List (Triangle Units.DevicePixels)
+emojiPicture color deviceClip number size ( left, top ) =
+    let
+        chunkSize : Int
+        chunkSize =
+            Image.chunkSize
+
+        across : Int
+        across =
+            (size + chunkSize - 1) // chunkSize
+
+        tint : Color
+        tint =
+            Color.rgba255 255 255 255 (modBy 256 (Color.toInt color))
+    in
+    List.range 0 (across * across - 1)
+        |> List.concatMap
+            (\chunk ->
+                let
+                    x : Int
+                    x =
+                        modBy across chunk * chunkSize
+
+                    y : Int
+                    y =
+                        chunk // across * chunkSize
+
+                    shown : ( Int, Int )
+                    shown =
+                        ( min chunkSize (size - x), min chunkSize (size - y) )
+                in
+                clippedSprite tint deviceClip ( left + x, top + y ) shown ( 0, 0 ) shown
+                    |> List.map
+                        (\(Triangle t) ->
+                            Triangle
+                                { t
+                                    | uvSpace = InEmoji { emoji = number, size = size, chunk = chunk }
+                                    , tile = Just { left = 0, top = 0, width = chunkSize, height = chunkSize }
+                                }
+                        )
+            )
 
 
 {-| One line of Noto Sans in a style, from where it starts on the baseline (across in
@@ -1580,7 +1835,7 @@ sansRunWidth :
     -> Color
     -> ( Int, Int )
     -> String
-    -> ( List (Triangle DevicePixels), Int )
+    -> ( List (Triangle Units.DevicePixels), Int )
 sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
     let
         m : Metrics
@@ -1591,62 +1846,93 @@ sansRunWidth s fontSize style deviceClip color ( left64, baseline ) string =
         table =
             faceTable style (sansSize fontSize * s)
 
+        step : Char -> ( Int, Int, List (List (Triangle Units.DevicePixels)) ) -> ( Int, Int, List (List (Triangle Units.DevicePixels)) )
+        step char ( pen, previous, acc ) =
+            let
+                code : Int
+                code =
+                    Char.toCode char
+
+                at : Int
+                at =
+                    case FlatArray.get previous m.kerning of
+                        Just after ->
+                            if Dict.isEmpty after then
+                                pen
+
+                            else
+                                pen + (Dict.get code after |> Maybe.withDefault 0)
+
+                        Nothing ->
+                            pen
+
+                glyph : NotoSans.Glyph
+                glyph =
+                    FlatArray.get code table.glyphs |> Maybe.withDefault table.missing
+            in
+            ( at + glyph.advance
+            , code
+            , if glyph.w == 0 then
+                acc
+
+              else
+                let
+                    -- where the pen is, in 1/subpixels device pixels
+                    steps : Int
+                    steps =
+                        round (toFloat ((left64 + unitsTo64 table.size at) * NotoSans.subpixels) / 64)
+
+                    copy : Int
+                    copy =
+                        modBy NotoSans.subpixels steps
+
+                    penX : Int
+                    penX =
+                        (steps - copy) // NotoSans.subpixels
+                in
+                clippedSprite color
+                    deviceClip
+                    ( penX + glyph.left, baseline + glyph.top )
+                    ( glyph.w, glyph.h )
+                    ( glyph.x + copy * (glyph.w + NotoSans.gap), glyph.y )
+                    ( glyph.w, glyph.h )
+                    :: acc
+            )
+
         ( end, _, drawn ) =
-            String.foldl
-                (\char ( pen, previous, acc ) ->
-                    let
-                        code : Int
-                        code =
-                            Char.toCode char
+            List.foldl
+                (\piece state ->
+                    case piece of
+                        Emoji.Plain plain ->
+                            String.foldl step state plain
 
-                        at : Int
-                        at =
-                            case FlatArray.get previous m.kerning of
-                                Just after ->
-                                    if Dict.isEmpty after then
-                                        pen
+                        Emoji.Emoji number _ ->
+                            let
+                                ( pen, _, acc ) =
+                                    state
 
-                                    else
-                                        pen + (Dict.get code after |> Maybe.withDefault 0)
+                                size : Int
+                                size =
+                                    emojiSize fontSize * s
 
-                                Nothing ->
-                                    pen
-
-                        glyph : NotoSans.Glyph
-                        glyph =
-                            FlatArray.get code table.glyphs |> Maybe.withDefault table.missing
-                    in
-                    ( at + glyph.advance
-                    , code
-                    , if glyph.w == 0 then
-                        acc
-
-                      else
-                        let
-                            -- where the pen is, in 1/subpixels device pixels
-                            steps : Int
-                            steps =
-                                round (toFloat ((left64 + unitsTo64 table.size at) * NotoSans.subpixels) / 64)
-
-                            copy : Int
-                            copy =
-                                modBy NotoSans.subpixels steps
-
-                            penX : Int
-                            penX =
-                                (steps - copy) // NotoSans.subpixels
-                        in
-                        clippedSprite color
-                            deviceClip
-                            ( penX + glyph.left, baseline + glyph.top )
-                            ( glyph.w, glyph.h )
-                            ( glyph.x + copy * (glyph.w + NotoSans.gap), glyph.y )
-                            ( glyph.w, glyph.h )
-                            :: acc
-                    )
+                                -- In the middle of the room it has, on the nearest whole pixel.
+                                pictureLeft : Int
+                                pictureLeft =
+                                    round
+                                        (toFloat (left64 + unitsTo64 table.size pen + unitsTo64 table.size emojiAdvance // 2)
+                                            / 64
+                                            - toFloat size
+                                            / 2
+                                        )
+                            in
+                            ( pen + emojiAdvance
+                            , Char.toCode ' '
+                            , emojiPicture color deviceClip number size ( pictureLeft, baseline - emojiMiddle fontSize * s - size // 2 )
+                                :: acc
+                            )
                 )
                 ( 0, Char.toCode ' ', [] )
-                string
+                (Emoji.pieces (hasGlyph (Sans style)) string)
     in
     ( List.concat (List.reverse drawn), unitsTo64 (faceTable style (sansSize fontSize)).size end )
 
@@ -1787,7 +2073,7 @@ monoChar color position char =
 
 {-| The size of text: its widest line by its lines.
 -}
-textSize : FontSize -> Font -> String -> Coord UiPixels
+textSize : FontSize -> Font -> String -> Coord Units.UiPixels
 textSize fontSize font string =
     customTextSize
         fontSize
@@ -1796,7 +2082,7 @@ textSize fontSize font string =
 
 {-| The size of `customText`'s segments: its widest line by its lines.
 -}
-customTextSize : FontSize -> List Segment -> Coord UiPixels
+customTextSize : FontSize -> List Segment -> Coord Units.UiPixels
 customTextSize fontSize segments =
     let
         lines =
@@ -1816,7 +2102,7 @@ customTextSize fontSize segments =
 
 {-| Text cut short with "…" to fit in `maxWidth`.
 -}
-ellipsis : FontSize -> Font -> Quantity Int UiPixels -> String -> String
+ellipsis : FontSize -> Font -> Quantity Int Units.UiPixels -> String -> String
 ellipsis fontSize font maxWidth string =
     let
         ( placed, end ) =
@@ -1840,19 +2126,27 @@ ellipsis fontSize font maxWidth string =
         in
         placed
             |> List.take (countFitting (max64 - dotsWidth) placed)
-            |> List.map Tuple.second
+            |> List.concatMap
+                (\( _, cluster ) ->
+                    case cluster of
+                        OneChar char ->
+                            [ char ]
+
+                        OneEmoji emoji ->
+                            String.toList emoji
+                )
             |> String.fromList
             |> ellipsisHelper fontSize font (Quantity.unwrap maxWidth)
 
 
 {-| How many characters, from the first, start no further right than `limit`.
 -}
-countFitting : Int -> List ( Int, Char ) -> Int
+countFitting : Int -> List ( Int, Cluster ) -> Int
 countFitting limit placed =
     countFittingHelper limit placed 0
 
 
-countFittingHelper : Int -> List ( Int, Char ) -> Int -> Int
+countFittingHelper : Int -> List ( Int, Cluster ) -> Int -> Int
 countFittingHelper limit placed count =
     case placed of
         ( at, _ ) :: rest ->
@@ -1886,13 +2180,13 @@ ellipsisHelper fontSize font maxWidth string =
         candidate
 
     else
-        ellipsisHelper fontSize font maxWidth (String.dropRight 1 string)
+        ellipsisHelper fontSize font maxWidth (String.left (Emoji.stepBack string (String.length string)) string)
 
 
 {-| Breaks text into lines at most `maxWidth` wide, between words. A word wider than
 that gets a line of its own.
 -}
-wrap : FontSize -> Font -> Quantity Int UiPixels -> String -> String
+wrap : FontSize -> Font -> Quantity Int Units.UiPixels -> String -> String
 wrap fontSize font maxWidth string =
     String.words string
         |> List.foldl
@@ -1915,7 +2209,7 @@ wrap fontSize font maxWidth string =
 
 {-| Like `wrapLines`, with the lines joined by '\\n' again, ready for `customText`.
 -}
-wrapSegments : FontSize -> Quantity Int UiPixels -> List Segment -> List Segment
+wrapSegments : FontSize -> Quantity Int Units.UiPixels -> List Segment -> List Segment
 wrapSegments fontSize maxWidth segments =
     joinLines (wrapLines fontSize maxWidth segments)
 
@@ -2022,7 +2316,7 @@ the same colour and font are joined into one.
 Each word is measured once, so this takes time in proportion to the length of the text.
 
 -}
-wrapLines : FontSize -> Quantity Int UiPixels -> List Segment -> List (List Segment)
+wrapLines : FontSize -> Quantity Int Units.UiPixels -> List Segment -> List (List Segment)
 wrapLines fontSize maxWidth segments =
     wrapLinesHelper fontSize maxWidth segments |> Tuple.first
 
@@ -2031,7 +2325,7 @@ wrapLines fontSize maxWidth segments =
 measure it), from the same measurements: wrapping already measures every word, so
 measuring the lines again would double the work.
 -}
-wrapWithSize : FontSize -> Quantity Int UiPixels -> List Segment -> ( List Segment, Coord UiPixels )
+wrapWithSize : FontSize -> Quantity Int Units.UiPixels -> List Segment -> ( List Segment, Coord Units.UiPixels )
 wrapWithSize fontSize maxWidth segments =
     let
         ( lines, widest ) =
@@ -2042,7 +2336,7 @@ wrapWithSize fontSize maxWidth segments =
 
 {-| The wrapped lines, and how wide the widest is (1/64 UI pixels).
 -}
-wrapLinesHelper : FontSize -> Quantity Int UiPixels -> List Segment -> ( List (List Segment), Int )
+wrapLinesHelper : FontSize -> Quantity Int Units.UiPixels -> List Segment -> ( List (List Segment), Int )
 wrapLinesHelper fontSize maxWidth segments =
     List.foldl
         (\line ( lines, widest ) ->
@@ -2117,13 +2411,27 @@ wrapMonoLine fontSize limit64 line =
             { text = wrapMarker, color = Color.wrapMarkerColor, font = Mono, decorations = [], link = Nothing }
 
         -- The rest of `segment` from `offset` on, onto the line, and as many more
-        -- lines as it takes.
-        place : Segment -> Int -> Int -> MonoWrap -> MonoWrap
-        place segment length offset state =
+        -- lines as it takes. `cut` is the last place to cut its text at or before another.
+        place : (Int -> Int) -> Segment -> Int -> Int -> MonoWrap -> MonoWrap
+        place cut segment length offset state =
             let
                 room : Int
                 room =
                     perLine - state.column
+
+                end : Int
+                end =
+                    let
+                        whole : Int
+                        whole =
+                            cut (offset + room)
+                    in
+                    if whole > offset || state.column > 1 then
+                        max offset whole
+
+                    else
+                        -- An emoji longer than a line, which has to be cut.
+                        offset + room
             in
             if length - offset <= room then
                 { state
@@ -2141,13 +2449,14 @@ wrapMonoLine fontSize limit64 line =
 
             else
                 place
+                    cut
                     segment
                     length
-                    (offset + room)
+                    end
                     { lines =
                         List.reverse
                             (pushSegment
-                                { segment | text = String.slice offset (offset + room) segment.text }
+                                { segment | text = String.slice offset end segment.text }
                                 state.current
                             )
                             :: state.lines
@@ -2158,7 +2467,19 @@ wrapMonoLine fontSize limit64 line =
         done : MonoWrap
         done =
             List.foldl
-                (\segment state -> place segment (String.length segment.text) 0 state)
+                (\segment state ->
+                    place
+                        (if Emoji.mayHaveEmoji segment.text then
+                            Emoji.snap segment.text
+
+                         else
+                            identity
+                        )
+                        segment
+                        (String.length segment.text)
+                        0
+                        state
+                )
                 { lines = [], current = [], column = 0 }
                 line
     in
@@ -2402,13 +2723,13 @@ breakWord fontSize limit64 pieces state =
                 ends =
                     List.map Tuple.first (List.drop 1 placed) ++ [ end ]
             in
-            List.map2 (\( start, char ) charEnd -> ( char, charEnd - start )) placed ends
+            List.map2 (\( start, cluster ) charEnd -> ( cluster, charEnd - start )) placed ends
                 |> List.foldl
-                    (\( char, charWidth ) state3 ->
+                    (\( cluster, charWidth ) state3 ->
                         let
                             segment : Segment
                             segment =
-                                { piece | text = String.fromChar char }
+                                { piece | text = clusterToString cluster }
                         in
                         if state3.x + charWidth > limit64 && state3.x > 0 then
                             { lines = List.reverse state3.current :: state3.lines
@@ -2459,37 +2780,160 @@ width64 fontSize font string =
                 m =
                     metrics style
             in
-            String.foldl
-                (\char ( pen, previous ) ->
-                    let
-                        code : Int
-                        code =
-                            Char.toCode char
-                    in
-                    if code < 128 && previous < 128 then
-                        ( pen + (FlatArray.get (previous * 128 + code) m.asciiPairs |> Maybe.withDefault 0), code )
+            List.foldl
+                (\piece state ->
+                    case piece of
+                        Emoji.Plain plain ->
+                            String.foldl
+                                (\char ( pen, previous ) ->
+                                    let
+                                        code : Int
+                                        code =
+                                            Char.toCode char
+                                    in
+                                    ( pen + advanceAfter m previous code, code )
+                                )
+                                state
+                                plain
 
-                    else
-                        let
-                            kern : Int
-                            kern =
-                                case FlatArray.get previous m.kerning of
-                                    Just after ->
-                                        if Dict.isEmpty after then
-                                            0
-
-                                        else
-                                            Dict.get code after |> Maybe.withDefault 0
-
-                                    Nothing ->
-                                        0
-                        in
-                        ( pen + kern + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance), code )
+                        Emoji.Emoji _ _ ->
+                            ( Tuple.first state + emojiAdvance, Char.toCode ' ' )
                 )
                 ( 0, Char.toCode ' ' )
-                string
+                (Emoji.pieces (hasGlyph font) string)
                 |> Tuple.first
                 |> unitsTo64 (sansSize fontSize)
+
+
+{-| How far a character moves the pen after `previous`, kerning and all, in font units.
+-}
+advanceAfter : Metrics -> Int -> Int -> Int
+advanceAfter m previous code =
+    if code < 128 && previous < 128 then
+        FlatArray.get (previous * 128 + code) m.asciiPairs |> Maybe.withDefault 0
+
+    else
+        let
+            kern : Int
+            kern =
+                case FlatArray.get previous m.kerning of
+                    Just after ->
+                        if Dict.isEmpty after then
+                            0
+
+                        else
+                            Dict.get code after |> Maybe.withDefault 0
+
+                    Nothing ->
+                        0
+        in
+        kern + (FlatArray.get code m.advances |> Maybe.withDefault m.missingAdvance)
+
+
+{-| Where the rows of one line of Noto Sans start and end when it wraps to `limit` UI pixels:
+after the last space that fits, or within a word that is wider than a row by itself. Unlike
+`wrapLines`, every character is on a row, for text that is edited: the spaces a row ends with
+may go past its edge.
+-}
+wrapWords : FontSize -> Style -> Int -> String -> List ( Int, Int )
+wrapWords fontSize style limit line =
+    let
+        m : Metrics
+        m =
+            metrics style
+
+        size : Int
+        size =
+            sansSize fontSize
+
+        fits : Int -> Bool
+        fits units =
+            unitsTo64 size units <= limit * 64
+
+        stepChar : Char -> WordWrap -> WordWrap
+        stepChar char state =
+            let
+                code : Int
+                code =
+                    Char.toCode char
+            in
+            step (char == ' ') code (Emoji.charLength char) (advanceAfter m state.previous code) state
+
+        -- Onto the row: a character (its code), or an emoji (as kerning goes, a space),
+        -- `length` long in the String and this far across.
+        step : Bool -> Int -> Int -> Int -> WordWrap -> WordWrap
+        step isSpace code length advance state =
+            let
+                next : Int
+                next =
+                    state.index + length
+
+                end : Int
+                end =
+                    state.pen + advance
+            in
+            if isSpace then
+                { state | index = next, pen = end, previous = code, break = next, breakPen = end }
+
+            else if fits (end - state.startPen) then
+                { state | index = next, pen = end, previous = code }
+
+            else
+                let
+                    -- What is left of the word on the new row, which may still be too wide.
+                    ( start, startPen, done ) =
+                        if state.break > state.start && fits (end - state.breakPen) then
+                            ( state.break, state.breakPen, ( state.start, state.break ) :: state.done )
+
+                        else if state.break > state.start && state.break < state.index then
+                            ( state.index, state.pen, ( state.break, state.index ) :: ( state.start, state.break ) :: state.done )
+
+                        else if state.index > state.start then
+                            ( state.index, state.pen, ( state.start, state.index ) :: state.done )
+
+                        else
+                            ( state.start, state.startPen, state.done )
+                in
+                { state
+                    | index = next
+                    , pen = end
+                    , previous = code
+                    , start = start
+                    , startPen = startPen
+                    , done = done
+                }
+
+        wrapped : WordWrap
+        wrapped =
+            List.foldl
+                (\piece state ->
+                    case piece of
+                        Emoji.Plain plain ->
+                            String.foldl stepChar state plain
+
+                        Emoji.Emoji _ emoji ->
+                            step False (Char.toCode ' ') (String.length emoji) emojiAdvance state
+                )
+                { done = [], start = 0, startPen = 0, break = 0, breakPen = 0, index = 0, pen = 0, previous = Char.toCode ' ' }
+                (Emoji.pieces (hasGlyph (Sans style)) line)
+    in
+    List.reverse (( wrapped.start, String.length line ) :: wrapped.done)
+
+
+{-| Where `wrapWords` has got to: the rows done (last first), where the current row starts, the
+last place it could wrap, and the next character (each with where the pen is there, in font
+units).
+-}
+type alias WordWrap =
+    { done : List ( Int, Int )
+    , start : Int
+    , startPen : Int
+    , break : Int
+    , breakPen : Int
+    , index : Int
+    , pen : Int
+    , previous : Int
+    }
 
 
 {-| A Noto Sans style's advances and kerning (font units, the same at every size), in

@@ -80,4 +80,12 @@ suite =
                 in
                 List.any (\a -> List.any (overlaps a) placed) placed |> Expect.equal False
             )
+        , Test.test "twenty open windows lay out at once, the newest that fit"
+            (\_ ->
+                -- Every split of 20 windows into columns is 2^19 layouts: this would take
+                -- minutes if they were all tried.
+                run 1920 1080 (List.map (\i -> ( String.fromInt i, fixed 400 300 )) (List.range 1 20))
+                    |> List.map (\( name, _, _ ) -> name)
+                    |> Expect.equal (List.map String.fromInt (List.range 13 20))
+            )
         ]

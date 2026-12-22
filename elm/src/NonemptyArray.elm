@@ -98,9 +98,11 @@ foldr combine initial (NonemptyArray first rest) =
     combine first (Array.foldr combine initial rest)
 
 
+{-| Adds a value at the end.
+-}
 push : a -> NonemptyArray a -> NonemptyArray a
 push value (NonemptyArray first rest) =
-    NonemptyArray value (Array.push first rest)
+    NonemptyArray first (Array.push value rest)
 
 
 append : NonemptyArray a -> NonemptyArray a -> NonemptyArray a

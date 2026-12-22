@@ -1,0 +1,69 @@
+module Blogs.Types exposing (Comment(..), Post, Source(..), UiId(..))
+
+{-| The Blogs app's data that its `Ui.lazy` views take, and its ids need: here rather than
+in Blogs.elm, as UiId.elm can't import a module that imports it.
+-}
+
+import WebViewer.Types
+
+
+{-| Where a blog's posts come from: Substack's own API on the blog's host (which may be a
+domain of its own), or an RSS feed at an address (Medium, and most other blogs).
+-}
+type Source
+    = Substack String
+    | Feed String
+
+
+{-| A post as a blog's list has it. `id` is Substack's number or Medium's hex id, and empty
+for other feeds. `html` is the post's text, which feeds give with the list and Substack
+doesn't. `isPaid` is whether only part of it is there without paying.
+-}
+type alias Post =
+    { id : String
+    , slug : String
+    , url : String
+    , title : String
+    , subtitle : String
+    , author : String
+    , date : String
+    , isPaid : Bool
+    , likes : Maybe Int
+    , comments : Maybe Int
+    , html : String
+    }
+
+
+{-| A comment and its replies. `index` is its place in the order shown (from 0), which
+tells the buttons apart; `descendants` counts the replies at every depth under it.
+-}
+type Comment
+    = Comment
+        { index : Int
+        , author : String
+        , date : String
+        , likes : Int
+        , content : List WebViewer.Types.Span
+        , children : List Comment
+        , descendants : Int
+        , isExpanded : Bool
+        }
+
+
+type UiId
+    = AddressInput
+    | GoButton
+    | BlogsButton
+    | PostsButton
+    | RefreshButton
+    | MorePostsButton
+    | SavedBlogButton Int
+    | RemoveBlogButton Int
+    | PostButton Int
+    | CommentToggle Int
+      -- A link in a post or a comment: which one is found from where the mouse is (Ui.linkAt).
+    | Link
+      -- By the number of the blog or post shown, so that each keeps where it is scrolled to.
+    | BlogsViewport
+    | PostsViewport Int
+    | PostViewport Int

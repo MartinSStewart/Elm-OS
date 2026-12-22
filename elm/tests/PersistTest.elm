@@ -1,8 +1,8 @@
 module PersistTest exposing (suite)
 
 import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes.Decode
+import Bytes.Encode
 import Coord
 import Dict exposing (Dict)
 import Effect exposing (Effect)
@@ -225,7 +225,7 @@ restartedAt15 =
 
 text : String -> Bytes
 text string =
-    BE.encode (BE.string string)
+    Bytes.Encode.encode (Bytes.Encode.string string)
 
 
 pending : Host -> List String
@@ -247,7 +247,7 @@ suite =
                         direct session
                 in
                 Wire.toBytes (ElmOs.codecs.encodeModel model)
-                    |> BD.decode ElmOs.codecs.modelDecoder
+                    |> Bytes.Decode.decode ElmOs.codecs.modelDecoder
                     |> Expect.equal (Just model)
             )
         , Test.test "restoring gives the Model as it was"

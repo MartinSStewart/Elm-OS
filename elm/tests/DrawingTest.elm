@@ -2,13 +2,13 @@ module DrawingTest exposing (suite)
 
 import Array
 import Bytes
-import Bytes.Encode as BE
+import Bytes.Encode
 import Color
-import Drawing exposing (Kind(..))
+import Drawing
 import Expect
 import Sha256
 import Test exposing (Test)
-import VectorEditor.Shape as Shape
+import VectorEditor.Shape
 import WebP
 import WebPEncode
 
@@ -16,10 +16,15 @@ import WebPEncode
 suite : Test
 suite =
     Test.describe "Pictures for code"
-        [ Test.test "SHA-256 gives the standard answers"
+        [ Test.test "a vector file from before the frame moved to the origin is moved with it"
+            (\_ ->
+                VectorEditor.Shape.decode """{"layers":[{"color":"ff8000ff","paths":[[[0,0,1,2,3,4]]]}]}"""
+                    |> Expect.equal (Just [ { color = Color.rgb255 255 128 0, paths = [ [ { position = { x = 28, y = 128 }, handlePrevious = { x = 1, y = 2 }, handleNext = { x = 3, y = 4 } } ] ] } ])
+            )
+        , Test.test "SHA-256 gives the standard answers"
             (\_ ->
                 Expect.equal
-                    (List.map (\text -> Sha256.hex (BE.encode (BE.string text)))
+                    (List.map (\text -> Sha256.hex (Bytes.Encode.encode (Bytes.Encode.string text)))
                         [ "", "abc", "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", String.repeat 1000 "a" ]
                     )
                     [ "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -31,8 +36,8 @@ suite =
         , Test.test "a key is the SHA-256 of the file as Wire writes Bytes, as tools/assets/gen.js names it"
             (\_ ->
                 -- printf '\006abcdef' | sha256sum (gen.js puts the length, 3 * 2 = 6, first)
-                (Drawing.save "x" { width = 1, height = 1 } (BE.encode (BE.string "abc"))).key
-                    |> Expect.equal (Sha256.hex (BE.encode (BE.sequence [ BE.unsignedInt8 6, BE.string "abc" ])) ++ "-u-0")
+                (Drawing.save "x" { width = 1, height = 1 } (Bytes.Encode.encode (Bytes.Encode.string "abc"))).key
+                    |> Expect.equal (Sha256.hex (Bytes.Encode.encode (Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 6, Bytes.Encode.string "abc" ])) ++ "-u-0")
             )
         , Test.describe "WebP files read back as they were written"
             (List.map
@@ -61,7 +66,7 @@ suite =
                                     0xFF0000FF
 
                                 else if modBy 7 (i // 100) == 0 then
-                                    0x00000080
+                                    0x80
 
                                 else
                                     0
@@ -77,7 +82,7 @@ suite =
                         Array.initialize (640 * 384)
                             (\i ->
                                 if modBy 640 i < 100 && i // 640 < 100 then
-                                    0x000000FF
+                                    0xFF
 
                                 else
                                     0xFFFFFFFF
@@ -103,9 +108,9 @@ suite =
             (\_ ->
                 let
                     entries =
-                        [ { kind = Painted, name = "Big \"cat\" \\o/", key = "aa-u-0", width = 640, height = 384 }
-                        , { kind = Vector, name = "a tree", key = "bb-u-0", width = 256, height = 256 }
-                        , { kind = Vector, name = "a_tree", key = "cc-u-0", width = 256, height = 256 }
+                        [ { kind = Drawing.Painted, name = "Big \"cat\" \\o/", key = "aa-u-0", width = 640, height = 384 }
+                        , { kind = Drawing.Vector, name = "a tree", key = "bb-u-0", width = 256, height = 256 }
+                        , { kind = Drawing.Vector, name = "a_tree", key = "cc-u-0", width = 256, height = 256 }
                         ]
                 in
                 Drawing.drawingsModule entries
@@ -116,7 +121,7 @@ suite =
             (\_ ->
                 let
                     old =
-                        { kind = Painted, name = "cat", key = "old", width = 1, height = 1 }
+                        { kind = Drawing.Painted, name = "cat", key = "old", width = 1, height = 1 }
 
                     new =
                         { old | key = "new" }
@@ -138,7 +143,7 @@ suite =
                           }
                         ]
                 in
-                Shape.decode (Shape.encode layers) |> Expect.equal (Just layers)
+                VectorEditor.Shape.decode (VectorEditor.Shape.encode layers) |> Expect.equal (Just layers)
             )
         ]
 

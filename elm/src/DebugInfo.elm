@@ -1,4 +1,4 @@
-module DebugInfo exposing (Info, limits, notices, view)
+module DebugInfo exposing (Info, OutMsg(..), limits, notices, onAppClose, onAppOpen, onClick, onKey, onTextInput, view)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
@@ -11,16 +11,16 @@ import Brightness
 import Clock
 import Color
 import Coord exposing (Coord)
-import DebugInfo.Types exposing (FrameTiming, RendererInfo, SleepReport, Sleeps, SystemStats)
+import DebugInfo.Types
 import Display exposing (Display)
 import HostMessage
-import Quantity
+import Quantity exposing (Quantity)
 import SoundVolume
 import Sprite
 import Time
 import Ui
 import UiId exposing (UiId)
-import Units exposing (DevicePixels, UiPixels)
+import Units
 import Weather
 
 
@@ -29,18 +29,18 @@ import Weather
 type alias Info a =
     { a
         | displays : List Display
-        , mouse : Coord DevicePixels
-        , renderer : Maybe RendererInfo
-        , stats : Maybe SystemStats
+        , mouse : Coord Units.DevicePixels
+        , renderer : Maybe DebugInfo.Types.RendererInfo
+        , stats : Maybe DebugInfo.Types.SystemStats
         , frameIntervals : List Float
-        , frameTimings : List FrameTiming
+        , frameTimings : List DebugInfo.Types.FrameTiming
         , bootInfo : BootInfo.Model
         , brightness : Brightness.Model
         , volume : SoundVolume.Model
         , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix }
         , time : Maybe Time.Posix
         , utcOffsetMinutes : Maybe Int
-        , sleeps : Sleeps
+        , sleeps : DebugInfo.Types.Sleeps
         , upgradingTo : Maybe String
         , outOfMemory : List String
         , lastPressedKeys : List Int
@@ -58,19 +58,31 @@ limits =
     App.fixed (Coord.xy 600 760)
 
 
-line : String -> String -> Coord UiPixels -> Ui.Element id
+{-| A label and its value, on as many lines as the value needs.
+-}
+line : String -> String -> Coord Units.UiPixels -> Ui.Element id
 line label value size2 =
+    let
+        room : Quantity Int Units.UiPixels
+        room =
+            Quantity.minus (Units.ui (10 * 10)) (Coord.x size2)
+    in
     Ui.row
         0
         [ Ui.monoText (String.padRight 10 ' ' label)
         , Ui.monoText
-            (Sprite.ellipsis Sprite.Small Sprite.Mono (Quantity.minus (Units.ui (10 * 10)) (Coord.x size2)) value)
+            (if Coord.x (Sprite.textSize Sprite.Small Sprite.Mono value) |> Quantity.lessThanOrEqualTo room then
+                value
+
+             else
+                Sprite.wrap Sprite.Small Sprite.Mono room value
+            )
         ]
 
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings.
 -}
-view : UiId -> Info a -> Coord UiPixels -> Ui.Element UiId
+view : UiId -> Info a -> Coord Units.UiPixels -> Ui.Element UiId
 view closeApp model size =
     App.smallWindow
         { title = "Elm OS debug", close = closeApp, size = size }
@@ -202,10 +214,8 @@ view closeApp model size =
                            , cursorLine
                            , line "Frame" (frameText model.frameIntervals) size2
                            , line "Snapshot" (snapshotText model) size2
-                           , Ui.monoText
-                                ("Last pressed keys "
-                                    ++ String.join ", " (List.map String.fromInt model.lastPressedKeys)
-                                )
+                           , line "Keys" (String.join ", " (List.map String.fromInt model.lastPressedKeys)) size2
+                           , line "Battery" (Maybe.withDefault "none" (BootInfo.batteryText model.bootInfo)) size2
                            ]
                         ++ restartLines model size2
                         ++ sleepLines model size2
@@ -232,13 +242,20 @@ view closeApp model size =
 
 {-| What needs attention, at the top of the Debug app (which opens when one comes,
 `showDebug`): an upgrade going on, a newer build that needs a reflash, low memory,
-nothing being saved, a data disk low on space.
+nothing being saved, a data disk low on space, a battery nearly empty.
 Jobs whose worker ran out of memory are listed there too (`outOfMemory`).
 -}
 notices : Info a -> List String
 notices model =
     List.filterMap identity
-        [ Maybe.map (\build -> "Upgrade to " ++ build ++ " in progress") model.upgradingTo
+        [ if BootInfo.batteryLow model.bootInfo then
+            Maybe.map
+                (\battery -> "The battery is low (" ++ battery ++ "). Plug the computer in.")
+                (BootInfo.batteryText model.bootInfo)
+
+          else
+            Nothing
+        , Maybe.map (\build -> "Upgrade to " ++ build ++ " in progress") model.upgradingTo
         , Maybe.map
             (\build ->
                 "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
@@ -349,19 +366,19 @@ asking Elm for a frame to it being on the screen: the average and the slowest, i
 milliseconds. A frame shows on the vblank after it is ready, so one whose "Shown" is over
 a refresh is a frame late.
 -}
-timingLines : Bool -> List FrameTiming -> Coord UiPixels -> List (Ui.Element UiId)
+timingLines : Bool -> List DebugInfo.Types.FrameTiming -> Coord Units.UiPixels -> List (Ui.Element UiId)
 timingLines onGpu frames size =
     let
         -- Between two of a frame's times since the ask: Nothing unless both are known.
-        between : (FrameTiming -> Maybe Float) -> (FrameTiming -> Maybe Float) -> FrameTiming -> Maybe Float
+        between : (DebugInfo.Types.FrameTiming -> Maybe Float) -> (DebugInfo.Types.FrameTiming -> Maybe Float) -> DebugInfo.Types.FrameTiming -> Maybe Float
         between from to frame =
             Maybe.map2 (-) (to frame) (from frame)
 
-        answered : FrameTiming -> Maybe Float
+        answered : DebugInfo.Types.FrameTiming -> Maybe Float
         answered frame =
             Maybe.map (\submit -> frame.elm + submit) frame.submit
 
-        step : ( String, FrameTiming -> Maybe Float ) -> Maybe (Ui.Element UiId)
+        step : ( String, DebugInfo.Types.FrameTiming -> Maybe Float ) -> Maybe (Ui.Element UiId)
         step ( label, value ) =
             case List.filterMap value frames of
                 [] ->
@@ -415,7 +432,7 @@ timingLines onGpu frames size =
 {-| Each time since boot that a program hung or crashed and Elm OS started again, newest
 first, or that there were none.
 -}
-restartLines : Info a -> Coord UiPixels -> List (Ui.Element UiId)
+restartLines : Info a -> Coord Units.UiPixels -> List (Ui.Element UiId)
 restartLines model size =
     case List.reverse (Maybe.map .restarts model.system |> Maybe.withDefault []) of
         [] ->
@@ -441,7 +458,7 @@ restartLines model size =
 computer), and the PCI devices without a driver, which stay powered on while asleep and
 can keep the chipset out of S0ix.
 -}
-sleepLines : Info a -> Coord UiPixels -> List (Ui.Element UiId)
+sleepLines : Info a -> Coord Units.UiPixels -> List (Ui.Element UiId)
 sleepLines model size =
     let
         labelled : String -> List String -> List (Ui.Element UiId)
@@ -480,7 +497,7 @@ sleepLines model size =
 
 {-| A sleep in two lines, so the window's width doesn't cut off what woke it.
 -}
-sleepText : Info a -> SleepReport -> List String
+sleepText : Info a -> DebugInfo.Types.SleepReport -> List String
 sleepText model report =
     let
         at =
@@ -555,3 +572,34 @@ snapshotText model =
 
                 Nothing ->
                     kilobytes
+
+
+{-| The app keeps nothing of its own, so its Model is `()`, and asks nothing of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+
+
+onAppOpen : App.Event -> () -> ( (), OutMsg )
+onAppOpen _ model =
+    ( model, NoOutMsg )
+
+
+onAppClose : App.Event -> () -> ( (), OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
+
+
+onClick : App.Event -> DebugInfo.Types.UiId -> () -> ( (), OutMsg )
+onClick _ _ model =
+    ( model, NoOutMsg )
+
+
+onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> DebugInfo.Types.UiId -> String -> () -> ( (), OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )

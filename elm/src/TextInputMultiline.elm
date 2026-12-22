@@ -29,9 +29,9 @@ TextInput's.
 In the pixel font (`Sprite.Mono`) long lines wrap at the box's edge, wherever a row is
 full (not between words, as viewports wrap the pixel font too), and every row a line wraps
 onto starts with a faint `Sprite.wrapMarker`. The marker is only drawn: it isn't in the text, and the cursor and
-selection go straight past it. Up, Down, Page Up and Page Down move by rows on screen;
-Home and End still go to the ends of the whole line. In Noto Sans lines don't wrap: the
-box scrolls sideways to keep the cursor in view.
+selection go straight past it. In Noto Sans long lines wrap between words, with no marker.
+Up, Down, Page Up and Page Down move by rows on screen; Home and End still go to the ends
+of the whole line.
 
 -}
 
@@ -42,10 +42,10 @@ import Keyboard
 import Quantity exposing (Quantity)
 import Scroll
 import Scrollbar
-import Sprite exposing (Triangle)
+import Sprite
 import TextInput
 import Time
-import Units exposing (DevicePixels, UiPixels, UiScale)
+import Units
 
 
 {-| The text and its history, how far it is scrolled (Scroll.elm, as viewports scroll),
@@ -55,10 +55,10 @@ the column.
 -}
 type alias Model =
     { input : TextInput.Model
-    , offset : Quantity Float UiPixels
-    , target : Quantity Float UiPixels
+    , offset : Quantity Float Units.UiPixels
+    , target : Quantity Float Units.UiPixels
     , momentum : Float
-    , bottom : Quantity Float UiPixels
+    , bottom : Quantity Float Units.UiPixels
     , goalX : Maybe Int
 
     -- The overlay scroll bar (Scrollbar.elm), as viewports have.
@@ -73,7 +73,7 @@ type alias Model =
 type alias Style =
     { font : Sprite.Font
     , fontSize : Sprite.FontSize
-    , width : Quantity Int UiPixels
+    , width : Quantity Int Units.UiPixels
     , lines : Int
     }
 
@@ -157,10 +157,9 @@ lineAt ls line =
 -- ROWS
 
 
-{-| A row of text on screen: a whole line, or in the pixel font, the part of one that
-fits on a row. `start` is where it starts in the text and `column` where in its line;
+{-| A row of text on screen: a whole line, or the part of one that fits on a row. `start` is where it starts in the text and `column` where in its line;
 `indent` is how far in from the left its text is drawn (past the wrap marker, on rows
-after a line's first); `last` is whether it is its line's last row.
+after a line's first in the pixel font); `last` is whether it is its line's last row.
 -}
 type alias Row =
     { line : Int
@@ -225,8 +224,25 @@ rows style text =
                                         }
                                     )
 
-                Sprite.Sans _ ->
-                    whole
+                Sprite.Sans sansStyle ->
+                    \n start l ->
+                        -- No character is wider than a line is tall, so most lines needn't be
+                        -- measured.
+                        if String.length l * lineHeight style <= innerWidth style then
+                            whole n start l
+
+                        else
+                            Sprite.wrapWords style.fontSize sansStyle (innerWidth style) l
+                                |> List.map
+                                    (\( from, to ) ->
+                                        { line = n
+                                        , start = start + from
+                                        , column = from
+                                        , text = String.slice from to l
+                                        , indent = 0
+                                        , last = to == String.length l
+                                        }
+                                    )
     in
     List.map2 Tuple.pair (lineStarts ls) ls
         |> List.indexedMap (\n ( start, l ) -> perLine n start l)
@@ -339,17 +355,6 @@ nearestCaret positions x =
             )
             ( 0, 1000000 )
         |> Tuple.first
-
-
-{-| How far the cursor is from the left of its row, in UI pixels.
--}
-cursorX : Style -> TextInput.State -> Int
-cursorX style state =
-    let
-        ( _, row ) =
-            rowOf (rows style state.text) state.cursorPosition
-    in
-    rowX style row state.cursorPosition
 
 
 
@@ -624,16 +629,16 @@ scrollToCursor style model =
 
 {-| How far the text can scroll, in UI pixels.
 -}
-maxScroll : Style -> TextInput.State -> Quantity Float UiPixels
-maxScroll style state =
-    Units.ui (toFloat (lineHeight style * (List.length (rows style state.text) - style.lines)))
+maxScroll : Style -> List Row -> Quantity Float Units.UiPixels
+maxScroll style rs =
+    Units.ui (toFloat (lineHeight style * (List.length rs - style.lines)))
 
 
 {-| The mouse wheel or a touchpad scrolled the text, as a viewport scrolls.
 -}
 scroll : Style -> Scroll.By -> Model -> Model
 scroll style scrollBy model =
-    Scroll.by scrollBy (maxScroll style model.input.current) model
+    Scroll.by scrollBy (maxScroll style (rows style model.input.current.text)) model
 
 
 
@@ -642,7 +647,7 @@ scroll style scrollBy model =
 
 {-| The position in the text under the mouse, with the box at `position`.
 -}
-indexAt : Style -> Coord UiPixels -> Coord UiPixels -> Model -> Int
+indexAt : Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Int
 indexAt style mousePosition position model =
     let
         state =
@@ -659,7 +664,7 @@ indexAt style mousePosition position model =
 
         row =
             -- rounded down, so above the box is the row before the first in view
-            floor ((toFloat relativeY + scrolledPixels style model) / toFloat (lineHeight style))
+            floor ((toFloat relativeY + scrolledPixels style rs model) / toFloat (lineHeight style))
     in
     if row < 0 then
         0
@@ -668,26 +673,26 @@ indexAt style mousePosition position model =
         String.length state.text
 
     else
-        indexAtX style (rowAt rs row) (mx - pad - caretWidth style + scrollX style state)
+        indexAtX style (rowAt rs row) (mx - pad - caretWidth style)
 
 
 {-| The mouse went down at `mousePosition`, with the box at `position`: on the scroll bar
 it grabs it, else it moves the cursor there (two clicks in a row select the word there,
 three select the line; with Shift it extends the selection: see TextInput.mouseDown).
 -}
-mouseDown : Time.Posix -> Bool -> Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+mouseDown : Time.Posix -> Bool -> Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 mouseDown time shift style mousePosition position model =
     let
-        onTrack : Coord UiPixels
+        onTrack : Coord Units.UiPixels
         onTrack =
             Coord.minus (Coord.plus (scrollbarPosition style) position) mousePosition
 
         geometry : Scrollbar.Geometry
         geometry =
-            scrollbarGeometry style model.input.current
+            scrollbarGeometry style (rows style model.input.current.text)
     in
     if Scrollbar.isOver geometry onTrack then
-        case Scrollbar.press geometry (scrolledPixels style model) (Coord.yRaw onTrack) of
+        case Scrollbar.press geometry (scrolledPixels style (rows style model.input.current.text) model) (Coord.yRaw onTrack) of
             Just { grab, scrolled } ->
                 scrollToPixels style scrolled { model | grab = Just grab }
 
@@ -733,14 +738,14 @@ mouseDown time shift style mousePosition position model =
 {-| The mouse moved with its button down: drag the scroll bar if it went down on it, else
 select from where it went down to here, scrolling if it is above or below the box.
 -}
-mouseDownMove : Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+mouseDownMove : Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 mouseDownMove style mousePosition position model =
     case model.grab of
         Just grab ->
             scrollToPixels
                 style
                 (Scrollbar.drag
-                    (scrollbarGeometry style model.input.current)
+                    (scrollbarGeometry style (rows style model.input.current.text))
                     grab
                     (Coord.yRaw mousePosition - Coord.yRaw position - pad)
                 )
@@ -763,54 +768,40 @@ mouseUp model =
 
 {-| Whether a point (from the box's top left) is on the scroll bar.
 -}
-overScrollbar : Style -> Coord UiPixels -> Model -> Bool
+overScrollbar : Style -> Coord Units.UiPixels -> Model -> Bool
 overScrollbar style point model =
-    Scrollbar.isOver (scrollbarGeometry style model.input.current) (Coord.minus (scrollbarPosition style) point)
+    Scrollbar.isOver (scrollbarGeometry style (rows style model.input.current.text)) (Coord.minus (scrollbarPosition style) point)
 
 
 {-| The scroll bar's track is the text area, a line for each row of text.
 -}
-scrollbarGeometry : Style -> TextInput.State -> Scrollbar.Geometry
-scrollbarGeometry style state =
+scrollbarGeometry : Style -> List Row -> Scrollbar.Geometry
+scrollbarGeometry style rs =
     { track = lineHeight style * style.lines
-    , content = lineHeight style * List.length (rows style state.text)
+    , content = lineHeight style * List.length rs
     }
 
 
 {-| Where the scroll bar's track is, from the box's top left: down the right of the text
 area, over the text.
 -}
-scrollbarPosition : Style -> Coord UiPixels
+scrollbarPosition : Style -> Coord Units.UiPixels
 scrollbarPosition style =
     Coord.xy (width style - pad - Scrollbar.width) pad
 
 
-{-| How far the text is scrolled down, in UI pixels.
+{-| How far the text, which has these rows, is scrolled down, in UI pixels.
 -}
-scrolledPixels : Style -> Model -> Float
-scrolledPixels style model =
-    Scroll.shown (maxScroll style model.input.current) model
-
-
-{-| How far the text is scrolled down now, in whole UI pixels.
--}
-shownPixels : Style -> Model -> Int
-shownPixels style model =
-    round (scrolledPixels style model)
-
-
-{-| The first line (even partly) in view now.
--}
-firstLine : Style -> Model -> Int
-firstLine style model =
-    floor (scrolledPixels style model / toFloat (lineHeight style))
+scrolledPixels : Style -> List Row -> Model -> Float
+scrolledPixels style rs model =
+    Scroll.shown (maxScroll style rs) model
 
 
 {-| Scroll to the line nearest `pixels` down (the box moves a line at a time).
 -}
 scrollToPixels : Style -> Float -> Model -> Model
 scrollToPixels style pixels model =
-    Scroll.jumpTo (maxScroll style model.input.current) pixels model
+    Scroll.jumpTo (maxScroll style (rows style model.input.current.text)) pixels model
 
 
 
@@ -839,7 +830,7 @@ width style =
     Quantity.unwrap style.width
 
 
-size : Style -> Coord UiPixels
+size : Style -> Coord Units.UiPixels
 size style =
     Coord.xy (width style) (lineHeight style * style.lines + pad * 2)
 
@@ -851,30 +842,22 @@ innerWidth style =
     width style - 2 * pad - 2 * caretWidth style
 
 
-{-| How far every line is scrolled left, in UI pixels: just enough to show the cursor
-(never, in the pixel font, whose lines wrap).
--}
-scrollX : Style -> TextInput.State -> Int
-scrollX style state =
-    case style.font of
-        Sprite.Mono ->
-            0
-
-        Sprite.Sans _ ->
-            max 0 (cursorX style state - innerWidth style)
-
-
-view : UiScale -> Bounds UiPixels -> Style -> Coord UiPixels -> Bool -> Model -> List (Triangle DevicePixels)
+view : Units.UiScale -> Bounds Units.UiPixels -> Style -> Coord Units.UiPixels -> Bool -> Model -> List (Sprite.Triangle Units.DevicePixels)
 view scale viewport style offset hasFocus model =
     let
         state =
             model.input.current
 
-        first =
-            firstLine style model
-
         rs =
             rows style state.text
+
+        scrolled : Float
+        scrolled =
+            scrolledPixels style rs model
+
+        -- The first row (even partly) in view.
+        first =
+            floor (scrolled / toFloat (lineHeight style))
 
         ( x, y ) =
             Coord.toTuple offset
@@ -883,13 +866,13 @@ view scale viewport style offset hasFocus model =
             lineHeight style
 
         textLeft =
-            x + pad + caretWidth style - scrollX style state
+            x + pad + caretWidth style
 
         clip =
             { left = x + pad, right = x + width style - pad }
 
         -- The text area, where lines partly scrolled out of it are cut off.
-        textArea : Bounds UiPixels
+        textArea : Bounds Units.UiPixels
         textArea =
             Bounds.fromTopLeftAndSize
                 (Coord.xy (x + pad) (y + pad))
@@ -910,7 +893,7 @@ view scale viewport style offset hasFocus model =
                 |> List.indexedMap (\n row -> ( first + n, row ))
 
         top n =
-            y + pad + n * height - shownPixels style model
+            y + pad + n * height - round scrolled
 
         ( boxWidth, boxHeight ) =
             Coord.toTuple (size style)
@@ -1002,7 +985,9 @@ view scale viewport style offset hasFocus model =
                     Color.textColor
                     textArea
                     (Coord.xy
-                        (textLeft + rowX style cursorRowText state.cursorPosition - caretWidth style)
+                        (-- Spaces a row ends with can go past its edge.
+                         textLeft + min (innerWidth style) (rowX style cursorRowText state.cursorPosition) - caretWidth style
+                        )
                         (top cursorRow)
                     )
                     (Coord.xy (caretWidth style) height)
@@ -1028,8 +1013,8 @@ view scale viewport style offset hasFocus model =
             Scrollbar.view
                 viewport
                 (Coord.plus (scrollbarPosition style) offset)
-                (scrollbarGeometry style state)
-                (scrolledPixels style model)
+                (scrollbarGeometry style rs)
+                scrolled
                 model
     in
     Sprite.toDevice scale (box ++ selection)

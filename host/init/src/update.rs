@@ -12,8 +12,9 @@
 //!   3. The release's manifest.json: its host version must be this host's
 //!      (/etc/elmos/host-version), or the build needs the USB stick flashed again (Elm
 //!      shows that: ToElm::ReflashNeeded); and
-//!      its Model version mustn't be older than the running build's, since a Model
-//!      can't be migrated backwards.
+//!      it must read the running build's Model: of the same types, or of those one of its
+//!      versions was frozen with (the release's version-structures.gz). Otherwise it
+//!      would start Elm OS afresh.
 //!   4. Download its `elm.gz` (or `elm`, for a release from before there was one),
 //!      check the program's SHA-256, put it on the disk (programs.rs), and
 //!      switch to it (elm::switch_to), which goes back if it fails.
@@ -23,6 +24,9 @@
 //! (Effect::FollowDeployed, the Code app's button): then the thread checks at once, as
 //! above, and tells Elm with a failed ToElm::Build if it couldn't switch. The History
 //! app's button sends the same effect to check at once from any build.
+//!
+//! While a build is being made here, or once one runs that didn't when the check started,
+//! the check stops without touching it (`Stop::Overtaken`).
 //!
 //! A build that can't be used is tried again only after a restart. Where to look can be
 //! changed for the tests: ELMOS_UPDATE_API (https://api.github.com), ELMOS_UPDATE_DOWNLOAD
@@ -34,7 +38,7 @@ use std::io::Read;
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
-use crate::{elm, persist, programs};
+use crate::{build, elm, persist, programs};
 
 /// The largest program the host takes (unzipped). Hosts before this one stop at 64 MiB,
 /// so a bigger build reaches a computer only once its USB stick is flashed again.
@@ -86,6 +90,35 @@ fn follow_failed(why: &str) {
     });
 }
 
+/// Why a check ended without following the deployed build.
+#[derive(Debug, PartialEq)]
+enum Stop {
+    Because(String),
+    /// A build is being made on this computer, or one runs now that didn't when the check
+    /// started: it is newer than what the check was asked for.
+    Overtaken,
+}
+
+impl From<String> for Stop {
+    fn from(why: String) -> Stop {
+        Stop::Because(why)
+    }
+}
+
+impl From<&str> for Stop {
+    fn from(why: &str) -> Stop {
+        Stop::Because(why.to_owned())
+    }
+}
+
+/// Stops the check if a build made here has overtaken it (`running` ran when it started).
+fn not_overtaken(running: &programs::Build) -> Result<(), Stop> {
+    if build::going() || elm::running_build() != *running {
+        return Err(Stop::Overtaken);
+    }
+    Ok(())
+}
+
 fn is_local(build: &programs::Build) -> bool {
     build.as_deref().is_some_and(|n| n.starts_with("local-"))
 }
@@ -122,18 +155,27 @@ fn run() {
             given_up.clear();
         }
         let result = check(&mut given_up, follow);
-        if let Err(e) = &result {
-            log!("update", "{e}");
-        }
-        if follow && is_local(&elm::running_build()) {
-            follow_failed(&result.err().unwrap_or_else(|| "There's no deployed build to go back to.".into()));
+        let why = match result {
+            Ok(()) => Some("There's no deployed build to go back to.".to_owned()),
+            Err(Stop::Because(why)) => {
+                log!("update", "{why}");
+                Some(why)
+            }
+            Err(Stop::Overtaken) => {
+                log!("update", "a build made here goes first: leaving the deployed build for the next check");
+                None
+            }
+        };
+        // Not when overtaken: Elm hears of that build now.
+        if let Some(why) = why.filter(|_| follow && is_local(&elm::running_build())) {
+            follow_failed(&why);
         }
         follow = wait(seconds("ELMOS_UPDATE_EVERY", 600));
     }
 }
 
 /// With `follow`, a build made on this computer is replaced too.
-fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
+fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), Stop> {
     let api = setting("ELMOS_UPDATE_API", "https://api.github.com");
     let download = setting("ELMOS_UPDATE_DOWNLOAD", "https://github.com");
     let repo = setting("ELMOS_UPDATE_REPO", "MartinSStewart/Elm-OS");
@@ -152,11 +194,7 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
         // build would drop the edits from what runs, unless Elm asks for it.
         return Ok(());
     }
-    if is_local(&running) && programs::manifest_bool(&running, "typesChanged") {
-        // Its Model's types aren't any version's (a migration made here, build.rs): a
-        // deployed build would start the Model afresh.
-        return Err("This build was made here with Model types of its own, which the deployed build can't read. Go back with the History app instead: pick a commit and \"Go to this commit\", then Build and run, which makes a migration to its types.".into());
-    }
+    not_overtaken(&running)?;
     let mine = programs::commit(&running).unwrap_or_default();
     let clean = !mine.is_empty() && !mine.ends_with("-dirty") && mine.chars().all(|c| c.is_ascii_hexdigit());
     if clean && (commit.starts_with(&mine) || mine.starts_with(name)) {
@@ -177,7 +215,19 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
     //    unknown commit, such as one never pushed, is replaced.)
     let base = base_commit(&running, &mine);
     if !base.is_empty() && base.chars().all(|c| c.is_ascii_hexdigit()) {
-        if let Ok(compare) = get_json(&format!("{api}/repos/{repo}/compare/{commit}...{base}")) {
+        // Page 2 of one commit a page: GitHub lists the changed files on the first page
+        // only, and with them the answer for a few weeks of commits passes get_json's
+        // 1 MiB limit (1.4 MB for 94 commits on 2026-12-21). Then the comparison failed,
+        // and a stick newer than deployed was told to reflash for an older build.
+        let compared = get_json(&format!("{api}/repos/{repo}/compare/{commit}...{base}?per_page=1&page=2"));
+        if let Err(e) = &compared {
+            if !e.ends_with("status 404") {
+                // Not "GitHub doesn't know our commit": try again at the next check,
+                // rather than take deployed for newer.
+                return Err(format!("comparing deployed with this build's commit: {e}").into());
+            }
+        }
+        if let Ok(compare) = compared {
             if let Some(status @ ("ahead" | "diverged")) = compare.get("status").and_then(|s| s.as_str()) {
                 given_up.insert(name.to_owned());
                 let why = if status == "ahead" {
@@ -186,14 +236,14 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
                     format!("the deployed build {name} is on another line than {short}, which this build is made from", short = &base[..base.len().min(12)])
                 };
                 log!("update", "{why}: staying");
-                return if follow { Err(why) } else { Ok(()) };
+                return if follow { Err(why.into()) } else { Ok(()) };
             }
         }
     }
 
     // 3. Can we run it?
     let base = format!("{download}/{repo}/releases/download/build-{name}");
-    let manifest_text = String::from_utf8(get(&format!("{base}/manifest.json"), 1 << 16)?)
+    let manifest_text = String::from_utf8(get(&format!("{base}/manifest.json"), 1 << 20)?)
         .map_err(|_| "manifest.json isn't text")?;
     let manifest: serde_json::Value =
         serde_json::from_str(&manifest_text).map_err(|e| format!("manifest.json of build {name}: {e}"))?;
@@ -206,17 +256,35 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
         elm::send(&protocol::ToElm::ReflashNeeded { build: name.to_owned() });
         return Err(format!(
             "build {name} is deployed, but it changes the host: flash the USB stick again to run it"
-        ));
+        )
+        .into());
     }
-    let theirs = manifest.get("modelVersion").and_then(|v| v.as_u64());
-    let ours = programs::model_version(&running);
-    if let (Some(theirs), Some(ours)) = (theirs, ours) {
-        if theirs < ours {
-            given_up.insert(name.to_owned());
-            return Err(format!(
-                "build {name} is deployed, but its Model is version {theirs} and ours is {ours}: not going back"
-            ));
+    let ours = Saved {
+        local: is_local(&running),
+        version: programs::model_version(&running),
+        structure: programs::model_structure(&running),
+    };
+    let reader = Reader {
+        version: manifest.get("modelVersion").and_then(|v| v.as_u64()),
+        structure: manifest.get("modelStructure").and_then(|v| v.as_str()).map(str::to_owned),
+    };
+    let versions = || match get(&format!("{base}/version-structures.gz"), 16 << 20) {
+        Ok(gz) => {
+            let mut text = String::new();
+            flate2::read::GzDecoder::new(&gz[..])
+                .take(256 << 20)
+                .read_to_string(&mut text)
+                .map_err(|e| format!("unzipping build {name}'s version-structures.gz: {e}"))?;
+            Ok(Some(text))
         }
+        // A release from before there was one: the image's. A frozen version never
+        // changes, so what it says of a version is true of the release's too.
+        Err(e) if e.ends_with("status 404") => Ok(std::fs::read_to_string("/etc/elmos/version-structures").ok()),
+        Err(e) => Err(e),
+    };
+    if let Some(why) = cannot_read(&ours, &reader, versions)? {
+        given_up.insert(name.to_owned());
+        return Err(format!("build {name} is deployed, but {why}").into());
     }
     let sha = manifest.get("elmSha256").and_then(|v| v.as_str()).ok_or("manifest.json has no elmSha256")?;
     let zipped = manifest.get("elmGz").and_then(|v| v.as_bool()) == Some(true);
@@ -225,7 +293,10 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
     if !programs::exists(name) {
         // Room for it: only the running build stays (a build is about 9 MB, and the
         // stick's data partition is 32 MiB).
-        programs::remove_all_but(&running);
+        not_overtaken(&running)?;
+        if !build::unless_going(|| programs::remove_all_but(&running)) {
+            return Err(Stop::Overtaken);
+        }
         log!("update", "downloading build {name}");
         let program = if zipped {
             // About a sixth of the size (tools/release.sh).
@@ -236,14 +307,14 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
                 .read_to_end(&mut program)
                 .map_err(|e| format!("unzipping build {name}'s elm.gz: {e}"))?;
             if program.len() as u64 > MAX_PROGRAM {
-                return Err(format!("build {name}'s program is over {} MiB", MAX_PROGRAM >> 20));
+                return Err(format!("build {name}'s program is over {} MiB", MAX_PROGRAM >> 20).into());
             }
             program
         } else {
             get(&format!("{base}/elm"), MAX_PROGRAM)?
         };
         if hex(ring::digest::digest(&ring::digest::SHA256, &program).as_ref()) != sha {
-            return Err(format!("build {name}'s elm doesn't match its manifest's SHA-256"));
+            return Err(format!("build {name}'s elm doesn't match its manifest's SHA-256").into());
         }
         let asset_count = manifest.get("assets").and_then(|v| v.as_u64()).unwrap_or(0);
         if asset_count > 0 {
@@ -253,12 +324,60 @@ fn check(given_up: &mut HashSet<String>, follow: bool) -> Result<(), String> {
         }
         programs::install(name, &program, &manifest_text).map_err(|e| format!("saving build {name}: {e}"))?;
     }
-    if !elm::switch_to(name.to_owned()) && elm::running_build().as_deref() != Some(name) {
+    not_overtaken(&running)?;
+    if !elm::switch_from(&running, name.to_owned()) && elm::running_build().as_deref() != Some(name) {
+        not_overtaken(&running)?;
         given_up.insert(name.to_owned());
-        programs::remove_all_but(&elm::running_build());
-        return Err(format!("build {name} didn't start, so {} runs again", programs::describe(&elm::running_build())));
+        build::unless_going(|| programs::remove_all_but(&running));
+        return Err(format!("build {name} didn't start, so {} runs again", programs::describe(&running)).into());
     }
     Ok(())
+}
+
+/// The Model the running build saves: its version, and its types (programs::model_structure).
+struct Saved {
+    local: bool,
+    version: Option<u64>,
+    structure: Option<String>,
+}
+
+/// The deployed build's Model, as its manifest has it.
+struct Reader {
+    version: Option<u64>,
+    structure: Option<String>,
+}
+
+/// Why the deployed build can't read the running build's Model, and so would start Elm OS
+/// afresh, if it can't. By the types (build::reads_model_of), not a local build's
+/// typesChanged or its version number: before 2026-12-21 the flag could be wrong, and a
+/// draft's number may be one a later commit froze with other types. `versions` gets the
+/// types of each version the deployed build migrates from, only when they are needed.
+fn cannot_read(
+    ours: &Saved,
+    reader: &Reader,
+    versions: impl FnOnce() -> Result<Option<String>, String>,
+) -> Result<Option<String>, String> {
+    if let (Some(theirs), Some(ours)) = (reader.version, ours.version) {
+        if theirs < ours {
+            return Ok(Some(format!("its Model is version {theirs} and ours is {ours}: not going back")));
+        }
+    }
+    let known = match (&ours.structure, &reader.structure) {
+        (Some(saved), Some(reader)) => {
+            if build::reads_model_of(reader, "", saved) {
+                return Ok(None); // the very same types
+            }
+            versions()?.map(|versions| build::reads_model_of(reader, &versions, saved))
+        }
+        _ => None,
+    };
+    Ok(match known {
+        Some(true) => None,
+        Some(false) if !ours.local => Some("it can't read this build's Model, whose types no version has: not switching".into()),
+        // A build from CI: its types are its version's.
+        None if !ours.local => None,
+        _ => Some("it can't read this build's Model, whose types were changed on this computer. Go back with the History app instead: pick a commit and \"Go to this commit\", then Build and run, which makes a migration to its types.".into()),
+    })
 }
 
 /// The files of a release's assets.gz (tools/release.sh), checked: `count` of them, each
@@ -361,6 +480,41 @@ mod tests {
         let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         z.write_all(&raw).unwrap();
         z.finish().unwrap()
+    }
+
+    fn saved(local: bool, version: u64, structure: &str) -> Saved {
+        Saved { local, version: Some(version), structure: Some(format!("{version}\nstructure;{structure}\n")) }
+    }
+
+    fn reader(version: u64, structure: &str) -> Reader {
+        Reader { version: Some(version), structure: Some(format!("{version}\nstructure;{structure}\n")) }
+    }
+
+    fn versions() -> Result<Option<String>, String> {
+        Ok(Some("12 structure;old\n13 structure;new\n".into()))
+    }
+
+    #[test]
+    fn going_back_goes_by_the_types() {
+        let deployed = reader(13, "new");
+        // The same types, and a version it migrates from: the list is only asked for then.
+        assert_eq!(cannot_read(&saved(true, 13, "new"), &deployed, || panic!("not needed")), Ok(None));
+        assert_eq!(cannot_read(&saved(true, 12, "old"), &deployed, versions), Ok(None));
+        assert_eq!(cannot_read(&saved(false, 12, "old"), &deployed, versions), Ok(None));
+        // Types of its own under the number of a version frozen with others.
+        for version in [12, 13] {
+            let why = cannot_read(&saved(true, version, "draft"), &deployed, versions).unwrap().unwrap();
+            assert!(why.contains("changed on this computer"), "{why}");
+        }
+        assert!(cannot_read(&saved(false, 13, "draft"), &deployed, versions).unwrap().is_some());
+        // Newer than the deployed build's.
+        let why = cannot_read(&saved(true, 14, "newer"), &deployed, versions).unwrap().unwrap();
+        assert!(why.contains("version 13 and ours is 14"), "{why}");
+        // The types aren't known: only a build from CI is taken at its version's word.
+        assert_eq!(cannot_read(&saved(false, 12, "old"), &deployed, || Ok(None)), Ok(None));
+        assert!(cannot_read(&saved(true, 12, "old"), &deployed, || Ok(None)).unwrap().is_some());
+        // The list couldn't be fetched: tried again at the next check.
+        assert!(cannot_read(&saved(true, 12, "old"), &deployed, || Err("offline".into())).is_err());
     }
 
     fn sha(bytes: &[u8]) -> String {

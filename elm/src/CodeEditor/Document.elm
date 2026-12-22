@@ -4,6 +4,8 @@ module CodeEditor.Document exposing
     , Line
     , Row
     , allMatches
+    , builtDeclarations
+    , declarations
     , firstRowOf
     , fromString
     , length
@@ -25,6 +27,7 @@ module CodeEditor.Document exposing
     , slice
     , toString
     , withColumns
+    , withDeclarations
     )
 
 {-| The Code app's text, kept in a form that the code editor (CodeEditor.elm) can draw a
@@ -47,6 +50,7 @@ text).
 -}
 
 import Array exposing (Array)
+import CodeEditor.Declarations
 import ElmSyntax
 
 
@@ -60,6 +64,9 @@ type alias Document =
     -- What is being searched for, as key makes it (lower case), or "".
     , needle : String
     , columns : Int
+
+    -- The top-level declarations, parsed (CodeEditor.Declarations).
+    , declarations : CodeEditor.Declarations.Declarations
     }
 
 
@@ -129,6 +136,7 @@ fromString text =
     , lineCount = List.length texts
     , needle = ""
     , columns = defaultColumns
+    , declarations = CodeEditor.Declarations.build built
     }
 
 
@@ -195,6 +203,39 @@ chunkLines chunk =
 
 
 -- ASKING
+
+
+{-| The document with its declarations worked out (cheap when they already are): after a
+restart they aren't, until this or a change.
+-}
+withDeclarations : Document -> Document
+withDeclarations document =
+    if document.declarations == CodeEditor.Declarations.empty then
+        { document | declarations = declarations document }
+
+    else
+        document
+
+
+{-| The declarations as they are kept, which are none (`CodeEditor.Declarations.empty`) after
+a restart until `withDeclarations` or a change: for what draws a frame, which shouldn't
+parse a whole module each time.
+-}
+builtDeclarations : Document -> CodeEditor.Declarations.Declarations
+builtDeclarations document =
+    document.declarations
+
+
+{-| The top-level declarations, parsed: see CodeEditor.Declarations. After a restart
+these are worked out again when the text first changes; until then, here, every time.
+-}
+declarations : Document -> CodeEditor.Declarations.Declarations
+declarations document =
+    if document.declarations == CodeEditor.Declarations.empty then
+        CodeEditor.Declarations.build (lines 0 document.lineCount document |> List.map Tuple.second)
+
+    else
+        document.declarations
 
 
 length : Document -> Int
@@ -908,14 +949,25 @@ replace from to text document =
         later : List Chunk
         later =
             relexChunks document.columns state2 (Array.toList (Array.slice (ib + 1) (Array.length document.chunks) document.chunks))
+
+        changed : Document
+        changed =
+            { document
+                | chunks =
+                    Array.append
+                        (Array.slice 0 ia document.chunks)
+                        (Array.fromList (chunksOf document.columns (before ++ newLines ++ after2) ++ later))
+                , length = document.length - (b - a) + String.length text
+                , lineCount = document.lineCount - (lb - la + 1) + List.length newTexts
+            }
     in
-    { document
-        | chunks =
-            Array.append
-                (Array.slice 0 ia document.chunks)
-                (Array.fromList (chunksOf document.columns (before ++ newLines ++ after2) ++ later))
-        , length = document.length - (b - a) + String.length text
-        , lineCount = document.lineCount - (lb - la + 1) + List.length newTexts
+    { changed
+        | declarations =
+            CodeEditor.Declarations.update
+                { from = la, removed = lb - la + 1, added = List.length newTexts }
+                changed.lineCount
+                (\first count -> lines first count changed |> List.map Tuple.second)
+                document.declarations
     }
 
 

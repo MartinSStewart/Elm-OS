@@ -43,6 +43,12 @@ suite =
                     |> Result.map (List.map summary)
                     |> Expect.equal (Ok [ ( "TYPE MISMATCH", 8, 5 ) ])
             )
+        , Test.test "a syntax error, and a type mismatch elsewhere still found"
+            (\_ ->
+                check "module B exposing (b, c)\n\nimport A\n\n\nb : Int\nb =\n    A.a +\n\n\nc : String\nc =\n    A.a\n"
+                    |> Result.map (\problems -> List.map summary (List.drop 1 problems))
+                    |> Expect.equal (Ok [ ( "TYPE MISMATCH", 13, 5 ) ])
+            )
         , Test.test "a module that isn't there"
             (\_ ->
                 check "module B exposing (b)\n\nimport Nowhere\n\n\nb : Int\nb =\n    1\n"

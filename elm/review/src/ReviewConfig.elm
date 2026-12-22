@@ -21,9 +21,7 @@ import ExposeAllRecordFields
 import NoConfusingPrefixOperator
 import NoDebug.TodoOrToString
 import NoExposingEverything
-import NoExposingFunctions
 import NoImportingEverything
-import NoInconsistentAliases
 import NoMissingTypeAnnotation
 import NoMissingTypeConstructor
 import NoMissingTypeExpose
@@ -37,6 +35,7 @@ import NoUnused.Modules
 import NoUnused.Parameters
 import NoUnused.Patterns
 import NoUnused.Variables
+import QualifiedImports
 import Review.Rule exposing (Rule)
 import ReviewPipelineStyles
 import ReviewPipelineStyles.Fixes
@@ -81,7 +80,7 @@ rules =
     , NoConfusingPrefixOperator.rule
     , NoDebug.TodoOrToString.rule
     , NoExposingEverything.rule
-    , NoExposingFunctions.rule
+    , QualifiedImports.rule
     , NoImportingEverything.rule []
     , NoMissingTypeAnnotation.rule
     , NoMissingTypeExpose.rule
@@ -92,9 +91,10 @@ rules =
     -- codecs, and UiSource by every view: tools/wire writes those uses. ModelTree's are
     -- for src/Generated/ModelTree.elm, which uses those of the types the Model has now.
     -- Drawings is the pictures saved in Paint and the Vector editor, for code to use (or not),
-    -- and Drawing what its code and the code that draws them use.
-    , NoUnused.Exports.rule |> Review.Rule.ignoreErrorsForFiles [ "src/Persist.elm", "src/Wire.elm", "src/Nonempty.elm", "src/UiSource.elm", "src/ModelTree.elm", "src/Drawings.elm", "src/Drawing.elm" ]
-    , NoUnused.Modules.rule |> Review.Rule.ignoreErrorsForFiles [ "src/UiSource.elm", "src/Drawings.elm" ]
+    -- and Drawing what its code and the code that draws them use. Nonempty and NonemptyArray
+    -- are kept whole, like a package, whichever of their functions are used.
+    , NoUnused.Exports.rule |> Review.Rule.ignoreErrorsForFiles [ "src/Persist.elm", "src/Wire.elm", "src/Nonempty.elm", "src/NonemptyArray.elm", "src/UiSource.elm", "src/ModelTree.elm", "src/Drawings.elm", "src/Drawing.elm" ]
+    , NoUnused.Modules.rule |> Review.Rule.ignoreErrorsForFiles [ "src/UiSource.elm", "src/Drawings.elm", "src/Nonempty.elm", "src/NonemptyArray.elm" ]
     , NoUnused.Parameters.rule
         -- Unsafe.unreachable recurses on purpose, to crash with a stack overflow.
         |> Review.Rule.ignoreErrorsForFiles [ "src/Unsafe.elm" ]
@@ -108,12 +108,6 @@ rules =
             |> ReviewPipelineStyles.andCallThem "forbidden >> composition"
         ]
     , Simplify.rule Simplify.defaults
-    , NoInconsistentAliases.config
-        [ ( "Json.Decode", "D" )
-        , ( "Json.Encode", "E" )
-        ]
-        |> NoInconsistentAliases.noMissingAliases
-        |> NoInconsistentAliases.rule
     , NoModuleOnExposedNames.rule
     , NoMissingTypeConstructor.rule
     , NoUnused.Variables.rule

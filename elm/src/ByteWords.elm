@@ -12,8 +12,8 @@ eco's 64-bit one.
 -}
 
 import Bitwise
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Decode as BD
+import Bytes exposing (Bytes)
+import Bytes.Decode
 import FlatArray exposing (FlatArray)
 
 
@@ -25,7 +25,8 @@ pageSize =
     1024
 
 
-{-| The bytes as words. -}
+{-| The bytes as words.
+-}
 fromBytes : Bytes -> FlatArray Int
 fromBytes bytes =
     let
@@ -33,25 +34,25 @@ fromBytes bytes =
             Bytes.width bytes
 
         u32 =
-            BD.unsignedInt32 LE
+            Bytes.Decode.unsignedInt32 Bytes.LE
 
         -- 16 bytes a step: a step of `Bytes.Decode.loop` is slow, so each reads 4 words.
-        step : { at : Int, page : List Int, inPage : Int, pages : List (FlatArray Int) } -> BD.Decoder (BD.Step { at : Int, page : List Int, inPage : Int, pages : List (FlatArray Int) } (List (FlatArray Int)))
+        step : { at : Int, page : List Int, inPage : Int, pages : List (FlatArray Int) } -> Bytes.Decode.Decoder (Bytes.Decode.Step { at : Int, page : List Int, inPage : Int, pages : List (FlatArray Int) } (List (FlatArray Int)))
         step state =
             if state.inPage >= pageSize then
-                BD.succeed (BD.Loop { state | page = [], inPage = 0, pages = FlatArray.fromList (List.reverse state.page) :: state.pages })
+                Bytes.Decode.succeed (Bytes.Decode.Loop { state | page = [], inPage = 0, pages = FlatArray.fromList (List.reverse state.page) :: state.pages })
 
             else if width - state.at >= 16 then
-                BD.map4 (\a b c d -> BD.Loop { state | at = state.at + 16, page = d :: c :: b :: a :: state.page, inPage = state.inPage + 4 }) u32 u32 u32 u32
+                Bytes.Decode.map4 (\a b c d -> Bytes.Decode.Loop { state | at = state.at + 16, page = d :: c :: b :: a :: state.page, inPage = state.inPage + 4 }) u32 u32 u32 u32
 
             else if width - state.at >= 4 then
-                BD.map (\a -> BD.Loop { state | at = state.at + 4, page = a :: state.page, inPage = state.inPage + 1 }) u32
+                Bytes.Decode.map (\a -> Bytes.Decode.Loop { state | at = state.at + 4, page = a :: state.page, inPage = state.inPage + 1 }) u32
 
             else
-                BD.map (\last -> BD.Done (List.reverse (FlatArray.fromList (List.reverse (last :: state.page)) :: state.pages)))
+                Bytes.Decode.map (\last -> Bytes.Decode.Done (List.reverse (FlatArray.fromList (List.reverse (last :: state.page)) :: state.pages)))
                     (lastWord (width - state.at))
     in
-    case BD.decode (BD.loop { at = 0, page = [], inPage = 0, pages = [] } step) bytes of
+    case Bytes.Decode.decode (Bytes.Decode.loop { at = 0, page = [], inPage = 0, pages = [] } step) bytes of
         Just pages ->
             let
                 all =
@@ -71,20 +72,22 @@ fromBytes bytes =
             FlatArray.empty
 
 
-{-| The last 0 to 3 bytes, as a word. -}
-lastWord : Int -> BD.Decoder Int
+{-| The last 0 to 3 bytes, as a word.
+-}
+lastWord : Int -> Bytes.Decode.Decoder Int
 lastWord n =
-    BD.loop ( 0, 0 )
+    Bytes.Decode.loop ( 0, 0 )
         (\( i, word ) ->
             if i >= n then
-                BD.succeed (BD.Done word)
+                Bytes.Decode.succeed (Bytes.Decode.Done word)
 
             else
-                BD.map (\byte -> BD.Loop ( i + 1, word + Bitwise.shiftLeftBy (8 * i) byte )) BD.unsignedInt8
+                Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( i + 1, word + Bitwise.shiftLeftBy (8 * i) byte )) Bytes.Decode.unsignedInt8
         )
 
 
-{-| The byte at this index (0 past the end). -}
+{-| The byte at this index (0 past the end).
+-}
 byteAt : Int -> FlatArray Int -> Int
 byteAt i words =
     case FlatArray.get (Bitwise.shiftRightBy 2 i) words of

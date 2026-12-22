@@ -79,12 +79,13 @@ replaced.
 -}
 
 import Array exposing (Array)
-import Audio exposing (Audio, SourceData, Voice)
+import Audio exposing (Audio)
+import AudioFile exposing (AudioFile)
 import AudioMix
 import Bitwise
 import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes.Decode
+import Bytes.Encode
 import Dict
 import Eco.GC
 import Effect exposing (Effect)
@@ -181,7 +182,7 @@ program : Config model msg -> Codecs model -> Program () (Process model msg) (Ms
 program config codecs =
     Platform.worker
         { init = \_ -> ( { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init, framesSinceGc = 0 }, Cmd.none )
-        , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames
+        , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames |> decodeBetweenSamples msg |> collectBeforeSound process msg
         , subscriptions = \process -> subscriptions config process.persist
         }
 
@@ -221,6 +222,56 @@ collectBetweenFrames ( process, effects ) =
         ( process, Effect.toCmd effects )
 
 
+{-| In the audio process, once the samples the host asked for are sent, gets some of what will
+be played after them ready (AudioMix.decodeAhead), if any of it is from a file.
+-}
+decodeBetweenSamples : Msg msg -> ( Process model msg, Cmd (Msg msg) ) -> ( Process model msg, Cmd (Msg msg) )
+decodeBetweenSamples msg ( process, cmd ) =
+    case msg of
+        Mix (MixNeed request) ->
+            if AudioMix.playsFiles process.mixer then
+                ( process
+                , Cmd.batch
+                    [ cmd
+
+                    -- On the event loop's next turn, as in `collectBetweenFrames`.
+                    , Process.sleep 0 |> Task.perform (\() -> Mix (MixAhead (requestEnd request)))
+                    ]
+                )
+
+            else
+                ( process, cmd )
+
+        _ ->
+            ( process, cmd )
+
+
+{-| In the audio process, a minor garbage collection when it gets something to play and had
+nothing. Its first one has all that the program made when it started to go through, which took
+50 ms in a cloud machine: longer than the sound card's buffer lasts, so a gap was heard a few
+seconds into the first sound. Later ones take about 5 ms.
+-}
+collectBeforeSound : Process model msg -> Msg msg -> ( Process model msg, Cmd (Msg msg) ) -> ( Process model msg, Cmd (Msg msg) )
+collectBeforeSound before msg ( process, cmd ) =
+    case msg of
+        Mix (MixGraph _ _) ->
+            if List.isEmpty before.mixer.voices then
+                ( process, Cmd.batch [ cmd, Eco.GC.minorGC |> Task.perform (\_ -> Collected) ] )
+
+            else
+                ( process, cmd )
+
+        _ ->
+            ( process, cmd )
+
+
+{-| The wall-clock time (ms) up to which the host asked for samples.
+-}
+requestEnd : { startMs : Float, frames : Int, sampleRate : Int } -> Float
+requestEnd request =
+    request.startMs + toFloat request.frames * 1000 / toFloat (max 1 request.sampleRate)
+
+
 isRender : Effect -> Bool
 isRender effect =
     case effect of
@@ -254,7 +305,7 @@ type alias Process model msg =
 {-| The voices last sent to the audio process, and the sources they play, which it has.
 -}
 type alias Sent =
-    { voices : List Voice, sources : Set Int }
+    { voices : List Audio.Voice, sources : Set Int }
 
 
 nothingSent : Sent
@@ -266,17 +317,24 @@ processUpdate : Config model msg -> Codecs model -> Msg msg -> Process model msg
 processUpdate config codecs msg process =
     case msg of
         Mix (MixGraph graph sources) ->
-            ( { process | mixer = AudioMix.setGraph (AudioMix.decodeGraph graph |> Maybe.withDefault []) sources process.mixer }, [] )
+            ( { process | mixer = AudioMix.setGraph (AudioMix.decodeGraph graph |> Maybe.withDefault { voices = [], files = [] }) sources process.mixer }, [] )
 
         Mix (MixNeed request) ->
-            ( process
+            let
+                ( samples, mixer ) =
+                    AudioMix.mix request process.mixer
+            in
+            ( { process | mixer = mixer }
             , [ Effect.AudioSamples
                     { startMs = request.startMs
-                    , samples = AudioMix.mix request process.mixer
-                    , more = AudioMix.playsAfter (request.startMs + toFloat request.frames * 1000 / toFloat (max 1 request.sampleRate)) process.mixer
+                    , samples = samples
+                    , more = AudioMix.playsAfter (requestEnd request) mixer
                     }
               ]
             )
+
+        Mix (MixAhead fromMs) ->
+            ( { process | mixer = AudioMix.decodeAhead fromMs process.mixer }, [] )
 
         AudioRestarted ->
             -- It has nothing: everything goes again.
@@ -329,15 +387,41 @@ sendAudio config process effects =
 
             else
                 let
-                    new : List SourceData
+                    new : List Audio.SourceContents
                     new =
                         sources
                             |> Dict.filter (\id _ -> not (Set.member id process.sent.sources))
                             |> Dict.values
-                            |> List.map Audio.sourceData
+                            |> List.map Audio.sourceContents
+
+                    samples : List Audio.SourceData
+                    samples =
+                        List.filterMap
+                            (\contents ->
+                                case contents of
+                                    Audio.Samples data ->
+                                        Just data
+
+                                    Audio.File _ ->
+                                        Nothing
+                            )
+                            new
+
+                    files : List AudioFile
+                    files =
+                        List.filterMap
+                            (\contents ->
+                                case contents of
+                                    Audio.Samples _ ->
+                                        Nothing
+
+                                    Audio.File file ->
+                                        Just file
+                            )
+                            new
                 in
                 ( { process | sent = { voices = voices, sources = Set.fromList (Dict.keys sources) } }
-                , effects ++ [ Effect.Audio { graph = AudioMix.encodeGraph voices, sources = new } ]
+                , effects ++ [ Effect.Audio { graph = AudioMix.encodeGraph { onDisk = hasDisk process.persist } { voices = voices, files = files }, sources = samples } ]
                 )
 
         Nothing ->
@@ -397,9 +481,11 @@ type Msg msg
 
 type Mix
     = -- What should be playing (AudioMix.encodeGraph), and sources it doesn't have yet.
-      MixGraph Bytes (List SourceData)
+      MixGraph Bytes (List Audio.SourceData)
     | -- The samples to work out next.
       MixNeed { startMs : Float, frames : Int, sampleRate : Int }
+    | -- Time to decode more of the files that are playing, from this wall-clock time (ms) on.
+      MixAhead Float
 
 
 {-| Take a snapshot once the messages since the last one add up to this many bytes.
@@ -425,6 +511,27 @@ appModel model =
 
         Replaying _ _ _ ->
             Nothing
+
+
+{-| Whether what the program keeps is saved, so that there is a disk with LargeData's files.
+-}
+hasDisk : Model model msg -> Bool
+hasDisk model =
+    case model of
+        Running _ (Saving _) _ ->
+            True
+
+        Running _ NotSaving _ ->
+            False
+
+        WaitingForDisk _ ->
+            False
+
+        ReadingSnapshot _ _ ->
+            False
+
+        Replaying _ _ _ ->
+            False
 
 
 init : ( Model model msg, List Effect )
@@ -847,7 +954,7 @@ writeSnapshot config codecs app pending seq =
         data : Bytes
         data =
             Wire.toBytes
-                (BE.sequence
+                (Bytes.Encode.sequence
                     [ Wire.encodeString snapshotFormat
                     , Wire.encodeSnapshotInt codecs.version
                     , Wire.encodeString (hash codecs.modelShape)
@@ -883,7 +990,7 @@ snapshotFormat =
 
 hash : String -> String
 hash shape =
-    hex8 (crc32 (BE.encode (BE.string shape)))
+    hex8 (crc32 (Bytes.Encode.encode (Bytes.Encode.string shape)))
 
 
 {-| The shape with the types' names in a shape from tools/wire (`Codecs.modelShape`,
@@ -975,23 +1082,23 @@ type alias Saved =
 {-| This format only: earlier ones (JSON) start afresh. With its structure hash, or
 without when it has none (`withStructure` False).
 -}
-decodeSaved : Bool -> BD.Decoder Saved
+decodeSaved : Bool -> Bytes.Decode.Decoder Saved
 decodeSaved withStructure =
     Wire.decodeString
-        |> BD.andThen
+        |> Bytes.Decode.andThen
             (\format ->
                 if format == snapshotFormat then
-                    BD.map5 (\version modelHash seq model pending -> Saved version modelHash seq model pending Nothing)
+                    Bytes.Decode.map5 (\version modelHash seq model pending -> Saved version modelHash seq model pending Nothing)
                         Wire.decodeSnapshotInt
                         Wire.decodeString
                         Wire.decodeSnapshotInt
                         Wire.decodeBytes
                         (Wire.decodeList Wire.decodeString)
-                        |> BD.andThen
+                        |> Bytes.Decode.andThen
                             (\base ->
                                 if withStructure then
                                     Wire.decodeString
-                                        |> BD.map
+                                        |> Bytes.Decode.map
                                             (\structureHash ->
                                                 { base
                                                     | structureHash =
@@ -1004,17 +1111,17 @@ decodeSaved withStructure =
                                             )
 
                                 else
-                                    BD.succeed base
+                                    Bytes.Decode.succeed base
                             )
 
                 else
-                    BD.fail
+                    Bytes.Decode.fail
             )
 
 
 readSnapshot : Codecs model -> Bytes -> Result String (Restored model)
 readSnapshot codecs data =
-    case orElse (\_ -> BD.decode (decodeSaved False) data) (BD.decode (decodeSaved True) data) of
+    case orElse (\_ -> Bytes.Decode.decode (decodeSaved False) data) (Bytes.Decode.decode (decodeSaved True) data) of
         Nothing ->
             Err "the snapshot isn't in this build's format"
 
@@ -1037,7 +1144,7 @@ readSnapshot codecs data =
             if structureShape codecs.modelShape /= Nothing && sameTypes codecs.modelShape s then
                 -- Of this build's very types, whatever version it says (a build made
                 -- on the computer keeps its version's number with types of its own).
-                case BD.decode codecs.modelDecoder s.model of
+                case Bytes.Decode.decode codecs.modelDecoder s.model of
                     Just model ->
                         restored model []
 
@@ -1045,7 +1152,7 @@ readSnapshot codecs data =
                         Err "the snapshot's Model is of this build's types, but couldn't be read"
 
             else if local /= Nothing then
-                case local |> Maybe.andThen (\l -> l.migrate s.model) |> Maybe.andThen (BD.decode codecs.modelDecoder) of
+                case local |> Maybe.andThen (\l -> l.migrate s.model) |> Maybe.andThen (Bytes.Decode.decode codecs.modelDecoder) of
                     Just model ->
                         restored model [ "migrated the Model with the migration made on this computer" ]
 
@@ -1059,7 +1166,7 @@ readSnapshot codecs data =
                 Err ("the snapshot's Model isn't of the types that version " ++ String.fromInt s.version ++ " has here")
 
             else
-                case migrateFrom codecs s.version s.model |> Maybe.andThen (BD.decode codecs.modelDecoder) of
+                case migrateFrom codecs s.version s.model |> Maybe.andThen (Bytes.Decode.decode codecs.modelDecoder) of
                     Just model ->
                         Ok
                             { model = model
@@ -1111,18 +1218,18 @@ hexDigit d =
 -}
 crc32 : Bytes -> Int
 crc32 data =
-    BD.decode (BD.loop ( Bytes.width data, 0xFFFFFFFF ) crcStep) data
+    Bytes.Decode.decode (Bytes.Decode.loop ( Bytes.width data, 0xFFFFFFFF ) crcStep) data
         |> Maybe.withDefault 0
         |> Bitwise.xor 0xFFFFFFFF
         |> Bitwise.shiftRightZfBy 0
 
 
-crcStep : ( Int, Int ) -> BD.Decoder (BD.Step ( Int, Int ) Int)
+crcStep : ( Int, Int ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, Int ) Int)
 crcStep ( left, crc ) =
     if left >= 4 then
-        BD.map
+        Bytes.Decode.map
             (\word ->
-                BD.Loop
+                Bytes.Decode.Loop
                     ( left - 4
                     , crc
                         |> crcByte (Bitwise.and 0xFF (Bitwise.shiftRightZfBy 24 word))
@@ -1131,13 +1238,13 @@ crcStep ( left, crc ) =
                         |> crcByte (Bitwise.and 0xFF word)
                     )
             )
-            (BD.unsignedInt32 Bytes.BE)
+            (Bytes.Decode.unsignedInt32 Bytes.BE)
 
     else if left > 0 then
-        BD.map (\byte -> BD.Loop ( left - 1, crcByte byte crc )) BD.unsignedInt8
+        Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, crcByte byte crc )) Bytes.Decode.unsignedInt8
 
     else
-        BD.succeed (BD.Done crc)
+        Bytes.Decode.succeed (Bytes.Decode.Done crc)
 
 
 crcByte : Int -> Int -> Int

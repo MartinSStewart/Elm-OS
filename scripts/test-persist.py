@@ -169,13 +169,16 @@ def press(label):
 
 
 def app_list(show):
-    """Presses the Windows key, which shows or hides the app list (Main.showAppList): the
-    buttons that open apps, and Restart, are only there. Waits until it has done so."""
-    cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
-    if show:
-        facts.button("Power off")
-    else:
-        facts.wait("buttons", lambda bs: not any(b["label"] == "Power off" for b in bs), "the app list to close")
+    """Shows or hides the app list (Main.showAppList): the buttons that open apps, and
+    Restart, are only there. The Windows key switches it, so it is pressed only if the list
+    isn't that way already: it is shown when Elm OS first starts, and a restored Model has it
+    as it was. Waits until it has done so."""
+    def shown(buttons):
+        return any(b["label"] == "Power off" for b in buttons)
+
+    if shown(facts.wait("buttons", lambda _: True, "the buttons")) != show:
+        cmd("send-key", keys=[{"type": "qcode", "data": "meta_l"}])
+        facts.wait("buttons", lambda bs: shown(bs) == show, f"the app list to {'open' if show else 'close'}")
 
 
 def open_app(label):
@@ -193,8 +196,7 @@ def click_editor():
     """Clicks in the text editor (the only text box on screen here), and waits for it to
     have the keyboard focus: the keyboard and the mouse are separate devices, so keys
     sent after a click can reach Elm before it."""
-    if any(b["label"] == "Power off" for b in facts.get("buttons") or []):
-        app_list(False)  # still open from before a Restart: the Model keeps it
+    app_list(False)  # still open from before a Restart: the Model keeps it
     click(*facts.button("...", text_box=True))
     facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the editor to have the focus")
     cmd("send-key", keys=[{"type": "qcode", "data": "end"}])
@@ -214,10 +216,8 @@ QCODES = {" ": "spc", "-": "minus", ".": "dot"}
 
 
 def take_screenshot():
-    """PrintScreen, then a click on what to take (here, whatever is in the middle)."""
+    """PrintScreen: the whole screen, saved when the key is let go."""
     cmd("send-key", keys=[{"type": "qcode", "data": "print"}])
-    time.sleep(0.3)
-    click(w // 2, h // 2)
 
 
 def check_screenshots(want_suffix):
@@ -389,11 +389,11 @@ w, h = screen_size()
 
 # Close the apps open from the start, so the text editor is the only text box on screen.
 app_list(True)
-for name in ["Debug", "Network", "Weather"]:
+for name in sum(facts.wait("windows", lambda _: True, "the open windows"), []):
     press(name)
     facts.wait("windows", lambda open_: name not in sum(open_, []), f"the {name} button to close its app")
 app_list(False)
-open_app("Text editor")
+open_app("Editor")
 facts.wait("buttons", lambda bs: any(b["textBox"] and b["focused"] for b in bs), "the editor to have the focus")
 type_text("hello")
 wait_text("editor", "hello")

@@ -25,11 +25,11 @@ it, at its loudest, so this is the only volume there is.
 
 import Audio exposing (Audio)
 import Coord exposing (Coord)
-import Duration
+import Duration exposing (Duration)
 import LevelPopup
 import Time
 import Ui
-import Units exposing (UiPixels)
+import Units
 
 
 type alias Model =
@@ -114,7 +114,7 @@ percentText model =
 
 {-| The slider at the bottom of the screen, for a few seconds after a change.
 -}
-view : Coord UiPixels -> Time.Posix -> Model -> ( Coord UiPixels, Ui.Element id )
+view : Coord Units.UiPixels -> Time.Posix -> Model -> ( Coord Units.UiPixels, Ui.Element id )
 view windowSize time model =
     case model.lastAdjusted of
         Just lastAdjusted ->
@@ -149,7 +149,7 @@ stepsPerFull =
     20
 
 
-fadeDuration : Duration.Duration
+fadeDuration : Duration
 fadeDuration =
     Duration.milliseconds 30
 

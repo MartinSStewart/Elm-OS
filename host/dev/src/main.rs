@@ -565,9 +565,9 @@ impl Runner {
                 let build = build_key(&program);
                 // A folder per start, so workers starting together don't share the copy;
                 // a few, reused, as a JavaScript program's copy stays.
-                let starts = std::sync::atomic::AtomicU64::new(0);
+                static STARTS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                 let spawn = move || {
-                    let n = starts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 8;
+                    let n = STARTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 8;
                     let dir = run_dir.join(n.to_string());
                     std::fs::create_dir_all(&dir)?;
                     program::spawn(&program, &dir)

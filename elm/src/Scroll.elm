@@ -20,9 +20,9 @@ Nothing snaps to lines or rows.
 
 -}
 
-import Duration exposing (Duration, Seconds)
-import Quantity exposing (Quantity, Rate)
-import Units exposing (UiPixels)
+import Duration exposing (Duration)
+import Quantity exposing (Quantity)
+import Units
 
 
 {-| How far the content is moved up now (`offset`, 0 or less: the content's top is that far
@@ -32,10 +32,10 @@ can reach (the bottom of the content).
 -}
 type alias State a =
     { a
-        | offset : Quantity Float UiPixels
-        , target : Quantity Float UiPixels
+        | offset : Quantity Float Units.UiPixels
+        , target : Quantity Float Units.UiPixels
         , momentum : Float
-        , bottom : Quantity Float UiPixels
+        , bottom : Quantity Float Units.UiPixels
     }
 
 
@@ -46,11 +46,11 @@ second (positive is down), at which the content keeps going, slowing down.
 -}
 type By
     = WheelClicks Int
-    | ScrollPixels (Quantity Float UiPixels)
+    | ScrollPixels (Quantity Float Units.UiPixels)
     | Momentum Float
 
 
-init : { offset : Quantity Float UiPixels, target : Quantity Float UiPixels, momentum : Float, bottom : Quantity Float UiPixels }
+init : { offset : Quantity Float Units.UiPixels, target : Quantity Float Units.UiPixels, momentum : Float, bottom : Quantity Float Units.UiPixels }
 init =
     { offset = Quantity.zero, target = Quantity.zero, momentum = 0, bottom = Quantity.zero }
 
@@ -58,7 +58,7 @@ init =
 {-| How many UI pixels the content shows scrolled past (0 or more), when it can be scrolled
 `most` far at most.
 -}
-shown : Quantity Float UiPixels -> State a -> Float
+shown : Quantity Float Units.UiPixels -> State a -> Float
 shown most state =
     negate (Quantity.unwrap (clampOffset most state.offset))
 
@@ -74,7 +74,7 @@ momentumKeptPerSecond =
 
 {-| Scroll, in content that can be scrolled `most` UI pixels at most.
 -}
-by : By -> Quantity Float UiPixels -> State a -> State a
+by : By -> Quantity Float Units.UiPixels -> State a -> State a
 by scrollBy most state =
     case scrollBy of
         WheelClicks clicks ->
@@ -97,10 +97,10 @@ by scrollBy most state =
 {-| Show the content `pixels` down from its top, at once (in content that can be scrolled
 `most` UI pixels at most).
 -}
-jumpTo : Quantity Float UiPixels -> Float -> State a -> State a
+jumpTo : Quantity Float Units.UiPixels -> Float -> State a -> State a
 jumpTo most pixels state =
     let
-        offset : Quantity Float UiPixels
+        offset : Quantity Float Units.UiPixels
         offset =
             Units.ui (negate pixels) |> clampOffset most
     in
@@ -114,7 +114,7 @@ stop state =
     { state | momentum = 0 }
 
 
-clampOffset : Quantity Float UiPixels -> Quantity Float UiPixels -> Quantity Float UiPixels
+clampOffset : Quantity Float Units.UiPixels -> Quantity Float Units.UiPixels -> Quantity Float Units.UiPixels
 clampOffset most offset =
     Quantity.clamp (Quantity.negate (Quantity.max Quantity.zero most)) Quantity.zero offset
 
@@ -133,7 +133,7 @@ animate timeElapsed state =
 ease : Duration -> State a -> State a
 ease timeElapsed state =
     let
-        distance : Quantity Float UiPixels
+        distance : Quantity Float Units.UiPixels
         distance =
             Quantity.plus
                 (Quantity.for timeElapsed baseSpeed)
@@ -142,11 +142,11 @@ ease timeElapsed state =
                         (Quantity.multiplyBy (0.05 ^ Duration.inSeconds timeElapsed) diff)
                 )
 
-        target : Quantity Float UiPixels
+        target : Quantity Float Units.UiPixels
         target =
             state.target
 
-        diff : Quantity Float UiPixels
+        diff : Quantity Float Units.UiPixels
         diff =
             target |> Quantity.minus state.offset |> Quantity.abs
     in
@@ -180,11 +180,11 @@ glide timeElapsed state =
         seconds =
             Duration.inSeconds timeElapsed
 
-        moved : Quantity Float UiPixels
+        moved : Quantity Float Units.UiPixels
         moved =
             Quantity.plus (Units.ui (state.momentum * seconds)) state.offset
 
-        offset : Quantity Float UiPixels
+        offset : Quantity Float Units.UiPixels
         offset =
             Quantity.clamp state.bottom Quantity.zero moved
 
@@ -204,6 +204,6 @@ glide timeElapsed state =
     }
 
 
-baseSpeed : Quantity Float (Rate UiPixels Seconds)
+baseSpeed : Quantity Float (Quantity.Rate Units.UiPixels Duration.Seconds)
 baseSpeed =
     Quantity.rate (Units.ui 1000) Duration.second

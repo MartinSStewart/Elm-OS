@@ -11,11 +11,11 @@ interlaced one, whose rows come in seven passes).
 -}
 
 import Bitwise
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Bytes.Encode
 import FlatArray exposing (FlatArray)
-import Image exposing (Pixels)
+import Image
 import Inflate
 
 
@@ -38,7 +38,7 @@ type alias Chunks =
 
 noBytes : Bytes
 noBytes =
-    BE.encode (BE.sequence [])
+    Bytes.Encode.encode (Bytes.Encode.sequence [])
 
 
 signature : List Int
@@ -50,18 +50,18 @@ signature =
 -}
 isPng : Bytes -> Bool
 isPng bytes =
-    BD.decode (bytesList 8) bytes == Just signature
+    Bytes.Decode.decode (bytesList 8) bytes == Just signature
 
 
 {-| The picture, shrunk to at most `limit` pixels across and down (Image.rows).
 -}
-decode : Int -> Bytes -> Result String Pixels
+decode : Int -> Bytes -> Result String Image.Pixels
 decode limit bytes =
     if not (isPng bytes) then
         Err "not a PNG"
 
     else
-        case BD.decode (BD.bytes 8 |> BD.andThen (\_ -> chunks)) bytes of
+        case Bytes.Decode.decode (Bytes.Decode.bytes 8 |> Bytes.Decode.andThen (\_ -> chunks)) bytes of
             Just found ->
                 case found.header of
                     Just header ->
@@ -89,7 +89,7 @@ decode limit bytes =
                                         }
 
                                 data =
-                                    BE.encode (BE.sequence (List.map BE.bytes (List.reverse found.data)))
+                                    Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.bytes (List.reverse found.data)))
                             in
                             case Inflate.zlib (rowBytes header header.width + 1) unfiltering start data of
                                 Just done ->
@@ -109,49 +109,49 @@ decode limit bytes =
                 Err "broken PNG"
 
 
-bytesList : Int -> BD.Decoder (List Int)
+bytesList : Int -> Bytes.Decode.Decoder (List Int)
 bytesList n =
-    BD.loop ( n, [] )
+    Bytes.Decode.loop ( n, [] )
         (\( left, acc ) ->
             if left <= 0 then
-                BD.succeed (BD.Done (List.reverse acc))
+                Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse acc))
 
             else
-                BD.map (\byte -> BD.Loop ( left - 1, byte :: acc )) BD.unsignedInt8
+                Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, byte :: acc )) Bytes.Decode.unsignedInt8
         )
 
 
 {-| The chunks up to IEND (or the end of the file).
 -}
-chunks : BD.Decoder Chunks
+chunks : Bytes.Decode.Decoder Chunks
 chunks =
-    BD.loop { header = Nothing, palette = [], transparency = [], data = [] }
+    Bytes.Decode.loop { header = Nothing, palette = [], transparency = [], data = [] }
         (\found ->
-            BD.unsignedInt32 BE
-                |> BD.andThen
+            Bytes.Decode.unsignedInt32 Bytes.BE
+                |> Bytes.Decode.andThen
                     (\length ->
-                        BD.string 4
-                            |> BD.andThen
+                        Bytes.Decode.string 4
+                            |> Bytes.Decode.andThen
                                 (\kind ->
                                     (if kind == "IDAT" then
-                                        BD.bytes length |> BD.map (\data -> chunk kind [] data found)
+                                        Bytes.Decode.bytes length |> Bytes.Decode.map (\data -> chunk kind [] data found)
 
                                      else
-                                        bytesList length |> BD.map (\data -> chunk kind data noBytes found)
+                                        bytesList length |> Bytes.Decode.map (\data -> chunk kind data noBytes found)
                                     )
-                                        |> BD.andThen (\step -> BD.unsignedInt32 BE |> BD.map (\_ -> step))
+                                        |> Bytes.Decode.andThen (\step -> Bytes.Decode.unsignedInt32 Bytes.BE |> Bytes.Decode.map (\_ -> step))
                                 )
                     )
         )
 
 
-chunk : String -> List Int -> Bytes -> Chunks -> BD.Step Chunks Chunks
+chunk : String -> List Int -> Bytes -> Chunks -> Bytes.Decode.Step Chunks Chunks
 chunk kind data bytes found =
     case kind of
         "IHDR" ->
             case data of
                 wa :: wb :: wc :: wd :: ha :: hb :: hc :: hd :: depth :: colorType :: _ :: _ :: interlace :: _ ->
-                    BD.Loop
+                    Bytes.Decode.Loop
                         { found
                             | header =
                                 Just
@@ -164,22 +164,22 @@ chunk kind data bytes found =
                         }
 
                 _ ->
-                    BD.Done found
+                    Bytes.Decode.Done found
 
         "PLTE" ->
-            BD.Loop { found | palette = data }
+            Bytes.Decode.Loop { found | palette = data }
 
         "tRNS" ->
-            BD.Loop { found | transparency = data }
+            Bytes.Decode.Loop { found | transparency = data }
 
         "IDAT" ->
-            BD.Loop { found | data = bytes :: found.data }
+            Bytes.Decode.Loop { found | data = bytes :: found.data }
 
         "IEND" ->
-            BD.Done found
+            Bytes.Decode.Done found
 
         _ ->
-            BD.Loop found
+            Bytes.Decode.Loop found
 
 
 channels : Int -> Int

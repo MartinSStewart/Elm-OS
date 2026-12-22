@@ -1,8 +1,8 @@
 module Audio exposing
     ( Audio, audio, audioWithConfig, audioDefaultConfig, PlayAudioConfig, LoopConfig, group, silence
     , scaleVolume, scaleVolumeAt, offsetBy, playbackRateAt, PlaybackRatePoint
-    , Source, length, fromWav, fromSamples
-    , SourceData, sourceData, Voice, voices
+    , Source, length, fromFile, fromWav, fromSamples
+    , SourceContents(..), SourceData, sourceContents, Voice, voices
     )
 
 {-| Sound, the way elm-audio (MartinSStewart/elm-audio) describes it: the program says
@@ -33,19 +33,20 @@ doesn't make the sound stutter.
 
 # Sources
 
-@docs Source, length, fromWav, fromSamples
+@docs Source, length, fromFile, fromWav, fromSamples
 
 
 # For Persist.elm and AudioMix.elm
 
-@docs SourceData, sourceData, Voice, voices
+@docs SourceContents, SourceData, sourceContents, Voice, voices
 
 -}
 
+import AudioFile exposing (AudioFile)
 import Bitwise
-import Bytes exposing (Bytes, Endianness(..))
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Bytes.Encode
 import Dict exposing (Dict)
 import Duration exposing (Duration)
 import Time
@@ -62,10 +63,16 @@ type Audio
     | Offset Duration Audio
 
 
-{-| Samples to play: 16-bit, at some sample rate, mono or stereo.
+{-| Something to play: samples (16-bit, at some sample rate, mono or stereo), or a file that
+is decoded as it plays.
 -}
 type Source
-    = Source SourceData
+    = Source SourceContents
+
+
+type SourceContents
+    = Samples SourceData
+    | File AudioFile
 
 
 {-| A source's samples (16-bit little-endian, the channels interleaved), and an id
@@ -223,8 +230,13 @@ offsetBy =
 {-| How long the source plays for.
 -}
 length : Source -> Duration
-length (Source source) =
-    Duration.seconds (toFloat (frameCount source) / toFloat (max 1 source.sampleRate))
+length (Source contents) =
+    case contents of
+        Samples source ->
+            Duration.seconds (toFloat (frameCount source) / toFloat (max 1 source.sampleRate))
+
+        File file ->
+            AudioFile.duration file
 
 
 frameCount : SourceData -> Int
@@ -232,11 +244,19 @@ frameCount source =
     Bytes.width source.samples // (2 * max 1 source.channels)
 
 
+{-| A sound file's sound, such as an MP3's (AudioFile.elm). It is read and decoded a little
+ahead of what is heard, so a long one takes no more memory than a short one.
+-}
+fromFile : AudioFile -> Source
+fromFile file =
+    Source (File file)
+
+
 {-| A WAV file's sound: 16-bit PCM, mono or stereo, at any sample rate.
 -}
 fromWav : Bytes -> Result String Source
 fromWav bytes =
-    case BD.decode wav bytes of
+    case Bytes.Decode.decode wav bytes of
         Just (Ok ( format, data )) ->
             if format.audioFormat /= 1 then
                 Err "it isn't PCM"
@@ -264,63 +284,63 @@ type alias Format =
     { audioFormat : Int, channels : Int, sampleRate : Int, bitsPerSample : Int }
 
 
-wav : BD.Decoder (Result String ( Format, Bytes ))
+wav : Bytes.Decode.Decoder (Result String ( Format, Bytes ))
 wav =
-    BD.map2 Tuple.pair (BD.string 4) (BD.unsignedInt32 LE)
-        |> BD.andThen
+    Bytes.Decode.map2 Tuple.pair (Bytes.Decode.string 4) (Bytes.Decode.unsignedInt32 Bytes.LE)
+        |> Bytes.Decode.andThen
             (\( riff, _ ) ->
                 if riff /= "RIFF" then
-                    BD.fail
+                    Bytes.Decode.fail
 
                 else
-                    BD.string 4
-                        |> BD.andThen
+                    Bytes.Decode.string 4
+                        |> Bytes.Decode.andThen
                             (\wave ->
                                 if wave /= "WAVE" then
-                                    BD.fail
+                                    Bytes.Decode.fail
 
                                 else
-                                    BD.loop Nothing chunk
+                                    Bytes.Decode.loop Nothing chunk
                             )
             )
 
 
 {-| The chunks after "WAVE", up to the data chunk, keeping the format chunk.
 -}
-chunk : Maybe Format -> BD.Decoder (BD.Step (Maybe Format) (Result String ( Format, Bytes )))
+chunk : Maybe Format -> Bytes.Decode.Decoder (Bytes.Decode.Step (Maybe Format) (Result String ( Format, Bytes )))
 chunk format =
-    BD.map2 Tuple.pair (BD.string 4) (BD.unsignedInt32 LE)
-        |> BD.andThen
+    Bytes.Decode.map2 Tuple.pair (Bytes.Decode.string 4) (Bytes.Decode.unsignedInt32 Bytes.LE)
+        |> Bytes.Decode.andThen
             (\( name, size ) ->
                 case name of
                     "fmt " ->
-                        BD.map4 Format
-                            (BD.unsignedInt16 LE)
-                            (BD.unsignedInt16 LE)
-                            (BD.unsignedInt32 LE)
-                            (BD.unsignedInt32 LE |> BD.andThen (\_ -> BD.unsignedInt16 LE) |> BD.andThen (\_ -> BD.unsignedInt16 LE))
-                            |> BD.andThen (\read -> skip (size - 16 + modBy 2 size) |> BD.map (\_ -> BD.Loop (Just read)))
+                        Bytes.Decode.map4 Format
+                            (Bytes.Decode.unsignedInt16 Bytes.LE)
+                            (Bytes.Decode.unsignedInt16 Bytes.LE)
+                            (Bytes.Decode.unsignedInt32 Bytes.LE)
+                            (Bytes.Decode.unsignedInt32 Bytes.LE |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt16 Bytes.LE) |> Bytes.Decode.andThen (\_ -> Bytes.Decode.unsignedInt16 Bytes.LE))
+                            |> Bytes.Decode.andThen (\read -> skip (size - 16 + modBy 2 size) |> Bytes.Decode.map (\_ -> Bytes.Decode.Loop (Just read)))
 
                     "data" ->
                         case format of
                             Just read ->
-                                BD.bytes size |> BD.map (\data -> BD.Done (Ok ( read, data )))
+                                Bytes.Decode.bytes size |> Bytes.Decode.map (\data -> Bytes.Decode.Done (Ok ( read, data )))
 
                             Nothing ->
-                                BD.succeed (BD.Done (Err "its data comes before its format"))
+                                Bytes.Decode.succeed (Bytes.Decode.Done (Err "its data comes before its format"))
 
                     _ ->
-                        skip (size + modBy 2 size) |> BD.map (\_ -> BD.Loop format)
+                        skip (size + modBy 2 size) |> Bytes.Decode.map (\_ -> Bytes.Decode.Loop format)
             )
 
 
-skip : Int -> BD.Decoder ()
+skip : Int -> Bytes.Decode.Decoder ()
 skip n =
     if n <= 0 then
-        BD.succeed ()
+        Bytes.Decode.succeed ()
 
     else
-        BD.bytes n |> BD.map (\_ -> ())
+        Bytes.Decode.bytes n |> Bytes.Decode.map (\_ -> ())
 
 
 {-| A mono sound from its samples, from -1 to 1 (anything past those is clipped).
@@ -329,12 +349,12 @@ fromSamples : Int -> List Float -> Source
 fromSamples sampleRate samples =
     makeSource sampleRate
         1
-        (BE.encode (BE.sequence (List.map (\s -> BE.signedInt16 LE (round (32767 * clamp -1 1 s))) samples)))
+        (Bytes.Encode.encode (Bytes.Encode.sequence (List.map (\s -> Bytes.Encode.signedInt16 Bytes.LE (round (32767 * clamp -1 1 s))) samples)))
 
 
 makeSource : Int -> Int -> Bytes -> Source
 makeSource sampleRate channels samples =
-    Source { id = sourceId sampleRate channels samples, sampleRate = sampleRate, channels = channels, samples = samples }
+    Source (Samples { id = sourceId sampleRate channels samples, sampleRate = sampleRate, channels = channels, samples = samples })
 
 
 {-| An id for a source, from its sample rate, channels, length, and up to about 4,000
@@ -367,32 +387,42 @@ sourceId sampleRate channels samples =
             -- 33 * h + x, kept to 32 bits; small enough for the JavaScript build's floats too.
             modBy 4294967296 (33 * h + x)
 
-        read : ( Int, Int ) -> BD.Decoder (BD.Step ( Int, Int ) Int)
+        read : ( Int, Int ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, Int ) Int)
         read ( left, h ) =
             if left <= 0 then
-                BD.succeed (BD.Done h)
+                Bytes.Decode.succeed (Bytes.Decode.Done h)
 
             else
-                BD.unsignedInt16 LE
-                    |> BD.andThen
+                Bytes.Decode.unsignedInt16 Bytes.LE
+                    |> Bytes.Decode.andThen
                         (\x ->
                             if left == 1 then
-                                BD.succeed (BD.Done (step h x))
+                                Bytes.Decode.succeed (Bytes.Decode.Done (step h x))
 
                             else
-                                skip gap |> BD.map (\_ -> BD.Loop ( left - 1, step h x ))
+                                skip gap |> Bytes.Decode.map (\_ -> Bytes.Decode.Loop ( left - 1, step h x ))
                         )
 
         start : Int
         start =
             List.foldl (\x h -> step h x) 5381 [ sampleRate, channels, Bitwise.and width 0xFFFF, width // 65536 ]
     in
-    BD.decode (BD.loop ( count, start ) read) samples |> Maybe.withDefault start
+    Bytes.Decode.decode (Bytes.Decode.loop ( count, start ) read) samples |> Maybe.withDefault start
 
 
-sourceData : Source -> SourceData
-sourceData (Source data) =
-    data
+sourceContents : Source -> SourceContents
+sourceContents (Source contents) =
+    contents
+
+
+contentsId : Source -> Int
+contentsId (Source contents) =
+    case contents of
+        Samples source ->
+            source.id
+
+        File file ->
+            AudioFile.id file
 
 
 {-| One sound playing, with everything above it applied: what AudioMix.elm plays. Times
@@ -424,10 +454,11 @@ voices audio_ =
 
                 Basic basic ->
                     let
-                        (Source data) =
-                            basic.source
+                        id : Int
+                        id =
+                            contentsId basic.source
                     in
-                    ( { source = data.id
+                    ( { source = id
                       , startTime = toFloat (Time.posixToMillis basic.startTime)
                       , startAt = Duration.inMilliseconds basic.config.startAt
                       , volume = 1
@@ -438,7 +469,7 @@ voices audio_ =
                                 |> Maybe.map (\loop -> { loopStart = Duration.inMilliseconds loop.loopStart, loopEnd = Duration.inMilliseconds loop.loopEnd })
                       }
                         :: acc
-                    , Dict.insert data.id basic.source sources
+                    , Dict.insert id basic.source sources
                     )
 
                 ScaleVolume by inner ->

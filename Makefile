@@ -36,6 +36,9 @@
 #   make test-largedata  test eco/system's LargeData kernel, natively and in JS
 #   make test-format  run tools/format (Elm OS's Elm formatter) over every Elm file and check it
 #   make test-typecheck  type check elm/src with tools/typecheck (the Code app's checker); make package-interfaces
+#   make new-app NAME="Stop watch"  make a new app from a template (a text box and a button), wired up
+#                   in Main and UiId; the Code app's "New app" button does the same (tools/new-app)
+#   make test-new-app  compile Elm OS with an app made by make new-app
 #   make migration  after changing the Model's types: freeze the program as the next version
 #                   (elm/src/Evergreen/V<n>) and write the migration to fill in (Evergreen/Migrate);
 #                   again after filling it in, to copy the code it calls
@@ -43,7 +46,8 @@
 #                   make release and make usb run it; make and make run only warn)
 #   make protocol-tests  test the host's side of the messages between Elm and the host (host/protocol)
 #   make host-tests  /init's unit tests (host/init: touchpad scrolling, error screen text)
-#   make check      the tests that don't boot anything: check-migration, format-check, test-format, review, review-tests,
+#   make check      the tests that don't boot anything: check-migration, format-check, test-format, test-typecheck,
+#                   test-new-app, review, review-tests,
 #                   elm-tests, test-wire, protocol-tests, host-tests, dev-check (CI runs these, then test
 #                   and test-persist)
 #   make refresh    move the kernel, wpa_supplicant, packages and crates to their newest releases
@@ -148,7 +152,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: bench-audio format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: bench-audio new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -436,7 +440,7 @@ test-largedata: eco
 	  echo "test-largedata: get of a migrated value didn't stop the program"; cat $(LDT)/abort.txt; exit 1; fi
 	grep -q "passed on by .migrate." $(LDT)/abort.txt || { cat $(LDT)/abort.txt; exit 1; }
 	for f in native js; do \
-	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 17 ]; then \
+	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 20 ]; then \
 	    echo "test-largedata ($$f):"; cat $(LDT)/$$f.txt; exit 1; fi; done
 	# Assets (tools/largedata-test/src/LargeDataAsset.elm): read from the build's own files,
 	# copied to the program's by a snapshot, and a missing one stops the program.
@@ -480,6 +484,7 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	test -e $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
 	test ! -e $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Leaf.elm
 	grep -q "leaf = old.leaf" $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
+	grep -q "Interned.intern" $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	cd $(BUILD)/wire-freeze-test && $(ECO) make src/Evergreen/Migrate/V2.elm --output=/dev/null
 	# A migration that calls a function of Nest.Leaf that version 1's copy doesn't have
 	# gets a supplement (version 2's Nest.Leaf, with only that function), and its names
@@ -754,6 +759,7 @@ $(BUILD)/initramfs.cpio: $(INITRAMFS_DEPS) $(BUILD)/licenses/.done tools/copy-li
 	cp $(BUILD)/model-version $(BUILD)/rootfs/etc/elmos/model-version
 	cp $(BUILD)/wire/src/model-shape $(BUILD)/rootfs/etc/elmos/model-shape
 	cp $(BUILD)/wire/src/model-structure $(BUILD)/rootfs/etc/elmos/model-structure
+	cp $(BUILD)/wire/src/version-structures $(BUILD)/rootfs/etc/elmos/version-structures
 ifeq ($(GPU),1)
 	mkdir -p $(BUILD)/rootfs/usr/bin
 	cp $(BUILD)/elmos-gpu $(BUILD)/rootfs/usr/bin/
@@ -1018,7 +1024,7 @@ bench-audio: $(BUILD)/wire/.done
 # written in Elm (eco's parser and its port of elm-format's printer; it writes what
 # elm-format 0.8.8 writes; see tools/format/README.md). `make migration` formats what it writes.
 
-ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/atlas/src
+ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/new-app/cli tools/atlas/src
 FORMAT = node tools/format/format.js $(BUILD)/format.js
 
 format: $(BUILD)/format.js
@@ -1063,6 +1069,36 @@ test-typecheck: $(BUILD)/typecheck.js
 	$(TYPECHECK) --check
 	@echo "passed: test-typecheck" $(SAY)
 
+# ---- new apps: the Code app's "New app" button (elm/src/Code/NewApp.elm), run in node.
+
+NEW_APP_SRC := tools/new-app/elm.json $(shell find elm/src tools/new-app/cli -name "*.elm")
+
+$(BUILD)/new-app.js: $(NEW_APP_SRC) $(BUILD)/eco-setting | check-deps
+	@mkdir -p $(BUILD)
+	cd tools/new-app && $(ECO) make cli/NewAppCli.elm --output=$(abspath $@)
+
+new-app: $(BUILD)/new-app.js
+	@node tools/new-app/new-app.js $(BUILD)/new-app.js elm/src "$(if $(filter command,$(origin NAME)),$$NAME)" $(SAY)
+
+# An app made in a copy of elm/src must compile, and be formatted: the template and the
+# wiring follow Main, UiId and App as they change.
+test-new-app: $(BUILD)/new-app.js $(BUILD)/format.js $(BUILD)/wire-tool
+	rm -rf $(BUILD)/new-app-test && mkdir -p $(BUILD)/new-app-test
+	cp -r elm/src $(BUILD)/new-app-test/in && cp elm/elm.json $(BUILD)/new-app-test/
+	node tools/new-app/new-app.js $(BUILD)/new-app.js $(BUILD)/new-app-test/in "Test app 2"
+	$(FORMAT) --validate $(BUILD)/new-app-test/in/TestApp2.elm $(BUILD)/new-app-test/in/TestApp2 \
+	  $(BUILD)/new-app-test/in/Main.elm $(BUILD)/new-app-test/in/UiId.elm
+	# As a build made on the computer (host/init/src/build.rs): the migration written for it
+	# has no holes to fill in, as the app's Model starts as its init. Given that migration
+	# (the second Build and run), it compiles.
+	$(BUILD)/wire-tool --src $(BUILD)/new-app-test/in --out $(BUILD)/new-app-test/src $(WIRE_FLAGS) --draft yes --freeze-local elm/src
+	grep -q "testApp2 = Evergreen.LocalNew.TestApp2.init" $(BUILD)/new-app-test/in/Evergreen/Migrate/Local.elm
+	! grep -q "Unimplemented {-" $(BUILD)/new-app-test/in/Evergreen/Migrate/Local.elm
+	$(BUILD)/wire-tool --src $(BUILD)/new-app-test/in --out $(BUILD)/new-app-test/src $(WIRE_FLAGS) --draft yes --freeze-local elm/src
+	$(BUILD)/wire-tool --src $(BUILD)/new-app-test/in --out $(BUILD)/new-app-test/src $(WIRE_FLAGS) --draft yes
+	cd $(BUILD)/new-app-test && $(ECO) make src/ElmOs.elm --output=/dev/null
+	@echo "passed: test-new-app" $(SAY)
+
 # ---- elm-review (rules in elm/review; review/suppressed lists the findings left for later)
 
 review: $(BUILD)/wire/.done
@@ -1105,7 +1141,7 @@ dev-check:
 	@echo "passed: dev-check" $(SAY)
 
 check:
-	+$(MAKE) -j1 check-migration format-check test-format test-typecheck review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck test-new-app review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. Elm makes it as each program starts (elm/src/Atlas.elm)

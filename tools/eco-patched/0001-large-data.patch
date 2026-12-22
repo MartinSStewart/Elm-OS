@@ -1,4 +1,4 @@
-From 8b76027ddf2456d6499d9d4f1955e896fa7f14cb Mon Sep 17 00:00:00 2001
+From 6e9a93f25e933f554edfa5335742afba8625fe53 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 11 Dec 2026 22:02:55 +0000
 Subject: [PATCH 1/2] Add eco/system's LargeData, values kept out of the heap
@@ -25,23 +25,28 @@ $ECO_LARGE_DATA_DIR.
 
 `evict` drops stored values from memory down to a given size, for a program told that memory is
 short.
+
+`slice` and `width` read a part of a kept Bytes, and its length, straight from its file, so a program can
+go through a file far bigger than it would keep in memory (an audio or video file, say). They need the
+file laid out as Elm OS's codec writes a Bytes, its length and then the bytes; any other is loaded whole
+and sliced in memory.
 ---
  runtime/src/codegen/CMakeLists.txt            |   2 +-
  system-kernel/CMakeLists.txt                  |   6 +-
  system-kernel/elm.json                        |   3 +-
- system-kernel/src/Eco/Kernel/LargeData.js     | 295 ++++++++
- system-kernel/src/LargeData.elm               | 174 +++++
- .../eco-system/LargeData/LargeDataExports.cpp | 691 ++++++++++++++++++
- 6 files changed, 1168 insertions(+), 3 deletions(-)
+ system-kernel/src/Eco/Kernel/LargeData.js     | 363 ++++++++
+ system-kernel/src/LargeData.elm               | 217 +++++
+ .../eco-system/LargeData/LargeDataExports.cpp | 777 ++++++++++++++++++
+ 6 files changed, 1365 insertions(+), 3 deletions(-)
  create mode 100644 system-kernel/src/Eco/Kernel/LargeData.js
  create mode 100644 system-kernel/src/LargeData.elm
  create mode 100644 system-kernel/src/eco-system/LargeData/LargeDataExports.cpp
 
 diff --git a/runtime/src/codegen/CMakeLists.txt b/runtime/src/codegen/CMakeLists.txt
-index 2ddca9e4..e7f2e360 100644
+index ef803a32..7e8c9ea8 100644
 --- a/runtime/src/codegen/CMakeLists.txt
 +++ b/runtime/src/codegen/CMakeLists.txt
-@@ -924,7 +924,7 @@ set(ECO_KERNEL_MODS MVar Hash NativeDriver GC Crash
+@@ -944,7 +944,7 @@ set(ECO_KERNEL_MODS MVar Hash NativeDriver GC Crash
  # Kernel modules of the public eco/system package (system-kernel/). Each
  # names a static lib EcoSystem_<mod>.
  set(ECO_SYSTEM_MODS Core System Stream FileSystem ChildProcess Terminal HttpServer HttpStream
@@ -83,10 +88,10 @@ index 29ac48b5..086b40b4 100644
      "dependencies": {
 diff --git a/system-kernel/src/Eco/Kernel/LargeData.js b/system-kernel/src/Eco/Kernel/LargeData.js
 new file mode 100644
-index 00000000..c409b18a
+index 00000000..16a41e34
 --- /dev/null
 +++ b/system-kernel/src/Eco/Kernel/LargeData.js
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,363 @@
 +/*
 +import Elm.Kernel.Utils exposing (eq)
 +import Eco.Kernel.FNV exposing (hash)
@@ -223,6 +228,74 @@ index 00000000..c409b18a
 +	_LargeData_load(id);
 +	return _LargeData_entry(id).value;
 +}
++
++// Whether entry `e`'s Bytes can be read from its file, and where they start in it (natively: bytesInFile).
++function _LargeData_bytesInFile(e)
++{
++	if (e.bytesAt >= 0) return true;
++	var head = _LargeData_readRange(e, 0, Math.min(e.size, 9));
++	if (head.byteLength === 0) return false;
++	var first = head.getUint8(0);
++	var header = first <= 215 ? 1 : first < 252 ? 2 : first === 255 ? 9 : first - 249;
++	if (head.byteLength < header) return false;
++	var length;
++	if (first === 255) length = head.getFloat64(1, true);
++	else
++	{
++		var zigzag = first;
++		if (header === 2) zigzag = (first - 216) * 256 + head.getUint8(1) + 216;
++		else if (header > 2)
++		{
++			zigzag = 0;
++			for (var i = 1; i < header; i++) zigzag = zigzag * 256 + head.getUint8(i);
++		}
++		length = zigzag / 2;
++	}
++	if (header + length !== e.size) return false;
++	e.bytesAt = header;
++	return true;
++}
++
++function _LargeData_readRange(e, from, length)
++{
++	var fs = _LargeData_fs();
++	var out = new Uint8Array(length);
++	var fd = fs.openSync(_LargeData_fileOf(e), 'r');
++	try
++	{
++		for (var got = 0; got < length;)
++		{
++			var n = fs.readSync(fd, out, got, length - got, from + got);
++			if (n === 0) _LargeData_fail('the file ' + e.sha + ' is shorter than it was');
++			got += n;
++		}
++	}
++	finally { fs.closeSync(fd); }
++	return new DataView(out.buffer);
++}
++
++function _LargeData_readsFromFile(id)
++{
++	var e = _LargeData_entry(id);
++	if (e.resident) return false;
++	if (!e.migrated && (e.asset || _LargeData_dir) && _LargeData_bytesInFile(e)) return true;
++	_LargeData_load(id);
++	return false;
++}
++
++function _LargeData_width(id)
++{
++	var e = _LargeData_entry(id);
++	return _LargeData_readsFromFile(id) ? e.size - e.bytesAt : e.value.byteLength;
++}
++
++var _LargeData_slice = F3(function(start, length, id)
++{
++	var e = _LargeData_entry(id);
++	if (_LargeData_readsFromFile(id)) return _LargeData_readRange(e, e.bytesAt + start, length);
++	var from = e.value.byteOffset + start;
++	return new DataView(e.value.buffer.slice(from, from + length));
++});
 +
 +function _LargeData_keyOf(sha, e)
 +{
@@ -384,12 +457,12 @@ index 00000000..c409b18a
 +}
 diff --git a/system-kernel/src/LargeData.elm b/system-kernel/src/LargeData.elm
 new file mode 100644
-index 00000000..f9d2fdbc
+index 00000000..6431209f
 --- /dev/null
 +++ b/system-kernel/src/LargeData.elm
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,217 @@
 +module LargeData exposing
-+    ( LargeData, set, get, decodeBytes, migrate
++    ( LargeData, set, get, decodeBytes, slice, width, migrate
 +    , store, stored, asset, keyFormat, afterSnapshot
 +    , evict
 +    )
@@ -410,7 +483,7 @@ index 00000000..f9d2fdbc
 +
 +# Values
 +
-+@docs LargeData, set, get, decodeBytes, migrate
++@docs LargeData, set, get, decodeBytes, slice, width, migrate
 +
 +
 +# For codecs
@@ -463,6 +536,49 @@ index 00000000..f9d2fdbc
 +decodeBytes : Bytes.Decode.Decoder a -> LargeData Bytes -> Maybe a
 +decodeBytes decoder data =
 +    Bytes.Decode.decode decoder (get data)
++
++
++{-| The bytes from `start` up to (not including) `end`, a negative one counted from the end, as `Array.slice`
++has them. A saved value that isn't in memory stays on the disk: only these bytes are read, so a program can go
++through a file far bigger than it would keep in memory.
++-}
++slice : Int -> Int -> LargeData Bytes -> Bytes
++slice start end ((LargeData id) as data) =
++    let
++        total : Int
++        total =
++            width data
++
++        place : Int -> Int
++        place index =
++            if index < 0 then
++                max 0 (total + index)
++
++            else
++                min total index
++
++        from : Int
++        from =
++            place start
++    in
++    sliceId from (max 0 (place end - from)) id
++
++
++sliceId : Int -> Int -> Int -> Bytes
++sliceId start length id =
++    Eco.Kernel.LargeData.slice start length id
++
++
++{-| How many bytes there are, without reading them from the disk.
++-}
++width : LargeData Bytes -> Int
++width (LargeData id) =
++    widthId id
++
++
++widthId : Int -> Int
++widthId id =
++    Eco.Kernel.LargeData.width id
 +
 +
 +{-| A stored value passed on, unread, as a value of a migration's newer type: for a migration of a program's
@@ -564,10 +680,10 @@ index 00000000..f9d2fdbc
 +        |> List.filter (\line -> line /= "")
 diff --git a/system-kernel/src/eco-system/LargeData/LargeDataExports.cpp b/system-kernel/src/eco-system/LargeData/LargeDataExports.cpp
 new file mode 100644
-index 00000000..ce36421c
+index 00000000..20c26b0e
 --- /dev/null
 +++ b/system-kernel/src/eco-system/LargeData/LargeDataExports.cpp
-@@ -0,0 +1,691 @@
+@@ -0,0 +1,777 @@
 +//===- LargeDataExports.cpp - C-linkage exports for eco/system's LargeData kernel --------------------===//
 +//
 +// `LargeData a` (system-kernel/src/LargeData.elm) is a value kept in this kernel's table rather than in
@@ -609,6 +725,11 @@ index 00000000..ce36421c
 +// `get`, through its decoder. Stored values are evicted, least recently used first, when the stored values the
 +// table holds add up to more than $ECO_LARGE_DATA_RAM bytes (512 MiB by default), counted as their encoded
 +// sizes. An entry not yet stored is never evicted.
++//
++// Slices. `slice` and `width` read a part of a kept Bytes, and its length, without loading it: from the value
++// when it is in memory, and otherwise from its file, which never changes. The file must then be laid out as Elm
++// OS's codec (Wire.encodeBytes) and its host write a Bytes: the length, as Lamdera writes an Int, then the bytes,
++// and nothing more. A file that isn't is loaded and sliced in memory.
 +//
 +// Unused entries. There are no weak references, so the table cannot tell when the last handle to an entry
 +// goes. `afterSnapshot`, called once a snapshot of everything the program keeps has been encoded, drops
@@ -765,6 +886,7 @@ index 00000000..ce36421c
 +    int64_t format = 0;        // the stored file's format; 0 for one no codec wrote (the host's)
 +    bool migrated = false;     // made by `migrate`: never read, only saved again (with its file's key)
 +    bool asset = false;        // its file is in $ECO_LARGE_DATA_ASSETS, not yet copied to $ECO_LARGE_DATA_DIR
++    int64_t bytesAt = -1;      // where a Bytes starts in the file (see Slices), once `bytesInFile` has found it
 +};
 +
 +std::unordered_map<int64_t, Entry> s_entries;
@@ -880,27 +1002,31 @@ index 00000000..ce36421c
 +// Where entry `e`'s file is: the program's assets until a snapshot has copied it.
 +std::string fileOf(const Entry& e) { return e.asset ? s_assets + "/" + e.sha : pathOf(e.sha); }
 +
-+bool readFile(const std::string& path, std::vector<uint8_t>& out) {
++// Fills `out` from the file, starting at byte `from`; false when the file can't be read or ends first.
++bool readRange(const std::string& path, uint64_t from, std::vector<uint8_t>& out) {
 +    int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
 +    if (fd < 0) return false;
-+    struct stat st;
-+    if (fstat(fd, &st) != 0) {
-+        close(fd);
-+        return false;
-+    }
-+    out.resize(static_cast<size_t>(st.st_size));
 +    size_t got = 0;
 +    while (got < out.size()) {
-+        ssize_t n = read(fd, out.data() + got, out.size() - got);
++        ssize_t n = pread(fd, out.data() + got, out.size() - got, static_cast<off_t>(from + got));
 +        if (n < 0 && errno == EINTR) continue;
 +        if (n <= 0) {
++            int err = n < 0 ? errno : EIO;
 +            close(fd);
++            errno = err;
 +            return false;
 +        }
 +        got += static_cast<size_t>(n);
 +    }
 +    close(fd);
 +    return true;
++}
++
++bool readFile(const std::string& path, std::vector<uint8_t>& out) {
++    struct stat st;
++    if (stat(path.c_str(), &st) != 0) return false;
++    out.resize(static_cast<size_t>(st.st_size));
++    return readRange(path, 0, out);
 +}
 +
 +void syncDir() {
@@ -995,6 +1121,56 @@ index 00000000..ce36421c
 +    e.lastUse = ++s_clock;
 +    s_residentStored += e.size;
 +    fitBudget(id);
++}
++
++// Whether the stored file of `e` is a Bytes laid out as under Slices; if so `e.bytesAt` is where the bytes start,
++// and they go on to the file's end. The length is Lamdera's Int: zigzagged, then 1 to 5 bytes, or 255 and a
++// little-endian double when it is past 32 bits.
++bool bytesInFile(Entry& e) {
++    if (e.bytesAt >= 0) return true;
++    std::vector<uint8_t> head(static_cast<size_t>(std::min<uint64_t>(e.size, 9)));
++    const std::string path = fileOf(e);
++    if (!readRange(path, 0, head)) fail("can't read " + path + ": " + std::strerror(errno));
++    if (head.empty()) return false;
++    const uint8_t first = head[0];
++    const size_t header = first <= 215 ? 1 : first < 252 ? 2 : first == 255 ? 9 : static_cast<size_t>(first) - 249;
++    if (head.size() < header) return false;
++    uint64_t length;
++    if (first == 255) {
++        uint64_t bits = 0;
++        for (int i = 8; i >= 1; i--) bits = (bits << 8) | head[static_cast<size_t>(i)];
++        double d;
++        std::memcpy(&d, &bits, sizeof d);
++        if (!(d >= 0 && d < 9e15)) return false;
++        length = static_cast<uint64_t>(d);
++    } else {
++        uint64_t zigzag = 0;
++        if (header == 1) {
++            zigzag = first;
++        } else if (header == 2) {
++            zigzag = (static_cast<uint64_t>(first) - 216) * 256 + head[1] + 216;
++        } else {
++            for (size_t i = 1; i < header; i++) zigzag = (zigzag << 8) | head[i];
++        }
++        if (zigzag & 1) return false;
++        length = zigzag / 2;
++    }
++    if (header + length != e.size) return false;
++    e.bytesAt = static_cast<int64_t>(header);
++    return true;
++}
++
++// Whether the Bytes of entry `id` can be read from its file; if not it is in memory once this returns. A GC point.
++bool readsFromFile(int64_t id) {
++    Entry& e = entryOf(id);
++    if (e.resident) return false;
++    if (!e.migrated && (e.asset || !s_dir.empty()) && bytesInFile(e)) return true;
++    load(id);
++    return false;
++}
++
++alloc::ByteBufferView residentBytes(int64_t id) {
++    return alloc::byteBufferView(alloc::resolveBytesOrNull(HPtr::fromBits(entryOf(id).value).toHPointer()));
 +}
 +
 +// Loads and hashes the stored values whose value hash isn't known (they were stored by a runtime that hashes
@@ -1114,6 +1290,32 @@ index 00000000..ce36421c
 +    Entry& e = entryOf(id);
 +    e.lastUse = ++s_clock;
 +    return HPtr::fromBits(e.value);
++}
++
++// `width`: the length of the Bytes entry `id` holds.
++int64_t Eco_Kernel_LargeData_width(int64_t id) {
++    if (readsFromFile(id)) {
++        const Entry& e = entryOf(id);
++        return static_cast<int64_t>(e.size) - e.bytesAt;
++    }
++    return static_cast<int64_t>(residentBytes(id).length);
++}
++
++// `slice`: `length` bytes from `start` of the Bytes entry `id` holds, which must have them (LargeData.elm clamps).
++HPtr Eco_Kernel_LargeData_slice(int64_t start, int64_t length, int64_t id) {
++    const bool fromFile = readsFromFile(id);
++    Entry& e = entryOf(id);
++    e.lastUse = ++s_clock;
++    std::vector<uint8_t> data(static_cast<size_t>(length));
++    if (fromFile) {
++        const std::string path = fileOf(e);
++        if (!readRange(path, static_cast<uint64_t>(e.bytesAt + start), data)) {
++            fail("can't read " + path + ": " + std::strerror(errno));
++        }
++    } else if (length > 0) {
++        std::memcpy(data.data(), residentBytes(id).data + start, data.size());
++    }
++    return HPtr::fromHPointer(alloc::allocByteBuffer(data.data(), data.size()));
 +}
 +
 +// `store`: entry `id`'s key, after writing its file the first time, with `encode` (a -> Bytes), which writes

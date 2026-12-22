@@ -189,16 +189,6 @@ pub fn model_structure(build: &Build) -> Option<String> {
     }
 }
 
-/// Whether a true/false field of a disk build's manifest is true (never for the built-in build).
-pub fn manifest_bool(build: &Build, field: &str) -> bool {
-    let Some(name) = build.as_ref() else { return false };
-    std::fs::read_to_string(persist::Disk::path(&format!("programs/{name}/manifest.json")))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|manifest| manifest.get(field)?.as_bool())
-        .unwrap_or(false)
-}
-
 /// A text field of a disk build's manifest (none for the built-in build).
 pub fn manifest_value(build: &Build, field: &str) -> Option<String> {
     let name = build.as_ref()?;
@@ -397,16 +387,29 @@ fn stale_local_build() -> Option<String> {
     if made_beside == now {
         return None;
     }
-    // Its Model's types are its own (a migration made here, build.rs): the image's build
-    // couldn't read its Model, so it stays while this host can run it.
+    // Its Model's types are its own (a migration made here, or a draft, build.rs): the
+    // image's build couldn't read its Model, so it stays while this host can run it.
     let host = std::fs::read_to_string("/etc/elmos/host-version").unwrap_or_default();
-    if manifest.get("typesChanged").and_then(|v| v.as_bool()) == Some(true)
+    if !image_reads_model_of(&manifest)
         && manifest.get("hostVersion").and_then(|v| v.as_str()) == Some(host.trim())
     {
         log!("host", "build {name} was made beside an older image, but its Model's types are its own: still running it");
         return None;
     }
     Some(name)
+}
+
+/// Whether the image's built-in build reads the Model the build with `manifest` saved: by
+/// the frozen versions' structures (build::reads_model_of), or by its typesChanged when
+/// either side doesn't say (that flag was false for a build made on top of one with types
+/// of its own until 2026-12-21).
+fn image_reads_model_of(manifest: &serde_json::Value) -> bool {
+    let image = std::fs::read_to_string("/etc/elmos/model-structure").ok();
+    let versions = std::fs::read_to_string("/etc/elmos/version-structures").ok();
+    match (image, versions, manifest.get("modelStructure").and_then(|v| v.as_str())) {
+        (Some(image), Some(versions), Some(saved)) => crate::build::reads_model_of(&image, &versions, saved),
+        _ => manifest.get("typesChanged").and_then(|v| v.as_bool()) != Some(true),
+    }
 }
 
 /// At boot: forgets a build made on this computer that a newer image has outdated, so

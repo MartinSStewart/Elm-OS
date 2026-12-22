@@ -118,13 +118,13 @@ JSON text, as a String.
 
 import Array exposing (Array)
 import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Bytes.Encode as BE
+import Bytes.Decode
+import Bytes.Encode
 import Date exposing (Date)
 import Dict exposing (Dict)
-import Interned exposing (Interner)
-import Json.Decode as D
-import Json.Encode as E
+import Interned
+import Json.Decode
+import Json.Encode
 import Kv exposing (Kv)
 import LargeData exposing (LargeData)
 import Quantity exposing (Quantity)
@@ -135,21 +135,21 @@ import Time
 
 
 type alias Value =
-    BE.Encoder
+    Bytes.Encode.Encoder
 
 
 type alias Decoder a =
-    BD.Decoder a
+    Bytes.Decode.Decoder a
 
 
 toBytes : Value -> Bytes
 toBytes =
-    BE.encode
+    Bytes.Encode.encode
 
 
 fromBytes : Decoder a -> Bytes -> Maybe a
 fromBytes =
-    BD.decode
+    Bytes.Decode.decode
 
 
 
@@ -158,7 +158,7 @@ fromBytes =
 
 encodeInt : Int -> Value
 encodeInt i =
-    encodeIntWith (\_ -> BE.sequence [ BE.unsignedInt8 255, BE.float64 Bytes.LE (toFloat i) ]) i
+    encodeIntWith (\_ -> Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 255, Bytes.Encode.float64 Bytes.LE (toFloat i) ]) i
 
 
 {-| An Int in a snapshot: as `encodeInt`, apart from one past 32 bits, which is 255
@@ -168,10 +168,10 @@ encodeSnapshotInt : Int -> Value
 encodeSnapshotInt i =
     encodeIntWith
         (\_ ->
-            BE.sequence
-                [ BE.unsignedInt8 255
-                , BE.signedInt32 Bytes.BE (intDiv (i - modBy 4294967296 i) 4294967296)
-                , BE.unsignedInt32 Bytes.BE (modBy 4294967296 i)
+            Bytes.Encode.sequence
+                [ Bytes.Encode.unsignedInt8 255
+                , Bytes.Encode.signedInt32 Bytes.BE (intDiv (i - modBy 4294967296 i) 4294967296)
+                , Bytes.Encode.unsignedInt32 Bytes.BE (modBy 4294967296 i)
                 ]
         )
         i
@@ -195,46 +195,46 @@ encodeIntWith big i =
         big ()
 
     else if n <= 215 then
-        BE.unsignedInt8 n
+        Bytes.Encode.unsignedInt8 n
 
     else if n <= 9431 then
-        BE.sequence
-            [ BE.unsignedInt8 (216 + (n - 216) // 256)
-            , BE.unsignedInt8 (modBy 256 (n - 216))
+        Bytes.Encode.sequence
+            [ Bytes.Encode.unsignedInt8 (216 + (n - 216) // 256)
+            , Bytes.Encode.unsignedInt8 (modBy 256 (n - 216))
             ]
 
     else if n < 65536 then
-        BE.sequence [ BE.unsignedInt8 252, BE.unsignedInt16 Bytes.BE n ]
+        Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 252, Bytes.Encode.unsignedInt16 Bytes.BE n ]
 
     else if n < 16777216 then
-        BE.sequence
-            [ BE.unsignedInt8 253
-            , BE.unsignedInt8 (intDiv n 65536)
-            , BE.unsignedInt16 Bytes.BE (modBy 65536 n)
+        Bytes.Encode.sequence
+            [ Bytes.Encode.unsignedInt8 253
+            , Bytes.Encode.unsignedInt8 (intDiv n 65536)
+            , Bytes.Encode.unsignedInt16 Bytes.BE (modBy 65536 n)
             ]
 
     else
-        BE.sequence
-            [ BE.unsignedInt8 254
-            , BE.unsignedInt8 (intDiv n 16777216)
-            , BE.unsignedInt8 (modBy 256 (intDiv n 65536))
-            , BE.unsignedInt16 Bytes.BE (modBy 65536 n)
+        Bytes.Encode.sequence
+            [ Bytes.Encode.unsignedInt8 254
+            , Bytes.Encode.unsignedInt8 (intDiv n 16777216)
+            , Bytes.Encode.unsignedInt8 (modBy 256 (intDiv n 65536))
+            , Bytes.Encode.unsignedInt16 Bytes.BE (modBy 65536 n)
             ]
 
 
 encodeFloat : Float -> Value
 encodeFloat =
-    BE.float64 Bytes.LE
+    Bytes.Encode.float64 Bytes.LE
 
 
 encodeString : String -> Value
 encodeString s =
-    BE.sequence [ encodeInt (BE.getStringWidth s), BE.string s ]
+    Bytes.Encode.sequence [ encodeInt (Bytes.Encode.getStringWidth s), Bytes.Encode.string s ]
 
 
 encodeBytes : Bytes -> Value
 encodeBytes bytes =
-    BE.sequence [ encodeInt (Bytes.width bytes), BE.bytes bytes ]
+    Bytes.Encode.sequence [ encodeInt (Bytes.width bytes), Bytes.Encode.bytes bytes ]
 
 
 {-| A LargeData, as the key of its file (LargeData.store). `typeName` names the value's type and
@@ -244,12 +244,12 @@ that wrote it and the migrations since (`decodeLargeData`).
 -}
 encodeLargeData : String -> Int -> (a -> Value) -> Decoder a -> LargeData a -> Value
 encodeLargeData typeName format enc dec data =
-    encodeString (LargeData.store typeName format (\value -> BE.encode (enc value)) dec data)
+    encodeString (LargeData.store typeName format (\value -> Bytes.Encode.encode (enc value)) dec data)
 
 
 encodeBool : Bool -> Value
 encodeBool b =
-    BE.unsignedInt8
+    Bytes.Encode.unsignedInt8
         (if b then
             1
 
@@ -265,7 +265,7 @@ encodeChar c =
 
 encodeOrder : Order -> Value
 encodeOrder order =
-    BE.unsignedInt8
+    Bytes.Encode.unsignedInt8
         (case order of
             LT ->
                 0
@@ -280,12 +280,12 @@ encodeOrder order =
 
 encodeUnit : () -> Value
 encodeUnit () =
-    BE.sequence []
+    Bytes.Encode.sequence []
 
 
 encodeList : (a -> Value) -> List a -> Value
 encodeList enc list =
-    BE.sequence (encodeInt (List.length list) :: List.map enc list)
+    Bytes.Encode.sequence (encodeInt (List.length list) :: List.map enc list)
 
 
 encodeArray : (a -> Value) -> Array a -> Value
@@ -325,40 +325,40 @@ encodeMaybe : (a -> Value) -> Maybe a -> Value
 encodeMaybe enc maybe =
     case maybe of
         Nothing ->
-            BE.unsignedInt8 0
+            Bytes.Encode.unsignedInt8 0
 
         Just a ->
-            BE.sequence [ BE.unsignedInt8 1, enc a ]
+            Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 1, enc a ]
 
 
 encodeResult : (e -> Value) -> (a -> Value) -> Result e a -> Value
 encodeResult encError encValue result =
     case result of
         Ok a ->
-            BE.sequence [ BE.unsignedInt8 0, encValue a ]
+            Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 0, encValue a ]
 
         Err e ->
-            BE.sequence [ BE.unsignedInt8 1, encError e ]
+            Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 1, encError e ]
 
 
 encodeTuple2 : (a -> Value) -> (b -> Value) -> ( a, b ) -> Value
 encodeTuple2 encA encB ( a, b ) =
-    BE.sequence [ encA a, encB b ]
+    Bytes.Encode.sequence [ encA a, encB b ]
 
 
 encodeTuple3 : (a -> Value) -> (b -> Value) -> (c -> Value) -> ( a, b, c ) -> Value
 encodeTuple3 encA encB encC ( a, b, c ) =
-    BE.sequence [ encA a, encB b, encC c ]
+    Bytes.Encode.sequence [ encA a, encB b, encC c ]
 
 
 encodeQuantity : (number -> Value) -> Quantity number units -> Value
 encodeQuantity enc quantity =
-    BE.sequence [ BE.unsignedInt8 0, enc (Quantity.unwrap quantity) ]
+    Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 0, enc (Quantity.unwrap quantity) ]
 
 
 encodeDate : Date -> Value
 encodeDate date =
-    BE.sequence [ BE.unsignedInt8 0, encodeInt (Date.toRataDie date) ]
+    Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 0, encodeInt (Date.toRataDie date) ]
 
 
 encodePosix : Time.Posix -> Value
@@ -368,7 +368,7 @@ encodePosix time =
 
 encodeSnapshotDate : Date -> Value
 encodeSnapshotDate date =
-    BE.sequence [ BE.unsignedInt8 0, encodeSnapshotInt (Date.toRataDie date) ]
+    Bytes.Encode.sequence [ Bytes.Encode.unsignedInt8 0, encodeSnapshotInt (Date.toRataDie date) ]
 
 
 encodeSnapshotPosix : Time.Posix -> Value
@@ -376,23 +376,23 @@ encodeSnapshotPosix time =
     encodeSnapshotInt (Time.posixToMillis time)
 
 
-encodeJson : E.Value -> Value
+encodeJson : Json.Encode.Value -> Value
 encodeJson json =
-    encodeString (E.encode 0 json)
+    encodeString (Json.Encode.encode 0 json)
 
 
 {-| The fields' values, already in the order of their names.
 -}
 encodeRecord : List Value -> Value
 encodeRecord =
-    BE.sequence
+    Bytes.Encode.sequence
 
 
 {-| The variant's number (in the order of the variants' names) and its arguments.
 -}
 encodeCustom : Int -> List Value -> Value
 encodeCustom tag args =
-    BE.sequence (BE.unsignedInt8 tag :: args)
+    Bytes.Encode.sequence (Bytes.Encode.unsignedInt8 tag :: args)
 
 
 
@@ -402,14 +402,14 @@ encodeCustom tag args =
 decodeInt : Decoder Int
 decodeInt =
     decodeIntWith
-        (BD.float64 Bytes.LE
-            |> BD.andThen
+        (Bytes.Decode.float64 Bytes.LE
+            |> Bytes.Decode.andThen
                 (\f ->
                     if isNaN f || isInfinite f then
                         fail
 
                     else
-                        BD.succeed (floor f)
+                        Bytes.Decode.succeed (floor f)
                 )
         )
 
@@ -419,31 +419,31 @@ decodeInt =
 decodeSnapshotInt : Decoder Int
 decodeSnapshotInt =
     decodeIntWith
-        (BD.map2 (\high low -> high * 4294967296 + low)
-            (BD.signedInt32 Bytes.BE)
-            (BD.unsignedInt32 Bytes.BE)
+        (Bytes.Decode.map2 (\high low -> high * 4294967296 + low)
+            (Bytes.Decode.signedInt32 Bytes.BE)
+            (Bytes.Decode.unsignedInt32 Bytes.BE)
         )
 
 
 decodeIntWith : Decoder Int -> Decoder Int
 decodeIntWith big =
-    BD.unsignedInt8
-        |> BD.andThen
+    Bytes.Decode.unsignedInt8
+        |> Bytes.Decode.andThen
             (\n0 ->
                 if n0 <= 215 then
-                    BD.succeed (unzigzag n0)
+                    Bytes.Decode.succeed (unzigzag n0)
 
                 else if n0 < 252 then
-                    BD.map (\b0 -> unzigzag ((n0 - 216) * 256 + b0 + 216)) BD.unsignedInt8
+                    Bytes.Decode.map (\b0 -> unzigzag ((n0 - 216) * 256 + b0 + 216)) Bytes.Decode.unsignedInt8
 
                 else if n0 == 252 then
-                    BD.map unzigzag (BD.unsignedInt16 Bytes.BE)
+                    Bytes.Decode.map unzigzag (Bytes.Decode.unsignedInt16 Bytes.BE)
 
                 else if n0 == 253 then
-                    BD.map2 (\high low -> unzigzag (high * 65536 + low)) BD.unsignedInt8 (BD.unsignedInt16 Bytes.BE)
+                    Bytes.Decode.map2 (\high low -> unzigzag (high * 65536 + low)) Bytes.Decode.unsignedInt8 (Bytes.Decode.unsignedInt16 Bytes.BE)
 
                 else if n0 == 254 then
-                    BD.map unzigzag (BD.unsignedInt32 Bytes.BE)
+                    Bytes.Decode.map unzigzag (Bytes.Decode.unsignedInt32 Bytes.BE)
 
                 else
                     big
@@ -469,17 +469,17 @@ unzigzag n =
 
 decodeFloat : Decoder Float
 decodeFloat =
-    BD.float64 Bytes.LE
+    Bytes.Decode.float64 Bytes.LE
 
 
 decodeString : Decoder String
 decodeString =
-    decodeInt |> BD.andThen BD.string
+    decodeInt |> Bytes.Decode.andThen Bytes.Decode.string
 
 
 decodeBytes : Decoder Bytes
 decodeBytes =
-    decodeInt |> BD.andThen BD.bytes
+    decodeInt |> Bytes.Decode.andThen Bytes.Decode.bytes
 
 
 {-| Reads what `encodeLargeData` wrote, lazily: the file is read when the value is first used.
@@ -493,7 +493,7 @@ running build's types, so every value is migrated the same way.
 decodeLargeData : String -> Int -> Maybe (Int -> Maybe (Bytes -> Maybe Bytes)) -> Decoder a -> Decoder (LargeData a)
 decodeLargeData typeName format older dec =
     decodeString
-        |> BD.andThen
+        |> Bytes.Decode.andThen
             (\key ->
                 let
                     ( current, read ) =
@@ -502,16 +502,16 @@ decodeLargeData typeName format older dec =
                                 ( False, \_ -> Nothing )
 
                             ( Nothing, Just _ ) ->
-                                ( True, BD.decode dec )
+                                ( True, Bytes.Decode.decode dec )
 
                             ( Just keyFormat, Just upgrades ) ->
                                 if keyFormat == format then
-                                    ( True, BD.decode dec )
+                                    ( True, Bytes.Decode.decode dec )
 
                                 else
                                     case upgrades keyFormat of
                                         Just upgrade ->
-                                            ( False, \bytes -> upgrade bytes |> Maybe.andThen (BD.decode dec) )
+                                            ( False, \bytes -> upgrade bytes |> Maybe.andThen (Bytes.Decode.decode dec) )
 
                                         Nothing ->
                                             ( False, \_ -> Nothing )
@@ -519,10 +519,10 @@ decodeLargeData typeName format older dec =
                 case LargeData.stored { typeName = typeName, current = current } read key of
                     Just data ->
                         if older == Nothing then
-                            BD.succeed (LargeData.migrate data)
+                            Bytes.Decode.succeed (LargeData.migrate data)
 
                         else
-                            BD.succeed data
+                            Bytes.Decode.succeed data
 
                     Nothing ->
                         fail
@@ -535,20 +535,20 @@ decodeLargeData typeName format older dec =
 -}
 asset : String -> Decoder a -> String -> LargeData a
 asset typeName dec key =
-    LargeData.asset typeName (BD.decode dec) key
+    LargeData.asset typeName (Bytes.Decode.decode dec) key
 
 
 decodeBool : Decoder Bool
 decodeBool =
-    BD.unsignedInt8
-        |> BD.andThen
+    Bytes.Decode.unsignedInt8
+        |> Bytes.Decode.andThen
             (\n ->
                 case n of
                     0 ->
-                        BD.succeed False
+                        Bytes.Decode.succeed False
 
                     1 ->
-                        BD.succeed True
+                        Bytes.Decode.succeed True
 
                     _ ->
                         fail
@@ -557,23 +557,23 @@ decodeBool =
 
 decodeChar : Decoder Char
 decodeChar =
-    BD.map Char.fromCode decodeInt
+    Bytes.Decode.map Char.fromCode decodeInt
 
 
 decodeOrder : Decoder Order
 decodeOrder =
-    BD.unsignedInt8
-        |> BD.andThen
+    Bytes.Decode.unsignedInt8
+        |> Bytes.Decode.andThen
             (\n ->
                 case n of
                     0 ->
-                        BD.succeed LT
+                        Bytes.Decode.succeed LT
 
                     1 ->
-                        BD.succeed EQ
+                        Bytes.Decode.succeed EQ
 
                     2 ->
-                        BD.succeed GT
+                        Bytes.Decode.succeed GT
 
                     _ ->
                         fail
@@ -582,7 +582,7 @@ decodeOrder =
 
 decodeUnit : Decoder ()
 decodeUnit =
-    BD.succeed ()
+    Bytes.Decode.succeed ()
 
 
 {-| A self-tail-recursive loop, so a long list doesn't make a deep stack (which is
@@ -591,45 +591,45 @@ slow in eco: see the deep-stack SSCCE in the project files).
 decodeList : Decoder a -> Decoder (List a)
 decodeList dec =
     decodeInt
-        |> BD.andThen
+        |> Bytes.Decode.andThen
             (\count ->
-                BD.loop ( count, [] )
+                Bytes.Decode.loop ( count, [] )
                     (\( left, done ) ->
                         if left <= 0 then
-                            BD.succeed (BD.Done (List.reverse done))
+                            Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse done))
 
                         else
-                            BD.map (\a -> BD.Loop ( left - 1, a :: done )) dec
+                            Bytes.Decode.map (\a -> Bytes.Decode.Loop ( left - 1, a :: done )) dec
                     )
             )
 
 
 decodeArray : Decoder a -> Decoder (Array a)
 decodeArray dec =
-    BD.map Array.fromList (decodeList dec)
+    Bytes.Decode.map Array.fromList (decodeList dec)
 
 
 decodeSet : Decoder comparable -> Decoder (Set comparable)
 decodeSet dec =
-    BD.map Set.fromList (decodeList dec)
+    Bytes.Decode.map Set.fromList (decodeList dec)
 
 
 decodeSeqSet : Decoder a -> Decoder (SeqSet a)
 decodeSeqSet dec =
-    BD.map SeqSet.fromList (decodeList dec)
+    Bytes.Decode.map SeqSet.fromList (decodeList dec)
 
 
 decodeDict : Decoder comparable -> Decoder v -> Decoder (Dict comparable v)
 decodeDict decKey decValue =
-    BD.map Dict.fromList (decodeList (decodeTuple2 decKey decValue))
+    Bytes.Decode.map Dict.fromList (decodeList (decodeTuple2 decKey decValue))
 
 
 decodeSeqDict : Decoder k -> Decoder v -> Decoder (SeqDict k v)
 decodeSeqDict decKey decValue =
-    BD.map SeqDict.fromList (decodeList (decodeTuple2 decKey decValue))
+    Bytes.Decode.map SeqDict.fromList (decodeList (decodeTuple2 decKey decValue))
 
 
-encodeInterner : (a -> Value) -> Interner a -> Value
+encodeInterner : (a -> Value) -> Interned.Interner a -> Value
 encodeInterner enc interner =
     encodeList enc
         (List.filterMap
@@ -640,27 +640,27 @@ encodeInterner enc interner =
 
 {-| A list of distinct values, interned in order, so that each gets back its id.
 -}
-decodeInterner : Decoder a -> Decoder (Interner a)
+decodeInterner : Decoder a -> Decoder (Interned.Interner a)
 decodeInterner dec =
-    BD.map (List.foldl (\a interner -> Tuple.second (Interned.intern a interner)) Interned.empty) (decodeList dec)
+    Bytes.Decode.map (List.foldl (\a interner -> Tuple.second (Interned.intern a interner)) Interned.empty) (decodeList dec)
 
 
 decodeKv : Decoder k -> Decoder v -> Decoder (Kv k v)
 decodeKv decKey decValue =
-    BD.map Kv.fromList (decodeList (decodeTuple2 decKey decValue))
+    Bytes.Decode.map Kv.fromList (decodeList (decodeTuple2 decKey decValue))
 
 
 decodeMaybe : Decoder a -> Decoder (Maybe a)
 decodeMaybe dec =
-    BD.unsignedInt8
-        |> BD.andThen
+    Bytes.Decode.unsignedInt8
+        |> Bytes.Decode.andThen
             (\tag ->
                 case tag of
                     0 ->
-                        BD.succeed Nothing
+                        Bytes.Decode.succeed Nothing
 
                     1 ->
-                        BD.map Just dec
+                        Bytes.Decode.map Just dec
 
                     _ ->
                         fail
@@ -669,15 +669,15 @@ decodeMaybe dec =
 
 decodeResult : Decoder e -> Decoder a -> Decoder (Result e a)
 decodeResult decError decValue =
-    BD.unsignedInt8
-        |> BD.andThen
+    Bytes.Decode.unsignedInt8
+        |> Bytes.Decode.andThen
             (\tag ->
                 case tag of
                     0 ->
-                        BD.map Ok decValue
+                        Bytes.Decode.map Ok decValue
 
                     1 ->
-                        BD.map Err decError
+                        Bytes.Decode.map Err decError
 
                     _ ->
                         fail
@@ -686,12 +686,12 @@ decodeResult decError decValue =
 
 decodeTuple2 : Decoder a -> Decoder b -> Decoder ( a, b )
 decodeTuple2 decA decB =
-    BD.map2 Tuple.pair decA decB
+    Bytes.Decode.map2 Tuple.pair decA decB
 
 
 decodeTuple3 : Decoder a -> Decoder b -> Decoder c -> Decoder ( a, b, c )
 decodeTuple3 decA decB decC =
-    BD.map3 (\a b c -> ( a, b, c )) decA decB decC
+    Bytes.Decode.map3 (\a b c -> ( a, b, c )) decA decB decC
 
 
 decodeQuantity : Decoder number -> Decoder (Quantity number units)
@@ -699,7 +699,7 @@ decodeQuantity dec =
     decodeCustom
         (\tag ->
             if tag == 0 then
-                BD.map Quantity.unsafe dec
+                Bytes.Decode.map Quantity.unsafe dec
 
             else
                 fail
@@ -711,7 +711,7 @@ decodeDate =
     decodeCustom
         (\tag ->
             if tag == 0 then
-                BD.map Date.fromRataDie decodeInt
+                Bytes.Decode.map Date.fromRataDie decodeInt
 
             else
                 fail
@@ -720,7 +720,7 @@ decodeDate =
 
 decodePosix : Decoder Time.Posix
 decodePosix =
-    BD.map Time.millisToPosix decodeInt
+    Bytes.Decode.map Time.millisToPosix decodeInt
 
 
 decodeSnapshotDate : Decoder Date
@@ -728,7 +728,7 @@ decodeSnapshotDate =
     decodeCustom
         (\tag ->
             if tag == 0 then
-                BD.map Date.fromRataDie decodeSnapshotInt
+                Bytes.Decode.map Date.fromRataDie decodeSnapshotInt
 
             else
                 fail
@@ -737,17 +737,17 @@ decodeSnapshotDate =
 
 decodeSnapshotPosix : Decoder Time.Posix
 decodeSnapshotPosix =
-    BD.map Time.millisToPosix decodeSnapshotInt
+    Bytes.Decode.map Time.millisToPosix decodeSnapshotInt
 
 
-decodeJson : Decoder E.Value
+decodeJson : Decoder Json.Encode.Value
 decodeJson =
     decodeString
-        |> BD.andThen
+        |> Bytes.Decode.andThen
             (\text ->
-                case D.decodeString D.value text of
+                case Json.Decode.decodeString Json.Decode.value text of
                     Ok json ->
-                        BD.succeed json
+                        Bytes.Decode.succeed json
 
                     Err _ ->
                         fail
@@ -758,12 +758,12 @@ decodeJson =
 -}
 decodeCustom : (Int -> Decoder a) -> Decoder a
 decodeCustom forTag =
-    BD.unsignedInt8 |> BD.andThen forTag
+    Bytes.Decode.unsignedInt8 |> Bytes.Decode.andThen forTag
 
 
 succeed : a -> Decoder a
 succeed =
-    BD.succeed
+    Bytes.Decode.succeed
 
 
 {-| The next argument of a constructor (or the next field of a record, in the order
@@ -772,14 +772,14 @@ of their names).
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b
 andMap dec decFunction =
     -- The function's decoder first: it reads the fields before this one.
-    BD.map2 (\f a -> f a) decFunction dec
+    Bytes.Decode.map2 (\f a -> f a) decFunction dec
 
 
 fail : Decoder a
 fail =
-    BD.fail
+    Bytes.Decode.fail
 
 
 lazy : (() -> Decoder a) -> Decoder a
 lazy thunk =
-    BD.succeed () |> BD.andThen thunk
+    Bytes.Decode.succeed () |> Bytes.Decode.andThen thunk

@@ -1,7 +1,7 @@
 module BrightnessTest exposing (suite)
 
 import Brightness
-import Effect
+import Effect exposing (Effect)
 import Expect
 import Test exposing (Test)
 
@@ -30,7 +30,7 @@ found files model =
     Brightness.update (Brightness.Files files) model |> Tuple.first
 
 
-writes : List Effect.Effect -> List ( String, String )
+writes : List Effect -> List ( String, String )
 writes effects =
     List.filterMap
         (\effect ->

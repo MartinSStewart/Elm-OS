@@ -1,6 +1,7 @@
 module Weather exposing
     ( Day
     , Forecast
+    , OutMsg(..)
     , Place
     , WeatherState(..)
     , decodeForecast
@@ -10,6 +11,12 @@ module Weather exposing
     , fixed
     , forecastUrl
     , limits
+    , onAppClose
+    , onAppOpen
+    , onClick
+    , onKey
+    , onTextInput
+    , refreshDue
     , view
     )
 
@@ -22,13 +29,14 @@ them with rustls (host/init/src/http.rs).
 import App
 import Color
 import Coord exposing (Coord)
-import Effect exposing (HttpError)
-import Json.Decode as D
+import Effect
+import Json.Decode
 import Quantity
 import Sprite
+import Time
 import Ui
 import UiId exposing (UiId)
-import Units exposing (UiPixels)
+import Units
 import Weather.Types
 
 
@@ -37,7 +45,7 @@ type WeatherState
     | FindingPlace
     | LoadingForecast Place
     | GotWeather Place Forecast
-    | WeatherFailed HttpError
+    | WeatherFailed Effect.HttpError
 
 
 {-| The weather app's window size, from a forecast, which is the most it shows, once.
@@ -49,14 +57,14 @@ limits =
 
 {-| The weather app's App. It offers to get the weather only when `online`.
 -}
-view : UiId -> Bool -> WeatherState -> Coord UiPixels -> Ui.Element UiId
+view : UiId -> Bool -> WeatherState -> Coord Units.UiPixels -> Ui.Element UiId
 view closeApp online weather size =
     App.smallWindow
         { title = "Weather", close = closeApp, size = size }
         (rows online weather)
 
 
-rows : Bool -> WeatherState -> Coord UiPixels -> Ui.Element UiId
+rows : Bool -> WeatherState -> Coord Units.UiPixels -> Ui.Element UiId
 rows online model size =
     let
         font =
@@ -82,7 +90,7 @@ rows online model size =
                     ]
 
                 else
-                    [ Ui.colorText Color.outlineColor "Waiting for a network connection" ]
+                    [ Ui.colorText Color.dimTextColor "Waiting for a network connection" ]
 
             FindingPlace ->
                 [ Ui.text "Finding where we are…" ]
@@ -153,8 +161,8 @@ rows online model size =
                         forecast.days
                     )
                 , Ui.colorText
-                    Color.outlineColor
-                    ("Updated " ++ String.replace "T" " " forecast.time ++ ", open-meteo.com")
+                    Color.dimTextColor
+                    ("Updated " ++ String.right 5 forecast.time ++ ", open-meteo.com")
                 ]
         )
 
@@ -292,34 +300,52 @@ forecastUrl url place =
         ++ String.fromFloat place.longitude
         ++ "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m"
         ++ "&daily=weather_code,temperature_2m_max,temperature_2m_min"
-        ++ "&timezone=auto&forecast_days=4"
+        ++ "&timezone=auto&forecast_days=7"
+
+
+{-| Whether to fetch the forecast again, a second or so after `before`: on every hour and
+half hour, or later if the computer slept then.
+-}
+refreshDue : Maybe Time.Posix -> Time.Posix -> Bool
+refreshDue before now =
+    let
+        halfHour : Time.Posix -> Int
+        halfHour time =
+            Time.posixToMillis time // (30 * 60 * 1000)
+    in
+    case before of
+        Just time ->
+            halfHour time /= halfHour now
+
+        Nothing ->
+            False
 
 
 {-| geojs gives the coordinates as strings.
 -}
-number : D.Decoder Float
+number : Json.Decode.Decoder Float
 number =
-    D.oneOf
-        [ D.float
-        , D.string
-            |> D.andThen
+    Json.Decode.oneOf
+        [ Json.Decode.float
+        , Json.Decode.string
+            |> Json.Decode.andThen
                 (\s ->
                     case String.toFloat s of
                         Just f ->
-                            D.succeed f
+                            Json.Decode.succeed f
 
                         Nothing ->
-                            D.fail "not a number"
+                            Json.Decode.fail "not a number"
                 )
         ]
 
 
-decodePlace : D.Decoder Place
+decodePlace : Json.Decode.Decoder Place
 decodePlace =
-    D.map3 Place
-        (D.field "latitude" number)
-        (D.field "longitude" number)
-        (D.map3
+    Json.Decode.map3 Place
+        (Json.Decode.field "latitude" number)
+        (Json.Decode.field "longitude" number)
+        (Json.Decode.map3
             (\city region country ->
                 [ city, region, country ]
                     |> List.filterMap identity
@@ -327,34 +353,34 @@ decodePlace =
                     |> List.take 2
                     |> String.join ", "
             )
-            (D.maybe (D.field "city" D.string))
-            (D.maybe (D.field "region" D.string))
-            (D.maybe (D.field "country" D.string))
+            (Json.Decode.maybe (Json.Decode.field "city" Json.Decode.string))
+            (Json.Decode.maybe (Json.Decode.field "region" Json.Decode.string))
+            (Json.Decode.maybe (Json.Decode.field "country" Json.Decode.string))
         )
 
 
-decodeForecast : D.Decoder Forecast
+decodeForecast : Json.Decode.Decoder Forecast
 decodeForecast =
-    D.map3
+    Json.Decode.map3
         (\toForecast days offset -> toForecast days offset)
-        (D.field "current"
-            (D.map5 Forecast
-                (D.field "temperature_2m" D.float)
-                (D.field "relative_humidity_2m" D.float)
-                (D.field "wind_speed_10m" D.float)
-                (D.field "weather_code" D.int)
-                (D.field "time" D.string)
+        (Json.Decode.field "current"
+            (Json.Decode.map5 Forecast
+                (Json.Decode.field "temperature_2m" Json.Decode.float)
+                (Json.Decode.field "relative_humidity_2m" Json.Decode.float)
+                (Json.Decode.field "wind_speed_10m" Json.Decode.float)
+                (Json.Decode.field "weather_code" Json.Decode.int)
+                (Json.Decode.field "time" Json.Decode.string)
             )
         )
-        (D.field "daily"
-            (D.map4 (List.map4 Day)
-                (D.field "time" (D.list D.string))
-                (D.field "weather_code" (D.list D.int))
-                (D.field "temperature_2m_max" (D.list D.float))
-                (D.field "temperature_2m_min" (D.list D.float))
+        (Json.Decode.field "daily"
+            (Json.Decode.map4 (List.map4 Day)
+                (Json.Decode.field "time" (Json.Decode.list Json.Decode.string))
+                (Json.Decode.field "weather_code" (Json.Decode.list Json.Decode.int))
+                (Json.Decode.field "temperature_2m_max" (Json.Decode.list Json.Decode.float))
+                (Json.Decode.field "temperature_2m_min" (Json.Decode.list Json.Decode.float))
             )
         )
-        (D.maybe (D.field "utc_offset_seconds" D.int))
+        (Json.Decode.maybe (Json.Decode.field "utc_offset_seconds" Json.Decode.int))
 
 
 {-| WMO weather interpretation codes, as open-meteo uses them.
@@ -480,3 +506,38 @@ weekday date =
 
         _ ->
             date
+
+
+{-| What the weather app asks of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+    | -- Find where this computer is and get the forecast for there again.
+      Refresh
+
+
+onAppOpen : App.Event -> WeatherState -> ( WeatherState, OutMsg )
+onAppOpen _ model =
+    ( model, NoOutMsg )
+
+
+onAppClose : App.Event -> WeatherState -> ( WeatherState, OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
+
+
+onClick : App.Event -> Weather.Types.UiId -> WeatherState -> ( WeatherState, OutMsg )
+onClick _ id model =
+    case id of
+        Weather.Types.RefreshButton ->
+            ( model, Refresh )
+
+
+onKey : App.Event -> App.KeyPress -> WeatherState -> ( WeatherState, OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> Weather.Types.UiId -> String -> WeatherState -> ( WeatherState, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )

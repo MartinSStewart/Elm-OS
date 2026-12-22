@@ -13,8 +13,8 @@ ticks into time.
 
 import Bitwise
 import Bytes exposing (Bytes)
-import Bytes.Decode as Decode exposing (Decoder, Step(..))
-import MidiViewer.Midi exposing (Channel, Note, Velocity)
+import Bytes.Decode
+import MidiViewer.Midi
 
 
 type alias Song =
@@ -26,9 +26,9 @@ type alias Song =
 
 
 type alias SongNote =
-    { channel : Channel
-    , note : Note
-    , velocity : Velocity
+    { channel : MidiViewer.Midi.Channel
+    , note : MidiViewer.Midi.Note
+    , velocity : MidiViewer.Midi.Velocity
     , startMs : Int
     , endMs : Int
     }
@@ -36,12 +36,12 @@ type alias SongNote =
 
 fromBytes : Bytes -> Result String Song
 fromBytes data =
-    case Decode.decode decodeFile data of
+    case Bytes.Decode.decode decodeFile data of
         Just ( header, tracks ) ->
             Ok (toSong header tracks)
 
         Nothing ->
-            if Decode.decode (Decode.string 4) data == Just "MThd" then
+            if Bytes.Decode.decode (Bytes.Decode.string 4) data == Just "MThd" then
                 Err "It has a MIDI header, but the rest of the file couldn't be read."
 
             else
@@ -62,45 +62,45 @@ type alias Header =
 {-| What playing needs of a track's events, at their tick from the track's start.
 -}
 type Event
-    = On Channel Note Velocity
-    | Off Channel Note
+    = On MidiViewer.Midi.Channel MidiViewer.Midi.Note MidiViewer.Midi.Velocity
+    | Off MidiViewer.Midi.Channel MidiViewer.Midi.Note
     | Tempo Int
     | Other
 
 
-decodeFile : Decoder ( Header, List (List ( Int, Event )) )
+decodeFile : Bytes.Decode.Decoder ( Header, List (List ( Int, Event )) )
 decodeFile =
     decodeHeader
-        |> Decode.andThen
+        |> Bytes.Decode.andThen
             (\header ->
                 if header.format > 2 || (header.format == 0 && header.trackCount /= 1) then
-                    Decode.fail
+                    Bytes.Decode.fail
 
                 else
-                    Decode.map (\tracks -> ( header, tracks )) (decodeRepeat header.trackCount decodeTrack)
+                    Bytes.Decode.map (\tracks -> ( header, tracks )) (decodeRepeat header.trackCount decodeTrack)
             )
 
 
-decodeHeader : Decoder Header
+decodeHeader : Bytes.Decode.Decoder Header
 decodeHeader =
     decodeMagic "MThd" uint32
-        |> Decode.andThen
+        |> Bytes.Decode.andThen
             (\chunkSize ->
                 if chunkSize < 6 then
-                    Decode.fail
+                    Bytes.Decode.fail
 
                 else
-                    Decode.map3 Header uint16 uint16 uint16
+                    Bytes.Decode.map3 Header uint16 uint16 uint16
                         -- Quietly eat any extra bytes in a non-standard size chunk.
-                        |> Decode.andThen (\header -> Decode.bytes (chunkSize - 6) |> Decode.map (\_ -> header))
+                        |> Bytes.Decode.andThen (\header -> Bytes.Decode.bytes (chunkSize - 6) |> Bytes.Decode.map (\_ -> header))
             )
 
 
-decodeTrack : Decoder (List ( Int, Event ))
+decodeTrack : Bytes.Decode.Decoder (List ( Int, Event ))
 decodeTrack =
     decodeMagic "MTrk" uint32
         -- The end-of-track event ends it rather than the chunk length.
-        |> Decode.andThen (\_ -> Decode.loop { tick = 0, status = Nothing, events = [] } trackStep)
+        |> Bytes.Decode.andThen (\_ -> Bytes.Decode.loop { tick = 0, status = Nothing, events = [] } trackStep)
 
 
 type alias TrackState =
@@ -110,17 +110,17 @@ type alias TrackState =
     }
 
 
-trackStep : TrackState -> Decoder (Step TrackState (List ( Int, Event )))
+trackStep : TrackState -> Bytes.Decode.Decoder (Bytes.Decode.Step TrackState (List ( Int, Event )))
 trackStep state =
     varInt
-        |> Decode.andThen
+        |> Bytes.Decode.andThen
             (\delta ->
                 let
                     tick =
                         state.tick + delta
                 in
-                Decode.unsignedInt8
-                    |> Decode.andThen
+                Bytes.Decode.unsignedInt8
+                    |> Bytes.Decode.andThen
                         (\byte ->
                             if byte < 0x80 then
                                 -- Running status: the last channel status byte again, this
@@ -128,9 +128,9 @@ trackStep state =
                                 case state.status of
                                     Just status ->
                                         channelEvent status byte
-                                            |> Decode.map
+                                            |> Bytes.Decode.map
                                                 (\event ->
-                                                    Loop
+                                                    Bytes.Decode.Loop
                                                         { state
                                                             | tick = tick
                                                             , events = ( tick, event ) :: state.events
@@ -138,14 +138,14 @@ trackStep state =
                                                 )
 
                                     Nothing ->
-                                        Decode.fail
+                                        Bytes.Decode.fail
 
                             else if byte < 0xF0 then
-                                Decode.unsignedInt8
-                                    |> Decode.andThen (channelEvent byte)
-                                    |> Decode.map
+                                Bytes.Decode.unsignedInt8
+                                    |> Bytes.Decode.andThen (channelEvent byte)
+                                    |> Bytes.Decode.map
                                         (\event ->
-                                            Loop
+                                            Bytes.Decode.Loop
                                                 { tick = tick
                                                 , status = Just byte
                                                 , events = ( tick, event ) :: state.events
@@ -155,23 +155,23 @@ trackStep state =
                             else if byte == 0xF0 || byte == 0xF7 then
                                 -- SysEx: skipped, and it cancels running status.
                                 varInt
-                                    |> Decode.andThen Decode.bytes
-                                    |> Decode.map (\_ -> Loop { state | tick = tick, status = Nothing })
+                                    |> Bytes.Decode.andThen Bytes.Decode.bytes
+                                    |> Bytes.Decode.map (\_ -> Bytes.Decode.Loop { state | tick = tick, status = Nothing })
 
                             else if byte == 0xFF then
-                                Decode.map2
+                                Bytes.Decode.map2
                                     Tuple.pair
-                                    Decode.unsignedInt8
-                                    (varInt |> Decode.andThen (\length -> decodeRepeat length Decode.unsignedInt8))
-                                    |> Decode.map
+                                    Bytes.Decode.unsignedInt8
+                                    (varInt |> Bytes.Decode.andThen (\length -> decodeRepeat length Bytes.Decode.unsignedInt8))
+                                    |> Bytes.Decode.map
                                         (\( metaType, payload ) ->
                                             case ( metaType, payload ) of
                                                 ( 0x2F, _ ) ->
                                                     -- Kept so that notes still held end here.
-                                                    Done (List.reverse (( tick, Other ) :: state.events))
+                                                    Bytes.Decode.Done (List.reverse (( tick, Other ) :: state.events))
 
                                                 ( 0x51, [ a, b, c ] ) ->
-                                                    Loop
+                                                    Bytes.Decode.Loop
                                                         { tick = tick
                                                         , status = Nothing
                                                         , events =
@@ -180,18 +180,18 @@ trackStep state =
                                                         }
 
                                                 _ ->
-                                                    Loop { state | tick = tick, status = Nothing }
+                                                    Bytes.Decode.Loop { state | tick = tick, status = Nothing }
                                         )
 
                             else
-                                Decode.fail
+                                Bytes.Decode.fail
                         )
             )
 
 
 {-| A channel event whose status byte and first data byte have been read.
 -}
-channelEvent : Int -> Int -> Decoder Event
+channelEvent : Int -> Int -> Bytes.Decode.Decoder Event
 channelEvent status data1 =
     let
         channel =
@@ -199,10 +199,10 @@ channelEvent status data1 =
     in
     case Bitwise.and 0xF0 status of
         0x80 ->
-            Decode.map (\_ -> Off channel data1) Decode.unsignedInt8
+            Bytes.Decode.map (\_ -> Off channel data1) Bytes.Decode.unsignedInt8
 
         0x90 ->
-            Decode.map
+            Bytes.Decode.map
                 (\velocity ->
                     -- A note-on with velocity 0 is a note-off.
                     if velocity == 0 then
@@ -211,73 +211,73 @@ channelEvent status data1 =
                     else
                         On channel data1 velocity
                 )
-                Decode.unsignedInt8
+                Bytes.Decode.unsignedInt8
 
         0xC0 ->
-            Decode.succeed Other
+            Bytes.Decode.succeed Other
 
         0xD0 ->
-            Decode.succeed Other
+            Bytes.Decode.succeed Other
 
         _ ->
             -- Aftertouch, control change, pitch bend: a second data byte.
-            Decode.map (\_ -> Other) Decode.unsignedInt8
+            Bytes.Decode.map (\_ -> Other) Bytes.Decode.unsignedInt8
 
 
-uint16 : Decoder Int
+uint16 : Bytes.Decode.Decoder Int
 uint16 =
-    Decode.unsignedInt16 Bytes.BE
+    Bytes.Decode.unsignedInt16 Bytes.BE
 
 
-uint32 : Decoder Int
+uint32 : Bytes.Decode.Decoder Int
 uint32 =
-    Decode.unsignedInt32 Bytes.BE
+    Bytes.Decode.unsignedInt32 Bytes.BE
 
 
 {-| A variable-length quantity: 7 bits a byte, the top bit set on all but the last.
 -}
-varInt : Decoder Int
+varInt : Bytes.Decode.Decoder Int
 varInt =
-    Decode.loop ( 0, 0 )
+    Bytes.Decode.loop ( 0, 0 )
         (\( total, count ) ->
             if count >= 4 then
-                Decode.fail
+                Bytes.Decode.fail
 
             else
-                Decode.unsignedInt8
-                    |> Decode.map
+                Bytes.Decode.unsignedInt8
+                    |> Bytes.Decode.map
                         (\byte ->
                             if byte < 0x80 then
-                                Done (total * 128 + byte)
+                                Bytes.Decode.Done (total * 128 + byte)
 
                             else
-                                Loop ( total * 128 + byte - 0x80, count + 1 )
+                                Bytes.Decode.Loop ( total * 128 + byte - 0x80, count + 1 )
                         )
         )
 
 
-decodeMagic : String -> Decoder a -> Decoder a
+decodeMagic : String -> Bytes.Decode.Decoder a -> Bytes.Decode.Decoder a
 decodeMagic magic decoder =
-    Decode.string (String.length magic)
-        |> Decode.andThen
+    Bytes.Decode.string (String.length magic)
+        |> Bytes.Decode.andThen
             (\found ->
                 if found == magic then
                     decoder
 
                 else
-                    Decode.fail
+                    Bytes.Decode.fail
             )
 
 
-decodeRepeat : Int -> Decoder a -> Decoder (List a)
+decodeRepeat : Int -> Bytes.Decode.Decoder a -> Bytes.Decode.Decoder (List a)
 decodeRepeat count decoder =
-    Decode.loop ( count, [] )
+    Bytes.Decode.loop ( count, [] )
         (\( left, acc ) ->
             if left <= 0 then
-                Decode.succeed (Done (List.reverse acc))
+                Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse acc))
 
             else
-                Decode.map (\x -> Loop ( left - 1, x :: acc )) decoder
+                Bytes.Decode.map (\x -> Bytes.Decode.Loop ( left - 1, x :: acc )) decoder
         )
 
 

@@ -10,6 +10,7 @@ tools/wire/eco-stuff/
 tools/wire/elm-stuff/
 __pycache__/
 tools/format/eco-stuff/
+tools/new-app/eco-stuff/
 tools/format/elm-stuff/
 tools/typecheck/eco-stuff/
 tools/typecheck/elm-stuff/

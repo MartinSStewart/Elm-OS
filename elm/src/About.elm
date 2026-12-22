@@ -1,4 +1,4 @@
-module About exposing (Info, limits, view)
+module About exposing (Info, OutMsg(..), limits, onAppClose, onAppOpen, onClick, onKey, onTextInput, view)
 
 {-| The About app: what Elm OS is, and what it is running on.
 -}
@@ -53,7 +53,10 @@ view closeApp info =
         }
         (Ui.column
             4
-            [ App.heading "Elm OS"
+            [ Ui.leftAndRight
+                (App.em 31)
+                (App.heading "Elm OS")
+                (Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close"))
             , Ui.text "A Linux kernel that boots straight into one Elm program."
             , Ui.text ""
             , line "Version" (orUnknown info.commit)
@@ -62,7 +65,7 @@ view closeApp info =
             , line "Memory"
                 (case info.memTotalMb of
                     Just mb ->
-                        String.fromInt mb ++ " MB"
+                        String.fromFloat (toFloat (round (toFloat mb / 1024 * 10)) / 10) ++ " GB"
 
                     Nothing ->
                         "?"
@@ -76,11 +79,40 @@ view closeApp info =
                     (App.em 31)
                     ("The Elm program is compiled to native code by eco (github.com/eco-lang/eco-compiler). "
                         ++ "The UI framework and the debug app's pixel font are from town-collab. "
-                        ++ "Text is in Noto Sans (SIL Open Font License). "
+                        ++ "Text is in Noto Sans (SIL Open Font License), emoji are Twemoji's (CC-BY 4.0). "
                         ++ "Weather: open-meteo.com, location: geojs.io."
                     )
                 )
-            , Ui.text ""
-            , Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close")
             ]
         )
+
+
+{-| The app keeps nothing of its own, so its Model is `()`, and asks nothing of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+
+
+onAppOpen : App.Event -> () -> ( (), OutMsg )
+onAppOpen _ model =
+    ( model, NoOutMsg )
+
+
+onAppClose : App.Event -> () -> ( (), OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
+
+
+onClick : App.Event -> Never -> () -> ( (), OutMsg )
+onClick _ _ model =
+    ( model, NoOutMsg )
+
+
+onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
+onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+onTextInput : App.Event -> Never -> String -> () -> ( (), OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )

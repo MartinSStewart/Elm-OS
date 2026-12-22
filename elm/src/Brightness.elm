@@ -35,8 +35,8 @@ import Effect exposing (Effect)
 import LevelPopup
 import Time
 import Ui
-import UiId
-import Units exposing (UiPixels)
+import UiId exposing (UiId)
+import Units
 
 
 type alias Model =
@@ -65,7 +65,7 @@ init =
     { backlight = Nothing, level = Nothing, lastAdjusted = Nothing }
 
 
-view : Coord UiPixels -> Time.Posix -> Model -> ( Coord UiPixels, Ui.Element UiId.UiId )
+view : Coord Units.UiPixels -> Time.Posix -> Model -> ( Coord Units.UiPixels, Ui.Element UiId )
 view windowSize time model =
     case ( model.lastAdjusted, model.level ) of
         ( Just lastAdjusted, Just level ) ->

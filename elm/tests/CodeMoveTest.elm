@@ -174,34 +174,34 @@ suite =
                                 """module History exposing (Msg(..), init, update, view)
 
 import Dict
+import History.Types
 import Html exposing (Html, text)
 import Ui exposing (Element)
-import History.Types exposing (Model, Page(..))
 
 
 type Msg
-    = Opened Page
+    = Opened History.Types.Page
 
 
-init : Model
+init : History.Types.Model
 init =
     { commits = Dict.empty, open = Nothing }
 
 
-update : Msg -> Model -> Model
+update : Msg -> History.Types.Model -> History.Types.Model
 update msg model =
     case msg of
         Opened page ->
             { model | open = Just page }
 
 
-view : Model -> Element Msg
+view : History.Types.Model -> Element Msg
 view model =
     case model.open of
-        Just Overview ->
+        Just History.Types.Overview ->
             Ui.text "overview"
 
-        Just (Diff name) ->
+        Just (History.Types.Diff name) ->
             Ui.text name
 
         Nothing ->

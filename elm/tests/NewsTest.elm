@@ -6,9 +6,9 @@ import Date exposing (Date)
 import Duration
 import Effect
 import Expect
-import Json.Decode as D
+import Json.Decode
 import News
-import News.Types exposing (Emphasis(..), Inline(..), Item(..), NewsState(..))
+import News.Types
 import Test exposing (Test)
 import Time
 import Ui
@@ -35,14 +35,14 @@ day =
 {{Current events|year=2026|month=11|day=7|bottom=yes}}"""
 
 
-item : List Inline -> List Item -> Item
+item : List News.Types.Inline -> List News.Types.Item -> News.Types.Item
 item content children =
-    Item { content = content, children = children }
+    News.Types.Item { content = content, children = children }
 
 
-link : String -> String -> Inline
+link : String -> String -> News.Types.Inline
 link article label =
-    WikiLink { article = article, label = label }
+    News.Types.WikiLink { article = article, label = label }
 
 
 suite : Test
@@ -58,26 +58,26 @@ suite =
                                     [ item [ link "Kordofan campaign (2023–present)" "Kordofan campaign" ]
                                         [ item
                                             [ link "Sudan" "Sudan"
-                                            , Text "'s "
+                                            , News.Types.Text "'s "
                                             , link "Sudanese Armed Forces" "armed forces"
-                                            , Text " (SAF) say they have recaptured Iyal Bakhit. "
-                                            , ExternalLink { url = "https://sudantribune.com/article/320981", label = "(Sudan Tribune)" }
+                                            , News.Types.Text " (SAF) say they have recaptured Iyal Bakhit. "
+                                            , News.Types.ExternalLink { url = "https://sudantribune.com/article/320981", label = "(Sudan Tribune)" }
                                             ]
                                             []
                                         ]
                                     ]
                                 , item
                                     [ link "Israel" "Israeli"
-                                    , Text " "
+                                    , News.Types.Text " "
                                     , link "Isaac Herzog" "Isaac Herzog"
-                                    , Text " selects "
-                                    , Toggle ToggleBold
-                                    , Text "Gadi Eisenkot"
-                                    , Toggle ToggleBold
-                                    , Text ". "
-                                    , ExternalLink { url = "https://apnews.com/a", label = "(AP)" }
-                                    , Text " "
-                                    , ExternalLink { url = "https://www.reuters.com/b", label = "(Reuters)" }
+                                    , News.Types.Text " selects "
+                                    , News.Types.Toggle News.Types.ToggleBold
+                                    , News.Types.Text "Gadi Eisenkot"
+                                    , News.Types.Toggle News.Types.ToggleBold
+                                    , News.Types.Text ". "
+                                    , News.Types.ExternalLink { url = "https://apnews.com/a", label = "(AP)" }
+                                    , News.Types.Text " "
+                                    , News.Types.ExternalLink { url = "https://www.reuters.com/b", label = "(Reuters)" }
                                     ]
                                     []
                                 ]
@@ -85,9 +85,9 @@ suite =
                         , { heading = "Disasters and accidents"
                           , items =
                                 [ item
-                                    [ Text "A 5796 km2 fire near "
+                                    [ News.Types.Text "A 5796 km2 fire near "
                                     , link "João Paulo Capobianco" "João Paulo Capobianco"
-                                    , Text ", in Brazil spreads."
+                                    , News.Types.Text ", in Brazil spreads."
                                     ]
                                     []
                                 ]
@@ -96,7 +96,7 @@ suite =
             )
         , Test.test "the API's answer, newest first, without missing or empty days"
             (\_ ->
-                D.decodeString News.decoder
+                Json.Decode.decodeString News.decoder
                     """{"batchcomplete":true,"query":{"pages":[
                     {"ns":100,"title":"Portal:Current events/2026 November 9","missing":true},
                     {"pageid":2,"ns":100,"title":"Portal:Current events/2026 October 31","revisions":[{"slots":{"main":{"content":"'''Sports'''\\n*Someone wins."}}}]},
@@ -106,7 +106,7 @@ suite =
                         (Ok
                             [ { date = date 2026 11 8, topics = [] }
                             , { date = date 2026 10 31
-                              , topics = [ { heading = "Sports", items = [ item [ Text "Someone wins." ] [] ] } ]
+                              , topics = [ { heading = "Sports", items = [ item [ News.Types.Text "Someone wins." ] [] ] } ]
                               }
                             ]
                         )
@@ -153,7 +153,7 @@ suite =
                     Ui.noLazyCache
                     (Units.ui 300)
                     (Units.ui 400)
-                    (LoadedNews [ { date = date 2026 11 7, topics = News.parseWikitext day } ])
+                    (News.Types.LoadedNews [ { date = date 2026 11 7, topics = News.parseWikitext day } ])
                     |> Ui.size
                     |> Coord.xRaw
                     |> Expect.atMost 300

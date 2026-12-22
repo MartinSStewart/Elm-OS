@@ -2,13 +2,13 @@ module MidiViewer exposing
     ( Browser
     , HeldNote
     , Model
+    , OutMsg(..)
     , PlayedNote
     , Song
     , audio
     , devicesChanged
     , expire
     , fileRead
-    , hotkey
     , init
     , inputStyle
     , isMediaPath
@@ -18,11 +18,16 @@ module MidiViewer exposing
     , onAppClose
     , onAppOpen
     , onClick
+    , onKey
+    , onTextInput
     , positionAt
     , received
     , scrolled
+    , seek
     , settingsTyped
     , spacebar
+    , startSeeking
+    , stopSeeking
     , testFact
     , view
     )
@@ -50,36 +55,36 @@ Files are opened from a USB stick: the host mounts sticks read-only under /media
 import App
 import Audio exposing (Audio)
 import Bytes exposing (Bytes)
-import Bytes.Decode as BD
-import Color
+import Bytes.Decode
+import Color exposing (Color)
 import Coord exposing (Coord)
 import Effect exposing (Effect)
-import Json.Encode as E
-import Keyboard exposing (Key(..))
+import Json.Encode
+import Keyboard
 import LargeData
-import MidiViewer.Midi as Midi exposing (Channel, MidiEvent(..), Note, Velocity)
-import MidiViewer.MidiFile as MidiFile
-import MidiViewer.Piano as Piano
-import MidiViewer.Songs as Songs
-import MidiViewer.Types exposing (Device, UiId(..))
-import Sprite exposing (Font(..), FontSize(..), Style(..), Triangle)
+import MidiViewer.Midi
+import MidiViewer.MidiFile
+import MidiViewer.Piano
+import MidiViewer.Songs
+import MidiViewer.Types
+import Sprite
 import TextInput
 import Time
 import Ui
-import UiId
-import Units exposing (UiPixels)
+import UiId exposing (UiId)
+import Units
 
 
 type alias Model =
-    { devices : List Device
+    { devices : List MidiViewer.Types.Device
     , -- Each device's messages read so far, by its id.
-      parsers : List ( Int, Midi.Parser )
+      parsers : List ( Int, MidiViewer.Midi.Parser )
     , -- The keys down now.
       held : List HeldNote
     , -- The notes let go, newest first.
       played : List PlayedNote
     , -- The last message, for the line under the keyboard.
-      lastEvent : Maybe MidiEvent
+      lastEvent : Maybe MidiViewer.Midi.MidiEvent
     , -- The last `keepBytes` bytes that came, oldest first, shown as they are under the
       -- keyboard: what a keyboard (or a USB MIDI cable) really sends.
       lastBytes : List Int
@@ -90,6 +95,8 @@ type alias Model =
       tempoPercent : Int
     , -- How long Space waits before it plays, in ms (the Delay box).
       delayMs : Int
+    , -- The mouse is down on the bar that shows how far into the song it is, and moves it.
+      seeking : Bool
     , -- Looking for a .mid file to open.
       browser : Maybe Browser
     }
@@ -110,7 +117,7 @@ is paused.
 -}
 type alias Song =
     { name : String
-    , song : MidiFile.Song
+    , song : MidiViewer.MidiFile.Song
     , position : Int
     , playingSince : Maybe Time.Posix
     , -- How fast it plays, in percent, as the Tempo box says.
@@ -122,17 +129,17 @@ type alias Song =
 
 type alias HeldNote =
     { device : Int
-    , channel : Channel
-    , note : Note
-    , velocity : Velocity
+    , channel : MidiViewer.Midi.Channel
+    , note : MidiViewer.Midi.Note
+    , velocity : MidiViewer.Midi.Velocity
     , start : Time.Posix
     }
 
 
 type alias PlayedNote =
-    { channel : Channel
-    , note : Note
-    , velocity : Velocity
+    { channel : MidiViewer.Midi.Channel
+    , note : MidiViewer.Midi.Note
+    , velocity : MidiViewer.Midi.Velocity
     , start : Time.Posix
     , end : Time.Posix
     }
@@ -150,6 +157,7 @@ init =
     , muted = False
     , tempoPercent = 100
     , delayMs = 0
+    , seeking = False
     , browser = Nothing
     }
 
@@ -200,12 +208,88 @@ keepNotes =
     2000
 
 
+{-| What the MIDI app asks of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+    | Host (List Effect)
+    | -- The Tempo or Delay box lets go of the keys.
+      LeaveBox
+
+
+toOutMsg : ( Model, List Effect ) -> ( Model, OutMsg )
+toOutMsg ( model, effects ) =
+    ( model
+    , if List.isEmpty effects then
+        NoOutMsg
+
+      else
+        Host effects
+    )
+
+
+onClick : App.Event -> MidiViewer.Types.UiId -> Model -> ( Model, OutMsg )
+onClick appEvent id model =
+    click appEvent.time id model |> toOutMsg
+
+
+{-| A key. In the Tempo or Delay box, Enter leaves it and the rest type in it.
+Otherwise Space goes back to the start point, and the buttons' hotkeys press them.
+-}
+onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey appEvent press model =
+    if List.any (\id -> appEvent.uiState.focus == Just (UiId.MidiViewer id)) [ MidiViewer.Types.TempoInput, MidiViewer.Types.DelayInput ] then
+        if press.key == Keyboard.Enter then
+            ( model, LeaveBox )
+
+        else
+            ( model, NoOutMsg )
+
+    else if appEvent.ctrl || appEvent.alt || (press.repeat && not (isSeekKey press.key)) then
+        -- (Space held down would start and reset the song over and over.)
+        ( model, NoOutMsg )
+
+    else if press.key == Keyboard.Spacebar && model.song /= Nothing then
+        ( spacebar appEvent.time model, NoOutMsg )
+
+    else
+        case hotkey press.key model of
+            Just id ->
+                click appEvent.time id model |> toOutMsg
+
+            Nothing ->
+                ( model, NoOutMsg )
+
+
+{-| Left and Right, which go on moving through the song while they are held.
+-}
+isSeekKey : Keyboard.Key -> Bool
+isSeekKey key =
+    key == Keyboard.ArrowLeft || key == Keyboard.ArrowRight
+
+
+{-| What the Tempo and Delay boxes say sets the speed and the delay.
+-}
+onTextInput : App.Event -> MidiViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput appEvent _ _ model =
+    let
+        text : MidiViewer.Types.UiId -> String
+        text id =
+            Ui.getTextInput (UiId.MidiViewer id) appEvent.uiState |> .current |> .text
+    in
+    ( settingsTyped appEvent.time
+        { tempo = text MidiViewer.Types.TempoInput, delay = text MidiViewer.Types.DelayInput }
+        model
+    , NoOutMsg
+    )
+
+
 {-| A click on one of the app's buttons, at wall-clock time `now`.
 -}
-onClick : Maybe Time.Posix -> UiId -> Model -> ( Model, List Effect )
-onClick now id model =
+click : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> ( Model, List Effect )
+click now id model =
     case id of
-        OpenFileButton ->
+        MidiViewer.Types.OpenFileButton ->
             ( { model
                 | browser = Just { path = mediaDir, entries = Nothing, problem = Nothing }
                 , song = Maybe.map (pause now) model.song
@@ -213,7 +297,7 @@ onClick now id model =
             , [ Effect.MountRemovable ]
             )
 
-        UpButton ->
+        MidiViewer.Types.UpButton ->
             case model.browser of
                 Just browser ->
                     if browser.path == mediaDir then
@@ -229,10 +313,10 @@ onClick now id model =
                 Nothing ->
                     ( model, [] )
 
-        CancelButton ->
+        MidiViewer.Types.CancelButton ->
             ( { model | browser = Nothing }, [] )
 
-        FileEntry name ->
+        MidiViewer.Types.FileEntry name ->
             case model.browser of
                 Just browser ->
                     let
@@ -253,11 +337,11 @@ onClick now id model =
                 Nothing ->
                     ( model, [] )
 
-        FilesViewport ->
+        MidiViewer.Types.FilesViewport ->
             ( model, [] )
 
-        BuiltInSong name ->
-            case List.filter (\song -> song.name == name) Songs.builtIn of
+        MidiViewer.Types.BuiltInSong name ->
+            case List.filter (\song -> song.name == name) MidiViewer.Songs.builtIn of
                 song :: _ ->
                     case loadSong song.name (LargeData.get song.file) model of
                         Ok loaded ->
@@ -276,75 +360,93 @@ onClick now id model =
                 [] ->
                     ( model, [] )
 
-        ClearButton ->
+        MidiViewer.Types.ClearButton ->
             ( onClickModel now id model, [] )
 
-        PlayButton ->
+        MidiViewer.Types.PlayButton ->
             ( onClickModel now id model, [] )
 
-        ToStartButton ->
+        MidiViewer.Types.ToStartButton ->
             ( onClickModel now id model, [] )
 
-        SetStartButton ->
+        MidiViewer.Types.SetStartButton ->
             ( onClickModel now id model, [] )
 
-        BackButton ->
+        MidiViewer.Types.BackButton ->
             ( onClickModel now id model, [] )
 
-        ForwardButton ->
+        MidiViewer.Types.ForwardButton ->
             ( onClickModel now id model, [] )
 
-        MuteButton ->
+        MidiViewer.Types.MuteButton ->
             ( onClickModel now id model, [] )
 
-        RollArea ->
+        MidiViewer.Types.RollArea ->
             ( model, [] )
 
-        TempoInput ->
+        MidiViewer.Types.TempoInput ->
             ( model, [] )
 
-        DelayInput ->
+        MidiViewer.Types.DelayInput ->
+            ( model, [] )
+
+        MidiViewer.Types.SeekBar ->
+            -- Main says where on it (`seek`).
             ( model, [] )
 
 
 {-| What is in a folder on a USB stick (Nothing: it couldn't be listed).
 -}
-listed : String -> Maybe (List String) -> Model -> Model
+listed : String -> Maybe (List String) -> Model -> ( Model, List Effect )
 listed path entries model =
     case model.browser of
         Just browser ->
             if path /= browser.path then
-                model
+                ( model, [] )
 
             else
                 case entries of
                     Just names ->
-                        { model
-                            | browser =
-                                Just
-                                    { browser
-                                        | entries =
-                                            Just (List.filter isListed names)
-                                    }
-                        }
+                        ( { model | browser = Just { browser | entries = Just (sortEntries (List.filter isListed names)) } }
+                        , []
+                        )
 
                     Nothing ->
                         if path == mediaDir then
-                            { model | browser = Just { browser | entries = Just [] } }
+                            ( { model | browser = Just { browser | entries = Just [] } }, [] )
 
                         else
                             -- Not a folder: back up, saying so.
-                            { model
+                            ( { model
                                 | browser =
                                     Just
                                         { path = parent path
                                         , entries = Nothing
                                         , problem = Just (fileName path ++ " isn't a .mid file or a folder.")
                                         }
-                            }
+                              }
+                            , [ Effect.ListDir (parent path) ]
+                            )
 
         Nothing ->
-            model
+            ( model, [] )
+
+
+{-| Folders first, then files, each by name whatever its case.
+-}
+sortEntries : List String -> List String
+sortEntries names =
+    List.sortBy
+        (\name ->
+            ( if isMidiFile name then
+                1
+
+              else
+                0
+            , String.toLower name
+            )
+        )
+        names
 
 
 {-| What the browser lists: .mid files, and what look like folders (no extension), but
@@ -410,22 +512,22 @@ fileRead path data model =
 
 {-| The window opened.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    model
+onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    ( model, NoOutMsg )
 
 
 {-| The window closed: the song stops playing.
 -}
-onAppClose : Maybe Time.Posix -> Model -> Model
-onAppClose now model =
-    { model | song = Maybe.map (pause now) model.song }
+onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose appEvent model =
+    ( { model | song = Maybe.map (pause appEvent.time) model.song, seeking = False }, NoOutMsg )
 
 
-onClickModel : Maybe Time.Posix -> UiId -> Model -> Model
+onClickModel : Maybe Time.Posix -> MidiViewer.Types.UiId -> Model -> Model
 onClickModel now id model =
     case id of
-        PlayButton ->
+        MidiViewer.Types.PlayButton ->
             { model
                 | song =
                     Maybe.map
@@ -443,49 +545,52 @@ onClickModel now id model =
                         model.song
             }
 
-        ToStartButton ->
+        MidiViewer.Types.ToStartButton ->
             spacebar now model
 
-        SetStartButton ->
+        MidiViewer.Types.SetStartButton ->
             { model | song = Maybe.map (\song -> { song | startPoint = positionAt now song }) model.song }
 
-        BackButton ->
+        MidiViewer.Types.BackButton ->
             { model | song = Maybe.map (moveBy now -5000) model.song }
 
-        ForwardButton ->
+        MidiViewer.Types.ForwardButton ->
             { model | song = Maybe.map (moveBy now 5000) model.song }
 
-        MuteButton ->
+        MidiViewer.Types.MuteButton ->
             { model | muted = not model.muted }
 
-        OpenFileButton ->
+        MidiViewer.Types.OpenFileButton ->
             model
 
-        UpButton ->
+        MidiViewer.Types.UpButton ->
             model
 
-        CancelButton ->
+        MidiViewer.Types.CancelButton ->
             model
 
-        FileEntry _ ->
+        MidiViewer.Types.FileEntry _ ->
             model
 
-        BuiltInSong _ ->
+        MidiViewer.Types.BuiltInSong _ ->
             model
 
-        FilesViewport ->
+        MidiViewer.Types.FilesViewport ->
             model
 
-        RollArea ->
+        MidiViewer.Types.RollArea ->
             model
 
-        TempoInput ->
+        MidiViewer.Types.TempoInput ->
             model
 
-        DelayInput ->
+        MidiViewer.Types.DelayInput ->
             model
 
-        ClearButton ->
+        MidiViewer.Types.SeekBar ->
+            model
+
+        MidiViewer.Types.ClearButton ->
             -- Lets go of held keys too: a key whose release got lost (a cable that
             -- garbles bytes) would otherwise stay held.
             { model | held = [], played = [], lastEvent = Nothing, lastBytes = [] }
@@ -496,7 +601,7 @@ couldn't be read (why).
 -}
 loadSong : String -> Bytes -> Model -> Result String Model
 loadSong name data model =
-    MidiFile.fromBytes data
+    MidiViewer.MidiFile.fromBytes data
         |> Result.map
             (\song ->
                 { model
@@ -515,9 +620,9 @@ loadSong name data model =
 
 {-| The button a key presses (P play or pause, S start here, Left and Right 5 s back and
 forward, M mute, O open a file, C clear, and in the file list Escape cancels and Backspace
-goes up a folder). Space, which resets the song, is `spacebar`.
+goes up a folder, and L looks for a stick again). Space, which resets the song, is `spacebar`.
 -}
-hotkey : Key -> Model -> Maybe UiId
+hotkey : Keyboard.Key -> Model -> Maybe MidiViewer.Types.UiId
 hotkey key model =
     let
         whenSong id =
@@ -530,34 +635,38 @@ hotkey key model =
     case model.browser of
         Just _ ->
             case key of
-                Escape ->
-                    Just CancelButton
+                Keyboard.Escape ->
+                    Just MidiViewer.Types.CancelButton
 
-                Backspace ->
-                    Just UpButton
+                Keyboard.Backspace ->
+                    Just MidiViewer.Types.UpButton
+
+                Keyboard.Character "l" ->
+                    -- It looks from the start again.
+                    Just MidiViewer.Types.OpenFileButton
 
                 _ ->
                     Nothing
 
         Nothing ->
             case key of
-                Character "o" ->
-                    Just OpenFileButton
+                Keyboard.Character "o" ->
+                    Just MidiViewer.Types.OpenFileButton
 
-                Character "p" ->
-                    whenSong PlayButton
+                Keyboard.Character "p" ->
+                    whenSong MidiViewer.Types.PlayButton
 
-                Character "s" ->
-                    whenSong SetStartButton
+                Keyboard.Character "s" ->
+                    whenSong MidiViewer.Types.SetStartButton
 
-                Character "m" ->
-                    whenSong MuteButton
+                Keyboard.Character "m" ->
+                    whenSong MidiViewer.Types.MuteButton
 
-                ArrowLeft ->
-                    whenSong BackButton
+                Keyboard.ArrowLeft ->
+                    whenSong MidiViewer.Types.BackButton
 
-                ArrowRight ->
-                    whenSong ForwardButton
+                Keyboard.ArrowRight ->
+                    whenSong MidiViewer.Types.ForwardButton
 
                 _ ->
                     Nothing
@@ -578,6 +687,37 @@ spacebar now model =
                 { song | position = song.startPoint, playingSince = Nothing }
     in
     { model | song = Maybe.map pressed model.song }
+
+
+{-| The mouse went down on the seek bar, at this x in the window (UI pixels), which is this
+wide: the song goes there, and follows the mouse until the button comes up (`stopSeeking`).
+-}
+startSeeking : Maybe Time.Posix -> { windowWidth : Int, x : Int } -> Model -> Model
+startSeeking now mouse model =
+    seek now mouse { model | seeking = True }
+
+
+{-| The mouse moved, in the window or out of it.
+-}
+seek : Maybe Time.Posix -> { windowWidth : Int, x : Int } -> Model -> Model
+seek now { windowWidth, x } model =
+    if model.seeking then
+        let
+            width =
+                max 1 (windowWidth - 2 * App.smallWindowPadding)
+
+            to song =
+                clamp 0 1 (toFloat (x - App.smallWindowPadding) / toFloat width) * toFloat song.song.durationMs |> round
+        in
+        { model | song = Maybe.map (\song -> moveBy now (to song - positionAt now song) song) model.song }
+
+    else
+        model
+
+
+stopSeeking : Model -> Model
+stopSeeking model =
+    { model | seeking = False }
 
 
 {-| The wheel or touchpad moved the roll: `pixels` of it (positive is down, which goes
@@ -638,10 +778,11 @@ settingsTyped now typed model =
 -}
 inputStyle : TextInput.Style
 inputStyle =
-    { font = Sans Regular, fontSize = Small, width = Units.ui 56, masked = False }
+    { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 56, masked = False }
 
 
-{-| Where the song is at time `now`, in ms (before the first frame, where it was last).
+{-| Where the song is at time `now`, in ms (before the first frame, where it was last): no
+further than its end, which it stays at.
 -}
 positionAt : Maybe Time.Posix -> Song -> Int
 positionAt maybeNow song =
@@ -649,7 +790,11 @@ positionAt maybeNow song =
         Just since ->
             case maybeNow of
                 Just now ->
-                    song.position + max 0 (Time.posixToMillis now - Time.posixToMillis since) * song.tempoPercent // 100
+                    song.position
+                        + max 0 (Time.posixToMillis now - Time.posixToMillis since)
+                        * song.tempoPercent
+                        // 100
+                        |> min song.song.durationMs
 
                 Nothing ->
                     song.position
@@ -740,7 +885,7 @@ audio now model =
                                 (\note -> note.startMs >= from && note.startMs < to && note.endMs + 200 > window)
                             |> List.map
                                 (\note ->
-                                    Piano.note note.note note.velocity (wallClock note.startMs) (wallClock note.endMs)
+                                    MidiViewer.Piano.note note.note note.velocity (wallClock note.startMs) (wallClock note.endMs)
                                 )
                             |> Audio.group
 
@@ -754,7 +899,7 @@ audio now model =
 {-| The MIDI inputs now. Keys held on one that has gone (or was opened again, which a
 restart does) are let go of without a trace: when they went up is unknown.
 -}
-devicesChanged : List Device -> Model -> Model
+devicesChanged : List MidiViewer.Types.Device -> Model -> Model
 devicesChanged devices model =
     let
         still id =
@@ -776,13 +921,13 @@ received deviceId time data model =
             List.filter (\( id, _ ) -> id == deviceId) model.parsers
                 |> List.head
                 |> Maybe.map Tuple.second
-                |> Maybe.withDefault Midi.initParser
+                |> Maybe.withDefault MidiViewer.Midi.initParser
 
         bytes =
             bytesToList data
 
         ( parsed, events ) =
-            Midi.feed bytes parser
+            MidiViewer.Midi.feed bytes parser
 
         withEvents =
             List.foldl (event deviceId time) model events
@@ -808,10 +953,10 @@ received deviceId time data model =
     }
 
 
-event : Int -> Time.Posix -> MidiEvent -> Model -> Model
+event : Int -> Time.Posix -> MidiViewer.Midi.MidiEvent -> Model -> Model
 event deviceId time midiEvent model =
     case midiEvent of
-        NoteOn channel note velocity ->
+        MidiViewer.Midi.NoteOn channel note velocity ->
             let
                 released =
                     release deviceId time channel note model
@@ -822,25 +967,25 @@ event deviceId time midiEvent model =
                         ++ [ { device = deviceId, channel = channel, note = note, velocity = velocity, start = time } ]
             }
 
-        NoteOff channel note _ ->
+        MidiViewer.Midi.NoteOff channel note _ ->
             release deviceId time channel note model
 
-        NoteAfterTouch _ _ _ ->
+        MidiViewer.Midi.NoteAfterTouch _ _ _ ->
             model
 
-        ControlChange _ _ _ ->
+        MidiViewer.Midi.ControlChange _ _ _ ->
             model
 
-        ProgramChange _ _ ->
+        MidiViewer.Midi.ProgramChange _ _ ->
             model
 
-        ChannelAfterTouch _ _ ->
+        MidiViewer.Midi.ChannelAfterTouch _ _ ->
             model
 
-        PitchBend _ _ ->
+        MidiViewer.Midi.PitchBend _ _ ->
             model
 
-        SysEx _ ->
+        MidiViewer.Midi.SysEx _ ->
             model
 
 
@@ -870,7 +1015,7 @@ maxHold =
 
 {-| The key goes up, if it was down: it becomes a played note.
 -}
-release : Int -> Time.Posix -> Channel -> Note -> Model -> Model
+release : Int -> Time.Posix -> MidiViewer.Midi.Channel -> MidiViewer.Midi.Note -> Model -> Model
 release deviceId time channel note model =
     let
         isIt held =
@@ -899,39 +1044,39 @@ release deviceId time channel note model =
 {-| For the QEMU tests (Main.testFacts): the MIDI inputs' names, the keys down, and how
 many notes have been played.
 -}
-testFact : Model -> E.Value
+testFact : Model -> Json.Encode.Value
 testFact model =
-    E.object
-        [ ( "devices", E.list (\device -> E.string device.name) model.devices )
-        , ( "held", E.list (\held -> E.string (Midi.noteName held.note)) model.held )
-        , ( "played", E.int (List.length model.played) )
+    Json.Encode.object
+        [ ( "devices", Json.Encode.list (\device -> Json.Encode.string device.name) model.devices )
+        , ( "held", Json.Encode.list (\held -> Json.Encode.string (MidiViewer.Midi.noteName held.note)) model.held )
+        , ( "played", Json.Encode.int (List.length model.played) )
         , ( "song"
           , case model.song of
                 Just song ->
-                    E.object
-                        [ ( "name", E.string song.name )
-                        , ( "notes", E.int (List.length song.song.notes) )
-                        , ( "playing", E.bool (song.playingSince /= Nothing) )
-                        , ( "startPoint", E.int song.startPoint )
+                    Json.Encode.object
+                        [ ( "name", Json.Encode.string song.name )
+                        , ( "notes", Json.Encode.int (List.length song.song.notes) )
+                        , ( "playing", Json.Encode.bool (song.playingSince /= Nothing) )
+                        , ( "startPoint", Json.Encode.int song.startPoint )
                         ]
 
                 Nothing ->
-                    E.null
+                    Json.Encode.null
           )
-        , ( "muted", E.bool model.muted )
+        , ( "muted", Json.Encode.bool model.muted )
         ]
 
 
 bytesToList : Bytes -> List Int
 bytesToList bytes =
-    BD.decode
-        (BD.loop ( Bytes.width bytes, [] )
+    Bytes.Decode.decode
+        (Bytes.Decode.loop ( Bytes.width bytes, [] )
             (\( left, soFar ) ->
                 if left <= 0 then
-                    BD.succeed (BD.Done (List.reverse soFar))
+                    Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse soFar))
 
                 else
-                    BD.map (\byte -> BD.Loop ( left - 1, byte :: soFar )) BD.unsignedInt8
+                    Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, byte :: soFar )) Bytes.Decode.unsignedInt8
             )
         )
         bytes
@@ -949,14 +1094,14 @@ limits =
 
 {-| The window, `size` big, at wall-clock time `now` (the last frame's).
 -}
-view : UiId.UiId -> Coord UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId.UiId
+view : UiId -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
 view closeApp size now model =
     App.smallWindow
         { title = "MIDI", close = closeApp, size = size }
         (rows now model)
 
 
-rows : Maybe Time.Posix -> Model -> Coord UiPixels -> Ui.Element UiId.UiId
+rows : Maybe Time.Posix -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 rows maybeNow model size =
     let
         width =
@@ -971,7 +1116,7 @@ rows maybeNow model size =
                 (Ui.colorText Color.dimTextColor
                     (case model.lastEvent of
                         Just last ->
-                            Midi.eventToString last
+                            MidiViewer.Midi.eventToString last
 
                         Nothing ->
                             " "
@@ -988,7 +1133,7 @@ rows maybeNow model size =
                 )
 
         controls =
-            songControls maybeNow model
+            songControls maybeNow width model
 
         rollSize =
             Coord.xy
@@ -1015,18 +1160,23 @@ rows maybeNow model size =
             Ui.column gap
                 [ controls
                 , Ui.elWithId
-                    (UiId.MidiViewer RollArea)
+                    (UiId.MidiViewer MidiViewer.Types.RollArea)
                     { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-                    (Ui.triangles
-                        { size = rollSize
-                        , triangles =
-                            case model.song of
-                                Just song ->
-                                    songRoll (positionAt maybeNow song) rollSize model song
+                    (Ui.inFront
+                        (( Coord.origin
+                         , Ui.triangles
+                            { size = rollSize
+                            , triangles =
+                                case model.song of
+                                    Just song ->
+                                        songRoll (positionAt maybeNow song) rollSize model song
 
-                                Nothing ->
-                                    pianoRoll now rollSize model
-                        }
+                                    Nothing ->
+                                        pianoRoll now rollSize model
+                            }
+                         )
+                            :: keyNames rollSize
+                        )
                     )
                 , footer
                 ]
@@ -1034,33 +1184,34 @@ rows maybeNow model size =
 
 {-| Looking through a USB stick's folders for a .mid file, in `size`.
 -}
-files : Browser -> Coord UiPixels -> Ui.Element UiId.UiId
+files : Browser -> Coord Units.UiPixels -> Ui.Element UiId
 files browser size =
     let
         button id label =
             Ui.button { id = UiId.MidiViewer id, pad = Ui.padXY 6 3 } (Ui.text label)
 
+        sectionTitle string =
+            Ui.customText Sprite.Small
+                [ { text = string, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+
         builtIn =
             Ui.column 2
-                (Ui.text "Built in"
-                    :: List.map (\song -> button (BuiltInSong song.name) song.name) Songs.builtIn
+                (sectionTitle "Built in"
+                    :: List.map (\song -> button (MidiViewer.Types.BuiltInSong song.name) song.name) MidiViewer.Songs.builtIn
                 )
 
         top =
             Ui.column 4
-                [ Ui.row 6
+                [ sectionTitle ("USB stick" ++ String.dropLeft (String.length mediaDir) browser.path)
+                , Ui.row 6
                     ((if browser.path == mediaDir then
                         []
 
                       else
-                        [ button UpButton "Up (Backspace)" ]
+                        [ button MidiViewer.Types.UpButton "Up (Backspace)" ]
                      )
-                        ++ [ button CancelButton "Cancel (Esc)"
-                           , Ui.colorText
-                                Color.dimTextColor
-                                (String.dropLeft (String.length mediaDir) browser.path
-                                    |> (\shown -> "USB stick" ++ shown)
-                                )
+                        ++ [ Ui.button { id = UiId.MidiViewer MidiViewer.Types.OpenFileButton, pad = Ui.padXY 6 3 }
+                                (App.hotkeyLabel "" "L" "ook again")
                            ]
                     )
                 , case browser.problem of
@@ -1079,7 +1230,7 @@ files browser size =
                 Just [] ->
                     Ui.colorText Color.dimTextColor
                         (if browser.path == mediaDir then
-                            "No USB stick found. Plug one in with .mid files on it, then click Open .mid file again."
+                            "No USB stick found. Plug one in with .mid files on it, then press Look again."
 
                          else
                             "This folder is empty."
@@ -1090,38 +1241,46 @@ files browser size =
                         (List.map
                             (\name ->
                                 if isMidiFile name then
-                                    button (FileEntry name) name
+                                    button (MidiViewer.Types.FileEntry name) name
 
                                 else
                                     Ui.button
-                                        { id = UiId.MidiViewer (FileEntry name), pad = Ui.padXY 6 3 }
+                                        { id = UiId.MidiViewer (MidiViewer.Types.FileEntry name), pad = Ui.padXY 6 3 }
                                         (Ui.colorText Color.dimTextColor (name ++ "/"))
                             )
                             entries
                         )
     in
-    Ui.column 4
-        [ builtIn
+    Ui.column 8
+        [ button MidiViewer.Types.CancelButton "Cancel (Esc)"
+        , builtIn
         , top
         , Ui.viewport
-            { id = UiId.MidiViewer FilesViewport
+            { id = UiId.MidiViewer MidiViewer.Types.FilesViewport
             , viewportHeight =
                 Units.ui
-                    (max 20 (Coord.yRaw size - Coord.yRaw (Ui.size builtIn) - Coord.yRaw (Ui.size top) - 8))
+                    (max 20
+                        (Coord.yRaw size
+                            - Coord.yRaw (Ui.size (button MidiViewer.Types.CancelButton "Cancel (Esc)"))
+                            - Coord.yRaw (Ui.size builtIn)
+                            - Coord.yRaw (Ui.size top)
+                            - 24
+                        )
+                    )
             }
-            list
+            (Ui.left (Coord.x size) (Ui.el { pad = Ui.padXY 6 6, style = Ui.NoBorderOrFill } list))
         ]
 
 
-openSong : Ui.Element UiId.UiId
+openSong : Ui.Element UiId
 openSong =
-    Ui.button { id = UiId.MidiViewer OpenFileButton, pad = Ui.padXY 6 3 } (hotkeyLabel "" "O" "pen .mid file")
+    Ui.button { id = UiId.MidiViewer MidiViewer.Types.OpenFileButton, pad = Ui.padXY 6 3 } (App.hotkeyLabel "" "O" "pen .mid file")
 
 
 {-| Playing the song: where it is, and buttons to move about in it.
 -}
-songControls : Maybe Time.Posix -> Model -> Ui.Element UiId.UiId
-songControls now model =
+songControls : Maybe Time.Posix -> Int -> Model -> Ui.Element UiId
+songControls now width model =
     case model.song of
         Just song ->
             let
@@ -1130,30 +1289,30 @@ songControls now model =
             in
             Ui.column 4
                 [ Ui.row 6
-                    [ button PlayButton
+                    [ button MidiViewer.Types.PlayButton
                         (if isPlaying now song then
-                            hotkeyLabel "" "P" "ause"
+                            App.hotkeyLabel "" "P" "ause"
 
                          else
-                            hotkeyLabel "" "P" "lay"
+                            App.hotkeyLabel "" "P" "lay"
                         )
-                    , button ToStartButton (Ui.text "Reset (Space)")
-                    , button SetStartButton (hotkeyLabel "" "S" "tart here")
-                    , button MuteButton
+                    , button MidiViewer.Types.ToStartButton (Ui.text "Reset (Space)")
+                    , button MidiViewer.Types.SetStartButton (App.hotkeyLabel "" "S" "tart here")
+                    , button MidiViewer.Types.MuteButton
                         (if model.muted then
-                            hotkeyLabel "U" "m" "ute"
+                            App.hotkeyLabel "U" "m" "ute"
 
                          else
-                            hotkeyLabel "" "M" "ute"
+                            App.hotkeyLabel "" "M" "ute"
                         )
                     , Ui.el
                         { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill }
                         (Ui.colorText Color.dimTextColor "Tempo %")
-                    , Ui.textInput { id = UiId.MidiViewer TempoInput, style = inputStyle, isValid = True }
+                    , Ui.textInput { id = UiId.MidiViewer MidiViewer.Types.TempoInput, style = inputStyle, isValid = True }
                     , Ui.el
                         { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill }
                         (Ui.colorText Color.dimTextColor "Delay s")
-                    , Ui.textInput { id = UiId.MidiViewer DelayInput, style = inputStyle, isValid = True }
+                    , Ui.textInput { id = UiId.MidiViewer MidiViewer.Types.DelayInput, style = inputStyle, isValid = True }
                     , openSong
                     ]
                 , Ui.colorText Color.dimTextColor
@@ -1165,6 +1324,7 @@ songControls now model =
                         ++ "   start "
                         ++ clock song.startPoint
                     )
+                , seekBar now width song
                 ]
 
         Nothing ->
@@ -1173,23 +1333,30 @@ songControls now model =
                 [ Ui.colorText Color.dimTextColor "No song open.", openSong ]
 
 
-{-| A button label whose hotkey letter is underlined: `hotkeyLabel "" "P" "lay"` is "Play" with
-the P underlined.
+{-| How far into the song it is, and where its start point is. The mouse moves the song along it.
 -}
-hotkeyLabel : String -> String -> String -> Ui.Element id
-hotkeyLabel before key after =
+seekBar : Maybe Time.Posix -> Int -> Song -> Ui.Element UiId
+seekBar now width song =
     let
-        segment decorations string =
-            { text = string
-            , color = Color.textColor
-            , font = Sprite.Sans Sprite.Regular
-            , decorations = decorations
-            , link = Nothing
-            }
+        height =
+            12
+
+        at ms =
+            toFloat (round (toFloat width * toFloat ms / toFloat (max 1 song.song.durationMs)))
+
+        played =
+            at (positionAt now song)
     in
-    Ui.customText Sprite.Small
-        (List.filter (\seg -> seg.text /= "")
-            [ segment [] before, segment [ Sprite.Underline ] key, segment [] after ]
+    Ui.elWithId (UiId.MidiViewer MidiViewer.Types.SeekBar)
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (Ui.triangles
+            { size = Coord.xy width height
+            , triangles =
+                rect (Color.midiSeekBarColor False) 0 0 (toFloat width) (toFloat height)
+                    ++ rect (Color.midiSeekBarColor True) 0 0 played (toFloat height)
+                    ++ rect Color.midiStartPointColor (min (toFloat width - 2) (at song.startPoint)) 0 2 (toFloat height)
+                    ++ rect Color.textColor (clamp 0 (toFloat width - 3) (played - 1)) 0 3 (toFloat height)
+            }
         )
 
 
@@ -1204,7 +1371,7 @@ clock ms =
         ++ String.fromInt (modBy 10 (ms // 100))
 
 
-devicesText : List Device -> String
+devicesText : List MidiViewer.Types.Device -> String
 devicesText devices =
     case devices of
         [] ->
@@ -1220,12 +1387,12 @@ devicesText devices =
 
 {-| A piano's 88 keys: A0 to C8.
 -}
-lowest : Note
+lowest : MidiViewer.Midi.Note
 lowest =
     21
 
 
-highest : Note
+highest : MidiViewer.Midi.Note
 highest =
     108
 
@@ -1244,7 +1411,7 @@ pixelsPerSecond =
 
 {-| The white keys below `note` from C-1 (note 0).
 -}
-whiteIndex : Note -> Int
+whiteIndex : MidiViewer.Midi.Note -> Int
 whiteIndex note =
     let
         inOctave =
@@ -1297,7 +1464,7 @@ type alias Layout =
     }
 
 
-layout : Coord UiPixels -> Layout
+layout : Coord Units.UiPixels -> Layout
 layout size =
     let
         whiteWidth =
@@ -1319,20 +1486,54 @@ layout size =
 
 {-| Where a key's lane starts, and how wide it is.
 -}
-lane : Layout -> Note -> ( Float, Float )
+lane : Layout -> MidiViewer.Midi.Note -> ( Float, Float )
 lane l note =
     let
         white =
             toFloat (whiteIndex note - whiteIndex lowest)
     in
-    if Midi.isBlackKey note then
+    if MidiViewer.Midi.isBlackKey note then
         ( l.left + white * l.whiteWidth - l.blackWidth / 2, l.blackWidth )
 
     else
         ( l.left + white * l.whiteWidth, l.whiteWidth )
 
 
-pianoRoll : Int -> Coord UiPixels -> Model -> List (Triangle UiPixels)
+{-| The name of each C (C4 is middle C) at the bottom of its key, if the keys are wide enough,
+to find the place on the real keyboard.
+-}
+keyNames : Coord Units.UiPixels -> List ( Coord Units.UiPixels, Ui.Element UiId )
+keyNames size =
+    let
+        l =
+            layout size
+
+        name note =
+            let
+                ( x, w ) =
+                    lane l note
+
+                label =
+                    Ui.colorText Color.midiKeyNameColor (MidiViewer.Midi.noteName note)
+
+                ( labelWidth, labelHeight ) =
+                    Coord.toTuple (Ui.size label)
+            in
+            if toFloat labelWidth + 2 > w || toFloat labelHeight > l.keysHeight * 0.38 then
+                Nothing
+
+            else
+                Just
+                    ( Coord.xy (round (x + (w - 1 - toFloat labelWidth) / 2)) (Coord.yRaw size - labelHeight - 2)
+                    , label
+                    )
+    in
+    List.range lowest highest
+        |> List.filter (\note -> modBy 12 note == 0)
+        |> List.filterMap name
+
+
+pianoRoll : Int -> Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
 pianoRoll now size model =
     let
         l =
@@ -1346,7 +1547,7 @@ pianoRoll now size model =
             List.range lowest highest
 
         ( whites, blacks ) =
-            List.partition (\note -> not (Midi.isBlackKey note)) notes
+            List.partition (\note -> not (MidiViewer.Midi.isBlackKey note)) notes
 
         -- The keys sounding now: their channel's colour.
         heldOn note =
@@ -1410,7 +1611,7 @@ pianoRoll now size model =
 
             else
                 Color.midiChannelColor
-                    { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity }
+                    { channel = note.channel, blackKey = MidiViewer.Midi.isBlackKey note.note, velocity = note.velocity }
 
         noteEdge note =
             if isLit note then
@@ -1419,7 +1620,7 @@ pianoRoll now size model =
             else
                 Color.midiNoteBorderColor note.channel
 
-        noteRect : { a | channel : Channel, note : Note, velocity : Velocity } -> Int -> Int -> List (Triangle UiPixels)
+        noteRect : { a | channel : MidiViewer.Midi.Channel, note : MidiViewer.Midi.Note, velocity : MidiViewer.Midi.Velocity } -> Int -> Int -> List (Sprite.Triangle Units.UiPixels)
         noteRect note start end =
             let
                 ( x, w ) =
@@ -1447,7 +1648,7 @@ pianoRoll now size model =
         byKey list =
             let
                 ( black, white ) =
-                    List.partition (\note -> Midi.isBlackKey note.note) list
+                    List.partition (\note -> MidiViewer.Midi.isBlackKey note.note) list
             in
             white ++ black
 
@@ -1462,10 +1663,10 @@ pianoRoll now size model =
         keyColor note =
             case heldOn note of
                 Just held ->
-                    Color.midiPressedKeyColor { channel = held.channel, blackKey = Midi.isBlackKey note }
+                    Color.midiPressedKeyColor { channel = held.channel, blackKey = MidiViewer.Midi.isBlackKey note }
 
                 Nothing ->
-                    Color.midiKeyColor (not (Midi.isBlackKey note))
+                    Color.midiKeyColor (not (MidiViewer.Midi.isBlackKey note))
     in
     background
         ++ seconds
@@ -1477,7 +1678,7 @@ pianoRoll now size model =
 {-| A song's notes falling to the keys: the one at the keys sounds now (`at`, ms into the
 song). The start point is a line across.
 -}
-songRoll : Int -> Coord UiPixels -> Model -> Song -> List (Triangle UiPixels)
+songRoll : Int -> Coord Units.UiPixels -> Model -> Song -> List (Sprite.Triangle Units.UiPixels)
 songRoll at size model song =
     let
         l =
@@ -1487,7 +1688,7 @@ songRoll at size model song =
             l.whiteWidth * toFloat whiteKeys
 
         ( whites, blacks ) =
-            List.partition (\note -> not (Midi.isBlackKey note)) (List.range lowest highest)
+            List.partition (\note -> not (MidiViewer.Midi.isBlackKey note)) (List.range lowest highest)
 
         y : Int -> Float
         y ms =
@@ -1553,7 +1754,7 @@ songRoll at size model song =
 
             else
                 Color.midiChannelColor
-                    { channel = note.channel, blackKey = Midi.isBlackKey note.note, velocity = note.velocity }
+                    { channel = note.channel, blackKey = MidiViewer.Midi.isBlackKey note.note, velocity = note.velocity }
 
         noteEdge note =
             if isLit note then
@@ -1562,7 +1763,7 @@ songRoll at size model song =
             else
                 Color.midiNoteBorderColor note.channel
 
-        noteRect : MidiFile.SongNote -> List (Triangle UiPixels)
+        noteRect : MidiViewer.MidiFile.SongNote -> List (Sprite.Triangle Units.UiPixels)
         noteRect note =
             let
                 ( x, w ) =
@@ -1587,17 +1788,17 @@ songRoll at size model song =
                     (max 3 (bottom - top))
 
         ( blackNotes, whiteNotes ) =
-            List.partition (\note -> Midi.isBlackKey note.note) shown
+            List.partition (\note -> MidiViewer.Midi.isBlackKey note.note) shown
 
         -- A key the song plays now: its channel's colour. A key the user holds is marked
         -- separately (a light bar on the key), so the two can be told apart.
         keyColor key =
             case List.filter (\note -> note.note == key) sounding |> List.head of
                 Just note ->
-                    Color.midiPressedKeyColor { channel = note.channel, blackKey = Midi.isBlackKey key }
+                    Color.midiPressedKeyColor { channel = note.channel, blackKey = MidiViewer.Midi.isBlackKey key }
 
                 Nothing ->
-                    Color.midiKeyColor (not (Midi.isBlackKey key))
+                    Color.midiKeyColor (not (MidiViewer.Midi.isBlackKey key))
 
         userKey key =
             List.any (\held -> held.note == key) model.held
@@ -1610,7 +1811,7 @@ songRoll at size model song =
         ++ keys l keyColor userKey whites blacks
 
 
-keys : Layout -> (Note -> Color.Color) -> (Note -> Bool) -> List Note -> List Note -> List (Triangle UiPixels)
+keys : Layout -> (MidiViewer.Midi.Note -> Color) -> (MidiViewer.Midi.Note -> Bool) -> List MidiViewer.Midi.Note -> List MidiViewer.Midi.Note -> List (Sprite.Triangle Units.UiPixels)
 keys l keyColor userKey whites blacks =
     let
         -- The bottom of a key the user holds is marked, apart from the colour of a song's note.
@@ -1652,7 +1853,7 @@ keys l keyColor userKey whites blacks =
 {-| A note: `fill` inside a border of `edge`, one pixel thick however long the note is, so
 two notes end to end in a lane can be told apart.
 -}
-borderedRect : Color.Color -> Color.Color -> Float -> Float -> Float -> Float -> List (Triangle UiPixels)
+borderedRect : Color -> Color -> Float -> Float -> Float -> Float -> List (Sprite.Triangle Units.UiPixels)
 borderedRect fill edge x y w h =
     rect fill (x + 1) (y + 1) (w - 2) (h - 2)
         ++ rect edge x y w 1
@@ -1661,7 +1862,7 @@ borderedRect fill edge x y w h =
         ++ rect edge (x + w - 1) (y + 1) 1 (h - 2)
 
 
-rect : Color.Color -> Float -> Float -> Float -> Float -> List (Triangle UiPixels)
+rect : Color -> Float -> Float -> Float -> Float -> List (Sprite.Triangle Units.UiPixels)
 rect color x y w h =
     [ Sprite.triangle color ( x, y ) ( x + w, y ) ( x + w, y + h )
     , Sprite.triangle color ( x, y ) ( x + w, y + h ) ( x, y + h )

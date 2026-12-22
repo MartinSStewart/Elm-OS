@@ -191,3 +191,4 @@ type alias LoadingData_ =
 -}
 type UiId
     = GridArea
+    | StartButton

@@ -31,6 +31,8 @@ type UiId
     | Canvas
       -- A colour of the palette, by its place in Color.paintPalette.
     | ColorButton Int
+      -- Painting with it makes pixels transparent.
+    | TransparentButton
       -- A brush, by its radius.
     | BrushButton Int
       -- A tool, by which one.
@@ -46,6 +48,9 @@ type UiId
       -- A saved picture, by its name: opens it.
     | SavedButton String
     | DeleteButton String
+      -- A place in code where the open picture is used, by its place in the list: shows it in Code.
+    | UsagesViewport
+    | UsageButton Int
       -- A sprite of the texture atlas at a UI scale (1 or 2): opens it.
     | SpriteButton Sprites.Name Int
       -- A colour slider, by its channel (0 to 2).
@@ -53,3 +58,8 @@ type UiId
     | SpaceButton Space
       -- The next click, anywhere, chooses the colour under the mouse.
     | PickButton
+    | ZoomOutButton
+    | ZoomInButton
+    | ActualSizeButton
+      -- Zooms to show the whole canvas.
+    | FitButton

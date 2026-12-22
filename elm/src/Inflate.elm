@@ -105,7 +105,8 @@ type Progress acc
     | Broken
 
 
-{-| Bytes a page holds. -}
+{-| Bytes a page holds.
+-}
 pageSize : Int
 pageSize =
     64
@@ -235,7 +236,8 @@ ringSliceHelp slots ring start page end done =
                 done
 
 
-{-| The output byte at this index, from the ring (so one of the last pages). -}
+{-| The output byte at this index, from the ring (so one of the last pages).
+-}
 ringByte : Int -> Array (FlatArray Int) -> Int -> Int
 ringByte slots ring index =
     case Array.get (modBy slots (index // pageSize)) ring of

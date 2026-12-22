@@ -1,14 +1,16 @@
 module CodeEditorTest exposing (suite)
 
 import CodeEditor
-import CodeEditor.Document as Document exposing (Document)
+import CodeEditor.Document
 import ElmSyntax
 import Expect
-import Fuzz exposing (Fuzzer)
-import History.Diff as Diff
+import Fuzz
+import History.Diff
 import Keyboard
 import Sprite
 import Test exposing (Test)
+import TextInput
+import Time
 import Units
 
 
@@ -28,7 +30,7 @@ find =
             (\_ ->
                 CodeEditor.withText "Aaaa xAA"
                     |> CodeEditor.search "aa"
-                    |> (\editor -> Document.allMatches editor.document)
+                    |> (\editor -> CodeEditor.Document.allMatches editor.document)
                     |> List.map .index
                     |> Expect.equal [ 0, 2, 6 ]
             )
@@ -108,7 +110,7 @@ find =
 {-| Text made of bits that make lines, comments and strings, many lines long sometimes, so
 that changes go over chunks.
 -}
-text : Int -> Fuzzer String
+text : Int -> Fuzz.Fuzzer String
 text most =
     Fuzz.listOfLengthBetween 0 most (Fuzz.oneOfValues [ "a", "b", "A", " ", "\n", "{-", "-}", "\"\"\"", "x\n\n", "\"", "--", "ab ab\n" ])
         |> Fuzz.map String.concat
@@ -118,12 +120,12 @@ type alias Edit =
     { from : Float, to : Float, inserted : String }
 
 
-edits : Fuzzer (List Edit)
+edits : Fuzz.Fuzzer (List Edit)
 edits =
     Fuzz.listOfLengthBetween 1 6 (Fuzz.map3 Edit (Fuzz.floatRange 0 1) (Fuzz.floatRange 0 1) (text 30))
 
 
-applyEdits : List Edit -> ( String, Document ) -> ( String, Document )
+applyEdits : List Edit -> ( String, CodeEditor.Document.Document ) -> ( String, CodeEditor.Document.Document )
 applyEdits list start =
     List.foldl
         (\edit ( string, document ) ->
@@ -135,7 +137,7 @@ applyEdits list start =
                     round (edit.to * toFloat (String.length string))
             in
             ( String.left (min a b) string ++ edit.inserted ++ String.dropLeft (max a b) string
-            , Document.replace a b edit.inserted document
+            , CodeEditor.Document.replace a b edit.inserted document
             )
         )
         start
@@ -166,7 +168,7 @@ documentMatchesString =
         (\initial changes needle ->
             let
                 ( string, document ) =
-                    applyEdits changes ( initial, Document.search needle (Document.fromString initial) )
+                    applyEdits changes ( initial, CodeEditor.Document.search needle (CodeEditor.Document.fromString initial) )
 
                 lines =
                     String.split "\n" string
@@ -207,12 +209,12 @@ documentMatchesString =
                     List.range 0 (String.length string)
             in
             Expect.all
-                [ \_ -> Document.toString document |> Expect.equal string
-                , \_ -> Document.length document |> Expect.equal (String.length string)
-                , \_ -> Document.lineCount document |> Expect.equal (List.length lines)
-                , \_ -> List.map (\n -> Document.lineStart n document) (List.range 0 (List.length lines - 1)) |> Expect.equal lineStarts
+                [ \_ -> CodeEditor.Document.toString document |> Expect.equal string
+                , \_ -> CodeEditor.Document.length document |> Expect.equal (String.length string)
+                , \_ -> CodeEditor.Document.lineCount document |> Expect.equal (List.length lines)
+                , \_ -> List.map (\n -> CodeEditor.Document.lineStart n document) (List.range 0 (List.length lines - 1)) |> Expect.equal lineStarts
                 , \_ ->
-                    List.map (\i -> Document.position i document) everyIndex
+                    List.map (\i -> CodeEditor.Document.position i document) everyIndex
                         |> Expect.equal
                             (List.map
                                 (\i ->
@@ -224,13 +226,13 @@ documentMatchesString =
                                 )
                                 everyIndex
                             )
-                , \_ -> Document.lines 0 100000 document |> List.map (\( _, l ) -> l.start) |> Expect.equal (ElmSyntax.startStates lines)
-                , \_ -> Document.allMatches document |> List.map .index |> Expect.equal expectedMatches
-                , \_ -> Document.matchCount document |> Expect.equal (List.length expectedMatches)
-                , \_ -> Document.rowCount columns document |> Expect.equal (List.sum (List.map (rowsOf columns) lines))
-                , \_ -> Document.rowCount columns (Document.withColumns columns document) |> Expect.equal (List.sum (List.map (rowsOf columns) lines))
+                , \_ -> CodeEditor.Document.lines 0 100000 document |> List.map (\( _, l ) -> l.start) |> Expect.equal (ElmSyntax.startStates lines)
+                , \_ -> CodeEditor.Document.allMatches document |> List.map .index |> Expect.equal expectedMatches
+                , \_ -> CodeEditor.Document.matchCount document |> Expect.equal (List.length expectedMatches)
+                , \_ -> CodeEditor.Document.rowCount columns document |> Expect.equal (List.sum (List.map (rowsOf columns) lines))
+                , \_ -> CodeEditor.Document.rowCount columns (CodeEditor.Document.withColumns columns document) |> Expect.equal (List.sum (List.map (rowsOf columns) lines))
                 , \_ ->
-                    Document.rows columns 0 100000 document
+                    CodeEditor.Document.rows columns 0 100000 document
                         |> List.map (\row -> ( row.index, row.text ))
                         |> Expect.equal
                             (List.map2
@@ -261,7 +263,7 @@ documentMatchesString =
                                 |> List.concat
                             )
                 , \_ ->
-                    Document.slice 3 40 document |> Expect.equal (String.slice (min 3 (String.length string)) 40 string)
+                    CodeEditor.Document.slice 3 40 document |> Expect.equal (String.slice (min 3 (String.length string)) 40 string)
                 ]
                 ()
         )
@@ -283,6 +285,33 @@ editing =
                 in
                 ( CodeEditor.text undone, CodeEditor.isSaved undone )
                     |> Expect.equal ( initial, True )
+            )
+        , Test.test "edits close together in time undo as one step"
+            (\_ ->
+                let
+                    typeAt : Int -> String -> CodeEditor.Model -> CodeEditor.Model
+                    typeAt millis character editor =
+                        CodeEditor.keyMsg style False False (Keyboard.Character character) editor
+                            |> Tuple.first
+                            |> CodeEditor.chunkEdit (Time.millisToPosix millis) editor
+
+                    typed : CodeEditor.Model
+                    typed =
+                        CodeEditor.withText ""
+                            |> typeAt 10000 "a"
+                            |> typeAt 10300 "b"
+                            |> typeAt 10600 "c"
+                            |> typeAt 12000 "d"
+
+                    undoOnce : CodeEditor.Model -> CodeEditor.Model
+                    undoOnce editor =
+                        CodeEditor.keyMsg style True False (Keyboard.Character "z") editor |> Tuple.first
+                in
+                ( CodeEditor.text typed
+                , CodeEditor.text (undoOnce typed)
+                , CodeEditor.text (undoOnce (undoOnce typed))
+                )
+                    |> Expect.equal ( "abcd", "abc", "" )
             )
         , Test.test "typing at the end of a long text after Ctrl+End"
             (\_ ->
@@ -353,12 +382,12 @@ editing =
             )
         , Test.test "changed lines: added, changed and removed"
             (\_ ->
-                Diff.changedLines [ "a", "b", "c", "d", "e" ] [ "a", "B", "c", "x", "y", "e" ]
+                History.Diff.changedLines [ "a", "b", "c", "d", "e" ] [ "a", "B", "c", "x", "y", "e" ]
                     |> Expect.equal [ 1, 3, 4 ]
             )
         , Test.test "changed lines: a removed line marks the one after it"
             (\_ ->
-                Diff.changedLines [ "a", "b", "c" ] [ "a", "c" ]
+                History.Diff.changedLines [ "a", "b", "c" ] [ "a", "c" ]
                     |> Expect.equal [ 1 ]
             )
         , Test.test "changed lines: two edits far apart in a long file stay small"
@@ -378,7 +407,7 @@ editing =
                             )
                             before
                 in
-                Diff.changedLines before after |> Expect.equal [ 10, 2900 ]
+                History.Diff.changedLines before after |> Expect.equal [ 10, 2900 ]
             )
         , Test.test "Down keeps the column through a short line"
             (\_ ->
@@ -411,6 +440,109 @@ editing =
                     |> (\editor -> ( CodeEditor.text editor, editor.cursorPosition ))
                     |> Expect.equal ( "a = 1\nb", 3 )
             )
+        , Test.test "Enter goes a step further in after a line that something goes under"
+            (\_ ->
+                let
+                    enterAfter : String -> String
+                    enterAfter line =
+                        CodeEditor.withText line
+                            |> CodeEditor.select style (String.length line) (String.length line)
+                            |> press Keyboard.Enter
+                            |> CodeEditor.text
+                            |> String.dropLeft (String.length line + 1)
+                in
+                List.map enterAfter [ "foo =", "    case x of", "        Just _ ->", "    if a == b then", "    -- as in =", "    a == b", "" ]
+                    |> Expect.equal [ "    ", "        ", "            ", "        ", "    ", "    ", "" ]
+            )
+        , Test.test "Backspace takes a step off the indentation, and one character elsewhere"
+            (\_ ->
+                let
+                    backspaceAt : Int -> String -> String
+                    backspaceAt at line =
+                        CodeEditor.withText line |> CodeEditor.select style at at |> press Keyboard.Backspace |> CodeEditor.text
+                in
+                [ backspaceAt 8 "        x", backspaceAt 6 "      x", backspaceAt 9 "        x", backspaceAt 3 "a\n x" ]
+                    |> Expect.equal [ "    x", "    x", "        ", "a\nx" ]
+            )
+        , Test.test "Home goes to the line's code, then to its start"
+            (\_ ->
+                let
+                    editor : CodeEditor.Model
+                    editor =
+                        CodeEditor.withText "a\n    bc" |> CodeEditor.select style 7 7
+                in
+                List.map (\n -> (repeat n (press Keyboard.Home) editor).cursorPosition) [ 1, 2, 3 ]
+                    |> Expect.equal [ 6, 2, 6 ]
+            )
+        , Test.test "Ctrl+X without a selection cuts the line"
+            (\_ ->
+                CodeEditor.withText "ab\ncd\nef"
+                    |> CodeEditor.select style 4 4
+                    |> CodeEditor.keyMsg style True False (Keyboard.Character "x")
+                    |> (\( editor, outMsg ) -> ( CodeEditor.text editor, editor.cursorPosition, outMsg ))
+                    |> Expect.equal ( "ab\nef", 3, TextInput.CopyText "cd\n" )
+            )
+        , Test.test "Ctrl+/ makes the selected lines comments, lined up, and back"
+            (\_ ->
+                let
+                    commented : CodeEditor.Model
+                    commented =
+                        CodeEditor.withText "a =\n    f\n\n        x\nb"
+                            |> CodeEditor.select style 6 17
+                            |> pressCtrl (Keyboard.Character "/")
+                in
+                ( CodeEditor.text commented
+                , CodeEditor.selectedText commented
+                , CodeEditor.text (pressCtrl (Keyboard.Character "/") commented)
+                )
+                    |> Expect.equal ( "a =\n    -- f\n\n    --     x\nb", "  -- f\n\n    --   ", "a =\n    f\n\n        x\nb" )
+            )
+        , Test.test "Ctrl+D writes the line, or the selection, again"
+            (\_ ->
+                let
+                    line : CodeEditor.Model
+                    line =
+                        CodeEditor.withText "ab\ncd" |> CodeEditor.select style 1 1 |> pressCtrl (Keyboard.Character "d")
+
+                    selection : CodeEditor.Model
+                    selection =
+                        CodeEditor.withText "abc" |> CodeEditor.select style 0 2 |> pressCtrl (Keyboard.Character "d")
+                in
+                ( ( CodeEditor.text line, line.cursorPosition )
+                , ( CodeEditor.text selection, selection.cursorPosition, CodeEditor.selectedText selection )
+                )
+                    |> Expect.equal ( ( "ab\nab\ncd", 4 ), ( "ababc", 4, "ab" ) )
+            )
+        , Test.test "moveLines moves the line up and down, but not out of the text"
+            (\_ ->
+                let
+                    start : CodeEditor.Model
+                    start =
+                        CodeEditor.withText "a\nbb\nccc" |> CodeEditor.select style 3 3
+
+                    move : Bool -> CodeEditor.Model -> CodeEditor.Model
+                    move up editor =
+                        CodeEditor.moveLines style { up = up } editor
+
+                    seen : CodeEditor.Model -> ( String, Int )
+                    seen editor =
+                        ( CodeEditor.text editor, editor.cursorPosition )
+                in
+                List.map seen [ move True start, move True (move True start), move False start, move False (move False start) ]
+                    |> Expect.equal [ ( "bb\na\nccc", 1 ), ( "bb\na\nccc", 1 ), ( "a\nccc\nbb", 7 ), ( "a\nccc\nbb", 7 ) ]
+            )
+        , Test.test "moveLines moves every selected line, and not over the hidden imports"
+            (\_ ->
+                let
+                    editor : CodeEditor.Model
+                    editor =
+                        CodeEditor.withText "module A exposing (a)\n\nimport B\n\n\na = 1\nb = 2\nc = 3" |> CodeEditor.select style 34 44
+                in
+                ( CodeEditor.text (CodeEditor.moveLines style { up = False } editor)
+                , CodeEditor.text (CodeEditor.moveLines style { up = True } editor) == CodeEditor.text editor
+                )
+                    |> Expect.equal ( "module A exposing (a)\n\nimport B\n\n\nc = 3\na = 1\nb = 2", True )
+            )
         , Test.test "a change and its undo leave it saved"
             (\_ ->
                 CodeEditor.withText "a"
@@ -421,10 +553,12 @@ editing =
         ]
 
 
-key : Fuzzer ( Bool, Bool, Keyboard.Key )
+key : Fuzz.Fuzzer ( Bool, Bool, Keyboard.Key )
 key =
     Fuzz.oneOfValues
         [ ( False, False, Keyboard.Character "x" )
+        , ( True, False, Keyboard.Character "/" )
+        , ( True, False, Keyboard.Character "d" )
         , ( False, False, Keyboard.Enter )
         , ( False, False, Keyboard.Backspace )
         , ( False, False, Keyboard.Delete )

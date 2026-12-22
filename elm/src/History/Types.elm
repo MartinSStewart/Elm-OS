@@ -15,7 +15,7 @@ type alias Commit =
     , parents : List String
     , -- The first line of the message.
       subject : String
-    , -- The rest of the message, on one line (new lines as " | ").
+    , -- The rest of the message.
       description : String
     , author : String
     , -- When it was committed, in seconds since 1970.
@@ -44,13 +44,16 @@ type UiId
       -- (or on) to that commit, with a migration made here if its Model's types differ.
     | CheckoutButton String
     | DetailViewport
+      -- Asks for the commits before the oldest ones shown.
+    | OlderButton
 
 
 type alias Model =
     { -- Which refresh the answers being waited for belong to.
       generation : Int
 
-    -- The branches of the refresh that haven't answered yet, by their place in the list.
+    -- The branches of the refresh that haven't answered yet, by their place in the list, and
+    -- the older commits asked for since (History.olderCommits, not a branch).
     , waiting : List ( Int, String )
 
     -- Where each branch was at its last answer.
@@ -85,7 +88,7 @@ type alias Model =
     }
 
 
-{-| Fetching commit `sha`'s modules (elm/src/**.elm) from GitHub: the list of its files
+{-| Fetching commit `sha`'s modules (elm/src/\*\*.elm) from GitHub: the list of its files
 first, then each file. `todo` are still to be asked for, `waiting` asked for (by their
 place in the list), and `files` have come, by path under elm/src.
 -}

@@ -1,11 +1,15 @@
 module TicTacToe exposing
     ( Mark(..)
     , Model
+    , OutMsg(..)
     , Status(..)
     , appSize
     , init
     , onAppClose
     , onAppOpen
+    , onClick
+    , onKey
+    , onTextInput
     , press
     , status
     , view
@@ -21,11 +25,12 @@ The board is a list of nine squares, top row first, each empty or holding a mark
 import App
 import Color
 import Coord exposing (Coord)
-import Sprite exposing (Font(..), FontSize(..), Style(..))
+import Keyboard
+import Sprite
 import TicTacToe.Types
-import Ui exposing (Element)
-import UiId exposing (UiId(..))
-import Units exposing (UiPixels)
+import Ui
+import UiId exposing (UiId)
+import Units
 
 
 type Mark
@@ -159,7 +164,7 @@ gap =
     4
 
 
-squareSize : Coord UiPixels
+squareSize : Coord Units.UiPixels
 squareSize =
     Coord.xy 56 56
 
@@ -171,28 +176,89 @@ width =
     3 * Coord.xRaw squareSize + 2 * gap
 
 
-sans : Font
+sans : Sprite.Font
 sans =
-    Sans Regular
+    Sprite.Sans Sprite.Regular
+
+
+{-| What the game asks of the OS.
+-}
+type OutMsg
+    = NoOutMsg
+    | -- The game's window has the focus.
+      TakeFocus
 
 
 {-| The window opened.
 -}
-onAppOpen : Model -> Model
-onAppOpen model =
-    model
+onAppOpen : App.Event -> Model -> ( Model, OutMsg )
+onAppOpen _ model =
+    ( model, TakeFocus )
 
 
 {-| The window closed.
 -}
-onAppClose : Model -> Model
-onAppClose model =
-    model
+onAppClose : App.Event -> Model -> ( Model, OutMsg )
+onAppClose _ model =
+    ( model, NoOutMsg )
+
+
+onClick : App.Event -> TicTacToe.Types.UiId -> Model -> ( Model, OutMsg )
+onClick _ id model =
+    case id of
+        TicTacToe.Types.NewGameButton ->
+            ( init, NoOutMsg )
+
+        TicTacToe.Types.Square i ->
+            ( press i model, NoOutMsg )
+
+        TicTacToe.Types.Panel ->
+            ( model, NoOutMsg )
+
+
+{-| The digits are the squares, laid out as on the number pad (7 is the top left one), and
+Enter starts a new game.
+-}
+onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey event { key, repeat } model =
+    if event.ctrl || repeat then
+        ( model, NoOutMsg )
+
+    else
+        case key of
+            Keyboard.Character character ->
+                case String.toInt character |> Maybe.andThen squareOfDigit of
+                    Just i ->
+                        ( press i model, NoOutMsg )
+
+                    Nothing ->
+                        ( model, NoOutMsg )
+
+            Keyboard.Enter ->
+                ( init, NoOutMsg )
+
+            _ ->
+                ( model, NoOutMsg )
+
+
+squareOfDigit : Int -> Maybe Int
+squareOfDigit digit =
+    if digit >= 1 && digit <= 9 then
+        -- 789 are the top row, 0 to 2.
+        Just (3 * (2 - (digit - 1) // 3) + modBy 3 (digit - 1))
+
+    else
+        Nothing
+
+
+onTextInput : App.Event -> TicTacToe.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| The game's window: its title, what to do next, the board and a button to start again.
 -}
-view : UiId -> Model -> Element UiId
+view : UiId -> Model -> Ui.Element UiId
 view closeApp model =
     let
         title =
@@ -204,10 +270,10 @@ view closeApp model =
             Ui.column gap (List.map (boardRow model) [ [ 0, 1, 2 ], [ 3, 4, 5 ], [ 6, 7, 8 ] ])
 
         newGame =
-            Ui.button { id = TicTacToe TicTacToe.Types.NewGameButton, pad = Ui.padXY 8 3 } (Ui.text "New game")
+            Ui.button { id = UiId.TicTacToe TicTacToe.Types.NewGameButton, pad = Ui.padXY 8 3 } (Ui.text "New game")
     in
     Ui.elWithId
-        (TicTacToe TicTacToe.Types.Panel)
+        (UiId.TicTacToe TicTacToe.Types.Panel)
         { pad = Ui.padXY 8 8
         , style = Ui.windowBorderAndFill
         }
@@ -237,21 +303,24 @@ markName mark =
             "O"
 
 
-boardRow : Model -> List Int -> Element UiId
+boardRow : Model -> List Int -> Ui.Element UiId
 boardRow model row =
     Ui.row gap (List.map (squareView model) row)
 
 
-squareView : Model -> Int -> Element UiId
+squareView : Model -> Int -> Ui.Element UiId
 squareView model i =
     let
-        label =
+        ( label, color ) =
             case squareAt i model of
-                Just mark ->
-                    markName mark
+                Just X ->
+                    ( markName X, Color.linkColor )
+
+                Just O ->
+                    ( markName O, Color.codeExposedVariantsColor )
 
                 Nothing ->
-                    ""
+                    ( "", Color.textColor )
 
         -- The squares of the winning line stay lit.
         isWinning =
@@ -265,13 +334,13 @@ squareView model i =
                 Draw ->
                     False
     in
-    Ui.selectableButton { id = TicTacToe (TicTacToe.Types.Square i), pad = Ui.noPadding }
+    Ui.selectableButton { id = UiId.TicTacToe (TicTacToe.Types.Square i), pad = Ui.noPadding }
         isWinning
         (Ui.center
             { size = squareSize }
             (Ui.customText
-                Big
-                [ { text = label, color = Color.textColor, font = sans, decorations = [], link = Nothing } ]
+                Sprite.Big
+                [ { text = label, color = color, font = sans, decorations = [], link = Nothing } ]
             )
         )
 

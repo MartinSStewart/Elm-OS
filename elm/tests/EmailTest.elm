@@ -1,17 +1,21 @@
 module EmailTest exposing (suite)
 
 import Bytes exposing (Bytes)
-import Bytes.Encode as BE
+import Bytes.Encode
+import Dict
 import Effect exposing (Effect)
 import Email
-import Email.Imap as Imap
+import Email.Imap
+import Email.Types
 import Expect
+import Keyboard
 import Test exposing (Test)
+import TestEvent
 
 
 bytes : String -> Bytes
 bytes text =
-    BE.encode (BE.string text)
+    Bytes.Encode.encode (Bytes.Encode.string text)
 
 
 crlf : String -> String
@@ -32,7 +36,7 @@ sent effects =
         (\effect ->
             case effect of
                 Effect.TlsSend { data } ->
-                    Just (String.trim (Imap.bytesToString data))
+                    Just (String.trim (Email.Imap.bytesToString data))
 
                 _ ->
                     Nothing
@@ -64,6 +68,74 @@ chunk size text =
 
     else
         String.left size text :: chunk size (String.dropLeft size text)
+
+
+press : Email.Types.UiId -> Email.Model -> Email.Model
+press uiId model =
+    Email.onClick TestEvent.event uiId model |> Tuple.first
+
+
+{-| An account whose inbox was listed, with these messages.
+-}
+inboxOf : List Int -> Email.Model
+inboxOf uids =
+    Email.link account Email.init
+        |> Tuple.first
+        |> serve (List.map (\uid -> fetchedMessage uid "") uids)
+        |> Tuple.first
+
+
+{-| The server's side of the session going on: it logs in, and answers the fetch with this.
+-}
+serve : List String -> Email.Model -> ( Email.Model, List Effect )
+serve responses model =
+    serveExists (List.length responses) responses model
+
+
+serveExists : Int -> List String -> Email.Model -> ( Email.Model, List Effect )
+serveExists exists responses model =
+    let
+        id : String
+        id =
+            Maybe.map .id model.session |> Maybe.withDefault ""
+    in
+    List.foldl
+        (\text ( model2, effects ) ->
+            Email.tlsData id (Bytes.Encode.encode (Bytes.Encode.string text)) model2
+                |> Tuple.mapSecond (\more -> effects ++ more)
+        )
+        ( Email.tlsOpened id model, [] )
+        [ crlf "* OK ready\n"
+        , crlf "a1 OK logged in\n"
+        , crlf ("* " ++ String.fromInt exists ++ " EXISTS\na2 OK done\n")
+        , String.concat responses ++ crlf "a3 OK done\n"
+        ]
+
+
+fetchedMessage : Int -> String -> String
+fetchedMessage uid text =
+    crlf ("* 1 FETCH (UID " ++ String.fromInt uid ++ " FLAGS () BODY[HEADER.FIELDS (FROM)] {" ++ String.fromInt (String.length header2) ++ "}\n")
+        ++ header2
+        ++ crlf (" BODY[TEXT]<0> {" ++ String.fromInt (String.length text) ++ "}\n")
+        ++ text
+        ++ crlf ")\n"
+
+
+{-| How many connections are opened.
+-}
+opens : List Effect -> Int
+opens effects =
+    List.filter
+        (\effect ->
+            case effect of
+                Effect.TlsOpen _ ->
+                    True
+
+                _ ->
+                    False
+        )
+        effects
+        |> List.length
 
 
 header1 : String
@@ -140,6 +212,72 @@ suite =
                 in
                 Expect.equal ( model2.session, model2.error ) ( Nothing, Just "The server took too long to answer." )
             )
+        , Test.test "a message opened while the inbox is listed comes first, then the list"
+            (\_ ->
+                let
+                    ( reading, effects ) =
+                        inboxOf [ 11, 12 ]
+                            |> Email.onAppOpen TestEvent.event
+                            |> Tuple.first
+                            |> press (Email.Types.MessageButton 12)
+                            |> serve [ fetchedMessage 12 "Hello" ]
+                in
+                ( Dict.keys reading.read, Maybe.map .job reading.session, opens effects )
+                    |> Expect.equal ( [ 12 ], Just Email.ListInbox, 1 )
+            )
+        , Test.test "looking for new mail doesn't stop a message being fetched"
+            (\_ ->
+                inboxOf [ 11, 12 ]
+                    |> press (Email.Types.MessageButton 12)
+                    |> press Email.Types.RefreshButton
+                    |> .session
+                    |> Maybe.map .job
+                    |> Expect.equal (Just (Email.ReadMessage 12))
+            )
+        , Test.test "a message read before opens without the server"
+            (\_ ->
+                let
+                    ( model, outMsg ) =
+                        inboxOf [ 11, 12 ]
+                            |> press (Email.Types.MessageButton 12)
+                            |> serve [ fetchedMessage 12 "Hello" ]
+                            |> Tuple.first
+                            |> press Email.Types.BackButton
+                            |> Email.onClick TestEvent.event (Email.Types.MessageButton 12)
+                in
+                ( model.page, outMsg )
+                    |> Expect.equal ( Email.MessagePage { uid = 12, failed = Nothing }, Email.NoOutMsg )
+            )
+        , Test.test "the arrows go to the messages beside the one shown"
+            (\_ ->
+                let
+                    pageAfter : Keyboard.Key -> Email.Page
+                    pageAfter key =
+                        inboxOf [ 11, 12, 13 ]
+                            |> press (Email.Types.MessageButton 12)
+                            |> Email.onKey TestEvent.event { key = key, repeat = False }
+                            |> Tuple.first
+                            |> .page
+                in
+                List.map pageAfter [ Keyboard.ArrowLeft, Keyboard.ArrowRight, Keyboard.Escape ]
+                    |> Expect.equal
+                        [ Email.MessagePage { uid = 13, failed = Nothing }
+                        , Email.MessagePage { uid = 11, failed = Nothing }
+                        , Email.InboxPage
+                        ]
+            )
+        , Test.test "older messages go under the ones listed, without those that are there already"
+            (\_ ->
+                let
+                    ( model, effects ) =
+                        inboxOf [ 11, 12 ]
+                            |> press Email.Types.OlderMessagesButton
+                            -- One came since the list was made.
+                            |> serveExists 61 [ fetchedMessage 10 "", fetchedMessage 11 "" ]
+                in
+                ( List.map .uid model.inbox, model.total, List.filter (String.contains "FETCH 10:59 ") (sent effects) |> List.length )
+                    |> Expect.equal ( [ 12, 11, 10 ], 61, 1 )
+            )
         , Test.test "the server for an address"
             (\_ ->
                 Expect.equal
@@ -150,43 +288,50 @@ suite =
             [ Test.test "a literal waits for all its bytes"
                 (\_ ->
                     Expect.equal
-                        ( Imap.nextResponse "* 1 FETCH (BODY[TEXT] {5}\u{000D}\nhel"
-                        , Imap.nextResponse "* 1 FETCH (BODY[TEXT] {5}\u{000D}\nhello)\u{000D}\nrest"
+                        ( Email.Imap.nextResponse "* 1 FETCH (BODY[TEXT] {5}\u{000D}\nhel"
+                        , Email.Imap.nextResponse "* 1 FETCH (BODY[TEXT] {5}\u{000D}\nhello)\u{000D}\nrest"
                         )
                         ( Nothing
-                        , Just ( Imap.Untagged [ Imap.Text "* 1 FETCH (BODY[TEXT] ", Imap.Literal "hello", Imap.Text ")" ], "rest" )
+                        , Just ( Email.Imap.Untagged [ Email.Imap.Text "* 1 FETCH (BODY[TEXT] ", Email.Imap.Literal "hello", Email.Imap.Text ")" ], "rest" )
                         )
                 )
             , Test.test "a tagged response"
                 (\_ ->
-                    Imap.nextResponse "a2 NO nope\u{000D}\n"
-                        |> Expect.equal (Just ( Imap.Tagged "a2" Imap.StatusNo "nope", "" ))
+                    Email.Imap.nextResponse "a2 NO nope\u{000D}\n"
+                        |> Expect.equal (Just ( Email.Imap.Tagged "a2" Email.Imap.StatusNo "nope", "" ))
                 )
             , Test.test "plain text body"
                 (\_ ->
-                    Imap.decodeBody [] "Hello\u{000D}\nthere\u{000D}\n"
-                        |> Expect.equal "Hello\nthere"
+                    Email.Imap.decodeBody [] "Hello\u{000D}\nthere\u{000D}\n"
+                        |> Expect.equal { text = Email.Imap.PlainText "Hello\nthere", attachments = [] }
                 )
             , Test.test "quoted-printable UTF-8 body"
                 (\_ ->
-                    Imap.decodeBody
+                    Email.Imap.decodeBody
                         [ ( "content-type", "text/plain; charset=utf-8" ), ( "content-transfer-encoding", "quoted-printable" ) ]
                         "Gr=C3=BC=C3=9Fe, a long =\nline"
-                        |> Expect.equal "Grüße, a long line"
+                        |> Expect.equal { text = Email.Imap.PlainText "Grüße, a long line", attachments = [] }
                 )
             , Test.test "the plain part of a multipart message, base64"
                 (\_ ->
-                    Imap.decodeBody
+                    Email.Imap.decodeBody
                         [ ( "content-type", "multipart/alternative; boundary=\"XX\"" ) ]
                         (crlf "preamble\n--XX\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: base64\n\nSGVsbG8gd29ybGQh\n--XX\nContent-Type: text/html\n\n<p>Other</p>\n--XX--\n")
-                        |> Expect.equal "Hello world!"
+                        |> Expect.equal { text = Email.Imap.PlainText "Hello world!", attachments = [] }
+                )
+            , Test.test "the files with a message, and the HTML when the plain part is empty"
+                (\_ ->
+                    Email.Imap.decodeBody
+                        [ ( "content-type", "multipart/mixed; boundary=\"XX\"" ) ]
+                        (crlf "--XX\nContent-Type: text/plain\n\n \n--XX\nContent-Type: text/html\n\n<p>Hi</p>\n--XX\nContent-Type: application/pdf\nContent-Disposition: attachment; filename=\"report.pdf\"\nContent-Transfer-Encoding: base64\n\nAAAA\n--XX\nContent-Type: image/png; name=logo.png\n\nAAAA\n--XX--\n")
+                        |> Expect.equal { text = Email.Imap.Html "<p>Hi</p>", attachments = [ "report.pdf", "logo.png" ] }
                 )
             , Test.test "HTML only"
                 (\_ ->
-                    Imap.decodeBody
+                    Email.Imap.decodeBody
                         [ ( "content-type", "text/html" ) ]
-                        "<html><style>p{color:red}</style><body><p>Hi &amp; bye</p><p>Two</p></body></html>"
-                        |> Expect.equal "Hi & bye\nTwo"
+                        "<html><p>Two</p></html>"
+                        |> Expect.equal { text = Email.Imap.Html "<html><p>Two</p></html>", attachments = [] }
                 )
             ]
         ]

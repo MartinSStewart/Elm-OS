@@ -13,5 +13,6 @@ type UiId
       -- One of the values it can be changed to, by its place in `choices`.
     | Choice (List Int) Int
     | EditInput
+    | CloseAllButton
     | SaveButton
     | CancelButton

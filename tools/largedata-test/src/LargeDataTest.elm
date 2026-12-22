@@ -21,6 +21,71 @@ textDecoder =
     BD.unsignedInt32 Bytes.BE |> BD.andThen BD.string
 
 
+{-| 256 bytes, 0 to 255, as the host and Wire.encodeBytes write them: the length first.
+-}
+allBytes : Bytes
+allBytes =
+    BE.encode (BE.sequence (List.map BE.unsignedInt8 (List.range 0 255)))
+
+
+storeBytes : LargeData Bytes -> String
+storeBytes =
+    LargeData.store "Bytes.Bytes" 0 (\bytes -> BE.encode (BE.sequence [ wireLength (Bytes.width bytes), BE.bytes bytes ])) (wireLengthDecoder |> BD.andThen BD.bytes)
+
+
+{-| A length as Wire writes it: one byte up to 215, two up to 9431.
+-}
+wireLength : Int -> BE.Encoder
+wireLength n =
+    if n <= 107 then
+        BE.unsignedInt8 (2 * n)
+
+    else
+        BE.sequence [ BE.unsignedInt8 (216 + (2 * n - 216) // 256), BE.unsignedInt8 (modBy 256 (2 * n - 216)) ]
+
+
+wireLengthDecoder : BD.Decoder Int
+wireLengthDecoder =
+    BD.unsignedInt8
+        |> BD.andThen
+            (\first ->
+                if first <= 215 then
+                    BD.succeed (first // 2)
+
+                else
+                    BD.map (\second -> ((first - 216) * 256 + second + 216) // 2) BD.unsignedInt8
+            )
+
+
+bytesList : Bytes -> List Int
+bytesList bytes =
+    BD.decode
+        (BD.loop ( Bytes.width bytes, [] )
+            (\( left, done ) ->
+                if left <= 0 then
+                    BD.succeed (BD.Done (List.reverse done))
+
+                else
+                    BD.map (\byte -> BD.Loop ( left - 1, byte :: done )) BD.unsignedInt8
+            )
+        )
+        bytes
+        |> Maybe.withDefault []
+
+
+slicesWork : LargeData Bytes -> Bool
+slicesWork data =
+    (LargeData.width data == 256)
+        && (bytesList (LargeData.slice 0 3 data) == [ 0, 1, 2 ])
+        && (bytesList (LargeData.slice 100 104 data) == [ 100, 101, 102, 103 ])
+        && (bytesList (LargeData.slice -2 256 data) == [ 254, 255 ])
+        && (bytesList (LargeData.slice 253 1000 data) == [ 253, 254, 255 ])
+        && (bytesList (LargeData.slice 9 9 data) == [])
+        && (bytesList (LargeData.slice 20 10 data) == [])
+        && (bytesList (LargeData.slice 300 400 data) == [])
+        && (bytesList (LargeData.slice 0 256 data) == List.range 0 255)
+
+
 encodeRec : { n : Int, s : String } -> Bytes
 encodeRec r =
     BE.encode (BE.sequence [ BE.unsignedInt32 Bytes.BE r.n, BE.unsignedInt32 Bytes.BE (BE.getStringWidth r.s), BE.string r.s ])
@@ -90,7 +155,8 @@ run () =
                     )
     in
     -- foldl, which runs them first to last (List.map runs them last first in JS).
-    List.foldl (\( name, ok ) done -> check name ok :: done) []
+    List.foldl (\( name, ok ) done -> check name ok :: done)
+        []
         [ ( "equal values give equal handles", \() -> a == LargeData.set ("hel" ++ "1lo") )
         , ( "different values give different handles", \() -> a /= c )
         , ( "get gives what set was given", \() -> LargeData.get a == "hel1lo" && LargeData.get c == "other" )
@@ -131,6 +197,33 @@ run () =
                             0
                 in
                 (freed == 0 || freed >= 100000) && again == 0 && after == 100000
+          )
+        , ( "slices of bytes in memory", \() -> slicesWork (LargeData.set allBytes) )
+        , ( "slices of bytes on the disk only read those: evicting afterwards frees nothing"
+          , \() ->
+                let
+                    data =
+                        LargeData.set allBytes
+
+                    freed =
+                        if String.length (storeBytes data) > 0 then
+                            LargeData.evict 0
+
+                        else
+                            -1
+                in
+                freed >= 0 && slicesWork data && LargeData.evict 0 == 0
+          )
+        , ( "slices of bytes in a file laid out another way"
+          , \() ->
+                let
+                    data =
+                        LargeData.set (BE.encode (BE.sequence [ BE.bytes allBytes, BE.unsignedInt8 7 ]))
+
+                    key =
+                        LargeData.store "Backwards" 3 (\bytes -> BE.encode (BE.sequence [ BE.bytes bytes, BE.unsignedInt8 1 ])) (BD.bytes 257) data
+                in
+                String.length key + LargeData.evict 0 > 0 && LargeData.width data == 257 && bytesList (LargeData.slice 254 257 data) == [ 254, 255, 7 ]
           )
         , ( "records intern", \() -> recs () == recs () )
         , ( "records read back (evicted, with ECO_LARGE_DATA_RAM=1)"

@@ -1,7 +1,7 @@
 module Sprites exposing (Name(..), Sprite, all, atlasWrites, file, get)
 
 {-| Every picture in the texture atlas that isn't a glyph: the solid block for flat colours,
-the dot grid over app windows, the mouse cursors. Their pictures are files in
+the dot grid over app windows, the mouse cursors, the chess pieces. Their pictures are files in
 elm/assets/Sprites, two for each, NAME.1x.webp and NAME.2x.webp: the picture drawn at UI
 scale 1 and at UI scale 2, the second exactly twice the size of the first. Save them as
 **lossless** WebP (GIMP: export with "Lossless"; Pillow: `save(..., lossless=True, exact=True)`);
@@ -23,7 +23,7 @@ starts (Atlas.elm).
 import Array exposing (Array)
 import Assets.Sprites
 import Bytes exposing (Bytes)
-import Bytes.Encode as BE
+import Bytes.Encode
 import LargeData exposing (LargeData)
 import WebP
 
@@ -44,6 +44,18 @@ type Name
     | CursorWait
     | DotGrid
     | Solid
+    | ChessPawnFill
+    | ChessPawnLine
+    | ChessKnightFill
+    | ChessKnightLine
+    | ChessBishopFill
+    | ChessBishopLine
+    | ChessRookFill
+    | ChessRookLine
+    | ChessQueenFill
+    | ChessQueenLine
+    | ChessKingFill
+    | ChessKingLine
 
 
 {-| A sprite at one UI scale, in device pixels: its size, its hot spot (the pixel that is
@@ -75,6 +87,18 @@ all =
     , ( CursorWait, { width = 15, height = 18, hotSpot = ( 7, 9 ), outline = True } )
     , ( DotGrid, { width = 16, height = 16, hotSpot = ( 0, 0 ), outline = False } )
     , ( Solid, { width = 8, height = 8, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessPawnFill, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessPawnLine, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessKnightFill, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessKnightLine, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessBishopFill, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessBishopLine, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessRookFill, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessRookLine, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessQueenFill, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessQueenLine, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessKingFill, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
+    , ( ChessKingLine, { width = 48, height = 48, hotSpot = ( 0, 0 ), outline = False } )
     ]
 
 
@@ -123,6 +147,42 @@ file scale name =
 
                 Solid ->
                     ( Assets.Sprites.solid_1x_webp, Assets.Sprites.solid_2x_webp )
+
+                ChessPawnFill ->
+                    ( Assets.Sprites.chess_pawn_fill_1x_webp, Assets.Sprites.chess_pawn_fill_2x_webp )
+
+                ChessPawnLine ->
+                    ( Assets.Sprites.chess_pawn_line_1x_webp, Assets.Sprites.chess_pawn_line_2x_webp )
+
+                ChessKnightFill ->
+                    ( Assets.Sprites.chess_knight_fill_1x_webp, Assets.Sprites.chess_knight_fill_2x_webp )
+
+                ChessKnightLine ->
+                    ( Assets.Sprites.chess_knight_line_1x_webp, Assets.Sprites.chess_knight_line_2x_webp )
+
+                ChessBishopFill ->
+                    ( Assets.Sprites.chess_bishop_fill_1x_webp, Assets.Sprites.chess_bishop_fill_2x_webp )
+
+                ChessBishopLine ->
+                    ( Assets.Sprites.chess_bishop_line_1x_webp, Assets.Sprites.chess_bishop_line_2x_webp )
+
+                ChessRookFill ->
+                    ( Assets.Sprites.chess_rook_fill_1x_webp, Assets.Sprites.chess_rook_fill_2x_webp )
+
+                ChessRookLine ->
+                    ( Assets.Sprites.chess_rook_line_1x_webp, Assets.Sprites.chess_rook_line_2x_webp )
+
+                ChessQueenFill ->
+                    ( Assets.Sprites.chess_queen_fill_1x_webp, Assets.Sprites.chess_queen_fill_2x_webp )
+
+                ChessQueenLine ->
+                    ( Assets.Sprites.chess_queen_line_1x_webp, Assets.Sprites.chess_queen_line_2x_webp )
+
+                ChessKingFill ->
+                    ( Assets.Sprites.chess_king_fill_1x_webp, Assets.Sprites.chess_king_fill_2x_webp )
+
+                ChessKingLine ->
+                    ( Assets.Sprites.chess_king_line_1x_webp, Assets.Sprites.chess_king_line_2x_webp )
     in
     if scale >= 2 then
         large
@@ -202,6 +262,42 @@ index name =
 
         Solid ->
             12
+
+        ChessPawnFill ->
+            13
+
+        ChessPawnLine ->
+            14
+
+        ChessKnightFill ->
+            15
+
+        ChessKnightLine ->
+            16
+
+        ChessBishopFill ->
+            17
+
+        ChessBishopLine ->
+            18
+
+        ChessRookFill ->
+            19
+
+        ChessRookLine ->
+            20
+
+        ChessQueenFill ->
+            21
+
+        ChessQueenLine ->
+            22
+
+        ChessKingFill ->
+            23
+
+        ChessKingLine ->
+            24
 
 
 {-| A layer as the packing places it: sprite `sprite` (its place in `all`, times 2, plus 1
@@ -351,12 +447,12 @@ atlasWrites () =
             , top = y - 1
             , width = w
             , pixels =
-                BE.encode
-                    (BE.sequence
+                Bytes.Encode.encode
+                    (Bytes.Encode.sequence
                         (List.concatMap
                             (\row ->
                                 List.map
-                                    (\column -> BE.unsignedInt8 (cover (clamp 0 (l.width - 1) (column - 1)) (clamp 0 (l.height - 1) (row - 1))))
+                                    (\column -> Bytes.Encode.unsignedInt8 (cover (clamp 0 (l.width - 1) (column - 1)) (clamp 0 (l.height - 1) (row - 1))))
                                     (List.range 0 (w - 1))
                             )
                             (List.range 0 (h - 1))

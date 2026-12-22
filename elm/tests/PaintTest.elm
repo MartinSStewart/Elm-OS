@@ -1,16 +1,21 @@
 module PaintTest exposing (suite)
 
+import Array
 import Bitwise
 import Bytes
-import Color
-import Coord
+import Color exposing (Color)
+import Coord exposing (Coord)
 import Dict
 import Expect
+import Keyboard
 import Paint
 import Paint.Types
 import Sprites
 import Test exposing (Test)
-import Units exposing (UiPixels)
+import TestEvent
+import Ui
+import UiId
+import Units
 import Wire
 
 
@@ -20,8 +25,11 @@ suite =
         [ Test.test "the biggest canvas (9 MB), drawn on ten times, is under 1 MB in a snapshot, and undoes"
             (\_ ->
                 let
+                    zoomedToFit =
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton 60 36) Paint.init)
+
                     biggest =
-                        Paint.onClick window (Paint.Types.SizeButton 60 36) Paint.init
+                        { zoomedToFit | zoom = 1, offset = ( 0, 0 ) }
 
                     stroke i model =
                         model
@@ -59,32 +67,44 @@ suite =
                         Paint.save "" drawn
 
                     cleared =
-                        Paint.onClick window Paint.Types.ClearButton saved
+                        Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.ClearButton saved)
 
                     opened =
-                        Paint.onClick window (Paint.Types.SavedButton "Picture 1") cleared
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SavedButton "Picture 1") cleared)
+
+                    delete model =
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.DeleteButton "Picture 1") model)
+
+                    asked =
+                        delete cleared
+
+                    -- Something else clicked in between: it asks again.
+                    askedAgain =
+                        Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.UndoButton asked) |> delete
 
                     deleted =
-                        Paint.onClick window (Paint.Types.DeleteButton "Picture 1") cleared
+                        delete askedAgain
                 in
                 Expect.equal
-                    { names = [ "Picture 1" ], cleared = False, opened = True, undone = False, forgotten = [], chunksKept = True }
+                    { names = [ "Picture 1" ], cleared = False, opened = True, undone = False, asked = 1, askedAgain = 1, forgotten = [], chunksKept = True }
                     { names = List.map .name saved.saved
                     , cleared = black cleared 100 100
                     , opened = black opened 100 100
                     , undone = black (Paint.undo opened) 100 100
+                    , asked = List.length asked.saved
+                    , askedAgain = List.length askedAgain.saved
                     , forgotten = List.map .name deleted.saved
-                    , chunksKept = Dict.size saved.pixels == Dict.size (Paint.onClick window Paint.Types.ClearButton saved).pixels
+                    , chunksKept = Dict.size saved.pixels == Dict.size (Tuple.first (Paint.onClick (TestEvent.sized window) Paint.Types.ClearButton saved)).pixels
                     }
             )
         , Test.test "a sprite opens as the canvas, keeping its transparent pixels, and the canvas grows to fit it"
             (\_ ->
                 let
                     big =
-                        Paint.onClick window (Paint.Types.SizeButton 60 36) Paint.init
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton 60 36) Paint.init)
 
                     sprite =
-                        Paint.onClick window (Paint.Types.SpriteButton Sprites.CursorArrow 2) big
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SpriteButton Sprites.CursorArrow 2) big)
 
                     alpha x y model =
                         Paint.pixelAt ( x, y ) model |> Maybe.map (\pixel -> Bitwise.and pixel 0xFF)
@@ -121,7 +141,7 @@ suite =
                             |> Paint.endStroke
 
                     size across down =
-                        Paint.onClick window (Paint.Types.SizeButton across down) drawn
+                        Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton across down) drawn)
 
                     black model x y =
                         Paint.pixelAt ( x, y ) model == Just (Color.toInt Color.black)
@@ -131,6 +151,81 @@ suite =
                     , black (size 10 6) 100 100
                     , black (size 5 3) 100 100
                     ]
+            )
+        , Test.test "a small canvas is saved and opened at its own size, zoomed by a whole number to show all of it"
+            (\_ ->
+                let
+                    click id model =
+                        Tuple.first (Paint.onClick (TestEvent.sized window) id model)
+
+                    small =
+                        click (Paint.Types.SizeButton 2 2) Paint.init
+
+                    reopened =
+                        Paint.save "Cat" small |> click (Paint.Types.SizeButton 20 12) |> click (Paint.Types.SavedButton "Cat")
+                in
+                Expect.equal
+                    { small = ( 2, 4 ), whole = True, big = True, reopened = ( 2, 4 ), saved = [ ( 64, 64 ) ] }
+                    { small = ( small.canvas.across, Array.length small.canvas.chunks )
+                    , whole = small.zoom == toFloat (round small.zoom)
+                    , big = small.zoom > 8
+                    , reopened = ( reopened.canvas.across, Array.length reopened.canvas.chunks )
+                    , saved = List.map (\saved -> ( saved.width, saved.height )) reopened.saved
+                    }
+            )
+        , Test.test "keys pick the tool and brush and zoom, but type in the name box"
+            (\_ ->
+                let
+                    event =
+                        TestEvent.sized window
+
+                    press focus key model =
+                        Paint.onKey { event | uiState = Ui.setFocus focus Ui.init } { key = Keyboard.Character key, repeat = False } model
+                            |> Tuple.first
+
+                    typed focus =
+                        Paint.init |> press focus "f" |> press focus "]" |> press focus "="
+                in
+                Expect.equal
+                    { canvas = ( Paint.Types.Fill, 6, True ), nameBox = Paint.init }
+                    { canvas = typed Nothing |> (\model -> ( model.tool, model.brush, model.zoom > 1 ))
+                    , nameBox = typed (Just (UiId.Paint Paint.Types.NameInput))
+                    }
+            )
+        , Test.test "the transparent colour rubs out with the pen, fills, clears, and survives Save and Load"
+            (\_ ->
+                let
+                    click id model =
+                        Tuple.first (Paint.onClick (TestEvent.sized window) id model)
+
+                    transparent =
+                        click Paint.Types.TransparentButton Paint.init
+
+                    dab x y model =
+                        model |> Paint.startStroke (Coord.xy x y) |> Paint.endStroke
+
+                    rubbed =
+                        dab 100 100 transparent
+
+                    filled =
+                        dab 100 100 { transparent | tool = Paint.Types.Fill }
+
+                    cleared =
+                        click Paint.Types.ClearButton transparent
+
+                    reopened =
+                        Paint.save "Cat" rubbed |> click Paint.Types.ClearButton |> click (Paint.Types.SavedButton "Cat")
+
+                    at x model =
+                        Paint.pixelAt ( x, 100 ) model
+                in
+                Expect.equal
+                    { rubbed = ( Just 0, white ), filled = ( Just 0, white ), cleared = ( Just 0, Just 0 ), reopened = ( Just 0, white ) }
+                    { rubbed = ( at 100 rubbed, at 200 rubbed )
+                    , filled = ( at 100 filled, at 200 filled )
+                    , cleared = ( at 100 cleared, at 200 cleared )
+                    , reopened = ( at 100 reopened, at 200 reopened )
+                    }
             )
         , Test.test "fills only up to five times the brush radius"
             (\_ ->
@@ -222,11 +317,17 @@ suite =
         , Test.test "only so many changes can be undone"
             (\_ ->
                 let
+                    pen =
+                        fillModel 0
+
+                    onePixelPen =
+                        { pen | tool = Paint.Types.Pen }
+
                     many =
-                        List.foldl (\i model -> Paint.startStroke (Coord.xy i 10) model |> Paint.endStroke) (fillModel 0) (List.range 1 30)
-                            |> repeat 40 Paint.undo
+                        List.foldl (\i model -> Paint.startStroke (Coord.xy i 10) model |> Paint.endStroke) onePixelPen (List.range 1 130)
+                            |> repeat 140 Paint.undo
                 in
-                Expect.equal [ Just True, Just True, Just False ] [ isRed 1 10 many, isRed 20 10 many, isRed 21 10 many ]
+                Expect.equal [ Just True, Just True, Just False ] [ isRed 1 10 many, isRed 30 10 many, isRed 31 10 many ]
             )
         , Test.test "dragging only fills the colour the mouse went down on"
             (\_ ->
@@ -259,7 +360,12 @@ fillModel radius =
     { init | tool = Paint.Types.Fill, color = red, brush = radius }
 
 
-window : Coord.Coord UiPixels
+white : Maybe Int
+white =
+    Just (Color.toInt Color.white)
+
+
+window : Coord Units.UiPixels
 window =
     Coord.xy 1100 800
 
@@ -274,7 +380,7 @@ isRed x y model =
     Paint.pixelAt ( x, y ) model |> Maybe.map (\pixel -> pixel == Color.toInt red)
 
 
-red : Color.Color
+red : Color
 red =
     Color.rgb255 200 30 40
 

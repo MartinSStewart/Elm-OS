@@ -3,14 +3,14 @@ module CodeGitHubTest exposing (suite)
 import BuildInfo
 import Bytes
 import Bytes.Decode
-import Bytes.Encode as BE
-import Code.GitHub exposing (Answer(..))
-import Code.Types exposing (Git, GitStatus(..))
-import Effect exposing (HttpRequest)
+import Bytes.Encode
+import Code.GitHub
+import Code.Types
+import Effect
 import Expect
-import Json.Decode as D
+import Json.Decode
 import LargeData
-import SeqDict
+import SeqDict exposing (SeqDict)
 import Test exposing (Test)
 
 
@@ -63,7 +63,7 @@ suite =
                             { token = "secret"
                             , message = "Change it"
                             , modules = modules
-                            , files = [ ( "elm/assets/Drawings/sprite_a.png", LargeData.set (BE.encode (BE.string "Man")) ) ]
+                            , files = [ ( "elm/assets/Drawings/sprite_a.png", LargeData.set (Bytes.Encode.encode (Bytes.Encode.string "Man")) ) ]
                             }
                             git
 
@@ -71,10 +71,10 @@ suite =
                         Maybe.andThen
                             (\( waiting, _ ) ->
                                 case Code.GitHub.respond waiting.requests (Ok answered) waiting of
-                                    Next next request ->
+                                    Code.GitHub.Next next request ->
                                         Just ( next, request )
 
-                                    Finished _ ->
+                                    Code.GitHub.Finished _ ->
                                         Nothing
                             )
 
@@ -98,7 +98,7 @@ suite =
         , Test.test "base64"
             (\_ ->
                 Expect.equal
-                    (List.map (\text -> Code.GitHub.base64 (BE.encode (BE.string text))) [ "Man", "Ma", "M", "", "hello world!!" ])
+                    (List.map (\text -> Code.GitHub.base64 (Bytes.Encode.encode (Bytes.Encode.string text))) [ "Man", "Ma", "M", "", "hello world!!" ])
                     [ "TWFu", "TWE=", "TQ==", "", "aGVsbG8gd29ybGQhIQ==" ]
             )
         , Test.test "the commit is on top of the base, with the message"
@@ -125,7 +125,7 @@ suite =
             (\_ ->
                 case answers [ ok baseAnswer, ok """{"sha":"tree2"}""", ok """{"sha":"commit2"}""", ok "{}" ] of
                     ( git2, Nothing ) ->
-                        Expect.equal ( git2.status, Code.GitHub.startingPoint git2, git2.pushed ) ( GitPushed "commit2" "dev", ( "commit2", "dev" ), modules )
+                        Expect.equal ( git2.status, Code.GitHub.startingPoint git2, git2.pushed ) ( Code.Types.GitPushed "commit2" "dev", ( "commit2", "dev" ), modules )
 
                     _ ->
                         Expect.fail "another request"
@@ -145,24 +145,24 @@ suite =
                 answers [ ok baseAnswer, ok """{"sha":"tree2"}""", ok """{"sha":"commit2"}""", answer 422 "{}", answer 201 "{}" ]
                     |> Tuple.first
                     |> .status
-                    |> Expect.equal (GitPushed "commit2" "elmos-edits-commit2")
+                    |> Expect.equal (Code.Types.GitPushed "commit2" "elmos-edits-commit2")
             )
         , Test.test "a refusal says why"
             (\_ ->
                 answers [ answer 401 """{"message":"Bad credentials"}""" ]
                     |> Tuple.first
                     |> .status
-                    |> Expect.equal (GitFailed "Getting the commit to build on" "GitHub answered 401: Bad credentials (the token is wrong or has expired)")
+                    |> Expect.equal (Code.Types.GitFailed "Getting the commit to build on" "GitHub answered 401: Bad credentials (the token is wrong or has expired)")
             )
         , Test.test "an answer to an older request changes nothing"
             (\_ ->
                 case started of
                     Just ( waiting, _ ) ->
                         case Code.GitHub.respond (waiting.requests - 1) (Ok { status = 200, body = baseAnswer }) waiting of
-                            Finished after ->
+                            Code.GitHub.Finished after ->
                                 Expect.equal after waiting
 
-                            Next _ _ ->
+                            Code.GitHub.Next _ _ ->
                                 Expect.fail "it went on"
 
                     Nothing ->
@@ -181,19 +181,19 @@ baseAnswer =
     """{"sha":"base1","tree":{"sha":"tree1"}}"""
 
 
-modules : SeqDict.SeqDict String String
+modules : SeqDict String String
 modules =
     SeqDict.fromList [ ( "Code.Types", "module Code.Types\n" ) ]
 
 
 {-| Pushes before, to dev, while running a build of the commit those were made from.
 -}
-git : Git
+git : Code.Types.Git
 git =
-    { base = "base1", branch = "dev", from = BuildInfo.commit, pushed = SeqDict.empty, status = GitIdle, requests = 5 }
+    { base = "base1", branch = "dev", from = BuildInfo.commit, pushed = SeqDict.empty, status = Code.Types.GitIdle, requests = 5 }
 
 
-started : Maybe ( Git, HttpRequest )
+started : Maybe ( Code.Types.Git, Effect.HttpRequest )
 started =
     Code.GitHub.start { token = "secret", message = "Change it", modules = modules, files = [] } git
 
@@ -210,17 +210,17 @@ answer status body =
 
 {-| The state after these answers, one per request, and the request waiting for one.
 -}
-answers : List { status : Int, body : String } -> ( Git, Maybe HttpRequest )
+answers : List { status : Int, body : String } -> ( Code.Types.Git, Maybe Effect.HttpRequest )
 answers list =
     case started of
         Just ( git2, request ) ->
             List.foldl
                 (\response ( g, _ ) ->
                     case Code.GitHub.respond g.requests (Ok response) g of
-                        Next g2 next ->
+                        Code.GitHub.Next g2 next ->
                             ( g2, Just next )
 
-                        Finished g2 ->
+                        Code.GitHub.Finished g2 ->
                             ( g2, Nothing )
                 )
                 ( git2, Just request )
@@ -230,7 +230,7 @@ answers list =
             ( git, Nothing )
 
 
-bodyOf : HttpRequest -> Maybe String
+bodyOf : Effect.HttpRequest -> Maybe String
 bodyOf request =
     Bytes.Decode.decode (Bytes.Decode.string (Bytes.width request.body)) request.body
-        |> Maybe.andThen (\text -> D.decodeString D.value text |> Result.toMaybe |> Maybe.map (\_ -> text))
+        |> Maybe.andThen (\text -> Json.Decode.decodeString Json.Decode.value text |> Result.toMaybe |> Maybe.map (\_ -> text))

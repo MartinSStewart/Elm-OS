@@ -20,13 +20,13 @@ are only "maybe" uses of an alias's field.
 
 -}
 
-import Compiler.Checker as Checker
-import Compiler.Core.Annotation as A
-import Compiler.IR.Canonical as Can
-import Compiler.IR.Canonical.Interface as I
-import Compiler.IR.Source as Src
+import Compiler.Checker
+import Compiler.Core.Annotation
+import Compiler.IR.Canonical
+import Compiler.IR.Canonical.Interface
+import Compiler.IR.Source
 import Dict
-import Set
+import Set exposing (Set)
 
 
 {-| A type alias of a record type: its module and name, its fields, and whether it is closed
@@ -51,16 +51,16 @@ type alias Target =
 
 {-| The type aliases of records a module defines, from its text as parsed.
 -}
-aliasesOf : String -> Src.Module -> List KnownAlias
-aliasesOf moduleName (Src.Module data) =
+aliasesOf : String -> Compiler.IR.Source.Module -> List KnownAlias
+aliasesOf moduleName (Compiler.IR.Source.Module data) =
     List.filterMap
-        (\(A.At _ (Src.Alias alias)) ->
-            recordFields (Src.c1Value alias.tipe)
+        (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
+            recordFields (Compiler.IR.Source.c1Value alias.tipe)
                 |> Maybe.map
                     (\( fields, closed ) ->
                         { module_ = moduleName
-                        , alias = A.toValue (Tuple.second alias.name)
-                        , fields = List.map (\( name, _ ) -> A.toValue name) fields
+                        , alias = Compiler.Core.Annotation.toValue (Tuple.second alias.name)
+                        , fields = List.map (\( name, _ ) -> Compiler.Core.Annotation.toValue name) fields
                         , closed = closed
                         }
                     )
@@ -70,19 +70,19 @@ aliasesOf moduleName (Src.Module data) =
 
 {-| A type alias of a record from a module's interface (what the type check worked out).
 -}
-aliasOfInterface : String -> String -> I.Alias -> Maybe KnownAlias
+aliasOfInterface : String -> String -> Compiler.IR.Canonical.Interface.Alias -> Maybe KnownAlias
 aliasOfInterface moduleName name alias =
     let
-        (Can.Alias _ tipe) =
+        (Compiler.IR.Canonical.Alias _ tipe) =
             case alias of
-                I.PublicAlias a ->
+                Compiler.IR.Canonical.Interface.PublicAlias a ->
                     a
 
-                I.PrivateAlias a ->
+                Compiler.IR.Canonical.Interface.PrivateAlias a ->
                     a
     in
     case tipe of
-        Can.TRecord fields ext ->
+        Compiler.IR.Canonical.TRecord fields ext ->
             Just { module_ = moduleName, alias = name, fields = Dict.keys fields, closed = ext == Nothing }
 
         _ ->
@@ -91,16 +91,16 @@ aliasOfInterface moduleName name alias =
 
 {-| A record type's fields, with where each name is, and whether it is closed.
 -}
-recordFields : Src.Type -> Maybe ( List ( A.Located String, Src.Type ), Bool )
-recordFields (A.At _ tipe) =
+recordFields : Compiler.IR.Source.Type -> Maybe ( List ( Compiler.Core.Annotation.Located String, Compiler.IR.Source.Type ), Bool )
+recordFields (Compiler.Core.Annotation.At _ tipe) =
     case tipe of
-        Src.TRecord fields _ ->
+        Compiler.IR.Source.TRecord fields _ ->
             Just ( List.map (\( _, ( ( _, name ), ( _, fieldType ) ) ) -> ( name, fieldType )) fields, True )
 
-        Src.TRecordExt _ first rest _ ->
+        Compiler.IR.Source.TRecordExt _ first rest _ ->
             Just ( List.map (\( _, ( ( _, name ), ( _, fieldType ) ) ) -> ( name, fieldType )) (first :: rest), False )
 
-        Src.TParens ( _, inner ) ->
+        Compiler.IR.Source.TParens ( _, inner ) ->
             recordFields inner
 
         _ ->
@@ -110,19 +110,19 @@ recordFields (A.At _ tipe) =
 {-| The field of a type alias written at a place (a row and a column from 1), if any: in
 `type alias Model = { count : Int }`, a click on `count`.
 -}
-definitionAt : ( Int, Int ) -> String -> Src.Module -> Maybe Target
-definitionAt ( row, column ) moduleName (Src.Module data) =
+definitionAt : ( Int, Int ) -> String -> Compiler.IR.Source.Module -> Maybe Target
+definitionAt ( row, column ) moduleName (Compiler.IR.Source.Module data) =
     data.aliases
         |> List.concatMap
-            (\(A.At _ (Src.Alias alias)) ->
-                case recordFields (Src.c1Value alias.tipe) of
+            (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
+                case recordFields (Compiler.IR.Source.c1Value alias.tipe) of
                     Just ( fields, _ ) ->
                         List.filterMap
-                            (\( A.At (A.Region (A.Position startRow startColumn) (A.Position _ endColumn)) field, _ ) ->
+                            (\( Compiler.Core.Annotation.At (Compiler.Core.Annotation.Region (Compiler.Core.Annotation.Position startRow startColumn) (Compiler.Core.Annotation.Position _ endColumn)) field, _ ) ->
                                 if row == startRow && column >= startColumn && column <= endColumn then
                                     Just
                                         { module_ = moduleName
-                                        , alias = A.toValue (Tuple.second alias.name)
+                                        , alias = Compiler.Core.Annotation.toValue (Tuple.second alias.name)
                                         , field = field
                                         }
 
@@ -139,16 +139,16 @@ definitionAt ( row, column ) moduleName (Src.Module data) =
 
 {-| Where a type alias's field is written in its module (parsed).
 -}
-definitionIn : Src.Module -> String -> String -> Maybe A.Region
-definitionIn (Src.Module data) aliasName field =
+definitionIn : Compiler.IR.Source.Module -> String -> String -> Maybe Compiler.Core.Annotation.Region
+definitionIn (Compiler.IR.Source.Module data) aliasName field =
     data.aliases
-        |> List.filter (\(A.At _ (Src.Alias alias)) -> A.toValue (Tuple.second alias.name) == aliasName)
+        |> List.filter (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) -> Compiler.Core.Annotation.toValue (Tuple.second alias.name) == aliasName)
         |> List.concatMap
-            (\(A.At _ (Src.Alias alias)) ->
-                case recordFields (Src.c1Value alias.tipe) of
+            (\(Compiler.Core.Annotation.At _ (Compiler.IR.Source.Alias alias)) ->
+                case recordFields (Compiler.IR.Source.c1Value alias.tipe) of
                     Just ( fields, _ ) ->
                         List.filterMap
-                            (\( A.At region name, _ ) ->
+                            (\( Compiler.Core.Annotation.At region name, _ ) ->
                                 if name == field then
                                     Just region
 
@@ -167,7 +167,7 @@ definitionIn (Src.Module data) aliasName field =
 record is named by, if it has the field; else the aliases with the same fields (for a
 closed record), or with these fields and maybe more (an extensible one), of the `known`.
 -}
-owners : List KnownAlias -> Checker.RecordType -> String -> List KnownAlias
+owners : List KnownAlias -> Compiler.Checker.RecordType -> String -> List KnownAlias
 owners known record field =
     let
         named : List KnownAlias
@@ -179,7 +179,7 @@ owners known record field =
                 )
                 record.aliases
 
-        fields : Set.Set String
+        fields : Set String
         fields =
             Set.fromList record.fields
     in
@@ -201,7 +201,7 @@ owners known record field =
 surely is, `Just False` when its record is an extensible record that could be the alias's,
 `Nothing` when it isn't. `fields` are the alias's fields.
 -}
-matches : Target -> List String -> Checker.FieldSite -> Maybe Bool
+matches : Target -> List String -> Compiler.Checker.FieldSite -> Maybe Bool
 matches target fields site =
     if site.field /= target.field then
         Nothing

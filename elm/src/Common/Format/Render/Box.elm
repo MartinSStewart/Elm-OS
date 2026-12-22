@@ -1257,6 +1257,10 @@ declToDeclarations ( ( preDeclComments, postDeclComments ), decl ) =
                         |> Maybe.withDefault []
                     )
                         ++ [ Entry (PortAnnotation (Src.c2map A.toValue name) comments tipe) ]
+
+                Decl.BadSyntax (A.At region text) ->
+                    -- Only a recovering parse makes these: see `formatBadSyntax`.
+                    [ Entry (ValueDefinition (A.At region "") [] [] (A.At region (Src.BadSyntax text))) ]
            )
         ++ List.map BodyComment postDeclComments
 
@@ -2137,6 +2141,9 @@ formatPattern apattern =
         Src.PParens ( ( [], [] ), A.At _ pattern ) ->
             formatPattern pattern
 
+        Src.PBadSyntax text ->
+            ( SyntaxSeparated, formatBadSyntax text )
+
         Src.PParens pattern ->
             ( SyntaxSeparated
             , parens (formatCommented (Src.c2map (syntaxParens SyntaxSeparated << formatPattern << A.toValue) pattern))
@@ -2487,6 +2494,11 @@ formatExpression importInfo (A.At region aexpr) =
 
                                 Src.Destruct pattern ( comments, body ) ->
                                     ( [], Definition pattern [] comments body )
+
+                                Src.BadDefinition text ->
+                                    -- Only a recovering parse makes these, and the formatter's
+                                    -- parse doesn't recover: see `formatBadSyntax`.
+                                    ( [], Definition (A.At A.zero (Src.PBadSyntax text)) [] [] (A.At A.zero (Src.BadSyntax "")) )
                     in
                     List.map LetComment preDefComments
                         ++ typeAnnotation
@@ -2689,6 +2701,9 @@ formatExpression importInfo (A.At region aexpr) =
                     , formatCommentedExpression importInfo expr
                         |> parens
                     )
+
+        Src.BadSyntax text ->
+            ( SyntaxSeparated, formatBadSyntax text )
 
 
 {-| One item of a `let` block: a definition or annotation, or a comment between them.
@@ -3015,6 +3030,21 @@ formatOpenCommentedList (Src.OpenCommentedList rest ( preLst, eol, lst )) =
             ( formatC2Eol r, List.map formatC2Eol rs ++ [ last ] )
 
 
+{-| Text that didn't parse (`Src.BadSyntax` and the like), written back as it is. Only a
+recovering parse (`Compiler.Lexer.Primitives.fromByteStringRecovering`) makes these, and
+the formatter parses without recovering, so this is only so that every syntax tree can
+be written.
+-}
+formatBadSyntax : String -> Box
+formatBadSyntax text =
+    case String.lines text of
+        first :: rest ->
+            Box.stack1 (Box.line (Box.literal first)) (List.map (Box.line << Box.literal) rest)
+
+        [] ->
+            Box.line (Box.literal text)
+
+
 {-| Returns a comment as it is written in source.
 
 A block comment of one line is trimmed and printed with a space inside each
@@ -3328,29 +3358,38 @@ formatString style s =
 
         SString TripleQuotedString ->
             let
+                -- `okay` is what is done, last character first. Working on characters
+                -- rather than Strings keeps this linear in the length of the literal.
+                step : List Char -> Int -> List Char -> List Char
+                step okay quotes remaining =
+                    case remaining of
+                        [] ->
+                            escapedQuotes quotes okay
+
+                        next :: rest ->
+                            if next == '"' then
+                                step okay (quotes + 1) rest
+
+                            else if quotes >= 3 then
+                                step (next :: escapedQuotes quotes okay) 0 rest
+
+                            else if quotes > 0 then
+                                step (next :: List.repeat quotes '"' ++ okay) 0 rest
+
+                            else
+                                step (next :: okay) 0 rest
+
+                escapedQuotes : Int -> List Char -> List Char
+                escapedQuotes quotes okay =
+                    if quotes <= 0 then
+                        okay
+
+                    else
+                        escapedQuotes (quotes - 1) ('"' :: '\\' :: okay)
+
                 escapeMultiQuote : String -> String
-                escapeMultiQuote =
-                    let
-                        step : String -> Int -> String -> String
-                        step okay quotes remaining =
-                            case String.toList remaining of
-                                [] ->
-                                    String.reverse (String.repeat quotes "\"\\" ++ okay)
-
-                                next :: rest ->
-                                    if next == '"' then
-                                        step okay (quotes + 1) (String.fromList rest)
-
-                                    else if quotes >= 3 then
-                                        step (String.cons next (String.repeat quotes "\"\\") ++ okay) 0 (String.fromList rest)
-
-                                    else if quotes > 0 then
-                                        step (String.cons next (String.fromList (List.repeat quotes '"') ++ okay)) 0 (String.fromList rest)
-
-                                    else
-                                        step (String.cons next okay) 0 (String.fromList rest)
-                    in
-                    step "" 0
+                escapeMultiQuote string =
+                    step [] 0 (String.toList string) |> List.reverse |> String.fromList
             in
             stringBox "\"\"\"" escapeMultiQuote
 

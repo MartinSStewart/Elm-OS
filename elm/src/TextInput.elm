@@ -37,11 +37,12 @@ shows dots.
 import Bounds exposing (Bounds)
 import Color
 import Coord exposing (Coord)
+import Emoji
 import Keyboard
 import Quantity exposing (Quantity)
-import Sprite exposing (Triangle)
+import Sprite
 import Time
-import Units exposing (DevicePixels, UiPixels, UiScale)
+import Units
 
 
 type alias Model =
@@ -183,15 +184,10 @@ keyMsg ctrlDown shiftDown key model =
             ( replaceState
                 (\state ->
                     { state
-                        | cursorPosition = state.cursorPosition - 1 |> max 0
+                        | cursorPosition = Emoji.stepBack state.text state.cursorPosition
                     }
                         |> setCursorSize
-                            (if state.cursorPosition > 0 then
-                                state.cursorSize + 1
-
-                             else
-                                state.cursorSize
-                            )
+                            (state.cursorSize + state.cursorPosition - Emoji.stepBack state.text state.cursorPosition)
                 )
                 model
             , NoOutMsg
@@ -203,7 +199,7 @@ keyMsg ctrlDown shiftDown key model =
                     { state
                         | cursorPosition =
                             if state.cursorSize == 0 then
-                                state.cursorPosition - 1 |> max 0
+                                Emoji.stepBack state.text state.cursorPosition
 
                             else
                                 selectionMin state
@@ -223,15 +219,10 @@ keyMsg ctrlDown shiftDown key model =
             ( replaceState
                 (\state ->
                     { state
-                        | cursorPosition = state.cursorPosition + 1 |> min (String.length state.text)
+                        | cursorPosition = Emoji.stepForward state.text state.cursorPosition
                     }
                         |> setCursorSize
-                            (if state.cursorPosition < String.length state.text then
-                                state.cursorSize - 1
-
-                             else
-                                state.cursorSize
-                            )
+                            (state.cursorSize + state.cursorPosition - Emoji.stepForward state.text state.cursorPosition)
                 )
                 model
             , NoOutMsg
@@ -243,7 +234,7 @@ keyMsg ctrlDown shiftDown key model =
                     { state
                         | cursorPosition =
                             (if state.cursorSize == 0 then
-                                state.cursorPosition + 1
+                                Emoji.stepForward state.text state.cursorPosition
 
                              else
                                 selectionMax state
@@ -314,11 +305,14 @@ keyMsg ctrlDown shiftDown key model =
             ( pushState
                 (\state ->
                     if state.cursorSize == 0 then
+                        let
+                            before : Int
+                            before =
+                                Emoji.stepBack state.text state.cursorPosition
+                        in
                         { state
-                            | text =
-                                String.left (state.cursorPosition - 1) state.text
-                                    ++ String.dropLeft state.cursorPosition state.text
-                            , cursorPosition = state.cursorPosition - 1 |> max 0
+                            | text = String.left before state.text ++ String.dropLeft state.cursorPosition state.text
+                            , cursorPosition = before
                             , cursorSize = 0
                         }
 
@@ -336,7 +330,7 @@ keyMsg ctrlDown shiftDown key model =
                         { state
                             | text =
                                 String.left state.cursorPosition state.text
-                                    ++ String.dropLeft (state.cursorPosition + 1) state.text
+                                    ++ String.dropLeft (Emoji.stepForward state.text state.cursorPosition) state.text
                         }
 
                     else
@@ -408,7 +402,7 @@ deleteSelection state =
 character instead of the text (for passwords).
 -}
 type alias Style =
-    { font : Sprite.Font, fontSize : Sprite.FontSize, width : Quantity Int UiPixels, masked : Bool }
+    { font : Sprite.Font, fontSize : Sprite.FontSize, width : Quantity Int Units.UiPixels, masked : Bool }
 
 
 shownText : Style -> String -> String
@@ -460,7 +454,7 @@ click puts the cursor there, two in a row select the word there (or the nearest 
 it is on a space), three select everything. With Shift (`shift`) it instead selects from
 where the selection started (the old cursor, if nothing was selected) to there.
 -}
-mouseDown : Time.Posix -> Bool -> Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+mouseDown : Time.Posix -> Bool -> Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 mouseDown time shift style mousePosition position model =
     let
         index : Int
@@ -626,23 +620,23 @@ wordStep chars =
                             blanks
 
                 WordChar ->
-                    countKind WordChar rest 1
+                    countKind WordChar rest (Emoji.charLength first)
 
                 Symbol ->
-                    countKind Symbol rest 1
+                    countKind Symbol rest (Emoji.charLength first)
 
         [] ->
             0
 
 
-{-| `count` plus how many of `chars` from the start are of `kind`.
+{-| `count` plus how long (String.length) the `chars` from the start that are of `kind` are.
 -}
 countKind : CharKind -> List Char -> Int -> Int
 countKind kind chars count =
     case chars of
         first :: rest ->
             if charKind first == kind then
-                countKind kind rest (count + 1)
+                countKind kind rest (count + Emoji.charLength first)
 
             else
                 count
@@ -758,7 +752,7 @@ wordAt text index =
 
 {-| The caret nearest the mouse.
 -}
-cursorPosition : Style -> Coord UiPixels -> Coord UiPixels -> State -> Int
+cursorPosition : Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> State -> Int
 cursorPosition style mousePosition position state =
     let
         x =
@@ -778,7 +772,7 @@ cursorPosition style mousePosition position state =
         |> Tuple.first
 
 
-mouseDownMove : Style -> Coord UiPixels -> Coord UiPixels -> Model -> Model
+mouseDownMove : Style -> Coord Units.UiPixels -> Coord Units.UiPixels -> Model -> Model
 mouseDownMove style mousePosition position model =
     replaceState
         (\state ->
@@ -799,7 +793,7 @@ pad =
     3
 
 
-size : Style -> Coord UiPixels
+size : Style -> Coord Units.UiPixels
 size style =
     Coord.xy (width style) (lineHeight style + pad * 2)
 
@@ -820,7 +814,7 @@ scroll style state =
     max 0 (caretX (carets style state) state.cursorPosition - innerWidth style)
 
 
-view : UiScale -> Bounds UiPixels -> Style -> Coord UiPixels -> Bool -> Bool -> State -> List (Triangle DevicePixels)
+view : Units.UiScale -> Bounds Units.UiPixels -> Style -> Coord Units.UiPixels -> Bool -> Bool -> State -> List (Sprite.Triangle Units.DevicePixels)
 view scale viewport style offset hasFocus isValid current =
     let
         positions =

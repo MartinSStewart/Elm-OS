@@ -29,6 +29,7 @@ type Key
     | PageDown
     | ScrollLock
     | PrintScreen
+    | F2
     | BrightnessDown
     | BrightnessUp
     | VolumeMute
@@ -79,6 +80,9 @@ fromCode { shift, capsLock } code =
 
         57 ->
             Spacebar
+
+        60 ->
+            F2
 
         70 ->
             ScrollLock

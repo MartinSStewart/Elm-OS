@@ -47,6 +47,8 @@ type UiId
     | UsagesCloseButton
       -- The type check's problems, under the code.
     | ProblemsViewport
+      -- What the panel says of a problem: a click goes to the next one.
+    | NextProblem
       -- The Alt+Enter menu by the cursor: an action in it (by its place in the list), the
       -- box the module to move to is typed in, and one of the modules it lists.
     | ActionButton Int
@@ -54,6 +56,13 @@ type UiId
     | MoveTargetButton String
       -- The box the new name is typed in, to rename it.
     | RenameInput
+      -- Under the list of modules: shows the pane that makes a new app (Code.NewApp), with
+      -- the box for its name.
+    | NewAppButton
+    | NewAppViewport
+    | NewAppInput
+    | NewAppCreateButton
+    | NewAppCloseButton
 
 
 {-| The menu Alt+Enter shows by the cursor, for the top level declaration it is on
