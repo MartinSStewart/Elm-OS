@@ -105,6 +105,8 @@ type Effect
 type OutMsg
     = NoOutMsg
     | Requests (List Effect)
+      -- Put the cursor in the search box, so a search can be typed straight away.
+    | FocusSearch
 
 
 {-| How many pages' contents are kept each way for Back and Forward.
@@ -153,7 +155,18 @@ toOutMsg ( model, effects ) =
 
 onAppOpen : App.Event -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
-    ( model, NoOutMsg )
+    case model.page.address of
+        Home ->
+            ( model, FocusSearch )
+
+        SearchFor _ ->
+            ( model, NoOutMsg )
+
+        ArticleAt _ ->
+            ( model, NoOutMsg )
+
+        RandomArticle ->
+            ( model, NoOutMsg )
 
 
 onAppClose : App.Event -> Model -> ( Model, OutMsg )

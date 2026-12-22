@@ -3373,6 +3373,9 @@ performWikipedia outMsg model =
         Wikipedia.NoOutMsg ->
             ( model, [] )
 
+        Wikipedia.FocusSearch ->
+            focusOn (Just (UiId.Wikipedia Wikipedia.Types.SearchInput)) model
+
         Wikipedia.Requests effects ->
             ( model, List.map wikipediaEffect effects )
 
