@@ -6073,13 +6073,33 @@ mediaViewerApp model =
                     )
 
                 MediaViewer.ShowOnMap saved { lat, lon } ->
-                    ensureOpen UiId.MapApp
-                        { model2
-                            | map =
-                                Map.showPicture
-                                    { name = saved.name, lat = lat, lon = lon, picture = saved.preview }
-                                    model2.map
-                        }
+                    let
+                        ( withMap, effects ) =
+                            ensureOpen UiId.MapApp
+                                { model2
+                                    | map =
+                                        Map.showPicture
+                                            { name = saved.name, lat = lat, lon = lon, picture = saved.preview }
+                                            model2.map
+                                }
+                    in
+                    case withMap.mediaViewer.selected of
+                        Just index ->
+                            -- The map takes some of the viewer's room: fit the picture to what is left.
+                            ( { withMap
+                                | mediaViewer =
+                                    MediaViewer.selectItem
+                                        (Display.uiScale (displayOf UiId.MediaViewerApp withMap))
+                                        (appUiSize UiId.MediaViewerApp withMap)
+                                        withMap.media
+                                        index
+                                        withMap.mediaViewer
+                              }
+                            , effects
+                            )
+
+                        Nothing ->
+                            ( withMap, effects )
 
                 MediaViewer.ShowInList part ->
                     ( { model2 | uiState = Ui.scrollToShow (UiId.MediaViewer MediaViewer.Types.PreviewList) part model2.uiState }
