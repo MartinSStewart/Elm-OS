@@ -1,7 +1,6 @@
 module Wire exposing
     ( Decoder
     , Value
-    , andMap
     , asset
     , decodeArray
     , decodeBool
@@ -65,6 +64,11 @@ module Wire exposing
     , fail
     , fromBytes
     , lazy
+    , map1
+    , map2
+    , map3
+    , map4
+    , map5
     , succeed
     , toBytes
     )
@@ -766,13 +770,29 @@ succeed =
     Bytes.Decode.succeed
 
 
-{-| The next argument of a constructor (or the next field of a record, in the order
-of their names).
--}
-andMap : Decoder a -> Decoder (a -> b) -> Decoder b
-andMap dec decFunction =
-    -- The function's decoder first: it reads the fields before this one.
-    Bytes.Decode.map2 (\f a -> f a) decFunction dec
+map1 : (a -> value) -> Decoder a -> Decoder value
+map1 =
+    Bytes.Decode.map
+
+
+map2 : (a -> b -> value) -> Decoder a -> Decoder b -> Decoder value
+map2 =
+    Bytes.Decode.map2
+
+
+map3 : (a -> b -> c -> value) -> Decoder a -> Decoder b -> Decoder c -> Decoder value
+map3 =
+    Bytes.Decode.map3
+
+
+map4 : (a -> b -> c -> d -> value) -> Decoder a -> Decoder b -> Decoder c -> Decoder d -> Decoder value
+map4 =
+    Bytes.Decode.map4
+
+
+map5 : (a -> b -> c -> d -> e -> value) -> Decoder a -> Decoder b -> Decoder c -> Decoder d -> Decoder e -> Decoder value
+map5 =
+    Bytes.Decode.map5
 
 
 fail : Decoder a

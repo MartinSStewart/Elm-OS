@@ -3574,8 +3574,7 @@ encApply ctx m depth ty value =
 -}
 decFields : Ctx -> Module -> Key -> Int -> String -> List Ty -> List String
 decFields ctx m self depth ctor tys =
-    ("Wire.succeed " ++ ctor)
-        :: List.map (\t -> "|> Wire.andMap " ++ decFn ctx m self depth t) tys
+    decAll (\values -> String.join " " (ctor :: values)) (List.map (decFn ctx m self depth) tys)
 
 
 {-| Decodes a record: its fields in the order of their names, as Wire3 writes them.
@@ -3585,22 +3584,106 @@ decRecord ctx m self depth fields =
     let
         sorted =
             byName fields
-
-        vars =
-            List.indexedMap (\i _ -> "w3_f" ++ String.fromInt depth ++ "_" ++ String.fromInt i) sorted
-
-        build =
-            if List.isEmpty fields then
+    in
+    decAll
+        (\values ->
+            if List.isEmpty values then
                 "{}"
 
             else
-                "(\\"
-                    ++ String.join " " vars
+                "{ " ++ String.join ", " (List.map2 (\( f, _ ) value -> f ++ " = " ++ value) sorted values) ++ " }"
+        )
+        (List.map (\( _, ty ) -> decFn ctx m self (depth + 1) ty) sorted)
+
+
+{-| Runs `decoders` in order. `build` gives what they make, from an expression for each
+one's value.
+
+More than five are decoded in groups of up to five, each into a small record, and more
+than 25 in groups of groups. Applying a function to one value after another
+(`succeed f |> andMap a |> andMap b ...`) would be simpler, but each step's type then has
+the types of all the values still to come in it, and eco makes every step again for its own
+type: for a big record such as the Model that took gigabytes of memory.
+
+-}
+decAll : (List String -> String) -> List String -> List String
+decAll build decoders =
+    case groupsOf (groupSize (List.length decoders)) decoders of
+        [] ->
+            [ "Wire.succeed " ++ build [] ]
+
+        groups ->
+            let
+                parts : List { decoder : String, values : String -> List String }
+                parts =
+                    List.map decGroup groups
+
+                vars : List String
+                vars =
+                    List.indexedMap (\i _ -> "w3_f" ++ String.fromInt i) parts
+            in
+            ("Wire.map"
+                ++ String.fromInt (List.length parts)
+                ++ " (\\"
+                ++ String.join " " vars
+                ++ " -> "
+                ++ build (List.concat (List.map2 .values parts vars))
+                ++ ")"
+            )
+                :: List.map .decoder parts
+
+
+{-| A decoder for the values of some decoders, and expressions for each of those, given one
+for what it decodes.
+-}
+decGroup : List String -> { decoder : String, values : String -> List String }
+decGroup decoders =
+    case decoders of
+        [ decoder_ ] ->
+            { decoder = decoder_, values = List.singleton }
+
+        _ ->
+            let
+                parts : List { decoder : String, values : String -> List String }
+                parts =
+                    List.map decGroup (groupsOf (groupSize (List.length decoders)) decoders)
+
+                names : List String
+                names =
+                    List.indexedMap (\i _ -> "w3_p" ++ String.fromInt i) parts
+            in
+            { decoder =
+                "(Wire.map"
+                    ++ String.fromInt (List.length parts)
+                    ++ " (\\"
+                    ++ String.join " " names
                     ++ " -> { "
-                    ++ String.join ", " (List.map2 (\( f, _ ) v -> f ++ " = " ++ v) sorted vars)
-                    ++ " })"
-    in
-    decFields ctx m self (depth + 1) build (List.map Tuple.second sorted)
+                    ++ String.join ", " (List.map (\n -> n ++ " = " ++ n) names)
+                    ++ " }) "
+                    ++ String.join " " (List.map .decoder parts)
+                    ++ ")"
+            , values = \value -> List.concat (List.map2 (\part n -> part.values (value ++ "." ++ n)) parts names)
+            }
+
+
+{-| How many of `count` things go in a group, for five groups at most: 1, 5, 25...
+-}
+groupSize : Int -> Int
+groupSize count =
+    if count <= 5 then
+        1
+
+    else
+        5 * groupSize ((count + 4) // 5)
+
+
+groupsOf : Int -> List a -> List (List a)
+groupsOf size items =
+    if List.isEmpty items then
+        []
+
+    else
+        List.take size items :: groupsOf size (List.drop size items)
 
 
 {-| Wire3 orders record fields, and numbers a custom type's variants, by their names
