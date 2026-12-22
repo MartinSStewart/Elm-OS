@@ -1,14 +1,13 @@
 module StartupSound exposing (Model(..), at, audio, booted, init)
 
-{-| The sound the computer makes when it is turned on: four soft bell notes, one after
-the other, that ring together and die away in under three seconds.
+{-| The sound the computer makes when it is turned on: two quiet, soft notes, the second
+a little after the first, over in half a second.
 
 It plays once the first frame is on screen. The host sends its boot times (BootInfo) to
 each program it starts, so also after a crash or a Build and run: they only mean the
 computer was turned on when they aren't the ones the Model already has (`booted`).
 
-There is no recording: it is worked out here (`sound`). Each note is a few sine waves,
-the higher ones quieter and dying away sooner.
+There is no recording: it is worked out here (`sound`).
 
 -}
 
@@ -110,13 +109,10 @@ sound =
                     seconds =
                         toFloat i / toFloat sampleRate
                 in
-                -- E flat, B flat, G and D: an E flat major seventh, spread out.
-                bell 155.56 seconds
-                    + bell 233.08 (seconds - 0.11)
-                    + bell 392 (seconds - 0.22)
-                    + bell 587.33 (seconds - 0.33)
+                -- E flat and the B flat above it.
+                0.09 * note 311.13 seconds + 0.06 * note 466.16 (seconds - 0.1)
             )
-            (List.range 0 (3 * sampleRate - 1))
+            (List.range 0 (sampleRate // 2 - 1))
         )
 
 
@@ -125,26 +121,27 @@ sampleRate =
     22050
 
 
-{-| A note at this many Hz, this many seconds after it is struck.
+{-| A plain sine wave at this many Hz, this many seconds after it starts. It swells and
+fades along curves without corners, as a sudden start or end sounds like a click.
 -}
-bell : Float -> Float -> Float
-bell frequency seconds =
-    if seconds <= 0 || seconds >= bellLength then
+note : Float -> Float -> Float
+note frequency seconds =
+    if seconds <= 0 || seconds >= noteLength then
         0
 
     else
-        let
-            -- A sine wave that halves every `halfLife` seconds.
-            partial : Float -> Float -> Float -> Float
-            partial harmonic volume halfLife =
-                volume * 0.5 ^ (seconds / halfLife) * sin (2 * pi * harmonic * frequency * seconds)
-        in
-        -- A quick rise, and down to nothing at the end, so it doesn't click.
-        min 1 (seconds / 0.015)
-            * (1 - seconds / bellLength)
-            * (partial 1 0.16 0.42 + partial 2 0.05 0.22 + partial 3 0.02 0.11)
+        smooth (seconds / 0.07)
+            * (smooth ((noteLength - seconds) / (noteLength - 0.07)) ^ 2)
+            * sin (2 * pi * frequency * seconds)
 
 
-bellLength : Float
-bellLength =
-    2.6
+{-| From 0 to 1 as x does, level at both ends.
+-}
+smooth : Float -> Float
+smooth x =
+    (1 - cos (pi * clamp 0 1 x)) / 2
+
+
+noteLength : Float
+noteLength =
+    0.4
