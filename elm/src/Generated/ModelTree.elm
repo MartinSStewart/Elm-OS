@@ -9316,6 +9316,19 @@ field_PictureInfo_Location put value i =
             ModelTree.maybe (ModelTree.quantity ModelTree.float) (ModelTree.Put (\x -> ModelTree.apply put { value | altitude = x })) value.altitude
 
 
+tree_PictureZoom_Leaving put value =
+    ModelTree.record [ "elapsed", "by" ] (field_PictureZoom_Leaving put value)
+
+
+field_PictureZoom_Leaving put value i =
+    case i of
+        0 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | elapsed = x })) value.elapsed
+
+        _ ->
+            ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | by = x })) value.by
+
+
 tree_PictureZoom_Model put value =
     ModelTree.record [ "zoom", "count" ] (field_PictureZoom_Model put value)
 
@@ -9327,6 +9340,19 @@ field_PictureZoom_Model put value i =
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | count = x })) value.count
+
+
+tree_PictureZoom_Placement put value =
+    ModelTree.record [ "zoom", "offset" ] (field_PictureZoom_Placement put value)
+
+
+field_PictureZoom_Placement put value i =
+    case i of
+        0 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        _ ->
+            ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
 
 tree_PictureZoom_State put value =
@@ -9369,7 +9395,7 @@ choose_PictureZoom_State put _ =
 
 
 tree_PictureZoom_Zoom put value =
-    ModelTree.record [ "app", "number", "address", "description", "state" ] (field_PictureZoom_Zoom put value)
+    ModelTree.record [ "app", "number", "address", "description", "state", "placement", "dragging", "leaving" ] (field_PictureZoom_Zoom put value)
 
 
 field_PictureZoom_Zoom put value i =
@@ -9386,8 +9412,17 @@ field_PictureZoom_Zoom put value i =
         3 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | description = x })) value.description
 
-        _ ->
+        4 ->
             tree_PictureZoom_State (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+        5 ->
+            ModelTree.maybe tree_PictureZoom_Placement (ModelTree.Put (\x -> ModelTree.apply put { value | placement = x })) value.placement
+
+        6 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dragging = x })) value.dragging
+
+        _ ->
+            ModelTree.maybe tree_PictureZoom_Leaving (ModelTree.Put (\x -> ModelTree.apply put { value | leaving = x })) value.leaving
 
 
 tree_Reddit_Model put value =
@@ -11710,8 +11745,8 @@ tree_UiId_UiId put value =
         UiId.ZoomPictureButton _ ->
             ModelTree.variant "ZoomPictureButton" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
-        UiId.ClosePictureZoom ->
-            ModelTree.variant "ClosePictureZoom" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+        UiId.PictureZoomOverlay ->
+            ModelTree.variant "PictureZoomOverlay" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -11863,7 +11898,7 @@ args_UiId_UiId put value i =
         UiId.ZoomPictureButton a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "address", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | address = x1 })) value1.address ), ( "description", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | description = x1 })) value1.description ) ]) (ModelTree.Put (\new -> ModelTree.apply put (UiId.ZoomPictureButton new))) a0
 
-        UiId.ClosePictureZoom ->
+        UiId.PictureZoomOverlay ->
             ModelTree.noChild i
 
         UiId.UiSourceMapLine a0 ->
@@ -11893,7 +11928,7 @@ names_UiId_UiId =
     , "VolumeUpButton"
     , "MuteButton"
     , "TestSoundButton"
-    , "ClosePictureZoom"
+    , "PictureZoomOverlay"
     , "AppListOverlay"
     , "AppListText"
     ]
@@ -11932,7 +11967,7 @@ choose_UiId_UiId put i =
             ModelTree.apply put UiId.TestSoundButton
 
         10 ->
-            ModelTree.apply put UiId.ClosePictureZoom
+            ModelTree.apply put UiId.PictureZoomOverlay
 
         11 ->
             ModelTree.apply put UiId.AppListOverlay

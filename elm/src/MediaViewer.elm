@@ -58,6 +58,7 @@ import Layout
 import Length
 import MediaViewer.Types
 import Nonempty exposing (Nonempty(..))
+import PanZoom
 import PictureInfo
 import Quantity
 import SavedPictures
@@ -140,25 +141,9 @@ selectedPicture items model =
     Maybe.andThen (\index -> nth index (pictures items)) model.selected
 
 
-minZoom : Float
-minZoom =
-    1 / 32
-
-
-maxZoom : Float
-maxZoom =
-    32
-
-
-{-| How much each wheel click, or press of a zoom button, zooms.
--}
-zoomStep : Float
-zoomStep =
-    1.25
-
-
-
--- LAYOUT
+zoomLimits : PanZoom.Limits
+zoomLimits =
+    { min = 1 / 32, max = 32 }
 
 
 windowPadding : Int
@@ -532,13 +517,13 @@ click scale window items id model =
             model
 
         MediaViewer.Types.ZoomInButton ->
-            zoomAbout (centre area) zoomStep model
+            PanZoom.zoomAbout zoomLimits (centre area) PanZoom.step model
 
         MediaViewer.Types.ZoomOutButton ->
-            zoomAbout (centre area) (1 / zoomStep) model
+            PanZoom.zoomAbout zoomLimits (centre area) (1 / PanZoom.step) model
 
         MediaViewer.Types.ActualSizeButton ->
-            zoomAbout (centre area) (1 / model.zoom) model
+            PanZoom.zoomAbout zoomLimits (centre area) (1 / model.zoom) model
 
         MediaViewer.Types.FitButton ->
             case selectedPicture items model of
@@ -744,20 +729,15 @@ zooms in for clicks up (positive), keeping the point under the mouse where it is
 -}
 wheel : Coord Units.UiPixels -> Int -> Model -> Model
 wheel mouse clicks model =
-    zoomAbout (toFloats mouse) (zoomStep ^ toFloat clicks) model
+    PanZoom.wheel zoomLimits (toFloats mouse) clicks model
 
 
 {-| Two fingers on the touchpad moved over the picture by this many UI pixels across and down,
-or they pinched by this factor (see HostMessage.Gesture): moves the picture the other way, as a
-viewport's content goes, or zooms it about the mouse.
+or they pinched by this factor (PanZoom.scrolled).
 -}
 scrolledBy : Coord Units.UiPixels -> ( Float, Float ) -> Float -> Model -> Model
-scrolledBy mouse ( dx, dy ) pinch model =
-    if pinch /= 1 then
-        zoomAbout (toFloats mouse) pinch model
-
-    else
-        { model | offset = Tuple.mapBoth (\x -> x - dx) (\y -> y - dy) model.offset }
+scrolledBy mouse delta pinch model =
+    PanZoom.scrolled zoomLimits (toFloats mouse) delta pinch model
 
 
 {-| Moves the picture back if none of it, or only a sliver, is left in its area. Takes the UI
@@ -806,7 +786,7 @@ stopDragging model =
 dragged : Coord Units.UiPixels -> Model -> Model
 dragged by model =
     if model.dragging then
-        { model | offset = Tuple.mapBoth ((+) (toFloat (Coord.xRaw by))) ((+) (toFloat (Coord.yRaw by))) model.offset }
+        PanZoom.moved (toFloats by) model
 
     else
         model
@@ -817,26 +797,14 @@ scale.
 -}
 fit : Units.UiScale -> Coord Units.UiPixels -> Picture -> Model -> Model
 fit scale window picture model =
-    let
-        area : Coord Units.UiPixels
-        area =
-            areaSize (Just picture) window
-
+    PanZoom.fit
+        zoomLimits
+        (toFloats (areaSize (Just picture) window))
         -- The picture's size in UI pixels of this screen at a zoom of 1.
-        ( w, h ) =
-            pictureSize picture
-                |> Tuple.mapBoth (\x -> x * uiPerScreenPixel scale) (\y -> y * uiPerScreenPixel scale)
-
-        ( areaW, areaH ) =
-            Coord.toTuple area |> Tuple.mapBoth toFloat toFloat
-
-        zoom =
-            clamp minZoom maxZoom (min (areaW / max 1 w) (areaH / max 1 h))
-    in
-    { model
-        | zoom = zoom
-        , offset = ( toFloat (round ((areaW - w * zoom) / 2)), toFloat (round ((areaH - h * zoom) / 2)) )
-    }
+        (pictureSize picture
+            |> Tuple.mapBoth (\x -> x * uiPerScreenPixel scale) (\y -> y * uiPerScreenPixel scale)
+        )
+        model
 
 
 {-| How many pixels a picture has across and down.
@@ -897,26 +865,6 @@ uiPerScreenPixel scale =
 centre : Coord Units.UiPixels -> ( Float, Float )
 centre area =
     ( toFloat (Coord.xRaw area) / 2, toFloat (Coord.yRaw area) / 2 )
-
-
-{-| Zooms by a factor with the given point of the area staying where it is on the picture.
--}
-zoomAbout : ( Float, Float ) -> Float -> Model -> Model
-zoomAbout ( x, y ) factor model =
-    let
-        zoom =
-            clamp minZoom maxZoom (model.zoom * factor)
-
-        k =
-            zoom / model.zoom
-
-        ( offsetX, offsetY ) =
-            model.offset
-    in
-    { model
-        | zoom = zoom
-        , offset = ( toFloat (round (x - (x - offsetX) * k)), toFloat (round (y - (y - offsetY) * k)) )
-    }
 
 
 nth : Int -> List a -> Maybe a

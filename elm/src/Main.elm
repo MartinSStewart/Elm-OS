@@ -1572,6 +1572,7 @@ step event unnoted =
                         , uiState =
                             Ui.onAnimationFrame elapsedTime (uiMouse model) model.uiState
                         , mediaViewer = MediaViewer.onFrame (Just posix) model.media model.mediaViewer
+                        , pictureZoom = PictureZoom.onFrame (Duration.inMilliseconds elapsedTime) model.pictureZoom
                         , gameBoy =
                             if appIsOpen UiId.GameBoyApp model then
                                 GameBoy.onFrame elapsedTime posix model.gameBoy
@@ -1831,6 +1832,7 @@ step event unnoted =
 
                 model2 =
                     dragScreenshot model { model | mouse = Coord.xy x y }
+                        |> dragZoom model
                         |> paintStroke model
                         |> dragGameBoySlider model
                         |> dragMap model
@@ -1911,6 +1913,20 @@ step event unnoted =
                           }
                         , []
                         )
+
+            else if zoomUnderMouse model /= Nothing then
+                ( case zoomUnderMouse model of
+                    Just { window, mouse } ->
+                        { model
+                            | pictureZoom = PictureZoom.press window mouse model.pictureZoom
+                            , pressed = True
+                            , uiState = Ui.setFocus Nothing model.uiState
+                        }
+
+                    Nothing ->
+                        model
+                , []
+                )
 
             else
                 case hover model of
@@ -2207,6 +2223,7 @@ step event unnoted =
                 , selectingText = False
                 , uiState = Ui.onMouseUp model.uiState
                 , mediaViewer = MediaViewer.stopDragging model.mediaViewer |> MediaViewer.stopSeeking
+                , pictureZoom = PictureZoom.release model.pictureZoom
                 , paint = Paint.endStroke model.paint
                 , gameBoy = GameBoy.endDrag model.gameBoy
                 , map = Map.endDrag model.map
@@ -2258,102 +2275,28 @@ step event unnoted =
             ( { model | pressed = down }, [] )
 
         Wheel clicks ->
-            case paintCanvasUnderMouse model of
-                Just mouse ->
-                    ( { model
-                        | paint =
-                            Paint.wheel
-                                (appUiSize UiId.PaintApp model)
-                                mouse
-                                model.ctrl
-                                model.shift
-                                clicks
-                                model.paint
-                      }
-                    , []
-                    )
+            case zoomUnderMouse model of
+                Just { window, mouse } ->
+                    ( { model | pictureZoom = PictureZoom.wheel window mouse clicks model.pictureZoom }, [] )
 
                 Nothing ->
-                    case vectorCanvasUnderMouse model of
-                        Just mouse ->
-                            ( { model
-                                | vectorEditor =
-                                    VectorEditor.wheel
-                                        (appUiSize UiId.VectorEditorApp model)
-                                        mouse
-                                        clicks
-                                        model.vectorEditor
-                              }
-                            , []
-                            )
-
-                        Nothing ->
-                            case mapCanvasUnderMouse model of
-                                Just mouse ->
-                                    ( { model | map = Map.wheel (appUiSize UiId.MapApp model) mouse clicks model.map }, [] )
-
-                                Nothing ->
-                                    scrollUnderMouse (Scroll.WheelClicks clicks) model
+                    wheelTurned clicks model
 
         Scroll across pixels pinch ->
-            case paintCanvasUnderMouse model of
-                Just mouse ->
-                    ( { model
-                        | paint =
-                            Paint.scrolledBy
-                                (appUiSize UiId.PaintApp model)
-                                mouse
-                                model.ctrl
-                                ( across, pixels )
-                                pinch
-                                model.paint
-                      }
-                    , []
-                    )
+            case zoomUnderMouse model of
+                Just { window, mouse } ->
+                    ( { model | pictureZoom = PictureZoom.scrolledBy window mouse ( across, pixels ) pinch model.pictureZoom }, [] )
 
                 Nothing ->
-                    case vectorCanvasUnderMouse model of
-                        Just mouse ->
-                            ( { model
-                                | vectorEditor =
-                                    VectorEditor.scrolledBy
-                                        (appUiSize UiId.VectorEditorApp model)
-                                        mouse
-                                        model.ctrl
-                                        ( across, pixels )
-                                        pinch
-                                        model.vectorEditor
-                              }
-                            , []
-                            )
-
-                        Nothing ->
-                            case mapCanvasUnderMouse model of
-                                Just mouse ->
-                                    ( { model
-                                        | map =
-                                            Map.scrolledBy
-                                                (appUiSize UiId.MapApp model)
-                                                mouse
-                                                model.ctrl
-                                                ( across, pixels )
-                                                pinch
-                                                model.map
-                                      }
-                                    , []
-                                    )
-
-                                Nothing ->
-                                    case pictureUnderMouse model of
-                                        Just mouse ->
-                                            ( updateMediaViewer (MediaViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
-
-                                        Nothing ->
-                                            scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
+                    touchpadScrolled across pixels pinch model
 
         ScrollMomentum velocity ->
             if velocity == 0 then
                 ( { model | uiState = Ui.stopMomentum model.uiState }, [] )
+
+            else if zoomUnderMouse model /= Nothing then
+                -- The page behind a zoomed picture stays where it is.
+                ( model, [] )
 
             else
                 scrollUnderMouse (Scroll.Momentum velocity) model
@@ -2472,17 +2415,16 @@ step event unnoted =
             else
                 case keyTarget model2 of
                     Just app ->
-                        case PictureZoom.zoomedIn app model2.pictureZoom of
-                            Just _ ->
-                                -- The picture covers the app, so keys don't go to it.
-                                if key == Keyboard.Escape then
-                                    ( { model2 | pictureZoom = PictureZoom.closeIn app model2.pictureZoom }, [] )
+                        if PictureZoom.holding app model2.pictureZoom then
+                            -- The picture covers the app, so keys don't go to it.
+                            if key == Keyboard.Escape then
+                                ( { model2 | pictureZoom = PictureZoom.closeIn app model2.pictureZoom }, [] )
 
-                                else
-                                    ( model2, [] )
+                            else
+                                ( model2, [] )
 
-                            Nothing ->
-                                signalApp (AppKey { key = key, repeat = repeat }) app model2
+                        else
+                            signalApp (AppKey { key = key, repeat = repeat }) app model2
 
                     Nothing ->
                         ( model2, [] )
@@ -2846,8 +2788,8 @@ click model id =
         UiId.ZoomPictureButton source ->
             clickZoom source model
 
-        UiId.ClosePictureZoom ->
-            ( { model | pictureZoom = PictureZoom.init, uiState = Ui.setFocus Nothing model.uiState }, [] )
+        UiId.PictureZoomOverlay ->
+            ( model, [] )
 
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
@@ -3042,7 +2984,7 @@ textChanged id text model =
         UiId.ZoomPictureButton _ ->
             ( model, [] )
 
-        UiId.ClosePictureZoom ->
+        UiId.PictureZoomOverlay ->
             ( model, [] )
 
         UiId.PowerOffButton ->
@@ -3335,7 +3277,7 @@ appOf id =
         UiId.ZoomPictureButton _ ->
             Nothing
 
-        UiId.ClosePictureZoom ->
+        UiId.PictureZoomOverlay ->
             Nothing
 
         UiId.UiSourceMapLine _ ->
@@ -4615,7 +4557,7 @@ dragSelect focus mouse position model =
         UiId.ZoomPictureButton _ ->
             model
 
-        UiId.ClosePictureZoom ->
+        UiId.PictureZoomOverlay ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -5071,6 +5013,148 @@ uiMouse model =
 uiMouseOn : Display -> Coord Units.DevicePixels -> Coord Units.UiPixels
 uiMouseOn display point =
     Coord.toUi (Display.uiScale display) (Display.local display point)
+
+
+{-| The window the mouse is over, if a zoomed picture has it: its size, and where the mouse is in it.
+-}
+zoomUnderMouse : Model -> Maybe { window : Coord Units.UiPixels, mouse : Coord Units.UiPixels }
+zoomUnderMouse model =
+    case windowUnderMouse model of
+        Just ( app, mouse ) ->
+            if PictureZoom.holding app model.pictureZoom then
+                Just { window = appUiSize app model, mouse = mouse }
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| The mouse moved from where `before` has it to where `after` has it: moves a zoomed picture
+being dragged with it.
+-}
+dragZoom : Model -> Model -> Model
+dragZoom before after =
+    case after.pictureZoom.zoom of
+        Just zoom ->
+            let
+                display : Display
+                display =
+                    displayOf zoom.app after
+            in
+            { after
+                | pictureZoom =
+                    PictureZoom.dragged
+                        (appUiSize zoom.app after)
+                        (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse))
+                        after.pictureZoom
+            }
+
+        Nothing ->
+            after
+
+
+{-| The wheel turned: what is under the mouse takes it.
+-}
+wheelTurned : Int -> Model -> ( Model, List Effect )
+wheelTurned clicks model =
+    case paintCanvasUnderMouse model of
+        Just mouse ->
+            ( { model
+                | paint =
+                    Paint.wheel
+                        (appUiSize UiId.PaintApp model)
+                        mouse
+                        model.ctrl
+                        model.shift
+                        clicks
+                        model.paint
+              }
+            , []
+            )
+
+        Nothing ->
+            case vectorCanvasUnderMouse model of
+                Just mouse ->
+                    ( { model
+                        | vectorEditor =
+                            VectorEditor.wheel
+                                (appUiSize UiId.VectorEditorApp model)
+                                mouse
+                                clicks
+                                model.vectorEditor
+                      }
+                    , []
+                    )
+
+                Nothing ->
+                    case mapCanvasUnderMouse model of
+                        Just mouse ->
+                            ( { model | map = Map.wheel (appUiSize UiId.MapApp model) mouse clicks model.map }, [] )
+
+                        Nothing ->
+                            scrollUnderMouse (Scroll.WheelClicks clicks) model
+
+
+{-| Two fingers moved on the touchpad, or pinched: what is under the mouse takes it.
+-}
+touchpadScrolled : Float -> Float -> Float -> Model -> ( Model, List Effect )
+touchpadScrolled across pixels pinch model =
+    case paintCanvasUnderMouse model of
+        Just mouse ->
+            ( { model
+                | paint =
+                    Paint.scrolledBy
+                        (appUiSize UiId.PaintApp model)
+                        mouse
+                        model.ctrl
+                        ( across, pixels )
+                        pinch
+                        model.paint
+              }
+            , []
+            )
+
+        Nothing ->
+            case vectorCanvasUnderMouse model of
+                Just mouse ->
+                    ( { model
+                        | vectorEditor =
+                            VectorEditor.scrolledBy
+                                (appUiSize UiId.VectorEditorApp model)
+                                mouse
+                                model.ctrl
+                                ( across, pixels )
+                                pinch
+                                model.vectorEditor
+                      }
+                    , []
+                    )
+
+                Nothing ->
+                    case mapCanvasUnderMouse model of
+                        Just mouse ->
+                            ( { model
+                                | map =
+                                    Map.scrolledBy
+                                        (appUiSize UiId.MapApp model)
+                                        mouse
+                                        model.ctrl
+                                        ( across, pixels )
+                                        pinch
+                                        model.map
+                              }
+                            , []
+                            )
+
+                        Nothing ->
+                            case pictureUnderMouse model of
+                                Just mouse ->
+                                    ( updateMediaViewer (MediaViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
+
+                                Nothing ->
+                                    scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: moves a screenshot
@@ -6878,17 +6962,17 @@ spreadsheetApp main_ =
     }
 
 
-{-| What an app's window shows: the app's own view (`appConfig`), or the picture zoomed to fill
-it (PictureZoom.elm).
+{-| What an app's window shows: the app's own view (`appConfig`), with a zoomed picture over it
+if there is one (PictureZoom.elm).
 -}
 windowView : UiId.App -> Model -> Coord Units.UiPixels -> Ui.Element UiId
 windowView app model size =
     case PictureZoom.zoomedIn app model.pictureZoom of
         Just zoom ->
-            PictureZoom.view
-                (uiScaleOf app model)
-                zoom
-                { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
+            Ui.inFront
+                [ ( Coord.origin, (appConfig app model).view size )
+                , ( Coord.origin, PictureZoom.view (uiScaleOf app model) size zoom )
+                ]
 
         Nothing ->
             (appConfig app model).view size

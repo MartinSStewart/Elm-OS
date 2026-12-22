@@ -3,7 +3,7 @@ module SavedPicturesTest exposing (suite)
 import Array
 import Bytes exposing (Bytes)
 import Bytes.Encode
-import Coord
+import Coord exposing (Coord)
 import Duration
 import Effect
 import Expect
@@ -19,6 +19,7 @@ import Test exposing (Test)
 import Time
 import Ui
 import UiId exposing (UiId)
+import Units
 import WebViewer.Picture
 
 
@@ -233,6 +234,32 @@ suite =
                     )
                     ( fetch, fetchShown, ( Maybe.map .state givenUp.zoom, nothing ) )
             )
+        , Test.test "a press beside a zoomed picture closes it, and one on it holds it"
+            (\_ ->
+                Expect.equal ( Just True, Nothing )
+                    ( (PictureZoom.press window (Coord.xy 500 300) (zoomedPicture ())).zoom |> Maybe.map .dragging
+                    , (PictureZoom.press window (Coord.xy 10 300) (zoomedPicture ())).zoom
+                    )
+            )
+        , Test.test "a zoomed picture dragged nearly off the window flies off, and is gone"
+            (\_ ->
+                let
+                    drag : Int -> PictureZoom.Model
+                    drag across =
+                        zoomedPicture ()
+                            |> PictureZoom.press window (Coord.xy 500 300)
+                            |> PictureZoom.dragged window (Coord.xy across 0)
+
+                    leaving : PictureZoom.Model -> Maybe Bool
+                    leaving model =
+                        Maybe.map (\zoom -> zoom.leaving /= Nothing) model.zoom
+                in
+                Expect.equal
+                    ( ( Just False, Just True ), ( Just True, Nothing ) )
+                    ( ( leaving (drag 300), leaving (drag 800) )
+                    , ( leaving (PictureZoom.onFrame 100 (drag 800)), (PictureZoom.onFrame 300 (drag -800)).zoom )
+                    )
+            )
         , Test.test "the map goes to where a picture was taken"
             (\_ ->
                 case WebViewer.Picture.study (bytes cameraJpeg) of
@@ -248,6 +275,32 @@ suite =
                         Expect.fail error
             )
         ]
+
+
+{-| A 1000 x 600 window, which a zoomed 32 x 48 picture fills from 312 to 688 across.
+-}
+window : Coord Units.UiPixels
+window =
+    Coord.xy 1000 600
+
+
+{-| A function, so that its LargeData is made in the test that uses it.
+-}
+zoomedPicture : () -> PictureZoom.Model
+zoomedPicture () =
+    let
+        opened : PictureZoom.Model
+        opened =
+            PictureZoom.open UiId.WebViewerApp { address = "https://example.com/a.jpg", description = "" } PictureZoom.init
+                |> Tuple.first
+
+        fetched : PictureZoom.Model
+        fetched =
+            PictureZoom.gotHttpRequest 0 (Ok { status = 200, body = LargeData.set (bytes "") }) opened
+                |> Tuple.first
+    in
+    PictureZoom.gotDecoded 0 (Result.map .picture (WebViewer.Picture.study (bytes cameraJpeg))) fetched
+        |> Tuple.first
 
 
 {-| In ten-thousandths of a degree, and metres.
