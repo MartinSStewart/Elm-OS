@@ -1,10 +1,12 @@
 module CalculatorTest exposing (suite)
 
+import App
 import Calculator
 import Calculator.Types
 import Expect
 import Keyboard
 import Test exposing (Test)
+import TestEvent
 
 
 {-| Presses keys as typed on a keyboard, plus `n` for ± and `<` for Del.
@@ -25,6 +27,18 @@ run keys =
                         Calculator.fromKeyboard (Keyboard.Character (String.fromChar char))
             )
         |> List.foldl Calculator.press Calculator.init
+
+
+{-| A letter pressed with Ctrl held, with this on the clipboard.
+-}
+ctrl : String -> String -> Calculator.Model -> ( Calculator.Model, Calculator.OutMsg )
+ctrl letter clipboard model =
+    let
+        event : App.Event
+        event =
+            TestEvent.event
+    in
+    Calculator.onKey clipboard { event | ctrl = True } { key = Keyboard.Character letter, repeat = False } model
 
 
 shows : String -> String -> Test
@@ -110,6 +124,14 @@ suite =
                 (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = False, capsLock = False } 71) |> Expect.equal (Just (Calculator.Types.Digit 7)))
             , Test.test "shift 8 is times"
                 (\_ -> Calculator.fromKeyboard (Keyboard.fromCode { shift = True, capsLock = False } 9) |> Expect.equal (Just (Calculator.Types.Operator Calculator.Types.Multiply)))
+            , Test.test "Ctrl+C copies the number shown"
+                (\_ -> ctrl "c" "" (run "7/2=") |> Tuple.second |> Expect.equal (Calculator.Copy "3.5"))
+            , Test.test "Ctrl+V types a number, as people write them"
+                (\_ ->
+                    List.map (\text -> ctrl "v" text (run "2+") |> Tuple.first |> Calculator.press Calculator.Types.Equals |> Calculator.display)
+                        [ " 40\n", "1,234.5", "1,000", "3,75", "-2", "not 5", "" ]
+                        |> Expect.equal [ "42", "1236.5", "1002", "5.75", "0", "4", "4" ]
+                )
             , Test.test "letters do nothing"
                 (\_ -> Calculator.fromKeyboard (Keyboard.Character "q") |> Expect.equal Nothing)
             ]

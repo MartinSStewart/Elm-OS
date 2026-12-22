@@ -4474,7 +4474,7 @@ asciiCollabApp _ =
 
 
 calculatorApp : Model -> AppWiring Calculator.Model Calculator.Types.UiId Calculator.OutMsg
-calculatorApp _ =
+calculatorApp main_ =
     { app = UiId.CalculatorApp
     , get = .calculator
     , set = \calculator model -> { model | calculator = calculator }
@@ -4487,11 +4487,14 @@ calculatorApp _ =
 
                 Calculator.TakeFocus ->
                     focusOn (Just (UiId.Calculator Calculator.Types.Panel)) model
+
+                Calculator.Copy text ->
+                    ( { model | clipboard = text }, [] )
     , handlers =
         { onAppOpen = Calculator.onAppOpen
         , onAppClose = Calculator.onAppClose
         , onClick = Calculator.onClick
-        , onKey = Calculator.onKey
+        , onKey = Calculator.onKey main_.clipboard
         , onTextInput = Calculator.onTextInput
         }
     }

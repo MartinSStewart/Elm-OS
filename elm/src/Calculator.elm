@@ -602,6 +602,8 @@ type OutMsg
     = NoOutMsg
     | -- Keys go to the calculator.
       TakeFocus
+    | -- Put this on the clipboard.
+      Copy String
 
 
 {-| The window opened: keys go to it.
@@ -626,13 +628,35 @@ onClick _ id model =
             ( model, NoOutMsg )
 
 
-{-| The keys of the calculator's buttons press them. Only Backspace repeats.
+{-| The keys of the calculator's buttons press them. Only Backspace repeats. Ctrl+C copies
+the number shown and Ctrl+V types the one on the `clipboard`.
 -}
-onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
-onKey event { key, repeat } model =
+onKey : String -> App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+onKey clipboard event { key, repeat } model =
+    if event.ctrl then
+        case key of
+            Keyboard.Character "c" ->
+                if model.entry == Error then
+                    ( model, NoOutMsg )
+
+                else
+                    ( model, Copy (display model) )
+
+            Keyboard.Character "v" ->
+                ( paste clipboard model, NoOutMsg )
+
+            _ ->
+                ( model, NoOutMsg )
+
+    else
+        pressKey key repeat model
+
+
+pressKey : Keyboard.Key -> Bool -> Model -> ( Model, OutMsg )
+pressKey key repeat model =
     case fromKeyboard key of
         Just key2 ->
-            if event.ctrl || (repeat && key2 /= Calculator.Types.Backspace) then
+            if repeat && key2 /= Calculator.Types.Backspace then
                 ( model, NoOutMsg )
 
             else
@@ -640,6 +664,57 @@ onKey event { key, repeat } model =
 
         Nothing ->
             ( model, NoOutMsg )
+
+
+{-| Types the number that `text` is, in place of the one being typed. Nothing happens if it
+isn't one.
+-}
+paste : String -> Model -> Model
+paste text model =
+    case numberIn text of
+        Just digits ->
+            { model | entry = Typed digits, pending = whenNotError model, repeat = Nothing }
+
+        Nothing ->
+            model
+
+
+{-| A number as people write them, the way Elm does: "1,234.5" and "1 234.5" are "1234.5",
+and "3,75" is "3.75".
+-}
+numberIn : String -> Maybe String
+numberIn text =
+    let
+        compact : String
+        compact =
+            String.words text |> String.concat
+
+        digits : String
+        digits =
+            case String.split "," compact of
+                [ whole, fraction ] ->
+                    if String.contains "." fraction || String.length fraction == 3 then
+                        whole ++ fraction
+
+                    else
+                        whole ++ "." ++ fraction
+
+                parts ->
+                    String.concat parts
+    in
+    if String.any Char.isDigit digits then
+        String.toFloat digits
+            |> Maybe.andThen
+                (\float ->
+                    if isInfinite float || isNaN float then
+                        Nothing
+
+                    else
+                        Just digits
+                )
+
+    else
+        Nothing
 
 
 onTextInput : App.Event -> Calculator.Types.UiId -> String -> Model -> ( Model, OutMsg )
