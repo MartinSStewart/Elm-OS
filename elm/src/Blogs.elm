@@ -11,6 +11,8 @@ module Blogs exposing
     , Page(..)
     , PostState
     , RequestId(..)
+    , SearchPart(..)
+    , SearchState
     , gotHttpRequest
     , gotPicture
     , init
@@ -30,8 +32,9 @@ module Blogs exposing
 {-| The Blogs app: reads blogs on Substack and Medium, and most others that have an RSS
 feed, with each post's comments under it (Substack's and Medium's).
 
-The first page is where an address is typed, and lists the blogs read before. A blog's page
-lists its posts, and a post's page has its text and comments.
+The first page is where an address or words to search for are typed, and lists the favorite
+blogs and the ones read before. A search's page lists the blogs found on Substack and Medium,
+a blog's page lists its posts, and a post's page has its text and comments.
 
 -}
 
@@ -41,6 +44,7 @@ import Blogs.Address
 import Blogs.Comments
 import Blogs.Medium
 import Blogs.Rss
+import Blogs.Search
 import Blogs.Substack
 import Blogs.Types
 import Bytes exposing (Bytes)
@@ -69,6 +73,8 @@ import WebViewer.Types
 type alias Model =
     { -- The blogs read before, which the first page lists.
       saved : List Blog
+    , favorites : List Blog
+    , search : Maybe SearchState
     , page : Page
     , blog : Maybe BlogState
     , post : Maybe PostState
@@ -87,6 +93,7 @@ type alias Blog =
 
 type Page
     = BlogsPage
+    | SearchPage
     | PostsPage
     | PostPage
 
@@ -105,7 +112,24 @@ type alias BlogState =
 
     -- A post to open when the list is in (Medium: its text is in the list).
     , wanted : Maybe String
+
+    -- Whether it was opened from the search's page, which back then goes to.
+    , fromSearch : Bool
     }
+
+
+type alias SearchState =
+    { number : Int
+    , query : String
+    , substack : SearchPart
+    , medium : SearchPart
+    }
+
+
+type SearchPart
+    = SearchLoading
+    | SearchLoaded (List Blogs.Types.Found)
+    | SearchFailed String
 
 
 type ListState
@@ -153,6 +177,7 @@ type RequestId
     | CommentsRequest Int
       -- The post's number, and the picture's place in its `images`.
     | ImageRequest Int Int
+    | SearchRequest Blogs.Types.Site Int
 
 
 type Effect
@@ -171,7 +196,15 @@ type OutMsg
 
 init : Model
 init =
-    { saved = [], page = BlogsPage, blog = Nothing, post = Nothing, requestCount = 0, message = "" }
+    { saved = []
+    , favorites = []
+    , search = Nothing
+    , page = BlogsPage
+    , blog = Nothing
+    , post = Nothing
+    , requestCount = 0
+    , message = ""
+    }
 
 
 requestIdToString : RequestId -> String
@@ -192,6 +225,14 @@ requestIdToString requestId =
         ImageRequest number index ->
             "image_" ++ String.fromInt number ++ "_" ++ String.fromInt index
 
+        SearchRequest site number ->
+            case site of
+                Blogs.Types.SubstackSite ->
+                    "searchsubstack_" ++ String.fromInt number
+
+                Blogs.Types.MediumSite ->
+                    "searchmedium_" ++ String.fromInt number
+
 
 stringToRequestId : List String -> Maybe RequestId
 stringToRequestId parts =
@@ -210,6 +251,12 @@ stringToRequestId parts =
 
         [ "image", number, index ] ->
             Maybe.map2 ImageRequest (String.toInt number) (String.toInt index)
+
+        [ "searchsubstack", number ] ->
+            String.toInt number |> Maybe.map (SearchRequest Blogs.Types.SubstackSite)
+
+        [ "searchmedium", number ] ->
+            String.toInt number |> Maybe.map (SearchRequest Blogs.Types.MediumSite)
 
         _ ->
             Nothing
@@ -268,6 +315,55 @@ onClick event uiId model =
 
                 [] ->
                     ( model, NoOutMsg )
+
+        Blogs.Types.SavedFavoriteButton index ->
+            case List.drop index model.saved of
+                blog :: _ ->
+                    ( toggleFavorite blog model, NoOutMsg )
+
+                [] ->
+                    ( model, NoOutMsg )
+
+        Blogs.Types.FavoriteButton index ->
+            case List.drop index model.favorites of
+                blog :: _ ->
+                    openBlog blog.source Nothing model |> toOutMsg
+
+                [] ->
+                    ( model, NoOutMsg )
+
+        Blogs.Types.UnfavoriteButton index ->
+            ( { model | favorites = List.take index model.favorites ++ List.drop (index + 1) model.favorites }, NoOutMsg )
+
+        Blogs.Types.ShownFavoriteButton ->
+            case shownBlog model of
+                Just blog ->
+                    ( toggleFavorite blog model, NoOutMsg )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        Blogs.Types.FoundButton site index ->
+            case foundAt site index model of
+                Just found ->
+                    openFound found model |> toOutMsg
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        Blogs.Types.FoundFavoriteButton site index ->
+            case foundAt site index model of
+                Just found ->
+                    ( toggleFavorite { title = found.title, source = found.source } model, NoOutMsg )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        Blogs.Types.SearchButton ->
+            ( { model | page = SearchPage }, NoOutMsg )
+
+        Blogs.Types.SearchViewport _ ->
+            ( model, NoOutMsg )
 
         Blogs.Types.RemoveBlogButton index ->
             ( { model | saved = List.take index model.saved ++ List.drop (index + 1) model.saved }, NoOutMsg )
@@ -329,8 +425,25 @@ onKey event press model =
             BlogsPage ->
                 ( model, NoOutMsg )
 
-            PostsPage ->
+            SearchPage ->
                 ( { model | page = BlogsPage }, NoOutMsg )
+
+            PostsPage ->
+                case model.blog of
+                    Just blog ->
+                        ( { model
+                            | page =
+                                if blog.fromSearch then
+                                    SearchPage
+
+                                else
+                                    BlogsPage
+                          }
+                        , NoOutMsg
+                        )
+
+                    Nothing ->
+                        ( { model | page = BlogsPage }, NoOutMsg )
 
             PostPage ->
                 showPosts model |> toOutMsg
@@ -362,12 +475,144 @@ goTyped event model =
         typed =
             Ui.getTextInput addressInputId event.uiState |> .current |> .text
     in
-    case Blogs.Address.parse typed of
-        Just target ->
-            open target model |> toOutMsg
+    if isAddress typed then
+        case Blogs.Address.parse typed of
+            Just target ->
+                open target model |> toOutMsg
+
+            Nothing ->
+                ( { model | message = "That isn't a blog's address." }, NoOutMsg )
+
+    else if String.isEmpty (String.trim typed) then
+        ( model, NoOutMsg )
+
+    else
+        search (String.trim typed) model |> toOutMsg
+
+
+{-| Whether what was typed is a blog's address, and not words to search for.
+-}
+isAddress : String -> Bool
+isAddress typed =
+    let
+        trimmed : String
+        trimmed =
+            String.trim typed
+    in
+    not (String.contains " " trimmed)
+        && (String.contains "." trimmed || String.contains "/" trimmed || String.startsWith "@" trimmed)
+
+
+search : String -> Model -> ( Model, List Effect )
+search query model =
+    let
+        number : Int
+        number =
+            model.requestCount + 1
+    in
+    ( { model
+        | page = SearchPage
+        , requestCount = number
+        , message = ""
+        , search = Just { number = number, query = query, substack = SearchLoading, medium = SearchLoading }
+      }
+    , [ Get (SearchRequest Blogs.Types.SubstackSite number) (Blogs.Search.substackUrl query)
+      , PostJson (SearchRequest Blogs.Types.MediumSite number) Blogs.Search.mediumUrl (Blogs.Search.mediumQuery query)
+      ]
+    )
+
+
+foundAt : Blogs.Types.Site -> Int -> Model -> Maybe Blogs.Types.Found
+foundAt site index model =
+    case model.search of
+        Just state ->
+            let
+                part : SearchPart
+                part =
+                    case site of
+                        Blogs.Types.SubstackSite ->
+                            state.substack
+
+                        Blogs.Types.MediumSite ->
+                            state.medium
+            in
+            case part of
+                SearchLoaded found ->
+                    List.drop index found |> List.head
+
+                SearchLoading ->
+                    Nothing
+
+                SearchFailed _ ->
+                    Nothing
 
         Nothing ->
-            ( { model | message = "That isn't a blog's address." }, NoOutMsg )
+            Nothing
+
+
+openFound : Blogs.Types.Found -> Model -> ( Model, List Effect )
+openFound found model =
+    let
+        ( opened, effects ) =
+            openBlog found.source Nothing model
+    in
+    ( { opened
+        | blog =
+            Maybe.map (\blog -> { blog | title = found.title, fromSearch = True }) opened.blog
+      }
+    , effects
+    )
+
+
+isFavorite : Blogs.Types.Source -> Model -> Bool
+isFavorite source model =
+    List.any (\blog -> blog.source == source) model.favorites
+
+
+toggleFavorite : Blog -> Model -> Model
+toggleFavorite blog model =
+    if isFavorite blog.source model then
+        { model | favorites = List.filter (\other -> other.source /= blog.source) model.favorites }
+
+    else
+        { model | favorites = model.favorites ++ [ blog ] }
+
+
+{-| The blog whose posts, or one of whose posts, is shown.
+-}
+shownBlog : Model -> Maybe Blog
+shownBlog model =
+    let
+        listed : Maybe Blog
+        listed =
+            Maybe.map (\blog -> { title = blog.title, source = blog.source }) model.blog
+    in
+    case model.page of
+        BlogsPage ->
+            Nothing
+
+        SearchPage ->
+            Nothing
+
+        PostsPage ->
+            listed
+
+        PostPage ->
+            case model.post of
+                Just post ->
+                    case model.blog of
+                        Just blog ->
+                            if blog.source == post.source then
+                                listed
+
+                            else
+                                Just { title = savedTitle post.source model, source = post.source }
+
+                        Nothing ->
+                            Just { title = savedTitle post.source model, source = post.source }
+
+                Nothing ->
+                    Nothing
 
 
 {-| A link pressed in a post or a comment: if it is to a post on Substack or on a blog read
@@ -380,7 +625,7 @@ openLink url model =
             let
                 isKnown : Bool
                 isKnown =
-                    List.any (\blog -> blog.source == source) model.saved
+                    List.any (\blog -> blog.source == source) (model.favorites ++ model.saved)
                         || (case source of
                                 Blogs.Types.Substack host ->
                                     String.endsWith ".substack.com" host
@@ -449,28 +694,29 @@ openBlog source wanted model =
             model.requestCount + 1
 
         -- What is listed already stays while it loads again.
-        ( shown, opened ) =
+        ( shown, opened, ( title, fromSearch ) ) =
             case model.blog of
                 Just blog ->
                     if blog.source == source then
-                        ( blog.posts, blog.opened )
+                        ( blog.posts, blog.opened, ( blog.title, blog.fromSearch ) )
 
                     else
-                        ( [], number )
+                        ( [], number, ( savedTitle source model, False ) )
 
                 Nothing ->
-                    ( [], number )
+                    ( [], number, ( savedTitle source model, False ) )
 
         blogState : BlogState
         blogState =
             { number = number
             , opened = opened
             , source = source
-            , title = savedTitle source model
+            , title = title
             , posts = shown
             , nextCursor = Nothing
             , state = ListLoading
             , wanted = wanted
+            , fromSearch = fromSearch
             }
     in
     ( { model | page = PostsPage, blog = Just blogState, requestCount = number, message = "" }
@@ -490,7 +736,7 @@ listEffect requestId source cursor =
 
 savedTitle : Blogs.Types.Source -> Model -> String
 savedTitle source model =
-    case List.filter (\blog -> blog.source == source) model.saved of
+    case List.filter (\blog -> blog.source == source) (model.favorites ++ model.saved) of
         blog :: _ ->
             blog.title
 
@@ -547,6 +793,14 @@ refresh model =
     case model.page of
         BlogsPage ->
             ( model, [] )
+
+        SearchPage ->
+            case model.search of
+                Just state ->
+                    search state.query model
+
+                Nothing ->
+                    ( model, [] )
 
         PostsPage ->
             case model.blog of
@@ -742,6 +996,38 @@ gotHttpRequest requestId result model =
                 Err error ->
                     updatePost number (\post state -> ( { post | body = setImage index (WebViewer.ImageFailed error) post.body }, state, [] )) model
 
+        SearchRequest site number ->
+            case model.search of
+                Just state ->
+                    if state.number == number then
+                        ( { model | search = Just (gotSearch site result state) }, [] )
+
+                    else
+                        ( model, [] )
+
+                Nothing ->
+                    ( model, [] )
+
+
+gotSearch : Blogs.Types.Site -> Result Effect.HttpError Effect.HttpResponse -> SearchState -> SearchState
+gotSearch site result state =
+    let
+        part : Json.Decode.Decoder (List Blogs.Types.Found) -> SearchPart
+        part decoder =
+            case json decoder result of
+                Ok found ->
+                    SearchLoaded found
+
+                Err error ->
+                    SearchFailed error
+    in
+    case site of
+        Blogs.Types.SubstackSite ->
+            { state | substack = part Blogs.Search.decodeSubstack }
+
+        Blogs.Types.MediumSite ->
+            { state | medium = part Blogs.Search.decodeMedium }
+
 
 updateBlog : Int -> (BlogState -> Model -> ( Model, List Effect )) -> Model -> ( Model, List Effect )
 updateBlog number change model =
@@ -817,9 +1103,9 @@ type alias PostList =
 postList : BlogState -> Result Effect.HttpError Effect.HttpResponse -> Result String PostList
 postList blog result =
     case blog.source of
-        Blogs.Types.Substack host ->
+        Blogs.Types.Substack _ ->
             json Blogs.Substack.decodeArchive result
-                |> Result.map (\page -> { title = withoutWww host, posts = page.posts, nextCursor = page.nextCursor })
+                |> Result.map (\page -> { title = blog.title, posts = page.posts, nextCursor = page.nextCursor })
 
         Blogs.Types.Feed _ ->
             text result
@@ -1008,6 +1294,9 @@ gotPicture requestId result model =
         CommentsRequest _ ->
             model
 
+        SearchRequest _ _ ->
+            model
+
 
 {-| Sets the state of the picture at `index`, and of every other one from the same address
 (which was fetched once).
@@ -1083,10 +1372,18 @@ view lazyCache savedPictures windowSize model =
             BlogsPage ->
                 blogsView windowSize model
 
+            SearchPage ->
+                case model.search of
+                    Just state ->
+                        searchView model state
+
+                    Nothing ->
+                        blogsView windowSize model
+
             PostsPage ->
                 case model.blog of
                     Just blog ->
-                        postsView blog
+                        postsView (isFavorite blog.source model) blog
 
                     Nothing ->
                         blogsView windowSize model
@@ -1094,7 +1391,10 @@ view lazyCache savedPictures windowSize model =
             PostPage ->
                 case model.post of
                     Just post ->
-                        postView lazyCache savedPictures post
+                        postView lazyCache
+                            savedPictures
+                            (shownBlog model |> Maybe.map (\blog -> isFavorite blog.source model) |> Maybe.withDefault False)
+                            post
 
                     Nothing ->
                         blogsView windowSize model
@@ -1134,23 +1434,111 @@ blogsView windowSize model =
                   else
                     [ Ui.colorText2 Color.errorColor model.message ]
                  )
-                    ++ (if List.isEmpty model.saved then
-                            [ dimText "Type a blog's address or a post's: astralcodexten.com, name.substack.com, medium.com/@name, or any blog with an RSS feed. Blogs you read are listed here." ]
+                    ++ (if List.isEmpty model.saved && List.isEmpty model.favorites then
+                            [ dimText "Type words to search Substack and Medium, or the address of a blog or a post: astralcodexten.com, name.substack.com, medium.com/@name, or any blog with an RSS feed. Blogs you read are listed here." ]
 
                         else
-                            List.indexedMap
-                                (\index blog ->
-                                    Ui.rowFromRight
-                                        gap
-                                        [ button (Blogs.Types.SavedBlogButton index) blog.title
-                                        , button (Blogs.Types.RemoveBlogButton index) "Remove"
-                                        ]
-                                )
-                                model.saved
+                            savedRows model
                        )
                 )
             )
         ]
+
+
+{-| The favorite blogs, then the other ones read before.
+-}
+savedRows : Model -> List (Ui.TargetSize -> Ui.Element UiId)
+savedRows model =
+    let
+        others : List (Ui.TargetSize -> Ui.Element UiId)
+        others =
+            List.indexedMap Tuple.pair model.saved
+                |> List.filter (\( _, blog ) -> not (isFavorite blog.source model))
+                |> List.map
+                    (\( index, blog ) ->
+                        Ui.rowFromRight
+                            gap
+                            [ button (Blogs.Types.SavedBlogButton index) blog.title
+                            , button (Blogs.Types.SavedFavoriteButton index) "Favorite"
+                            , button (Blogs.Types.RemoveBlogButton index) "Remove"
+                            ]
+                    )
+    in
+    (if List.isEmpty model.favorites then
+        []
+
+     else
+        dimText "Favorites"
+            :: List.indexedMap
+                (\index blog ->
+                    Ui.rowFromRight
+                        gap
+                        [ button (Blogs.Types.FavoriteButton index) blog.title
+                        , button (Blogs.Types.UnfavoriteButton index) "Unfavorite"
+                        ]
+                )
+                model.favorites
+    )
+        ++ (if List.isEmpty others then
+                []
+
+            else
+                dimText "Read before" :: others
+           )
+
+
+searchView : Model -> SearchState -> Ui.TargetSize -> Ui.Element UiId
+searchView model state =
+    Ui.columnFromTop
+        gap
+        [ header
+            [ button Blogs.Types.BlogsButton "< Blogs", button Blogs.Types.RefreshButton "Refresh" ]
+            ("Search: " ++ state.query)
+        , Ui.viewport2
+            (UiId.Blogs (Blogs.Types.SearchViewport state.number))
+            (Ui.column2
+                gap
+                (dimText "Substack"
+                    :: foundRows model Blogs.Types.SubstackSite state.substack
+                    ++ (dimText "Medium" :: foundRows model Blogs.Types.MediumSite state.medium)
+                )
+            )
+        ]
+
+
+foundRows : Model -> Blogs.Types.Site -> SearchPart -> List (Ui.TargetSize -> Ui.Element UiId)
+foundRows model site part =
+    case part of
+        SearchLoading ->
+            [ dimText "Searching..." ]
+
+        SearchFailed error ->
+            [ Ui.customText2 Sprite.Small [ plain Color.errorColor Sprite.Regular error ] ]
+
+        SearchLoaded [] ->
+            [ dimText "No blogs found." ]
+
+        SearchLoaded found ->
+            List.indexedMap
+                (\index blog ->
+                    Ui.rowFromRight
+                        gap
+                        [ titledRow (Blogs.Types.FoundButton site index) blog.title blog.about
+                        , button
+                            (Blogs.Types.FoundFavoriteButton site index)
+                            (favoriteLabel (isFavorite blog.source model))
+                        ]
+                )
+                found
+
+
+favoriteLabel : Bool -> String
+favoriteLabel favorite =
+    if favorite then
+        "Unfavorite"
+
+    else
+        "Favorite"
 
 
 dimText : String -> Ui.TargetSize -> Ui.Element UiId
@@ -1163,12 +1551,22 @@ plain color style string =
     { text = string, color = color, font = Sprite.Sans style, decorations = [], link = Nothing }
 
 
-postsView : BlogState -> Ui.TargetSize -> Ui.Element UiId
-postsView blog =
+postsView : Bool -> BlogState -> Ui.TargetSize -> Ui.Element UiId
+postsView favorite blog =
     Ui.columnFromTop
         gap
         [ header
-            [ button Blogs.Types.BlogsButton "< Blogs", button Blogs.Types.RefreshButton "Refresh" ]
+            ((if blog.fromSearch then
+                [ button Blogs.Types.SearchButton "< Search" ]
+
+              else
+                []
+             )
+                ++ [ button Blogs.Types.BlogsButton "< Blogs"
+                   , button Blogs.Types.RefreshButton "Refresh"
+                   , button Blogs.Types.ShownFavoriteButton (favoriteLabel favorite)
+                   ]
+            )
             blog.title
         , Ui.viewport2
             (UiId.Blogs (Blogs.Types.PostsViewport blog.opened))
@@ -1199,8 +1597,15 @@ postsView blog =
 -}
 postRow : Int -> Blogs.Types.Post -> Ui.TargetSize -> Ui.Element UiId
 postRow index post =
+    titledRow (Blogs.Types.PostButton index) post.title (aboutText post)
+
+
+{-| A button of a title with a dim line under it.
+-}
+titledRow : Blogs.Types.UiId -> String -> String -> Ui.TargetSize -> Ui.Element UiId
+titledRow id title under =
     Ui.customButton2
-        { id = UiId.Blogs (Blogs.Types.PostButton index)
+        { id = UiId.Blogs id
         , pad = Ui.padXY 0 4
         , inFront = []
         , style = Ui.NoBorderOrFill
@@ -1208,8 +1613,8 @@ postRow index post =
         }
         (Ui.customText2
             Sprite.Small
-            [ plain Color.textColor Sprite.Bold post.title
-            , plain Color.dimTextColor Sprite.Regular ("\n" ++ aboutText post)
+            [ plain Color.textColor Sprite.Bold title
+            , plain Color.dimTextColor Sprite.Regular ("\n" ++ under)
             ]
         )
 
@@ -1253,8 +1658,8 @@ aboutText post =
         |> String.join ", "
 
 
-postView : Ui.LazyCache UiId -> SavedPictures.Model -> PostState -> Ui.TargetSize -> Ui.Element UiId
-postView lazyCache savedPictures state =
+postView : Ui.LazyCache UiId -> SavedPictures.Model -> Bool -> PostState -> Ui.TargetSize -> Ui.Element UiId
+postView lazyCache savedPictures favorite state =
     let
         title : String
         title =
@@ -1263,7 +1668,10 @@ postView lazyCache savedPictures state =
     Ui.columnFromTop
         gap
         [ header
-            [ button Blogs.Types.PostsButton "< Posts", button Blogs.Types.RefreshButton "Refresh" ]
+            [ button Blogs.Types.PostsButton "< Posts"
+            , button Blogs.Types.RefreshButton "Refresh"
+            , button Blogs.Types.ShownFavoriteButton (favoriteLabel favorite)
+            ]
             title
         , Ui.viewport2
             (UiId.Blogs (Blogs.Types.PostViewport state.number))

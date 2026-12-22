@@ -562,7 +562,7 @@ field_Blogs_Blog put value i =
 
 
 tree_Blogs_BlogState put value =
-    ModelTree.record [ "number", "opened", "source", "title", "posts", "nextCursor", "state", "wanted" ] (field_Blogs_BlogState put value)
+    ModelTree.record [ "number", "opened", "source", "title", "posts", "nextCursor", "state", "wanted", "fromSearch" ] (field_Blogs_BlogState put value)
 
 
 field_Blogs_BlogState put value i =
@@ -588,8 +588,11 @@ field_Blogs_BlogState put value i =
         6 ->
             tree_Blogs_ListState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
 
-        _ ->
+        7 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | wanted = x })) value.wanted
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fromSearch = x })) value.fromSearch
 
 
 tree_Blogs_BodyState put value =
@@ -711,7 +714,7 @@ choose_Blogs_ListState put i =
 
 
 tree_Blogs_Model put value =
-    ModelTree.record [ "saved", "page", "blog", "post", "requestCount", "message" ] (field_Blogs_Model put value)
+    ModelTree.record [ "saved", "favorites", "search", "page", "blog", "post", "requestCount", "message" ] (field_Blogs_Model put value)
 
 
 field_Blogs_Model put value i =
@@ -720,15 +723,21 @@ field_Blogs_Model put value i =
             ModelTree.list tree_Blogs_Blog (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         1 ->
-            tree_Blogs_Page (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
+            ModelTree.list tree_Blogs_Blog (ModelTree.Put (\x -> ModelTree.apply put { value | favorites = x })) value.favorites
 
         2 ->
-            ModelTree.maybe tree_Blogs_BlogState (ModelTree.Put (\x -> ModelTree.apply put { value | blog = x })) value.blog
+            ModelTree.maybe tree_Blogs_SearchState (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
 
         3 ->
-            ModelTree.maybe tree_Blogs_PostState (ModelTree.Put (\x -> ModelTree.apply put { value | post = x })) value.post
+            tree_Blogs_Page (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
 
         4 ->
+            ModelTree.maybe tree_Blogs_BlogState (ModelTree.Put (\x -> ModelTree.apply put { value | blog = x })) value.blog
+
+        5 ->
+            ModelTree.maybe tree_Blogs_PostState (ModelTree.Put (\x -> ModelTree.apply put { value | post = x })) value.post
+
+        6 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
 
         _ ->
@@ -740,6 +749,9 @@ tree_Blogs_Page put value =
         Blogs.BlogsPage ->
             ModelTree.variant "BlogsPage" 0 ModelTree.noChild names_Blogs_Page (choose_Blogs_Page put)
 
+        Blogs.SearchPage ->
+            ModelTree.variant "SearchPage" 0 ModelTree.noChild names_Blogs_Page (choose_Blogs_Page put)
+
         Blogs.PostsPage ->
             ModelTree.variant "PostsPage" 0 ModelTree.noChild names_Blogs_Page (choose_Blogs_Page put)
 
@@ -749,6 +761,7 @@ tree_Blogs_Page put value =
 
 names_Blogs_Page =
     [ "BlogsPage"
+    , "SearchPage"
     , "PostsPage"
     , "PostPage"
     ]
@@ -760,6 +773,9 @@ choose_Blogs_Page put i =
             ModelTree.apply put Blogs.BlogsPage
 
         1 ->
+            ModelTree.apply put Blogs.SearchPage
+
+        2 ->
             ModelTree.apply put Blogs.PostsPage
 
         _ ->
@@ -791,6 +807,58 @@ field_Blogs_PostState put value i =
             tree_Blogs_CommentsState (ModelTree.Put (\x -> ModelTree.apply put { value | comments = x })) value.comments
 
 
+tree_Blogs_SearchPart put value =
+    case value of
+        Blogs.SearchLoading ->
+            ModelTree.variant "SearchLoading" 0 (args_Blogs_SearchPart put value) names_Blogs_SearchPart (choose_Blogs_SearchPart put)
+
+        Blogs.SearchLoaded _ ->
+            ModelTree.variant "SearchLoaded" 1 (args_Blogs_SearchPart put value) names_Blogs_SearchPart (choose_Blogs_SearchPart put)
+
+        Blogs.SearchFailed _ ->
+            ModelTree.variant "SearchFailed" 1 (args_Blogs_SearchPart put value) names_Blogs_SearchPart (choose_Blogs_SearchPart put)
+
+
+args_Blogs_SearchPart put value i =
+    case value of
+        Blogs.SearchLoading ->
+            ModelTree.noChild i
+
+        Blogs.SearchLoaded a0 ->
+            ModelTree.list tree_Blogs_Types_Found (ModelTree.Put (\new -> ModelTree.apply put (Blogs.SearchLoaded new))) a0
+
+        Blogs.SearchFailed a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Blogs.SearchFailed new))) a0
+
+
+names_Blogs_SearchPart =
+    [ "SearchLoading"
+    ]
+
+
+choose_Blogs_SearchPart put _ =
+    ModelTree.apply put Blogs.SearchLoading
+
+
+tree_Blogs_SearchState put value =
+    ModelTree.record [ "number", "query", "substack", "medium" ] (field_Blogs_SearchState put value)
+
+
+field_Blogs_SearchState put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | query = x })) value.query
+
+        2 ->
+            tree_Blogs_SearchPart (ModelTree.Put (\x -> ModelTree.apply put { value | substack = x })) value.substack
+
+        _ ->
+            tree_Blogs_SearchPart (ModelTree.Put (\x -> ModelTree.apply put { value | medium = x })) value.medium
+
+
 tree_Blogs_Types_Comment put value =
     case value of
         Blogs.Types.Comment _ ->
@@ -801,6 +869,22 @@ args_Blogs_Types_Comment put value i =
     case value of
         Blogs.Types.Comment a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "index", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | index = x1 })) value1.index ), ( "author", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | author = x1 })) value1.author ), ( "date", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | date = x1 })) value1.date ), ( "likes", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | likes = x1 })) value1.likes ), ( "content", \() -> ModelTree.list tree_WebViewer_Types_Span (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | content = x1 })) value1.content ), ( "children", \() -> ModelTree.list tree_Blogs_Types_Comment (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | children = x1 })) value1.children ), ( "descendants", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | descendants = x1 })) value1.descendants ), ( "isExpanded", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | isExpanded = x1 })) value1.isExpanded ), ( "indentsReplies", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | indentsReplies = x1 })) value1.indentsReplies ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.Comment new))) a0
+
+
+tree_Blogs_Types_Found put value =
+    ModelTree.record [ "title", "source", "about" ] (field_Blogs_Types_Found put value)
+
+
+field_Blogs_Types_Found put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        1 ->
+            tree_Blogs_Types_Source (ModelTree.Put (\x -> ModelTree.apply put { value | source = x })) value.source
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | about = x })) value.about
 
 
 tree_Blogs_Types_Post put value =
@@ -841,6 +925,30 @@ field_Blogs_Types_Post put value i =
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | html = x })) value.html
+
+
+tree_Blogs_Types_Site put value =
+    case value of
+        Blogs.Types.SubstackSite ->
+            ModelTree.variant "SubstackSite" 0 ModelTree.noChild names_Blogs_Types_Site (choose_Blogs_Types_Site put)
+
+        Blogs.Types.MediumSite ->
+            ModelTree.variant "MediumSite" 0 ModelTree.noChild names_Blogs_Types_Site (choose_Blogs_Types_Site put)
+
+
+names_Blogs_Types_Site =
+    [ "SubstackSite"
+    , "MediumSite"
+    ]
+
+
+choose_Blogs_Types_Site put i =
+    case i of
+        0 ->
+            ModelTree.apply put Blogs.Types.SubstackSite
+
+        _ ->
+            ModelTree.apply put Blogs.Types.MediumSite
 
 
 tree_Blogs_Types_Source put value =
@@ -887,6 +995,27 @@ tree_Blogs_Types_UiId put value =
         Blogs.Types.RemoveBlogButton _ ->
             ModelTree.variant "RemoveBlogButton" 1 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
 
+        Blogs.Types.SavedFavoriteButton _ ->
+            ModelTree.variant "SavedFavoriteButton" 1 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
+
+        Blogs.Types.FavoriteButton _ ->
+            ModelTree.variant "FavoriteButton" 1 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
+
+        Blogs.Types.UnfavoriteButton _ ->
+            ModelTree.variant "UnfavoriteButton" 1 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
+
+        Blogs.Types.ShownFavoriteButton ->
+            ModelTree.variant "ShownFavoriteButton" 0 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
+
+        Blogs.Types.FoundButton _ _ ->
+            ModelTree.variant "FoundButton" 2 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
+
+        Blogs.Types.FoundFavoriteButton _ _ ->
+            ModelTree.variant "FoundFavoriteButton" 2 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
+
+        Blogs.Types.SearchButton ->
+            ModelTree.variant "SearchButton" 0 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
+
         Blogs.Types.PostButton _ ->
             ModelTree.variant "PostButton" 1 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
 
@@ -898,6 +1027,9 @@ tree_Blogs_Types_UiId put value =
 
         Blogs.Types.BlogsViewport ->
             ModelTree.variant "BlogsViewport" 0 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
+
+        Blogs.Types.SearchViewport _ ->
+            ModelTree.variant "SearchViewport" 1 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
 
         Blogs.Types.PostsViewport _ ->
             ModelTree.variant "PostsViewport" 1 (args_Blogs_Types_UiId put value) names_Blogs_Types_UiId (choose_Blogs_Types_UiId put)
@@ -932,6 +1064,37 @@ args_Blogs_Types_UiId put value i =
         Blogs.Types.RemoveBlogButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.RemoveBlogButton new))) a0
 
+        Blogs.Types.SavedFavoriteButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.SavedFavoriteButton new))) a0
+
+        Blogs.Types.FavoriteButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.FavoriteButton new))) a0
+
+        Blogs.Types.UnfavoriteButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.UnfavoriteButton new))) a0
+
+        Blogs.Types.ShownFavoriteButton ->
+            ModelTree.noChild i
+
+        Blogs.Types.FoundButton a0 a1 ->
+            case i of
+                0 ->
+                    tree_Blogs_Types_Site (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.FoundButton new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.FoundButton a0 new))) a1
+
+        Blogs.Types.FoundFavoriteButton a0 a1 ->
+            case i of
+                0 ->
+                    tree_Blogs_Types_Site (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.FoundFavoriteButton new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.FoundFavoriteButton a0 new))) a1
+
+        Blogs.Types.SearchButton ->
+            ModelTree.noChild i
+
         Blogs.Types.PostButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.PostButton new))) a0
 
@@ -943,6 +1106,9 @@ args_Blogs_Types_UiId put value i =
 
         Blogs.Types.BlogsViewport ->
             ModelTree.noChild i
+
+        Blogs.Types.SearchViewport a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.SearchViewport new))) a0
 
         Blogs.Types.PostsViewport a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Blogs.Types.PostsViewport new))) a0
@@ -958,6 +1124,8 @@ names_Blogs_Types_UiId =
     , "PostsButton"
     , "RefreshButton"
     , "MorePostsButton"
+    , "ShownFavoriteButton"
+    , "SearchButton"
     , "Link"
     , "BlogsViewport"
     ]
@@ -984,6 +1152,12 @@ choose_Blogs_Types_UiId put i =
             ModelTree.apply put Blogs.Types.MorePostsButton
 
         6 ->
+            ModelTree.apply put Blogs.Types.ShownFavoriteButton
+
+        7 ->
+            ModelTree.apply put Blogs.Types.SearchButton
+
+        8 ->
             ModelTree.apply put Blogs.Types.Link
 
         _ ->
