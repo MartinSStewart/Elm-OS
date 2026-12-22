@@ -23,6 +23,7 @@ module Network exposing
     , onTextInput
     , passwordId
     , passwordStyle
+    , programStarted
     , reconnect
     , typedPassword
     , view
@@ -96,6 +97,8 @@ type alias WifiNetwork =
 
 type WifiState
     = Idle
+      -- Idle since the Disconnect button: saved networks aren't joined by themselves.
+    | DisconnectedByUser
     | Connecting
     | Dhcp
     | Connected
@@ -149,11 +152,40 @@ gotScan networks network =
     { network | networks = networks, scanning = False }
 
 
-{-| `passwordText` is what is typed in the password box, if it has been typed in.
+gotStatus : WifiStatus -> Network -> Network
+gotStatus status network =
+    { network
+        | wifiStatus =
+            if status.state == Idle && network.wifiStatus.state == DisconnectedByUser then
+                -- The host doesn't tell why it is idle.
+                { status | state = DisconnectedByUser }
+
+            else
+                status
+    }
+
+
+{-| A program starts, as after a restart: saved networks are joined by themselves again.
 -}
-gotStatus : Maybe String -> WifiStatus -> Network -> Network
-gotStatus passwordText status network =
-    { network | wifiStatus = status, savedWifiPasswords = savePassword passwordText status network }
+programStarted : Network -> Network
+programStarted network =
+    let
+        status : WifiStatus
+        status =
+            network.wifiStatus
+    in
+    if status.state == DisconnectedByUser then
+        { network | wifiStatus = { status | state = Idle } }
+
+    else
+        network
+
+
+{-| The user disconnects. The host then says it is idle, which `gotStatus` takes into account.
+-}
+disconnect : Network -> Network
+disconnect network =
+    { network | wifiStatus = { state = DisconnectedByUser, ssid = network.wifiStatus.ssid, ip = Nothing, error = "" } }
 
 
 gotWired : List WiredLink -> Network -> Network
@@ -175,7 +207,7 @@ select ssid network =
             Just
                 { network
                     | selected =
-                        if Just head == network.selected then
+                        if Just ssid == Maybe.map .ssid network.selected then
                             Nothing
 
                         else
@@ -186,11 +218,13 @@ select ssid network =
             Nothing
 
 
+{-| Whether the network picked needs its password typed: it isn't saved.
+-}
 selectedNeedsPassword : Network -> Bool
 selectedNeedsPassword network =
     case network.selected of
         Just selected ->
-            needsPassword selected
+            needsPassword selected && usablePassword selected.ssid network == Nothing
 
         Nothing ->
             False
@@ -201,38 +235,28 @@ toggleShowPassword network =
     { network | showPassword = not network.showPassword }
 
 
-{-| Once a network the user picked is joined, its password is kept, so it can be
-joined again without asking (`reconnect`).
+{-| The saved password to join a network with, unless the network has just refused it.
 -}
-savePassword : Maybe String -> WifiStatus -> Network -> SeqDict Network.Types.Ssid Network.Wpa2Password.Wpa2Password
-savePassword passwordText status network =
-    case network.selected of
-        Just selected ->
-            if status.state == Connected && selected.ssid == status.ssid then
-                if needsPassword selected then
-                    case Maybe.map Network.Wpa2Password.fromString passwordText of
-                        Just (Ok ok) ->
-                            SeqDict.insert selected.ssid ok network.savedWifiPasswords
+usablePassword : Network.Types.Ssid -> Network -> Maybe Network.Wpa2Password.Wpa2Password
+usablePassword ssid network =
+    if network.wifiStatus.ssid == ssid && passwordRefused network.wifiStatus then
+        Nothing
 
-                        Just (Err _) ->
-                            SeqDict.remove selected.ssid network.savedWifiPasswords
+    else
+        SeqDict.get ssid network.savedWifiPasswords
 
-                        Nothing ->
-                            SeqDict.remove selected.ssid network.savedWifiPasswords
 
-                else
-                    SeqDict.remove selected.ssid network.savedWifiPasswords
-
-            else
-                network.savedWifiPasswords
-
-        Nothing ->
-            network.savedWifiPasswords
+{-| The error is the host's (host/init/src/net/mod.rs).
+-}
+passwordRefused : WifiStatus -> Bool
+passwordRefused status =
+    status.state == Failed && String.toLower status.error == "wrong password"
 
 
 {-| After a scan, while wifi is idle (as after a restart), join the strongest network
-there is a saved password for. Not after a failure: a saved password that has stopped
-working would be tried again after every scan, every 30 seconds.
+there is a saved password for. Also after failing to join a saved network, or losing it
+(out of its range, say), but not when its password was refused: that would be tried
+again after every scan, every 30 seconds. Nor after the user disconnected.
 -}
 reconnect : Network -> Maybe ( Network, Effect )
 reconnect network =
@@ -243,10 +267,31 @@ reconnect network =
                 (\n -> SeqDict.get n.ssid network.savedWifiPasswords |> Maybe.map (Tuple.pair n))
                 network.networks
                 |> List.sortBy (\( n, _ ) -> negate n.signal)
+
+        mayJoin : Bool
+        mayJoin =
+            case network.wifiStatus.state of
+                Idle ->
+                    True
+
+                Failed ->
+                    usablePassword network.wifiStatus.ssid network /= Nothing
+
+                DisconnectedByUser ->
+                    False
+
+                Connecting ->
+                    False
+
+                Dhcp ->
+                    False
+
+                Connected ->
+                    False
     in
     case known of
         ( strongest, password ) :: _ ->
-            if network.wifiStatus.state == Idle then
+            if mayJoin then
                 Just
                     ( { network | wifiStatus = { state = Connecting, ssid = strongest.ssid, ip = Nothing, error = "" } }
                     , Effect.WifiConnect { ssid = strongest.ssid, password = Just password }
@@ -259,28 +304,37 @@ reconnect network =
             Nothing
 
 
-{-| Joins the picked network, with what is typed in the password box (`passwordText`).
-It asks the host to when there is a password that can be used, or none is needed.
+{-| Joins the picked network, with its saved password or else what is typed in the password
+box (`passwordText`), which is saved. It asks the host to when there is a password that can
+be used, or none is needed.
 -}
 connect : Maybe String -> Network -> ( Network, List Effect )
 connect passwordText network =
     case network.selected of
         Just selected ->
+            let
+                join : Maybe Network.Wpa2Password.Wpa2Password -> Network -> ( Network, List Effect )
+                join password network2 =
+                    ( { network2
+                        | wifiStatus = { state = Connecting, ssid = selected.ssid, ip = Nothing, error = "" }
+                      }
+                    , [ Effect.WifiConnect { ssid = selected.ssid, password = password } ]
+                    )
+            in
             if needsPassword selected then
-                case passwordText of
-                    Just text ->
-                        case Network.Wpa2Password.fromString text of
+                case usablePassword selected.ssid network of
+                    Just password ->
+                        join (Just password) network
+
+                    Nothing ->
+                        case Network.Wpa2Password.fromString (Maybe.withDefault "" passwordText) of
                             Ok password ->
-                                ( { network
-                                    | wifiStatus =
-                                        { state = Connecting
-                                        , ssid = selected.ssid
-                                        , ip = Nothing
-                                        , error = ""
-                                        }
-                                  }
-                                , [ Effect.WifiConnect { ssid = selected.ssid, password = Just password } ]
-                                )
+                                join
+                                    (Just password)
+                                    { network
+                                        | savedWifiPasswords =
+                                            SeqDict.insert selected.ssid password network.savedWifiPasswords
+                                    }
 
                             Err error ->
                                 ( { network
@@ -289,13 +343,8 @@ connect passwordText network =
                                 , []
                                 )
 
-                    Nothing ->
-                        ( network, [] )
-
             else
-                ( { network | wifiStatus = { state = Connecting, ssid = selected.ssid, ip = Nothing, error = "" } }
-                , [ Effect.WifiConnect { ssid = selected.ssid, password = Nothing } ]
-                )
+                join Nothing network
 
         Nothing ->
             ( network, [] )
@@ -335,7 +384,7 @@ type OutMsg
     | -- Join a network (the host effects). Wifi is about to go or change networks, so
       -- what needed it (the weather) goes too, unless a cable keeps the computer online.
       Connect (List Effect)
-    | -- The password box takes the keys.
+    | -- The password box takes the keys, empty.
       TypePassword
     | LeavePassword
 
@@ -383,7 +432,47 @@ onClick event id model =
             ( model, NoOutMsg )
 
         Network.Types.DisconnectButton ->
-            ( model, Disconnect )
+            ( disconnect model, Disconnect )
+
+        Network.Types.ForgetButton ->
+            case model.selected of
+                Just selected ->
+                    ( { model | savedWifiPasswords = SeqDict.remove selected.ssid model.savedWifiPasswords }
+                    , if isJoined selected.ssid model then
+                        NoOutMsg
+
+                      else
+                        TypePassword
+                    )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+
+{-| Whether this is the network wifi is on, or joining.
+-}
+isJoined : Network.Types.Ssid -> Network -> Bool
+isJoined ssid network =
+    (network.wifiStatus.ssid == ssid)
+        && (case network.wifiStatus.state of
+                Idle ->
+                    False
+
+                DisconnectedByUser ->
+                    False
+
+                Failed ->
+                    False
+
+                Connecting ->
+                    True
+
+                Dhcp ->
+                    True
+
+                Connected ->
+                    True
+           )
 
 
 {-| Enter in the password box connects.
@@ -508,6 +597,9 @@ rows passwordValid model =
                         Idle ->
                             Ui.text2 "Not connected. Pick a network:"
 
+                        DisconnectedByUser ->
+                            Ui.text2 "Disconnected. Pick a network:"
+
                         Connecting ->
                             Ui.ellipsisText2 { color = Color.textColor, font = sans } ("Joining " ++ ssid ++ "…")
 
@@ -517,14 +609,13 @@ rows passwordValid model =
                         Connected ->
                             Ui.rowFromRight
                                 0
-                                [ Ui.ellipsisText2
-                                    { color = connectedColor, font = sans }
+                                [ Ui.colorText2
+                                    connectedColor
                                     ("Connected to "
                                         ++ ssid
-                                        ++ ", "
                                         ++ (case status.ip of
                                                 Just ip ->
-                                                    Network.Ipv4.toString ip
+                                                    ", " ++ Network.Ipv4.toString ip
 
                                                 Nothing ->
                                                     ""
@@ -579,15 +670,12 @@ joinRows : Bool -> Network -> Ui.TargetSize -> Ui.Element UiId
 joinRows passwordValid model =
     case model.selected of
         Just selected ->
-            if
-                selected.ssid
-                    == model.wifiStatus.ssid
-                    && model.wifiStatus.state
-                    /= Idle
-                    && model.wifiStatus.state
-                    /= Failed
-            then
-                Ui.fixed2 Ui.empty
+            if isJoined selected.ssid model then
+                if SeqDict.member selected.ssid model.savedWifiPasswords then
+                    Ui.row2 4 [ forgetButton ]
+
+                else
+                    Ui.fixed2 Ui.empty
 
             else if selected.security == Enterprise || selected.security == Wep || selected.security == Wpa3 then
                 Ui.colorText2 Color.errorColor "That kind of network isn't supported yet"
@@ -595,7 +683,7 @@ joinRows passwordValid model =
             else
                 Ui.column2
                     4
-                    [ if needsPassword selected then
+                    [ if selectedNeedsPassword model then
                         Ui.row
                             6
                             [ -- lined up with the text in the box, which is inset by its pad
@@ -615,16 +703,25 @@ joinRows passwordValid model =
 
                       else
                         Ui.fixed2 Ui.empty
-                    , Ui.button2
-                        { id = uiId Network.Types.ConnectButton, pad = small }
-                        (Ui.ellipsisText2
-                            { color = Color.textColor, font = sans }
-                            ("Connect to " ++ Network.Types.ssidToString selected.ssid)
+                    , Ui.row2
+                        4
+                        (Ui.button2 { id = uiId Network.Types.ConnectButton, pad = small } (Ui.text2 "Connect")
+                            :: (if needsPassword selected && not (selectedNeedsPassword model) then
+                                    [ forgetButton ]
+
+                                else
+                                    []
+                               )
                         )
                     ]
 
         Nothing ->
             Ui.fixed2 Ui.empty
+
+
+forgetButton : Ui.TargetSize -> Ui.Element UiId
+forgetButton =
+    Ui.button2 { id = uiId Network.Types.ForgetButton, pad = small } (Ui.text2 "Forget password")
 
 
 {-| The password box: town-collab's text input, showing dots unless "Show" is on.
@@ -718,6 +815,9 @@ networkRow passwordValid model network =
         label =
             if connectedHere then
                 "connected"
+
+            else if usablePassword network.ssid model /= Nothing then
+                "saved"
 
             else
                 case network.security of

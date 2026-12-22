@@ -13,6 +13,7 @@ import Network.Types
 import Network.Wpa2Password
 import SeqDict
 import Test exposing (Test)
+import TestEvent
 import Unsafe
 
 
@@ -78,6 +79,17 @@ status state ssid =
     HostMessage.WifiStatus { state = state, ssid = Network.Types.stringToSsid ssid, ip = Nothing, error = "" }
 
 
+refused : String -> HostMessage.ToElm
+refused ssid =
+    HostMessage.WifiStatus
+        { state = Network.Failed, ssid = Network.Types.stringToSsid ssid, ip = Nothing, error = "Wrong password" }
+
+
+home : Network.Types.Ssid
+home =
+    Network.Types.stringToSsid "Home"
+
+
 suite : Test
 suite =
     Test.describe "Wifi"
@@ -88,12 +100,69 @@ suite =
                     |> connects
                     |> Expect.equal [ "Home password" ]
             )
-        , Test.test "after a failure, scans don't try again"
+        , Test.test "after losing a saved network, a scan joins again"
             (\_ ->
                 run [ status Network.Failed "Home", scan ] saved
                     |> Tuple.second
                     |> connects
+                    |> Expect.equal [ "Home password" ]
+            )
+        , Test.test "after a saved password was refused, scans don't try it again"
+            (\_ ->
+                run [ refused "Home", scan ] saved
+                    |> Tuple.second
+                    |> connects
                     |> Expect.equal []
+            )
+        , Test.test "after failing to join a network that isn't saved, scans don't join another"
+            (\_ ->
+                run [ status Network.Failed "Cafe", scan ] saved
+                    |> Tuple.second
+                    |> connects
+                    |> Expect.equal []
+            )
+        , Test.test "after Disconnect, scans don't join again, until a program starts"
+            (\_ ->
+                let
+                    disconnected : Network
+                    disconnected =
+                        saved.network
+                            |> Network.gotStatus { state = Network.Connected, ssid = home, ip = Nothing, error = "" }
+                            |> Network.onClick TestEvent.event Network.Types.DisconnectButton
+                            |> Tuple.first
+                            |> Network.gotStatus { state = Network.Idle, ssid = Network.Types.stringToSsid "", ip = Nothing, error = "" }
+                            |> Network.gotScan [ { ssid = home, signal = -40, security = Network.Wpa } ]
+                in
+                [ disconnected, Network.programStarted disconnected ]
+                    |> List.map (\network -> Network.reconnect network /= Nothing)
+                    |> Expect.equal [ False, True ]
+            )
+        , Test.test "picking the network it is on doesn't forget its password"
+            (\_ ->
+                run [ status Network.Connected "Home", scan ] saved
+                    |> Tuple.first
+                    |> .network
+                    |> Network.onClick TestEvent.event (Network.Types.NetworkButton home)
+                    |> Tuple.first
+                    |> Network.gotStatus { state = Network.Connected, ssid = home, ip = Nothing, error = "" }
+                    |> .savedWifiPasswords
+                    |> SeqDict.member home
+                    |> Expect.equal True
+            )
+        , Test.test "a saved network is joined without typing its password"
+            (\_ ->
+                run [ status Network.Idle "" ] saved
+                    |> Tuple.first
+                    |> .network
+                    |> Network.gotScan [ { ssid = home, signal = -40, security = Network.Wpa } ]
+                    |> Network.onClick TestEvent.event (Network.Types.NetworkButton home)
+                    |> Tuple.first
+                    |> Network.onClick TestEvent.event Network.Types.ConnectButton
+                    |> Tuple.second
+                    |> Expect.equal
+                        (Network.Connect
+                            [ Effect.WifiConnect { ssid = home, password = Just (Unsafe.wpa2Password "password") } ]
+                        )
             )
         , Test.test "while connected, scans don't join anything"
             (\_ ->

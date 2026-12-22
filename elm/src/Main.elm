@@ -1683,7 +1683,7 @@ step event unnoted =
             reconnect { model | network = Network.gotScan networks model.network }
 
         WifiStatus status ->
-            whenOnline model { model | network = Network.gotStatus (Network.typedPassword model.uiState) status model.network }
+            whenOnline model { model | network = Network.gotStatus status model.network }
 
         WiredLinks links ->
             whenOnline model { model | network = Network.gotWired links model.network }
@@ -1700,6 +1700,7 @@ step event unnoted =
                 , code = code
                 , uiState = Code.reloadShown model.uiState code
                 , install = Install.programStarted model.install
+                , network = Network.programStarted model.network
               }
             , -- Also to know whether Elm OS started from the USB stick (Install.fromUsbStick).
               Effect.ListDisks
@@ -1794,9 +1795,7 @@ step event unnoted =
             )
 
 
-{-| After a scan, while wifi is idle (as after a restart), join the strongest network
-there is a saved password for. Not after a failure: a saved password that has stopped
-working would be tried again after every scan, every 30 seconds.
+{-| After a scan, join a saved network if there is reason to (`Network.reconnect`).
 -}
 reconnect : Model -> ( Model, List Effect )
 reconnect model =
@@ -2964,6 +2963,9 @@ dragSelect focus mouse position model =
             model
 
         UiId.Network Network.Types.DisconnectButton ->
+            model
+
+        UiId.Network Network.Types.ForgetButton ->
             model
 
         UiId.Network Network.Types.NetworkListViewport ->
@@ -4299,7 +4301,7 @@ networkApp _ =
                     ( { model | weather = weatherWithoutWifi model }, effects )
 
                 Network.TypePassword ->
-                    focusOn (Just Network.passwordId) model
+                    showText Network.passwordId "" model
 
                 Network.LeavePassword ->
                     focusOn Nothing model
@@ -5156,6 +5158,9 @@ testFacts model uis =
               , Json.Encode.string
                     (case model.network.wifiStatus.state of
                         Network.Idle ->
+                            "idle"
+
+                        Network.DisconnectedByUser ->
                             "idle"
 
                         Network.Connecting ->

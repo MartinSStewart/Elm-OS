@@ -4231,6 +4231,9 @@ tree_Network_WifiState put value =
         Network.Idle ->
             ModelTree.variant "Idle" 0 ModelTree.noChild names_Network_WifiState (choose_Network_WifiState put)
 
+        Network.DisconnectedByUser ->
+            ModelTree.variant "DisconnectedByUser" 0 ModelTree.noChild names_Network_WifiState (choose_Network_WifiState put)
+
         Network.Connecting ->
             ModelTree.variant "Connecting" 0 ModelTree.noChild names_Network_WifiState (choose_Network_WifiState put)
 
@@ -4246,6 +4249,7 @@ tree_Network_WifiState put value =
 
 names_Network_WifiState =
     [ "Idle"
+    , "DisconnectedByUser"
     , "Connecting"
     , "Dhcp"
     , "Connected"
@@ -4259,12 +4263,15 @@ choose_Network_WifiState put i =
             ModelTree.apply put Network.Idle
 
         1 ->
-            ModelTree.apply put Network.Connecting
+            ModelTree.apply put Network.DisconnectedByUser
 
         2 ->
-            ModelTree.apply put Network.Dhcp
+            ModelTree.apply put Network.Connecting
 
         3 ->
+            ModelTree.apply put Network.Dhcp
+
+        4 ->
             ModelTree.apply put Network.Connected
 
         _ ->
@@ -4364,6 +4371,9 @@ tree_Network_Types_UiId put value =
         Network.Types.DisconnectButton ->
             ModelTree.variant "DisconnectButton" 0 (args_Network_Types_UiId put value) names_Network_Types_UiId (choose_Network_Types_UiId put)
 
+        Network.Types.ForgetButton ->
+            ModelTree.variant "ForgetButton" 0 (args_Network_Types_UiId put value) names_Network_Types_UiId (choose_Network_Types_UiId put)
+
         Network.Types.NetworkListViewport ->
             ModelTree.variant "NetworkListViewport" 0 (args_Network_Types_UiId put value) names_Network_Types_UiId (choose_Network_Types_UiId put)
 
@@ -4388,6 +4398,9 @@ args_Network_Types_UiId put value i =
         Network.Types.DisconnectButton ->
             ModelTree.noChild i
 
+        Network.Types.ForgetButton ->
+            ModelTree.noChild i
+
         Network.Types.NetworkListViewport ->
             ModelTree.noChild i
 
@@ -4398,6 +4411,7 @@ names_Network_Types_UiId =
     , "ShowPasswordButton"
     , "ConnectButton"
     , "DisconnectButton"
+    , "ForgetButton"
     , "NetworkListViewport"
     ]
 
@@ -4418,6 +4432,9 @@ choose_Network_Types_UiId put i =
 
         4 ->
             ModelTree.apply put Network.Types.DisconnectButton
+
+        5 ->
+            ModelTree.apply put Network.Types.ForgetButton
 
         _ ->
             ModelTree.apply put Network.Types.NetworkListViewport
