@@ -1,5 +1,6 @@
 module UiScrollTest exposing (suite)
 
+import Color
 import Coord exposing (Coord)
 import Duration
 import Expect
@@ -7,6 +8,7 @@ import Interned
 import Quantity exposing (Quantity(..))
 import Scroll
 import SeqDict
+import Sprite
 import Test exposing (Test)
 import Time
 import Ui
@@ -181,6 +183,43 @@ suite =
                         Ui.init |> scroll (Scroll.Momentum 500) |> frames 2 |> Ui.stopMomentum
                 in
                 offset (frames 10 stopped) |> Expect.within (Expect.Absolute 1.0e-9) (offset stopped)
+            )
+        , Test.test "the content doesn't draw over the viewport's outline, and isn't moved in by it"
+            (\_ ->
+                let
+                    scale : Units.UiScale
+                    scale =
+                        Units.scaleFor (Quantity 1280)
+
+                    fill : Coord Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.DevicePixels)
+                    fill topLeft bottomRight =
+                        Sprite.rectangle
+                            Color.focusedUiColor
+                            { topLeft = topLeft, bottomRight = bottomRight }
+                            Coord.origin
+                            (Coord.xy 60 1000)
+                            |> Sprite.toDevice scale
+
+                    drawn : List (Sprite.Triangle Units.DevicePixels)
+                    drawn =
+                        Ui.view
+                            Ui.init
+                            (Time.millisToPosix 0)
+                            scale
+                            False
+                            Nothing
+                            (Coord.xy 1280 800)
+                            (Ui.viewport
+                                { id = (), viewportHeight = Units.ui 100 }
+                                (Ui.el
+                                    { pad = Ui.noPadding, style = Ui.FillOnly Color.focusedUiColor }
+                                    (Ui.triangles { size = Coord.xy 60 1000, triangles = [] })
+                                )
+                            )
+                in
+                -- What is drawn last is the content (the scroll bar isn't shown).
+                List.drop (List.length drawn - 2) drawn
+                    |> Expect.equal (fill (Coord.xy 1 1) (Coord.xy 59 99))
             )
         , Test.test "a screenshot keeps the viewport's scroll under an Int id"
             (\_ ->

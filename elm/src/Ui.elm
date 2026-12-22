@@ -2187,7 +2187,9 @@ contentPosition data =
     Coord.xy 0 (round (Quantity.unwrap data.offset))
 
 
-{-| The inside of a viewport at `position`, which its content shows through.
+{-| The inside of a viewport at `position`, which its content shows through: all but the
+outline, so that nothing covers it. The content isn't moved in to make room for the outline (it
+stays lined up with what is above and below the viewport), so its outermost pixels are hidden.
 -}
 viewportInside :
     Coord Units.UiPixels
@@ -2204,6 +2206,12 @@ viewportInside position data child =
             )
             position
     }
+        |> Bounds.shrink (Units.ui viewportOutlineWidth)
+
+
+viewportOutlineWidth : Int
+viewportOutlineWidth =
+    1
 
 
 rowSize : Int -> List (Element id) -> Coord Units.UiPixels
@@ -3912,7 +3920,7 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                         scale
                         viewport3
                         position
-                        (BorderOnly { borderWidth = 1, borderColor = Color.outlineColor })
+                        (BorderOnly { borderWidth = viewportOutlineWidth, borderColor = Color.outlineColor })
                         (viewportSize data child)
                         ++ (case Bounds.intersection viewport3 (viewportInside position data child) of
                                 Just inside ->
@@ -3925,18 +3933,18 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                                         inside
                                         (Coord.plus (contentPosition viewportModel) position)
                                         child
+                                        ++ (Scrollbar.view
+                                                inside
+                                                -- The scroll bar's strip, over the right of the content.
+                                                (Coord.plus (Coord.xy (Coord.xRaw childSize - Scrollbar.width) 0) position)
+                                                (viewportGeometry data.viewportHeight childSize)
+                                                (scrolled viewportModel.offset)
+                                                viewportModel
+                                                |> Sprite.toDevice scale
+                                           )
 
                                 Nothing ->
                                     []
-                           )
-                        ++ (Scrollbar.view
-                                viewport3
-                                -- The scroll bar's strip, over the right of the content.
-                                (Coord.plus (Coord.xy (Coord.xRaw childSize - Scrollbar.width) 0) position)
-                                (viewportGeometry data.viewportHeight childSize)
-                                (scrolled viewportModel.offset)
-                                viewportModel
-                                |> Sprite.toDevice scale
                            )
 
                 Lazy _ _ child ->
