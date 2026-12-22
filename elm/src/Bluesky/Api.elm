@@ -43,6 +43,9 @@ type alias Author =
 
     -- They ask for their posts only to be shown to people who are signed in.
     , signedInOnly : Bool
+
+    -- The whole account is labelled as adult or graphic.
+    , sensitive : Bool
     }
 
 
@@ -364,6 +367,7 @@ decodeAuthor =
                         handle
             , avatar = Maybe.map (\url -> jpeg (String.replace "/img/avatar/" "/img/avatar_thumbnail/" url)) avatar
             , signedInOnly = List.member "!no-unauthenticated" values
+            , sensitive = isSensitive values
             }
         )
         (Json.Decode.field "did" Json.Decode.string)
@@ -513,6 +517,11 @@ decodeQuote =
         ]
 
 
+isSensitive : List String -> Bool
+isSensitive values =
+    List.any (\value -> List.member value sensitiveLabels) values
+
+
 sensitiveLabels : List String
 sensitiveLabels =
     [ "porn", "sexual", "nudity", "graphic-media", "gore", "!hide", "!warn" ]
@@ -538,7 +547,7 @@ decodePost =
             , replies = replies
             , reposts = reposts
             , likes = likes
-            , sensitive = List.any (\value -> List.member value sensitiveLabels) values
+            , sensitive = isSensitive values
             }
         )
         |> andMap (Json.Decode.field "uri" Json.Decode.string)

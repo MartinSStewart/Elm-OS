@@ -18,5 +18,18 @@ type UiId
     | AuthorButton Int
     | ThreadButton Int
     | QuoteButton Int
+    | OptionsButton
+    | OptionsViewport
+      -- Show this account's adult pictures, or an account that asks to be hidden from
+      -- people who aren't signed in: from a post (by its place in the list), the post it
+      -- quotes, or the profile box.
+    | AllowAdultButton Int
+    | ShowAccountButton Int
+    | ShowQuotedButton Int
+    | ProfileAllowAdultButton
+    | ProfileShowButton
+      -- Take an account (by its DID) off one of those lists again.
+    | RemoveAdultButton String
+    | RemoveShownButton String
       -- A link in a text: which one is found from where the mouse is (Ui.linkAt).
     | PostLink

@@ -62,6 +62,14 @@ type alias Model =
 
     -- Counts the screens, requests and pictures, which tells them apart.
     , counter : Int
+
+    -- Accounts (DID to handle) whose adult or graphic pictures are shown, and those
+    -- shown though they ask not to be to people who aren't signed in.
+    , adultAllowed : SeqDict String String
+    , signedOutShown : SeqDict String String
+
+    -- Whether the lists of those accounts are shown in place of the screen.
+    , showOptions : Bool
     }
 
 
@@ -122,6 +130,9 @@ init =
     , back = []
     , pictures = SeqDict.empty
     , counter = 1
+    , adultAllowed = SeqDict.empty
+    , signedOutShown = SeqDict.empty
+    , showOptions = False
     }
 
 
@@ -255,6 +266,45 @@ click event uiId model =
                             ( model, [] )
                 )
 
+        Bluesky.Types.OptionsButton ->
+            ( { model | showOptions = not model.showOptions }, [] )
+
+        Bluesky.Types.OptionsViewport ->
+            ( model, [] )
+
+        Bluesky.Types.AllowAdultButton index ->
+            withEntry index model (\entry -> allowAdult entry.post.author model)
+
+        Bluesky.Types.ShowAccountButton index ->
+            withEntry index model (\entry -> showAccount entry.post.author model)
+
+        Bluesky.Types.ShowQuotedButton index ->
+            withEntry index
+                model
+                (\entry ->
+                    case entry.post.quote of
+                        Just (Bluesky.Api.Quoted quote) ->
+                            showAccount quote.author model
+
+                        Just Bluesky.Api.QuoteUnavailable ->
+                            ( model, [] )
+
+                        Nothing ->
+                            ( model, [] )
+                )
+
+        Bluesky.Types.ProfileAllowAdultButton ->
+            withProfile model (\profile -> allowAdult profile.author model)
+
+        Bluesky.Types.ProfileShowButton ->
+            withProfile model (\profile -> showAccount profile.author model)
+
+        Bluesky.Types.RemoveAdultButton did ->
+            fetchPictures { model | adultAllowed = SeqDict.remove did model.adultAllowed }
+
+        Bluesky.Types.RemoveShownButton did ->
+            fetchPictures { model | signedOutShown = SeqDict.remove did model.signedOutShown }
+
         Bluesky.Types.PostLink ->
             -- Main finds the link under the mouse and gives it to `openLink`.
             ( model, [] )
@@ -268,6 +318,52 @@ withEntry index model change =
 
         Nothing ->
             ( model, [] )
+
+
+withProfile : Model -> (Bluesky.Api.Profile -> ( Model, List Effect )) -> ( Model, List Effect )
+withProfile model change =
+    case model.visit.profile of
+        Just profile ->
+            change profile
+
+        Nothing ->
+            ( model, [] )
+
+
+allowAdult : Bluesky.Api.Author -> Model -> ( Model, List Effect )
+allowAdult author model =
+    fetchPictures { model | adultAllowed = SeqDict.insert author.did author.handle model.adultAllowed }
+
+
+showAccount : Bluesky.Api.Author -> Model -> ( Model, List Effect )
+showAccount author model =
+    fetchPictures { model | signedOutShown = SeqDict.insert author.did author.handle model.signedOutShown }
+
+
+{-| Whether nothing this account wrote is shown.
+-}
+accountHidden : Model -> Bluesky.Api.Author -> Bool
+accountHidden model author =
+    author.signedInOnly && not (SeqDict.member author.did model.signedOutShown)
+
+
+{-| Whether pictures labelled as adult or graphic are left out: `labelled` says whether
+these are.
+-}
+adultHidden : Model -> Bluesky.Api.Author -> Bool -> Bool
+adultHidden model author labelled =
+    (labelled || author.sensitive) && not (SeqDict.member author.did model.adultAllowed)
+
+
+{-| The avatar to show for an account, if any.
+-}
+avatarUrl : Model -> Bluesky.Api.Author -> Maybe String
+avatarUrl model author =
+    if accountHidden model author || adultHidden model author False then
+        Nothing
+
+    else
+        author.avatar
 
 
 {-| A link in a post to a profile or a post, opened here; Nothing for any other.
@@ -337,12 +433,13 @@ goTyped event model =
 open : Bluesky.Api.Screen -> Model -> ( Model, List Effect )
 open screen model =
     if screen == model.visit.screen then
-        refresh model
+        refresh { model | showOptions = False }
 
     else
         load
             { model
-                | visit = newVisit model.counter screen
+                | showOptions = False
+                , visit = newVisit model.counter screen
                 , back = List.take maxBack (model.visit :: model.back)
                 , counter = model.counter + 1
             }
@@ -350,6 +447,15 @@ open screen model =
 
 goBack : Model -> ( Model, List Effect )
 goBack model =
+    if model.showOptions then
+        ( { model | showOptions = False }, [] )
+
+    else
+        goBackAScreen model
+
+
+goBackAScreen : Model -> ( Model, List Effect )
+goBackAScreen model =
     case model.back of
         visit :: back ->
             let
@@ -596,36 +702,27 @@ gotProfile number result visit =
 
 {-| The addresses of the pictures a screen shows, the avatars first.
 -}
-visitPictures : Visit -> { avatars : List String, others : List String }
-visitPictures visit =
+visitPictures : Model -> Visit -> { avatars : List String, others : List String }
+visitPictures model visit =
     let
         shownPosts : List Bluesky.Api.Post
         shownPosts =
-            List.map .post visit.entries |> List.filter (\post -> not post.author.signedInOnly)
-
-        profileAvatar : List String
-        profileAvatar =
-            case visit.profile of
-                Just profile ->
-                    if profile.author.signedInOnly then
-                        []
-
-                    else
-                        List.filterMap identity [ profile.author.avatar ]
-
-                Nothing ->
-                    []
+            List.map .post visit.entries |> List.filter (\post -> not (accountHidden model post.author))
 
         postPictures : Bluesky.Api.Post -> List String
         postPictures post =
-            if post.sensitive then
+            if adultHidden model post.author post.sensitive then
                 []
 
             else
                 List.map .url post.pictures
                     ++ List.filterMap identity [ Maybe.andThen .thumb post.card ]
     in
-    { avatars = profileAvatar ++ List.filterMap (\post -> post.author.avatar) shownPosts
+    { avatars =
+        List.filterMap identity
+            (Maybe.andThen (\profile -> avatarUrl model profile.author) visit.profile
+                :: List.map (\post -> avatarUrl model post.author) shownPosts
+            )
     , others = List.concatMap postPictures shownPosts
     }
 
@@ -642,7 +739,7 @@ fetchPictures model =
                 (\visit ->
                     let
                         pictures =
-                            visitPictures visit
+                            visitPictures model visit
                     in
                     pictures.avatars ++ pictures.others
                 )
@@ -650,7 +747,7 @@ fetchPictures model =
                 |> SeqSet.fromList
 
         shown =
-            visitPictures model.visit
+            visitPictures model model.visit
 
         kept : SeqDict String PictureEntry
         kept =
@@ -695,7 +792,7 @@ setPicture number state model =
 -}
 pixelsFor : String -> Model -> Int
 pixelsFor url model =
-    if List.any (\visit -> List.member url (visitPictures visit).avatars) (model.visit :: model.back) then
+    if List.any (\visit -> List.member url (visitPictures model visit).avatars) (model.visit :: model.back) then
         avatarPixels
 
     else
@@ -798,26 +895,87 @@ view closeApp windowSize model =
                     )
                 , button Bluesky.Types.PopularButton "Popular" Color.textColor
                 , button Bluesky.Types.RefreshButton "Refresh" Color.textColor
+                , button Bluesky.Types.OptionsButton
+                    (if model.showOptions then
+                        "Close options"
+
+                     else
+                        "Options"
+                    )
+                    Color.textColor
                 , status
                 ]
-            , Ui.viewport2
-                (UiId.Bluesky (Bluesky.Types.PostsViewport visit.number))
-                (Ui.column2
-                    postSpacing
-                    ((case visit.profile of
-                        Just profile ->
-                            [ profileView model.pictures profile ]
+            , if model.showOptions then
+                Ui.viewport2
+                    (UiId.Bluesky Bluesky.Types.OptionsViewport)
+                    (optionsView model)
 
-                        Nothing ->
-                            []
-                     )
-                        ++ List.indexedMap (entryView model.pictures) visit.entries
-                        ++ footer visit
+              else
+                Ui.viewport2
+                    (UiId.Bluesky (Bluesky.Types.PostsViewport visit.number))
+                    (Ui.column2
+                        postSpacing
+                        ((case visit.profile of
+                            Just profile ->
+                                [ profileView model profile ]
+
+                            Nothing ->
+                                []
+                         )
+                            ++ List.indexedMap (entryView model) visit.entries
+                            ++ footer visit
+                        )
                     )
-                )
             ]
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
+
+
+{-| The two lists of accounts, each account with a button that takes it off.
+-}
+optionsView : Model -> Ui.TargetSize -> Ui.Element UiId
+optionsView model =
+    Ui.column2
+        postSpacing
+        [ accountList
+            "Adult and graphic pictures are shown for"
+            Bluesky.Types.RemoveAdultButton
+            model.adultAllowed
+        , accountList
+            "Shown though they ask to be hidden from people who aren't signed in"
+            Bluesky.Types.RemoveShownButton
+            model.signedOutShown
+        ]
+
+
+accountList : String -> (String -> Bluesky.Types.UiId) -> SeqDict String String -> Ui.TargetSize -> Ui.Element UiId
+accountList title remove accounts =
+    Ui.column2
+        4
+        (Ui.customText2 Sprite.Small [ segment Color.textColor (Sprite.Sans Sprite.Bold) title ]
+            :: (if SeqDict.isEmpty accounts then
+                    [ dimText "No accounts." ]
+
+                else
+                    SeqDict.toList accounts
+                        |> List.sortBy Tuple.second
+                        |> List.map
+                            (\( did, handle ) ->
+                                Ui.rowFromLeft
+                                    gap
+                                    [ smallButton (remove did) "Remove"
+                                    , Ui.text2 ("@" ++ handle)
+                                    ]
+                            )
+               )
+        )
+
+
+{-| A button as wide as its label, on a line of its own or first in a row.
+-}
+smallButton : Bluesky.Types.UiId -> String -> Ui.TargetSize -> Ui.Element UiId
+smallButton id label =
+    Ui.fixed2 (Ui.button { id = UiId.Bluesky id, pad = Ui.padXY 6 0 } (Ui.text label))
 
 
 {-| Under the last post: a button that adds the next page of them.
@@ -964,13 +1122,20 @@ pictureView pictures ( boxWidth, boxHeight ) picture target =
             dimText described target
 
 
-picturesView : SeqDict String PictureEntry -> Bluesky.Api.Post -> List (Ui.TargetSize -> Ui.Element UiId)
-picturesView pictures post =
-    if post.sensitive && not (List.isEmpty post.pictures) then
-        [ dimText "[pictures hidden: labelled as adult or graphic]" ]
+picturesView : Model -> Int -> Bluesky.Api.Post -> List (Ui.TargetSize -> Ui.Element UiId)
+picturesView model index post =
+    let
+        labelled : Bool
+        labelled =
+            not (List.isEmpty post.pictures) || Maybe.andThen .thumb post.card /= Nothing
+    in
+    if labelled && adultHidden model post.author post.sensitive then
+        [ dimText "[pictures hidden: labelled as adult or graphic]"
+        , smallButton (Bluesky.Types.AllowAdultButton index) ("Show adult pictures from @" ++ post.author.handle)
+        ]
 
     else
-        List.map (pictureView pictures pictureBox) post.pictures
+        List.map (pictureView model.pictures pictureBox) post.pictures
 
 
 cardView : SeqDict String PictureEntry -> Bool -> Bluesky.Api.Card -> Ui.TargetSize -> Ui.Element UiId
@@ -1023,20 +1188,22 @@ nameLine author date =
         ]
 
 
-signedInOnlyText : String
-signedInOnlyText =
-    "This account asks for its posts only to be shown to people who are signed in."
+signedInOnlyText : Bluesky.Api.Author -> String
+signedInOnlyText author =
+    "@" ++ author.handle ++ " asks for its posts only to be shown to people who are signed in."
 
 
-quoteView : Int -> Bluesky.Api.Quote -> Ui.TargetSize -> Ui.Element UiId
-quoteView index quote =
+quoteView : Model -> Int -> Bluesky.Api.Quote -> Ui.TargetSize -> Ui.Element UiId
+quoteView model index quote =
     case quote of
         Bluesky.Api.Quoted data ->
             boxed
                 (Ui.column2
                     4
-                    (if data.author.signedInOnly then
-                        [ dimText signedInOnlyText ]
+                    (if accountHidden model data.author then
+                        [ dimText (signedInOnlyText data.author)
+                        , smallButton (Bluesky.Types.ShowQuotedButton index) "Show this account anyway"
+                        ]
 
                      else
                         [ textButton (Bluesky.Types.QuoteButton index) (nameLine data.author data.date)
@@ -1067,8 +1234,8 @@ plural number one many =
            )
 
 
-entryView : SeqDict String PictureEntry -> Int -> Bluesky.Api.Entry -> Ui.TargetSize -> Ui.Element UiId
-entryView pictures index entry =
+entryView : Model -> Int -> Bluesky.Api.Entry -> Ui.TargetSize -> Ui.Element UiId
+entryView model index entry =
     let
         post : Bluesky.Api.Post
         post =
@@ -1112,8 +1279,10 @@ entryView pictures index entry =
 
         body : List (Ui.TargetSize -> Ui.Element UiId)
         body =
-            if post.author.signedInOnly then
-                [ dimText signedInOnlyText ]
+            if accountHidden model post.author then
+                [ dimText (signedInOnlyText post.author)
+                , smallButton (Bluesky.Types.ShowAccountButton index) "Show this account anyway"
+                ]
 
             else
                 List.concat
@@ -1124,7 +1293,7 @@ entryView pictures index entry =
 
                       else
                         [ linkedText (List.map spanSegment post.text) ]
-                    , picturesView pictures post
+                    , picturesView model index post
                     , if post.hasVideo then
                         [ dimText "[video: not played here]" ]
 
@@ -1132,13 +1301,13 @@ entryView pictures index entry =
                         []
                     , case post.card of
                         Just card ->
-                            [ cardView pictures post.sensitive card ]
+                            [ cardView model.pictures (adultHidden model post.author post.sensitive) card ]
 
                         Nothing ->
                             []
                     , case post.quote of
                         Just quote ->
-                            [ quoteView index quote ]
+                            [ quoteView model index quote ]
 
                         Nothing ->
                             []
@@ -1149,13 +1318,7 @@ entryView pictures index entry =
         row =
             Ui.rowFromLeft
                 gap
-                [ avatarView pictures
-                    (if post.author.signedInOnly then
-                        Nothing
-
-                     else
-                        post.author.avatar
-                    )
+                [ avatarView model.pictures (avatarUrl model post.author)
                 , Ui.column2 4 body
                 ]
 
@@ -1178,36 +1341,47 @@ entryView pictures index entry =
             ]
 
 
-profileView : SeqDict String PictureEntry -> Bluesky.Api.Profile -> Ui.TargetSize -> Ui.Element UiId
-profileView pictures profile =
+profileView : Model -> Bluesky.Api.Profile -> Ui.TargetSize -> Ui.Element UiId
+profileView model profile =
+    let
+        about : List (Ui.TargetSize -> Ui.Element UiId)
+        about =
+            if accountHidden model profile.author then
+                [ dimText (signedInOnlyText profile.author)
+                , smallButton Bluesky.Types.ProfileShowButton "Show this account anyway"
+                ]
+
+            else
+                [ Ui.text2 profile.description
+                , dimText
+                    (String.join "   "
+                        [ plural profile.followers "follower" "followers"
+                        , String.fromInt profile.follows ++ " following"
+                        , plural profile.posts "post" "posts"
+                        ]
+                    )
+                ]
+
+        adult : List (Ui.TargetSize -> Ui.Element UiId)
+        adult =
+            if adultHidden model profile.author False then
+                [ dimText "This account is labelled as adult or graphic."
+                , smallButton Bluesky.Types.ProfileAllowAdultButton "Show its adult pictures"
+                ]
+
+            else
+                []
+    in
     boxed
         (Ui.rowFromLeft
             gap
-            [ avatarView pictures
-                (if profile.author.signedInOnly then
-                    Nothing
-
-                 else
-                    profile.author.avatar
-                )
+            [ avatarView model.pictures (avatarUrl model profile.author)
             , Ui.column2
                 4
                 (Ui.customText2 Sprite.Small [ segment Color.textColor (Sprite.Sans Sprite.Bold) profile.author.name ]
                     :: dimText ("@" ++ profile.author.handle)
-                    :: (if profile.author.signedInOnly then
-                            [ dimText signedInOnlyText ]
-
-                        else
-                            [ Ui.text2 profile.description
-                            , dimText
-                                (String.join "   "
-                                    [ plural profile.followers "follower" "followers"
-                                    , String.fromInt profile.follows ++ " following"
-                                    , plural profile.posts "post" "posts"
-                                    ]
-                                )
-                            ]
-                       )
+                    :: about
+                    ++ adult
                 )
             ]
         )
