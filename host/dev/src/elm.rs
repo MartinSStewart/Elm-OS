@@ -123,6 +123,9 @@ pub fn send(msg: &ToElm) {
     | ToElm::WebSocketMessage { .. }
     | ToElm::WebSocketClosed { .. }
     | ToElm::TlsOpened { .. }
+    | ToElm::TlsPeerOpened { .. }
+    | ToElm::UdpPacket { .. }
+    | ToElm::Certificate { .. }
     | ToElm::TlsData { .. }
     | ToElm::TlsClosed { .. } = msg
     {

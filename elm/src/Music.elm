@@ -6,6 +6,7 @@ module Music exposing
     , RequestId
     , Screen
     , Song
+    , addFile
     , audio
     , gotHttpRequest
     , init
@@ -15,6 +16,7 @@ module Music exposing
     , onClick
     , onKey
     , onTextInput
+    , removeFile
     , requestIdToString
     , seek
     , stringToRequestId
@@ -34,12 +36,14 @@ song by itself: which song is heard now is worked out from the time (`current`).
 import App
 import Audio exposing (Audio)
 import AudioFile exposing (AudioFile)
+import Bytes exposing (Bytes)
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Duration exposing (Duration)
 import Effect
 import Json.Decode
 import Keyboard
+import LargeData exposing (LargeData)
 import Music.Archive
 import Music.Types
 import Quantity
@@ -515,6 +519,49 @@ gotHttpRequest now requestId result model =
 
                 [] ->
                     model
+
+
+{-| Adds a song that another app got (Syncthing). `url` tells it apart, and the song there was
+with the same one goes.
+-}
+addFile : Maybe Time.Posix -> { url : String, name : String } -> LargeData Bytes -> Model -> Result String Model
+addFile now { url, name } bytes model =
+    AudioFile.fromBytes bytes
+        |> Result.map
+            (\file ->
+                let
+                    rest : Model
+                    rest =
+                        rebase now (removeFile now url model)
+
+                    ( artist, title ) =
+                        case String.split " - " (withoutExtension name) of
+                            by :: first :: others ->
+                                ( by, String.join " - " (first :: others) )
+
+                            _ ->
+                                ( "", withoutExtension name )
+                in
+                { rest
+                    | songs = rest.songs ++ [ { id = rest.requests + 1, title = title, artist = artist, licence = "", url = url, file = file } ]
+                    , requests = rest.requests + 1
+                }
+            )
+
+
+withoutExtension : String -> String
+withoutExtension name =
+    case List.reverse (String.split "." name) of
+        _ :: (first :: others) ->
+            String.join "." (List.reverse (first :: others))
+
+        _ ->
+            name
+
+
+removeFile : Maybe Time.Posix -> String -> Model -> Model
+removeFile now url model =
+    List.filter (\song -> song.url == url) model.songs |> List.foldl (\song -> remove now song.id) model
 
 
 audioFile : Effect.HttpResponse -> Result String AudioFile

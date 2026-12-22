@@ -158,7 +158,10 @@ fn latest_slot(msg: &ToElm) -> Option<usize> {
         | ToElm::AudioNeed { .. }
         | ToElm::AudioRestarted
         | ToElm::Midi { .. }
-        | ToElm::File { .. } => return None,
+        | ToElm::File { .. }
+        | ToElm::Certificate { .. }
+        | ToElm::TlsPeerOpened { .. }
+        | ToElm::UdpPacket { .. } => return None,
     })
 }
 

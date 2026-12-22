@@ -10,6 +10,7 @@ module GameBoy exposing
     , Playing
     , RequestId(..)
     , SoundChunk
+    , addFile
     , audio
     , decodeCatalogue
     , fullAddress
@@ -24,6 +25,7 @@ module GameBoy exposing
     , onKey
     , onKeyUp
     , onTextInput
+    , removeFile
     , requestIdToString
     , stringToRequestId
     , textInputStyle
@@ -966,6 +968,30 @@ gotRom wanted result model =
 
         Err error ->
             { model | message = "Couldn't download " ++ wanted.title ++ ": " ++ error }
+
+
+{-| Adds a game that another app got (Syncthing). `address` tells it apart, and the game there was
+with the same one goes.
+-}
+addFile : { address : String, title : String } -> LargeData Bytes -> Model -> Result String Model
+addFile { address, title } bytes model =
+    readRom (LargeData.get bytes)
+        |> Result.map
+            (\rom ->
+                { model
+                    | games =
+                        { title = title, address = address, rom = LargeData.set rom, machine = Nothing }
+                            :: List.filter (\game -> game.address /= address) model.games
+                }
+            )
+
+
+{-| Takes out a game that was deleted where it came from, unless it has been played: how far
+someone got in it is only here.
+-}
+removeFile : String -> Model -> Model
+removeFile address model =
+    { model | games = List.filter (\game -> game.address /= address || game.machine /= Nothing) model.games }
 
 
 {-| The biggest Game Boy games there are.

@@ -5,6 +5,7 @@ module MediaViewer exposing
     , dragged
     , init
     , itemAdded
+    , itemRemoved
     , keepInSight
     , onAppClose
     , onAppOpen
@@ -259,6 +260,26 @@ itemAdded { isOpen, scale, window } items model =
     else
         -- Its window has no size yet: `onAppOpen` picks the newest.
         { model | selected = Nothing }
+
+
+{-| The item at this place in the list (given as it was with it) was taken out by another app: the
+picture shown stays, unless it was that one.
+-}
+itemRemoved : { scale : Units.UiScale, window : Coord Units.UiPixels } -> List Item -> Int -> Model -> Model
+itemRemoved { scale, window } items index model =
+    case model.selected of
+        Just selected ->
+            if selected == index then
+                deleted scale window items index { model | deleting = False, dragging = False }
+
+            else if selected > index then
+                { model | selected = Just (selected - 1) }
+
+            else
+                model
+
+        Nothing ->
+            model
 
 
 {-| What the media viewer asks of the OS.

@@ -90,6 +90,9 @@ effects =
     , Effect.AudioSamples { startMs = 1796342400010.5, samples = byteList [ 0, 0, 1, 0 ], more = True }
     , Effect.MountRemovable
     , Effect.ReadFile "/media/sdb1/Songs/Für Elise.mid"
+    , Effect.MakeCertificate "syncthing"
+    , Effect.TlsOpenPeer { id = "syncthing-1", host = "192.168.1.5", portNumber = 22000, certificate = byteList [ 48, 1 ], key = byteList [ 48, 2, 255 ], protocol = "bep/1.0" }
+    , Effect.UdpListen 21027
     , Effect.WriteTexture { texture = Effect.AtlasTexture, left = 5, top = 3600, width = 3, pixels = byteList [ 0, 128, 255, 255, 64, 0 ] }
     , Effect.Render
         (\() ->

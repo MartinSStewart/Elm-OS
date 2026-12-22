@@ -4,6 +4,9 @@ module SavedPictures exposing
     , Save
     , SavedPicture
     , State(..)
+    , add
+    , addressOf
+    , cancel
     , deleted
     , fullSizeAddress
     , gotHttpRequest
@@ -139,6 +142,28 @@ save { address, description } model =
             start
 
 
+{-| Saves a picture's file that another app got (Syncthing). `address` tells it apart, and its last
+part is the picture's name.
+-}
+add : String -> LargeData Bytes -> Model -> ( Model, List Effect )
+add address file model =
+    ( { saves =
+            SeqDict.insert address
+                { number = model.count, description = "", state = Studying address file }
+                model.saves
+      , count = model.count + 1
+      }
+    , [ Study model.count file ]
+    )
+
+
+{-| Whatever is being saved from this address isn't any more.
+-}
+cancel : String -> Model -> Model
+cancel address model =
+    { model | saves = SeqDict.remove address model.saves }
+
+
 gotHttpRequest : Int -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )
 gotHttpRequest number result model =
     case find number model of
@@ -231,6 +256,13 @@ failed number shownAt address model =
 deleted : SavedPicture -> Model -> Model
 deleted picture model =
     { model | saves = SeqDict.remove picture.shownAt model.saves }
+
+
+{-| What the save with this number is of, by the address it was shown from.
+-}
+addressOf : Int -> Model -> Maybe String
+addressOf number model =
+    find number model |> Maybe.map Tuple.first
 
 
 find : Int -> Model -> Maybe ( String, Save )

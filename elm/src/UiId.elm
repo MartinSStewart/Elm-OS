@@ -34,6 +34,7 @@ import News.Types
 import Paint.Types
 import Reddit.Types
 import Spreadsheet.Types
+import Syncthing.Types
 import TicTacToe.Types
 import VectorEditor.Types
 import Weather.Types
@@ -83,6 +84,7 @@ type UiId
     | Wikipedia Wikipedia.Types.UiId
     | Music Music.Types.UiId
     | Spreadsheet Spreadsheet.Types.UiId
+    | Syncthing Syncthing.Types.UiId
       -- A picture that can be saved, and its Save button, by the address it is shown from
       -- (SavedPictures.saveable).
     | SaveablePicture String
@@ -132,6 +134,7 @@ type App
     | WikipediaApp
     | MusicApp
     | SpreadsheetApp
+    | SyncthingApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

@@ -334,6 +334,27 @@ pub enum Effect {
     MountRemovable,
     /// Reads a whole file (at most 16 MiB). Answered with `ToElm::File`.
     ReadFile { path: String },
+    /// Makes a new key and a certificate for it signed with itself, for `TlsOpenPeer`.
+    /// Answered with `ToElm::Certificate`; the host doesn't keep it.
+    MakeCertificate { name: String },
+    /// Like `TlsOpen`, to a peer that is known by its certificate rather than by a name a
+    /// CA vouches for (Syncthing's devices): shows ours, takes any the peer has, and
+    /// tells Elm which that was with `ToElm::TlsPeerOpened` (instead of `TlsOpened`).
+    /// Whether it is the right one is Elm's to check, before it sends anything.
+    /// `protocol` is the ALPN protocol.
+    TlsOpenPeer {
+        id: String,
+        host: String,
+        port: u16,
+        #[serde(with = "serde_bytes")]
+        certificate: Vec<u8>,
+        #[serde(with = "serde_bytes")]
+        key: Vec<u8>,
+        protocol: String,
+    },
+    /// Listens for UDP packets to this port, broadcasts too, until the computer
+    /// restarts: each comes as a `ToElm::UdpPacket`. Asking again changes nothing.
+    UdpListen { port: u16 },
 }
 
 /// A sound for the audio process: 16-bit little-endian samples, `channels` (1 or 2) of
@@ -717,6 +738,29 @@ pub enum ToElm {
     /// restart (a write failed, or the host fell back to the built-in build, which
     /// mustn't overwrite the Model a newer build saved), or null while saving.
     Storage { low: bool, free_mib: u64, not_saving: Option<String> },
+    /// What `Effect::MakeCertificate` made: an X.509 certificate and its private key
+    /// (PKCS #8), both DER.
+    Certificate {
+        #[serde(with = "serde_bytes")]
+        certificate: Vec<u8>,
+        #[serde(with = "serde_bytes")]
+        key: Vec<u8>,
+    },
+    /// The connection `Effect::TlsOpenPeer` asked for is open, to the peer that has the
+    /// key of this certificate (DER).
+    TlsPeerOpened {
+        id: String,
+        #[serde(with = "serde_bytes")]
+        certificate: Vec<u8>,
+    },
+    /// A UDP packet to a port that `Effect::UdpListen` listens to, and the IPv4 address
+    /// it came from.
+    UdpPacket {
+        port: u16,
+        from: String,
+        #[serde(with = "serde_bytes")]
+        data: Vec<u8>,
+    },
 }
 
 /// A MIDI input (`ToElm::MidiDevices`): its `id` for `ToElm::Midi`, and its sound
@@ -957,6 +1001,9 @@ pub fn effect_name(effect: &Effect) -> &'static str {
         Effect::AudioSamples { .. } => "AudioSamples",
         Effect::MountRemovable => "MountRemovable",
         Effect::ReadFile { .. } => "ReadFile",
+        Effect::MakeCertificate { .. } => "MakeCertificate",
+        Effect::TlsOpenPeer { .. } => "TlsOpenPeer",
+        Effect::UdpListen { .. } => "UdpListen",
     }
 }
 
@@ -1038,9 +1085,12 @@ mod tests {
             Effect::AudioSamples { .. } => "audioSamples",
             Effect::MountRemovable => "mountRemovable",
             Effect::ReadFile { .. } => "readFile",
+            Effect::MakeCertificate { .. } => "makeCertificate",
+            Effect::TlsOpenPeer { .. } => "tlsOpenPeer",
+            Effect::UdpListen { .. } => "udpListen",
         }
     }
-    const EFFECT_TAGS: usize = 38;
+    const EFFECT_TAGS: usize = 41;
 
     fn to_elm_tag(m: &ToElm) -> &'static str {
         match m {
@@ -1098,9 +1148,12 @@ mod tests {
             ToElm::MidiDevices { .. } => "midiDevices",
             ToElm::Midi { .. } => "midi",
             ToElm::File { .. } => "file",
+            ToElm::Certificate { .. } => "certificate",
+            ToElm::TlsPeerOpened { .. } => "tlsPeerOpened",
+            ToElm::UdpPacket { .. } => "udpPacket",
         }
     }
-    const TO_ELM_TAGS: usize = 54;
+    const TO_ELM_TAGS: usize = 57;
 
     #[test]
     fn reads_the_render_example() {

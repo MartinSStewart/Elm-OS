@@ -170,6 +170,15 @@ type Effect
     | MountRemovable
       -- A whole file (at most 16 MiB), answered with HostMessage.File.
     | ReadFile String
+      -- A new key and a certificate signed with it, for TlsOpenPeer. Answered with
+      -- HostMessage.Certificate.
+    | MakeCertificate String
+      -- Like TlsOpen, to a peer known by its certificate (host/init/src/tls_socket.rs),
+      -- which HostMessage.TlsPeerOpened brings: check it before sending anything.
+    | TlsOpenPeer { id : String, host : String, portNumber : Int, certificate : Bytes, key : Bytes, protocol : String }
+      -- The UDP packets to this port, broadcasts too, come as HostMessage.UdpPacket until
+      -- the computer restarts. Asking again changes nothing.
+    | UdpListen Int
 
 
 {-| The textures triangles sample (Sprite.elm), which Elm fills with WriteTexture.
@@ -515,6 +524,22 @@ encode effect =
 
         ReadFile path ->
             Postcard.variant 37 [ Postcard.string path ]
+
+        MakeCertificate name ->
+            Postcard.variant 38 [ Postcard.string name ]
+
+        TlsOpenPeer { id, host, portNumber, certificate, key, protocol } ->
+            Postcard.variant 39
+                [ Postcard.string id
+                , Postcard.string host
+                , Postcard.unsigned portNumber
+                , Postcard.bytes certificate
+                , Postcard.bytes key
+                , Postcard.string protocol
+                ]
+
+        UdpListen portNumber ->
+            Postcard.variant 40 [ Postcard.unsigned portNumber ]
 
 
 encodeTexture : Texture -> Bytes.Encode.Encoder

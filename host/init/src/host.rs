@@ -36,6 +36,7 @@ use crate::stats::Stats;
 use crate::sys::{self, now};
 use crate::files::{self, Request};
 use crate::tls_socket;
+use crate::udp;
 use crate::websocket;
 use common::raster;
 
@@ -553,6 +554,11 @@ impl Host {
                 Effect::TlsOpen { id, host, port } => tls_socket::open(id, host, port),
                 Effect::TlsSend { id, data } => tls_socket::send(&id, data),
                 Effect::TlsClose { id } => tls_socket::close(&id),
+                Effect::MakeCertificate { name } => tls_socket::make_certificate(&name),
+                Effect::TlsOpenPeer { id, host, port, certificate, key, protocol } => {
+                    tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
+                }
+                Effect::UdpListen { port } => udp::listen(port),
                 Effect::WriteTexture { texture, left, top, width, pixels } => {
                     let texture = match texture {
                         protocol::Texture::Atlas => Texture::Atlas,

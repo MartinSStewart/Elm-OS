@@ -53,6 +53,7 @@ mod persist;
 mod programs;
 mod removable;
 mod sleep;
+mod udp;
 mod update;
 mod stats;
 mod sys;

@@ -60,6 +60,8 @@ mod files;
 mod http;
 #[path = "../../init/src/tls_socket.rs"]
 mod tls_socket;
+#[path = "../../init/src/udp.rs"]
+mod udp;
 #[path = "../../init/src/websocket.rs"]
 mod websocket;
 #[path = "../../init/src/stats.rs"]
@@ -491,6 +493,11 @@ impl Runner {
             Effect::TlsOpen { id, host, port } => tls_socket::open(id, host, port),
             Effect::TlsSend { id, data } => tls_socket::send(&id, data),
             Effect::TlsClose { id } => tls_socket::close(&id),
+            Effect::MakeCertificate { name } => tls_socket::make_certificate(&name),
+            Effect::TlsOpenPeer { id, host, port, certificate, key, protocol } => {
+                tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
+            }
+            Effect::UdpListen { port } => udp::listen(port),
             Effect::WriteTexture { texture, left, top, width, pixels } => {
                 let texture = match texture {
                     protocol::Texture::Atlas => Texture::Atlas,

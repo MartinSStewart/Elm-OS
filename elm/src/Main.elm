@@ -105,6 +105,8 @@ import Spreadsheet.Types
 import Sprite
 import SpritePictures
 import StartupSound
+import Syncthing
+import Syncthing.Types
 import TextInput
 import TextInputMultiline
 import TicTacToe
@@ -171,6 +173,11 @@ type Input
     | TlsOpened String
     | TlsData String Bytes
     | TlsClosed String String
+      -- Syncthing's: the certificate it asked for, a connection open to the device with this
+      -- certificate, and a packet from the local network.
+    | CertificateMade { certificate : Bytes, key : Bytes }
+    | TlsPeerOpened String Bytes
+    | UdpPacket { portNumber : Int, from : String, data : Bytes }
       -- How a build of Elm OS made here is going (the Code app's Build button).
     | BuildUpdate Code.Types.BuildStatus
       -- A build of Elm OS made here needs a migration from the running Model's types.
@@ -397,6 +404,15 @@ toInput message =
         HostMessage.TlsClosed id reason ->
             Ok (TlsClosed id reason)
 
+        HostMessage.Certificate made ->
+            Ok (CertificateMade made)
+
+        HostMessage.TlsPeerOpened id certificate ->
+            Ok (TlsPeerOpened id certificate)
+
+        HostMessage.UdpPacket portNumber from data ->
+            Ok (UdpPacket { portNumber = portNumber, from = from, data = data })
+
         HostMessage.Build status ->
             Ok (BuildUpdate status)
 
@@ -584,6 +600,7 @@ type alias Model =
     , wikipedia : Wikipedia.Model
     , music : Music.Model
     , spreadsheet : Spreadsheet.Model
+    , syncthing : Syncthing.Model
     }
 
 
@@ -635,6 +652,7 @@ allApps =
     , UiId.WikipediaApp
     , UiId.MusicApp
     , UiId.SpreadsheetApp
+    , UiId.SyncthingApp
     ]
 
 
@@ -733,6 +751,7 @@ init =
     , wikipedia = Wikipedia.init
     , music = Music.init
     , spreadsheet = Spreadsheet.init
+    , syncthing = Syncthing.init
     }
 
 
@@ -837,8 +856,12 @@ updateHelp msg model =
                 ( lichess, lichessEffects ) =
                     Lichess.tick (appIsOpen UiId.LichessApp model) (Time.posixToMillis time) model.lichess
 
+                ( synced, syncthingEffects ) =
+                    Syncthing.tick { diskLow = model.storage.low } (Time.posixToMillis time) model.syncthing
+                        |> syncthingActions model
+
                 ( weatherModel, weatherEffects ) =
-                    refreshWeather time model
+                    refreshWeather time synced
             in
             ( { weatherModel
                 | bootInfo = bootInfo
@@ -866,6 +889,7 @@ updateHelp msg model =
                 ++ asciiEffects
                 ++ emailEffects
                 ++ lichessEffects
+                ++ syncthingEffects
                 ++ weatherEffects
                 ++ (case Code.awaitedCommit model.code of
                         Just commit ->
@@ -1351,7 +1375,16 @@ step event unnoted =
 
                                 model2 : Model
                                 model2 =
-                                    { model | savedPictures = savedPictures }
+                                    { model
+                                        | savedPictures = savedPictures
+                                        , syncthing =
+                                            case ( answer, SavedPictures.addressOf number model.savedPictures ) of
+                                                ( Err reason, Just address ) ->
+                                                    Syncthing.pictureRejected address reason model.syncthing
+
+                                                _ ->
+                                                    model.syncthing
+                                    }
                             in
                             ( case maybeSaved of
                                 Just saved ->
@@ -2491,12 +2524,32 @@ step event unnoted =
 
                 ( lichess, lichessEffects ) =
                     Lichess.tlsData (timeMillis model) id data model.lichess
+
+                ( model2, syncthingEffects ) =
+                    Syncthing.tlsData (timeMillis model) id data model.syncthing
+                        |> syncthingActions { model | email = email, lichess = lichess }
             in
-            ( { model | email = email, lichess = lichess }, emailEffects ++ lichessEffects )
+            ( model2, emailEffects ++ lichessEffects ++ syncthingEffects )
 
         TlsClosed id reason ->
             Lichess.tlsClosed (timeMillis model) id reason model.lichess
-                |> Tuple.mapFirst (\lichess -> { model | lichess = lichess, email = Email.tlsClosed id reason model.email })
+                |> Tuple.mapFirst
+                    (\lichess ->
+                        { model
+                            | lichess = lichess
+                            , email = Email.tlsClosed id reason model.email
+                            , syncthing = Syncthing.tlsClosed (timeMillis model) id reason model.syncthing
+                        }
+                    )
+
+        CertificateMade made ->
+            ( { model | syncthing = Syncthing.certificateMade made model.syncthing }, [] )
+
+        TlsPeerOpened id certificate ->
+            Syncthing.tlsPeerOpened (timeMillis model) id certificate model.syncthing |> syncthingActions model
+
+        UdpPacket packet ->
+            ( { model | syncthing = Syncthing.udpPacket (timeMillis model) packet model.syncthing }, [] )
 
         BuildUpdate status ->
             let
@@ -2725,6 +2778,9 @@ click model id =
         UiId.Spreadsheet appId ->
             elementApp (spreadsheetApp model) Clicked appId model
 
+        UiId.Syncthing appId ->
+            elementApp (syncthingApp model) Clicked appId model
+
         UiId.SaveablePicture _ ->
             ( model, [] )
 
@@ -2923,6 +2979,9 @@ textChanged id text model =
 
         UiId.Spreadsheet appId ->
             elementApp (spreadsheetApp model) (TextChanged text) appId model
+
+        UiId.Syncthing appId ->
+            elementApp (syncthingApp model) (TextChanged text) appId model
 
         UiId.SaveablePicture _ ->
             ( model, [] )
@@ -3173,6 +3232,9 @@ appOf id =
 
         UiId.Spreadsheet _ ->
             Just UiId.SpreadsheetApp
+
+        UiId.Syncthing _ ->
+            Just UiId.SyncthingApp
 
         UiId.SaveablePicture _ ->
             -- Any app's that shows pictures.
@@ -4441,6 +4503,12 @@ dragSelect focus mouse position model =
         UiId.Spreadsheet _ ->
             model
 
+        UiId.Syncthing Syncthing.Types.AddressInput ->
+            dragSelectSingleLine Syncthing.textInputStyle focus mouse position model
+
+        UiId.Syncthing _ ->
+            model
+
         UiId.SaveablePicture _ ->
             model
 
@@ -5639,6 +5707,9 @@ signalApp signal app model =
         UiId.SpreadsheetApp ->
             runSignal (spreadsheetApp model) signal model
 
+        UiId.SyncthingApp ->
+            runSignal (syncthingApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -6645,6 +6716,152 @@ windowView app model size =
             (appConfig app model).view size
 
 
+{-| What the Syncthing app asks for, with its new Model: the files that came go to their apps.
+-}
+syncthingActions : Model -> ( Syncthing.Model, List Syncthing.Action ) -> ( Model, List Effect )
+syncthingActions model ( syncthing, actions ) =
+    List.foldl
+        (\action ( sofar, effects ) ->
+            syncthingAction action sofar |> Tuple.mapSecond (\more -> effects ++ more)
+        )
+        ( { model | syncthing = syncthing }, [] )
+        actions
+
+
+syncthingAction : Syncthing.Action -> Model -> ( Model, List Effect )
+syncthingAction action model =
+    case action of
+        Syncthing.Do effect ->
+            ( model, [ effect ] )
+
+        Syncthing.Arrived kind file bytes ->
+            case kind of
+                Syncthing.Song ->
+                    case Music.addFile model.time { url = file.address, name = file.name } bytes model.music of
+                        Ok music ->
+                            ( { model | music = music }, [] )
+
+                        Err reason ->
+                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
+
+                Syncthing.Picture ->
+                    let
+                        without : Model
+                        without =
+                            removePicture file.address model
+
+                        ( savedPictures, effects ) =
+                            SavedPictures.add file.address bytes without.savedPictures
+                    in
+                    ( { without | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
+
+                Syncthing.Game ->
+                    case GameBoy.addFile { address = file.address, title = file.name } bytes model.gameBoy of
+                        Ok gameBoy ->
+                            ( { model | gameBoy = gameBoy }, [] )
+
+                        Err reason ->
+                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
+
+                Syncthing.Text ->
+                    -- It waits in the Syncthing app until it is opened.
+                    ( model, [] )
+
+        Syncthing.Gone kind file ->
+            case kind of
+                Syncthing.Song ->
+                    ( { model | music = Music.removeFile model.time file.address model.music }, [] )
+
+                Syncthing.Picture ->
+                    ( removePicture file.address model, [] )
+
+                Syncthing.Game ->
+                    ( { model | gameBoy = GameBoy.removeFile file.address model.gameBoy }, [] )
+
+                Syncthing.Text ->
+                    ( model, [] )
+
+        Syncthing.OpenText file bytes ->
+            case Effect.bodyToString bytes of
+                Just text ->
+                    { model
+                        | uiState =
+                            Ui.updateElement
+                                (UiId.Editor Editor.Types.Input)
+                                (\_ ->
+                                    Ui.getTextInputMultiline (UiId.Editor Editor.Types.Input) model.uiState
+                                        |> TextInputMultiline.replaceText (String.replace "\u{000D}" "" text)
+                                        |> Ui.TextInputMultilineState
+                                        |> Just
+                                )
+                                model.uiState
+                    }
+                        |> ensureOpen UiId.EditorApp
+
+                Nothing ->
+                    ( { model | syncthing = Syncthing.rejected file "It isn't text" model.syncthing }, [] )
+
+
+{-| Takes a picture that was saved from this address out of the Media viewer.
+-}
+removePicture : String -> Model -> Model
+removePicture address model =
+    let
+        isIt : ( Int, MediaViewer.Item ) -> Bool
+        isIt ( _, item ) =
+            case item of
+                MediaViewer.SavedPicture saved ->
+                    saved.shownAt == address
+
+                MediaViewer.Recording _ ->
+                    False
+
+        cancelled : Model
+        cancelled =
+            { model | savedPictures = SavedPictures.cancel address model.savedPictures }
+    in
+    case List.indexedMap Tuple.pair model.media |> List.filter isIt of
+        ( index, _ ) :: _ ->
+            { cancelled
+                | media = List.take index model.media ++ List.drop (index + 1) model.media
+                , mediaViewer =
+                    MediaViewer.itemRemoved
+                        { scale = Display.uiScale (displayOf UiId.MediaViewerApp model)
+                        , window = appUiSize UiId.MediaViewerApp model
+                        }
+                        model.media
+                        index
+                        model.mediaViewer
+            }
+
+        [] ->
+            cancelled
+
+
+syncthingApp : Model -> AppWiring Syncthing.Model Syncthing.Types.UiId Syncthing.OutMsg
+syncthingApp _ =
+    { app = UiId.SyncthingApp
+    , get = .syncthing
+    , set = \syncthing model -> { model | syncthing = syncthing }
+    , noOutMsg = Syncthing.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Syncthing.NoOutMsg ->
+                    ( model, [] )
+
+                Syncthing.Actions actions ->
+                    syncthingActions model ( model.syncthing, actions )
+    , handlers =
+        { onAppOpen = Syncthing.onAppOpen
+        , onAppClose = Syncthing.onAppClose
+        , onClick = Syncthing.onClick
+        , onKey = Syncthing.onKey
+        , onTextInput = Syncthing.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
@@ -6888,6 +7105,12 @@ appConfig app model =
             { name = "Spreadsheet"
             , view = \size -> Spreadsheet.view closeButton size model.spreadsheet
             , limits = Spreadsheet.limits
+            }
+
+        UiId.SyncthingApp ->
+            { name = "Syncthing"
+            , view = \size -> Syncthing.view closeButton size model.syncthing
+            , limits = Syncthing.limits
             }
 
 
