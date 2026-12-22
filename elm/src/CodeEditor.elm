@@ -82,7 +82,6 @@ import Coord exposing (Coord)
 import Dict exposing (Dict)
 import ElmSyntax
 import Emoji
-import Formatter
 import History.Diff
 import Keyboard
 import Quantity exposing (Quantity)
@@ -147,7 +146,10 @@ syncChanges key baseline model =
             lines =
                 History.Diff.changedLines
                     (String.lines baseline)
-                    (String.lines (Formatter.flat (text model)))
+                    -- The document's own lines: joining and splitting the text takes far longer.
+                    (CodeEditor.Document.lines 0 (CodeEditor.Document.lineCount model.document) model.document
+                        |> List.map (\( _, line ) -> line.text)
+                    )
                     |> List.filter (\n -> n < CodeEditor.Document.lineCount model.document)
         in
         { model | changes = { revision = model.revision, key = key, ranges = toRanges lines } }
