@@ -296,7 +296,9 @@ onClick event id before =
             case List.drop index model.games |> List.head of
                 Just game ->
                     if before.removing == Just game.address then
-                        ( { model | games = List.take index model.games ++ List.drop (index + 1) model.games }, NoOutMsg )
+                        ( { model | games = List.take index model.games ++ List.drop (index + 1) model.games }
+                        , NoOutMsg
+                        )
 
                     else
                         ( { model | removing = Just game.address }, NoOutMsg )
@@ -940,7 +942,10 @@ cataloguePage : Int -> Effect
 cataloguePage page =
     HttpGet
         (CatalogueRequest page)
-        (GameBoy.Catalogue.homebrewHub ++ "/api/search?platform=GB&typetag=game&results=100&page=" ++ String.fromInt page)
+        (GameBoy.Catalogue.homebrewHub
+            ++ "/api/search?platform=GB&typetag=game&results=100&page="
+            ++ String.fromInt page
+        )
 
 
 requestIdToString : RequestId -> String
@@ -1095,7 +1100,9 @@ fetchPictures model =
         kept : SeqDict String PictureEntry
         kept =
             if SeqDict.size model.pictures > maxPictures then
-                SeqDict.filter (\address entry -> entry.state == PictureLoading || List.member address shown) model.pictures
+                SeqDict.filter
+                    (\address entry -> entry.state == PictureLoading || List.member address shown)
+                    model.pictures
 
             else
                 model.pictures
@@ -1111,7 +1118,11 @@ fetchPictures model =
 
             else
                 ( { model2
-                    | pictures = SeqDict.insert address { number = model2.requestCount, state = PictureLoading } model2.pictures
+                    | pictures =
+                        SeqDict.insert
+                            address
+                            { number = model2.requestCount, state = PictureLoading }
+                            model2.pictures
                     , requestCount = model2.requestCount + 1
                   }
                 , HttpGet (PictureRequest model2.requestCount) address :: effects
@@ -1169,7 +1180,12 @@ maxCataloguePages =
     20
 
 
-gotCataloguePage : Int -> List GameBoy.Catalogue.Game -> Result String (LargeData Bytes) -> Model -> ( Model, List Effect )
+gotCataloguePage :
+    Int
+    -> List GameBoy.Catalogue.Game
+    -> Result String (LargeData Bytes)
+    -> Model
+    -> ( Model, List Effect )
 gotCataloguePage page before result model =
     case
         result
@@ -1196,7 +1212,9 @@ gotRom wanted result model =
     case result |> Result.andThen (\body -> readRom (LargeData.get body)) of
         Ok rom ->
             { model
-                | games = { title = wanted.title, address = wanted.address, rom = LargeData.set rom, machine = Nothing } :: model.games
+                | games =
+                    { title = wanted.title, address = wanted.address, rom = LargeData.set rom, machine = Nothing }
+                        :: model.games
                 , notice = Downloaded wanted.title
             }
 
@@ -1270,7 +1288,9 @@ decodeRom size =
                 Bytes.Decode.succeed (Bytes.Decode.Done rom)
 
             else
-                Bytes.Decode.map (\byte -> Bytes.Decode.Loop ( left - 1, Array.push byte rom )) Bytes.Decode.unsignedInt8
+                Bytes.Decode.map
+                    (\byte -> Bytes.Decode.Loop ( left - 1, Array.push byte rom ))
+                    Bytes.Decode.unsignedInt8
         )
 
 
@@ -1404,7 +1424,8 @@ playingView model playing size =
                     { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
                     (case playing.screen of
                         Just { image } ->
-                            Ui.image { size = screenSize, scale = toFloat scale, image = image, sampling = Sprite.Nearest }
+                            Ui.image
+                                { size = screenSize, scale = toFloat scale, image = image, sampling = Sprite.Nearest }
 
                         Nothing ->
                             Ui.center { size = screenSize } (Ui.text "")
@@ -1490,7 +1511,9 @@ plain color string =
 
 bold : String -> Ui.TargetSize -> Ui.Element UiId
 bold string =
-    Ui.customText2 App.bodySize [ { text = string, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+    Ui.customText2
+        App.bodySize
+        [ { text = string, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
 
 
 gamesView : Model -> Ui.TargetSize -> Ui.Element UiId
@@ -1514,9 +1537,16 @@ gamesView model =
                                 gap
                                 [ Ui.fixed2
                                     (Ui.textInput
-                                        { id = UiId.GameBoy GameBoy.Types.AddressInput, style = textInputStyle, isValid = True }
+                                        { id = UiId.GameBoy GameBoy.Types.AddressInput
+                                        , style = textInputStyle
+                                        , isValid = True
+                                        }
                                     )
-                                , \_ -> appButton GameBoy.Types.DownloadAddressButton (Ui.text "Download") { width = Nothing, height = Nothing }
+                                , \_ ->
+                                    appButton
+                                        GameBoy.Types.DownloadAddressButton
+                                        (Ui.text "Download")
+                                        { width = Nothing, height = Nothing }
                                 ]
                            ]
                         ++ bold "Free games from Homebrew Hub"
@@ -1547,7 +1577,10 @@ downloadStatus model =
                     [ Ui.customText2 App.bodySize [ plain Color.errorColor problem ] ]
 
                 Downloaded title ->
-                    [ Ui.customText2 App.bodySize [ plain Color.successColor (title ++ " is in your games now, at the top of the list.") ] ]
+                    [ Ui.customText2
+                        App.bodySize
+                        [ plain Color.successColor (title ++ " is in your games now, at the top of the list.") ]
+                    ]
 
 
 gameRow : Model -> Int -> Game -> Ui.TargetSize -> Ui.Element UiId
@@ -1654,7 +1687,11 @@ catalogueRows model =
                 ++ (if count > model.shownCount then
                         [ Ui.rowFromLeft
                             gap
-                            [ appButton GameBoy.Types.MoreButton (Ui.text ("Show " ++ String.fromInt (min morePerClick (count - model.shownCount)) ++ " more"))
+                            [ appButton
+                                GameBoy.Types.MoreButton
+                                (Ui.text
+                                    ("Show " ++ String.fromInt (min morePerClick (count - model.shownCount)) ++ " more")
+                                )
                             , Ui.fixed2 Ui.empty
                             ]
                         ]
@@ -1686,7 +1723,13 @@ searchRow =
 {-| A game in Homebrew Hub's list. A click on an author's name searches for their games: the
 name is a link to itself (Main asks `Ui.linkAt` for it).
 -}
-offerRow : SeqDict String PictureEntry -> Maybe String -> Int -> GameBoy.Catalogue.Game -> Ui.TargetSize -> Ui.Element UiId
+offerRow :
+    SeqDict String PictureEntry
+    -> Maybe String
+    -> Int
+    -> GameBoy.Catalogue.Game
+    -> Ui.TargetSize
+    -> Ui.Element UiId
 offerRow pictures downloading index offer =
     let
         authorLink : String -> Sprite.Segment
@@ -1706,10 +1749,11 @@ offerRow pictures downloading index offer =
 
                             else
                                 plain Color.dimTextColor "by "
-                                    :: List.intersperse (plain Color.dimTextColor ", ") (List.map authorLink offer.authors)
+                                    :: List.intersperse
+                                        (plain Color.dimTextColor ", ")
+                                        (List.map authorLink offer.authors)
                                     ++ [ plain Color.dimTextColor "\n" ]
                            )
-                        ++ [ plain Color.dimTextColor (Maybe.withDefault "no license given" offer.license) ]
                     )
                     target
                     |> Ui.links (UiId.GameBoy GameBoy.Types.AuthorLink)
@@ -1726,11 +1770,9 @@ offerRow pictures downloading index offer =
         ]
 
 
-{-| How big a game's picture is in the lists: half as big as the Game Boy's screen.
--}
 thumbnailSize : Coord Units.UiPixels
 thumbnailSize =
-    Coord.xy 80 72
+    Coord.xy 160 144
 
 
 {-| A game's screenshot, or as much room while there is none.
