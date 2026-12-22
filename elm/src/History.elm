@@ -714,7 +714,7 @@ decodeCommits =
         )
 
 
-{-| A commit message's first line, and the rest of it on one line.
+{-| A commit message's first line, and the rest of it.
 -}
 splitMessage : String -> ( String, String )
 splitMessage message =
@@ -723,13 +723,14 @@ splitMessage message =
             ( "", "" )
 
         first :: rest ->
-            ( first
-            , rest
-                |> List.map String.trim
-                |> List.filter (\text -> text /= "")
-                |> String.join " | "
-                |> String.left 300
-            )
+            ( first, String.join "\n" rest |> String.trim |> String.left maxDescription )
+
+
+{-| The most characters of a commit's description that are kept.
+-}
+maxDescription : Int
+maxDescription =
+    5000
 
 
 {-| Seconds since 1970 of a time as GitHub writes it: "2026-11-26T13:54:33Z".
@@ -1331,7 +1332,8 @@ messageCell commit target =
                 ""
 
             else
-                Sprite.ellipsis Sprite.Small App.sans (Units.ui left) commit.description
+                -- One line can't show more than the first few hundred characters.
+                Sprite.ellipsis Sprite.Small App.sans (Units.ui left) (String.left 300 commit.description |> String.words |> String.join " ")
     in
     Ui.customText
         Sprite.Small
@@ -1474,9 +1476,11 @@ detailView context bases commits details sha target =
                         []
                    )
 
-        file : String -> String -> List (Ui.TargetSize -> Ui.Element UiId)
-        file name note =
-            [ heading (name ++ note) ]
+        -- A file's name on a band of its own colour, how many lines it adds and removes, and
+        -- then those.
+        file : String -> String -> String -> List (Ui.TargetSize -> Ui.Element UiId)
+        file name note patch =
+            fileHeading name note patch :: diffRows patch
     in
     Ui.column2 2
         (if sha == uncommittedSha then
@@ -1496,13 +1500,13 @@ detailView context bases commits details sha target =
                             (\( name, text ) ->
                                 case SeqDict.get name bases of
                                     Just (Just before) ->
-                                        file name "" ++ diffRows (String.join "\n" (History.Diff.diff before text))
+                                        file name "modified" (String.join "\n" (History.Diff.diff before text))
 
                                     Just Nothing ->
-                                        file name " (new)" ++ diffRows (String.join "\n" (History.Diff.diff "" text))
+                                        file name "added" (String.join "\n" (History.Diff.diff "" text))
 
                                     Nothing ->
-                                        file name " (loading…)"
+                                        [ fileHeading name "loading…" "" ]
                             )
                             context.uncommitted
                    )
@@ -1510,24 +1514,23 @@ detailView context bases commits details sha target =
          else
             case ( SeqDict.get sha commits, SeqDict.get sha details ) of
                 ( Just commit, Just (History.Types.DetailFiles files) ) ->
-                    heading (short sha ++ " " ++ commit.subject)
-                        :: (if List.isEmpty files then
+                    commitHeading context.now commit files
+                        ++ (if List.isEmpty files then
                                 [ row ( Color.dimTextColor, "No file changed." ) ]
 
                             else
                                 List.concatMap
                                     (\change ->
-                                        file change.filename (" (" ++ change.status ++ ")")
-                                            ++ (if change.patch == "" then
-                                                    [ row
-                                                        ( Color.dimTextColor
-                                                        , "No changes to show (too big, or not text)."
-                                                        )
-                                                    ]
+                                        if change.patch == "" then
+                                            [ fileHeading change.filename change.status ""
+                                            , row
+                                                ( Color.dimTextColor
+                                                , "No changes to show (too big, or not text)."
+                                                )
+                                            ]
 
-                                                else
-                                                    diffRows change.patch
-                                               )
+                                        else
+                                            file change.filename change.status change.patch
                                     )
                                     files
                            )
@@ -1545,6 +1548,107 @@ detailView context bases commits details sha target =
                     []
         )
         target
+
+
+{-| A commit's whole message, who made it and when, and how much it changes.
+-}
+commitHeading : Maybe Time.Posix -> History.Types.Commit -> List History.Types.FileChange -> List (Ui.TargetSize -> Ui.Element UiId)
+commitHeading now commit files =
+    let
+        ( added, removed ) =
+            List.foldl
+                (\change ( addedSoFar, removedSoFar ) ->
+                    let
+                        ( a, r ) =
+                            changeCounts change.patch
+                    in
+                    ( addedSoFar + a, removedSoFar + r )
+                )
+                ( 0, 0 )
+                files
+
+        fileCount : Int
+        fileCount =
+            List.length files
+    in
+    Ui.customText2
+        Sprite.Small
+        [ { text = commit.subject, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+        :: Ui.customText2
+            Sprite.Small
+            (plain Color.dimTextColor
+                (String.join ", "
+                    [ short commit.sha
+                    , commit.author
+                    , timeText (Maybe.map (\time -> Time.posixToMillis time // 1000) now) commit.time
+                    , String.fromInt fileCount ++ " file" ++ plural fileCount ++ " changed  "
+                    ]
+                )
+                :: countSegments added removed
+            )
+        :: (if commit.description == "" then
+                []
+
+            else
+                [ Ui.colorText2 Color.textColor ("\n" ++ commit.description ++ "\n") ]
+           )
+
+
+plain : Color -> String -> Sprite.Segment
+plain color text =
+    { text = text, color = color, font = App.sans, decorations = [], link = Nothing }
+
+
+{-| How many lines a patch adds and removes.
+-}
+changeCounts : String -> ( Int, Int )
+changeCounts patch =
+    List.foldl
+        (\line ( added, removed ) ->
+            if String.startsWith "+" line then
+                ( added + 1, removed )
+
+            else if String.startsWith "-" line then
+                ( added, removed + 1 )
+
+            else
+                ( added, removed )
+        )
+        ( 0, 0 )
+        (String.lines patch)
+
+
+countSegments : Int -> Int -> List Sprite.Segment
+countSegments added removed =
+    [ plain Color.successColor ("+" ++ String.fromInt added)
+    , plain Color.errorColor (" -" ++ String.fromInt removed)
+    ]
+
+
+{-| A changed file's name on a band of colour, with what happened to it (`note`) and how many
+lines were added and removed.
+-}
+fileHeading : String -> String -> String -> Ui.TargetSize -> Ui.Element UiId
+fileHeading name note patch =
+    let
+        ( added, removed ) =
+            changeCounts patch
+    in
+    Ui.el2
+        { pad = Ui.padXY 6 2, style = Ui.FillOnly Color.fillColor2 }
+        (Ui.rowFromRight 8
+            [ Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Bold } name
+            , Ui.customText2 Sprite.Small
+                (plain Color.dimTextColor (note ++ "  ")
+                    :: (if patch == "" then
+                            []
+
+                        else
+                            countSegments added removed
+                       )
+                )
+            ]
+        )
 
 
 {-| How many lines of a file's changes show.

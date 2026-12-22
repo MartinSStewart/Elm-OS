@@ -15,7 +15,7 @@ type alias Commit =
     , parents : List String
     , -- The first line of the message.
       subject : String
-    , -- The rest of the message, on one line (new lines as " | ").
+    , -- The rest of the message.
       description : String
     , author : String
     , -- When it was committed, in seconds since 1970.
