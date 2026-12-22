@@ -21,6 +21,11 @@ type UiId
     | BackButton
       -- A message in the list, by its IMAP UID.
     | MessageButton Int
+      -- Under the last message in the list.
+    | OlderMessagesButton
+      -- In a message: to the one above it in the list, and the one below.
+    | NewerButton
+    | OlderButton
     | ListViewport
       -- By the message's UID, so that each starts at its top.
     | MessageViewport Int

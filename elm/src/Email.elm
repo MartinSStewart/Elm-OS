@@ -2,7 +2,6 @@ module Email exposing
     ( Account
     , Job(..)
     , Message
-    , MessageState(..)
     , Model
     , OutMsg(..)
     , Page(..)
@@ -45,6 +44,7 @@ import Bytes exposing (Bytes)
 import Bytes.Encode
 import Color exposing (Color)
 import Coord exposing (Coord)
+import Dict exposing (Dict)
 import Effect exposing (Effect)
 import Email.Imap
 import Email.Types
@@ -63,9 +63,19 @@ import WebViewer.Types
 type alias Model =
     { account : Maybe Account
     , inbox : List Summary
+
+    -- How many messages the inbox had when it was listed last, of which `inbox` has the
+    -- newest.
+    , total : Int
+
+    -- The messages read, by UID, so that they open at once. Those that leave `inbox` go.
+    , read : Dict Int Message
     , page : Page
     , session : Maybe Session
     , sessionCount : Int
+
+    -- A message was opened while the inbox was being listed: list it again afterwards.
+    , listDue : Bool
     , error : Maybe String
     }
 
@@ -86,15 +96,12 @@ type alias Summary =
     }
 
 
+{-| The list, or a message in it by its UID. What was read of it is in `read`; `failed` is
+why it couldn't be.
+-}
 type Page
     = InboxPage
-    | MessagePage { uid : Int, state : MessageState }
-
-
-type MessageState
-    = MessageLoading
-    | MessageLoaded Message
-    | MessageFailed String
+    | MessagePage { uid : Int, failed : Maybe String }
 
 
 {-| A message's text, as the website viewer shows a page, and the names of the files with
@@ -123,6 +130,7 @@ type alias Session =
 
 type Job
     = ListInbox
+    | ListOlder
     | ReadMessage Int
 
 
@@ -138,9 +146,12 @@ init : Model
 init =
     { account = Nothing
     , inbox = []
+    , total = 0
+    , read = Dict.empty
     , page = InboxPage
     , session = Nothing
     , sessionCount = 0
+    , listDue = False
     , error = Nothing
     }
 
@@ -152,7 +163,7 @@ timeoutMs =
     60000
 
 
-{-| How many of the newest messages the list shows.
+{-| How many of the newest messages are listed, and how many more at a time after that.
 -}
 inboxSize : Int
 inboxSize =
@@ -227,7 +238,7 @@ serverFor address =
 -}
 link : Account -> Model -> ( Model, List Effect )
 link account model =
-    startSession ListInbox { model | account = Just account, inbox = [], page = InboxPage }
+    startSession ListInbox { model | account = Just account, inbox = [], total = 0, read = Dict.empty, page = InboxPage }
 
 
 {-| What the email app asks of the OS.
@@ -250,9 +261,16 @@ toOutMsg ( model, effects ) =
     )
 
 
+{-| The window opened: look for new mail.
+-}
 onAppOpen : App.Event -> Model -> ( Model, OutMsg )
 onAppOpen _ model =
-    ( model, NoOutMsg )
+    case model.session of
+        Just _ ->
+            ( model, NoOutMsg )
+
+        Nothing ->
+            listInbox model |> toOutMsg
 
 
 onAppClose : App.Event -> Model -> ( Model, OutMsg )
@@ -273,27 +291,52 @@ onClick event uiId model =
             click uiId model |> toOutMsg
 
 
-{-| A key typed in the form's box that has the focus: Enter links the account, Tab goes
-to the next box.
+{-| In the form's boxes, Enter links the account and Tab goes to the next box. In a
+message, Escape goes back to the list, and the left and right arrows to the newer and
+older message. Ctrl+R looks for new mail.
 -}
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
-    case event.uiState.focus of
-        Just (UiId.Email (Email.Types.InputField field)) ->
+    case model.account of
+        Nothing ->
+            case event.uiState.focus of
+                Just (UiId.Email (Email.Types.InputField field)) ->
+                    if event.ctrl then
+                        ( model, NoOutMsg )
+
+                    else if press.key == Keyboard.Enter then
+                        linkTyped event model
+
+                    else if press.key == Keyboard.Tab then
+                        ( model, FocusField (nextField field) )
+
+                    else
+                        ( model, NoOutMsg )
+
+                _ ->
+                    ( model, NoOutMsg )
+
+        Just _ ->
             if event.ctrl then
-                ( model, NoOutMsg )
+                if press.key == Keyboard.Character "r" && not press.repeat then
+                    listInbox model |> toOutMsg
 
-            else if press.key == Keyboard.Enter then
-                linkTyped event model
-
-            else if press.key == Keyboard.Tab then
-                ( model, FocusField (nextField field) )
+                else
+                    ( model, NoOutMsg )
 
             else
-                ( model, NoOutMsg )
+                case press.key of
+                    Keyboard.Escape ->
+                        click Email.Types.BackButton model |> toOutMsg
 
-        _ ->
-            ( model, NoOutMsg )
+                    Keyboard.ArrowLeft ->
+                        click Email.Types.NewerButton model |> toOutMsg
+
+                    Keyboard.ArrowRight ->
+                        click Email.Types.OlderButton model |> toOutMsg
+
+                    _ ->
+                        ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> Email.Types.UiId -> String -> Model -> ( Model, OutMsg )
@@ -368,20 +411,35 @@ click : Email.Types.UiId -> Model -> ( Model, List Effect )
 click uiId model =
     case uiId of
         Email.Types.RefreshButton ->
-            startSession ListInbox { model | page = InboxPage }
+            listInbox model
 
         Email.Types.SignOutButton ->
             let
                 ( model2, effects ) =
                     closeSession model
             in
-            ( { model2 | account = Nothing, inbox = [], page = InboxPage, error = Nothing }, effects )
+            ( { model2 | account = Nothing, inbox = [], total = 0, read = Dict.empty, page = InboxPage, listDue = False, error = Nothing }, effects )
 
         Email.Types.BackButton ->
             ( { model | page = InboxPage }, [] )
 
         Email.Types.MessageButton uid ->
-            startSession (ReadMessage uid) { model | page = MessagePage { uid = uid, state = MessageLoading } }
+            openMessage uid model
+
+        Email.Types.OlderMessagesButton ->
+            case model.session of
+                Just _ ->
+                    -- It is listing already, or a message is loading.
+                    ( model, [] )
+
+                Nothing ->
+                    startSession ListOlder model
+
+        Email.Types.NewerButton ->
+            openNeighbour .newer model
+
+        Email.Types.OlderButton ->
+            openNeighbour .older model
 
         Email.Types.InputField _ ->
             ( model, [] )
@@ -400,6 +458,74 @@ click uiId model =
             ( model, [] )
 
 
+{-| Lists the inbox, once the message being fetched is there if one is.
+-}
+listInbox : Model -> ( Model, List Effect )
+listInbox model =
+    case Maybe.map .job model.session of
+        Just (ReadMessage _) ->
+            ( { model | listDue = True }, [] )
+
+        Just ListInbox ->
+            startSession ListInbox model
+
+        Just ListOlder ->
+            startSession ListInbox model
+
+        Nothing ->
+            startSession ListInbox model
+
+
+{-| Shows a message, fetching it if it wasn't read before.
+-}
+openMessage : Int -> Model -> ( Model, List Effect )
+openMessage uid model =
+    let
+        opened : Model
+        opened =
+            { model | page = MessagePage { uid = uid, failed = Nothing } }
+    in
+    if Dict.member uid model.read then
+        ( opened, [] )
+
+    else
+        startSession (ReadMessage uid) opened
+
+
+openNeighbour : ({ newer : Maybe Int, older : Maybe Int } -> Maybe Int) -> Model -> ( Model, List Effect )
+openNeighbour which model =
+    case model.page of
+        MessagePage { uid } ->
+            case which (neighbours uid model.inbox) of
+                Just other ->
+                    openMessage other model
+
+                Nothing ->
+                    ( model, [] )
+
+        InboxPage ->
+            ( model, [] )
+
+
+{-| The messages above and below this one in the list.
+-}
+neighbours : Int -> List Summary -> { newer : Maybe Int, older : Maybe Int }
+neighbours uid inbox =
+    case inbox of
+        first :: second :: rest ->
+            if first.uid == uid then
+                { newer = Nothing, older = Just second.uid }
+
+            else if second.uid == uid then
+                { newer = Just first.uid, older = List.head rest |> Maybe.map .uid }
+
+            else
+                neighbours uid (second :: rest)
+
+        _ ->
+            { newer = Nothing, older = Nothing }
+
+
 closeSession : Model -> ( Model, List Effect )
 closeSession model =
     case model.session of
@@ -415,6 +541,11 @@ startSession job model =
     case model.account of
         Just account ->
             let
+                -- Before it is closed.
+                wasListing : Bool
+                wasListing =
+                    Maybe.map .job model.session == Just ListInbox
+
                 ( model2, closing ) =
                     closeSession model
 
@@ -424,6 +555,16 @@ startSession job model =
             in
             ( { model2
                 | sessionCount = model2.sessionCount + 1
+                , listDue =
+                    case job of
+                        ListInbox ->
+                            False
+
+                        ListOlder ->
+                            model2.listDue
+
+                        ReadMessage _ ->
+                            model2.listDue || wasListing
                 , error = Nothing
                 , session =
                     Just
@@ -500,17 +641,26 @@ fail error model =
         Just session ->
             { model
                 | session = Nothing
+                , listDue = False
                 , error = Just error
                 , page =
-                    case ( session.job, model.page ) of
-                        ( ReadMessage uid, MessagePage page ) ->
-                            if page.uid == uid then
-                                MessagePage { page | state = MessageFailed error }
+                    case session.job of
+                        ReadMessage uid ->
+                            case model.page of
+                                MessagePage page ->
+                                    if page.uid == uid then
+                                        MessagePage { page | failed = Just error }
 
-                            else
-                                model.page
+                                    else
+                                        model.page
 
-                        _ ->
+                                InboxPage ->
+                                    model.page
+
+                        ListInbox ->
+                            model.page
+
+                        ListOlder ->
                             model.page
             }
 
@@ -641,24 +791,40 @@ headerFields =
 
 startFetch : Session -> Model -> ( Model, List Effect )
 startFetch session model =
-    case session.job of
-        ListInbox ->
-            if session.exists == 0 then
+    let
+        -- The messages at these places in the inbox (from 1, the oldest).
+        list : Int -> Int -> ( Model, List Effect )
+        list first last =
+            if last < 1 then
                 finish session model
 
             else
                 ( { model | session = Just { session | stage = Fetching } }
                 , [ command session
                         ("a3 FETCH "
-                            ++ String.fromInt (max 1 (session.exists - inboxSize + 1))
+                            ++ String.fromInt (max 1 first)
                             ++ ":"
-                            ++ String.fromInt session.exists
+                            ++ String.fromInt last
                             ++ " (UID FLAGS "
                             ++ headerFields
                             ++ ")"
                         )
                   ]
                 )
+    in
+    case session.job of
+        ListInbox ->
+            list (session.exists - inboxSize + 1) session.exists
+
+        ListOlder ->
+            -- Any mail that came since the list was made moved these up by as many places,
+            -- so that some of them may be in the list already.
+            let
+                last : Int
+                last =
+                    session.exists - List.length model.inbox
+            in
+            list (last - inboxSize + 1) last
 
         ReadMessage uid ->
             ( { model | session = Just { session | stage = Fetching } }
@@ -691,42 +857,83 @@ finish session model =
     in
     case session.job of
         ListInbox ->
+            let
+                inbox : List Summary
+                inbox =
+                    newestFirst (List.map summary session.results)
+            in
             ( { model
                 | session = Nothing
-                , inbox = List.map summary session.results |> List.sortBy (\s -> -s.uid)
+                , inbox = inbox
+                , total = session.exists
+                , read = Dict.filter (\uid _ -> List.any (\s -> s.uid == uid) inbox || isOpen uid model) model.read
+              }
+            , leave
+            )
+
+        ListOlder ->
+            ( { model
+                | session = Nothing
+                , inbox =
+                    (model.inbox
+                        ++ (List.map summary session.results
+                                |> List.filter (\s -> not (List.any (\other -> other.uid == s.uid) model.inbox))
+                           )
+                    )
+                        |> newestFirst
+                , total = session.exists
               }
             , leave
             )
 
         ReadMessage uid ->
             let
-                state : MessageState
-                state =
-                    case List.filter (\fetched -> fetched.uid == uid) session.results of
-                        fetched :: _ ->
-                            Email.Imap.decodeBody (Email.Imap.parseHeaders fetched.header) fetched.text
-                                |> toMessage
-                                |> MessageLoaded
+                done : Model
+                done =
+                    { model | session = Nothing }
 
-                        [] ->
-                            MessageFailed "The message is gone."
+                ( next, listing ) =
+                    if done.listDue then
+                        startSession ListInbox done
+
+                    else
+                        ( done, [] )
             in
-            ( { model
-                | session = Nothing
-                , page =
-                    case model.page of
-                        MessagePage page ->
-                            if page.uid == uid then
-                                MessagePage { page | state = state }
+            case List.filter (\fetched -> fetched.uid == uid) session.results of
+                fetched :: _ ->
+                    ( { next
+                        | read =
+                            Dict.insert
+                                uid
+                                (Email.Imap.decodeBody (Email.Imap.parseHeaders fetched.header) fetched.text |> toMessage)
+                                next.read
+                      }
+                    , leave ++ listing
+                    )
 
-                            else
-                                model.page
+                [] ->
+                    ( if isOpen uid next then
+                        { next | page = MessagePage { uid = uid, failed = Just "The message is gone." } }
 
-                        InboxPage ->
-                            model.page
-              }
-            , leave
-            )
+                      else
+                        next
+                    , leave ++ listing
+                    )
+
+
+newestFirst : List Summary -> List Summary
+newestFirst summaries =
+    List.sortBy (\s -> -s.uid) summaries
+
+
+isOpen : Int -> Model -> Bool
+isOpen uid model =
+    case model.page of
+        MessagePage page ->
+            page.uid == uid
+
+        InboxPage ->
+            False
 
 
 {-| A message's text as blocks: a plain one keeps its lines, and the web addresses in it are
@@ -924,7 +1131,7 @@ inboxView closeApp windowSize width account model =
             Ui.column
                 gap
                 [ closeRow closeApp width "Email" (Just (Ui.colorText Color.dimTextColor account.address))
-                , Ui.row gap [ refresh, signOut, status model ]
+                , Ui.rowFromLeft gap [ Ui.fixed2 refresh, Ui.fixed2 signOut, status model ] { width = Just width, height = Nothing }
                 ]
     in
     Ui.column
@@ -934,30 +1141,63 @@ inboxView closeApp windowSize width account model =
             Ui.text "The inbox is empty."
 
            else
-            Ui.column 0 (List.map (summaryView width) model.inbox)
+            Ui.column
+                0
+                (List.map (\s -> summaryView width (s.seen || Dict.member s.uid model.read) s) model.inbox
+                    ++ (if model.total > List.length model.inbox then
+                            [ olderMessages model ]
+
+                        else
+                            []
+                       )
+                )
           )
             |> Ui.left (Units.ui width)
             |> scrolling (UiId.Email Email.Types.ListViewport) windowSize (Coord.yRaw (Ui.size header))
         ]
 
 
-status : Model -> Ui.Element UiId
+{-| Under the last message, when the inbox has more.
+-}
+olderMessages : Model -> Ui.Element UiId
+olderMessages model =
+    Ui.el
+        { pad = Ui.padXY 0 gap, style = Ui.NoBorderOrFill }
+        (Ui.row
+            gap
+            [ Ui.button { id = UiId.Email Email.Types.OlderMessagesButton, pad = Ui.padXY 6 0 } (Ui.text "Older messages")
+            , Ui.colorText
+                Color.dimTextColor
+                (case Maybe.map .job model.session of
+                    Just ListOlder ->
+                        "Loading..."
+
+                    _ ->
+                        String.fromInt (List.length model.inbox) ++ " of " ++ String.fromInt model.total
+                )
+            ]
+        )
+
+
+status : Model -> Ui.TargetSize -> Ui.Element UiId
 status model =
     case model.session of
         Just _ ->
-            Ui.colorText Color.dimTextColor "Loading..."
+            Ui.colorText2 Color.dimTextColor "Loading..."
 
         Nothing ->
             case model.error of
                 Just error ->
-                    Ui.colorText Color.errorColor error
+                    Ui.ellipsisText2 { color = Color.errorColor, font = Sprite.Sans Sprite.Regular } error
 
                 Nothing ->
-                    Ui.empty
+                    Ui.fixed2 Ui.empty
 
 
-summaryView : Int -> Summary -> Ui.Element UiId
-summaryView width summary2 =
+{-| A message in the list, in bold until it was read: here, or anywhere else (`seen`).
+-}
+summaryView : Int -> Bool -> Summary -> Ui.Element UiId
+summaryView width isRead summary2 =
     let
         dateWidth : Quantity Int Units.UiPixels
         dateWidth =
@@ -969,7 +1209,7 @@ summaryView width summary2 =
 
         font : Sprite.Font
         font =
-            if summary2.seen then
+            if isRead then
                 Sprite.Sans Sprite.Regular
 
             else
@@ -1013,32 +1253,44 @@ summaryView width summary2 =
             }
 
 
-messageView : Coord Units.UiPixels -> Int -> Model -> { uid : Int, state : MessageState } -> Ui.Element UiId
+messageView : Coord Units.UiPixels -> Int -> Model -> { uid : Int, failed : Maybe String } -> Ui.Element UiId
 messageView windowSize width model page =
     let
         summary2 : Maybe Summary
         summary2 =
             List.filter (\s -> s.uid == page.uid) model.inbox |> List.head
 
-        back : Ui.Element UiId
-        back =
-            Ui.button { id = UiId.Email Email.Types.BackButton, pad = Ui.padXY 6 0 } (Ui.text "< Inbox")
+        { newer, older } =
+            neighbours page.uid model.inbox
+
+        button : Email.Types.UiId -> String -> Bool -> Ui.TargetSize -> Ui.Element UiId
+        button id label enabled =
+            Ui.button2
+                { id = UiId.Email id, pad = Ui.padXY 6 0 }
+                (Ui.colorText2
+                    (if enabled then
+                        Color.textColor
+
+                     else
+                        Color.dimTextColor
+                    )
+                    label
+                )
 
         header : Ui.Element UiId
         header =
             Ui.column
                 gap
-                [ Ui.row
+                [ Ui.rowFromLeft
                     gap
-                    [ back
-                    , heading
-                        (Sprite.ellipsis
-                            Sprite.Small
-                            (Sprite.Sans Sprite.Bold)
-                            (Units.ui (width - Coord.xRaw (Ui.size back) - gap))
-                            (Maybe.map .subject summary2 |> Maybe.withDefault "")
-                        )
+                    [ button Email.Types.BackButton "< Inbox" True
+                    , button Email.Types.NewerButton "Newer" (newer /= Nothing)
+                    , button Email.Types.OlderButton "Older" (older /= Nothing)
+                    , Ui.ellipsisText2
+                        { color = Color.textColor, font = Sprite.Sans Sprite.Bold }
+                        (Maybe.map .subject summary2 |> Maybe.withDefault "")
                     ]
+                    { width = Just width, height = Nothing }
                 , case summary2 of
                     Just s ->
                         Ui.colorText Color.dimTextColor (s.from ++ ", " ++ s.date)
@@ -1050,15 +1302,15 @@ messageView windowSize width model page =
     Ui.column
         gap
         [ header
-        , (case page.state of
-            MessageLoading ->
-                Ui.colorText Color.dimTextColor "Loading..."
-
-            MessageLoaded message ->
+        , (case ( Dict.get page.uid model.read, page.failed ) of
+            ( Just message, _ ) ->
                 messageBody message { width = Just width, height = Nothing }
 
-            MessageFailed error ->
+            ( Nothing, Just error ) ->
                 wrapped width Color.errorColor error
+
+            ( Nothing, Nothing ) ->
+                Ui.colorText Color.dimTextColor "Loading..."
           )
             |> Ui.left (Units.ui width)
             |> scrolling (UiId.Email (Email.Types.MessageViewport page.uid)) windowSize (Coord.yRaw (Ui.size header))

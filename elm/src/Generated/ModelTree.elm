@@ -2165,6 +2165,9 @@ tree_Email_Job put value =
         Email.ListInbox ->
             ModelTree.variant "ListInbox" 0 (args_Email_Job put value) names_Email_Job (choose_Email_Job put)
 
+        Email.ListOlder ->
+            ModelTree.variant "ListOlder" 0 (args_Email_Job put value) names_Email_Job (choose_Email_Job put)
+
         Email.ReadMessage _ ->
             ModelTree.variant "ReadMessage" 1 (args_Email_Job put value) names_Email_Job (choose_Email_Job put)
 
@@ -2174,17 +2177,26 @@ args_Email_Job put value i =
         Email.ListInbox ->
             ModelTree.noChild i
 
+        Email.ListOlder ->
+            ModelTree.noChild i
+
         Email.ReadMessage a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Email.ReadMessage new))) a0
 
 
 names_Email_Job =
     [ "ListInbox"
+    , "ListOlder"
     ]
 
 
-choose_Email_Job put _ =
-    ModelTree.apply put Email.ListInbox
+choose_Email_Job put i =
+    case i of
+        0 ->
+            ModelTree.apply put Email.ListInbox
+
+        _ ->
+            ModelTree.apply put Email.ListOlder
 
 
 tree_Email_Message put value =
@@ -2203,41 +2215,8 @@ field_Email_Message put value i =
             ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | attachments = x })) value.attachments
 
 
-tree_Email_MessageState put value =
-    case value of
-        Email.MessageLoading ->
-            ModelTree.variant "MessageLoading" 0 (args_Email_MessageState put value) names_Email_MessageState (choose_Email_MessageState put)
-
-        Email.MessageLoaded _ ->
-            ModelTree.variant "MessageLoaded" 1 (args_Email_MessageState put value) names_Email_MessageState (choose_Email_MessageState put)
-
-        Email.MessageFailed _ ->
-            ModelTree.variant "MessageFailed" 1 (args_Email_MessageState put value) names_Email_MessageState (choose_Email_MessageState put)
-
-
-args_Email_MessageState put value i =
-    case value of
-        Email.MessageLoading ->
-            ModelTree.noChild i
-
-        Email.MessageLoaded a0 ->
-            tree_Email_Message (ModelTree.Put (\new -> ModelTree.apply put (Email.MessageLoaded new))) a0
-
-        Email.MessageFailed a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Email.MessageFailed new))) a0
-
-
-names_Email_MessageState =
-    [ "MessageLoading"
-    ]
-
-
-choose_Email_MessageState put _ =
-    ModelTree.apply put Email.MessageLoading
-
-
 tree_Email_Model put value =
-    ModelTree.record [ "account", "inbox", "page", "session", "sessionCount", "error" ] (field_Email_Model put value)
+    ModelTree.record [ "account", "inbox", "total", "read", "page", "session", "sessionCount", "listDue", "error" ] (field_Email_Model put value)
 
 
 field_Email_Model put value i =
@@ -2249,13 +2228,22 @@ field_Email_Model put value i =
             ModelTree.list tree_Email_Summary (ModelTree.Put (\x -> ModelTree.apply put { value | inbox = x })) value.inbox
 
         2 ->
-            tree_Email_Page (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | total = x })) value.total
 
         3 ->
-            ModelTree.maybe tree_Email_Session (ModelTree.Put (\x -> ModelTree.apply put { value | session = x })) value.session
+            ModelTree.dict ModelTree.int tree_Email_Message (ModelTree.Put (\x -> ModelTree.apply put { value | read = x })) value.read
 
         4 ->
+            tree_Email_Page (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
+
+        5 ->
+            ModelTree.maybe tree_Email_Session (ModelTree.Put (\x -> ModelTree.apply put { value | session = x })) value.session
+
+        6 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | sessionCount = x })) value.sessionCount
+
+        7 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | listDue = x })) value.listDue
 
         _ ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
@@ -2276,7 +2264,7 @@ args_Email_Page put value i =
             ModelTree.noChild i
 
         Email.MessagePage a0 ->
-            (\put1 value1 -> ModelTree.fields [ ( "uid", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uid = x1 })) value1.uid ), ( "state", \() -> tree_Email_MessageState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Email.MessagePage new))) a0
+            (\put1 value1 -> ModelTree.fields [ ( "uid", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uid = x1 })) value1.uid ), ( "failed", \() -> ModelTree.maybe ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | failed = x1 })) value1.failed ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Email.MessagePage new))) a0
 
 
 names_Email_Page =
@@ -2453,6 +2441,15 @@ tree_Email_Types_UiId put value =
         Email.Types.MessageButton _ ->
             ModelTree.variant "MessageButton" 1 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
+        Email.Types.OlderMessagesButton ->
+            ModelTree.variant "OlderMessagesButton" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
+
+        Email.Types.NewerButton ->
+            ModelTree.variant "NewerButton" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
+
+        Email.Types.OlderButton ->
+            ModelTree.variant "OlderButton" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
+
         Email.Types.ListViewport ->
             ModelTree.variant "ListViewport" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
@@ -2483,6 +2480,15 @@ args_Email_Types_UiId put value i =
         Email.Types.MessageButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Email.Types.MessageButton new))) a0
 
+        Email.Types.OlderMessagesButton ->
+            ModelTree.noChild i
+
+        Email.Types.NewerButton ->
+            ModelTree.noChild i
+
+        Email.Types.OlderButton ->
+            ModelTree.noChild i
+
         Email.Types.ListViewport ->
             ModelTree.noChild i
 
@@ -2498,6 +2504,9 @@ names_Email_Types_UiId =
     , "RefreshButton"
     , "SignOutButton"
     , "BackButton"
+    , "OlderMessagesButton"
+    , "NewerButton"
+    , "OlderButton"
     , "ListViewport"
     , "MessageLink"
     ]
@@ -2518,6 +2527,15 @@ choose_Email_Types_UiId put i =
             ModelTree.apply put Email.Types.BackButton
 
         4 ->
+            ModelTree.apply put Email.Types.OlderMessagesButton
+
+        5 ->
+            ModelTree.apply put Email.Types.NewerButton
+
+        6 ->
+            ModelTree.apply put Email.Types.OlderButton
+
+        7 ->
             ModelTree.apply put Email.Types.ListViewport
 
         _ ->

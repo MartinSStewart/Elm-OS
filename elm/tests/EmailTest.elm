@@ -2,11 +2,15 @@ module EmailTest exposing (suite)
 
 import Bytes exposing (Bytes)
 import Bytes.Encode
+import Dict
 import Effect exposing (Effect)
 import Email
 import Email.Imap
+import Email.Types
 import Expect
+import Keyboard
 import Test exposing (Test)
+import TestEvent
 
 
 bytes : String -> Bytes
@@ -64,6 +68,74 @@ chunk size text =
 
     else
         String.left size text :: chunk size (String.dropLeft size text)
+
+
+press : Email.Types.UiId -> Email.Model -> Email.Model
+press uiId model =
+    Email.onClick TestEvent.event uiId model |> Tuple.first
+
+
+{-| An account whose inbox was listed, with these messages.
+-}
+inboxOf : List Int -> Email.Model
+inboxOf uids =
+    Email.link account Email.init
+        |> Tuple.first
+        |> serve (List.map (\uid -> fetchedMessage uid "") uids)
+        |> Tuple.first
+
+
+{-| The server's side of the session going on: it logs in, and answers the fetch with this.
+-}
+serve : List String -> Email.Model -> ( Email.Model, List Effect )
+serve responses model =
+    serveExists (List.length responses) responses model
+
+
+serveExists : Int -> List String -> Email.Model -> ( Email.Model, List Effect )
+serveExists exists responses model =
+    let
+        id : String
+        id =
+            Maybe.map .id model.session |> Maybe.withDefault ""
+    in
+    List.foldl
+        (\text ( model2, effects ) ->
+            Email.tlsData id (Bytes.Encode.encode (Bytes.Encode.string text)) model2
+                |> Tuple.mapSecond (\more -> effects ++ more)
+        )
+        ( Email.tlsOpened id model, [] )
+        [ crlf "* OK ready\n"
+        , crlf "a1 OK logged in\n"
+        , crlf ("* " ++ String.fromInt exists ++ " EXISTS\na2 OK done\n")
+        , String.concat responses ++ crlf "a3 OK done\n"
+        ]
+
+
+fetchedMessage : Int -> String -> String
+fetchedMessage uid text =
+    crlf ("* 1 FETCH (UID " ++ String.fromInt uid ++ " FLAGS () BODY[HEADER.FIELDS (FROM)] {" ++ String.fromInt (String.length header2) ++ "}\n")
+        ++ header2
+        ++ crlf (" BODY[TEXT]<0> {" ++ String.fromInt (String.length text) ++ "}\n")
+        ++ text
+        ++ crlf ")\n"
+
+
+{-| How many connections are opened.
+-}
+opens : List Effect -> Int
+opens effects =
+    List.filter
+        (\effect ->
+            case effect of
+                Effect.TlsOpen _ ->
+                    True
+
+                _ ->
+                    False
+        )
+        effects
+        |> List.length
 
 
 header1 : String
@@ -139,6 +211,72 @@ suite =
                         Email.tick 1000 model |> (\( m, _ ) -> Email.tick 100000 m)
                 in
                 Expect.equal ( model2.session, model2.error ) ( Nothing, Just "The server took too long to answer." )
+            )
+        , Test.test "a message opened while the inbox is listed comes first, then the list"
+            (\_ ->
+                let
+                    ( reading, effects ) =
+                        inboxOf [ 11, 12 ]
+                            |> Email.onAppOpen TestEvent.event
+                            |> Tuple.first
+                            |> press (Email.Types.MessageButton 12)
+                            |> serve [ fetchedMessage 12 "Hello" ]
+                in
+                ( Dict.keys reading.read, Maybe.map .job reading.session, opens effects )
+                    |> Expect.equal ( [ 12 ], Just Email.ListInbox, 1 )
+            )
+        , Test.test "looking for new mail doesn't stop a message being fetched"
+            (\_ ->
+                inboxOf [ 11, 12 ]
+                    |> press (Email.Types.MessageButton 12)
+                    |> press Email.Types.RefreshButton
+                    |> .session
+                    |> Maybe.map .job
+                    |> Expect.equal (Just (Email.ReadMessage 12))
+            )
+        , Test.test "a message read before opens without the server"
+            (\_ ->
+                let
+                    ( model, outMsg ) =
+                        inboxOf [ 11, 12 ]
+                            |> press (Email.Types.MessageButton 12)
+                            |> serve [ fetchedMessage 12 "Hello" ]
+                            |> Tuple.first
+                            |> press Email.Types.BackButton
+                            |> Email.onClick TestEvent.event (Email.Types.MessageButton 12)
+                in
+                ( model.page, outMsg )
+                    |> Expect.equal ( Email.MessagePage { uid = 12, failed = Nothing }, Email.NoOutMsg )
+            )
+        , Test.test "the arrows go to the messages beside the one shown"
+            (\_ ->
+                let
+                    pageAfter : Keyboard.Key -> Email.Page
+                    pageAfter key =
+                        inboxOf [ 11, 12, 13 ]
+                            |> press (Email.Types.MessageButton 12)
+                            |> Email.onKey TestEvent.event { key = key, repeat = False }
+                            |> Tuple.first
+                            |> .page
+                in
+                List.map pageAfter [ Keyboard.ArrowLeft, Keyboard.ArrowRight, Keyboard.Escape ]
+                    |> Expect.equal
+                        [ Email.MessagePage { uid = 13, failed = Nothing }
+                        , Email.MessagePage { uid = 11, failed = Nothing }
+                        , Email.InboxPage
+                        ]
+            )
+        , Test.test "older messages go under the ones listed, without those that are there already"
+            (\_ ->
+                let
+                    ( model, effects ) =
+                        inboxOf [ 11, 12 ]
+                            |> press Email.Types.OlderMessagesButton
+                            -- One came since the list was made.
+                            |> serveExists 61 [ fetchedMessage 10 "", fetchedMessage 11 "" ]
+                in
+                ( List.map .uid model.inbox, model.total, List.filter (String.contains "FETCH 10:59 ") (sent effects) |> List.length )
+                    |> Expect.equal ( [ 12, 11, 10 ], 61, 1 )
             )
         , Test.test "the server for an address"
             (\_ ->
