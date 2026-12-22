@@ -21,7 +21,7 @@ module Coord exposing
 Units.DevicePixels), like town-collab's Coord.
 -}
 
-import Quantity exposing (Quantity)
+import Quantity exposing (Quantity(..))
 import Units
 
 
@@ -31,7 +31,7 @@ type alias Coord units =
 
 xy : Int -> Int -> Coord units
 xy x_ y_ =
-    ( Quantity.Quantity x_, Quantity.Quantity y_ )
+    ( Quantity x_, Quantity y_ )
 
 
 scaleBy : Int -> Coord units -> Coord units
@@ -55,17 +55,17 @@ y =
 
 
 xRaw : Coord units -> Int
-xRaw ( Quantity.Quantity x_, _ ) =
+xRaw ( Quantity x_, _ ) =
     x_
 
 
 yRaw : Coord units -> Int
-yRaw ( _, Quantity.Quantity y_ ) =
+yRaw ( _, Quantity y_ ) =
     y_
 
 
 toTuple : Coord units -> ( Int, Int )
-toTuple ( Quantity.Quantity x_, Quantity.Quantity y_ ) =
+toTuple ( Quantity x_, Quantity y_ ) =
     ( x_, y_ )
 
 
@@ -92,9 +92,9 @@ toUi scale ( px, py ) =
 
 
 toLocal : Coord Units.UiPixels -> Coord Units.UiPixels -> Coord Units.LocalUiPixels
-toLocal ( Quantity.Quantity uiX, Quantity.Quantity uiY ) ( Quantity.Quantity cursorX, Quantity.Quantity cursorY ) =
-    ( cursorX - uiX |> Quantity.Quantity
-    , cursorY - uiY |> Quantity.Quantity
+toLocal ( Quantity uiX, Quantity uiY ) ( Quantity cursorX, Quantity cursorY ) =
+    ( cursorX - uiX |> Quantity
+    , cursorY - uiY |> Quantity
     )
 
 

@@ -1,7 +1,7 @@
 module Bounds exposing (Bounds, contains, fromTopLeftAndSize, intersection, shrink)
 
 import Coord exposing (Coord)
-import Quantity exposing (Quantity)
+import Quantity exposing (Quantity(..))
 
 
 type alias Bounds units =
@@ -21,16 +21,16 @@ contains point { topLeft, bottomRight } =
 intersection : Bounds units -> Bounds units -> Maybe (Bounds units)
 intersection a b =
     let
-        ( Quantity.Quantity aLeft, Quantity.Quantity aTop ) =
+        ( Quantity aLeft, Quantity aTop ) =
             a.topLeft
 
-        ( Quantity.Quantity aRight, Quantity.Quantity aBottom ) =
+        ( Quantity aRight, Quantity aBottom ) =
             a.bottomRight
 
-        ( Quantity.Quantity bLeft, Quantity.Quantity bTop ) =
+        ( Quantity bLeft, Quantity bTop ) =
             b.topLeft
 
-        ( Quantity.Quantity bRight, Quantity.Quantity bBottom ) =
+        ( Quantity bRight, Quantity bBottom ) =
             b.bottomRight
 
         left =

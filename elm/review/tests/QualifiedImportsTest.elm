@@ -12,7 +12,7 @@ message wanted =
 
 details : List String -> String -> List String
 details last name =
-    ("Imports have no alias and expose nothing, but for a type named like its module (`import Dict exposing (Dict)`), which is written unqualified. Everything else this module gives is written with its full name (`" ++ name ++ ".x`). The Code app hides imports and adds them from the names the code uses.") :: last
+    ("Imports have no alias and expose nothing, but for a type named like its module (`import Dict exposing (Dict)`), which is written unqualified, and so is its constructor (`import Quantity exposing (Quantity(..))`). Everything else this module gives is written with its full name (`" ++ name ++ ".x`). The Code app hides imports and adds them from the names the code uses.") :: last
 
 
 fixable : String -> List String
@@ -53,6 +53,41 @@ a : Dict Int (Maybe Int)
 a = Dict.empty
 """
                         ]
+        , test "writes the constructor of a type named like its module unqualified" <|
+            \() ->
+                [ """module A exposing (a)
+import Q
+a : Q.Q -> Int
+a (Q.Q n) = n
+""", "module Q exposing (Q(..))\ntype Q = Q Int\n" ]
+                    |> Review.Test.runOnModules rule
+                    |> Review.Test.expectErrorsForModules
+                        [ ( "A"
+                          , [ Review.Test.error
+                                { message = message "import Q exposing (Q(..))"
+                                , details = fixable "Q"
+                                , under = "import Q"
+                                }
+                                |> Review.Test.whenFixed """module A exposing (a)
+import Q exposing (Q(..))
+a : Q -> Int
+a (Q n) = n
+"""
+                            ]
+                          )
+                        ]
+        , test "keeps a constructor of another type qualified" <|
+            \() ->
+                [ """module A exposing (a)
+import E
+a : E.Piece -> Int
+a p =
+    case p of
+        E.E n -> n
+        E.T -> 0
+""", "module E exposing (Piece(..))\ntype Piece = E Int | T\n" ]
+                    |> Review.Test.runOnModules rule
+                    |> Review.Test.expectNoErrors
         , test "doesn't expose a type named like its module that isn't used" <|
             \() ->
                 """module A exposing (a)

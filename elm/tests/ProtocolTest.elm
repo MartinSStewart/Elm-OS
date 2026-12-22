@@ -21,7 +21,7 @@ import Network.Types
 import Persist
 import Postcard
 import ProtocolExamples
-import Quantity
+import Quantity exposing (Quantity(..))
 import Sprite
 import Test exposing (Test)
 import Time
@@ -39,7 +39,7 @@ byteList list =
 -}
 effects : List Effect
 effects =
-    [ Effect.SetCursor { image = { width = 24, height = 38, hotSpot = ( 1, 2 ), fill = ( 1, 3585 ), outline = Just ( 27, 3585 ) }, color = Color.rgb255 255 0 0, scale = Units.scaleFor (Quantity.Quantity 2560) }
+    [ Effect.SetCursor { image = { width = 24, height = 38, hotSpot = ( 1, 2 ), fill = ( 1, 3585 ), outline = Just ( 27, 3585 ) }, color = Color.rgb255 255 0 0, scale = Units.scaleFor (Quantity 2560) }
     , Effect.WifiScan
     , Effect.WifiConnect { ssid = Network.Types.stringToSsid "Home", password = Unsafe.wpa2Password "password" |> Just }
     , Effect.WifiDisconnect

@@ -21,7 +21,7 @@ import Array exposing (Array)
 import AsciiCollab.Types
 import Coord exposing (Coord)
 import Dict exposing (Dict)
-import Quantity
+import Quantity exposing (Quantity(..))
 import SeqSet exposing (SeqSet)
 import Sprite
 
@@ -56,8 +56,8 @@ space =
 {-| The cell a character is in, and its place in the cell (left to right, then down).
 -}
 asciiToCellAndLocalCoord : Coord AsciiCollab.Types.AsciiUnit -> ( Coord AsciiCollab.Types.CellUnit, Int )
-asciiToCellAndLocalCoord ( Quantity.Quantity x, Quantity.Quantity y ) =
-    ( ( Quantity.Quantity (floorDiv x), Quantity.Quantity (floorDiv y) )
+asciiToCellAndLocalCoord ( Quantity x, Quantity y ) =
+    ( ( Quantity (floorDiv x), Quantity (floorDiv y) )
     , modBy cellSize x + modBy cellSize y * cellSize
     )
 
@@ -68,12 +68,12 @@ floorDiv n =
 
 
 boundsContains : Coord unit -> AsciiCollab.Types.Bounds unit -> Bool
-boundsContains ( Quantity.Quantity x, Quantity.Quantity y ) (AsciiCollab.Types.Bounds bounds) =
+boundsContains ( Quantity x, Quantity y ) (AsciiCollab.Types.Bounds bounds) =
     let
-        ( Quantity.Quantity minX, Quantity.Quantity minY ) =
+        ( Quantity minX, Quantity minY ) =
             bounds.min
 
-        ( Quantity.Quantity maxX, Quantity.Quantity maxY ) =
+        ( Quantity maxX, Quantity maxY ) =
             bounds.max
     in
     minX <= x && x <= maxX && minY <= y && y <= maxY

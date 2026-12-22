@@ -3,7 +3,7 @@ module CursorTest exposing (suite)
 import Coord
 import Cursor exposing (Cursor)
 import Expect
-import Quantity
+import Quantity exposing (Quantity(..))
 import Sprite
 import Test exposing (Test)
 import Ui
@@ -48,10 +48,10 @@ suite =
                         (\cursor ->
                             let
                                 small =
-                                    Cursor.image (Units.scaleFor (Quantity.Quantity 1280)) cursor
+                                    Cursor.image (Units.scaleFor (Quantity 1280)) cursor
 
                                 big =
-                                    Cursor.image (Units.scaleFor (Quantity.Quantity 2560)) cursor
+                                    Cursor.image (Units.scaleFor (Quantity 2560)) cursor
 
                                 ( hx, hy ) =
                                     big.hotSpot

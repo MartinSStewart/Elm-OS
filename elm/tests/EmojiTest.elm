@@ -9,7 +9,7 @@ import Expect
 import Image
 import ImageCache
 import Keyboard
-import Quantity
+import Quantity exposing (Quantity(..))
 import Sprite
 import Test exposing (Test)
 import TextInput
@@ -49,7 +49,7 @@ writes font string =
     let
         triangles =
             Sprite.text
-                (Quantity.Quantity 2)
+                (Quantity 2)
                 Color.white
                 Sprite.Small
                 font
@@ -80,7 +80,7 @@ suite =
                         |> Expect.equal [ "[" ++ technician ++ "]", "[👍🏿]", "[🇸🇪]", "[🇳🇱]", "[3️⃣]", "3" ]
                 )
             , Test.test "a character the font has is an emoji only if the text asks for that"
-                (\_ -> pieces "©©\u{FE0F}" |> Expect.equal [ "©", "[©\u{FE0F}]" ])
+                (\_ -> pieces "©©️" |> Expect.equal [ "©", "[©️]" ])
             , Test.test "one without its U+FE0F is still one"
                 (\_ -> pieces "❤" |> Expect.equal [ "[❤]" ])
             , Test.test "joined to something there is no picture of the two of"

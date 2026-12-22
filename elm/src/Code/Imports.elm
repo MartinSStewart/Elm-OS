@@ -6,8 +6,8 @@ the names it no longer declares.
 
 Names from other modules are written with the module's full name (`Json.Encode.string`),
 but for a type named like its module (`Dict`), see elm/review/src/QualifiedImports.elm. So
-the module imports each qualifier its code writes, and `M exposing (M)` for each type `M`
-it uses unqualified that it doesn't declare. Imports with an alias or another exposing list
+the module imports each qualifier its code writes, `M exposing (M)` for each type `M` it uses
+unqualified that it doesn't declare, and `M exposing (M(..))` for such a constructor `M`. Imports with an alias or another exposing list
 (in code these rules don't hold for, such as src/Compiler) stay as they are, and so do the
 qualifiers and names they give.
 
@@ -53,7 +53,7 @@ organizeUses modules name uses =
 
         managed : { a | module_ : String, alias_ : Maybe String, exposing_ : Maybe (List ( String, Bool )) } -> Bool
         managed i =
-            i.alias_ == Nothing && (i.exposing_ == Just [] || i.exposing_ == Just [ ( i.module_, False ) ])
+            i.alias_ == Nothing && (i.exposing_ == Just [] || i.exposing_ == Just [ ( i.module_, False ) ] || i.exposing_ == Just [ ( i.module_, True ) ])
 
         kept : List { module_ : String, alias_ : Maybe String, exposing_ : Maybe (List ( String, Bool )), first : Int, last : Int }
         kept =
@@ -97,13 +97,26 @@ organizeUses modules name uses =
                 Nothing ->
                     []
 
+        -- The constructor of a custom type named like its module (`Quantity`), which
+        -- needs `exposing (Quantity(..))`.
+        ownConstructors : List String
+        ownConstructors =
+            case keptExposed of
+                Just names ->
+                    List.filter
+                        (\c -> not (Set.member c defaultConstructors) && not (Set.member c names) && not (Set.member c declared) && c /= name && modules.isModule c)
+                        uses.unqualifiedConstructors
+
+                Nothing ->
+                    []
+
         before : Set String
         before =
             Set.fromList (List.map .module_ written)
 
         wanted : List String
         wanted =
-            Set.toList (Set.fromList (qualified ++ ownTypes))
+            Set.toList (Set.fromList (qualified ++ ownTypes ++ ownConstructors))
 
         circleOf : String -> Maybe (List String)
         circleOf module_ =
@@ -123,7 +136,10 @@ organizeUses modules name uses =
 
         importText : String -> String
         importText module_ =
-            if List.member module_ ownTypes then
+            if List.member module_ ownConstructors then
+                "import " ++ module_ ++ " exposing (" ++ module_ ++ "(..))"
+
+            else if List.member module_ ownTypes then
                 "import " ++ module_ ++ " exposing (" ++ module_ ++ ")"
 
             else
@@ -261,6 +277,13 @@ pathTo importsOf target from =
 defaultQualifiers : Set String
 defaultQualifiers =
     Set.fromList [ "Basics", "List", "Maybe", "Result", "String", "Char", "Tuple", "Debug", "Platform", "Cmd", "Sub" ]
+
+
+{-| Constructors Elm imports by default.
+-}
+defaultConstructors : Set String
+defaultConstructors =
+    Set.fromList [ "Just", "Nothing", "Ok", "Err", "True", "False", "LT", "EQ", "GT" ]
 
 
 {-| Types Elm imports by default.
