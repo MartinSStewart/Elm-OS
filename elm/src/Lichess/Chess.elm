@@ -1,16 +1,23 @@
 module Lichess.Chess exposing
     ( Castling
+    , Ending(..)
     , Move
     , Piece
     , PieceKind(..)
     , Position
     , Side(..)
     , applyUci
+    , canMate
+    , candidates
+    , ending
     , fromFen
+    , inCheck
     , isPromotion
     , legalFrom
     , other
     , pieceAt
+    , play
+    , samePosition
     , squareFromName
     , squareName
     , start
@@ -18,8 +25,8 @@ module Lichess.Chess exposing
     )
 
 {-| The rules of standard chess, as much of them as playing on Lichess needs: where the
-pieces are after a list of moves, and where a piece may go. Lichess is the judge of the
-game (checkmate, draws, the clock), so none of that is here.
+pieces are after a list of moves, where a piece may go, and when a game is over (Lichess
+judges its own games; `ending` is for those against the computer).
 
 A square is 0 to 63: a1 is 0, h1 is 7, a2 is 8 and h8 is 63. Moves are written as UCI:
 the squares left and arrived at, and the new piece's letter on a promotion ("e7e8q").
@@ -402,6 +409,51 @@ isPromotion from to position =
             False
 
 
+{-| The position after a move, unless it leaves the mover's own king attacked.
+-}
+play : Move -> Position -> Maybe Position
+play move position =
+    let
+        next =
+            apply move position
+    in
+    if inCheck position.turn next then
+        Nothing
+
+    else
+        Just next
+
+
+{-| Every move of the side to move, including those `play` finds leave its king attacked.
+-}
+candidates : Position -> List Move
+candidates position =
+    Dict.foldr
+        (\from piece moves ->
+            if piece.side == position.turn then
+                List.foldl (\to soFar -> withPromotions from to piece ++ soFar) moves (targetsOf from piece position)
+
+            else
+                moves
+        )
+        []
+        position.pieces
+
+
+withPromotions : Int -> Int -> Piece -> List Move
+withPromotions from to piece =
+    if piece.kind == Pawn && (rankOf to == 0 || rankOf to == 7) then
+        List.map (\kind -> { from = from, to = to, promotion = Just kind }) [ Queen, Knight, Rook, Bishop ]
+
+    else
+        [ { from = from, to = to, promotion = Nothing } ]
+
+
+targetsOf : Int -> Piece -> Position -> List Int
+targetsOf from piece position =
+    reached from piece position ++ castlingTargets from piece position
+
+
 {-| The squares the piece on `from` may move to, if it is its side's turn: those that
 don't leave its own king attacked.
 -}
@@ -410,11 +462,9 @@ legalFrom from position =
     case pieceAt from position of
         Just piece ->
             if piece.side == position.turn then
-                (reached from piece position ++ castlingTargets from piece position)
-                    |> List.filter
-                        (\to ->
-                            not (inCheck piece.side (apply { from = from, to = to, promotion = Nothing } position))
-                        )
+                List.filter
+                    (\to -> play { from = from, to = to, promotion = Nothing } position /= Nothing)
+                    (targetsOf from piece position)
 
             else
                 []
@@ -423,24 +473,160 @@ legalFrom from position =
             []
 
 
+type Ending
+    = Checkmate
+    | Stalemate
+    | Repetition
+    | FiftyMoves
+    | InsufficientMaterial
+
+
+{-| Whether the game is over, given its positions, the last one first. Lichess says so
+itself in its games; this is for those against the computer.
+-}
+ending : List Position -> Maybe Ending
+ending positions =
+    case positions of
+        [] ->
+            Nothing
+
+        position :: earlier ->
+            if List.all (\move -> play move position == Nothing) (candidates position) then
+                if inCheck position.turn position then
+                    Just Checkmate
+
+                else
+                    Just Stalemate
+
+            else if not (canMate White position) && not (canMate Black position) then
+                Just InsufficientMaterial
+
+            else if List.length (List.filter (samePosition position) earlier) >= 2 then
+                Just Repetition
+
+            else if quietMoves positions >= 100 then
+                Just FiftyMoves
+
+            else
+                Nothing
+
+
+samePosition : Position -> Position -> Bool
+samePosition a b =
+    a.turn == b.turn && a.castling == b.castling && a.enPassant == b.enPassant && Dict.toList a.pieces == Dict.toList b.pieces
+
+
+{-| How many moves (of either side) ago a pawn last moved or a piece was taken.
+-}
+quietMoves : List Position -> Int
+quietMoves positions =
+    case positions of
+        after :: before :: rest ->
+            if Dict.size after.pieces /= Dict.size before.pieces || pawns after /= pawns before then
+                0
+
+            else
+                1 + quietMoves (before :: rest)
+
+        _ ->
+            0
+
+
+pawns : Position -> List Int
+pawns position =
+    Dict.foldr
+        (\square piece soFar ->
+            if piece.kind == Pawn then
+                square :: soFar
+
+            else
+                soFar
+        )
+        []
+        position.pieces
+
+
+{-| Whether a side has the pieces to ever give checkmate: more than a king with one
+knight or bishop.
+-}
+canMate : Side -> Position -> Bool
+canMate side position =
+    let
+        kinds =
+            Dict.foldl
+                (\_ piece soFar ->
+                    if piece.side == side && piece.kind /= King then
+                        piece.kind :: soFar
+
+                    else
+                        soFar
+                )
+                []
+                position.pieces
+    in
+    case kinds of
+        [] ->
+            False
+
+        [ kind ] ->
+            kind /= Knight && kind /= Bishop
+
+        _ ->
+            True
+
+
 inCheck : Side -> Position -> Bool
 inCheck side position =
-    Dict.toList position.pieces
-        |> List.any
-            (\( square, piece ) ->
-                piece.side == side && piece.kind == King && attacked (other side) square position
-            )
+    Dict.foldl
+        (\square piece found ->
+            found || (piece.kind == King && piece.side == side && attacked (other side) square position)
+        )
+        False
+        position.pieces
 
 
-{-| Whether a piece of this side attacks the square.
+{-| Whether a piece of this side attacks the square: looks outwards from the square for one
+that could move onto it.
 -}
 attacked : Side -> Int -> Position -> Bool
 attacked by square position =
-    Dict.toList position.pieces
-        |> List.any
-            (\( from, piece ) ->
-                piece.side == by && List.member square (attacks from piece position)
-            )
+    let
+        holds kind from =
+            case pieceAt from position of
+                Just piece ->
+                    piece.side == by && piece.kind == kind
+
+                Nothing ->
+                    False
+
+        slider kind direction =
+            case firstPiece square position direction of
+                Just piece ->
+                    piece.side == by && (piece.kind == kind || piece.kind == Queen)
+
+                Nothing ->
+                    False
+    in
+    List.any (holds Knight) (offsets square knightSteps)
+        || List.any (slider Rook) straight
+        || List.any (slider Bishop) diagonal
+        || List.any (holds Pawn) (offsets square [ ( -1, -(forward by) ), ( 1, -(forward by) ) ])
+        || List.any (holds King) (offsets square (straight ++ diagonal))
+
+
+firstPiece : Int -> Position -> ( Int, Int ) -> Maybe Piece
+firstPiece from position direction =
+    case offset from direction of
+        Just next ->
+            case pieceAt next position of
+                Just piece ->
+                    Just piece
+
+                Nothing ->
+                    firstPiece next position direction
+
+        Nothing ->
+            Nothing
 
 
 {-| The squares a piece attacks: where it moves, but a pawn takes diagonally.

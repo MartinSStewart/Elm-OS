@@ -5,6 +5,7 @@ module Lichess exposing
     , OutMsg(..)
     , Waiting
     , challengeStyle
+    , computerMoved
     , httpResponse
     , init
     , limits
@@ -21,7 +22,8 @@ module Lichess exposing
     , view
     )
 
-{-| Play chess on lichess.org against other people, with Lichess's Board API
+{-| Play chess: against the computer (Lichess.Computer), which needs no account or network, or
+on lichess.org against other people, with Lichess's Board API
 (https://lichess.org/api#tag/Board).
 
 **Logging in.** There is no web browser to sign in with, so the user makes a personal
@@ -42,18 +44,18 @@ Blitz is for challenging someone by name.
 import App
 import Bytes exposing (Bytes)
 import Bytes.Encode
-import Color exposing (Color)
+import Color
 import Coord exposing (Coord)
 import Duration
 import Effect exposing (Effect)
 import Email.Imap
 import Keyboard
 import Lichess.Api
+import Lichess.Board
 import Lichess.Chess
+import Lichess.Computer
 import Lichess.Stream
 import Lichess.Types
-import Sprite
-import Sprites
 import TextInput
 import Time
 import Ui
@@ -119,6 +121,9 @@ type alias Model =
     , -- A game we asked for is to be shown when it starts.
       expecting : Bool
     , game : Maybe Game
+    , -- The game against the computer, or what the next one will be like. A game on Lichess is
+      -- shown over it, and its clock stops while it isn't shown.
+      computer : Lichess.Computer.Model
     , error : Maybe String
     , connectionCount : Int
     , -- No connection is opened before this (ms).
@@ -151,6 +156,7 @@ init =
     , waiting = Nothing
     , expecting = False
     , game = Nothing
+    , computer = Lichess.Computer.init
     , error = Nothing
     , connectionCount = 0
     , retryAt = 0
@@ -297,11 +303,20 @@ running game =
             True
 
 
-{-| Every frame: drops the connections that have gone silent, and opens those that should
-be open.
+{-| Every frame: counts down the clock of the game against the computer, drops the
+connections that have gone silent, and opens those that should be open.
 -}
 tick : Bool -> Int -> Model -> ( Model, List Effect )
 tick appOpen now model =
+    let
+        shown =
+            appOpen && model.game == Nothing
+    in
+    tickConnections appOpen now { model | computer = Lichess.Computer.tick shown now model.computer }
+
+
+tickConnections : Bool -> Int -> Model -> ( Model, List Effect )
+tickConnections appOpen now model =
     if not appOpen || model.account == Nothing then
         ( model, [] )
 
@@ -614,7 +629,7 @@ gotGameStart now summary model =
             Maybe.map .id model.game == Just summary.id
 
         wanted =
-            model.expecting || (model.game == Nothing && summary.speed /= "correspondence")
+            model.expecting || (model.game == Nothing && not (Lichess.Computer.isShown model.computer) && summary.speed /= "correspondence")
     in
     if not current && wanted then
         openGame now summary.id model
@@ -897,6 +912,7 @@ loggedOut error model =
         | error = error
         , rated = model.rated
         , timeControl = model.timeControl
+        , computer = model.computer
         , connectionCount = model.connectionCount
       }
     , effects
@@ -1021,48 +1037,15 @@ pressSquare square model =
                 ( model, [] )
 
             else
-                let
-                    target =
-                        case game.selected of
-                            Just from ->
-                                if List.member square (Lichess.Chess.legalFrom from game.position) then
-                                    Just from
+                case Lichess.Board.press { selected = game.selected, position = game.position } square of
+                    Lichess.Board.Hold selected ->
+                        ( { model | game = Just { game | selected = selected, promoting = Nothing } }, [] )
 
-                                else
-                                    Nothing
+                    Lichess.Board.AskPromotion promoting ->
+                        ( { model | game = Just { game | promoting = Just promoting } }, [] )
 
-                            Nothing ->
-                                Nothing
-                in
-                case target of
-                    Just from ->
-                        if Lichess.Chess.isPromotion from square game.position then
-                            ( { model | game = Just { game | promoting = Just { from = from, to = square } } }, [] )
-
-                        else
-                            playMove { from = from, to = square, promotion = Nothing } game model
-
-                    Nothing ->
-                        let
-                            own =
-                                Maybe.map .side (Lichess.Chess.pieceAt square game.position)
-                                    == Just game.position.turn
-                        in
-                        ( { model
-                            | game =
-                                Just
-                                    { game
-                                        | selected =
-                                            if own && game.selected /= Just square then
-                                                Just square
-
-                                            else
-                                                Nothing
-                                        , promoting = Nothing
-                                    }
-                          }
-                        , []
-                        )
+                    Lichess.Board.Play move ->
+                        playMove move game model
 
         Nothing ->
             ( model, [] )
@@ -1070,6 +1053,18 @@ pressSquare square model =
 
 
 -- EVENTS (see App.Handlers)
+
+
+{-| The computer's move, from the worker that looked for it (Workers.WorkOutChessMove).
+-}
+computerMoved : String -> Maybe Lichess.Chess.Move -> Model -> Model
+computerMoved job move model =
+    { model | computer = Lichess.Computer.answered job move model.computer }
+
+
+withComputer : Model -> ( Lichess.Computer.Model, List Effect ) -> ( Model, OutMsg )
+withComputer model ( computer, effects ) =
+    host ( { model | computer = computer }, effects )
 
 
 {-| The window opened. `tick` opens the connections.
@@ -1167,7 +1162,15 @@ onClick event id model =
             host (openGame now gameId model)
 
         Lichess.Types.Square square ->
-            host (pressSquare square model)
+            case model.game of
+                Just _ ->
+                    host (pressSquare square model)
+
+                Nothing ->
+                    withComputer model (Lichess.Computer.pressSquare square model.computer)
+
+        Lichess.Types.Computer computerId ->
+            withComputer model (Lichess.Computer.onClick now computerId model.computer)
 
         Lichess.Types.Promote kind ->
             case model.game of
@@ -1180,10 +1183,13 @@ onClick event id model =
                             ( model, NoOutMsg )
 
                 Nothing ->
-                    ( model, NoOutMsg )
+                    withComputer model (Lichess.Computer.promote kind model.computer)
 
         Lichess.Types.CancelPromotion ->
-            ( { model | game = Maybe.map (\game -> { game | promoting = Nothing, selected = Nothing }) model.game }
+            ( { model
+                | game = Maybe.map (\game -> { game | promoting = Nothing, selected = Nothing }) model.game
+                , computer = Lichess.Computer.cancelPromotion model.computer
+              }
             , NoOutMsg
             )
 
@@ -1260,6 +1266,9 @@ onTextInput _ id text model =
         Lichess.Types.ChallengeBox ->
             ( { model | challengeName = text }, NoOutMsg )
 
+        Lichess.Types.Computer computerId ->
+            ( { model | computer = Lichess.Computer.onTextInput computerId text model.computer }, NoOutMsg )
+
         _ ->
             ( model, NoOutMsg )
 
@@ -1268,33 +1277,18 @@ onTextInput _ id text model =
 -- VIEW
 
 
-squareSize : Int
-squareSize =
-    48
-
-
-boardSize : Int
-boardSize =
-    8 * squareSize
-
-
-panelWidth : Int
-panelWidth =
-    260
-
-
 {-| How big the window can be: it is always the same.
 -}
 limits : App.Limits
 limits =
-    App.fixed (Coord.xy (boardSize + panelWidth + 22) (boardSize + 50))
+    App.fixed (Coord.xy (Lichess.Board.size + Lichess.Board.panelWidth + 22) (Lichess.Board.size + 50))
 
 
 {-| How the text boxes look (Main reads them to select text with the mouse).
 -}
 tokenStyle : TextInput.Style
 tokenStyle =
-    { font = App.sans, fontSize = App.bodySize, width = Units.ui (panelWidth - 8), masked = False }
+    { font = App.sans, fontSize = App.bodySize, width = Units.ui (Lichess.Board.panelWidth - 8), masked = False }
 
 
 challengeStyle : TextInput.Style
@@ -1315,39 +1309,32 @@ view closeApp windowSize time model =
             (\_ ->
                 Ui.row 10
                     [ boardView model
-                    , case model.account of
-                        Nothing ->
-                            loginView model
+                    , case model.game of
+                        Just game ->
+                            gameView now model game
 
-                        Just account ->
-                            case model.game of
-                                Just game ->
-                                    gameView now model game
+                        Nothing ->
+                            case Lichess.Computer.view model.computer of
+                                Just computer ->
+                                    computer
 
                                 Nothing ->
-                                    lobbyView account model
+                                    case model.account of
+                                        Just account ->
+                                            lobbyView account model
+
+                                        Nothing ->
+                                            loginView model
                     ]
             )
         )
-
-
-paragraph : Color -> String -> Ui.Element id
-paragraph color string =
-    Ui.customTextWrapped App.bodySize
-        (Units.ui panelWidth)
-        [ { text = string, color = color, font = App.sans, decorations = [], link = Nothing } ]
-
-
-button : Lichess.Types.UiId -> String -> Ui.Element UiId
-button id label =
-    Ui.button { id = UiId.Lichess id, pad = Ui.padXY 8 3 } (Ui.text label)
 
 
 errorView : Model -> Ui.Element id
 errorView model =
     case model.error of
         Just error ->
-            paragraph Color.errorColor error
+            Lichess.Board.paragraph Color.errorColor error
 
         Nothing ->
             Ui.empty
@@ -1356,18 +1343,23 @@ errorView model =
 loginView : Model -> Ui.Element UiId
 loginView model =
     Ui.column 8
-        [ paragraph Color.textColor "Log in with a personal access token."
-        , paragraph Color.dimTextColor "On your phone or another computer, open"
-        , paragraph Color.textColor "lichess.org/account/oauth/token"
-        , paragraph Color.dimTextColor "Make a new token with \"Play games with the board API\" and \"Create, accept, decline challenges\" ticked, and type it here."
+        [ Lichess.Board.paragraph Color.textColor "Log in with a personal access token."
+        , Lichess.Board.paragraph Color.dimTextColor "On your phone or another computer, open"
+        , Lichess.Board.paragraph Color.textColor "lichess.org/account/oauth/token"
+        , Lichess.Board.paragraph Color.dimTextColor "Make a new token with \"Play games with the board API\" and \"Create, accept, decline challenges\" ticked, and type it here."
         , Ui.textInput { id = UiId.Lichess Lichess.Types.TokenBox, style = tokenStyle, isValid = True }
         , if model.loggingIn then
-            paragraph Color.dimTextColor "Logging in..."
+            Lichess.Board.paragraph Color.dimTextColor "Logging in..."
 
           else
-            button Lichess.Types.LogIn "Log in"
+            Ui.row 6 [ Lichess.Board.button Lichess.Types.LogIn "Log in", playComputerButton ]
         , errorView model
         ]
+
+
+playComputerButton : Ui.Element UiId
+playComputerButton =
+    Lichess.Board.button (Lichess.Types.Computer Lichess.Types.SetUp) "Play the computer"
 
 
 lobbyView : Lichess.Api.Account -> Model -> Ui.Element UiId
@@ -1382,10 +1374,10 @@ lobbyView account model =
             List.indexedMap timeButton timeControls
     in
     Ui.column 6
-        [ Ui.leftAndRight (Units.ui panelWidth) (Ui.text account.username) (button Lichess.Types.LogOut "Log out")
+        [ Ui.leftAndRight (Units.ui Lichess.Board.panelWidth) (Ui.text account.username) (Lichess.Board.button Lichess.Types.LogOut "Log out")
         , Ui.row 4 (List.take 4 times)
         , Ui.row 4 (List.drop 4 times)
-        , button Lichess.Types.ToggleRated
+        , Lichess.Board.button Lichess.Types.ToggleRated
             (if model.rated then
                 "Rated game"
 
@@ -1395,24 +1387,25 @@ lobbyView account model =
         , case model.waiting of
             Just waiting ->
                 Ui.column 4
-                    [ paragraph Color.textColor (waiting.description ++ "...")
-                    , button Lichess.Types.CancelWaiting "Cancel"
+                    [ Lichess.Board.paragraph Color.textColor (waiting.description ++ "...")
+                    , Lichess.Board.button Lichess.Types.CancelWaiting "Cancel"
                     ]
 
             Nothing ->
                 Ui.column 6
-                    [ button Lichess.Types.FindOpponent "Find an opponent"
-                    , paragraph Color.dimTextColor "Or challenge someone by username:"
+                    [ Lichess.Board.button Lichess.Types.FindOpponent "Find an opponent"
+                    , playComputerButton
+                    , Lichess.Board.paragraph Color.dimTextColor "Or challenge someone by username:"
                     , Ui.row 6
                         [ Ui.textInput
                             { id = UiId.Lichess Lichess.Types.ChallengeBox, style = challengeStyle, isValid = True }
-                        , button Lichess.Types.SendChallenge "Challenge"
+                        , Lichess.Board.button Lichess.Types.SendChallenge "Challenge"
                         ]
                     ]
         , Ui.column 4 (List.map challengeView (List.take 2 model.challenges))
         , Ui.column 4 (List.map ongoingView (List.take 3 model.games))
         , if model.events == Nothing then
-            paragraph Color.dimTextColor "Not connected to Lichess yet."
+            Lichess.Board.paragraph Color.dimTextColor "Not connected to Lichess yet."
 
           else
             Ui.empty
@@ -1442,21 +1435,21 @@ challengeView challenge =
                 " casual"
     in
     Ui.column 2
-        [ paragraph Color.textColor (challenge.challenger ++ rating ++ " challenges you: " ++ challenge.time ++ kind)
+        [ Lichess.Board.paragraph Color.textColor (challenge.challenger ++ rating ++ " challenges you: " ++ challenge.time ++ kind)
         , Ui.row 6
             [ if playable then
-                button (Lichess.Types.AcceptChallenge challenge.id) "Accept"
+                Lichess.Board.button (Lichess.Types.AcceptChallenge challenge.id) "Accept"
 
               else
                 Ui.colorText Color.dimTextColor "Can't be played here"
-            , button (Lichess.Types.DeclineChallenge challenge.id) "Decline"
+            , Lichess.Board.button (Lichess.Types.DeclineChallenge challenge.id) "Decline"
             ]
         ]
 
 
 ongoingView : Lichess.Api.GameSummary -> Ui.Element UiId
 ongoingView game =
-    Ui.leftAndRight (Units.ui panelWidth)
+    Ui.leftAndRight (Units.ui Lichess.Board.panelWidth)
         (Ui.text
             ("vs "
                 ++ game.opponent
@@ -1468,26 +1461,7 @@ ongoingView game =
                    )
             )
         )
-        (button (Lichess.Types.OpenGame game.id) "Open")
-
-
-clockText : Int -> String
-clockText ms =
-    let
-        seconds =
-            max 0 ms // 1000
-
-        two n =
-            String.padLeft 2 '0' (String.fromInt n)
-    in
-    if seconds >= 24 * 60 * 60 then
-        "-:--"
-
-    else if seconds >= 3600 then
-        String.fromInt (seconds // 3600) ++ ":" ++ two (modBy 60 (seconds // 60)) ++ ":" ++ two (modBy 60 seconds)
-
-    else
-        String.fromInt (seconds // 60) ++ ":" ++ two (modBy 60 seconds)
+        (Lichess.Board.button (Lichess.Types.OpenGame game.id) "Open")
 
 
 {-| Milliseconds left on a side's clock now. The clocks start once both have moved.
@@ -1538,7 +1512,7 @@ playerView now game side =
             in
             Ui.column 0
                 [ Ui.text (player.name ++ rating)
-                , Ui.bigText (clockText (clockLeft now game side))
+                , Ui.bigText (Lichess.Board.clockText (clockLeft now game side))
                 ]
 
         Nothing ->
@@ -1620,11 +1594,11 @@ gameView now model game =
     in
     Ui.column 8
         [ playerView now game (Lichess.Chess.other side)
-        , paragraph Color.textColor (statusText model game)
+        , Lichess.Board.paragraph Color.textColor (statusText model game)
         , playerView now game side
         , gameButtons now model game
         , errorView model
-        , button Lichess.Types.BackToLobby "Lobby"
+        , Lichess.Board.button Lichess.Types.BackToLobby "Lobby"
         ]
 
 
@@ -1636,18 +1610,7 @@ gameButtons now model game =
                 Ui.empty
 
             else if game.promoting /= Nothing then
-                Ui.column 4
-                    [ Ui.text "Promote to:"
-                    , Ui.row 4
-                        [ button (Lichess.Types.Promote Lichess.Chess.Queen) "Queen"
-                        , button (Lichess.Types.Promote Lichess.Chess.Knight) "Knight"
-                        ]
-                    , Ui.row 4
-                        [ button (Lichess.Types.Promote Lichess.Chess.Rook) "Rook"
-                        , button (Lichess.Types.Promote Lichess.Chess.Bishop) "Bishop"
-                        ]
-                    , button Lichess.Types.CancelPromotion "Cancel"
-                    ]
+                Lichess.Board.promotionView
 
             else
                 let
@@ -1662,10 +1625,10 @@ gameButtons now model game =
                 Ui.column 6
                     [ if theyOfferDraw then
                         Ui.column 4
-                            [ paragraph Color.textColor "They offer a draw."
+                            [ Lichess.Board.paragraph Color.textColor "They offer a draw."
                             , Ui.row 4
-                                [ button Lichess.Types.OfferDraw "Accept"
-                                , button Lichess.Types.DeclineDraw "Decline"
+                                [ Lichess.Board.button Lichess.Types.OfferDraw "Accept"
+                                , Lichess.Board.button Lichess.Types.DeclineDraw "Decline"
                                 ]
                             ]
 
@@ -1673,10 +1636,10 @@ gameButtons now model game =
                         Ui.empty
                     , if theyWantTakeback then
                         Ui.column 4
-                            [ paragraph Color.textColor "They ask to take a move back."
+                            [ Lichess.Board.paragraph Color.textColor "They ask to take a move back."
                             , Ui.row 4
-                                [ button Lichess.Types.AcceptTakeback "Accept"
-                                , button Lichess.Types.DeclineTakeback "Decline"
+                                [ Lichess.Board.button Lichess.Types.AcceptTakeback "Accept"
+                                , Lichess.Board.button Lichess.Types.DeclineTakeback "Decline"
                                 ]
                             ]
 
@@ -1689,26 +1652,26 @@ gameButtons now model game =
                                     claimAfter - (now - at) // 1000
                             in
                             if wait > 0 then
-                                paragraph Color.dimTextColor ("They left. You can claim the win in " ++ String.fromInt wait ++ " s.")
+                                Lichess.Board.paragraph Color.dimTextColor ("They left. You can claim the win in " ++ String.fromInt wait ++ " s.")
 
                             else
-                                button Lichess.Types.ClaimWin "Claim the win"
+                                Lichess.Board.button Lichess.Types.ClaimWin "Claim the win"
 
                         Nothing ->
                             Ui.empty
                     , if game.confirmResign then
                         Ui.row 4
-                            [ button Lichess.Types.Resign "Yes, resign"
-                            , button Lichess.Types.CancelResign "No"
+                            [ Lichess.Board.button Lichess.Types.Resign "Yes, resign"
+                            , Lichess.Board.button Lichess.Types.CancelResign "No"
                             ]
 
                       else if List.length (moveList state.moves) < 2 then
-                        button Lichess.Types.Abort "Abort"
+                        Lichess.Board.button Lichess.Types.Abort "Abort"
 
                       else
                         Ui.row 4
-                            [ button Lichess.Types.OfferDraw "Offer draw"
-                            , button Lichess.Types.Resign "Resign"
+                            [ Lichess.Board.button Lichess.Types.OfferDraw "Offer draw"
+                            , Lichess.Board.button Lichess.Types.Resign "Resign"
                             ]
                     ]
 
@@ -1718,164 +1681,26 @@ gameButtons now model game =
 
 boardView : Model -> Ui.Element UiId
 boardView model =
-    let
-        ( position, side ) =
-            case model.game of
-                Just game ->
-                    ( case game.pending of
+    case model.game of
+        Just game ->
+            Lichess.Board.view
+                { position =
+                    case game.pending of
                         Just uci ->
                             Lichess.Chess.applyUci uci game.position
 
                         Nothing ->
                             game.position
-                    , mySide model game
-                    )
-
-                Nothing ->
-                    ( Lichess.Chess.start, Lichess.Chess.White )
-
-        selected =
-            Maybe.andThen .selected model.game
-
-        targets =
-            case ( model.game, selected ) of
-                ( Just game, Just from ) ->
-                    Lichess.Chess.legalFrom from game.position
-
-                _ ->
-                    []
-
-        lastMove =
-            case model.game of
-                Just game ->
+                , side = mySide model game
+                , selected = game.selected
+                , lastMove =
                     case game.pending of
                         Just uci ->
-                            uciSquares uci
+                            Just uci
 
                         Nothing ->
-                            case game.state of
-                                Just state ->
-                                    List.reverse (moveList state.moves)
-                                        |> List.head
-                                        |> Maybe.map uciSquares
-                                        |> Maybe.withDefault []
+                            Maybe.andThen (\state -> List.head (List.reverse (moveList state.moves))) game.state
+                }
 
-                                Nothing ->
-                                    []
-
-                Nothing ->
-                    []
-
-        -- The squares of each row from the top, the player's own side at the bottom.
-        rows =
-            case side of
-                Lichess.Chess.White ->
-                    List.map (\rank -> List.map (\file -> rank * 8 + file) (List.range 0 7)) (List.reverse (List.range 0 7))
-
-                Lichess.Chess.Black ->
-                    List.map (\rank -> List.map (\file -> rank * 8 + file) (List.reverse (List.range 0 7))) (List.range 0 7)
-    in
-    Ui.column 0
-        (List.map
-            (\squares ->
-                Ui.row 0
-                    (List.map
-                        (\square ->
-                            squareView
-                                { square = square
-                                , piece = Lichess.Chess.pieceAt square position
-                                , marked = selected == Just square || List.member square lastMove
-                                , target = List.member square targets
-                                }
-                        )
-                        squares
-                    )
-            )
-            rows
-        )
-
-
-uciSquares : String -> List Int
-uciSquares uci =
-    List.filterMap Lichess.Chess.squareFromName [ String.slice 0 2 uci, String.slice 2 4 uci ]
-
-
-squareView : { square : Int, piece : Maybe Lichess.Chess.Piece, marked : Bool, target : Bool } -> Ui.Element UiId
-squareView { square, piece, marked, target } =
-    let
-        dark =
-            modBy 2 (square // 8 + modBy 8 square) == 0
-
-        color =
-            case ( marked, dark ) of
-                ( True, True ) ->
-                    Color.chessDarkMarkedColor
-
-                ( True, False ) ->
-                    Color.chessLightMarkedColor
-
-                ( False, True ) ->
-                    Color.chessDarkColor
-
-                ( False, False ) ->
-                    Color.chessLightColor
-
-        size =
-            Coord.xy squareSize squareSize
-
-        background =
-            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = size } Coord.origin size
-
-        pieceTriangles =
-            case piece of
-                Just { side, kind } ->
-                    let
-                        ( fill, line ) =
-                            pieceSprites kind
-
-                        fillColor =
-                            case side of
-                                Lichess.Chess.White ->
-                                    Color.chessWhitePieceColor
-
-                                Lichess.Chess.Black ->
-                                    Color.chessBlackPieceColor
-                    in
-                    Sprite.wholeSprite fillColor fill Coord.origin
-                        ++ Sprite.wholeSprite Color.black line Coord.origin
-
-                Nothing ->
-                    []
-
-        dot =
-            if target then
-                Sprite.circle Color.chessTargetColor 1 ( toFloat squareSize / 2, toFloat squareSize / 2 ) 7
-
-            else
-                []
-    in
-    Ui.elWithId (UiId.Lichess (Lichess.Types.Square square))
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles { size = size, triangles = background ++ pieceTriangles ++ dot })
-
-
-pieceSprites : Lichess.Chess.PieceKind -> ( Sprites.Name, Sprites.Name )
-pieceSprites kind =
-    case kind of
-        Lichess.Chess.Pawn ->
-            ( Sprites.ChessPawnFill, Sprites.ChessPawnLine )
-
-        Lichess.Chess.Knight ->
-            ( Sprites.ChessKnightFill, Sprites.ChessKnightLine )
-
-        Lichess.Chess.Bishop ->
-            ( Sprites.ChessBishopFill, Sprites.ChessBishopLine )
-
-        Lichess.Chess.Rook ->
-            ( Sprites.ChessRookFill, Sprites.ChessRookLine )
-
-        Lichess.Chess.Queen ->
-            ( Sprites.ChessQueenFill, Sprites.ChessQueenLine )
-
-        Lichess.Chess.King ->
-            ( Sprites.ChessKingFill, Sprites.ChessKingLine )
+        Nothing ->
+            Lichess.Computer.boardView model.computer

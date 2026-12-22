@@ -27,6 +27,7 @@ import HackerNews.Types
 import History.Types
 import Install
 import Install.Types
+import Lichess.Bot
 import Lichess.Chess
 import Lichess.Types
 import MidiViewer.Midi
@@ -4023,7 +4024,7 @@ field_Lichess_Game put value i =
 
 
 tree_Lichess_Model put value =
-    ModelTree.record [ "token", "tokenTyped", "account", "loggingIn", "challengeName", "timeControl", "rated", "games", "challenges", "events", "waiting", "expecting", "game", "error", "connectionCount", "retryAt" ] (field_Lichess_Model put value)
+    ModelTree.record [ "token", "tokenTyped", "account", "loggingIn", "challengeName", "timeControl", "rated", "games", "challenges", "events", "waiting", "expecting", "game", "computer", "error", "connectionCount", "retryAt" ] (field_Lichess_Model put value)
 
 
 field_Lichess_Model put value i =
@@ -4068,9 +4069,12 @@ field_Lichess_Model put value i =
             ModelTree.maybe tree_Lichess_Game (ModelTree.Put (\x -> ModelTree.apply put { value | game = x })) value.game
 
         13 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+            tree_Lichess_Computer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | computer = x })) value.computer
 
         14 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+        15 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | connectionCount = x })) value.connectionCount
 
         _ ->
@@ -4228,6 +4232,60 @@ field_Lichess_Api_Player put value i =
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | rating = x })) value.rating
 
 
+tree_Lichess_Bot_Job put value =
+    ModelTree.record [ "level", "seed", "moves" ] (field_Lichess_Bot_Job put value)
+
+
+field_Lichess_Bot_Job put value i =
+    case i of
+        0 ->
+            tree_Lichess_Bot_Level (ModelTree.Put (\x -> ModelTree.apply put { value | level = x })) value.level
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | seed = x })) value.seed
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
+
+
+tree_Lichess_Bot_Level put value =
+    case value of
+        Lichess.Bot.Beginner ->
+            ModelTree.variant "Beginner" 0 ModelTree.noChild names_Lichess_Bot_Level (choose_Lichess_Bot_Level put)
+
+        Lichess.Bot.Easy ->
+            ModelTree.variant "Easy" 0 ModelTree.noChild names_Lichess_Bot_Level (choose_Lichess_Bot_Level put)
+
+        Lichess.Bot.Medium ->
+            ModelTree.variant "Medium" 0 ModelTree.noChild names_Lichess_Bot_Level (choose_Lichess_Bot_Level put)
+
+        Lichess.Bot.Hard ->
+            ModelTree.variant "Hard" 0 ModelTree.noChild names_Lichess_Bot_Level (choose_Lichess_Bot_Level put)
+
+
+names_Lichess_Bot_Level =
+    [ "Beginner"
+    , "Easy"
+    , "Medium"
+    , "Hard"
+    ]
+
+
+choose_Lichess_Bot_Level put i =
+    case i of
+        0 ->
+            ModelTree.apply put Lichess.Bot.Beginner
+
+        1 ->
+            ModelTree.apply put Lichess.Bot.Easy
+
+        2 ->
+            ModelTree.apply put Lichess.Bot.Medium
+
+        _ ->
+            ModelTree.apply put Lichess.Bot.Hard
+
+
 tree_Lichess_Chess_Castling put value =
     ModelTree.record [ "whiteShort", "whiteLong", "blackShort", "blackLong" ] (field_Lichess_Chess_Castling put value)
 
@@ -4355,6 +4413,109 @@ choose_Lichess_Chess_Side put i =
             ModelTree.apply put Lichess.Chess.Black
 
 
+tree_Lichess_Computer_Clock put value =
+    ModelTree.record [ "white", "black", "increment", "at" ] (field_Lichess_Computer_Clock put value)
+
+
+field_Lichess_Computer_Clock put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | white = x })) value.white
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | black = x })) value.black
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | increment = x })) value.increment
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | at = x })) value.at
+
+
+tree_Lichess_Computer_Game put value =
+    ModelTree.record [ "level", "side", "seed", "moves", "position", "earlier", "clock", "thinking", "selected", "promoting", "result", "confirmResign" ] (field_Lichess_Computer_Game put value)
+
+
+field_Lichess_Computer_Game put value i =
+    case i of
+        0 ->
+            tree_Lichess_Bot_Level (ModelTree.Put (\x -> ModelTree.apply put { value | level = x })) value.level
+
+        1 ->
+            tree_Lichess_Chess_Side (ModelTree.Put (\x -> ModelTree.apply put { value | side = x })) value.side
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | seed = x })) value.seed
+
+        3 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
+
+        4 ->
+            tree_Lichess_Chess_Position (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+        5 ->
+            ModelTree.list tree_Lichess_Chess_Position (ModelTree.Put (\x -> ModelTree.apply put { value | earlier = x })) value.earlier
+
+        6 ->
+            ModelTree.maybe tree_Lichess_Computer_Clock (ModelTree.Put (\x -> ModelTree.apply put { value | clock = x })) value.clock
+
+        7 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | thinking = x })) value.thinking
+
+        8 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
+
+        9 ->
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "from", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | from = x1 })) value1.from ), ( "to", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | to = x1 })) value1.to ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | promoting = x })) value.promoting
+
+        10 ->
+            ModelTree.maybe tree_Lichess_Computer_Outcome (ModelTree.Put (\x -> ModelTree.apply put { value | result = x })) value.result
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | confirmResign = x })) value.confirmResign
+
+
+tree_Lichess_Computer_Model put value =
+    ModelTree.record [ "level", "side", "minutesTyped", "incrementTyped", "settingUp", "game", "jobCount" ] (field_Lichess_Computer_Model put value)
+
+
+field_Lichess_Computer_Model put value i =
+    case i of
+        0 ->
+            tree_Lichess_Bot_Level (ModelTree.Put (\x -> ModelTree.apply put { value | level = x })) value.level
+
+        1 ->
+            ModelTree.maybe tree_Lichess_Chess_Side (ModelTree.Put (\x -> ModelTree.apply put { value | side = x })) value.side
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | minutesTyped = x })) value.minutesTyped
+
+        3 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | incrementTyped = x })) value.incrementTyped
+
+        4 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | settingUp = x })) value.settingUp
+
+        5 ->
+            ModelTree.maybe tree_Lichess_Computer_Game (ModelTree.Put (\x -> ModelTree.apply put { value | game = x })) value.game
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | jobCount = x })) value.jobCount
+
+
+tree_Lichess_Computer_Outcome put value =
+    ModelTree.record [ "winner", "why" ] (field_Lichess_Computer_Outcome put value)
+
+
+field_Lichess_Computer_Outcome put value i =
+    case i of
+        0 ->
+            ModelTree.maybe tree_Lichess_Chess_Side (ModelTree.Put (\x -> ModelTree.apply put { value | winner = x })) value.winner
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | why = x })) value.why
+
+
 tree_Lichess_Stream_Stream put value =
     ModelTree.record [ "buffer", "status", "chunked", "line" ] (field_Lichess_Stream_Stream put value)
 
@@ -4372,6 +4533,111 @@ field_Lichess_Stream_Stream put value i =
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | line = x })) value.line
+
+
+tree_Lichess_Types_ComputerId put value =
+    case value of
+        Lichess.Types.SetUp ->
+            ModelTree.variant "SetUp" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
+        Lichess.Types.ChooseLevel _ ->
+            ModelTree.variant "ChooseLevel" 1 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
+        Lichess.Types.ChooseSide _ ->
+            ModelTree.variant "ChooseSide" 1 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
+        Lichess.Types.MinutesBox ->
+            ModelTree.variant "MinutesBox" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
+        Lichess.Types.IncrementBox ->
+            ModelTree.variant "IncrementBox" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
+        Lichess.Types.StartGame ->
+            ModelTree.variant "StartGame" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
+        Lichess.Types.ResignGame ->
+            ModelTree.variant "ResignGame" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
+        Lichess.Types.CancelResignGame ->
+            ModelTree.variant "CancelResignGame" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
+        Lichess.Types.NewGame ->
+            ModelTree.variant "NewGame" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
+        Lichess.Types.LeaveGame ->
+            ModelTree.variant "LeaveGame" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
+
+args_Lichess_Types_ComputerId put value i =
+    case value of
+        Lichess.Types.SetUp ->
+            ModelTree.noChild i
+
+        Lichess.Types.ChooseLevel a0 ->
+            tree_Lichess_Bot_Level (ModelTree.Put (\new -> ModelTree.apply put (Lichess.Types.ChooseLevel new))) a0
+
+        Lichess.Types.ChooseSide a0 ->
+            ModelTree.maybe tree_Lichess_Chess_Side (ModelTree.Put (\new -> ModelTree.apply put (Lichess.Types.ChooseSide new))) a0
+
+        Lichess.Types.MinutesBox ->
+            ModelTree.noChild i
+
+        Lichess.Types.IncrementBox ->
+            ModelTree.noChild i
+
+        Lichess.Types.StartGame ->
+            ModelTree.noChild i
+
+        Lichess.Types.ResignGame ->
+            ModelTree.noChild i
+
+        Lichess.Types.CancelResignGame ->
+            ModelTree.noChild i
+
+        Lichess.Types.NewGame ->
+            ModelTree.noChild i
+
+        Lichess.Types.LeaveGame ->
+            ModelTree.noChild i
+
+
+names_Lichess_Types_ComputerId =
+    [ "SetUp"
+    , "MinutesBox"
+    , "IncrementBox"
+    , "StartGame"
+    , "ResignGame"
+    , "CancelResignGame"
+    , "NewGame"
+    , "LeaveGame"
+    ]
+
+
+choose_Lichess_Types_ComputerId put i =
+    case i of
+        0 ->
+            ModelTree.apply put Lichess.Types.SetUp
+
+        1 ->
+            ModelTree.apply put Lichess.Types.MinutesBox
+
+        2 ->
+            ModelTree.apply put Lichess.Types.IncrementBox
+
+        3 ->
+            ModelTree.apply put Lichess.Types.StartGame
+
+        4 ->
+            ModelTree.apply put Lichess.Types.ResignGame
+
+        5 ->
+            ModelTree.apply put Lichess.Types.CancelResignGame
+
+        6 ->
+            ModelTree.apply put Lichess.Types.NewGame
+
+        _ ->
+            ModelTree.apply put Lichess.Types.LeaveGame
 
 
 tree_Lichess_Types_UiId put value =
@@ -4451,6 +4717,9 @@ tree_Lichess_Types_UiId put value =
         Lichess.Types.BackToLobby ->
             ModelTree.variant "BackToLobby" 0 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
 
+        Lichess.Types.Computer _ ->
+            ModelTree.variant "Computer" 1 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
+
 
 args_Lichess_Types_UiId put value i =
     case value of
@@ -4528,6 +4797,9 @@ args_Lichess_Types_UiId put value i =
 
         Lichess.Types.BackToLobby ->
             ModelTree.noChild i
+
+        Lichess.Types.Computer a0 ->
+            tree_Lichess_Types_ComputerId (ModelTree.Put (\new -> ModelTree.apply put (Lichess.Types.Computer new))) a0
 
 
 names_Lichess_Types_UiId =
@@ -8697,6 +8969,9 @@ tree_Workers_Job put value =
         Workers.DecodePicture _ _ ->
             ModelTree.variant "DecodePicture" 2 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.WorkOutChessMove _ ->
+            ModelTree.variant "WorkOutChessMove" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
 
 args_Workers_Job put value i =
     case value of
@@ -8713,3 +8988,6 @@ args_Workers_Job put value i =
 
                 _ ->
                     ModelTree.largeData ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.DecodePicture a0 new))) a1
+
+        Workers.WorkOutChessMove a0 ->
+            tree_Lichess_Bot_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.WorkOutChessMove new))) a0

@@ -64,6 +64,7 @@ import Json.Encode
 import Keyboard
 import LargeData exposing (LargeData)
 import Lichess
+import Lichess.Computer
 import Lichess.Types
 import MidiViewer
 import MidiViewer.Songs
@@ -1077,6 +1078,9 @@ step event unnoted =
                                         Ok (Workers.PictureDecoded _) ->
                                             Json.Encode.object [ ( "error", Json.Encode.string "a picture's answer" ) ]
 
+                                        Ok (Workers.ChessMoved _) ->
+                                            Json.Encode.object [ ( "error", Json.Encode.string "a chess move's answer" ) ]
+
                                         Err error ->
                                             Json.Encode.object [ ( "error", Json.Encode.string error ) ]
                                     )
@@ -1096,6 +1100,9 @@ step event unnoted =
                                         Err "the answer wasn't a type check's"
 
                                     Ok (Workers.PictureDecoded _) ->
+                                        Err "the answer wasn't a type check's"
+
+                                    Ok (Workers.ChessMoved _) ->
                                         Err "the answer wasn't a type check's"
 
                                     Err error ->
@@ -1119,6 +1126,9 @@ step event unnoted =
                         Ok (Workers.TypeChecked _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Err error ->
                             -- The picture is shown as its description, and fetched again by Refresh.
                             ( { model | bluesky = Bluesky.gotPicture picture (Err error) model.bluesky }
@@ -1135,6 +1145,26 @@ step event unnoted =
 
                         Ok (Workers.TypeChecked _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            ( model, [ asyncBug id error ] )
+
+                Just (ChessJob job) ->
+                    case result of
+                        Ok (Workers.ChessMoved move) ->
+                            ( { model | lichess = Lichess.computerMoved job move model.lichess }, [] )
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                        Ok (Workers.PictureDecoded _) ->
+                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
 
                         Err error ->
                             ( model, [ asyncBug id error ] )
@@ -2833,6 +2863,8 @@ type AsyncRequestId
     | WebViewerJob WebViewer.RequestId
       -- A picture the Bluesky app fetched, to decode.
     | BlueskyJob Bluesky.RequestId
+      -- The computer's move in the Lichess app (Lichess.Computer's id for it).
+    | ChessJob String
 
 
 {-| Every one starts "async\_", so it can't be an HTTP request's id.
@@ -2851,6 +2883,9 @@ asyncRequestIdToString request =
 
         BlueskyJob picture ->
             "async_bluesky_" ++ Bluesky.requestIdToString picture
+
+        ChessJob job ->
+            "async_" ++ job
 
 
 {-| A worker's answer that can't happen (a bug): logged, and the job dropped.
@@ -2874,6 +2909,9 @@ stringToAsyncRequestId string =
 
         "async" :: "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyJob
+
+        [ "async", "chess", n ] ->
+            Just (ChessJob ("chess_" ++ n))
 
         _ ->
             Nothing
@@ -3459,6 +3497,12 @@ dragSelect focus mouse position model =
 
         UiId.Lichess Lichess.Types.ChallengeBox ->
             dragSelectSingleLine Lichess.challengeStyle focus mouse position model
+
+        UiId.Lichess (Lichess.Types.Computer Lichess.Types.MinutesBox) ->
+            dragSelectSingleLine Lichess.Computer.numberStyle focus mouse position model
+
+        UiId.Lichess (Lichess.Types.Computer Lichess.Types.IncrementBox) ->
+            dragSelectSingleLine Lichess.Computer.numberStyle focus mouse position model
 
         UiId.Lichess _ ->
             model

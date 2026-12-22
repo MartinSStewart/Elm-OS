@@ -15,6 +15,8 @@ writes for them (WireCodecs.elm), so their types can't hold functions.
 
 import Bytes exposing (Bytes)
 import LargeData exposing (LargeData)
+import Lichess.Bot
+import Lichess.Chess
 import TypeCheck.Run
 import WebViewer.Picture
 
@@ -28,12 +30,16 @@ type Job
       -- this many pixels across and down: the HTTP body's handle, so the bytes stay in
       -- their file rather than in the Model.
     | DecodePicture Int (LargeData Bytes)
+      -- The computer's next move in a chess game. (Named to come last in the alphabet, as
+      -- that is how variants are numbered, and host/protocol/examples.json has a SelfTest.)
+    | WorkOutChessMove Lichess.Bot.Job
 
 
 type Answer
     = SelfTestDone { count : Int, sum : Int }
     | TypeChecked TypeCheck.Run.Checked
     | PictureDecoded (Result String WebViewer.Picture.Picture)
+    | ChessMoved (Maybe Lichess.Chess.Move)
 
 
 run : Job -> Answer
@@ -47,3 +53,6 @@ run job =
 
         DecodePicture limit body ->
             PictureDecoded (WebViewer.Picture.decode limit (LargeData.get body))
+
+        WorkOutChessMove chess ->
+            ChessMoved (Lichess.Bot.choose chess)

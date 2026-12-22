@@ -9,11 +9,14 @@ import Effect exposing (Effect)
 import Expect
 import Lichess
 import Lichess.Api
+import Lichess.Bot
 import Lichess.Chess
+import Lichess.Computer
 import Lichess.Stream
 import Lichess.Types
 import Test exposing (Test)
 import TestEvent
+import Workers
 
 
 suite : Test
@@ -23,6 +26,8 @@ suite =
         , stream
         , api
         , playing
+        , bot
+        , computer
         ]
 
 
@@ -456,4 +461,161 @@ playing =
                 in
                 Expect.equal True (failed.error /= Nothing)
             )
+        ]
+
+
+
+-- THE COMPUTER
+
+
+levels : List Lichess.Bot.Level
+levels =
+    [ Lichess.Bot.Beginner, Lichess.Bot.Easy, Lichess.Bot.Medium, Lichess.Bot.Hard ]
+
+
+botMove : Lichess.Bot.Level -> Int -> String -> Maybe String
+botMove level seed moves =
+    Maybe.map Lichess.Chess.toUci (Lichess.Bot.choose { level = level, seed = seed, moves = String.words moves })
+
+
+{-| The positions of a game, the last one first.
+-}
+positionsOf : String -> List Lichess.Chess.Position
+positionsOf moves =
+    List.foldl
+        (\uci positions ->
+            case positions of
+                position :: _ ->
+                    Lichess.Chess.applyUci uci position :: positions
+
+                [] ->
+                    []
+        )
+        [ Lichess.Chess.start ]
+        (String.words moves)
+
+
+bot : Test
+bot =
+    Test.describe "the bot and the end of a game"
+        [ Test.test "every level but the first gives a mate in one"
+            (\_ ->
+                Expect.equal [ Just "d8h4", Just "d8h4", Just "d8h4" ]
+                    (List.map (\level -> botMove level 5 "f2f3 e7e5 g2g4") (List.drop 1 levels))
+            )
+        , Test.test "plays the same given the same game"
+            (\_ ->
+                Expect.equal (List.map (\level -> botMove level 9 "e2e4") levels)
+                    (List.map (\level -> botMove level 9 "e2e4") levels)
+            )
+        , Test.test "has no move once it is mated"
+            (\_ ->
+                Expect.equal (List.map (\_ -> Nothing) levels)
+                    (List.map (\level -> botMove level 1 "f2f3 e7e5 g2g4 d8h4") levels)
+            )
+        , Test.test "takes a queen left hanging"
+            (\_ ->
+                -- After 1 e4 e5 2 Qh5 Nf6 3 Qxf7+?? the king can take the queen.
+                Expect.equal (Just "e8f7") (botMove Lichess.Bot.Medium 3 "e2e4 e7e5 d1h5 g8f6 h5f7")
+            )
+        , Test.test "checkmate, stalemate, repetition and bare kings"
+            (\_ ->
+                Expect.equal
+                    [ Just Lichess.Chess.Checkmate
+                    , Just Lichess.Chess.Stalemate
+                    , Just Lichess.Chess.Repetition
+                    , Nothing
+                    , Just Lichess.Chess.InsufficientMaterial
+                    , Nothing
+                    ]
+                    (List.map Lichess.Chess.ending
+                        [ positionsOf "f2f3 e7e5 g2g4 d8h4"
+                        , [ fromFen "7k/5Q2/6K1/8/8/8/8/8 b - - 0 1" ]
+                        , positionsOf "g1f3 g8f6 f3g1 f6g8 g1f3 g8f6 f3g1 f6g8"
+                        , positionsOf "g1f3 g8f6 f3g1 f6g8"
+                        , [ fromFen "7k/8/6K1/8/8/5N2/8/8 b - - 0 1" ]
+                        , [ fromFen "7k/8/6K1/8/8/5P2/8/8 b - - 0 1" ]
+                        ]
+                    )
+            )
+        ]
+
+
+{-| A game as white, after choosing this clock.
+-}
+computerGame : String -> Lichess.Model
+computerGame minutes =
+    List.foldl (\id model -> Tuple.first (click (Lichess.Types.Computer id) model))
+        (Lichess.onTextInput TestEvent.event (Lichess.Types.Computer Lichess.Types.MinutesBox) minutes Lichess.init
+            |> Tuple.first
+        )
+        [ Lichess.Types.SetUp
+        , Lichess.Types.ChooseSide (Just Lichess.Chess.White)
+        , Lichess.Types.StartGame
+        ]
+
+
+{-| Runs the jobs asked for, as a worker would.
+-}
+answer : ( Lichess.Model, List Effect ) -> Lichess.Model
+answer ( model, effects ) =
+    List.foldl
+        (\effect soFar ->
+            case effect of
+                Effect.Async { id, job } ->
+                    case Workers.run job of
+                        Workers.ChessMoved move ->
+                            Lichess.computerMoved (String.replace "async_" "" id) move soFar
+
+                        _ ->
+                            soFar
+
+                _ ->
+                    soFar
+        )
+        model
+        effects
+
+
+gameOf : Lichess.Model -> Maybe Lichess.Computer.Game
+gameOf model =
+    model.computer.game
+
+
+computer : Test
+computer =
+    Test.describe "a game against the computer"
+        [ Test.test "it answers a move, without an account"
+            (\_ ->
+                let
+                    ( picked, _ ) =
+                        click (squareId "e2") (computerGame "")
+
+                    played =
+                        answer (click (squareId "e4") picked)
+                in
+                Expect.equal (Just ( 2, Lichess.Chess.White, Nothing ))
+                    (Maybe.map (\game -> ( List.length game.moves, game.position.turn, game.thinking )) (gameOf played))
+            )
+        , Test.test "the clock runs only while the game is shown, and ends it"
+            (\_ ->
+                let
+                    ticks shown from count_ model =
+                        List.foldl
+                            (\i soFar -> Tuple.first (Lichess.tick shown (from + i * 1000) soFar))
+                            model
+                            (List.range 1 count_)
+
+                    hidden =
+                        ticks False 0 100 (computerGame "0.5")
+
+                    result model =
+                        Maybe.andThen .result (gameOf model)
+                in
+                Expect.equal
+                    [ Nothing, Nothing, Just { winner = Just Lichess.Chess.Black, why = "on time" } ]
+                    [ result hidden, result (ticks True 100000 29 hidden), result (ticks True 100000 30 hidden) ]
+            )
+        , Test.test "no game starts with a clock that can't be read"
+            (\_ -> Expect.equal Nothing (gameOf (computerGame "abc")))
         ]
