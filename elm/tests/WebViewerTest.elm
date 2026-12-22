@@ -195,7 +195,7 @@ suite =
                         |> Expect.equal [ "failed", "loading", "failed" ]
                 )
             , Test.test "something that isn't a picture doesn't decode"
-                (\_ -> WebViewer.Picture.decode (Bytes.Encode.encode (Bytes.Encode.unsignedInt8 1)) |> Result.map .width |> Expect.equal (Err "not a PNG or JPEG"))
+                (\_ -> WebViewer.Picture.decode WebViewer.Picture.maxSize (Bytes.Encode.encode (Bytes.Encode.unsignedInt8 1)) |> Result.map .width |> Expect.equal (Err "not a PNG or JPEG"))
             ]
         ]
 

@@ -1,4 +1,4 @@
-module WebViewer.Picture exposing (Picture, decode, isPicture)
+module WebViewer.Picture exposing (Picture, decode, isPicture, maxSize)
 
 {-| The web viewer's pictures, decoded in a worker process (Workers.elm). Here rather
 than in WebViewer.elm because Workers can't import a module that imports Effect or Ui.
@@ -35,18 +35,18 @@ isPicture body =
     Png.isPng body || Jpeg.isJpeg body
 
 
-{-| A fetched picture, decoded and shrunk to fit: what a worker does with the web
-viewer's `Decode`.
+{-| A fetched picture, decoded and shrunk to at most `limit` pixels across and down: what
+a worker does with the web viewer's and the Bluesky app's `Decode`.
 -}
-decode : Bytes -> Result String Picture
-decode body =
+decode : Int -> Bytes -> Result String Picture
+decode limit body =
     let
         decoded =
             if Png.isPng body then
-                Png.decode maxSize body
+                Png.decode limit body
 
             else if Jpeg.isJpeg body then
-                Jpeg.decode maxSize body
+                Jpeg.decode limit body
 
             else
                 Err "not a PNG or JPEG"

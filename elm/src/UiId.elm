@@ -12,6 +12,7 @@ app keeps such types in `<App>/Types.elm`, not in `<App>.elm`.
 -}
 
 import AsciiCollab.Types
+import Bluesky.Types
 import Calculator.Types
 import Code.Types
 import DebugInfo.Types
@@ -67,6 +68,7 @@ type UiId
     | MidiViewer MidiViewer.Types.UiId
     | VectorEditor VectorEditor.Types.UiId
     | Lichess Lichess.Types.UiId
+    | Bluesky Bluesky.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -101,6 +103,7 @@ type App
     | NetworkApp
     | WeatherApp
     | LichessApp
+    | BlueskyApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

@@ -10,6 +10,8 @@ unless its module exposes a `modelTree<Type>` that says how to show it.
 
 import AsciiCollab
 import AsciiCollab.Types
+import Bluesky.Api
+import Bluesky.Types
 import BootInfo
 import Calculator
 import Calculator.Types
@@ -523,6 +525,393 @@ args_AsciiCollab_Types_UserId put value i =
     case value of
         AsciiCollab.Types.UserId a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.UserId new))) a0
+
+
+tree_Bluesky_Model put value =
+    ModelTree.record [ "visit", "back", "pictures", "counter" ] (field_Bluesky_Model put value)
+
+
+field_Bluesky_Model put value i =
+    case i of
+        0 ->
+            tree_Bluesky_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | visit = x })) value.visit
+
+        1 ->
+            ModelTree.list tree_Bluesky_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
+
+        2 ->
+            ModelTree.seqDict ModelTree.string tree_Bluesky_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | counter = x })) value.counter
+
+
+tree_Bluesky_PictureEntry put value =
+    ModelTree.record [ "number", "state" ] (field_Bluesky_PictureEntry put value)
+
+
+field_Bluesky_PictureEntry put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        _ ->
+            ModelTree.opaqueTree "Bluesky.PictureState" (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
+tree_Bluesky_Visit put value =
+    ModelTree.record [ "number", "screen", "profile", "entries", "cursor", "waiting", "profileWaiting", "error" ] (field_Bluesky_Visit put value)
+
+
+field_Bluesky_Visit put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        1 ->
+            tree_Bluesky_Api_Screen (ModelTree.Put (\x -> ModelTree.apply put { value | screen = x })) value.screen
+
+        2 ->
+            ModelTree.maybe tree_Bluesky_Api_Profile (ModelTree.Put (\x -> ModelTree.apply put { value | profile = x })) value.profile
+
+        3 ->
+            ModelTree.list tree_Bluesky_Api_Entry (ModelTree.Put (\x -> ModelTree.apply put { value | entries = x })) value.entries
+
+        4 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | cursor = x })) value.cursor
+
+        5 ->
+            ModelTree.opaqueTree "Bluesky.Waiting" (ModelTree.Put (\x -> ModelTree.apply put { value | waiting = x })) value.waiting
+
+        6 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | profileWaiting = x })) value.profileWaiting
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+
+tree_Bluesky_Api_Author put value =
+    ModelTree.record [ "did", "handle", "name", "avatar", "signedInOnly" ] (field_Bluesky_Api_Author put value)
+
+
+field_Bluesky_Api_Author put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | did = x })) value.did
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | handle = x })) value.handle
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        3 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | avatar = x })) value.avatar
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | signedInOnly = x })) value.signedInOnly
+
+
+tree_Bluesky_Api_Card put value =
+    ModelTree.record [ "url", "title", "description", "thumb" ] (field_Bluesky_Api_Card put value)
+
+
+field_Bluesky_Api_Card put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | description = x })) value.description
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | thumb = x })) value.thumb
+
+
+tree_Bluesky_Api_Entry put value =
+    ModelTree.record [ "post", "repostedBy", "replyingTo", "depth", "focused" ] (field_Bluesky_Api_Entry put value)
+
+
+field_Bluesky_Api_Entry put value i =
+    case i of
+        0 ->
+            tree_Bluesky_Api_Post (ModelTree.Put (\x -> ModelTree.apply put { value | post = x })) value.post
+
+        1 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | repostedBy = x })) value.repostedBy
+
+        2 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | replyingTo = x })) value.replyingTo
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | depth = x })) value.depth
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | focused = x })) value.focused
+
+
+tree_Bluesky_Api_Picture put value =
+    ModelTree.record [ "url", "alt", "size" ] (field_Bluesky_Api_Picture put value)
+
+
+field_Bluesky_Api_Picture put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | alt = x })) value.alt
+
+        _ ->
+            ModelTree.maybe (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | size = x })) value.size
+
+
+tree_Bluesky_Api_Post put value =
+    ModelTree.record [ "uri", "author", "text", "date", "pictures", "card", "quote", "hasVideo", "replies", "reposts", "likes", "sensitive" ] (field_Bluesky_Api_Post put value)
+
+
+field_Bluesky_Api_Post put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | uri = x })) value.uri
+
+        1 ->
+            tree_Bluesky_Api_Author (ModelTree.Put (\x -> ModelTree.apply put { value | author = x })) value.author
+
+        2 ->
+            ModelTree.list tree_Bluesky_Api_Span (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        3 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | date = x })) value.date
+
+        4 ->
+            ModelTree.list tree_Bluesky_Api_Picture (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+
+        5 ->
+            ModelTree.maybe tree_Bluesky_Api_Card (ModelTree.Put (\x -> ModelTree.apply put { value | card = x })) value.card
+
+        6 ->
+            ModelTree.maybe tree_Bluesky_Api_Quote (ModelTree.Put (\x -> ModelTree.apply put { value | quote = x })) value.quote
+
+        7 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | hasVideo = x })) value.hasVideo
+
+        8 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | replies = x })) value.replies
+
+        9 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | reposts = x })) value.reposts
+
+        10 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | likes = x })) value.likes
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | sensitive = x })) value.sensitive
+
+
+tree_Bluesky_Api_Profile put value =
+    ModelTree.record [ "author", "description", "followers", "follows", "posts" ] (field_Bluesky_Api_Profile put value)
+
+
+field_Bluesky_Api_Profile put value i =
+    case i of
+        0 ->
+            tree_Bluesky_Api_Author (ModelTree.Put (\x -> ModelTree.apply put { value | author = x })) value.author
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | description = x })) value.description
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | followers = x })) value.followers
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | follows = x })) value.follows
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | posts = x })) value.posts
+
+
+tree_Bluesky_Api_Quote put value =
+    case value of
+        Bluesky.Api.Quoted _ ->
+            ModelTree.variant "Quoted" 1 (args_Bluesky_Api_Quote put value) names_Bluesky_Api_Quote (choose_Bluesky_Api_Quote put)
+
+        Bluesky.Api.QuoteUnavailable ->
+            ModelTree.variant "QuoteUnavailable" 0 (args_Bluesky_Api_Quote put value) names_Bluesky_Api_Quote (choose_Bluesky_Api_Quote put)
+
+
+args_Bluesky_Api_Quote put value i =
+    case value of
+        Bluesky.Api.Quoted a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "uri", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | uri = x1 })) value1.uri ), ( "author", \() -> tree_Bluesky_Api_Author (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | author = x1 })) value1.author ), ( "text", \() -> ModelTree.list tree_Bluesky_Api_Span (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | text = x1 })) value1.text ), ( "date", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | date = x1 })) value1.date ), ( "hasMore", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | hasMore = x1 })) value1.hasMore ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Api.Quoted new))) a0
+
+        Bluesky.Api.QuoteUnavailable ->
+            ModelTree.noChild i
+
+
+names_Bluesky_Api_Quote =
+    [ "QuoteUnavailable"
+    ]
+
+
+choose_Bluesky_Api_Quote put _ =
+    ModelTree.apply put Bluesky.Api.QuoteUnavailable
+
+
+tree_Bluesky_Api_Screen put value =
+    case value of
+        Bluesky.Api.PopularScreen ->
+            ModelTree.variant "PopularScreen" 0 (args_Bluesky_Api_Screen put value) names_Bluesky_Api_Screen (choose_Bluesky_Api_Screen put)
+
+        Bluesky.Api.ProfileScreen _ ->
+            ModelTree.variant "ProfileScreen" 1 (args_Bluesky_Api_Screen put value) names_Bluesky_Api_Screen (choose_Bluesky_Api_Screen put)
+
+        Bluesky.Api.ThreadScreen _ ->
+            ModelTree.variant "ThreadScreen" 1 (args_Bluesky_Api_Screen put value) names_Bluesky_Api_Screen (choose_Bluesky_Api_Screen put)
+
+
+args_Bluesky_Api_Screen put value i =
+    case value of
+        Bluesky.Api.PopularScreen ->
+            ModelTree.noChild i
+
+        Bluesky.Api.ProfileScreen a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Api.ProfileScreen new))) a0
+
+        Bluesky.Api.ThreadScreen a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Api.ThreadScreen new))) a0
+
+
+names_Bluesky_Api_Screen =
+    [ "PopularScreen"
+    ]
+
+
+choose_Bluesky_Api_Screen put _ =
+    ModelTree.apply put Bluesky.Api.PopularScreen
+
+
+tree_Bluesky_Api_Span put value =
+    ModelTree.record [ "text", "link" ] (field_Bluesky_Api_Span put value)
+
+
+field_Bluesky_Api_Span put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | link = x })) value.link
+
+
+tree_Bluesky_Types_UiId put value =
+    case value of
+        Bluesky.Types.HandleInput ->
+            ModelTree.variant "HandleInput" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.GoButton ->
+            ModelTree.variant "GoButton" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.BackButton ->
+            ModelTree.variant "BackButton" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.PopularButton ->
+            ModelTree.variant "PopularButton" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.RefreshButton ->
+            ModelTree.variant "RefreshButton" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.MoreButton ->
+            ModelTree.variant "MoreButton" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.PostsViewport _ ->
+            ModelTree.variant "PostsViewport" 1 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.AuthorButton _ ->
+            ModelTree.variant "AuthorButton" 1 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.ThreadButton _ ->
+            ModelTree.variant "ThreadButton" 1 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.QuoteButton _ ->
+            ModelTree.variant "QuoteButton" 1 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.PostLink ->
+            ModelTree.variant "PostLink" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+
+args_Bluesky_Types_UiId put value i =
+    case value of
+        Bluesky.Types.HandleInput ->
+            ModelTree.noChild i
+
+        Bluesky.Types.GoButton ->
+            ModelTree.noChild i
+
+        Bluesky.Types.BackButton ->
+            ModelTree.noChild i
+
+        Bluesky.Types.PopularButton ->
+            ModelTree.noChild i
+
+        Bluesky.Types.RefreshButton ->
+            ModelTree.noChild i
+
+        Bluesky.Types.MoreButton ->
+            ModelTree.noChild i
+
+        Bluesky.Types.PostsViewport a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Types.PostsViewport new))) a0
+
+        Bluesky.Types.AuthorButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Types.AuthorButton new))) a0
+
+        Bluesky.Types.ThreadButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Types.ThreadButton new))) a0
+
+        Bluesky.Types.QuoteButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Bluesky.Types.QuoteButton new))) a0
+
+        Bluesky.Types.PostLink ->
+            ModelTree.noChild i
+
+
+names_Bluesky_Types_UiId =
+    [ "HandleInput"
+    , "GoButton"
+    , "BackButton"
+    , "PopularButton"
+    , "RefreshButton"
+    , "MoreButton"
+    , "PostLink"
+    ]
+
+
+choose_Bluesky_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put Bluesky.Types.HandleInput
+
+        1 ->
+            ModelTree.apply put Bluesky.Types.GoButton
+
+        2 ->
+            ModelTree.apply put Bluesky.Types.BackButton
+
+        3 ->
+            ModelTree.apply put Bluesky.Types.PopularButton
+
+        4 ->
+            ModelTree.apply put Bluesky.Types.RefreshButton
+
+        5 ->
+            ModelTree.apply put Bluesky.Types.MoreButton
+
+        _ ->
+            ModelTree.apply put Bluesky.Types.PostLink
 
 
 tree_BootInfo_Battery put value =
@@ -4225,7 +4614,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -4425,8 +4814,11 @@ field_Main_Model put value i =
         64 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showAppList = x })) value.showAppList
 
-        _ ->
+        65 ->
             tree_Lichess_Model (ModelTree.Put (\x -> ModelTree.apply put { value | lichess = x })) value.lichess
+
+        _ ->
+            tree_Bluesky_Model (ModelTree.Put (\x -> ModelTree.apply put { value | bluesky = x })) value.bluesky
 
 
 tree_MidiViewer_Browser put value =
@@ -7046,6 +7438,9 @@ tree_UiId_App put value =
         UiId.LichessApp ->
             ModelTree.variant "LichessApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.BlueskyApp ->
+            ModelTree.variant "BlueskyApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -7069,6 +7464,7 @@ names_UiId_App =
     , "NetworkApp"
     , "WeatherApp"
     , "LichessApp"
+    , "BlueskyApp"
     ]
 
 
@@ -7134,8 +7530,11 @@ choose_UiId_App put i =
         19 ->
             ModelTree.apply put UiId.WeatherApp
 
-        _ ->
+        20 ->
             ModelTree.apply put UiId.LichessApp
+
+        _ ->
+            ModelTree.apply put UiId.BlueskyApp
 
 
 tree_UiId_UiId put value =
@@ -7235,6 +7634,9 @@ tree_UiId_UiId put value =
 
         UiId.Lichess _ ->
             ModelTree.variant "Lichess" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.Bluesky _ ->
+            ModelTree.variant "Bluesky" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -7355,6 +7757,9 @@ args_UiId_UiId put value i =
 
         UiId.Lichess a0 ->
             tree_Lichess_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Lichess new))) a0
+
+        UiId.Bluesky a0 ->
+            tree_Bluesky_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Bluesky new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
@@ -8289,8 +8694,8 @@ tree_Workers_Job put value =
         Workers.TypeCheck _ ->
             ModelTree.variant "TypeCheck" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
-        Workers.DecodePicture _ ->
-            ModelTree.variant "DecodePicture" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+        Workers.DecodePicture _ _ ->
+            ModelTree.variant "DecodePicture" 2 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
 
 args_Workers_Job put value i =
@@ -8301,5 +8706,10 @@ args_Workers_Job put value i =
         Workers.TypeCheck a0 ->
             tree_TypeCheck_Run_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheck new))) a0
 
-        Workers.DecodePicture a0 ->
-            ModelTree.largeData ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.DecodePicture new))) a0
+        Workers.DecodePicture a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Workers.DecodePicture new a1))) a0
+
+                _ ->
+                    ModelTree.largeData ModelTree.bytes (ModelTree.Put (\new -> ModelTree.apply put (Workers.DecodePicture a0 new))) a1

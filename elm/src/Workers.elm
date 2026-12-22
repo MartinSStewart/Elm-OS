@@ -24,9 +24,10 @@ type Job
       SelfTest (List Int)
       -- The Code app's type check of one module (TypeCheck.elm).
     | TypeCheck TypeCheck.Run.Job
-      -- A picture the web viewer fetched (a PNG or JPEG file), to decode: the HTTP
-      -- body's handle, so the bytes stay in their file rather than in the Model.
-    | DecodePicture (LargeData Bytes)
+      -- A picture an app fetched (a PNG or JPEG file), to decode and shrink to at most
+      -- this many pixels across and down: the HTTP body's handle, so the bytes stay in
+      -- their file rather than in the Model.
+    | DecodePicture Int (LargeData Bytes)
 
 
 type Answer
@@ -44,5 +45,5 @@ run job =
         TypeCheck check ->
             TypeChecked (TypeCheck.Run.check check)
 
-        DecodePicture body ->
-            PictureDecoded (WebViewer.Picture.decode (LargeData.get body))
+        DecodePicture limit body ->
+            PictureDecoded (WebViewer.Picture.decode limit (LargeData.get body))

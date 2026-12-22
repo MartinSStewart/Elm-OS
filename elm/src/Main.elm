@@ -22,6 +22,8 @@ import AsciiCollab.Types
 import Async
 import Atlas
 import Audio exposing (Audio)
+import Bluesky
+import Bluesky.Types
 import BootInfo
 import Bounds exposing (Bounds)
 import Brightness
@@ -101,6 +103,7 @@ import VectorEditor.Types
 import Weather
 import Weather.Types
 import WebViewer
+import WebViewer.Picture
 import WebViewer.Types
 import Workers
 
@@ -539,6 +542,7 @@ type alias Model =
     , storage : HostMessage.StorageState
     , showAppList : Bool
     , lichess : Lichess.Model
+    , bluesky : Bluesky.Model
     }
 
 
@@ -582,6 +586,7 @@ allApps =
     , UiId.ModelViewerApp
     , UiId.MidiViewerApp
     , UiId.LichessApp
+    , UiId.BlueskyApp
     ]
 
 
@@ -670,6 +675,7 @@ init =
     , storage = { low = False, freeMiB = 0, notSaving = Nothing }
     , showAppList = True
     , lichess = Lichess.init
+    , bluesky = Bluesky.init
     }
 
 
@@ -1102,6 +1108,23 @@ step event unnoted =
                     , []
                     )
 
+                Just (BlueskyJob picture) ->
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            ( { model | bluesky = Bluesky.gotPicture picture decoded model.bluesky }, [] )
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            -- The picture is shown as its description, and fetched again by Refresh.
+                            ( { model | bluesky = Bluesky.gotPicture picture (Err error) model.bluesky }
+                            , [ asyncBug id error ]
+                            )
+
                 Just (WebViewerJob picture) ->
                     case result of
                         Ok (Workers.PictureDecoded decoded) ->
@@ -1298,6 +1321,15 @@ step event unnoted =
                             in
                             ( { model | webViewer = webViewer }
                             , List.map webViewerNext requests
+                            )
+
+                        BlueskyRequest request ->
+                            let
+                                ( bluesky, effects ) =
+                                    Bluesky.gotHttpRequest request result model.bluesky
+                            in
+                            ( { model | bluesky = bluesky }
+                            , List.map blueskyEffect effects
                             )
 
                         CodeRequest n ->
@@ -1564,6 +1596,22 @@ step event unnoted =
                         case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
                             Just url ->
                                 openInWebViewer url model
+
+                            Nothing ->
+                                ( model, [] )
+
+                    ( UiId.Bluesky Bluesky.Types.PostLink, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                case Bluesky.openLink url model.bluesky of
+                                    Just ( bluesky, Bluesky.Requests effects ) ->
+                                        ( { model | bluesky = bluesky }, List.map blueskyEffect effects )
+
+                                    Just ( bluesky, Bluesky.NoOutMsg ) ->
+                                        ( { model | bluesky = bluesky }, [] )
+
+                                    Nothing ->
+                                        openInWebViewer url model
 
                             Nothing ->
                                 ( model, [] )
@@ -2175,6 +2223,9 @@ click model id =
         UiId.Lichess appId ->
             elementApp (lichessApp model) Clicked appId model
 
+        UiId.Bluesky appId ->
+            elementApp (blueskyApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2337,6 +2388,9 @@ textChanged id text model =
 
         UiId.Lichess appId ->
             elementApp (lichessApp model) (TextChanged text) appId model
+
+        UiId.Bluesky appId ->
+            elementApp (blueskyApp model) (TextChanged text) appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -2551,6 +2605,9 @@ appOf id =
         UiId.Lichess _ ->
             Just UiId.LichessApp
 
+        UiId.Bluesky _ ->
+            Just UiId.BlueskyApp
+
         UiId.UiSourceMapLine _ ->
             Nothing
 
@@ -2630,6 +2687,16 @@ performWebViewer outMsg model =
 
         WebViewer.ShowAddress url ->
             ( showAddress url, [] )
+
+
+blueskyEffect : Bluesky.Effect -> Effect
+blueskyEffect effect =
+    case effect of
+        Bluesky.Fetch request url ->
+            httpGet (BlueskyRequest request) url
+
+        Bluesky.Decode request maxSize body ->
+            Async.run (asyncRequestIdToString (BlueskyJob request)) (Workers.DecodePicture maxSize body)
 
 
 hackerNewsEffect : HackerNews.Effect -> Effect
@@ -2764,6 +2831,8 @@ type AsyncRequestId
     | TypeCheckJob String
       -- A picture the web viewer fetched, to decode.
     | WebViewerJob WebViewer.RequestId
+      -- A picture the Bluesky app fetched, to decode.
+    | BlueskyJob Bluesky.RequestId
 
 
 {-| Every one starts "async\_", so it can't be an HTTP request's id.
@@ -2779,6 +2848,9 @@ asyncRequestIdToString request =
 
         WebViewerJob picture ->
             "async_webviewer_" ++ WebViewer.requestIdToString picture
+
+        BlueskyJob picture ->
+            "async_bluesky_" ++ Bluesky.requestIdToString picture
 
 
 {-| A worker's answer that can't happen (a bug): logged, and the job dropped.
@@ -2800,6 +2872,9 @@ stringToAsyncRequestId string =
         "async" :: "webviewer" :: rest ->
             WebViewer.stringToRequestId rest |> Maybe.map WebViewerJob
 
+        "async" :: "bluesky" :: rest ->
+            Bluesky.stringToRequestId rest |> Maybe.map BlueskyJob
+
         _ ->
             Nothing
 
@@ -2813,7 +2888,7 @@ webViewerNext next =
             httpGet (WebViewerRequest request) url
 
         WebViewer.Decode request body ->
-            Async.run (asyncRequestIdToString (WebViewerJob request)) (Workers.DecodePicture body)
+            Async.run (asyncRequestIdToString (WebViewerJob request)) (Workers.DecodePicture WebViewer.Picture.maxSize body)
 
 
 {-| The wall clock in milliseconds, 0 before the host has said it.
@@ -2841,6 +2916,7 @@ type HttpRequestId
     | NewsRequest
     | HackerNewsRequest HackerNews.HttpRequestId
     | WebViewerRequest WebViewer.RequestId
+    | BlueskyRequest Bluesky.RequestId
       -- The Code app's commits (Code.GitHub.requestId).
     | CodeRequest Int
       -- Whether the deployed builds have the commit the Code app pushed (Code.GitHub.containsCheck).
@@ -2874,6 +2950,9 @@ httpRequestIdToString request =
 
         WebViewerRequest request2 ->
             "webviewer_" ++ WebViewer.requestIdToString request2
+
+        BlueskyRequest request2 ->
+            "bluesky_" ++ Bluesky.requestIdToString request2
 
         CodeRequest n ->
             Code.GitHub.requestId n
@@ -2917,6 +2996,9 @@ stringToHttpRequestId string =
 
         "webviewer" :: rest ->
             WebViewer.stringToRequestId rest |> Maybe.map WebViewerRequest
+
+        "bluesky" :: rest ->
+            Bluesky.stringToRequestId rest |> Maybe.map BlueskyRequest
 
         [ "code", n ] ->
             String.toInt n |> Maybe.map CodeRequest
@@ -3379,6 +3461,12 @@ dragSelect focus mouse position model =
             dragSelectSingleLine Lichess.challengeStyle focus mouse position model
 
         UiId.Lichess _ ->
+            model
+
+        UiId.Bluesky Bluesky.Types.HandleInput ->
+            dragSelectSingleLine Bluesky.textInputStyle focus mouse position model
+
+        UiId.Bluesky _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -4474,6 +4562,9 @@ signalApp signal app model =
         UiId.LichessApp ->
             runSignal (lichessApp model) signal model
 
+        UiId.BlueskyApp ->
+            runSignal (blueskyApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -5192,6 +5283,30 @@ lichessApp _ =
     }
 
 
+blueskyApp : Model -> AppWiring Bluesky.Model Bluesky.Types.UiId Bluesky.OutMsg
+blueskyApp _ =
+    { app = UiId.BlueskyApp
+    , get = .bluesky
+    , set = \bluesky model -> { model | bluesky = bluesky }
+    , noOutMsg = Bluesky.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Bluesky.NoOutMsg ->
+                    ( model, [] )
+
+                Bluesky.Requests effects ->
+                    ( model, List.map blueskyEffect effects )
+    , handlers =
+        { onAppOpen = Bluesky.onAppOpen
+        , onAppClose = Bluesky.onAppClose
+        , onClick = Bluesky.onClick
+        , onKey = Bluesky.onKey
+        , onTextInput = Bluesky.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
@@ -5379,6 +5494,16 @@ appConfig app model =
             { name = "Lichess"
             , view = \size -> Lichess.view closeButton size model.time model.lichess
             , limits = Lichess.limits
+            }
+
+        UiId.BlueskyApp ->
+            { name = "Bluesky"
+            , view = \size -> Bluesky.view closeButton size model.bluesky
+            , limits =
+                { min = Coord.xy 500 300
+                , preferred = Coord.xy Bluesky.maxWindowWidth 1100
+                , max = Coord.xy Bluesky.maxWindowWidth 100000
+                }
             }
 
 
