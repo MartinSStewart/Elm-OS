@@ -2436,12 +2436,7 @@ step event unnoted =
                 , network = Network.programStarted model.network
               }
             , -- Also to know whether Elm OS started from the USB stick (Install.fromUsbStick).
-              Effect.ListDisks
-                -- The host's texture atlas is the last program's, or empty: this one's
-                -- own, made from elm/assets.
-                :: List.map
-                    (\w -> Effect.WriteTexture { texture = Effect.AtlasTexture, left = w.left, top = w.top, width = w.width, pixels = w.pixels })
-                    (Atlas.writes ())
+              [ Effect.ListDisks ]
             )
 
         BootInfo bootInput ->
@@ -6930,12 +6925,22 @@ isSlowToReplay msg model =
 
 
 {-| The frame the host asks for with a Frame message: what each display shows, with
-last frame's `Ui.lazy` elements, which are kept for the next. Persist calls it after
-`update`, except while replaying the log.
+last frame's `Ui.lazy` elements, which are kept for the next. Also the texture atlas, as
+the program starts. Persist calls it after `update`, except while replaying the log.
 -}
 draw : Msg -> Model -> ( Model, List Effect )
 draw msg beforeDraw =
     case msg of
+        GotInput (Ok (System _)) ->
+            -- The host's texture atlas is the last program's, or empty: this one's own, made
+            -- from elm/assets. Here rather than in `update`, as making it takes about 0.4 s:
+            -- replaying the log would make one for every program start in it.
+            ( beforeDraw
+            , List.map
+                (\w -> Effect.WriteTexture { texture = Effect.AtlasTexture, left = w.left, top = w.top, width = w.width, pixels = w.pixels })
+                (Atlas.writes ())
+            )
+
         GotInput (Ok (Frame _ _)) ->
             let
                 -- The Code app's type check goes further (TypeCheck.frame), here rather
