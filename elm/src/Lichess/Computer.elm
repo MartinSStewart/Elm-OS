@@ -15,6 +15,7 @@ module Lichess.Computer exposing
     , promote
     , tick
     , view
+    , watched
     )
 
 {-| A chess game against the computer, played here: Lichess has no part in it, so it needs
@@ -32,6 +33,7 @@ import Effect exposing (Effect)
 import Lichess.Board
 import Lichess.Bot
 import Lichess.Chess
+import Lichess.Sounds
 import Lichess.Types
 import TextInput
 import Ui
@@ -72,6 +74,8 @@ type alias Game =
       thinking : Maybe String
     , selected : Maybe Int
     , promoting : Maybe { from : Int, to : Int }
+    , -- The player's next move, chosen while the computer is thinking.
+      premove : Maybe Lichess.Chess.Move
     , result : Maybe Outcome
     , confirmResign : Bool
     }
@@ -105,6 +109,21 @@ init =
     , game = Nothing
     , jobCount = 0
     }
+
+
+{-| The game, for its sounds.
+-}
+watched : Model -> Maybe Lichess.Sounds.Watched
+watched model =
+    Maybe.map
+        (\game ->
+            { id = "computer " ++ String.fromInt game.seed
+            , moves = List.length game.moves
+            , position = game.position
+            , isOver = game.result /= Nothing
+            }
+        )
+        model.game
 
 
 {-| Whether there is a game, or one being set up.
@@ -161,6 +180,7 @@ start now model =
                             , thinking = Nothing
                             , selected = Nothing
                             , promoting = Nothing
+                            , premove = Nothing
                             , result = Nothing
                             , confirmResign = False
                             }
@@ -233,20 +253,30 @@ addTime side ms clock =
             { clock | black = max 0 (clock.black + ms) }
 
 
-{-| The computer's move, if it is the one being waited for.
+{-| The computer's move, if it is the one being waited for. The player's premove follows it
+at once, if it is legal.
 -}
-answered : String -> Maybe Lichess.Chess.Move -> Model -> Model
+answered : String -> Maybe Lichess.Chess.Move -> Model -> ( Model, List Effect )
 answered id move model =
     case ( model.game, move ) of
         ( Just game, Just found ) ->
             if game.thinking == Just id && game.result == Nothing then
-                { model | game = Just (moved found game) }
+                let
+                    after =
+                        moved found game
+                in
+                case game.premove of
+                    Just premove ->
+                        choose premove after model
+
+                    Nothing ->
+                        ( { model | game = Just after }, [] )
 
             else
-                model
+                ( model, [] )
 
         _ ->
-            model
+            ( model, [] )
 
 
 moved : Lichess.Chess.Move -> Game -> Game
@@ -260,6 +290,9 @@ moved move game =
 
         earlier =
             game.position :: game.earlier
+
+        stillThere square =
+            Lichess.Board.stillThere game.position position square
     in
     { game
         | moves = uci :: game.moves
@@ -267,8 +300,10 @@ moved move game =
         , earlier = earlier
         , clock = Maybe.map (\clock -> addTime game.position.turn clock.increment clock) game.clock
         , thinking = Nothing
-        , selected = Nothing
-        , promoting = Nothing
+        , -- The player may be choosing a premove when the computer moves.
+          selected = Lichess.Board.keepIf stillThere game.selected
+        , promoting = Lichess.Board.keepIf (\{ from } -> stillThere from) game.promoting
+        , premove = Nothing
         , confirmResign = False
         , result = Maybe.map (endingResult game.position.turn) (Lichess.Chess.ending (position :: earlier))
     }
@@ -342,42 +377,59 @@ tick shown now model =
             model
 
 
-playersTurn : Game -> Bool
-playersTurn game =
-    game.position.turn == game.side && game.result == Nothing
-
-
 pressSquare : Int -> Model -> ( Model, List Effect )
 pressSquare square model =
     case model.game of
         Just game ->
-            if playersTurn game then
-                case Lichess.Board.press { selected = game.selected, position = game.position } square of
+            if game.result /= Nothing then
+                ( model, [] )
+
+            else
+                case Lichess.Board.press { selected = game.selected, position = game.position, side = game.side } square of
                     Lichess.Board.Hold selected ->
-                        ( { model | game = Just { game | selected = selected, promoting = Nothing } }, [] )
+                        ( { model | game = Just { game | selected = selected, promoting = Nothing, premove = Nothing } }, [] )
 
                     Lichess.Board.AskPromotion promoting ->
                         ( { model | game = Just { game | promoting = Just promoting } }, [] )
 
                     Lichess.Board.Play move ->
-                        computerToMove { model | game = Just (moved move game) }
-
-            else
-                ( model, [] )
+                        choose move game model
 
         Nothing ->
             ( model, [] )
+
+
+{-| The player's move: played if it is their turn (and it is legal, which a premove may not
+be), or else kept as a premove.
+-}
+choose : Lichess.Chess.Move -> Game -> Model -> ( Model, List Effect )
+choose move game model =
+    let
+        putBack =
+            { game | selected = Nothing, promoting = Nothing, premove = Nothing }
+    in
+    if game.result /= Nothing then
+        ( { model | game = Just putBack }, [] )
+
+    else if game.position.turn /= game.side then
+        ( { model | game = Just { putBack | premove = Just move } }, [] )
+
+    else if Lichess.Chess.isLegal move game.position then
+        computerToMove { model | game = Just (moved move putBack) }
+
+    else
+        ( { model | game = Just putBack }, [] )
 
 
 promote : Lichess.Chess.PieceKind -> Model -> ( Model, List Effect )
 promote kind model =
     case model.game of
         Just game ->
-            case ( game.promoting, playersTurn game ) of
-                ( Just { from, to }, True ) ->
-                    computerToMove { model | game = Just (moved { from = from, to = to, promotion = Just kind } game) }
+            case game.promoting of
+                Just { from, to } ->
+                    choose { from = from, to = to, promotion = Just kind } game model
 
-                _ ->
+                Nothing ->
                     ( model, [] )
 
         Nothing ->
@@ -425,6 +477,7 @@ onClick now id model =
                                         , confirmResign = False
                                         , selected = Nothing
                                         , promoting = Nothing
+                                        , premove = Nothing
                                     }
 
                                  else
@@ -648,7 +701,10 @@ statusText game =
                     "A draw " ++ why
 
         Nothing ->
-            if not (playersTurn game) then
+            if game.premove /= Nothing then
+                Lichess.Board.premoveText
+
+            else if game.position.turn /= game.side then
                 "Thinking..."
 
             else if Lichess.Chess.inCheck game.side game.position then
@@ -669,6 +725,7 @@ boardView model =
                 , side = game.side
                 , selected = game.selected
                 , lastMove = List.head game.moves
+                , premove = game.premove
                 }
 
         Nothing ->
@@ -677,4 +734,5 @@ boardView model =
                 , side = Maybe.withDefault Lichess.Chess.White model.side
                 , selected = Nothing
                 , lastMove = Nothing
+                , premove = Nothing
                 }

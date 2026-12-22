@@ -5,8 +5,10 @@ module Color exposing
     , chessBlackPieceColor
     , chessDarkColor
     , chessDarkMarkedColor
+    , chessDarkPremoveColor
     , chessLightColor
     , chessLightMarkedColor
+    , chessLightPremoveColor
     , chessTargetColor
     , chessWhitePieceColor
     , codeCommentColor
@@ -653,6 +655,18 @@ chessDarkMarkedColor =
 chessLightMarkedColor : Color
 chessLightMarkedColor =
     rgb255 200 195 105
+
+
+{-| The two squares of a move chosen before it is the player's turn.
+-}
+chessDarkPremoveColor : Color
+chessDarkPremoveColor =
+    rgb255 75 105 140
+
+
+chessLightPremoveColor : Color
+chessLightPremoveColor =
+    rgb255 130 160 190
 
 
 chessWhitePieceColor : Color

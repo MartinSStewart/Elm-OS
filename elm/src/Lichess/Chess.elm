@@ -12,11 +12,14 @@ module Lichess.Chess exposing
     , ending
     , fromFen
     , inCheck
+    , isLegal
     , isPromotion
     , legalFrom
     , other
     , pieceAt
+    , pieceCount
     , play
+    , premovesFrom
     , samePosition
     , squareFromName
     , squareName
@@ -91,6 +94,11 @@ other side =
 pieceAt : Int -> Position -> Maybe Piece
 pieceAt square position =
     Dict.get square position.pieces
+
+
+pieceCount : Position -> Int
+pieceCount position =
+    Dict.size position.pieces
 
 
 {-| The position a game starts from.
@@ -489,6 +497,59 @@ legalFrom from position =
             []
 
 
+isLegal : Move -> Position -> Bool
+isLegal move position =
+    List.member move.to (legalFrom move.from position)
+
+
+{-| The squares this side's piece on `from` might be able to move to after the other side's
+move, whatever that is: as if no other piece were in the way, and a pawn could always take.
+-}
+premovesFrom : Side -> Int -> Position -> List Int
+premovesFrom side from position =
+    case pieceAt from position of
+        Just piece ->
+            if piece.side == side then
+                let
+                    alone =
+                        { position | pieces = Dict.singleton from piece }
+                in
+                Set.toList
+                    (Set.fromList
+                        (attacks from piece alone ++ reached from piece alone ++ castlingPremoves from piece position)
+                    )
+
+            else
+                []
+
+        Nothing ->
+            []
+
+
+castlingPremoves : Int -> Piece -> Position -> List Int
+castlingPremoves from piece position =
+    let
+        ( short, long ) =
+            castlingsLeft piece.side position
+    in
+    if piece.kind /= King then
+        []
+
+    else
+        List.filterMap identity
+            [ if short then
+                Just (from + 2)
+
+              else
+                Nothing
+            , if long then
+                Just (from - 2)
+
+              else
+                Nothing
+            ]
+
+
 type Ending
     = Checkmate
     | Stalemate
@@ -716,6 +777,19 @@ reached from piece position =
             List.filter notOwn (attacks from piece position)
 
 
+{-| Whether a side may still castle short and long, as far as its king and rooks not having
+moved goes.
+-}
+castlingsLeft : Side -> Position -> ( Bool, Bool )
+castlingsLeft side position =
+    case side of
+        White ->
+            ( position.castling.whiteShort, position.castling.whiteLong )
+
+        Black ->
+            ( position.castling.blackShort, position.castling.blackLong )
+
+
 castlingTargets : Int -> Piece -> Position -> List Int
 castlingTargets from piece position =
     let
@@ -728,12 +802,7 @@ castlingTargets from piece position =
                     56
 
         ( short, long ) =
-            case piece.side of
-                White ->
-                    ( position.castling.whiteShort, position.castling.whiteLong )
-
-                Black ->
-                    ( position.castling.blackShort, position.castling.blackLong )
+            castlingsLeft piece.side position
 
         rook =
             Just { side = piece.side, kind = Rook }

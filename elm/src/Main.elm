@@ -1160,7 +1160,8 @@ step event unnoted =
                 Just (ChessJob job) ->
                     case result of
                         Ok (Workers.ChessMoved move) ->
-                            ( { model | lichess = Lichess.computerMoved job move model.lichess }, [] )
+                            Lichess.computerMoved job move model.lichess
+                                |> Tuple.mapFirst (\lichess -> { model | lichess = lichess })
 
                         Ok (Workers.SelfTestDone _) ->
                             ( model, [ asyncBug id "the answer wasn't a chess move" ] )
@@ -5833,6 +5834,7 @@ audio model =
                 Audio.silence
         , StartupSound.audio model.startupSound
         , MidiViewer.audio model.time model.midiViewer
+        , Lichess.audio model.lichess
         ]
         |> SoundVolume.apply model.volume
 

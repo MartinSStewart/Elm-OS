@@ -2,11 +2,14 @@ module Lichess.Board exposing
     ( Press(..)
     , button
     , clockText
+    , keepIf
     , panelWidth
     , paragraph
+    , premoveText
     , press
     , promotionView
     , size
+    , stillThere
     , view
     )
 
@@ -41,22 +44,24 @@ panelWidth =
     260
 
 
-{-| What clicking a square does, when it is the player's turn.
+{-| What clicking a square does.
 -}
 type Press
     = -- The piece on this square is picked up, or with Nothing the one held is put back.
       Hold (Maybe Int)
       -- A pawn reaches the last rank: ask for the new piece.
     | AskPromotion { from : Int, to : Int }
+      -- Now if it is the player's turn, or else as a premove: once the other side has moved, if
+      -- it is legal then.
     | Play Lichess.Chess.Move
 
 
-press : { selected : Maybe Int, position : Lichess.Chess.Position } -> Int -> Press
-press { selected, position } square =
+press : { selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Int -> Press
+press { selected, position, side } square =
     let
         holdOrPutBack =
             if
-                (Maybe.map .side (Lichess.Chess.pieceAt square position) == Just position.turn)
+                (Maybe.map .side (Lichess.Chess.pieceAt square position) == Just side)
                     && (selected /= Just square)
             then
                 Hold (Just square)
@@ -66,7 +71,7 @@ press { selected, position } square =
     in
     case selected of
         Just from ->
-            if not (List.member square (Lichess.Chess.legalFrom from position)) then
+            if not (List.member square (targetsFrom side from position)) then
                 holdOrPutBack
 
             else if Lichess.Chess.isPromotion from square position then
@@ -77,6 +82,38 @@ press { selected, position } square =
 
         Nothing ->
             holdOrPutBack
+
+
+{-| Where the player (`side`) may put the piece on a square, now or as a premove.
+-}
+targetsFrom : Lichess.Chess.Side -> Int -> Lichess.Chess.Position -> List Int
+targetsFrom side from position =
+    if position.turn == side then
+        Lichess.Chess.legalFrom from position
+
+    else
+        Lichess.Chess.premovesFrom side from position
+
+
+{-| Whether the piece on a square is the same after a move, so it can stay picked up.
+-}
+stillThere : Lichess.Chess.Position -> Lichess.Chess.Position -> Int -> Bool
+stillThere before after square =
+    Lichess.Chess.pieceAt square before == Lichess.Chess.pieceAt square after
+
+
+keepIf : (a -> Bool) -> Maybe a -> Maybe a
+keepIf keep maybe =
+    case maybe of
+        Just a ->
+            if keep a then
+                maybe
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
 
 
 
@@ -93,6 +130,13 @@ paragraph color string =
 button : Lichess.Types.UiId -> String -> Ui.Element UiId
 button id label =
     Ui.button { id = UiId.Lichess id, pad = Ui.padXY 8 3 } (Ui.text label)
+
+
+{-| Instead of whose turn it is, when a premove is chosen. Clicking the board drops it.
+-}
+premoveText : String
+premoveText =
+    "Premove chosen (click to cancel)"
 
 
 promotionView : Ui.Element UiId
@@ -134,22 +178,32 @@ clockText ms =
 -- THE BOARD
 
 
-{-| The board with `side` at the bottom, the last move (UCI) and the piece picked up marked,
-and a dot on the squares that piece may go to.
+{-| The board with the player's `side` at the bottom, the last move (UCI), the premove and the
+piece picked up marked, and a dot on the squares that piece may go to.
 -}
-view : { position : Lichess.Chess.Position, side : Lichess.Chess.Side, selected : Maybe Int, lastMove : Maybe String } -> Ui.Element UiId
-view { position, side, selected, lastMove } =
+view :
+    { position : Lichess.Chess.Position
+    , side : Lichess.Chess.Side
+    , selected : Maybe Int
+    , lastMove : Maybe String
+    , premove : Maybe Lichess.Chess.Move
+    }
+    -> Ui.Element UiId
+view { position, side, selected, lastMove, premove } =
     let
         targets =
             case selected of
                 Just from ->
-                    Lichess.Chess.legalFrom from position
+                    targetsFrom side from position
 
                 Nothing ->
                     []
 
-        marked =
+        lastSquares =
             Maybe.withDefault [] (Maybe.map uciSquares lastMove)
+
+        premoveSquares =
+            Maybe.withDefault [] (Maybe.map (\{ from, to } -> [ from, to ]) premove)
 
         upwards =
             List.range 0 7
@@ -173,7 +227,15 @@ view { position, side, selected, lastMove } =
             squareView
                 { square = square
                 , piece = Lichess.Chess.pieceAt square position
-                , marked = selected == Just square || List.member square marked
+                , mark =
+                    if List.member square premoveSquares then
+                        Premoved
+
+                    else if selected == Just square || List.member square lastSquares then
+                        Marked
+
+                    else
+                        Unmarked
                 , target = List.member square targets
                 }
     in
@@ -187,25 +249,36 @@ uciSquares uci =
     List.filterMap Lichess.Chess.squareFromName [ String.slice 0 2 uci, String.slice 2 4 uci ]
 
 
-squareView : { square : Int, piece : Maybe Lichess.Chess.Piece, marked : Bool, target : Bool } -> Ui.Element UiId
-squareView { square, piece, marked, target } =
+type Mark
+    = Unmarked
+    | -- Part of the last move, or the piece picked up.
+      Marked
+    | Premoved
+
+
+squareView : { square : Int, piece : Maybe Lichess.Chess.Piece, mark : Mark, target : Bool } -> Ui.Element UiId
+squareView { square, piece, mark, target } =
     let
         dark =
             modBy 2 (square // 8 + modBy 8 square) == 0
 
+        ( darkColor, lightColor ) =
+            case mark of
+                Unmarked ->
+                    ( Color.chessDarkColor, Color.chessLightColor )
+
+                Marked ->
+                    ( Color.chessDarkMarkedColor, Color.chessLightMarkedColor )
+
+                Premoved ->
+                    ( Color.chessDarkPremoveColor, Color.chessLightPremoveColor )
+
         color =
-            case ( marked, dark ) of
-                ( True, True ) ->
-                    Color.chessDarkMarkedColor
+            if dark then
+                darkColor
 
-                ( True, False ) ->
-                    Color.chessLightMarkedColor
-
-                ( False, True ) ->
-                    Color.chessDarkColor
-
-                ( False, False ) ->
-                    Color.chessLightColor
+            else
+                lightColor
 
         area =
             Coord.xy squareSize squareSize

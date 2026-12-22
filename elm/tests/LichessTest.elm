@@ -185,6 +185,21 @@ chess =
                 Expect.equal ( Nothing, 20, 392 )
                     ( Lichess.Chess.ending [ wrapped ], count 1 wrapped, count 2 wrapped )
             )
+        , Test.test "premoves go as if nothing were in the way"
+            (\_ ->
+                Expect.equal
+                    [ [ "d3", "e3", "e4", "f3" ], [ "a3", "c3", "d2" ], [ "c1", "d1", "d2", "e2", "f1", "f2", "g1" ], [] ]
+                    (List.map
+                        (\name ->
+                            Lichess.Chess.squareFromName name
+                                |> Maybe.map (\square -> Lichess.Chess.premovesFrom Lichess.Chess.White square Lichess.Chess.start)
+                                |> Maybe.withDefault []
+                                |> List.map Lichess.Chess.squareName
+                                |> List.sort
+                        )
+                        [ "e2", "b1", "e1", "e7" ]
+                    )
+            )
         , Test.test "promotion"
             (\_ ->
                 Expect.equal (white Lichess.Chess.Knight)
@@ -308,6 +323,13 @@ gameStartLine =
 gameFullLine : String
 gameFullLine =
     """{"id":"iCy8DD3K","variant":{"key":"standard","name":"Standard"},"speed":"rapid","white":{"id":"aaron","name":"Aaron","title":null,"rating":889},"black":{"id":"me","name":"Me","title":null,"rating":752,"provisional":true},"initialFen":"startpos","clock":{"initial":600000,"increment":0},"type":"gameFull","state":{"type":"gameState","moves":"e2e4","wtime":600000,"btime":600000,"winc":0,"binc":0,"status":"started"}}"""
+
+
+{-| The game's state after these moves.
+-}
+stateLine : String -> String
+stateLine moves =
+    "{\"type\":\"gameState\",\"moves\":\"" ++ moves ++ "\",\"wtime\":600000,\"btime\":600000,\"winc\":0,\"binc\":0,\"status\":\"started\"}\n"
 
 
 challengeLine : String
@@ -484,6 +506,42 @@ playing =
                     ( [ "POST https://lichess.org/api/board/game/iCy8DD3K/move/e7e5" ], Just (Just "e7e5") )
                     ( requests moveEffects, Maybe.map .pending moved.game )
             )
+        , Test.test "a premove is sent once they have moved, and dropped if a move is taken back"
+            (\_ ->
+                let
+                    ( listening, effects ) =
+                        Lichess.tick True 1000 loggedIn
+
+                    ( found, gameEffects ) =
+                        receive (Maybe.withDefault "" (List.head (opened effects))) (line gameStartLine) listening
+
+                    gameId =
+                        List.head (opened gameEffects) |> Maybe.withDefault ""
+
+                    ( game, _ ) =
+                        receive gameId (line gameFullLine) found
+
+                    -- Our move is on its way when the premove is chosen, and is then told back.
+                    ( premoved, atFirst ) =
+                        clicks [ "e7", "e5", "b8", "c6" ] game
+
+                    ( toldBack, onOurs ) =
+                        receive gameId (chunk (stateLine "e2e4 e7e5")) premoved
+
+                    ( _, onTheirs ) =
+                        receive gameId (chunk (stateLine "e2e4 e7e5 g1f3")) toldBack
+
+                    ( takenBack, onTakeback ) =
+                        receive gameId (chunk (stateLine "e2e4")) toldBack
+                in
+                Expect.equal
+                    ( [ [], [], [ "POST https://lichess.org/api/board/game/iCy8DD3K/move/b8c6" ], [] ]
+                    , Just Nothing
+                    )
+                    ( List.map requests [ atFirst, onOurs, onTheirs, onTakeback ]
+                    , Maybe.map .premove takenBack.game
+                    )
+            )
         , Test.test "a silent stream is closed, and opened again"
             (\_ ->
                 let
@@ -604,14 +662,19 @@ computerGame minutes =
 {-| Runs the jobs asked for, as a worker would.
 -}
 answer : ( Lichess.Model, List Effect ) -> Lichess.Model
-answer ( model, effects ) =
+answer asked =
+    Tuple.first (answerWithEffects asked)
+
+
+answerWithEffects : ( Lichess.Model, List Effect ) -> ( Lichess.Model, List Effect )
+answerWithEffects ( model, effects ) =
     List.foldl
         (\effect soFar ->
             case effect of
                 Effect.Async { id, job } ->
                     case Workers.run job of
                         Workers.ChessMoved move ->
-                            Lichess.computerMoved (String.replace "async_" "" id) move soFar
+                            Lichess.computerMoved (String.replace "async_" "" id) move (Tuple.first soFar)
 
                         _ ->
                             soFar
@@ -619,8 +682,15 @@ answer ( model, effects ) =
                 _ ->
                     soFar
         )
-        model
+        ( model, [] )
         effects
+
+
+{-| Clicks these squares in turn, giving the last click's effects.
+-}
+clicks : List String -> Lichess.Model -> ( Lichess.Model, List Effect )
+clicks names model =
+    List.foldl (\name ( soFar, _ ) -> click (squareId name) soFar) ( model, [] ) names
 
 
 gameOf : Lichess.Model -> Maybe Lichess.Computer.Game
@@ -642,6 +712,46 @@ computer =
                 in
                 Expect.equal (Just ( 2, Lichess.Chess.White, Nothing ))
                     (Maybe.map (\game -> ( List.length game.moves, game.position.turn, game.thinking )) (gameOf played))
+            )
+        , Test.test "a premove is played once the computer has moved, if it is legal"
+            (\_ ->
+                let
+                    ( asked, job ) =
+                        clicks [ "e2", "e4" ] (computerGame "")
+
+                    -- What is left of a premove, and white's moves, once the computer has moved.
+                    outcome names =
+                        let
+                            ( premoved, _ ) =
+                                clicks names asked
+
+                            ( played, effects ) =
+                                answerWithEffects ( premoved, job )
+                        in
+                        Maybe.map
+                            (\game -> ( game.premove, List.length game.moves, List.length effects ))
+                            (gameOf played)
+                in
+                Expect.equal
+                    [ Just ( Nothing, 3, 1 ), Just ( Nothing, 2, 0 ), Just ( Nothing, 2, 0 ) ]
+                    [ outcome [ "g1", "f3" ]
+                    , -- The rook is behind its own pawn.
+                      outcome [ "a1", "a5" ]
+                    , -- Clicking the board again cancels it.
+                      outcome [ "g1", "f3", "e5" ]
+                    ]
+            )
+        , Test.test "a piece picked up while the computer thinks stays picked up"
+            (\_ ->
+                let
+                    ( asked, job ) =
+                        clicks [ "e2", "e4" ] (computerGame "")
+
+                    ( picked, _ ) =
+                        clicks [ "g1" ] asked
+                in
+                Expect.equal (Just (Lichess.Chess.squareFromName "g1"))
+                    (Maybe.map .selected (gameOf (answer ( picked, job ))))
             )
         , Test.test "the clock runs only while the game is shown, and ends it"
             (\_ ->

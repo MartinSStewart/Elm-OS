@@ -4,6 +4,7 @@ module Lichess exposing
     , Model
     , OutMsg(..)
     , Waiting
+    , audio
     , challengeStyle
     , computerMoved
     , httpResponse
@@ -42,6 +43,7 @@ Blitz is for challenging someone by name.
 -}
 
 import App
+import Audio exposing (Audio)
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Color
@@ -54,6 +56,7 @@ import Lichess.Api
 import Lichess.Board
 import Lichess.Chess
 import Lichess.Computer
+import Lichess.Sounds
 import Lichess.Stream
 import Lichess.Types
 import TextInput
@@ -95,6 +98,8 @@ type alias Game =
       promoting : Maybe { from : Int, to : Int }
     , -- A move sent that Lichess hasn't told back yet.
       pending : Maybe String
+    , -- Our next move, chosen before it is our turn.
+      premove : Maybe Lichess.Chess.Move
     , -- Since when the opponent has been gone (ms), and how long after that the win can
       -- be claimed (seconds).
       gone : Maybe { at : Int, claimAfter : Int }
@@ -124,6 +129,7 @@ type alias Model =
     , -- The game against the computer, or what the next one will be like. A game on Lichess is
       -- shown over it, and its clock stops while it isn't shown.
       computer : Lichess.Computer.Model
+    , sounds : Lichess.Sounds.Model
     , error : Maybe String
     , connectionCount : Int
     , -- No connection is opened before this (ms).
@@ -157,6 +163,7 @@ init =
     , expecting = False
     , game = Nothing
     , computer = Lichess.Computer.init
+    , sounds = Lichess.Sounds.init
     , error = Nothing
     , connectionCount = 0
     , retryAt = 0
@@ -268,7 +275,7 @@ closeAll model =
         | events = Nothing
         , waiting = Nothing
         , expecting = False
-        , game = Maybe.map (\game -> { game | connection = Nothing }) model.game
+        , game = Maybe.map (\game -> { game | connection = Nothing, premove = Nothing }) model.game
       }
     , close model.events
         ++ close (Maybe.map .connection model.waiting)
@@ -303,16 +310,63 @@ running game =
             True
 
 
-{-| Every frame: counts down the clock of the game against the computer, drops the
-connections that have gone silent, and opens those that should be open.
+{-| Every frame: counts down the clock of the game against the computer, starts the sounds of
+what changed on the board, drops the connections that have gone silent, and opens those that
+should be open.
 -}
 tick : Bool -> Int -> Model -> ( Model, List Effect )
 tick appOpen now model =
     let
         shown =
             appOpen && model.game == Nothing
+
+        computer =
+            Lichess.Computer.tick shown now model.computer
+
+        watched =
+            case model.game of
+                Just game ->
+                    watchedGame game
+
+                Nothing ->
+                    Lichess.Computer.watched computer
     in
-    tickConnections appOpen now { model | computer = Lichess.Computer.tick shown now model.computer }
+    tickConnections appOpen
+        now
+        { model
+            | computer = computer
+            , sounds = Lichess.Sounds.tick { shown = appOpen, now = Time.millisToPosix now } watched model.sounds
+        }
+
+
+{-| The game on Lichess for its sounds, once Lichess has said how it stands. A move of ours
+is heard at once.
+-}
+watchedGame : Game -> Maybe Lichess.Sounds.Watched
+watchedGame game =
+    Maybe.map
+        (\state ->
+            { id = game.id
+            , moves =
+                List.length (moveList state.moves)
+                    + (if game.pending == Nothing then
+                        0
+
+                       else
+                        1
+                      )
+            , position = shownPosition game
+            , isOver = not (running game)
+            }
+        )
+        game.state
+
+
+{-| What should be playing.
+-}
+audio : Model -> Audio
+audio model =
+    Lichess.Sounds.audio model.sounds
 
 
 tickConnections : Bool -> Int -> Model -> ( Model, List Effect )
@@ -470,7 +524,7 @@ tlsData now id bytes model =
                                     { game | connection = Just connection2 }
                             in
                             if connection2.response.status == Just 200 then
-                                ( { model | game = Just (List.foldl (gotGameLine now) game2 lines) }, [] )
+                                playPremove (List.foldl (gotGameLine now) game2 lines) model
 
                             else
                                 ( { model | game = Just game2 }, [] )
@@ -569,6 +623,7 @@ newGame id =
     , selected = Nothing
     , promoting = Nothing
     , pending = Nothing
+    , premove = Nothing
     , gone = Nothing
     , confirmResign = False
     }
@@ -706,31 +761,33 @@ gotState now state game =
                 Nothing ->
                     Lichess.Chess.start
 
-        moved =
-            Maybe.map .moves game.state /= Just state.moves
+        position =
+            List.foldl Lichess.Chess.applyUci initial (moveList state.moves)
+
+        movesBefore =
+            Maybe.withDefault "" (Maybe.map .moves game.state)
+
+        -- Not so after a move was taken back: what was chosen before no longer fits.
+        goesOn =
+            String.startsWith movesBefore state.moves
+
+        stillThere square =
+            goesOn && Lichess.Board.stillThere (shownPosition game) position square
     in
     { game
         | state = Just state
         , stateAt = now
-        , position = List.foldl Lichess.Chess.applyUci initial (moveList state.moves)
+        , position = position
         , pending =
-            if moved then
-                Nothing
-
-            else
+            if movesBefore == state.moves then
                 game.pending
-        , selected =
-            if moved then
-                Nothing
 
             else
-                game.selected
-        , promoting =
-            if moved then
                 Nothing
-
-            else
-                game.promoting
+        , -- We may be choosing a premove when they move.
+          selected = Lichess.Board.keepIf stillThere game.selected
+        , promoting = Lichess.Board.keepIf (\{ from } -> stillThere from) game.promoting
+        , premove = Lichess.Board.keepIf (\_ -> goesOn && state.status == "started") game.premove
         , confirmResign = game.confirmResign && state.status == "started"
     }
 
@@ -751,22 +808,29 @@ mySide model game =
             Lichess.Chess.White
 
 
-{-| Whether the pieces can be moved: a running game, our turn, nothing on its way.
+{-| Whether the pieces can be moved, now or as a premove: a running game, with the usual rules.
 -}
-myTurn : Model -> Game -> Bool
-myTurn model game =
+isPlayable : Game -> Bool
+isPlayable game =
     case ( game.full, game.state ) of
         ( Just full, Just state ) ->
-            state.status
-                == "started"
-                && game.pending
-                == Nothing
-                && (full.variant == "standard" || full.variant == "fromPosition")
-                && game.position.turn
-                == mySide model game
+            state.status == "started" && (full.variant == "standard" || full.variant == "fromPosition")
 
         _ ->
             False
+
+
+{-| The position with the move that is on its way to Lichess, so it is the other side's turn
+in it.
+-}
+shownPosition : Game -> Lichess.Chess.Position
+shownPosition game =
+    case game.pending of
+        Just uci ->
+            Lichess.Chess.applyUci uci game.position
+
+        Nothing ->
+            game.position
 
 
 
@@ -865,7 +929,7 @@ requestFailed tag error model =
                 model.token
         , game =
             if tag == "move" then
-                Maybe.map (\game -> { game | pending = Nothing }) model.game
+                Maybe.map (\game -> { game | pending = Nothing, selected = Nothing, promoting = Nothing, premove = Nothing }) model.game
 
             else
                 model.game
@@ -913,6 +977,7 @@ loggedOut error model =
         , rated = model.rated
         , timeControl = model.timeControl
         , computer = model.computer
+        , sounds = model.sounds
         , connectionCount = model.connectionCount
       }
     , effects
@@ -1022,30 +1087,67 @@ playMove move game model =
             Lichess.Chess.toUci move
     in
     ( { model
-        | game = Just { game | pending = Just uci, selected = Nothing, promoting = Nothing }
+        | game = Just { game | pending = Just uci }
         , error = Nothing
       }
     , [ httpRequest "move" "POST" ("/api/board/game/" ++ game.id ++ "/move/" ++ uci) Nothing model.token ]
     )
 
 
+{-| Our move: sent if it is our turn (and it is legal, which a premove may not be), or else
+kept as a premove.
+-}
+chooseMove : Lichess.Chess.Move -> Game -> Model -> ( Model, List Effect )
+chooseMove move game model =
+    let
+        putBack =
+            { game | selected = Nothing, promoting = Nothing, premove = Nothing }
+
+        position =
+            shownPosition game
+    in
+    if not (isPlayable game) then
+        ( { model | game = Just putBack }, [] )
+
+    else if position.turn /= mySide model game then
+        ( { model | game = Just { putBack | premove = Just move } }, [] )
+
+    else if Lichess.Chess.isLegal move position then
+        playMove move putBack model
+
+    else
+        ( { model | game = Just putBack }, [] )
+
+
+{-| Sends the premove once it is our turn.
+-}
+playPremove : Game -> Model -> ( Model, List Effect )
+playPremove game model =
+    case game.premove of
+        Just premove ->
+            chooseMove premove game model
+
+        Nothing ->
+            ( { model | game = Just game }, [] )
+
+
 pressSquare : Int -> Model -> ( Model, List Effect )
 pressSquare square model =
     case model.game of
         Just game ->
-            if not (myTurn model game) then
+            if not (isPlayable game) then
                 ( model, [] )
 
             else
-                case Lichess.Board.press { selected = game.selected, position = game.position } square of
+                case Lichess.Board.press { selected = game.selected, position = shownPosition game, side = mySide model game } square of
                     Lichess.Board.Hold selected ->
-                        ( { model | game = Just { game | selected = selected, promoting = Nothing } }, [] )
+                        ( { model | game = Just { game | selected = selected, promoting = Nothing, premove = Nothing } }, [] )
 
                     Lichess.Board.AskPromotion promoting ->
                         ( { model | game = Just { game | promoting = Just promoting } }, [] )
 
                     Lichess.Board.Play move ->
-                        playMove move game model
+                        chooseMove move game model
 
         Nothing ->
             ( model, [] )
@@ -1057,9 +1159,10 @@ pressSquare square model =
 
 {-| The computer's move, from the worker that looked for it (Workers.WorkOutChessMove).
 -}
-computerMoved : String -> Maybe Lichess.Chess.Move -> Model -> Model
+computerMoved : String -> Maybe Lichess.Chess.Move -> Model -> ( Model, List Effect )
 computerMoved job move model =
-    { model | computer = Lichess.Computer.answered job move model.computer }
+    Lichess.Computer.answered job move model.computer
+        |> Tuple.mapFirst (\computer -> { model | computer = computer })
 
 
 withComputer : Model -> ( Lichess.Computer.Model, List Effect ) -> ( Model, OutMsg )
@@ -1177,7 +1280,7 @@ onClick event id model =
                 Just game ->
                     case game.promoting of
                         Just { from, to } ->
-                            host (playMove { from = from, to = to, promotion = Just kind } game model)
+                            host (chooseMove { from = from, to = to, promotion = Just kind } game model)
 
                         Nothing ->
                             ( model, NoOutMsg )
@@ -1552,7 +1655,10 @@ statusText model game =
                         "Waiting to start"
 
                     "started" ->
-                        if game.position.turn == mySide model game then
+                        if game.premove /= Nothing then
+                            Lichess.Board.premoveText
+
+                        else if game.position.turn == mySide model game then
                             "Your turn"
 
                         else
@@ -1684,13 +1790,7 @@ boardView model =
     case model.game of
         Just game ->
             Lichess.Board.view
-                { position =
-                    case game.pending of
-                        Just uci ->
-                            Lichess.Chess.applyUci uci game.position
-
-                        Nothing ->
-                            game.position
+                { position = shownPosition game
                 , side = mySide model game
                 , selected = game.selected
                 , lastMove =
@@ -1700,6 +1800,7 @@ boardView model =
 
                         Nothing ->
                             Maybe.andThen (\state -> List.head (List.reverse (moveList state.moves))) game.state
+                , premove = game.premove
                 }
 
         Nothing ->
