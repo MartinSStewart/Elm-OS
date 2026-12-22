@@ -54,9 +54,8 @@ import Units
 {-| What the app remembers, also after a restart.
 -}
 type alias Model =
-    { -- In the order they play.
+    { -- In the order they play: the order they were asked for, however long each took.
       songs : List Song
-    , nextSongId : Int
     , playback : Maybe Playback
     , screen : Screen
     , address : String
@@ -144,7 +143,6 @@ type OutMsg
 init : Model
 init =
     { songs = []
-    , nextSongId = 0
     , playback = Nothing
     , screen = LibraryScreen
     , address = ""
@@ -461,16 +459,16 @@ gotHttpRequest now requestId result model =
                             in
                             { rebased
                                 | songs =
-                                    rebased.songs
-                                        ++ [ { id = rebased.nextSongId
-                                             , title = item.title
-                                             , artist = item.artist
-                                             , licence = item.licence
-                                             , url = item.url
-                                             , file = file
-                                             }
-                                           ]
-                                , nextSongId = rebased.nextSongId + 1
+                                    List.sortBy .id
+                                        ({ id = item.number
+                                         , title = item.title
+                                         , artist = item.artist
+                                         , licence = item.licence
+                                         , url = item.url
+                                         , file = file
+                                         }
+                                            :: rebased.songs
+                                        )
                             }
 
                         Err error ->

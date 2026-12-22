@@ -73,19 +73,19 @@ tests =
         , Test.test "removing an earlier song while a later one plays by itself leaves that one playing"
             (\() ->
                 library 3
-                    |> click 0 (Music.Types.SongButton 0)
+                    |> click 0 (Music.Types.SongButton 1)
                     -- Now well into the second song.
-                    |> click (toneMs + 100) (Music.Types.RemoveButton 0)
+                    |> click (toneMs + 100) (Music.Types.RemoveButton 1)
                     |> playingId
-                    |> Expect.equal (Just 1)
+                    |> Expect.equal (Just 2)
             )
         , Test.test "next goes to the song after the one heard"
             (\() ->
                 library 3
-                    |> click 0 (Music.Types.SongButton 0)
+                    |> click 0 (Music.Types.SongButton 1)
                     |> click (toneMs + 100) Music.Types.NextButton
                     |> playingId
-                    |> Expect.equal (Just 2)
+                    |> Expect.equal (Just 3)
             )
         , Test.test "licence addresses are named"
             (\() ->

@@ -7549,7 +7549,7 @@ field_Music_Download put value i =
 
 
 tree_Music_Model put value =
-    ModelTree.record [ "songs", "nextSongId", "playback", "screen", "address", "search", "albums", "album", "downloads", "requests", "loading", "error" ] (field_Music_Model put value)
+    ModelTree.record [ "songs", "playback", "screen", "address", "search", "albums", "album", "downloads", "requests", "loading", "error" ] (field_Music_Model put value)
 
 
 field_Music_Model put value i =
@@ -7558,33 +7558,30 @@ field_Music_Model put value i =
             ModelTree.list tree_Music_Song (ModelTree.Put (\x -> ModelTree.apply put { value | songs = x })) value.songs
 
         1 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nextSongId = x })) value.nextSongId
-
-        2 ->
             ModelTree.maybe tree_Music_Playback (ModelTree.Put (\x -> ModelTree.apply put { value | playback = x })) value.playback
 
-        3 ->
+        2 ->
             ModelTree.opaqueTree "Music.Screen" (ModelTree.Put (\x -> ModelTree.apply put { value | screen = x })) value.screen
 
-        4 ->
+        3 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
 
-        5 ->
+        4 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
 
-        6 ->
+        5 ->
             ModelTree.list tree_Music_Archive_Album (ModelTree.Put (\x -> ModelTree.apply put { value | albums = x })) value.albums
 
-        7 ->
+        6 ->
             ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "album", \() -> tree_Music_Archive_Album (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | album = x1 })) value1.album ), ( "tracks", \() -> ModelTree.list tree_Music_Archive_Track (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | tracks = x1 })) value1.tracks ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | album = x })) value.album
 
-        8 ->
+        7 ->
             ModelTree.list tree_Music_Download (ModelTree.Put (\x -> ModelTree.apply put { value | downloads = x })) value.downloads
 
-        9 ->
+        8 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requests = x })) value.requests
 
-        10 ->
+        9 ->
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | loading = x })) value.loading
 
         _ ->
