@@ -1,0 +1,217 @@
+module SavedPicturesTest exposing (suite)
+
+import Array
+import Bytes exposing (Bytes)
+import Bytes.Encode
+import Coord
+import Duration
+import Effect
+import Expect
+import Hex
+import Image
+import LargeData exposing (LargeData)
+import Length
+import Map
+import PictureInfo
+import SavedPictures
+import Test exposing (Test)
+import Time
+import Ui
+import UiId exposing (UiId)
+import WebViewer.Picture
+
+
+suite : Test
+suite =
+    Test.describe "Saving pictures"
+        [ Test.test "reads what a camera wrote in a JPEG"
+            (\_ ->
+                case PictureInfo.read (bytes cameraJpeg) of
+                    Just info ->
+                        Expect.all
+                            [ \_ -> Expect.equal ( PictureInfo.Jpeg, 32, 48 ) ( info.format, info.width, info.height )
+                            , \_ -> Expect.equal ( Just "NIKON D40", Just "2008-10-22 16:28:39" ) ( info.camera, info.taken )
+                            , \_ -> Expect.equal ( Just "Café", Just "Ada" ) ( info.description, info.author )
+                            , \_ -> Expect.equal ( Just 5.6, Just 200 ) ( info.fNumber, info.iso )
+                            , \_ -> Expect.equal (Just 24) (Maybe.map (\length -> round (Length.inMillimeters length)) info.focalLength)
+                            , \_ -> Expect.equal (Just 75) (Maybe.map (\time -> round (1 / Duration.inSeconds time)) info.exposure)
+                            , \_ ->
+                                -- The Sydney Opera House, in the south and the east.
+                                Expect.equal (Just ( -338568, 1512153, Just 4 )) (Maybe.map roundedLocation info.location)
+                            ]
+                            ()
+
+                    Nothing ->
+                        Expect.fail "not a picture"
+            )
+        , Test.test "reads a PNG's texts and its Exif"
+            (\_ ->
+                case PictureInfo.read (bytes textPng) of
+                    Just info ->
+                        Expect.all
+                            [ \_ -> Expect.equal ( PictureInfo.Png, 3, 2 ) ( info.format, info.width, info.height )
+                            , \_ -> Expect.equal ( Just "A title", Just "Zürich", Just "Bob" ) ( info.title, info.description, info.author )
+                            , \_ -> Expect.equal (Just ( 473750, -85000, Just 400 )) (Maybe.map roundedLocation info.location)
+                            ]
+                            ()
+
+                    Nothing ->
+                        Expect.fail "not a picture"
+            )
+        , Test.test "a file cut short anywhere does no harm"
+            (\_ ->
+                -- All but the first two, which don't even say it's a JPEG.
+                List.range 0 (String.length cameraJpeg // 2)
+                    |> List.filterMap (\length -> PictureInfo.read (bytes (String.left (length * 2) cameraJpeg)))
+                    |> List.length
+                    |> Expect.equal (String.length cameraJpeg // 2 - 1)
+            )
+        , Test.test "a picture whose first row goes down the right is turned upright"
+            (\_ ->
+                -- 1 2 3      4 1
+                -- 4 5 6  ->  5 2
+                --            6 3
+                Image.turn PictureInfo.RightTop { width = 3, height = 2, pixels = Array.fromList [ 1, 2, 3, 4, 5, 6 ] }
+                    |> Expect.equal { width = 2, height = 3, pixels = Array.fromList [ 4, 1, 5, 2, 6, 3 ] }
+            )
+        , Test.test "and one whose first row goes up the left"
+            (\_ ->
+                Image.turn PictureInfo.LeftBottom { width = 3, height = 2, pixels = Array.fromList [ 1, 2, 3, 4, 5, 6 ] }
+                    |> Expect.equal { width = 2, height = 3, pixels = Array.fromList [ 3, 6, 2, 5, 1, 4 ] }
+            )
+        , Test.test "shrinks to fit, averaging"
+            (\_ ->
+                Image.shrink 2 { width = 4, height = 2, pixels = Array.fromList [ 0xFF, 0xFF, 0x040404FF, 0x040404FF, 0xFF, 0xFF, 0x080808FF, 0x080808FF ] }
+                    |> Expect.equal { width = 2, height = 1, pixels = Array.fromList [ 0xFF, 0x060606FF ] }
+            )
+        , Test.test "the full-size file of small copies"
+            (\_ ->
+                List.map SavedPictures.fullSizeAddress
+                    [ "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel.jpg/250px-Tour_Eiffel.jpg?utm_source=x"
+                    , "https://upload.wikimedia.org/wikipedia/en/thumb/1/1b/Shackle.svg/20px-Shackle.svg.png"
+                    , "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:abc/xyz@jpeg"
+                    , "https://preview.redd.it/some-title-v0-abc123.jpeg?width=640&s=1"
+                    , "https://example.com/picture.jpg"
+                    ]
+                    |> Expect.equal
+                        [ Just "https://upload.wikimedia.org/wikipedia/commons/8/85/Tour_Eiffel.jpg"
+                        , Nothing
+                        , Just "https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:abc/xyz@jpeg"
+                        , Just "https://i.redd.it/abc123.jpeg"
+                        , Nothing
+                        ]
+            )
+        , Test.test "saves the full-size file, or the one shown if that fails, once until it is deleted"
+            (\_ ->
+                let
+                    shown : String
+                    shown =
+                        "https://upload.wikimedia.org/wikipedia/commons/thumb/8/85/Tour_Eiffel.jpg/250px-Tour%20Eiffel_1.jpg"
+
+                    ( asked, askedEffects ) =
+                        SavedPictures.save { address = shown, description = "A tower" } SavedPictures.init
+
+                    ( refused, refusedEffects ) =
+                        SavedPictures.gotHttpRequest 0 (Err Effect.Timeout) asked
+
+                    file : LargeData Bytes
+                    file =
+                        LargeData.set (bytes cameraJpeg)
+
+                    ( came, cameEffects ) =
+                        SavedPictures.gotHttpRequest 0 (Ok { status = 200, body = file }) refused
+
+                    ( done, _, saved ) =
+                        SavedPictures.gotStudied (Time.millisToPosix 5) 0 (WebViewer.Picture.study (bytes cameraJpeg)) came
+
+                    again : SavedPictures.Model -> Int
+                    again model =
+                        SavedPictures.save { address = shown, description = "" } model |> Tuple.second |> List.length
+                in
+                Expect.all
+                    [ \_ -> Expect.equal [ SavedPictures.Fetch 0 "https://upload.wikimedia.org/wikipedia/commons/8/85/Tour_Eiffel.jpg" ] askedEffects
+                    , \_ -> Expect.equal [ SavedPictures.Fetch 0 shown ] refusedEffects
+                    , \_ -> Expect.equal [ SavedPictures.Study 0 file ] cameEffects
+                    , \_ ->
+                        Expect.equal (Just ( shown, "250px-Tour Eiffel 1.jpg", ( 32, 48 ) ))
+                            (Maybe.map
+                                (\picture ->
+                                    ( picture.address
+                                    , picture.name
+                                    , ( (LargeData.get picture.picture).width, (LargeData.get picture.picture).height )
+                                    )
+                                )
+                                saved
+                            )
+                    , \_ -> Expect.equal ( 0, Just 1 ) ( again done, Maybe.map (\picture -> again (SavedPictures.deleted picture done)) saved )
+                    ]
+                    ()
+            )
+        , Test.test "a picture has a Save button in its corner, unless it is too small for one"
+            (\_ ->
+                let
+                    hovered : Int -> List UiId
+                    hovered size =
+                        Ui.triangles { size = Coord.xy size size, triangles = [] }
+                            |> SavedPictures.saveable SavedPictures.init source
+                            |> Ui.hoverIdOnly Ui.init (Coord.xy (size - 10) 10)
+                            |> List.map Tuple.first
+
+                    source : { address : String, description : String }
+                    source =
+                        { address = "https://example.com/a.png", description = "" }
+                in
+                Expect.equal
+                    ( [ UiId.SavePictureButton source, UiId.SaveablePicture source.address ], [] )
+                    ( hovered 200, hovered 20 )
+            )
+        , Test.test "the map goes to where a picture was taken"
+            (\_ ->
+                case WebViewer.Picture.study (bytes cameraJpeg) of
+                    Ok studied ->
+                        let
+                            map : Map.Model
+                            map =
+                                Map.showPicture { name = "a", lat = 0, lon = 90, picture = LargeData.set studied.preview } Map.init
+                        in
+                        Expect.equal ( ( 0.75, 0.5 ), 16, Just "a" ) ( ( map.x, map.y ), map.zoom, Maybe.map (\marker -> marker.place.name) map.marker )
+
+                    Err error ->
+                        Expect.fail error
+            )
+        ]
+
+
+{-| In ten-thousandths of a degree, and metres.
+-}
+roundedLocation : PictureInfo.Location -> ( Int, Int, Maybe Int )
+roundedLocation { lat, lon, altitude } =
+    ( round (lat * 10000), round (lon * 10000), Maybe.map (\height -> round (Length.inMeters height)) altitude )
+
+
+bytes : String -> Bytes
+bytes hex =
+    Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 (hexBytes hex [])))
+
+
+hexBytes : String -> List Int -> List Int
+hexBytes hex done =
+    if hex == "" then
+        List.reverse done
+
+    else
+        hexBytes (String.dropLeft 2 hex) (Result.withDefault 0 (Hex.fromString (String.left 2 hex)) :: done)
+
+
+{-| 48 x 32 pixels, made by Pillow, with tags written by exiftool: Orientation 6 and so on.
+-}
+cameraJpeg : String
+cameraJpeg =
+    "ffd8ffe101f04578696600004d4d002a00000008000b010e00020000000600000092010f00020000000600000098011000020000000a0000009e011200030000000100060000011a000500000001000000a8011b000500000001000000b0012800030000000100020000013b000200000004416461000213000300000001000100008769000400000001000000b888250004000000010000015600000000436166c3a9004e494b4f4e004e494b4f4e2044343000000000480000000100000048000000010009829a0005000000010000012a829d00050000000100000132882700030000000100c8000090000007000000043032333290030002000000140000013a910100070000000401020300920a0005000000010000014ea00000070000000430313030a001000300000001ffff000000000000000014d500061a680000001c00000005323030383a31303a32322031363a32383a333900000000180000000100070000000100000004020300000001000200000002530000000002000500000003000001b00003000200000002450000000004000500000003000001c80005000100000001000000000006000500000001000001e00000000000000021000000010000003300000001000002640000001900000097000000010000000c0000000100000561000000190000000400000001ffdb0043000d090a0b0a080d0b0a0b0e0e0d0f13201513121213271c1e17202e2931302e292d2c333a4a3e333646372c2d405741464c4e525352323e5a615a50604a51524fffdb0043010e0e0e131113261515264f352d354f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4fffc00011080020003003012200021101031101ffc4001f0000010501010101010100000000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d01020300041105122131410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffc4001f0100030101010101010101010000000000000102030405060708090a0bffc400b51100020102040403040705040400010277000102031104052131061241510761711322328108144291a1b1c109233352f0156272d10a162434e125f11718191a262728292a35363738393a434445464748494a535455565758595a636465666768696a737475767778797a82838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad2d3d4d5d6d7d8d9dae2e3e4e5e6e7e8e9eaf2f3f4f5f6f7f8f9faffda000c03010002110311003f00e7e8a28af18fd24eba8a28af20fe793cd28a28afde4fb13368a28afcd8ec3d3e8a28a00f4ea28a2803ffd9"
+
+
+{-| 3 x 2 pixels, made by Pillow, with an iTXt chunk, tEXt chunks and an eXIf one.
+-}
+textPng : String
+textPng =
+    "89504e470d0a1a0a0000000d49484452000000030000000208020000001216f14d0000000d744558745469746c650041207469746c65df7fd99100000017695458744465736372697074696f6e00000000005ac3bc726963681ae236330000000a74455874417574686f7200426f62e52e3ddc000000ec655849664d4d002a000000080005011a0005000000010000004a011b0005000000010000005201280003000000010002000002130003000000010001000088250004000000010000005a0000000000000048000000010000004800000001000700000001000000040203000000010002000000024e0000000002000500000003000000b40003000200000002570000000004000500000003000000cc0005000100000001000000000006000500000001000000e4000000000000002f0000000100000016000000010000001e0000000100000008000000010000001e0000000100000000000000010000019000000001be886a210000001a49444154789c05c18101002008c020ec72bd7c81107ac3de960f39840680c0a710710000000049454e44ae426082"

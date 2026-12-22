@@ -57,6 +57,7 @@ import Effect
 import Keyboard
 import LargeData exposing (LargeData)
 import Quantity
+import SavedPictures
 import Sprite
 import TextInput
 import Time
@@ -242,7 +243,8 @@ onClick event uiId model =
 
 
 {-| Enter in the address box loads the page. Alt with the left and right arrows goes back
-and forward, and Ctrl+R loads the page again.
+and forward, and Ctrl+R loads the page again. With a sound shown, Space plays or pauses it and
+the left and right arrows move it, unless the address box has the keys.
 -}
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
@@ -258,8 +260,26 @@ onKey event press model =
     else if event.uiState.focus == Just urlInputId && press.key == Keyboard.Enter && not event.ctrl then
         goTyped event model
 
-    else
+    else if event.uiState.focus == Just urlInputId || event.ctrl || event.alt then
         ( model, NoOutMsg )
+
+    else
+        case press.key of
+            Keyboard.Spacebar ->
+                if press.repeat then
+                    ( model, NoOutMsg )
+
+                else
+                    ( { model | page = playOrPause event.time model.page }, NoOutMsg )
+
+            Keyboard.ArrowLeft ->
+                ( { model | page = updateSound (skip event.time (Quantity.negate skipStep)) model.page }, NoOutMsg )
+
+            Keyboard.ArrowRight ->
+                ( { model | page = updateSound (skip event.time skipStep) model.page }, NoOutMsg )
+
+            _ ->
+                ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> WebViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
@@ -740,6 +760,31 @@ pause now sound =
     { sound | position = positionAt now sound, playingSince = Nothing }
 
 
+{-| How far the arrow keys move a sound.
+-}
+skipStep : Duration
+skipStep =
+    Duration.seconds 5
+
+
+{-| Moves the sound this far on (back, if negative), and it goes on playing if it was.
+-}
+skip : Maybe Time.Posix -> Duration -> Sound -> Sound
+skip now by sound =
+    { sound
+        | position =
+            positionAt now sound
+                |> Quantity.plus by
+                |> Quantity.clamp Quantity.zero (AudioFile.duration sound.file)
+        , playingSince =
+            if isPlaying now sound then
+                now
+
+            else
+                Nothing
+    }
+
+
 {-| Pauses the sound shown, if there is one: the page is about to be left.
 -}
 pauseShown : Maybe Time.Posix -> Model -> Model
@@ -830,8 +875,8 @@ urlStyle windowSize =
     }
 
 
-view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view closeApp lazyCache windowSize now model =
+view : UiId -> Ui.LazyCache UiId -> SavedPictures.Model -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view closeApp lazyCache savedPictures windowSize now model =
     let
         modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.TargetSize -> Ui.Element UiId
         modeButton id mode label =
@@ -864,7 +909,7 @@ view closeApp lazyCache windowSize now model =
                 , modeButton WebViewer.Types.HtmlModeButton HtmlMode "HTML"
                 , statusText model.page
                 ]
-            , content lazyCache now model
+            , content lazyCache savedPictures now model
             ]
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
@@ -922,8 +967,8 @@ statusText page =
 
 {-| The page, in a viewport of its own for each page and mode.
 -}
-content : Ui.LazyCache UiId -> Maybe Time.Posix -> Model -> Ui.TargetSize -> Ui.Element UiId
-content lazyCache now model =
+content : Ui.LazyCache UiId -> SavedPictures.Model -> Maybe Time.Posix -> Model -> Ui.TargetSize -> Ui.Element UiId
+content lazyCache savedPictures now model =
     Ui.viewport2
         (UiId.WebViewer
             (case model.mode of
@@ -959,7 +1004,7 @@ content lazyCache now model =
                     viewBlocks blocks =
                         Ui.column2
                             0
-                            (List.map (viewBlock lazyCache page.images) blocks
+                            (List.map (viewBlock lazyCache savedPictures page.images) blocks
                                 ++ (if needsScripts page then
                                         [ spaceAbove (Ui.colorText2 Color.dimTextColor "This page has no text of its own: scripts make it, which the web viewer doesn't run.") ]
 
@@ -1094,8 +1139,8 @@ needsScripts page =
         && String.contains "<script" page.html
 
 
-viewBlock : Ui.LazyCache UiId -> Array PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
-viewBlock lazyCache images block =
+viewBlock : Ui.LazyCache UiId -> SavedPictures.Model -> Array PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+viewBlock lazyCache savedPictures images block =
     case block of
         WebViewer.Types.TextBlock text ->
             Ui.lazy2 lazyCache viewText text
@@ -1105,7 +1150,7 @@ viewBlock lazyCache images block =
                 Just image ->
                     if isShown image then
                         \target ->
-                            spaceAbove (\inside -> viewImage (Maybe.withDefault 0 inside.width) image) target
+                            spaceAbove (\inside -> viewImage savedPictures (Maybe.withDefault 0 inside.width) image) target
 
                     else
                         Ui.fixed2 Ui.empty
@@ -1220,10 +1265,10 @@ segment kind span =
 
 
 {-| A picture, a pixel of it for each UI pixel, shrunk to the width if it is wider.
-Until it is in, or if it can't be shown, its alternative text.
+It can be saved. Until it is in, or if it can't be shown, its alternative text.
 -}
-viewImage : Int -> PageImage -> Ui.Element UiId
-viewImage width image =
+viewImage : SavedPictures.Model -> Int -> PageImage -> Ui.Element UiId
+viewImage savedPictures width image =
     let
         placeholder : Ui.Element UiId
         placeholder =
@@ -1273,3 +1318,4 @@ viewImage width image =
                     else
                         Sprite.Nearest
                 }
+                |> SavedPictures.saveable savedPictures { address = image.url, description = image.alt }

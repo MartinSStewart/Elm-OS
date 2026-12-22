@@ -65,7 +65,7 @@ import Dict
 import Effect exposing (Effect)
 import Hex
 import Keyboard
-import Quantity
+import Quantity exposing (Quantity(..))
 import SeqSet
 import Sprite
 import Time
@@ -922,7 +922,7 @@ view closeApp screen focused model =
         (Ui.column
             6
             [ Ui.leftAndRight
-                (Quantity.Quantity (cols * charWidth))
+                (Quantity (cols * charWidth))
                 (Ui.ellipsisText2
                     { color = Color.textColor, font = Sprite.Sans Sprite.Regular }
                     ("ascii-collab.app at " ++ place ++ ": " ++ status)

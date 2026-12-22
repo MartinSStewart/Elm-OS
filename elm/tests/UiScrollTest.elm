@@ -4,7 +4,7 @@ import Coord exposing (Coord)
 import Duration
 import Expect
 import Interned
-import Quantity
+import Quantity exposing (Quantity(..))
 import Scroll
 import SeqDict
 import Test exposing (Test)
@@ -191,7 +191,7 @@ suite =
 
                     screenshot : Ui.Screenshot
                     screenshot =
-                        Ui.elementToScreenshot (Time.millisToPosix 0) (Units.scaleFor (Quantity.Quantity 1280)) scrolled viewport
+                        Ui.elementToScreenshot (Time.millisToPosix 0) (Units.scaleFor (Quantity 1280)) scrolled viewport
                 in
                 case Interned.byId screenshot.frame.root screenshot.nodes |> Maybe.map Interned.value of
                     Just (Ui.CompactViewport { state } _) ->

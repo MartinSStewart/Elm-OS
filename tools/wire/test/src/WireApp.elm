@@ -131,5 +131,6 @@ config =
     , audio = \_ -> Audio.silence
     , webSocketsOpen = \_ -> NoOp
     , draw = \_ model -> ( model, [] )
+    , isSlowToReplay = \_ _ -> False
     , snapshotWritten = \_ -> NoOp
     }

@@ -30,6 +30,8 @@ type Job
       -- this many pixels across and down: the HTTP body's handle, so the bytes stay in
       -- their file rather than in the Model.
     | DecodePicture Int (LargeData Bytes)
+      -- A picture being saved (SavedPictures.elm), to decode and read what it says about itself.
+    | StudyPicture (LargeData Bytes)
       -- The computer's next move in a chess game. (Named to come last in the alphabet, as
       -- that is how variants are numbered, and host/protocol/examples.json has a SelfTest.)
     | WorkOutChessMove Lichess.Bot.Job
@@ -39,6 +41,7 @@ type Answer
     = SelfTestDone { count : Int, sum : Int }
     | TypeChecked TypeCheck.Run.Checked
     | PictureDecoded (Result String WebViewer.Picture.Picture)
+    | StudiedPicture (Result String WebViewer.Picture.Studied)
     | ChessMoved (Maybe Lichess.Chess.Move)
 
 
@@ -53,6 +56,9 @@ run job =
 
         DecodePicture limit body ->
             PictureDecoded (WebViewer.Picture.decode limit (LargeData.get body))
+
+        StudyPicture body ->
+            StudiedPicture (WebViewer.Picture.study (LargeData.get body))
 
         WorkOutChessMove chess ->
             ChessMoved (Lichess.Bot.choose chess)

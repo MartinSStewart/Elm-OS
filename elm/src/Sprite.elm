@@ -87,7 +87,7 @@ import Emoji
 import FlatArray exposing (FlatArray)
 import Image exposing (Image)
 import NotoSans
-import Quantity exposing (Quantity)
+import Quantity exposing (Quantity(..))
 import Sprites
 import Units
 
@@ -1200,7 +1200,7 @@ lineMetrics fontSize =
 -}
 lineHeight : FontSize -> Quantity Int Units.UiPixels
 lineHeight fontSize =
-    Quantity.Quantity (lineHeightRaw fontSize)
+    Quantity (lineHeightRaw fontSize)
 
 
 lineHeightRaw : FontSize -> Int
@@ -1427,13 +1427,13 @@ caretPositions fontSize font string =
         (\( at, cluster ) ->
             case cluster of
                 OneChar char ->
-                    List.repeat (Emoji.charLength char) (Quantity.Quantity (toUiRound at))
+                    List.repeat (Emoji.charLength char) (Quantity (toUiRound at))
 
                 OneEmoji emoji ->
-                    List.repeat (String.length emoji) (Quantity.Quantity (toUiRound at))
+                    List.repeat (String.length emoji) (Quantity (toUiRound at))
         )
         placed
-        ++ [ Quantity.Quantity (toUiRound end) ]
+        ++ [ Quantity (toUiRound end) ]
 
 
 {-| Text in one colour and font at a position (its top left). '\\n' starts a new line.

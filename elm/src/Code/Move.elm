@@ -308,7 +308,7 @@ addTypeNames item dict =
 
 {-| What a module's code uses and gives, for writing its imports and exposing list
 (Code.Imports): its lines (as `Formatter.flat` makes them), the qualifiers its declarations
-write, the types they use unqualified that it doesn't declare, its declarations (with
+write, the types and constructors they use unqualified that it doesn't declare, its declarations (with
 whether each is a custom type), its imports and its exposing list (`Nothing` for
 `exposing (..)`, else each name with whether it is `Type(..)`).
 -}
@@ -316,6 +316,7 @@ type alias Uses =
     { lines : List String
     , qualifiers : List String
     , unqualifiedTypes : List String
+    , unqualifiedConstructors : List String
     , declarations : List ( String, Bool )
     , imports : List { module_ : String, alias_ : Maybe String, exposing_ : Maybe (List ( String, Bool )), first : Int, last : Int }
     , exposing_ : Maybe (List ( String, Bool ))
@@ -357,6 +358,19 @@ usesOf name text =
                 , unqualifiedTypes =
                     refs
                         |> List.filter (\ref -> ref.namespace == TypeName && ref.qualifier == Nothing && not (Dict.member ref.name parsed.types))
+                        |> List.map .name
+                        |> dedupe
+                , unqualifiedConstructors =
+                    refs
+                        |> List.filter
+                            (\ref ->
+                                ref.namespace
+                                    == ValueName
+                                    && ref.qualifier
+                                    == Nothing
+                                    && (String.left 1 ref.name |> String.any Char.isUpper)
+                                    && not (Dict.member ref.name parsed.values)
+                            )
                         |> List.map .name
                         |> dedupe
                 , declarations = List.map (\item -> ( item.name, isUnion item )) parsed.items

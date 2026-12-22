@@ -8,7 +8,7 @@ import Test exposing (Test)
 
 found : String -> List String
 found text =
-    List.map (\name -> ( (), name )) [ "Debug", "News", "Hacker News", "Email", "Web viewer", "Screenshot viewer" ]
+    List.map (\name -> ( (), name )) [ "Debug", "News", "Hacker News", "Email", "Web viewer", "Media viewer" ]
         |> AppList.matching text
         |> List.map Tuple.second
 
@@ -23,7 +23,7 @@ suite =
         , Test.test "case and spaces don't matter"
             (\_ -> found "hackern" |> Expect.equal [ "Hacker News" ])
         , Test.test "a later word is found"
-            (\_ -> found "View" |> Expect.equal [ "Web viewer", "Screenshot viewer" ])
+            (\_ -> found "View" |> Expect.equal [ "Web viewer", "Media viewer" ])
         , Test.test "Escape clears the text, then closes the list"
             (\_ ->
                 [ AppList.key Keyboard.Escape "ne", AppList.key Keyboard.Escape "" ]

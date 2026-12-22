@@ -27,6 +27,7 @@ reported without a fix.
 
 -}
 
+import Dict exposing (Dict)
 import Elm.Syntax.Declaration as Declaration exposing (Declaration)
 import Elm.Syntax.Exposing as Exposing
 import Elm.Syntax.Expression as Expression exposing (Expression)
@@ -38,23 +39,53 @@ import Elm.Syntax.Range exposing (Location, Range)
 import Elm.Syntax.Signature exposing (Signature)
 import Elm.Syntax.Type
 import Elm.Syntax.TypeAnnotation as TypeAnnotation exposing (TypeAnnotation)
+import Elm.Type
 import Review.Fix as Fix exposing (Fix)
 import Review.ModuleNameLookupTable as ModuleNameLookupTable exposing (ModuleNameLookupTable)
+import Review.Project.Dependency
 import Review.Rule as Rule exposing (Rule)
 
 
 rule : Rule
 rule =
-    Rule.newModuleRuleSchemaUsingContextCreator "QualifiedImports" initialContext
-        |> Rule.withImportVisitor importVisitor
-        |> Rule.withDeclarationEnterVisitor declarationVisitor
-        |> Rule.withExpressionEnterVisitor expressionVisitor
-        |> Rule.withFinalModuleEvaluation finalEvaluation
-        |> Rule.fromModuleRuleSchema
+    Rule.newProjectRuleSchema "QualifiedImports" { ownTypes = Dict.empty }
+        |> Rule.withDependenciesProjectVisitor dependenciesVisitor
+        |> Rule.withModuleVisitor
+            (\schema ->
+                schema
+                    |> Rule.withImportVisitor importVisitor
+                    |> Rule.withDeclarationEnterVisitor declarationVisitor
+                    |> Rule.withExpressionEnterVisitor expressionVisitor
+                    |> Rule.withFinalModuleEvaluation finalEvaluation
+            )
+        |> Rule.withModuleContextUsingContextCreator
+            { fromProjectToModule = fromProjectToModule
+            , fromModuleToProject = fromModuleToProject
+            , foldProjectContexts = \a b -> { ownTypes = Dict.union a.ownTypes b.ownTypes }
+            }
+        |> Rule.withContextFromImportedModules
+        |> Rule.fromProjectRuleSchema
+
+
+{-| The types named like their module (`Quantity` of `Quantity`), by module.
+-}
+type alias ProjectContext =
+    { ownTypes : Dict ModuleName OwnType
+    }
+
+
+{-| A type named like its module: a custom type (with its constructors' names), or a type
+alias (a record's, which makes a constructor too, or not).
+-}
+type OwnType
+    = CustomType (List String)
+    | Alias Bool
 
 
 type alias Context =
     { lookupTable : ModuleNameLookupTable
+    , ownTypes : Dict ModuleName OwnType
+    , moduleName : ModuleName
     , imports : List Reported
 
     -- Where a name from another module is used: the module, where the name starts, and
@@ -63,15 +94,15 @@ type alias Context =
     }
 
 
-{-| An import: its module, where it is, whether it is written `import M` or
-`import M exposing (M)` (`exposesOwnType`) with nothing else, and whether it exposes an
-operator (which can't be fixed).
+{-| An import: its module, where it is, whether it is written `import M`,
+`import M exposing (M)` or `import M exposing (M(..))` (`exposesOwnType`: `Just` whether with
+`(..)`) with nothing else, and whether it exposes an operator (which can't be fixed).
 -}
 type alias Reported =
     { moduleName : ModuleName
     , range : Range
     , plain : Bool
-    , exposesOwnType : Bool
+    , exposesOwnType : Maybe Bool
     , fixable : Bool
     }
 
@@ -85,16 +116,65 @@ type alias Use =
     }
 
 
-initialContext : Rule.ContextCreator () Context
-initialContext =
+fromProjectToModule : Rule.ContextCreator ProjectContext Context
+fromProjectToModule =
     Rule.initContextCreator
-        (\lookupTable () ->
+        (\lookupTable moduleName project ->
             { lookupTable = lookupTable
+            , ownTypes = project.ownTypes
+            , moduleName = moduleName
             , imports = []
             , uses = []
             }
         )
         |> Rule.withModuleNameLookupTable
+        |> Rule.withModuleName
+
+
+fromModuleToProject : Rule.ContextCreator Context ProjectContext
+fromModuleToProject =
+    Rule.initContextCreator (\context -> { ownTypes = context.ownTypes })
+
+
+dependenciesVisitor : Dict String Review.Project.Dependency.Dependency -> ProjectContext -> ( List (Rule.Error { useErrorForModule : () }), ProjectContext )
+dependenciesVisitor dependencies project =
+    ( []
+    , { ownTypes =
+            Dict.values dependencies
+                |> List.concatMap Review.Project.Dependency.modules
+                |> List.foldl
+                    (\docs acc ->
+                        let
+                            unions : List OwnType
+                            unions =
+                                docs.unions
+                                    |> List.filter (\union -> union.name == docs.name)
+                                    |> List.map (\union -> CustomType (List.map Tuple.first union.tags))
+
+                            aliases : List OwnType
+                            aliases =
+                                docs.aliases
+                                    |> List.filter (\alias -> alias.name == docs.name)
+                                    |> List.map
+                                        (\alias ->
+                                            case alias.tipe of
+                                                Elm.Type.Record _ Nothing ->
+                                                    Alias True
+
+                                                _ ->
+                                                    Alias False
+                                        )
+                        in
+                        case unions ++ aliases of
+                            own :: _ ->
+                                Dict.insert [ docs.name ] own acc
+
+                            [] ->
+                                acc
+                    )
+                    project.ownTypes
+      }
+    )
 
 
 importVisitor : Node Import -> Context -> ( List (Rule.Error {}), Context )
@@ -104,22 +184,39 @@ importVisitor (Node range import_) context =
         moduleName =
             Node.value import_.moduleName
 
-        exposesOwnType : Bool
+        -- `import M exposing (M)` (False) or `import M exposing (M(..))` (True).
+        exposesOwnType : Maybe Bool
         exposesOwnType =
             case ( moduleName, import_.exposingList ) of
                 ( [ name ], Just (Node _ (Exposing.Explicit [ Node _ (Exposing.TypeOrAliasExpose exposed) ])) ) ->
-                    exposed == name
+                    if exposed == name then
+                        Just False
+
+                    else
+                        Nothing
+
+                ( [ name ], Just (Node _ (Exposing.Explicit [ Node _ (Exposing.TypeExpose exposed) ])) ) ->
+                    if exposed.name == name && exposed.open /= Nothing then
+                        Just True
+
+                    else
+                        Nothing
 
                 _ ->
-                    False
+                    Nothing
     in
     ( []
     , { context
         | imports =
             { moduleName = moduleName
             , range = range
-            , plain = import_.moduleAlias == Nothing && (import_.exposingList == Nothing || exposesOwnType)
-            , exposesOwnType = import_.moduleAlias == Nothing && exposesOwnType
+            , plain = import_.moduleAlias == Nothing && (import_.exposingList == Nothing || exposesOwnType /= Nothing)
+            , exposesOwnType =
+                if import_.moduleAlias == Nothing then
+                    exposesOwnType
+
+                else
+                    Nothing
             , fixable = not (exposesOperator import_.exposingList)
             }
                 :: context.imports
@@ -175,12 +272,22 @@ declarationVisitor (Node _ declaration) context =
 
         Declaration.AliasDeclaration alias ->
             typeUses alias.typeAnnotation context
+                |> addOwnType (Node.value alias.name)
+                    (case Node.value alias.typeAnnotation of
+                        TypeAnnotation.Record _ ->
+                            Alias True
+
+                        _ ->
+                            Alias False
+                    )
 
         Declaration.CustomTypeDeclaration customType ->
             List.foldl
                 (\(Node _ constructor) soFar -> List.foldl typeUses soFar constructor.arguments)
                 context
                 customType.constructors
+                |> addOwnType (Node.value customType.name)
+                    (CustomType (List.map (\(Node _ constructor) -> Node.value constructor.name) customType.constructors))
 
         Declaration.PortDeclaration signature ->
             typeUses signature.typeAnnotation context
@@ -191,6 +298,17 @@ declarationVisitor (Node _ declaration) context =
         Declaration.Destructuring pattern _ ->
             patternUses pattern context
     )
+
+
+{-| Notes a type the module declares, if it is named like the module.
+-}
+addOwnType : String -> OwnType -> Context -> Context
+addOwnType name own context =
+    if context.moduleName == [ name ] then
+        { context | ownTypes = Dict.insert context.moduleName own context.ownTypes }
+
+    else
+        context
 
 
 signatureUses : Maybe (Node Signature) -> Context -> Context
@@ -367,31 +485,61 @@ isDefault moduleName name written =
 
 finalEvaluation : Context -> List (Rule.Error {})
 finalEvaluation context =
-    List.filterMap (importError context.uses) context.imports
+    List.filterMap (importError context.ownTypes context.uses) context.imports
 
 
-{-| Whether a use is of the type named like its module (`Dict` of `Dict`), written
-unqualified with `import Dict exposing (Dict)`.
+{-| Whether a use is of the type named like its module (`Dict` of `Dict`), or of its
+constructor (`Quantity` of `Quantity`, a record alias's), which are written unqualified
+with `import Dict exposing (Dict)` or `import Quantity exposing (Quantity(..))`.
 -}
-isOwnType : Use -> Bool
-isOwnType use =
-    use.isType && use.moduleName == [ use.name ]
+isOwn : Dict ModuleName OwnType -> Use -> Bool
+isOwn ownTypes use =
+    use.moduleName
+        == [ use.name ]
+        && (use.isType
+                || (case Dict.get use.moduleName ownTypes of
+                        Just (CustomType constructors) ->
+                            List.member use.name constructors
+
+                        Just (Alias isRecord) ->
+                            isRecord
+
+                        Nothing ->
+                            False
+                   )
+           )
+
+
+{-| Whether a use is of the constructor of the custom type named like its module, which
+needs `(..)`.
+-}
+isOwnConstructor : Dict ModuleName OwnType -> Use -> Bool
+isOwnConstructor ownTypes use =
+    not use.isType
+        && isOwn ownTypes use
+        && (case Dict.get use.moduleName ownTypes of
+                Just (CustomType _) ->
+                    True
+
+                _ ->
+                    False
+           )
 
 
 {-| How a use should be written: its module's full name in front, but for the type named
-like its module.
+like its module and its constructor.
 -}
-wantedQualifier : Use -> ModuleName
-wantedQualifier use =
-    if isOwnType use then
+wantedQualifier : Dict ModuleName OwnType -> Use -> ModuleName
+wantedQualifier ownTypes use =
+    if isOwn ownTypes use then
         []
 
     else
         use.moduleName
 
 
-importError : List Use -> Reported -> Maybe (Rule.Error {})
-importError allUses reported =
+importError : Dict ModuleName OwnType -> List Use -> Reported -> Maybe (Rule.Error {})
+importError ownTypes allUses reported =
     let
         name : String
         name =
@@ -401,27 +549,38 @@ importError allUses reported =
         uses =
             List.filter (\use -> use.moduleName == reported.moduleName) allUses
 
-        exposesOwnType : Bool
+        exposesOwnType : Maybe Bool
         exposesOwnType =
-            List.any isOwnType uses
+            if List.any (isOwnConstructor ownTypes) uses then
+                Just True
+
+            else if List.any (isOwn ownTypes) uses then
+                Just False
+
+            else
+                Nothing
 
         wanted : String
         wanted =
-            if exposesOwnType then
-                "import " ++ name ++ " exposing (" ++ name ++ ")"
+            case exposesOwnType of
+                Just True ->
+                    "import " ++ name ++ " exposing (" ++ name ++ "(..))"
 
-            else
-                "import " ++ name
+                Just False ->
+                    "import " ++ name ++ " exposing (" ++ name ++ ")"
+
+                Nothing ->
+                    "import " ++ name
 
         fixes : List Fix
         fixes =
-            List.filterMap useFix uses
+            List.filterMap (useFix ownTypes) uses
 
         info : { message : String, details : List String }
         info =
             { message = "Write `" ++ wanted ++ "`, and what it gives qualified"
             , details =
-                [ "Imports have no alias and expose nothing, but for a type named like its module (`import Dict exposing (Dict)`), which is written unqualified. Everything else this module gives is written with its full name (`" ++ name ++ ".x`). The Code app hides imports and adds them from the names the code uses."
+                [ "Imports have no alias and expose nothing, but for a type named like its module (`import Dict exposing (Dict)`), which is written unqualified, and so is its constructor (`import Quantity exposing (Quantity(..))`). Everything else this module gives is written with its full name (`" ++ name ++ ".x`). The Code app hides imports and adds them from the names the code uses."
                 , if reported.fixable then
                     "The fix rewrites the import and the uses of the alias and of the exposed names."
 
@@ -440,12 +599,12 @@ importError allUses reported =
         Just (Rule.error info reported.range)
 
 
-useFix : Use -> Maybe Fix
-useFix use =
+useFix : Dict ModuleName OwnType -> Use -> Maybe Fix
+useFix ownTypes use =
     let
         wanted : ModuleName
         wanted =
-            wantedQualifier use
+            wantedQualifier ownTypes use
 
         prefix : ModuleName -> String
         prefix qualifier =

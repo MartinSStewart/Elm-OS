@@ -9,7 +9,9 @@ module Image exposing
     , chunkSize
     , fromPixels
     , rows
+    , shrink
     , toPixels
+    , turn
     )
 
 {-| Pictures in colour, such as the paint program's canvas: a grid of 32 x 32 pixel
@@ -28,6 +30,7 @@ import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
 import FlatArray exposing (FlatArray)
+import PictureInfo
 
 
 {-| `across` chunks to a row, row by row.
@@ -259,3 +262,95 @@ toPixels shrinking =
     , height = shrinking.height
     , pixels = Array.initialize (width * shrinking.height) pixel
     }
+
+
+{-| A picture's pixels shrunk to at most `limit` across and down, as `rows` does it.
+-}
+shrink : Int -> Pixels -> Pixels
+shrink limit picture =
+    let
+        rowAt : Int -> FlatArray Int
+        rowAt y =
+            FlatArray.initialize (picture.width * 4)
+                (\i ->
+                    let
+                        pixel : Int
+                        pixel =
+                            Array.get (y * picture.width + i // 4) picture.pixels |> Maybe.withDefault 0
+                    in
+                    case modBy 4 i of
+                        0 ->
+                            pixel // 16777216
+
+                        1 ->
+                            modBy 256 (pixel // 65536)
+
+                        2 ->
+                            modBy 256 (pixel // 256)
+
+                        _ ->
+                            modBy 256 pixel
+                )
+    in
+    if max picture.width picture.height <= limit then
+        picture
+
+    else
+        List.range 0 (picture.height - 1)
+            |> List.foldl (\y shrinking -> addRow (rowAt y) shrinking) (rows limit picture.width picture.height)
+            |> toPixels
+
+
+{-| A picture whose pixels are as the camera's sensor had them, turned upright.
+-}
+turn : PictureInfo.Orientation -> Pixels -> Pixels
+turn orientation picture =
+    let
+        lastX : Int
+        lastX =
+            picture.width - 1
+
+        lastY : Int
+        lastY =
+            picture.height - 1
+
+        -- `from` is where in the file the pixel at x, y of the upright picture is.
+        rearranged : Int -> Int -> (Int -> Int -> ( Int, Int )) -> Pixels
+        rearranged width height from =
+            { width = width
+            , height = height
+            , pixels =
+                Array.initialize (width * height)
+                    (\i ->
+                        let
+                            ( x, y ) =
+                                from (modBy width i) (i // width)
+                        in
+                        Array.get (y * picture.width + x) picture.pixels |> Maybe.withDefault 0
+                    )
+            }
+    in
+    case orientation of
+        PictureInfo.TopLeft ->
+            picture
+
+        PictureInfo.TopRight ->
+            rearranged picture.width picture.height (\x y -> ( lastX - x, y ))
+
+        PictureInfo.BottomRight ->
+            rearranged picture.width picture.height (\x y -> ( lastX - x, lastY - y ))
+
+        PictureInfo.BottomLeft ->
+            rearranged picture.width picture.height (\x y -> ( x, lastY - y ))
+
+        PictureInfo.LeftTop ->
+            rearranged picture.height picture.width (\x y -> ( y, x ))
+
+        PictureInfo.RightTop ->
+            rearranged picture.height picture.width (\x y -> ( y, lastY - x ))
+
+        PictureInfo.RightBottom ->
+            rearranged picture.height picture.width (\x y -> ( lastX - y, lastY - x ))
+
+        PictureInfo.LeftBottom ->
+            rearranged picture.height picture.width (\x y -> ( lastX - y, x ))

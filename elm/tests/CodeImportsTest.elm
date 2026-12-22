@@ -52,6 +52,11 @@ suite =
                 (organized "module A exposing (a)\n\n\na =\n    Missing.empty\n").text
                     |> Expect.equal (format "module A exposing (a)\n\n\na =\n    Missing.empty\n")
             )
+        , Test.test "a constructor named like its module comes with (..)"
+            (\_ ->
+                (organized "module A exposing (a)\n\n\na (Quantity n) =\n    Quantity (n + 1)\n").text
+                    |> Expect.equal (format "module A exposing (a)\n\nimport Quantity exposing (Quantity(..))\n\n\na (Quantity n) =\n    Quantity (n + 1)\n")
+            )
         , Test.test "default modules and types need no import"
             (\_ ->
                 (organized "module A exposing (a)\n\n\na : Maybe String -> List Int\na x =\n    List.map String.length (Maybe.withDefault [] (Maybe.map List.singleton x))\n").text
@@ -86,6 +91,16 @@ suite =
             (\_ ->
                 CodeEditor.Header.length (lineOf "module A exposing (a)\n\nimport B\n\n\n    x\na =\n    1\n")
                     |> Expect.equal 5
+            )
+        , Test.test "without imports, the first declaration's doc comment is the code's"
+            (\_ ->
+                CodeEditor.Header.length (lineOf "module A exposing (a)\n\n\n{-| a's docs\n-}\na =\n    1\n")
+                    |> Expect.equal 3
+            )
+        , Test.test "without imports, only the first of two doc comments is the module's"
+            (\_ ->
+                CodeEditor.Header.length (lineOf "module A exposing (a)\n\n{-| Docs\n-}\n\n\n{-| a's docs\n-}\na =\n    1\n")
+                    |> Expect.equal 6
             )
         , Test.test "exposing another list"
             (\_ ->

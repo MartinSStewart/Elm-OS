@@ -639,6 +639,9 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
     let _ = std::fs::remove_file(&object);
     let mut workers = codegen_workers()?;
     STOPPED_FOR_MEMORY.store(false, Ordering::SeqCst);
+    let heap = work.join("eco-heap.json");
+    std::fs::write(&heap, ECO_HEAP).map_err(|e| fail("Compiling", e.to_string()))?;
+    check_types(&wire, &heap)?;
     loop {
         let compiled = run(
             "Compiling",
@@ -652,6 +655,7 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
                 // and as fast to run.
                 .env("ECO_PARALLEL_OPT", "dev")
                 .env("ECO_OPT_LEVEL", "1")
+                .env("ECO_HEAP_CONFIG", &heap)
                 // eco writes the pieces to temporary files first, and Elm OS has no /tmp.
                 .env("TMPDIR", &tmp)
                 .args(["make", "src/ElmOs.elm", &format!("--output={}", path_str(&object))]),
@@ -661,12 +665,7 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
             // Killed, and not for a newer build: the kernel ran out of memory (the compile
             // is what it kills first, see set_idle), the estimate in codegen_workers being
             // short. One piece at a time takes the least.
-            Err(_) if STOPPED_FOR_MEMORY.load(Ordering::SeqCst) => {
-                return Err(fail(
-                    "Compiling",
-                    "The computer ran low on memory, so the native compile was stopped and the quick build stays.",
-                ));
-            }
+            Err(_) if STOPPED_FOR_MEMORY.load(Ordering::SeqCst) => return Err(stopped_for_memory()),
             Err(failure) if was_killed(&failure.1) && !superseded() => {
                 if workers > 1 {
                     log!("build", "the native compile ran out of memory with {workers} pieces at once: again with 1");
@@ -710,17 +709,48 @@ fn native_build(quick: &Quick) -> Result<String, Failure> {
     Ok(name)
 }
 
+/// eco's garbage collector settings (ECO_HEAP_CONFIG) for the native build: by default it
+/// lets garbage grow to three times what is in use before it collects it. This takes half a
+/// gigabyte off the peak, for a few seconds more.
+const ECO_HEAP: &str =
+    r#"{"major_gc_live_budget":0.6,"major_gc_garbage_fraction":0.3,"major_gc_target_utilization":0.8}"#;
+
+/// Has eco check the program's types, which it keeps on disk, in a process of its own. The
+/// compile then starts from those, without the gigabytes checking them leaves in use: 5.3 GB
+/// at the peak rather than 7. eco has no option for this, so it is asked to compile a
+/// module that imports the program and has no `main`: it checks everything, then says that and
+/// stops. Any other failure comes up again in the compile, which reports it.
+fn check_types(wire: &Path, heap: &Path) -> Result<(), Failure> {
+    const MODULE: &str = "module CheckTypes exposing (codecs)\n\nimport ElmOs\n\n\ncodecs =\n    ElmOs.codecs\n";
+    std::fs::write(wire.join("src/CheckTypes.elm"), MODULE).map_err(|e| fail("Compiling", e.to_string()))?;
+    let _ = run(
+        "Compiling",
+        eco_command(wire).env("ECO_HEAP_CONFIG", heap).args(["make", "src/CheckTypes.elm", "--output=check-types.mlir"]),
+    );
+    if STOPPED_FOR_MEMORY.load(Ordering::SeqCst) {
+        return Err(stopped_for_memory());
+    }
+    if superseded() {
+        return Err(fail("Compiling", "A newer build was asked for."));
+    }
+    Ok(())
+}
+
+fn stopped_for_memory() -> Failure {
+    fail("Compiling", "The computer ran low on memory, so the native compile was stopped and the quick build stays.")
+}
+
 /// How many pieces eco can compile at once in the memory that's free now, the quick
-/// build's included. Measured on Elm OS itself (2026-12-11, eco f6efcbb, sixteen pieces):
-/// 4.6 GB at the peak with one piece at a time (13.4 min) and with four (6.6 min). The
-/// peak is the front end's, before the pieces, which then take 4.05 GB with one at a time
-/// and 4.3 GB with four: about 0.1 GB each. It grows with the program (4.4 + 0.8 per piece
-/// was the estimate on 2026-12-01, with eco 7d2b5e8 and four big pieces), hence the margin,
-/// and a compile killed anyway is tried again with one piece at a time. Running out
-/// would first slow everything down (there's no swap), the quick build too, and then
-/// kill the compile anyway.
+/// build's included. Measured on Elm OS itself (2026-12-22, eco 8a6c82a, sixteen pieces, four
+/// at once, its types checked beforehand, see check_types): 5.3 GB at the peak, which is the
+/// front end's, before the pieces; those then take 4.5 GB, 0.1 GB of it for each one at once.
+/// The peak grows with the program (the same day's new apps added 4 GB before the code
+/// they are saved with was made smaller), so measure it again now and then: too low here, and
+/// the compile first slows everything down (there's no swap), the quick build too, and is
+/// then killed. One killed anyway is tried again with one piece at a time.
 fn codegen_workers() -> Result<usize, Failure> {
-    const BASE_MB: u64 = 4900;
+    const FRONT_END_MB: u64 = 5400;
+    const PIECES_MB: u64 = 4000;
     const PER_PIECE_MB: u64 = 200;
     const SPARE_MB: u64 = 500;
     let available_mb = std::fs::read_to_string("/proc/meminfo")
@@ -731,13 +761,13 @@ fn codegen_workers() -> Result<usize, Failure> {
         })
         .map(|kb| kb / 1024)
         .ok_or_else(|| fail("Compiling", "Couldn't read how much memory is free (/proc/meminfo)."))?;
-    let workers = available_mb.saturating_sub(BASE_MB + SPARE_MB) / PER_PIECE_MB;
-    if workers == 0 {
+    let workers = available_mb.saturating_sub(PIECES_MB + SPARE_MB) / PER_PIECE_MB;
+    if workers == 0 || available_mb < FRONT_END_MB + SPARE_MB {
         return Err(fail(
             "Compiling",
             format!(
                 "Compiling natively takes about {:.2} GiB of memory, and only {:.2} GiB is free, so the quick build stays.",
-                (BASE_MB + PER_PIECE_MB + SPARE_MB) as f64 / 1024.0,
+                (FRONT_END_MB + SPARE_MB) as f64 / 1024.0,
                 available_mb as f64 / 1024.0
             ),
         ));

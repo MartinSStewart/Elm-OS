@@ -410,7 +410,9 @@ check-migration: $(BUILD)/wire-tool $(BUILD)/format.js
 WIRE_SRC := tools/wire/elm.json $(shell find tools/wire/cli elm/src/WireGen elm/src/Compiler elm/src/Data elm/src/Extra -name "*.elm")
 $(BUILD)/wire-tool.o: $(WIRE_SRC) $(BUILD)/eco-setting | check-deps
 	@mkdir -p $(BUILD)
-	cd tools/wire && $(ECO) make cli/WireCli.elm --output=$(abspath $@)
+	@# Not at ECO_OPT_LEVEL=1: eco takes about 8 minutes over this program with it, and half a
+	@# minute without (eco 8a6c82a, 2026-12-22).
+	cd tools/wire && env -u ECO_OPT_LEVEL $(ECO) make cli/WireCli.elm --output=$(abspath $@)
 
 WIRE_FREEZE_TEST = $(BUILD)/wire-tool --src $(BUILD)/wire-freeze-test/src --out $(BUILD)/wire-freeze-test/out \
   --runtime elm/src/Wire.elm --entry ElmOs --config Nest.config --model Nest.Model --msg Nest.Msg --freeze yes

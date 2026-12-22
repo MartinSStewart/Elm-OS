@@ -52,5 +52,6 @@ type ComputerId
     | StartGame
     | ResignGame
     | CancelResignGame
+    | TakeBack
     | NewGame
     | LeaveGame

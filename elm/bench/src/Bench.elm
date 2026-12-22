@@ -20,9 +20,9 @@ import HackerNews
 import HackerNews.Types
 import HtmlParser
 import Keyboard
+import MediaViewer
+import MediaViewer.Types
 import Quantity
-import ScreenshotViewer
-import ScreenshotViewer.Types
 import Scroll
 import SeqDict
 import SourceCode
@@ -125,8 +125,8 @@ steps =
                             |> Task.andThen (\_ -> timed "lay out 2,000,000 characters (Sprite.textSize)" (\() -> Sprite.textSize Sprite.Small (Sprite.Sans Sprite.Regular) (String.slice 1000000 3000000 Fixture.item)))
                             |> Task.andThen (\_ -> frame (Coord.xy 1280 800) loaded)
                             |> Task.andThen (\_ -> frame (Coord.xy 2560 1600) loaded)
-                            |> Task.andThen (\_ -> screenshotViewer 1 loaded)
-                            |> Task.andThen (\_ -> screenshotViewer 5 loaded)
+                            |> Task.andThen (\_ -> mediaViewer 1 loaded)
+                            |> Task.andThen (\_ -> mediaViewer 5 loaded)
                     )
                 |> Task.andThen (\_ -> webViewer "front page" Fixture.top)
                 |> Task.andThen (\_ -> webViewer "item page" Fixture.item)
@@ -239,11 +239,11 @@ frame screen model =
         |> Task.map (\_ -> ())
 
 
-{-| One frame of the screenshot viewer, at 1x, holding this many screenshots of the comments
+{-| One frame of the media viewer, at 1x, holding this many screenshots of the comments
 page, the first one picked and fitted.
 -}
-screenshotViewer : Int -> HackerNews.Model -> Task Never ()
-screenshotViewer count model =
+mediaViewer : Int -> HackerNews.Model -> Task Never ()
+mediaViewer count model =
     let
         scale =
             Units.scaleFor (Coord.x screen)
@@ -261,11 +261,11 @@ screenshotViewer count model =
             List.repeat count shot
 
         viewer =
-            ScreenshotViewer.init
-                |> ScreenshotViewer.onClick scale (ScreenshotViewer.areaSize window) shots (ScreenshotViewer.Types.Preview 0)
+            MediaViewer.init
+                |> MediaViewer.onClick scale (MediaViewer.areaSize window) shots (MediaViewer.Types.Preview 0)
 
         element () =
-            ScreenshotViewer.view UiId.DummyId scale window shots viewer
+            MediaViewer.view UiId.DummyId scale window shots viewer
 
         named label =
             String.fromInt count ++ " screenshots: " ++ label
@@ -286,7 +286,7 @@ screenshotViewer count model =
                             |> List.length
                     )
             )
-        |> Task.andThen (\_ -> timed (named "ScreenshotViewer.view (build the Element)") (\() -> element ()))
+        |> Task.andThen (\_ -> timed (named "MediaViewer.view (build the Element)") (\() -> element ()))
         |> Task.andThen (\ui -> timed (named "Ui.hover") (\() -> Ui.hover Ui.init (Coord.xy 400 300) ui |> List.length) |> Task.map (\_ -> ui))
         |> Task.andThen (\ui -> timed (named "Ui.view (triangles) x100") (\() -> List.range 1 100 |> List.map (\i -> Ui.view Ui.init (Time.millisToPosix i) scale False Nothing screen ui |> List.length)) |> Task.map (\_ -> ui))
         |> Task.andThen (\ui -> timed (named "Ui.view (triangles)") (\() -> Ui.view Ui.init (Time.millisToPosix 0) scale False Nothing screen ui))

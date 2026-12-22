@@ -94,6 +94,7 @@ module Ui exposing
     , selectableButton
     , selectableButton2
     , setFocus
+    , showOnHover
     , size
     , sourced
     , sourcesAt
@@ -203,7 +204,7 @@ type alias NodeId =
 node in an `Interner`, which holds every distinct node once (so equal parts of a picture,
 or of the frames of a recording, are one node), and each element with state (text inputs,
 viewports, buttons) holds its state itself instead of an id. Nothing in it is hovered or
-focused, and a `Lazy` or `Sourced` is left out, keeping only what it holds.
+focused, and a `Lazy`, `Sourced` or `OnHover` is left out, keeping only what it holds.
 -}
 type ElementCompact
     = CompactTextInput { state : TextInput.Model, style : TextInput.Style, isValid : Bool }
@@ -362,6 +363,9 @@ type Element id
       -- Where in the source code the element was made: tools/wire puts each element a Ui
       -- function makes in one (see UiSource.elm), for the outline mode's UI Source Map (`sourcesAt`).
     | Sourced Source (Element id)
+      -- An element with another in front of it that only shows while the mouse is over
+      -- them (`showOnHover`).
+    | OnHover { id : id, position : Coord Units.UiPixels, shown : Element id } (Element id)
 
 
 type alias ViewportData id =
@@ -522,6 +526,9 @@ compact model element nodes =
             compact model child nodes
 
         Sourced _ child ->
+            compact model child nodes
+
+        OnHover _ child ->
             compact model child nodes
 
 
@@ -1191,6 +1198,9 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
         Sourced _ child ->
             onMouseDownHelper time shift relativePositionToUi cursor id child model
 
+        OnHover _ _ ->
+            { model | focus = Nothing }
+
 
 {-| The mouse moved with its button down after pressing the scroll bar of the viewport
 `id` (found with `findInput`): move the thumb with it. `mouse` is in the UI pixels of the
@@ -1325,6 +1335,9 @@ onWheelHelper id scrollBy element model =
         Sourced _ child ->
             onWheelHelper id scrollBy child model
 
+        OnHover _ _ ->
+            model
+
         Viewport data element2 ->
             let
                 state3 : ViewportModel
@@ -1395,6 +1408,9 @@ scrolls element =
 
         Sourced _ child ->
             scrolls child
+
+        OnHover _ _ ->
+            False
 
 
 initViewportModel : ViewportModel
@@ -1818,6 +1834,16 @@ elWithId id data child =
         child
 
 
+{-| `child`, with `shown` in front of it at this place (from its top left corner) while the mouse
+is over it, such as a button on a picture. `shown` is cut off at the child's edges. The id is the
+child's: with the mouse over the child but not over a button, `hover` finds it, and a click on it
+does nothing.
+-}
+showOnHover : id -> ( Coord Units.UiPixels, Element id ) -> Element id -> Element id
+showOnHover id ( position, shown ) child =
+    OnHover { id = id, position = position, shown = shown } child
+
+
 inFront : List ( Coord Units.UiPixels, Element id ) -> Element id
 inFront inFront2 =
     InFront
@@ -1904,6 +1930,9 @@ lazyParts element found =
 
         Sourced _ child ->
             lazyParts child found
+
+        OnHover data child ->
+            lazyParts data.shown (lazyParts child found)
 
         InFront _ children ->
             List.foldl lazyParts found (List.map Tuple.second children)
@@ -2131,6 +2160,9 @@ sizeHelper element =
             sizeHelper child
 
         Sourced _ child ->
+            sizeHelper child
+
+        OnHover _ child ->
             sizeHelper child
 
 
@@ -2426,6 +2458,9 @@ withOutlineColor color element =
             element
 
         Lazy _ _ _ ->
+            element
+
+        OnHover _ _ ->
             element
 
 
@@ -2823,6 +2858,9 @@ sourcesAtHelper model point clip position element found =
             Lazy _ _ child ->
                 sourcesAtHelper model point clip position child found
 
+            OnHover _ child ->
+                sourcesAtHelper model point clip position child found
+
     else
         Nothing
 
@@ -2915,6 +2953,11 @@ buttonsHelper model clip position element found =
         Sourced _ child ->
             buttonsHelper model clip position child found
 
+        OnHover data child ->
+            -- They show once the mouse gets there.
+            buttonsHelper model clip position child found
+                |> buttonsHelper model clip (Coord.plus data.position position) data.shown
+
         TextInput data ->
             add data.id True (getTextInput data.id model).current.text
 
@@ -2967,6 +3010,9 @@ textsIn element found =
             textsIn child found
 
         Sourced _ child ->
+            textsIn child found
+
+        OnHover _ child ->
             textsIn child found
 
         TextInput _ ->
@@ -3096,6 +3142,9 @@ cursorAt uiState point element =
                 Sourced _ _ ->
                     Cursor.Arrow
 
+                OnHover _ _ ->
+                    Cursor.Arrow
+
         [] ->
             Cursor.Arrow
 
@@ -3208,6 +3257,13 @@ hoverHelper model hovers point position element =
             Sourced _ child ->
                 hoverHelper model hovers point position child
 
+            OnHover data child ->
+                let
+                    inChild =
+                        hoverHelper model (( Just data.id, { relativePositionToUi = position, ui = element } ) :: hovers) point position child
+                in
+                hoverHelper model inChild point (Coord.plus data.position position) data.shown
+
     else
         hovers
 
@@ -3304,6 +3360,14 @@ findInputHelper model id position element =
 
         Sourced _ child ->
             findInputHelper model id position child
+
+        OnHover data child ->
+            case findInputHelper model id (Coord.plus data.position position) data.shown of
+                Just found ->
+                    Just found
+
+                Nothing ->
+                    findInputHelper model id position child
 
 
 {-| A key for the text box that has the focus, if one has: Escape leaves it, Ctrl+V pastes
@@ -3436,6 +3500,9 @@ typeKey keys key element model =
                 Just (Sourced _ _) ->
                     Nothing
 
+                Just (OnHover _ _) ->
+                    Nothing
+
                 Nothing ->
                     Nothing
 
@@ -3545,6 +3612,9 @@ findElement id element =
 
         Sourced _ child ->
             findElement id child
+
+        OnHover data child ->
+            findFirst (findElement id) [ data.shown, child ]
 
 
 findFirst : (a -> Maybe b) -> List a -> Maybe b
@@ -3868,6 +3938,25 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
 
                 Sourced _ child ->
                     viewList model time scale showUiBorder maybeHover viewport3 position child
+
+                OnHover data child ->
+                    let
+                        isShown : Bool
+                        isShown =
+                            case maybeHover of
+                                Just hoverId ->
+                                    hoverId == data.id || findElement hoverId data.shown /= Nothing
+
+                                Nothing ->
+                                    False
+                    in
+                    viewList model time scale showUiBorder maybeHover viewport3 position child
+                        ++ (if isShown then
+                                viewList model time scale showUiBorder maybeHover viewport3 (Coord.plus data.position position) data.shown
+
+                            else
+                                []
+                           )
 
         Nothing ->
             []

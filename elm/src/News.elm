@@ -71,7 +71,7 @@ view lazyCache width height news =
                 |> Ui.el { pad = Ui.padXY 12 0, style = Ui.NoBorderOrFill }
             , case news of
                 News.Types.NewsNotRequested ->
-                    Ui.empty
+                    message width viewportHeight ""
 
                 News.Types.LoadingNews maybeDays ->
                     case maybeDays of
@@ -80,15 +80,7 @@ view lazyCache width height news =
                                 |> Ui.viewport { id = UiId.News News.Types.Viewport, viewportHeight = viewportHeight }
 
                         Nothing ->
-                            Ui.customText
-                                Sprite.Small
-                                [ { text = "Loading..."
-                                  , color = Color.textColor
-                                  , font = Sprite.Sans Sprite.Italic
-                                  , decorations = []
-                                  , link = Nothing
-                                  }
-                                ]
+                            message width viewportHeight "Loading..."
 
                 News.Types.LoadedNews days ->
                     Ui.lazy2 lazyCache daysView width days
@@ -98,17 +90,28 @@ view lazyCache width height news =
                             }
 
                 News.Types.NewsFailed string ->
-                    Ui.customText
-                        Sprite.Small
-                        [ { text = Effect.httpErrorToString string
-                          , color = Color.textColor
-                          , font = Sprite.Sans Sprite.Italic
-                          , decorations = []
-                          , link = Nothing
-                          }
-                        ]
+                    message width viewportHeight (Effect.httpErrorToString string)
             ]
         )
+
+
+{-| Text shown where the days will be, as big as they are, so it fills the window.
+-}
+message : Quantity Int Units.UiPixels -> Quantity Int Units.UiPixels -> String -> Ui.Element UiId
+message width height text =
+    Ui.el2
+        { pad = Ui.padXY 12 0, style = Ui.NoBorderOrFill }
+        (Ui.customText2
+            Sprite.Small
+            [ { text = text
+              , color = Color.textColor
+              , font = Sprite.Sans Sprite.Italic
+              , decorations = []
+              , link = Nothing
+              }
+            ]
+        )
+        { width = Just (Quantity.unwrap width), height = Just (Quantity.unwrap height) }
 
 
 {-| The days, in a column. The viewport is put around it outside the `Ui.lazy`, so that

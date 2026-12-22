@@ -1,4 +1,4 @@
-module Clock exposing (timeOnly, toString)
+module Clock exposing (age, timeOnly, toString)
 
 {-| The date and time to show, from the host's wall clock (HostMessage.Tick).
 
@@ -62,6 +62,34 @@ timeOnly utcOffsetMinutes time =
                 Nothing ->
                     " UTC"
            )
+
+
+{-| How long ago `created` (seconds since 1970) was, such as "3h"; nothing until the time
+is known.
+-}
+age : Maybe Time.Posix -> Int -> String
+age time created =
+    case time of
+        Just now ->
+            let
+                seconds : Int
+                seconds =
+                    max 0 (Time.posixToMillis now // 1000 - created)
+            in
+            if seconds < 3600 then
+                String.fromInt (seconds // 60) ++ "m"
+
+            else if seconds < 86400 then
+                String.fromInt (seconds // 3600) ++ "h"
+
+            else if seconds < 86400 * 365 then
+                String.fromInt (seconds // 86400) ++ "d"
+
+            else
+                String.fromInt (seconds // (86400 * 365)) ++ "y"
+
+        Nothing ->
+            ""
 
 
 weekday : Time.Weekday -> String

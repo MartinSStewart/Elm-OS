@@ -3,7 +3,7 @@ module ScreenRecordingTest exposing (suite)
 import Coord
 import Expect
 import NonemptyArray
-import Quantity
+import Quantity exposing (Quantity(..))
 import Test exposing (Test)
 import Time
 import Ui
@@ -24,7 +24,7 @@ at =
 
 scale : Units.UiScale
 scale =
-    Units.scaleFor (Quantity.Quantity 1280)
+    Units.scaleFor (Quantity 1280)
 
 
 recording : Ui.ScreenRecording

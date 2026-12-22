@@ -1,4 +1,4 @@
-module ImageCache exposing (ImageCache, empty, place)
+module ImageCache exposing (ImageCache, empty, place, textureSize)
 
 {-| Where image chunks (Image.elm, and the emoji of Emoji.elm) are in the image texture (2048 x 2048, so 64 x 64
 places for 32 x 32 chunks), by their hashes (`emojiKey` for emoji). Each frame, `place` finds every chunk the
@@ -28,9 +28,16 @@ type ImageCache
         }
 
 
+{-| The image texture is this many pixels across, and down.
+-}
+textureSize : Int
+textureSize =
+    2048
+
+
 placesAcross : Int
 placesAcross =
-    2048 // Image.chunkSize
+    textureSize // Image.chunkSize
 
 
 empty : ImageCache

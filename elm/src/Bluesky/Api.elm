@@ -22,6 +22,7 @@ module Bluesky.Api exposing
 decoding of the answers into what the app shows.
 -}
 
+import Date
 import Json.Decode
 
 
@@ -68,7 +69,7 @@ type alias Card =
 
 
 type Quote
-    = Quoted { uri : String, author : Author, text : List Span, date : String, hasMore : Bool }
+    = Quoted { uri : String, author : Author, text : List Span, date : Maybe Int, hasMore : Bool }
       -- Deleted, blocked, or a list or a feed rather than a post.
     | QuoteUnavailable
 
@@ -77,7 +78,7 @@ type alias Post =
     { uri : String
     , author : Author
     , text : List Span
-    , date : String
+    , date : Maybe Int
     , pictures : List Picture
     , card : Maybe Card
     , quote : Maybe Quote
@@ -389,16 +390,50 @@ jpeg url =
         url
 
 
-{-| `2026-12-21T12:59:00.122Z` as `2026-12-21 12:59` (UTC).
+{-| When a post was made, in seconds since 1970, from a time such as
+"2026-12-22T08:59:01.123Z" or "2026-12-22T03:59:01-05:00".
 -}
-date : String -> String
+date : String -> Maybe Int
 date text =
-    String.left 16 text |> String.replace "T" " "
+    let
+        number : Int -> Int -> Maybe Int
+        number from to =
+            String.toInt (String.slice from to text)
+
+        -- How far ahead of UTC the time written is, in seconds.
+        offset : Int
+        offset =
+            case String.right 6 text |> String.toList of
+                [ sign, hourTens, hourOnes, ':', minuteTens, minuteOnes ] ->
+                    let
+                        seconds : Int
+                        seconds =
+                            (Maybe.withDefault 0 (String.toInt (String.fromList [ hourTens, hourOnes ])) * 3600)
+                                + (Maybe.withDefault 0 (String.toInt (String.fromList [ minuteTens, minuteOnes ])) * 60)
+                    in
+                    if sign == '-' then
+                        -seconds
+
+                    else
+                        seconds
+
+                _ ->
+                    0
+    in
+    Maybe.map4
+        (\day hour minute second ->
+            -- 719163 is 1 January 1970 counted the way `Date.toRataDie` counts.
+            (Date.toRataDie day - 719163) * 86400 + hour * 3600 + minute * 60 + second - offset
+        )
+        (Date.fromIsoString (String.left 10 text) |> Result.toMaybe)
+        (number 11 13)
+        (number 14 16)
+        (number 17 19)
 
 
 {-| The `text` and `createdAt` of a post's record, its links as spans.
 -}
-decodeRecord : Json.Decode.Decoder ( List Span, String )
+decodeRecord : Json.Decode.Decoder ( List Span, Maybe Int )
 decodeRecord =
     Json.Decode.map3 (\text facets created -> ( facetSpans text (List.concat facets), date created ))
         (withDefault "text" Json.Decode.string "")

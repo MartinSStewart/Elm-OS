@@ -19,20 +19,26 @@ import Code.Types
 import DebugInfo.Types
 import Editor.Types
 import Email.Types
+import GameBoy.Types
 import HackerNews.Types
 import History.Types
 import Install.Types
 import Lichess.Types
+import Map.Types
+import MediaViewer.Types
 import MidiViewer.Types
 import ModelViewer.Types
+import Music.Types
 import Network.Types
 import News.Types
 import Paint.Types
-import ScreenshotViewer.Types
+import Reddit.Types
+import Spreadsheet.Types
 import TicTacToe.Types
 import VectorEditor.Types
 import Weather.Types
 import WebViewer.Types
+import Wikipedia.Types
 
 
 type UiId
@@ -62,7 +68,7 @@ type UiId
     | AsciiCollab AsciiCollab.Types.UiId
     | Email Email.Types.UiId
     | WebViewer WebViewer.Types.UiId
-    | ScreenshotViewer ScreenshotViewer.Types.UiId
+    | MediaViewer MediaViewer.Types.UiId
     | Install Install.Types.UiId
     | History History.Types.UiId
     | ModelViewer ModelViewer.Types.UiId
@@ -71,6 +77,16 @@ type UiId
     | Lichess Lichess.Types.UiId
     | Bluesky Bluesky.Types.UiId
     | Blogs Blogs.Types.UiId
+    | Reddit Reddit.Types.UiId
+    | GameBoy GameBoy.Types.UiId
+    | Map Map.Types.UiId
+    | Wikipedia Wikipedia.Types.UiId
+    | Music Music.Types.UiId
+    | Spreadsheet Spreadsheet.Types.UiId
+      -- A picture that can be saved, and its Save button, by the address it is shown from
+      -- (SavedPictures.saveable).
+    | SaveablePicture String
+    | SavePictureButton { address : String, description : String }
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -96,7 +112,7 @@ type App
     | VectorEditorApp
     | EditorApp
     | CodeApp
-    | ScreenshotViewerApp
+    | MediaViewerApp
     | InstallApp
     | HistoryApp
     | ModelViewerApp
@@ -107,6 +123,12 @@ type App
     | LichessApp
     | BlueskyApp
     | BlogsApp
+    | RedditApp
+    | GameBoyApp
+    | MapApp
+    | WikipediaApp
+    | MusicApp
+    | SpreadsheetApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)
