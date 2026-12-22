@@ -1608,8 +1608,8 @@ challengeStyle =
     { font = App.sans, fontSize = App.bodySize, width = Units.ui 140, masked = False }
 
 
-view : Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
-view windowSize time model =
+view : Lichess.Board.Screen -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view screen windowSize time model =
     let
         now =
             Maybe.map Time.posixToMillis time |> Maybe.withDefault 0
@@ -1620,8 +1620,8 @@ view windowSize time model =
             { title = "Lichess", size = windowSize }
             (\_ ->
                 Ui.row Lichess.Board.panelGap
-                    [ boardView (boardLayout windowSize model) model
-                    , panelView (Coord.yRaw windowSize - 50) now model
+                    [ boardView screen (boardLayout windowSize model) model
+                    , panelView screen (Coord.yRaw windowSize - 50) now model
                     ]
             )
         )
@@ -1629,8 +1629,8 @@ view windowSize time model =
 
 {-| What is beside the board: about the game, with its moves in the rest of the height.
 -}
-panelView : Int -> Int -> Model -> Ui.Element UiId
-panelView height now model =
+panelView : Lichess.Board.Screen -> Int -> Int -> Model -> Ui.Element UiId
+panelView screen height now model =
     let
         earlier =
             Maybe.map .position (browsed model)
@@ -1638,10 +1638,10 @@ panelView height now model =
         about =
             case model.game of
                 Just game ->
-                    gameView now (Maybe.withDefault (shownPosition game) earlier) model game
+                    gameView screen now (Maybe.withDefault (shownPosition game) earlier) model game
 
                 Nothing ->
-                    case Lichess.Computer.view earlier model.computer of
+                    case Lichess.Computer.view screen earlier model.computer of
                         Just computer ->
                             computer
 
@@ -1825,8 +1825,8 @@ clockLeft now game side =
             0
 
 
-playerView : Int -> Lichess.Chess.Position -> Game -> Lichess.Chess.Side -> Ui.Element id
-playerView now shown game side =
+playerView : Lichess.Board.Screen -> Int -> Lichess.Chess.Position -> Game -> Lichess.Chess.Side -> Ui.Element UiId
+playerView screen now shown game side =
     case game.full of
         Just full ->
             let
@@ -1848,7 +1848,7 @@ playerView now shown game side =
             in
             Ui.column 0
                 [ Ui.text (player.name ++ rating)
-                , Lichess.Board.materialView side shown
+                , Lichess.Board.materialView screen side shown
                 , Ui.bigText (Lichess.Board.clockText (clockLeft now game side))
                 ]
 
@@ -1926,16 +1926,16 @@ statusText model game =
             "Loading the game..."
 
 
-gameView : Int -> Lichess.Chess.Position -> Model -> Game -> Ui.Element UiId
-gameView now shown model game =
+gameView : Lichess.Board.Screen -> Int -> Lichess.Chess.Position -> Model -> Game -> Ui.Element UiId
+gameView screen now shown model game =
     let
         side =
             mySide model game
     in
     Ui.column 8
-        [ playerView now shown game (Lichess.Chess.other side)
+        [ playerView screen now shown game (Lichess.Chess.other side)
+        , playerView screen now shown game side
         , Lichess.Board.paragraph Color.textColor (statusText model game)
-        , playerView now shown game side
         , gameButtons now model game
         , errorView model
         , Lichess.Board.button Lichess.Types.BackToLobby "Lobby"
@@ -2019,11 +2019,11 @@ gameButtons now model game =
             Ui.empty
 
 
-boardView : Lichess.Board.Layout -> Model -> Ui.Element UiId
-boardView layout model =
+boardView : Lichess.Board.Screen -> Lichess.Board.Layout -> Model -> Ui.Element UiId
+boardView screen layout model =
     case browsed model of
         Just { position, lastMove } ->
-            Lichess.Board.view
+            Lichess.Board.view screen
                 { position = position
                 , side = sideShown model
                 , selected = Nothing
@@ -2034,16 +2034,16 @@ boardView layout model =
                 }
 
         Nothing ->
-            boardNow layout model
+            boardNow screen layout model
 
 
 {-| The board as the game stands, or the start of one.
 -}
-boardNow : Lichess.Board.Layout -> Model -> Ui.Element UiId
-boardNow layout model =
+boardNow : Lichess.Board.Screen -> Lichess.Board.Layout -> Model -> Ui.Element UiId
+boardNow screen layout model =
     case model.game of
         Just game ->
-            Lichess.Board.view
+            Lichess.Board.view screen
                 { position = shownPosition game
                 , side = mySide model game
                 , selected = game.selected
@@ -2060,4 +2060,4 @@ boardNow layout model =
                 }
 
         Nothing ->
-            Lichess.Computer.boardView layout model.drag model.computer
+            Lichess.Computer.boardView screen layout model.drag model.computer

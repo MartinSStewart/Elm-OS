@@ -10282,42 +10282,6 @@ tree_Sprites_Name put value =
         Sprites.Solid ->
             ModelTree.variant "Solid" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
 
-        Sprites.ChessPawnFill ->
-            ModelTree.variant "ChessPawnFill" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessPawnLine ->
-            ModelTree.variant "ChessPawnLine" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessKnightFill ->
-            ModelTree.variant "ChessKnightFill" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessKnightLine ->
-            ModelTree.variant "ChessKnightLine" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessBishopFill ->
-            ModelTree.variant "ChessBishopFill" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessBishopLine ->
-            ModelTree.variant "ChessBishopLine" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessRookFill ->
-            ModelTree.variant "ChessRookFill" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessRookLine ->
-            ModelTree.variant "ChessRookLine" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessQueenFill ->
-            ModelTree.variant "ChessQueenFill" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessQueenLine ->
-            ModelTree.variant "ChessQueenLine" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessKingFill ->
-            ModelTree.variant "ChessKingFill" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
-        Sprites.ChessKingLine ->
-            ModelTree.variant "ChessKingLine" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
-
 
 names_Sprites_Name =
     [ "CursorArrow"
@@ -10333,18 +10297,6 @@ names_Sprites_Name =
     , "CursorWait"
     , "DotGrid"
     , "Solid"
-    , "ChessPawnFill"
-    , "ChessPawnLine"
-    , "ChessKnightFill"
-    , "ChessKnightLine"
-    , "ChessBishopFill"
-    , "ChessBishopLine"
-    , "ChessRookFill"
-    , "ChessRookLine"
-    , "ChessQueenFill"
-    , "ChessQueenLine"
-    , "ChessKingFill"
-    , "ChessKingLine"
     ]
 
 
@@ -10386,44 +10338,8 @@ choose_Sprites_Name put i =
         11 ->
             ModelTree.apply put Sprites.DotGrid
 
-        12 ->
-            ModelTree.apply put Sprites.Solid
-
-        13 ->
-            ModelTree.apply put Sprites.ChessPawnFill
-
-        14 ->
-            ModelTree.apply put Sprites.ChessPawnLine
-
-        15 ->
-            ModelTree.apply put Sprites.ChessKnightFill
-
-        16 ->
-            ModelTree.apply put Sprites.ChessKnightLine
-
-        17 ->
-            ModelTree.apply put Sprites.ChessBishopFill
-
-        18 ->
-            ModelTree.apply put Sprites.ChessBishopLine
-
-        19 ->
-            ModelTree.apply put Sprites.ChessRookFill
-
-        20 ->
-            ModelTree.apply put Sprites.ChessRookLine
-
-        21 ->
-            ModelTree.apply put Sprites.ChessQueenFill
-
-        22 ->
-            ModelTree.apply put Sprites.ChessQueenLine
-
-        23 ->
-            ModelTree.apply put Sprites.ChessKingFill
-
         _ ->
-            ModelTree.apply put Sprites.ChessKingLine
+            ModelTree.apply put Sprites.Solid
 
 
 tree_StartupSound_Model put value =

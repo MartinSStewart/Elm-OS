@@ -6,6 +6,7 @@ module VectorEditor.Shape exposing
     , encode
     , flattenPath
     , frame
+    , pixels
     , triangles
     )
 
@@ -27,11 +28,13 @@ and `decode` moves them to match.
 
 -}
 
+import Array exposing (Array)
 import Color exposing (Color)
 import Hex
 import Json.Decode
 import Json.Encode
 import VectorEditor.Fill
+import VectorEditor.Raster
 
 
 type alias Layer =
@@ -71,6 +74,16 @@ out) the next position. As many as it takes to look smooth at this zoom.
 -}
 curvePoints : Float -> Node -> Node -> List VectorEditor.Fill.Point
 curvePoints zoom a b =
+    if a.handleNext == { x = 0, y = 0 } && b.handlePrevious == { x = 0, y = 0 } then
+        -- A straight line.
+        [ a.position ]
+
+    else
+        bendPoints zoom a b
+
+
+bendPoints : Float -> Node -> Node -> List VectorEditor.Fill.Point
+bendPoints zoom a b =
     let
         start =
             a.position
@@ -124,17 +137,33 @@ left corner at (0, 0) and `scale` pixels to a unit, the curves smooth enough for
 -}
 triangles : Float -> List Layer -> List ( Color, ( VectorEditor.Fill.Point, VectorEditor.Fill.Point, VectorEditor.Fill.Point ) )
 triangles scale layers =
-    let
-        toPixels point =
-            { x = (point.x - frame.left) * scale, y = (point.y - frame.top) * scale }
-    in
     List.concatMap
         (\layer ->
-            List.map (\path -> flattenPath (scale * 4) path |> List.map toPixels) layer.paths
+            outlines scale layer
                 |> VectorEditor.Fill.fill
                 |> List.map (Tuple.pair layer.color)
         )
         layers
+
+
+{-| The picture (what is in the frame) as `size` x `size` pixels with smooth edges, as
+Image.Pixels takes them.
+-}
+pixels : Int -> List Layer -> Array Int
+pixels size layers =
+    VectorEditor.Raster.raster size
+        (List.map (\layer -> { color = layer.color, outlines = outlines (toFloat size / frame.size) layer }) layers)
+
+
+{-| A layer's outlines with the frame's top left corner at (0, 0) and `scale` pixels to a unit.
+-}
+outlines : Float -> Layer -> List (List VectorEditor.Fill.Point)
+outlines scale layer =
+    let
+        toPixels point =
+            { x = (point.x - frame.left) * scale, y = (point.y - frame.top) * scale }
+    in
+    List.map (\path -> flattenPath (scale * 4) path |> List.map toPixels) layer.paths
 
 
 

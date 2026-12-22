@@ -52,6 +52,7 @@ module Color exposing
     , midiSeekBarColor
     , midiStartPointColor
     , midiUserKeyColor
+    , multiply
     , outlineColor
     , paintPalette
     , pressColor
@@ -92,6 +93,18 @@ would turn red values over 127 negative.
 rgba255 : Int -> Int -> Int -> Int -> Color
 rgba255 r g b a =
     Color (clamp 0 255 r * 16777216 + clamp 0 255 g * 65536 + clamp 0 255 b * 256 + clamp 0 255 a)
+
+
+{-| Each part of one colour times the same part of the other, with 255 as 1: white changes nothing,
+and black gives black.
+-}
+multiply : Color -> Color -> Color
+multiply (Color a) (Color b) =
+    let
+        part unit =
+            modBy 256 (a // unit) * modBy 256 (b // unit) // 255
+    in
+    rgba255 (part 16777216) (part 65536) (part 256) (part 1)
 
 
 rgb255 : Int -> Int -> Int -> Color

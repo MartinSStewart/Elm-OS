@@ -5,9 +5,11 @@ import Bytes
 import Bytes.Encode
 import Color
 import Drawing
+import Drawings
 import Expect
 import Sha256
 import Test exposing (Test)
+import Ui
 import VectorEditor.Shape
 import WebP
 import WebPEncode
@@ -99,7 +101,7 @@ suite =
                     (List.map Drawing.identifier [ "My cat", "9 lives!", "Ünïcode ok", "" ])
                     [ "sprite_My_cat", "sprite_9_lives", "sprite_ncode_ok", "sprite_" ]
             )
-        , Test.test "Drawings with no pictures is the checked-in one"
+        , Test.test "the text of Drawings with no pictures"
             (\_ ->
                 Drawing.drawingsModule []
                     |> Expect.equal emptyDrawings
@@ -129,6 +131,45 @@ suite =
                 Expect.equal
                     ( Drawing.withSaved new [ old ], Drawing.without old [ new ], Drawing.without new [ new ] )
                     ( [ new ], [ new ], [] )
+            )
+        , Test.test "a vector drawing's pixels: solid inside, half covered ones half see-through, holes empty"
+            (\_ ->
+                let
+                    corner x y =
+                        { position = { x = x, y = y }, handlePrevious = { x = 0, y = 0 }, handleNext = { x = 0, y = 0 } }
+
+                    rectangle left top right bottom =
+                        [ corner left top, corner right top, corner right bottom, corner left bottom ]
+                in
+                -- 4 x 4 pixels of 64 units.
+                VectorEditor.Shape.pixels 4
+                    [ { color = Color.rgb255 255 0 0, paths = [ rectangle 0 0 224 192, rectangle 64 64 128 128 ] }
+                    , { color = Color.rgb255 0 0 255, paths = [ rectangle 0 0 32 64 ] }
+                    ]
+                    |> Array.toList
+                    |> Expect.equal
+                        [ 0x800080FF
+                        , 0xFF0000FF
+                        , 0xFF0000FF
+                        , 0xFF000080
+                        , 0xFF0000FF
+                        , 0
+                        , 0xFF0000FF
+                        , 0xFF000080
+                        , 0xFF0000FF
+                        , 0xFF0000FF
+                        , 0xFF0000FF
+                        , 0xFF000080
+                        , 0
+                        , 0
+                        , 0
+                        , 0
+                        ]
+            )
+        , Test.test "every picture in Drawings has its file (a missing one stops the tests here)"
+            (\_ ->
+                List.all (\( _, drawing ) -> Ui.size (Drawing.view 1 drawing) == Drawing.size drawing) Drawings.all
+                    |> Expect.equal True
             )
         , Test.test "a vector drawing's file reads back"
             (\_ ->

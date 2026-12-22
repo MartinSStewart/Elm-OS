@@ -2,6 +2,7 @@ module Lichess.Board exposing
     ( Drag
     , Layout
     , Press(..)
+    , Screen
     , button
     , clockText
     , drop
@@ -28,13 +29,21 @@ Lichess (Lichess.elm) and against the computer (Lichess.Computer).
 import App
 import Color exposing (Color)
 import Coord exposing (Coord)
+import Dict
+import Drawing
+import Drawings
 import Lichess.Chess
 import Lichess.Types
 import Sprite
-import Sprites
 import Ui
 import UiId exposing (UiId)
 import Units
+
+
+{-| What drawing the pieces takes: last frame's `Ui.lazy` elements, and the display's scale.
+-}
+type alias Screen =
+    { lazyCache : Ui.LazyCache UiId, uiScale : Units.UiScale }
 
 
 {-| How the board is laid out in the app's window.
@@ -337,19 +346,40 @@ marked too, with the pieces attacking it and the way they do. Where the sides wr
 faded copies of the board are on its left and right.
 -}
 view :
-    { position : Lichess.Chess.Position
-    , side : Lichess.Chess.Side
-    , selected : Maybe Int
-    , lastMove : Maybe String
-    , premove : Maybe Lichess.Chess.Move
-    , drag : Maybe Drag
-    , layout : Layout
-    }
+    Screen
+    ->
+        { position : Lichess.Chess.Position
+        , side : Lichess.Chess.Side
+        , selected : Maybe Int
+        , lastMove : Maybe String
+        , premove : Maybe Lichess.Chess.Move
+        , drag : Maybe Drag
+        , layout : Layout
+        }
     -> Ui.Element UiId
-view { position, side, selected, lastMove, premove, drag, layout } =
+view screen { position, side, selected, lastMove, premove, drag, layout } =
     let
         { squareSize, copies } =
             layout
+
+        -- One drawing for each kind and colour on the board, as the first time they are slow to make.
+        drawings =
+            Dict.foldl
+                (\_ piece soFar ->
+                    if List.any (\( other, _ ) -> other == piece) soFar then
+                        soFar
+
+                    else
+                        ( piece, pieceView screen squareSize piece ) :: soFar
+                )
+                []
+                position.pieces
+
+        drawingAt square =
+            List.filter (\( piece, _ ) -> Just piece == Lichess.Chess.pieceAt square position) drawings
+                |> List.head
+                |> Maybe.map Tuple.second
+                |> Maybe.withDefault Ui.empty
 
         -- The piece that is drawn under the mouse instead of on its square.
         dragged =
@@ -414,10 +444,10 @@ view { position, side, selected, lastMove, premove, drag, layout } =
                 , squareSize = squareSize
                 , piece =
                     if Maybe.map .from dragged == Just square then
-                        Nothing
+                        Ui.empty
 
                     else
-                        Lichess.Chess.pieceAt square position
+                        drawingAt square
                 , mark =
                     if List.member square premoveSquares then
                         Premoved
@@ -459,31 +489,28 @@ view { position, side, selected, lastMove, premove, drag, layout } =
             Ui.column 0 (List.map (\rank -> Ui.row 0 (List.map (squareAt rank) columns)) ranks)
     in
     Ui.inFront
-        (( Coord.xy labelRoom 0, withDragged layout position dragged squares )
+        (( Coord.xy labelRoom 0
+         , Ui.inFront
+            [ ( Coord.origin, squares )
+            , ( Coord.origin
+              , case dragged of
+                    Just { from, at } ->
+                        draggedView layout (drawingAt from) at
+
+                    Nothing ->
+                        Ui.empty
+              )
+            ]
+         )
             :: List.indexedMap rankLabel ranks
             ++ List.indexedMap fileLabel files
         )
 
 
-withDragged : Layout -> Lichess.Chess.Position -> Maybe Drag -> Ui.Element id -> Ui.Element id
-withDragged layout position dragged squares =
-    Ui.inFront
-        [ ( Coord.origin, squares )
-        , ( Coord.origin
-          , case dragged of
-                Just { from, at } ->
-                    draggedView layout (Lichess.Chess.pieceAt from position) at
-
-                Nothing ->
-                    Ui.empty
-          )
-        ]
-
-
 {-| A piece with its middle under the mouse, or at the board's edge once the mouse is beyond it.
 The element covers the board, as only what is inside an element is drawn.
 -}
-draggedView : Layout -> Maybe Lichess.Chess.Piece -> Coord Units.UiPixels -> Ui.Element id
+draggedView : Layout -> Ui.Element UiId -> Coord Units.UiPixels -> Ui.Element UiId
 draggedView { squareSize, copies } piece at =
     let
         board =
@@ -492,13 +519,10 @@ draggedView { squareSize, copies } piece at =
         middle =
             Coord.componentMax Coord.origin (Coord.componentMin board (Coord.plus (Coord.xy (copies * squareSize) 0) at))
     in
-    Ui.triangles
-        { size = board
-        , triangles =
-            Sprite.move
-                (Coord.minus (Coord.xy (squareSize // 2) (squareSize // 2)) middle)
-                (pieceTriangles squareSize piece)
-        }
+    Ui.inFront
+        [ ( board, Ui.empty )
+        , ( Coord.minus (Coord.xy (squareSize // 2) (squareSize // 2)) middle, piece )
+        ]
 
 
 {-| The two squares of a move in UCI.
@@ -518,7 +542,7 @@ type Mark
 
 
 squareView :
-    { square : Int, copy : Int, squareSize : Int, piece : Maybe Lichess.Chess.Piece, mark : Mark, dot : Maybe Color }
+    { square : Int, copy : Int, squareSize : Int, piece : Ui.Element UiId, mark : Mark, dot : Maybe Color }
     -> Ui.Element UiId
 squareView { square, copy, squareSize, piece, mark, dot } =
     let
@@ -571,34 +595,29 @@ squareView { square, copy, squareSize, piece, mark, dot } =
     in
     Ui.elWithId (UiId.Lichess id)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles { size = area, triangles = background ++ pieceTriangles squareSize piece ++ dotTriangles ++ fade })
+        (Ui.inFront
+            [ ( Coord.origin, Ui.triangles { size = area, triangles = background } )
+            , ( Coord.origin, piece )
+            , ( Coord.origin, Ui.triangles { size = area, triangles = dotTriangles ++ fade } )
+            ]
+        )
 
 
 {-| The pieces a side has more of, small, and how much it is ahead in pawns, as Lichess shows it
 beside each player. Always as high, so what is below it stays where it is.
 -}
-materialView : Lichess.Chess.Side -> Lichess.Chess.Position -> Ui.Element id
-materialView side position =
+materialView : Screen -> Lichess.Chess.Side -> Lichess.Chess.Position -> Ui.Element UiId
+materialView screen side position =
     let
         { more, worth } =
             Lichess.Chess.materialLead side position
 
-        pieceView index kind =
-            Sprite.move (Coord.xy (index * 15) 0) (pieceSpriteTriangles 24 Color.dimTextColor kind)
+        smallPiece index kind =
+            ( Coord.xy (index * 15) 0, Ui.lazy4 screen.lazyCache drawingView screen.uiScale 24 Color.dimTextColor kind )
     in
     Ui.row 6
-        [ Ui.triangles
-            { size =
-                Coord.xy
-                    (if List.isEmpty more then
-                        0
-
-                     else
-                        List.length more * 15 + 9
-                    )
-                    24
-            , triangles = List.concat (List.indexedMap pieceView more)
-            }
+        [ -- The space keeps the height without pieces.
+          Ui.inFront (( Coord.xy 0 24, Ui.empty ) :: List.indexedMap smallPiece more)
         , if worth > 0 then
             Ui.colorText Color.dimTextColor ("+" ++ String.fromInt worth)
 
@@ -607,60 +626,43 @@ materialView side position =
         ]
 
 
-pieceTriangles : Int -> Maybe Lichess.Chess.Piece -> List (Sprite.Triangle Units.UiPixels)
-pieceTriangles squareSize piece =
-    case piece of
-        Just { side, kind } ->
-            let
-                fillColor =
-                    case side of
-                        Lichess.Chess.White ->
-                            Color.chessWhitePieceColor
+pieceView : Screen -> Int -> Lichess.Chess.Piece -> Ui.Element UiId
+pieceView screen squareSize { side, kind } =
+    Ui.lazy4 screen.lazyCache
+        drawingView
+        screen.uiScale
+        squareSize
+        (case side of
+            Lichess.Chess.White ->
+                Color.chessWhitePieceColor
 
-                        Lichess.Chess.Black ->
-                            Color.chessBlackPieceColor
-            in
-            pieceSpriteTriangles (toFloat squareSize) fillColor kind
-
-        Nothing ->
-            []
+            Lichess.Chess.Black ->
+                Color.chessBlackPieceColor
+        )
+        kind
 
 
-{-| A piece on a square of this size. Its sprites leave out most of the empty edge of the square
-(tools/make-chess-sprites.py draws them so): they are 41/48 of it, from 3.5/48 across and
-3.2/48 down.
+{-| A piece this wide and high, filled with a colour.
 -}
-pieceSpriteTriangles : Float -> Color -> Lichess.Chess.PieceKind -> List (Sprite.Triangle Units.UiPixels)
-pieceSpriteTriangles squareSize fillColor kind =
-    let
-        ( fill, line ) =
-            pieceSprites kind
+drawingView : Units.UiScale -> Int -> Color -> Lichess.Chess.PieceKind -> Ui.Element UiId
+drawingView uiScale width color kind =
+    Drawing.smooth { width = width, tint = color, uiScale = uiScale }
+        (case kind of
+            Lichess.Chess.Pawn ->
+                Drawings.sprite_Chess_pawn
 
-        unit =
-            squareSize / 48
-    in
-    (Sprite.wholeSprite fillColor fill Coord.origin ++ Sprite.wholeSprite Color.black line Coord.origin)
-        |> Sprite.sampled Sprite.Linear
-        |> Sprite.scaleAndMove (unit * 41 / 96) ( unit * 3.5, unit * 3.2 )
+            Lichess.Chess.Knight ->
+                Drawings.sprite_Chess_knight
 
+            Lichess.Chess.Bishop ->
+                Drawings.sprite_Chess_bishop
 
-pieceSprites : Lichess.Chess.PieceKind -> ( Sprites.Name, Sprites.Name )
-pieceSprites kind =
-    case kind of
-        Lichess.Chess.Pawn ->
-            ( Sprites.ChessPawnFill, Sprites.ChessPawnLine )
+            Lichess.Chess.Rook ->
+                Drawings.sprite_Chess_rook
 
-        Lichess.Chess.Knight ->
-            ( Sprites.ChessKnightFill, Sprites.ChessKnightLine )
+            Lichess.Chess.Queen ->
+                Drawings.sprite_Chess_queen
 
-        Lichess.Chess.Bishop ->
-            ( Sprites.ChessBishopFill, Sprites.ChessBishopLine )
-
-        Lichess.Chess.Rook ->
-            ( Sprites.ChessRookFill, Sprites.ChessRookLine )
-
-        Lichess.Chess.Queen ->
-            ( Sprites.ChessQueenFill, Sprites.ChessQueenLine )
-
-        Lichess.Chess.King ->
-            ( Sprites.ChessKingFill, Sprites.ChessKingLine )
+            Lichess.Chess.King ->
+                Drawings.sprite_Chess_king
+        )

@@ -7213,7 +7213,7 @@ appConfig app model =
 
         UiId.LichessApp ->
             { name = "Lichess"
-            , view = \size -> Lichess.view size model.time model.lichess
+            , view = \size -> Lichess.view { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.LichessApp model) } size model.time model.lichess
             , sizes = Lichess.windowSizes
             }
 

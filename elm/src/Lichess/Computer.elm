@@ -742,11 +742,11 @@ button id label =
 {-| The panel beside the board, while there is a game or one is being set up. `browsed` is an
 earlier position that the board shows.
 -}
-view : Maybe Lichess.Chess.Position -> Model -> Maybe (Ui.Element UiId)
-view browsed model =
+view : Lichess.Board.Screen -> Maybe Lichess.Chess.Position -> Model -> Maybe (Ui.Element UiId)
+view screen browsed model =
     case model.game of
         Just game ->
-            Just (gameView (Maybe.withDefault game.position browsed) game)
+            Just (gameView screen (Maybe.withDefault game.position browsed) game)
 
         Nothing ->
             if model.settingUp then
@@ -809,8 +809,8 @@ levelName level =
             "Hard"
 
 
-gameView : Lichess.Chess.Position -> Game -> Ui.Element UiId
-gameView shown game =
+gameView : Lichess.Board.Screen -> Lichess.Chess.Position -> Game -> Ui.Element UiId
+gameView screen shown game =
     let
         clockView side =
             case game.clock of
@@ -836,12 +836,12 @@ gameView shown game =
 
           else
             Ui.empty
-        , Lichess.Board.materialView (Lichess.Chess.other game.side) shown
+        , Lichess.Board.materialView screen (Lichess.Chess.other game.side) shown
         , clockView (Lichess.Chess.other game.side)
-        , Lichess.Board.paragraph Color.textColor (statusText game)
-        , Ui.text "You"
-        , Lichess.Board.materialView game.side shown
+        , Ui.text ("You (" ++ sideName game.side ++ ")")
+        , Lichess.Board.materialView screen game.side shown
         , clockView game.side
+        , Lichess.Board.paragraph Color.textColor (statusText game)
         , if game.result /= Nothing then
             Ui.column 6
                 [ Ui.row 6
@@ -866,6 +866,16 @@ gameView shown game =
                 , takeBackButton
                 ]
         ]
+
+
+sideName : Lichess.Chess.Side -> String
+sideName side =
+    case side of
+        Lichess.Chess.White ->
+            "White"
+
+        Lichess.Chess.Black ->
+            "Black"
 
 
 statusText : Game -> String
@@ -923,11 +933,11 @@ wrapsShown model =
 
 {-| The game's board, or the start of one.
 -}
-boardView : Lichess.Board.Layout -> Maybe Lichess.Board.Drag -> Model -> Ui.Element UiId
-boardView layout drag model =
+boardView : Lichess.Board.Screen -> Lichess.Board.Layout -> Maybe Lichess.Board.Drag -> Model -> Ui.Element UiId
+boardView screen layout drag model =
     case model.game of
         Just game ->
-            Lichess.Board.view
+            Lichess.Board.view screen
                 { position = game.position
                 , side = game.side
                 , selected = game.selected
@@ -942,7 +952,7 @@ boardView layout drag model =
                 usual =
                     Lichess.Chess.start
             in
-            Lichess.Board.view
+            Lichess.Board.view screen
                 { position = { usual | wraps = model.wraps }
                 , side = sideShown model
                 , selected = Nothing
