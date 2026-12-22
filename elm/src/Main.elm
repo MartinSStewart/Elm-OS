@@ -1392,11 +1392,16 @@ step event unnoted =
                     ( UiId.HackerNews HackerNews.Types.CommentLink, { relativePositionToUi, ui } ) :: _ ->
                         case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
                             Just url ->
-                                if HackerNews.isExternalLink url then
-                                    openInWebViewer url model
+                                case HackerNews.linkedPost url of
+                                    Just postId ->
+                                        click model (UiId.HackerNews (HackerNews.Types.PostButton postId))
 
-                                else
-                                    ( model, [] )
+                                    Nothing ->
+                                        if HackerNews.isExternalLink url then
+                                            openInWebViewer url model
+
+                                        else
+                                            ( model, [] )
 
                             Nothing ->
                                 ( model, [] )

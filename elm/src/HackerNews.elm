@@ -6,10 +6,12 @@ module HackerNews exposing
     , Model
     , OutMsg(..)
     , Page
+    , PostPage
     , gotHttpRequest
     , httpRequestIdToString
     , init
     , isExternalLink
+    , linkedPost
     , maxWindowWidth
     , onAppClose
     , onAppOpen
@@ -78,8 +80,18 @@ type Page
 
 type CommentsState
     = CommentsLoading
-    | CommentsLoaded (List HackerNews.Types.Comment)
+    | CommentsLoaded PostPage
     | CommentsLoadFailed Effect.HttpError
+
+
+{-| What a post's own page has: the post, the text written with it (an Ask HN's question,
+mostly nothing), and its comments. There is no post on the page of a comment.
+-}
+type alias PostPage =
+    { post : Maybe HackerNews.Types.Post
+    , text : List HackerNews.Types.Span
+    , comments : List HackerNews.Types.Comment
+    }
 
 
 type HttpRequestId
@@ -140,7 +152,7 @@ gotHttpRequest requestId result model =
                             if data.status >= 200 && data.status < 300 then
                                 Effect.bodyToString data.body
                                     |> Maybe.withDefault ""
-                                    |> parseComments
+                                    |> parsePostPage
                                     |> CommentsLoaded
 
                             else
@@ -325,7 +337,7 @@ click uiId model =
                                 (\entry ->
                                     case entry.state of
                                         CommentsLoaded comments ->
-                                            { entry | state = CommentsLoaded (List.map (toggle index) comments) }
+                                            { entry | state = CommentsLoaded { comments | comments = List.map (toggle index) comments.comments } }
 
                                         CommentsLoading ->
                                             entry
@@ -413,6 +425,28 @@ toggle index (HackerNews.Types.Comment comment) =
 
     else
         HackerNews.Types.Comment comment
+
+
+{-| The post (or comment) a link in a comment is to, if it is to one: the `123` of
+`https://news.ycombinator.com/item?id=123`, which may be written without the site.
+-}
+linkedPost : String -> Maybe HackerNews.Types.PostId
+linkedPost url =
+    if isExternalLink url then
+        Nothing
+
+    else
+        case String.split "item?id=" url of
+            [ _, rest ] ->
+                case String.split "&" rest |> List.concatMap (String.split "#") of
+                    id :: _ ->
+                        String.toInt id |> Maybe.map (\_ -> HackerNews.Types.PostId id)
+
+                    [] ->
+                        Nothing
+
+            _ ->
+                Nothing
 
 
 {-| Whether a link in a comment points away from Hacker News: it has a scheme and
@@ -538,6 +572,31 @@ numberIn text =
     String.filter Char.isDigit text |> String.toInt
 
 
+{-| A post's page: the table about the post itself, with any text it has in a
+`<div class="toptext">`, and the comments. A comment has a page like it too, with the
+comment itself in place of the post, and the replies to it.
+-}
+parsePostPage : String -> PostPage
+parsePostPage html =
+    let
+        nodes : List HtmlParser.Node
+        nodes =
+            HtmlParser.parse html
+
+        about : List HtmlParser.Node
+        about =
+            HtmlParser.findAll (isElement "table" "fatitem") nodes
+    in
+    { post = postsIn about |> List.head
+    , text =
+        HtmlParser.findAll (\node -> isElement "div" "toptext" node || isElement "div" "commtext" node) about
+            |> List.head
+            |> Maybe.map (\node -> commentText (nodeChildren node))
+            |> Maybe.withDefault []
+    , comments = commentsIn nodes
+    }
+
+
 {-| The comments on a post's page, in a tree. Each is a `<tr class="athing comtr">` with
 an `indent` attribute on its `<td class="ind">`, its author in the first link in its
 `<span class="comhead">`, its date in the `title` of its `<span class="age">` (the
@@ -546,9 +605,9 @@ text inside is only "1 hour ago"), its grey level in a class like `c5A` of the
 link. A flagged or deleted comment has no text but "[flagged]" or "[deleted]"; it is
 kept, so the comments under it stay under it.
 -}
-parseComments : String -> List HackerNews.Types.Comment
-parseComments html =
-    HtmlParser.parse html
+commentsIn : List HtmlParser.Node -> List HackerNews.Types.Comment
+commentsIn nodes =
+    nodes
         |> HtmlParser.findAll (isElement "tr" "comtr")
         |> List.filterMap
             (\row ->
@@ -1015,39 +1074,79 @@ plural count thing =
 
 
 commentsView : Ui.LazyCache UiId -> Maybe HackerNews.Types.Post -> HackerNews.Types.PostId -> String -> CommentsState -> Ui.TargetSize -> Ui.Element UiId
-commentsView lazyCache maybePost postId title comments =
+commentsView lazyCache listedPost postId title comments =
+    let
+        -- The page's own is newer than the list's, and a post opened from a link isn't
+        -- in the list.
+        maybePost : Maybe HackerNews.Types.Post
+        maybePost =
+            case comments of
+                CommentsLoaded page ->
+                    case page.post of
+                        Just post ->
+                            Just post
+
+                        Nothing ->
+                            listedPost
+
+                CommentsLoading ->
+                    listedPost
+
+                CommentsLoadFailed _ ->
+                    listedPost
+    in
     Ui.columnFromTop
         titleSpacing
         [ Ui.rowFromLeft
             8
             [ Ui.button2 { id = UiId.HackerNews HackerNews.Types.BackButton, pad = Ui.padXY 6 0 } (Ui.text2 "< Posts")
-            , Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Bold } title
+            , Ui.ellipsisText2
+                { color = Color.textColor, font = Sprite.Sans Sprite.Bold }
+                (Maybe.map .title maybePost |> Maybe.withDefault title)
             ]
         , Ui.viewport2
             (UiId.HackerNews (HackerNews.Types.CommentsViewport postId))
             (Ui.column2
                 titleSpacing
-                [ case maybePost of
+                ((case maybePost of
                     Just post ->
-                        aboutPost post
+                        [ aboutPost post ]
 
                     Nothing ->
-                        Ui.fixed2 Ui.empty
-                , case comments of
-                    CommentsLoading ->
-                        Ui.text2 "Loading comments..."
+                        []
+                 )
+                    ++ (case comments of
+                            CommentsLoading ->
+                                [ Ui.text2 "Loading comments..." ]
 
-                    CommentsLoaded [] ->
-                        Ui.text2 "No comments yet."
+                            CommentsLoaded page ->
+                                [ if List.isEmpty page.text then
+                                    Ui.fixed2 Ui.empty
 
-                    CommentsLoaded loaded ->
-                        commentsColumn lazyCache loaded
+                                  else
+                                    postText page.text
+                                , case page.comments of
+                                    [] ->
+                                        Ui.text2 "No comments yet."
 
-                    CommentsLoadFailed error ->
-                        Ui.text2 (Effect.httpErrorToString error)
-                ]
+                                    _ ->
+                                        commentsColumn lazyCache page.comments
+                                ]
+
+                            CommentsLoadFailed error ->
+                                [ Ui.text2 (Effect.httpErrorToString error) ]
+                       )
+                )
             )
         ]
+
+
+{-| The text written with a post, or the comment a page is about.
+-}
+postText : List HackerNews.Types.Span -> Ui.TargetSize -> Ui.Element UiId
+postText spans target =
+    Ui.customText2 Sprite.Small (List.map (spanSegment Color.textColor) spans) target
+        |> Ui.links (UiId.HackerNews HackerNews.Types.CommentLink)
 
 
 {-| Above a post's comments: a link to the page it is about, and who posted it.

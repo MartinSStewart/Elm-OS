@@ -53,6 +53,14 @@ detailedFrontPage =
         ++ "<tr><td class=\"subtext\"><span class=\"age\" title=\"2026-12-21T23:34:20\"><a href=\"item?id=22\">1 hour ago</a></span></td></tr></table>"
 
 
+askPage : String
+askPage =
+    "<table class=\"fatitem\"><tr class=\"athing submission\" id=\"22\"><td class=\"title\"><span class=\"titleline\"><a href=\"item?id=22\">Ask HN: Why?</a></span></td></tr>"
+        ++ "<tr><td class=\"subtext\"><span class=\"age\"><a href=\"item?id=22\">1 hour ago</a></span></td></tr>"
+        ++ "<tr><td colspan=\"2\"></td><td><div class=\"toptext\">Because.<p><a href=\"https://b.example\">a link</a></div></td></tr></table>"
+        ++ commentsPage
+
+
 commentsPage : String
 commentsPage =
     "<table>"
@@ -127,6 +135,34 @@ suite =
 
                     _ ->
                         Expect.fail "posts not loaded"
+            )
+        , Test.test "reads the text and comments of a post opened from a link, which isn't in the list"
+            (\() ->
+                HackerNews.init
+                    |> HackerNews.onClick TestEvent.event (HackerNews.Types.PostButton (HackerNews.Types.PostId "22"))
+                    |> Tuple.first
+                    |> respond (HackerNews.GetPostRequest (HackerNews.Types.PostId "22")) askPage
+                    |> .comments
+                    |> SeqDict.get (HackerNews.Types.PostId "22")
+                    |> Maybe.map
+                        (\entry ->
+                            case entry.state of
+                                HackerNews.CommentsLoaded page ->
+                                    ( Maybe.map .title page.post, List.map .text page.text, List.length page.comments )
+
+                                HackerNews.CommentsLoading ->
+                                    ( Nothing, [], 0 )
+
+                                HackerNews.CommentsLoadFailed _ ->
+                                    ( Nothing, [], 0 )
+                        )
+                    |> Expect.equal (Just ( Just "Ask HN: Why?", [ "Because.\n\n", "a link" ], 2 ))
+            )
+        , Test.test "tells which post a link in a comment is to"
+            (\() ->
+                [ "https://news.ycombinator.com/item?id=123", "item?id=123#456", "https://a.example/item?id=123", "https://news.ycombinator.com/newsguidelines.html" ]
+                    |> List.map (\url -> HackerNews.linkedPost url |> Maybe.map HackerNews.postIdToString)
+                    |> Expect.equal [ Just "123", Just "123", Nothing, Nothing ]
             )
         , Test.test "reads a comment's date and how faded it is"
             (\() ->
