@@ -6,6 +6,7 @@ import Bytes exposing (Bytes)
 import Bytes.Encode
 import Effect exposing (Effect)
 import Expect
+import Keyboard
 import LargeData
 import MidiViewer
 import MidiViewer.MidiFile
@@ -148,6 +149,22 @@ suite =
                     |> MidiViewer.spacebar (at 3000)
                     |> position 3500
                     |> Expect.equal (Just 2700)
+            )
+        , Test.test "Space held down plays once, and past its end the song stays there"
+            (\_ ->
+                let
+                    space repeat now model =
+                        MidiViewer.onKey (timed now) { key = Keyboard.Spacebar, repeat = repeat } model |> Tuple.first
+
+                    held =
+                        loaded |> space False (at 0) |> space True (at 500) |> space True (at 530)
+
+                    positionLater model =
+                        Maybe.map (MidiViewer.positionAt (at 1000000)) model.song
+                in
+                Expect.equal
+                    ( positionLater held, Maybe.map (MidiViewer.positionAt (at 700)) held.song )
+                    ( Maybe.map (\song -> song.song.durationMs) loaded.song, Just 700 )
             )
         , Test.test "notes sound only while playing, and not muted"
             (\_ ->

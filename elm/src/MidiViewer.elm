@@ -239,11 +239,12 @@ onKey appEvent press model =
         else
             ( model, NoOutMsg )
 
+    else if appEvent.ctrl || appEvent.alt || (press.repeat && not (isSeekKey press.key)) then
+        -- (Space held down would start and reset the song over and over.)
+        ( model, NoOutMsg )
+
     else if press.key == Keyboard.Spacebar && model.song /= Nothing then
         ( spacebar appEvent.time model, NoOutMsg )
-
-    else if appEvent.ctrl || appEvent.alt || press.repeat then
-        ( model, NoOutMsg )
 
     else
         case hotkey press.key model of
@@ -252,6 +253,13 @@ onKey appEvent press model =
 
             Nothing ->
                 ( model, NoOutMsg )
+
+
+{-| Left and Right, which go on moving through the song while they are held.
+-}
+isSeekKey : Keyboard.Key -> Bool
+isSeekKey key =
+    key == Keyboard.ArrowLeft || key == Keyboard.ArrowRight
 
 
 {-| What the Tempo and Delay boxes say sets the speed and the delay.
@@ -711,7 +719,8 @@ inputStyle =
     { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 56, masked = False }
 
 
-{-| Where the song is at time `now`, in ms (before the first frame, where it was last).
+{-| Where the song is at time `now`, in ms (before the first frame, where it was last): no
+further than its end, which it stays at.
 -}
 positionAt : Maybe Time.Posix -> Song -> Int
 positionAt maybeNow song =
@@ -719,7 +728,11 @@ positionAt maybeNow song =
         Just since ->
             case maybeNow of
                 Just now ->
-                    song.position + max 0 (Time.posixToMillis now - Time.posixToMillis since) * song.tempoPercent // 100
+                    song.position
+                        + max 0 (Time.posixToMillis now - Time.posixToMillis since)
+                        * song.tempoPercent
+                        // 100
+                        |> min song.song.durationMs
 
                 Nothing ->
                     song.position
