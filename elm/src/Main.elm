@@ -939,7 +939,8 @@ step event unnoted =
             ( { model | midiViewer = MidiViewer.received device time data model.midiViewer }, [] )
 
         MidiDir path entries ->
-            ( { model | midiViewer = MidiViewer.listed path entries model.midiViewer }, [] )
+            MidiViewer.listed path entries model.midiViewer
+                |> Tuple.mapFirst (\midiViewer -> { model | midiViewer = midiViewer })
 
         MidiFile path data ->
             ( { model | midiViewer = MidiViewer.fileRead path data model.midiViewer }, [] )

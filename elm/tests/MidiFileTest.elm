@@ -100,15 +100,16 @@ browse steps =
                 ( clicked, new ) =
                     MidiViewer.onClick (timed (at 0)) id model
                         |> Tuple.mapSecond hostEffects
-            in
-            ( effects ++ [ new ]
-            , case answer of
-                Just ( path, entries ) ->
-                    MidiViewer.listed path entries clicked
 
-                Nothing ->
-                    clicked
-            )
+                ( answered, more ) =
+                    case answer of
+                        Just ( path, entries ) ->
+                            MidiViewer.listed path entries clicked
+
+                        Nothing ->
+                            ( clicked, [] )
+            in
+            ( effects ++ [ new ++ more ], answered )
         )
         ( [], MidiViewer.init )
         steps
@@ -208,7 +209,7 @@ suite =
                     ( effects, model ) =
                         browse
                             [ ( MidiViewer.Types.OpenFileButton, Just ( "/media", Just [ "sdb1" ] ) )
-                            , ( MidiViewer.Types.FileEntry "sdb1", Just ( "/media/sdb1", Just [ ".Trashes", "Songs", "System Volume Information", "notes.txt", "Waltz.MID" ] ) )
+                            , ( MidiViewer.Types.FileEntry "sdb1", Just ( "/media/sdb1", Just [ ".Trashes", "waltz 2.mid", "Songs", "System Volume Information", "notes.txt", "Waltz.MID" ] ) )
                             , ( MidiViewer.Types.FileEntry "Waltz.MID", Nothing )
                             ]
 
@@ -218,7 +219,7 @@ suite =
                 Expect.equal
                     ( effects, model.browser |> Maybe.andThen .entries, Maybe.map .name opened.song )
                     ( [ [ Effect.MountRemovable ], [ Effect.ListDir "/media/sdb1" ], [ Effect.ReadFile "/media/sdb1/Waltz.MID" ] ]
-                    , Just [ "Songs", "Waltz.MID" ]
+                    , Just [ "Songs", "waltz 2.mid", "Waltz.MID" ]
                     , Just "Waltz.MID"
                     )
             )
@@ -234,10 +235,11 @@ suite =
                     [ ( MidiViewer.Types.OpenFileButton, Just ( "/media", Just [ "sdb1" ] ) )
                     , ( MidiViewer.Types.FileEntry "sdb1", Just ( "/media/sdb1", Nothing ) )
                     ]
-                    |> Tuple.second
-                    |> .browser
-                    |> Maybe.map (\b -> ( b.path, b.problem ))
-                    |> Expect.equal (Just ( "/media", Just "sdb1 isn't a .mid file or a folder." ))
+                    |> Tuple.mapSecond (\model -> Maybe.map (\b -> ( b.path, b.problem )) model.browser)
+                    |> Expect.equal
+                        ( [ [ Effect.MountRemovable ], [ Effect.ListDir "/media/sdb1", Effect.ListDir "/media" ] ]
+                        , Just ( "/media", Just "sdb1 isn't a .mid file or a folder." )
+                        )
             )
         , Test.test
             "a note a beat long at the default 120 bpm"

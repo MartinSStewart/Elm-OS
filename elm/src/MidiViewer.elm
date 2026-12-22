@@ -397,42 +397,56 @@ click now id model =
 
 {-| What is in a folder on a USB stick (Nothing: it couldn't be listed).
 -}
-listed : String -> Maybe (List String) -> Model -> Model
+listed : String -> Maybe (List String) -> Model -> ( Model, List Effect )
 listed path entries model =
     case model.browser of
         Just browser ->
             if path /= browser.path then
-                model
+                ( model, [] )
 
             else
                 case entries of
                     Just names ->
-                        { model
-                            | browser =
-                                Just
-                                    { browser
-                                        | entries =
-                                            Just (List.filter isListed names)
-                                    }
-                        }
+                        ( { model | browser = Just { browser | entries = Just (sortEntries (List.filter isListed names)) } }
+                        , []
+                        )
 
                     Nothing ->
                         if path == mediaDir then
-                            { model | browser = Just { browser | entries = Just [] } }
+                            ( { model | browser = Just { browser | entries = Just [] } }, [] )
 
                         else
                             -- Not a folder: back up, saying so.
-                            { model
+                            ( { model
                                 | browser =
                                     Just
                                         { path = parent path
                                         , entries = Nothing
                                         , problem = Just (fileName path ++ " isn't a .mid file or a folder.")
                                         }
-                            }
+                              }
+                            , [ Effect.ListDir (parent path) ]
+                            )
 
         Nothing ->
-            model
+            ( model, [] )
+
+
+{-| Folders first, then files, each by name whatever its case.
+-}
+sortEntries : List String -> List String
+sortEntries names =
+    List.sortBy
+        (\name ->
+            ( if isMidiFile name then
+                1
+
+              else
+                0
+            , String.toLower name
+            )
+        )
+        names
 
 
 {-| What the browser lists: .mid files, and what look like folders (no extension), but
@@ -606,7 +620,7 @@ loadSong name data model =
 
 {-| The button a key presses (P play or pause, S start here, Left and Right 5 s back and
 forward, M mute, O open a file, C clear, and in the file list Escape cancels and Backspace
-goes up a folder). Space, which resets the song, is `spacebar`.
+goes up a folder, and L looks for a stick again). Space, which resets the song, is `spacebar`.
 -}
 hotkey : Keyboard.Key -> Model -> Maybe MidiViewer.Types.UiId
 hotkey key model =
@@ -626,6 +640,10 @@ hotkey key model =
 
                 Keyboard.Backspace ->
                     Just MidiViewer.Types.UpButton
+
+                Keyboard.Character "l" ->
+                    -- It looks from the start again.
+                    Just MidiViewer.Types.OpenFileButton
 
                 _ ->
                     Nothing
@@ -1172,27 +1190,28 @@ files browser size =
         button id label =
             Ui.button { id = UiId.MidiViewer id, pad = Ui.padXY 6 3 } (Ui.text label)
 
+        sectionTitle string =
+            Ui.customText Sprite.Small
+                [ { text = string, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+
         builtIn =
             Ui.column 2
-                (Ui.text "Built in"
+                (sectionTitle "Built in"
                     :: List.map (\song -> button (MidiViewer.Types.BuiltInSong song.name) song.name) MidiViewer.Songs.builtIn
                 )
 
         top =
             Ui.column 4
-                [ Ui.row 6
+                [ sectionTitle ("USB stick" ++ String.dropLeft (String.length mediaDir) browser.path)
+                , Ui.row 6
                     ((if browser.path == mediaDir then
                         []
 
                       else
                         [ button MidiViewer.Types.UpButton "Up (Backspace)" ]
                      )
-                        ++ [ button MidiViewer.Types.CancelButton "Cancel (Esc)"
-                           , Ui.colorText
-                                Color.dimTextColor
-                                (String.dropLeft (String.length mediaDir) browser.path
-                                    |> (\shown -> "USB stick" ++ shown)
-                                )
+                        ++ [ Ui.button { id = UiId.MidiViewer MidiViewer.Types.OpenFileButton, pad = Ui.padXY 6 3 }
+                                (App.hotkeyLabel "" "L" "ook again")
                            ]
                     )
                 , case browser.problem of
@@ -1211,7 +1230,7 @@ files browser size =
                 Just [] ->
                     Ui.colorText Color.dimTextColor
                         (if browser.path == mediaDir then
-                            "No USB stick found. Plug one in with .mid files on it, then click Open .mid file again."
+                            "No USB stick found. Plug one in with .mid files on it, then press Look again."
 
                          else
                             "This folder is empty."
@@ -1232,16 +1251,24 @@ files browser size =
                             entries
                         )
     in
-    Ui.column 4
-        [ builtIn
+    Ui.column 8
+        [ button MidiViewer.Types.CancelButton "Cancel (Esc)"
+        , builtIn
         , top
         , Ui.viewport
             { id = UiId.MidiViewer MidiViewer.Types.FilesViewport
             , viewportHeight =
                 Units.ui
-                    (max 20 (Coord.yRaw size - Coord.yRaw (Ui.size builtIn) - Coord.yRaw (Ui.size top) - 8))
+                    (max 20
+                        (Coord.yRaw size
+                            - Coord.yRaw (Ui.size (button MidiViewer.Types.CancelButton "Cancel (Esc)"))
+                            - Coord.yRaw (Ui.size builtIn)
+                            - Coord.yRaw (Ui.size top)
+                            - 24
+                        )
+                    )
             }
-            list
+            (Ui.left (Coord.x size) (Ui.el { pad = Ui.padXY 6 6, style = Ui.NoBorderOrFill } list))
         ]
 
 
