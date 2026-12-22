@@ -366,9 +366,11 @@ def startup_sound():
 
     for at in range(0, len(left) - window, window // 2):
         part = left[at:at + window]
-        if max(part) > 200:
+        if max(part) > 100:
             note = loudness(part, 155.56)
-            if note > 200 and note > 3 * max(loudness(part, 146.83), loudness(part, 164.81)):
+            # Without KVM the audio process can start so late that the first few tenths of a
+            # second are cut off: the note rings for over a second, more quietly.
+            if note > 50 and note > 3 * max(loudness(part, 146.83), loudness(part, 164.81)):
                 return True
     return False
 
