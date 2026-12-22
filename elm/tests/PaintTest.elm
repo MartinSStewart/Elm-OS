@@ -290,10 +290,10 @@ suite =
                         { pen | tool = Paint.Types.Pen }
 
                     many =
-                        List.foldl (\i model -> Paint.startStroke (Coord.xy i 10) model |> Paint.endStroke) onePixelPen (List.range 1 30)
-                            |> repeat 40 Paint.undo
+                        List.foldl (\i model -> Paint.startStroke (Coord.xy i 10) model |> Paint.endStroke) onePixelPen (List.range 1 130)
+                            |> repeat 140 Paint.undo
                 in
-                Expect.equal [ Just True, Just True, Just False ] [ isRed 1 10 many, isRed 20 10 many, isRed 21 10 many ]
+                Expect.equal [ Just True, Just True, Just False ] [ isRed 1 10 many, isRed 30 10 many, isRed 31 10 many ]
             )
         , Test.test "dragging only fills the colour the mouse went down on"
             (\_ ->

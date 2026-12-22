@@ -408,18 +408,19 @@ startStroke point model0 =
             fill [ at ] { model | stroke = Just stroke }
 
 
-{-| How many changes can be undone. Each takes only the chunks it changed (`pixels`).
+{-| How many changes to this canvas can be undone. Each takes only the chunks it changed
+(`pixels`) and the canvas' grid of hashes, so smaller canvases have more of them.
 -}
-historySize : Int
-historySize =
-    10
+historySize : Canvas -> Int
+historySize canvas =
+    clamp 10 100 (24000 // max 1 (Array.length canvas.chunks))
 
 
 {-| Keeps the canvas as it is, to go back to, and forgets what was undone.
 -}
 remember : Model -> Model
 remember model =
-    prune { model | undoable = List.take historySize (model.canvas :: model.undoable), redoable = [] }
+    prune { model | undoable = List.take (historySize model.canvas) (model.canvas :: model.undoable), redoable = [] }
 
 
 undo : Model -> Model
