@@ -184,7 +184,7 @@ recordingBackgroundColor =
     rgba255 0 0 0 170
 
 
-{-| The screenshot viewer's seek bar for a recording: the part played, and the rest.
+{-| The media viewer's seek bar for a recording: the part played, and the rest.
 -}
 recordingSeekBarColor : Bool -> Color
 recordingSeekBarColor played =

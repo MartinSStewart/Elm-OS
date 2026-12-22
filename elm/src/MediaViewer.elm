@@ -1,4 +1,4 @@
-module ScreenshotViewer exposing
+module MediaViewer exposing
     ( Model
     , OutMsg(..)
     , dragged
@@ -22,9 +22,9 @@ module ScreenshotViewer exposing
     , wheel
     )
 
-{-| The screenshot viewer app: a list of previews of the screenshots and screen recordings
-taken so far (Main's `screenshots`, newest first), and the one picked, which can be dragged
-around and zoomed. A recording plays (Play, or Space) and has a bar to move through it; a
+{-| The media viewer app: a list of previews of the screenshots and screen recordings
+taken so far (Main's `screenshots`, newest first) and then of the textures everything is drawn
+from (`textures`), and the one picked, which can be dragged around and zoomed. A recording plays (Play, or Space) and has a bar to move through it; a
 screenshot is a recording of one frame.
 
 A screenshot is the UI as it was, so it is drawn again, as the screen it was taken on
@@ -33,15 +33,20 @@ picture's pixels are that screen's pixels, and a zoom of 1 puts each on one pixe
 screen showing it. From 2 up they are sampled by the nearest pixel, so they show as the
 blocks they are; below that, they are blended (`Sprite.Linear`).
 
+A texture is a quad showing all of it, as it is now, one of its pixels to a pixel of the picture.
+
 -}
 
 import App
+import Atlas
 import Clock
 import Color
 import Coord exposing (Coord)
+import Effect
+import ImageCache
 import Keyboard
 import LargeData exposing (LargeData)
-import ScreenshotViewer.Types
+import MediaViewer.Types
 import Sprite
 import Time
 import Ui
@@ -50,7 +55,7 @@ import Units
 
 
 type alias Model =
-    { -- The picture shown: its place in Main's screenshots, newest first.
+    { -- The picture shown: its place in `pictures`.
       selected : Maybe Int
 
     -- Pixels of the screen showing it for each pixel of the picture: 1 is its actual size.
@@ -86,6 +91,31 @@ init =
     , playingSince = Nothing
     , seeking = False
     }
+
+
+{-| What the viewer can show.
+-}
+type Picture
+    = Recording (LargeData Ui.ScreenRecording)
+    | Texture Effect.Texture
+
+
+{-| Everything in the list, in order: the screenshots (newest first), then the textures. So a
+screenshot has the same place here as in Main's list.
+-}
+pictures : List (LargeData Ui.ScreenRecording) -> List Picture
+pictures screenshots =
+    List.map Recording screenshots ++ List.map Texture textures
+
+
+textures : List Effect.Texture
+textures =
+    [ Effect.AtlasTexture, Effect.ImageTexture ]
+
+
+selectedPicture : List (LargeData Ui.ScreenRecording) -> Model -> Maybe Picture
+selectedPicture screenshots model =
+    Maybe.andThen (\index -> nth index (pictures screenshots)) model.selected
 
 
 minZoom : Float
@@ -190,7 +220,7 @@ screenshotAdded { isOpen, scale, window } screenshots model =
         { model | selected = Nothing }
 
 
-{-| What the screenshot viewer asks of the OS.
+{-| What the media viewer asks of the OS.
 -}
 type OutMsg
     = NoOutMsg
@@ -225,7 +255,7 @@ onAppClose _ model =
 {-| A click on one of the viewer's buttons. Takes the UI scale of the screen the viewer is
 on and the screenshots.
 -}
-onClick : Units.UiScale -> List (LargeData Ui.ScreenRecording) -> App.Event -> ScreenshotViewer.Types.UiId -> Model -> ( Model, OutMsg )
+onClick : Units.UiScale -> List (LargeData Ui.ScreenRecording) -> App.Event -> MediaViewer.Types.UiId -> Model -> ( Model, OutMsg )
 onClick scale screenshots event id modelBefore =
     let
         -- A click on anything else takes back the first press of Delete.
@@ -234,9 +264,9 @@ onClick scale screenshots event id modelBefore =
             { modelBefore | deleting = False }
     in
     case id of
-        ScreenshotViewer.Types.DeleteButton ->
-            case model.selected of
-                Just index ->
+        MediaViewer.Types.DeleteButton ->
+            case Maybe.map2 Tuple.pair model.selected (selectedRecording screenshots model) of
+                Just ( index, _ ) ->
                     if modelBefore.deleting then
                         ( deleted scale (areaSize event.size) screenshots index model, DeleteScreenshot index )
 
@@ -246,7 +276,7 @@ onClick scale screenshots event id modelBefore =
                 Nothing ->
                     ( model, NoOutMsg )
 
-        ScreenshotViewer.Types.PlayButton ->
+        MediaViewer.Types.PlayButton ->
             ( playOrPause event.time screenshots model, NoOutMsg )
 
         _ ->
@@ -258,26 +288,30 @@ was the last, the one before it.
 -}
 deleted : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.ScreenRecording) -> Int -> Model -> Model
 deleted scale area screenshots index model =
-    select scale area (List.take index screenshots ++ List.drop (index + 1) screenshots) index model
+    let
+        left =
+            List.take index screenshots ++ List.drop (index + 1) screenshots
+    in
+    select scale area left (min index (max 0 (List.length left - 1))) model
 
 
-{-| Shows the screenshot at this place in the list (or the nearest there is), all of it.
+{-| Shows the picture at this place in the list (or the nearest there is), all of it.
 -}
 select : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.ScreenRecording) -> Int -> Model -> Model
 select scale area screenshots index model =
     let
         nearest =
-            clamp 0 (List.length screenshots - 1) index
+            clamp 0 (List.length (pictures screenshots) - 1) index
     in
-    case nth nearest screenshots |> Maybe.map LargeData.get of
-        Just recording ->
-            fit scale area (Ui.frameAt 0 recording) { model | selected = Just nearest, position = 0, playingSince = Nothing, seeking = False }
+    case nth nearest (pictures screenshots) of
+        Just picture ->
+            fit scale area picture { model | selected = Just nearest, position = 0, playingSince = Nothing, seeking = False }
 
         Nothing ->
             { model | selected = Nothing, position = 0, playingSince = Nothing, seeking = False }
 
 
-{-| A key: the arrows, Home and End pick another screenshot, and the others are the buttons'
+{-| A key: the arrows, Home and End pick another picture, and the others are the buttons'
 (+ and - zoom, 1 is 100%, 0 is Fit, and Delete, pressed twice, deletes). Takes what `onClick`
 does.
 -}
@@ -330,84 +364,84 @@ onKey scale screenshots event press model =
                 pick 0
 
             Keyboard.End ->
-                pick (List.length screenshots - 1)
+                pick (List.length (pictures screenshots) - 1)
 
             Keyboard.Delete ->
                 if press.repeat then
                     ( model, NoOutMsg )
 
                 else
-                    button ScreenshotViewer.Types.DeleteButton
+                    button MediaViewer.Types.DeleteButton
 
             Keyboard.Character "-" ->
-                button ScreenshotViewer.Types.ZoomOutButton
+                button MediaViewer.Types.ZoomOutButton
 
             Keyboard.Character "+" ->
-                button ScreenshotViewer.Types.ZoomInButton
+                button MediaViewer.Types.ZoomInButton
 
             Keyboard.Character "=" ->
                 -- + without shift.
-                button ScreenshotViewer.Types.ZoomInButton
+                button MediaViewer.Types.ZoomInButton
 
             Keyboard.Character "1" ->
-                button ScreenshotViewer.Types.ActualSizeButton
+                button MediaViewer.Types.ActualSizeButton
 
             Keyboard.Character "0" ->
-                button ScreenshotViewer.Types.FitButton
+                button MediaViewer.Types.FitButton
 
             Keyboard.Character " " ->
                 if press.repeat then
                     ( model, NoOutMsg )
 
                 else
-                    button ScreenshotViewer.Types.PlayButton
+                    button MediaViewer.Types.PlayButton
 
             _ ->
                 ( model, NoOutMsg )
 
 
-onTextInput : App.Event -> ScreenshotViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
+onTextInput : App.Event -> MediaViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
 
 
-click : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.ScreenRecording) -> ScreenshotViewer.Types.UiId -> Model -> Model
+click : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.ScreenRecording) -> MediaViewer.Types.UiId -> Model -> Model
 click scale area screenshots id model =
     case id of
-        ScreenshotViewer.Types.PreviewList ->
+        MediaViewer.Types.PreviewList ->
             model
 
-        ScreenshotViewer.Types.Preview index ->
+        MediaViewer.Types.Preview index ->
             select scale area screenshots index model
 
-        ScreenshotViewer.Types.ImageArea ->
+        MediaViewer.Types.ImageArea ->
             model
 
-        ScreenshotViewer.Types.DeleteButton ->
+        MediaViewer.Types.DeleteButton ->
             -- `onClick` handles it.
             model
 
-        ScreenshotViewer.Types.PlayButton ->
+        MediaViewer.Types.PlayButton ->
             -- `onClick` handles it.
             model
 
-        ScreenshotViewer.Types.SeekBar ->
+        MediaViewer.Types.SeekBar ->
             -- Main handles it (`startSeeking`), as the mouse goes down.
             model
 
-        ScreenshotViewer.Types.ZoomInButton ->
+        MediaViewer.Types.ZoomInButton ->
             zoomAbout (centre area) zoomStep model
 
-        ScreenshotViewer.Types.ZoomOutButton ->
+        MediaViewer.Types.ZoomOutButton ->
             zoomAbout (centre area) (1 / zoomStep) model
 
-        ScreenshotViewer.Types.ActualSizeButton ->
+        MediaViewer.Types.ActualSizeButton ->
             zoomAbout (centre area) (1 / model.zoom) model
 
-        ScreenshotViewer.Types.FitButton ->
-            case selectedRecording screenshots model of
-                Just recording ->
-                    fit scale area (Ui.frameAt 0 recording) model
+        MediaViewer.Types.FitButton ->
+            case selectedPicture screenshots model of
+                Just picture ->
+                    fit scale area picture model
 
                 Nothing ->
                     model
@@ -417,7 +451,15 @@ click scale area screenshots id model =
 -}
 selectedRecording : List (LargeData Ui.ScreenRecording) -> Model -> Maybe Ui.ScreenRecording
 selectedRecording screenshots model =
-    Maybe.andThen (\index -> nth index screenshots) model.selected |> Maybe.map LargeData.get
+    case selectedPicture screenshots model of
+        Just (Recording recording) ->
+            Just (LargeData.get recording)
+
+        Just (Texture _) ->
+            Nothing
+
+        Nothing ->
+            Nothing
 
 
 {-| Where the recording shown is at this time, in milliseconds from its start.
@@ -606,11 +648,11 @@ scale of the screen the viewer is on, the window's size and the screenshots.
 -}
 keepInSight : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.ScreenRecording) -> Model -> Model
 keepInSight scale window screenshots model =
-    case Maybe.andThen (\index -> nth index screenshots) model.selected of
-        Just screenshot ->
+    case selectedPicture screenshots model of
+        Just picture ->
             let
                 ( w, h ) =
-                    pictureSize (Ui.frameAt 0 (LargeData.get screenshot))
+                    pictureSize picture
 
                 ( areaW, areaH ) =
                     toFloats (areaSize window)
@@ -627,7 +669,7 @@ keepInSight scale window screenshots model =
             model
 
 
-toFloats : Coord Units.UiPixels -> ( Float, Float )
+toFloats : Coord units -> ( Float, Float )
 toFloats coord =
     Coord.toTuple coord |> Tuple.mapBoth toFloat toFloat
 
@@ -656,12 +698,12 @@ dragged by model =
 {-| Zooms to the whole picture in the area, in the middle, on a screen with the given UI
 scale.
 -}
-fit : Units.UiScale -> Coord Units.UiPixels -> Ui.Screenshot -> Model -> Model
-fit scale area screenshot model =
+fit : Units.UiScale -> Coord Units.UiPixels -> Picture -> Model -> Model
+fit scale area picture model =
     let
         -- The picture's size in UI pixels of this screen at a zoom of 1.
         ( w, h ) =
-            pictureSize screenshot
+            pictureSize picture
                 |> Tuple.mapBoth (\x -> x * uiPerScreenPixel scale) (\y -> y * uiPerScreenPixel scale)
 
         ( areaW, areaH ) =
@@ -676,10 +718,42 @@ fit scale area screenshot model =
     }
 
 
+{-| How many pixels a picture has across and down.
+-}
+pictureSize : Picture -> ( Float, Float )
+pictureSize picture =
+    case picture of
+        Recording recording ->
+            screenshotSize (Ui.frameAt 0 (LargeData.get recording))
+
+        Texture texture ->
+            toFloats (textureSize texture)
+
+
+textureSize : Effect.Texture -> Coord units
+textureSize texture =
+    case texture of
+        Effect.AtlasTexture ->
+            Coord.xy Atlas.width Atlas.height
+
+        Effect.ImageTexture ->
+            Coord.xy ImageCache.textureSize ImageCache.textureSize
+
+
+textureName : Effect.Texture -> String
+textureName texture =
+    case texture of
+        Effect.AtlasTexture ->
+            "Texture atlas"
+
+        Effect.ImageTexture ->
+            "Image texture"
+
+
 {-| A screenshot's size in pixels of the screen it was taken on.
 -}
-pictureSize : Ui.Screenshot -> ( Float, Float )
-pictureSize screenshot =
+screenshotSize : Ui.Screenshot -> ( Float, Float )
+screenshotSize screenshot =
     Coord.toTuple (Ui.screenshotSize screenshot)
         |> Tuple.mapBoth
             (\w -> toFloat (w * Units.scaleInt screenshot.frame.uiScale))
@@ -734,14 +808,19 @@ view closeApp lazyCache utcOffsetMinutes scale now window screenshots model =
         area =
             areaSize window
 
+        selected : Maybe Picture
         selected =
-            Maybe.andThen (\index -> nth index screenshots) model.selected
+            selectedPicture screenshots model
+
+        recordingShown : Maybe Ui.ScreenRecording
+        recordingShown =
+            selectedRecording screenshots model
 
         -- Milliseconds into the recording shown.
         position =
-            case selected of
+            case recordingShown of
                 Just recording ->
-                    positionAt now (Ui.recordingLength (LargeData.get recording)) model
+                    positionAt now (Ui.recordingLength recording) model
 
                 Nothing ->
                     0
@@ -751,18 +830,18 @@ view closeApp lazyCache utcOffsetMinutes scale now window screenshots model =
                 (Units.ui (Coord.xRaw area + listWidth + gap))
                 (Ui.row
                     gap
-                    [ headerButton ScreenshotViewer.Types.ZoomOutButton "-"
-                    , headerButton ScreenshotViewer.Types.ZoomInButton "+"
-                    , headerButton ScreenshotViewer.Types.ActualSizeButton "100% (1)"
-                    , headerButton ScreenshotViewer.Types.FitButton "Fit (0)"
+                    [ headerButton MediaViewer.Types.ZoomOutButton "-"
+                    , headerButton MediaViewer.Types.ZoomInButton "+"
+                    , headerButton MediaViewer.Types.ActualSizeButton "100% (1)"
+                    , headerButton MediaViewer.Types.FitButton "Fit (0)"
                     , Ui.el
                         { pad = Ui.padXY 6 3, style = Ui.NoBorderOrFill }
                         (text
                             (case selected of
-                                Just recording ->
+                                Just picture ->
                                     String.fromInt (round (model.zoom * 100))
-                                        ++ "%, taken "
-                                        ++ Clock.toString utcOffsetMinutes (Ui.frameAt 0 (LargeData.get recording)).frame.time
+                                        ++ "%, "
+                                        ++ description utcOffsetMinutes picture
 
                                 Nothing ->
                                     ""
@@ -771,10 +850,10 @@ view closeApp lazyCache utcOffsetMinutes scale now window screenshots model =
                     ]
                 )
                 (Ui.row gap
-                    ((case model.selected of
+                    ((case recordingShown of
                         Just _ ->
                             [ Ui.button
-                                { id = UiId.ScreenshotViewer ScreenshotViewer.Types.DeleteButton, pad = Ui.padXY 6 3 }
+                                { id = UiId.MediaViewer MediaViewer.Types.DeleteButton, pad = Ui.padXY 6 3 }
                                 (if model.deleting then
                                     Ui.colorText Color.errorColor "Click again to delete"
 
@@ -800,22 +879,38 @@ view closeApp lazyCache utcOffsetMinutes scale now window screenshots model =
                 [ previewList lazyCache scale (Coord.yRaw area + gap + controlsHeight) screenshots model
                 , Ui.column gap
                     [ imageArea lazyCache scale area selected position model
-                    , controls (Coord.xRaw window) area selected position model
+                    , controls (Coord.xRaw window) area recordingShown position model
                     ]
                 ]
             ]
         )
 
 
+{-| When a screenshot was taken, or which texture it is.
+-}
+description : Maybe Int -> Picture -> String
+description utcOffsetMinutes picture =
+    case picture of
+        Recording recording ->
+            "taken " ++ Clock.toString utcOffsetMinutes (Ui.frameAt 0 (LargeData.get recording)).frame.time
+
+        Texture texture ->
+            let
+                ( w, h ) =
+                    Coord.toTuple (textureSize texture)
+            in
+            textureName texture ++ ", " ++ String.fromInt w ++ " x " ++ String.fromInt h
+
+
 {-| Under the picture: a recording's Play button, seek bar and time.
 -}
-controls : Int -> Coord Units.UiPixels -> Maybe (LargeData Ui.ScreenRecording) -> Int -> Model -> Ui.Element UiId
-controls windowWidth area selected position model =
+controls : Int -> Coord Units.UiPixels -> Maybe Ui.ScreenRecording -> Int -> Model -> Ui.Element UiId
+controls windowWidth area recordingShown position model =
     let
         spacer =
             Ui.triangles { size = Coord.xy (Coord.xRaw area) controlsHeight, triangles = [] }
     in
-    case Maybe.map LargeData.get selected of
+    case recordingShown of
         Just recording ->
             let
                 length =
@@ -840,7 +935,7 @@ controls windowWidth area selected position model =
 
 playButton : Bool -> Ui.Element UiId
 playButton playing =
-    headerButton ScreenshotViewer.Types.PlayButton
+    headerButton MediaViewer.Types.PlayButton
         (if playing then
             "Pause (Space)"
 
@@ -864,7 +959,7 @@ seekBar width position length =
         rect color x w =
             Sprite.rectangle color { topLeft = Coord.origin, bottomRight = Coord.xy width height } (Coord.xy (round x) 0) (Coord.xy (round w) height)
     in
-    Ui.elWithId (UiId.ScreenshotViewer ScreenshotViewer.Types.SeekBar)
+    Ui.elWithId (UiId.MediaViewer MediaViewer.Types.SeekBar)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
         (Ui.triangles
             { size = Coord.xy width height
@@ -876,9 +971,9 @@ seekBar width position length =
         )
 
 
-headerButton : ScreenshotViewer.Types.UiId -> String -> Ui.Element UiId
+headerButton : MediaViewer.Types.UiId -> String -> Ui.Element UiId
 headerButton id label =
-    Ui.button { id = UiId.ScreenshotViewer id, pad = Ui.padXY 6 3 } (text label)
+    Ui.button { id = UiId.MediaViewer id, pad = Ui.padXY 6 3 } (text label)
 
 
 closeButton : UiId -> Ui.Element UiId
@@ -894,70 +989,98 @@ text =
 previewList : Ui.LazyCache UiId -> Units.UiScale -> Int -> List (LargeData Ui.ScreenRecording) -> Model -> Ui.Element UiId
 previewList lazyCache scale height screenshots model =
     Ui.viewport
-        { id = UiId.ScreenshotViewer ScreenshotViewer.Types.PreviewList
+        { id = UiId.MediaViewer MediaViewer.Types.PreviewList
         , viewportHeight = Units.ui height
         }
         (Ui.column
             gap
-            (if List.isEmpty screenshots then
-                [ Ui.el
-                    { pad = Ui.padXY buttonPadding buttonPadding, style = Ui.NoBorderOrFill }
-                    (Ui.customTextWrapped Sprite.Small
-                        (Units.ui (Coord.xRaw previewSize))
-                        [ { text = "No screenshots yet. Print Screen takes one; holding it for a second records the screen until it is pressed again."
-                          , color = Color.textColor
-                          , font = Sprite.Sans Sprite.Regular
-                          , decorations = []
-                          , link = Nothing
-                          }
-                        ]
-                    )
-                ]
+            (List.indexedMap (preview lazyCache scale model) (pictures screenshots)
+                ++ (if List.isEmpty screenshots then
+                        [ noScreenshots ]
 
-             else
-                List.indexedMap (\index screenshot -> preview lazyCache scale model index screenshot) screenshots
+                    else
+                        []
+                   )
             )
         )
 
 
-preview : Ui.LazyCache UiId -> Units.UiScale -> Model -> Int -> LargeData Ui.ScreenRecording -> Ui.Element UiId
-preview lazyCache scale model index screenshot =
+noScreenshots : Ui.Element UiId
+noScreenshots =
+    Ui.el
+        { pad = Ui.padXY buttonPadding buttonPadding, style = Ui.NoBorderOrFill }
+        (Ui.customTextWrapped Sprite.Small
+            (Units.ui (Coord.xRaw previewSize))
+            [ { text = "No screenshots yet. Print Screen takes one; holding it for a second records the screen until it is pressed again."
+              , color = Color.textColor
+              , font = Sprite.Sans Sprite.Regular
+              , decorations = []
+              , link = Nothing
+              }
+            ]
+        )
+
+
+preview : Ui.LazyCache UiId -> Units.UiScale -> Model -> Int -> Picture -> Ui.Element UiId
+preview lazyCache scale model index picture =
     Ui.selectableButton
-        { id = UiId.ScreenshotViewer (ScreenshotViewer.Types.Preview index), pad = Ui.padXY buttonPadding buttonPadding }
+        { id = UiId.MediaViewer (MediaViewer.Types.Preview index), pad = Ui.padXY buttonPadding buttonPadding }
         (model.selected == Just index)
-        (Ui.lazy2 lazyCache previewPicture scale screenshot)
+        (case picture of
+            Recording recording ->
+                Ui.lazy2 lazyCache previewRecording scale recording
+
+            Texture texture ->
+                labelled
+                    -- At the bottom, as the image texture fills from the top.
+                    (Coord.xy 2 (Coord.yRaw previewSize - 24))
+                    (textureName texture)
+                    (previewPicture scale (toFloats (textureSize texture)) (textureTriangles texture))
+        )
 
 
 {-| The first frame of a screenshot or recording, small, with a recording's length over it.
 -}
-previewPicture : Units.UiScale -> LargeData Ui.ScreenRecording -> Ui.Element UiId
-previewPicture scale largeRecording =
+previewRecording : Units.UiScale -> LargeData Ui.ScreenRecording -> Ui.Element UiId
+previewRecording scale largeRecording =
     let
         recording =
             LargeData.get largeRecording
 
         length =
             Ui.recordingLength recording
+
+        firstFrame =
+            Ui.frameAt 0 recording
+
+        small =
+            previewPicture scale (screenshotSize firstFrame) (Ui.screenshotView firstFrame)
     in
     if length > 0 then
-        Ui.inFront
-            [ ( Coord.origin, previewFrame scale (Ui.frameAt 0 recording) )
-            , ( Coord.xy 2 2
-              , Ui.el { pad = Ui.padXY 4 1, style = Ui.FillOnly Color.recordingBackgroundColor }
-                    (Ui.colorText Color.textColor ("Recording " ++ clock length))
-              )
-            ]
+        labelled (Coord.xy 2 2) ("Recording " ++ clock length) small
 
     else
-        previewFrame scale (Ui.frameAt 0 recording)
+        small
 
 
-previewFrame : Units.UiScale -> Ui.Screenshot -> Ui.Element UiId
-previewFrame scale screenshot =
+{-| A preview with a few words over it, at this place.
+-}
+labelled : Coord Units.UiPixels -> String -> Ui.Element UiId -> Ui.Element UiId
+labelled position label small =
+    Ui.inFront
+        [ ( Coord.origin, small )
+        , ( position
+          , Ui.el { pad = Ui.padXY 4 1, style = Ui.FillOnly Color.recordingBackgroundColor }
+                (Ui.colorText Color.textColor label)
+          )
+        ]
+
+
+{-| A picture of this size (in its own pixels, as the triangles are), as big as fits in a preview.
+-}
+previewPicture : Units.UiScale -> ( Float, Float ) -> List (Sprite.Triangle Units.DevicePixels) -> Ui.Element UiId
+previewPicture scale ( w, h ) triangles =
     let
-        ( w, h ) =
-            pictureSize screenshot
-
         -- The preview's biggest size in pixels of this screen.
         ( maxW, maxH ) =
             Coord.toTuple previewSize
@@ -972,59 +1095,83 @@ previewFrame scale screenshot =
     Ui.center { size = previewSize }
         (Ui.triangles
             { size = size
-            , triangles = pictureTriangles scale zoom ( 0, 0 ) size screenshot
+            , triangles = pictureTriangles scale zoom ( 0, 0 ) size triangles
             }
         )
 
 
-imageArea : Ui.LazyCache UiId -> Units.UiScale -> Coord Units.UiPixels -> Maybe (LargeData Ui.ScreenRecording) -> Int -> Model -> Ui.Element UiId
+imageArea : Ui.LazyCache UiId -> Units.UiScale -> Coord Units.UiPixels -> Maybe Picture -> Int -> Model -> Ui.Element UiId
 imageArea lazyCache scale area selected position model =
     Ui.elWithId
-        (UiId.ScreenshotViewer ScreenshotViewer.Types.ImageArea)
+        (UiId.MediaViewer MediaViewer.Types.ImageArea)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.lazy3 lazyCache
-            picture
-            ( scale, area )
-            ( model.zoom, model.offset )
-            ( selected, position )
+        (case selected of
+            Just (Recording recording) ->
+                Ui.lazy3 lazyCache
+                    recordingInArea
+                    ( scale, area )
+                    ( model.zoom, model.offset )
+                    ( recording, position )
+
+            Just (Texture texture) ->
+                inArea area (pictureTriangles scale model.zoom model.offset area (textureTriangles texture))
+
+            Nothing ->
+                inArea area []
         )
 
 
-{-| The picture shown: the frame of the recording `position` milliseconds into it.
+{-| The frame of the recording `position` milliseconds into it.
 -}
-picture : ( Units.UiScale, Coord Units.UiPixels ) -> ( Float, ( Float, Float ) ) -> ( Maybe (LargeData Ui.ScreenRecording), Int ) -> Ui.Element UiId
-picture ( scale, area ) ( zoom, offset ) ( selected, position ) =
-    let
-        background : List (Sprite.Triangle Units.UiPixels)
-        background =
-            Sprite.rectangle (Color.rgb255 60 60 60) { topLeft = Coord.origin, bottomRight = area } Coord.origin area
-    in
+recordingInArea : ( Units.UiScale, Coord Units.UiPixels ) -> ( Float, ( Float, Float ) ) -> ( LargeData Ui.ScreenRecording, Int ) -> Ui.Element UiId
+recordingInArea ( scale, area ) ( zoom, offset ) ( recording, position ) =
+    Ui.frameAt position (LargeData.get recording)
+        |> Ui.screenshotView
+        |> pictureTriangles scale zoom offset area
+        |> inArea area
+
+
+{-| The area the picture is shown in, with these triangles on its background.
+-}
+inArea : Coord Units.UiPixels -> List (Sprite.Triangle Units.UiPixels) -> Ui.Element UiId
+inArea area triangles =
     Ui.triangles
         { size = area
         , triangles =
-            background
-                ++ (case selected of
-                        Just recording ->
-                            pictureTriangles scale zoom offset area (Ui.frameAt position (LargeData.get recording))
-
-                        Nothing ->
-                            []
-                   )
+            Sprite.rectangle (Color.rgb255 60 60 60) { topLeft = Coord.origin, bottomRight = area } Coord.origin area
+                ++ triangles
         }
 
 
-{-| A screenshot drawn on a screen with the given UI scale, `zoom` of its pixels for each of
-the picture's, with its top left corner at the given point of a box of the given size, and
-cut off at the box.
+{-| A quad showing the whole of a texture, corner to corner. The atlas only holds how much of
+each pixel is covered, so it shows as white shapes.
 -}
-pictureTriangles : Units.UiScale -> Float -> ( Float, Float ) -> Coord Units.UiPixels -> Ui.Screenshot -> List (Sprite.Triangle Units.UiPixels)
-pictureTriangles scale zoom offset box screenshot =
+textureTriangles : Effect.Texture -> List (Sprite.Triangle Units.DevicePixels)
+textureTriangles texture =
+    let
+        quad =
+            Sprite.atlasRectangle Color.white Coord.origin (textureSize texture) ( 0, 0 )
+    in
+    case texture of
+        Effect.AtlasTexture ->
+            quad
+
+        Effect.ImageTexture ->
+            List.map (Sprite.fromImageTexture ( 0, 0 )) quad
+
+
+{-| A picture (made in its own pixels) drawn on a screen with the given UI scale, `zoom` of its
+pixels for each of the picture's, with its top left corner at the given point of a box of the
+given size, and cut off at the box.
+-}
+pictureTriangles : Units.UiScale -> Float -> ( Float, Float ) -> Coord Units.UiPixels -> List (Sprite.Triangle Units.DevicePixels) -> List (Sprite.Triangle Units.UiPixels)
+pictureTriangles scale zoom offset box triangles =
     let
         ( boxW, boxH ) =
-            Coord.toTuple box |> Tuple.mapBoth toFloat toFloat
+            toFloats box
     in
-    -- The picture is in pixels of the screen it was taken on, the box in UI pixels of this one.
-    Ui.screenshotView screenshot
+    -- The picture is in its own pixels, the box in UI pixels of this screen.
+    triangles
         |> Sprite.scaleAndMove (zoom * uiPerScreenPixel scale) offset
         -- Without this, a screenshot of the viewer holds all there is in every preview, and in
         -- the previews in those.

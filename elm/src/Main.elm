@@ -68,6 +68,8 @@ import LargeData exposing (LargeData)
 import Lichess
 import Lichess.Computer
 import Lichess.Types
+import MediaViewer
+import MediaViewer.Types
 import MidiViewer
 import MidiViewer.Songs
 import MidiViewer.Types
@@ -86,8 +88,6 @@ import Persist
 import Quantity exposing (Quantity)
 import Reddit
 import Reddit.Types
-import ScreenshotViewer
-import ScreenshotViewer.Types
 import Scroll
 import SeqDict exposing (SeqDict)
 import SoundVolume
@@ -522,7 +522,7 @@ type alias Model =
     -- The element clicked in the outline mode, and the ones it is in (innermost first),
     -- listed in the corner of the display it is on.
     , uiSourceMap : Maybe { display : Int, sources : List Ui.Source }
-    , screenshotViewer : ScreenshotViewer.Model
+    , mediaViewer : MediaViewer.Model
     , install : Install.Model
     , history : History.Types.Model
     , modelViewer : ModelViewer.Model
@@ -597,7 +597,7 @@ allApps =
     , UiId.VectorEditorApp
     , UiId.EditorApp
     , UiId.CodeApp
-    , UiId.ScreenshotViewerApp
+    , UiId.MediaViewerApp
     , UiId.InstallApp
     , UiId.HistoryApp
     , UiId.ModelViewerApp
@@ -678,7 +678,7 @@ init =
                 (Ui.TextInputState (TextInput.paste "0" TextInput.init))
     , showUiBorders = False
     , uiSourceMap = Nothing
-    , screenshotViewer = ScreenshotViewer.init
+    , mediaViewer = MediaViewer.init
     , install = Install.init
     , history = History.Types.init
     , modelViewer = ModelViewer.init
@@ -982,14 +982,14 @@ addScreenshot recording model =
     in
     { model
         | screenshots = screenshots
-        , screenshotViewer =
-            ScreenshotViewer.screenshotAdded
-                { isOpen = appIsOpen UiId.ScreenshotViewerApp model
-                , scale = Display.uiScale (displayOf UiId.ScreenshotViewerApp model)
-                , window = appUiSize UiId.ScreenshotViewerApp model
+        , mediaViewer =
+            MediaViewer.screenshotAdded
+                { isOpen = appIsOpen UiId.MediaViewerApp model
+                , scale = Display.uiScale (displayOf UiId.MediaViewerApp model)
+                , window = appUiSize UiId.MediaViewerApp model
                 }
                 screenshots
-                model.screenshotViewer
+                model.mediaViewer
     }
 
 
@@ -1319,7 +1319,7 @@ step event unnoted =
                                     model.frameIntervals
                         , uiState =
                             Ui.onAnimationFrame elapsedTime (uiMouse model) model.uiState
-                        , screenshotViewer = ScreenshotViewer.onFrame (Just posix) model.screenshots model.screenshotViewer
+                        , mediaViewer = MediaViewer.onFrame (Just posix) model.screenshots model.mediaViewer
                     }
             in
             -- `draw` draws it, unless the message is being replayed.
@@ -1612,23 +1612,23 @@ step event unnoted =
 
             else
                 case hover model of
-                    ( UiId.ScreenshotViewer ScreenshotViewer.Types.ImageArea, _ ) :: _ ->
+                    ( UiId.MediaViewer MediaViewer.Types.ImageArea, _ ) :: _ ->
                         ( { model
-                            | screenshotViewer = ScreenshotViewer.startDragging model.screenshotViewer
+                            | mediaViewer = MediaViewer.startDragging model.mediaViewer
                             , uiState = Ui.setFocus Nothing model.uiState
                           }
                         , []
                         )
 
-                    ( UiId.ScreenshotViewer ScreenshotViewer.Types.SeekBar, _ ) :: _ ->
+                    ( UiId.MediaViewer MediaViewer.Types.SeekBar, _ ) :: _ ->
                         ( { model
-                            | screenshotViewer =
-                                case mouseAcrossWindow UiId.ScreenshotViewerApp model of
+                            | mediaViewer =
+                                case mouseAcrossWindow UiId.MediaViewerApp model of
                                     Just mouse ->
-                                        ScreenshotViewer.startSeeking model.time model.screenshots mouse model.screenshotViewer
+                                        MediaViewer.startSeeking model.time model.screenshots mouse model.mediaViewer
 
                                     Nothing ->
-                                        model.screenshotViewer
+                                        model.mediaViewer
                             , uiState = Ui.setFocus Nothing model.uiState
                           }
                         , []
@@ -1855,7 +1855,7 @@ step event unnoted =
                 | pressed = False
                 , selectingText = False
                 , uiState = Ui.onMouseUp model.uiState
-                , screenshotViewer = ScreenshotViewer.stopDragging model.screenshotViewer |> ScreenshotViewer.stopSeeking
+                , mediaViewer = MediaViewer.stopDragging model.mediaViewer |> MediaViewer.stopSeeking
                 , paint = Paint.endStroke model.paint
                 , midiViewer = MidiViewer.stopSeeking model.midiViewer
                 , vectorEditor =
@@ -1966,9 +1966,9 @@ step event unnoted =
                             )
 
                         Nothing ->
-                            case screenshotUnderMouse model of
+                            case pictureUnderMouse model of
                                 Just mouse ->
-                                    ( updateScreenshotViewer (ScreenshotViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
+                                    ( updateMediaViewer (MediaViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
 
                                 Nothing ->
                                     scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
@@ -2401,8 +2401,8 @@ click model id =
         UiId.MidiViewer appId ->
             elementApp (midiViewerApp model) Clicked appId model
 
-        UiId.ScreenshotViewer appId ->
-            elementApp (screenshotViewerApp model) Clicked appId model
+        UiId.MediaViewer appId ->
+            elementApp (mediaViewerApp model) Clicked appId model
 
         UiId.Lichess appId ->
             elementApp (lichessApp model) Clicked appId model
@@ -2573,8 +2573,8 @@ textChanged id text model =
         UiId.MidiViewer appId ->
             elementApp (midiViewerApp model) (TextChanged text) appId model
 
-        UiId.ScreenshotViewer appId ->
-            elementApp (screenshotViewerApp model) (TextChanged text) appId model
+        UiId.MediaViewer appId ->
+            elementApp (mediaViewerApp model) (TextChanged text) appId model
 
         UiId.Lichess appId ->
             elementApp (lichessApp model) (TextChanged text) appId model
@@ -2780,8 +2780,8 @@ appOf id =
         UiId.WebViewer _ ->
             Just UiId.WebViewerApp
 
-        UiId.ScreenshotViewer _ ->
-            Just UiId.ScreenshotViewerApp
+        UiId.MediaViewer _ ->
+            Just UiId.MediaViewerApp
 
         UiId.Install _ ->
             Just UiId.InstallApp
@@ -3714,7 +3714,7 @@ dragSelect focus mouse position model =
         UiId.AsciiCollab _ ->
             model
 
-        UiId.ScreenshotViewer _ ->
+        UiId.MediaViewer _ ->
             model
 
         UiId.Paint Paint.Types.NameInput ->
@@ -4245,26 +4245,26 @@ dragScreenshot before after =
     let
         display : Display
         display =
-            displayOf UiId.ScreenshotViewerApp after
+            displayOf UiId.MediaViewerApp after
     in
-    if after.screenshotViewer.dragging then
-        updateScreenshotViewer
-            (ScreenshotViewer.dragged (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)))
+    if after.mediaViewer.dragging then
+        updateMediaViewer
+            (MediaViewer.dragged (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)))
             after
 
     else
         after
 
 
-{-| The mouse moved: the recording shown in the screenshot viewer follows it if its seek bar is
+{-| The mouse moved: the recording shown in the media viewer follows it if its seek bar is
 held.
 -}
 seekRecording : Model -> Model
 seekRecording model =
-    if model.screenshotViewer.seeking then
-        case mouseAcrossWindow UiId.ScreenshotViewerApp model of
+    if model.mediaViewer.seeking then
+        case mouseAcrossWindow UiId.MediaViewerApp model of
             Just mouse ->
-                { model | screenshotViewer = ScreenshotViewer.seek model.time model.screenshots mouse model.screenshotViewer }
+                { model | mediaViewer = MediaViewer.seek model.time model.screenshots mouse model.mediaViewer }
 
             Nothing ->
                 model
@@ -4438,12 +4438,12 @@ paintCanvasUnderMouse model =
             Nothing
 
 
-{-| Where the mouse is in the area the Screenshot viewer shows a screenshot in, if it is over it
+{-| Where the mouse is in the area the Media viewer shows a picture in, if it is over it
 (UI pixels from its top left corner).
 -}
-screenshotUnderMouse : Model -> Maybe (Coord Units.UiPixels)
-screenshotUnderMouse model =
-    case List.filter (\( id, _ ) -> id == UiId.ScreenshotViewer ScreenshotViewer.Types.ImageArea) (hover model) of
+pictureUnderMouse : Model -> Maybe (Coord Units.UiPixels)
+pictureUnderMouse model =
+    case List.filter (\( id, _ ) -> id == UiId.MediaViewer MediaViewer.Types.ImageArea) (hover model) of
         ( _, { relativePositionToUi } ) :: _ ->
             Just (Coord.minus relativePositionToUi (uiMouse model))
 
@@ -4451,16 +4451,16 @@ screenshotUnderMouse model =
             Nothing
 
 
-{-| Moves or zooms the screenshot shown, some of it staying in sight.
+{-| Moves or zooms the picture shown, some of it staying in sight.
 -}
-updateScreenshotViewer : (ScreenshotViewer.Model -> ScreenshotViewer.Model) -> Model -> Model
-updateScreenshotViewer change model =
+updateMediaViewer : (MediaViewer.Model -> MediaViewer.Model) -> Model -> Model
+updateMediaViewer change model =
     { model
-        | screenshotViewer =
-            change model.screenshotViewer
-                |> ScreenshotViewer.keepInSight
-                    (Display.uiScale (displayOf UiId.ScreenshotViewerApp model))
-                    (appUiSize UiId.ScreenshotViewerApp model)
+        | mediaViewer =
+            change model.mediaViewer
+                |> MediaViewer.keepInSight
+                    (Display.uiScale (displayOf UiId.MediaViewerApp model))
+                    (appUiSize UiId.MediaViewerApp model)
                     model.screenshots
     }
 
@@ -4470,11 +4470,11 @@ the mouse scrolls.
 -}
 scrollUnderMouse : Scroll.By -> Model -> ( Model, List Effect )
 scrollUnderMouse scrollBy model =
-    case screenshotUnderMouse model of
+    case pictureUnderMouse model of
         Just mouse ->
             ( case scrollBy of
                 Scroll.WheelClicks clicks ->
-                    updateScreenshotViewer (ScreenshotViewer.wheel mouse clicks) model
+                    updateMediaViewer (MediaViewer.wheel mouse clicks) model
 
                 Scroll.ScrollPixels _ ->
                     -- `Scroll` moves it, both ways at once.
@@ -4872,8 +4872,8 @@ signalApp signal app model =
         UiId.CodeApp ->
             runSignal (codeApp model) signal model
 
-        UiId.ScreenshotViewerApp ->
-            runSignal (screenshotViewerApp model) signal model
+        UiId.MediaViewerApp ->
+            runSignal (mediaViewerApp model) signal model
 
         UiId.InstallApp ->
             runSignal (installApp model) signal model
@@ -5439,33 +5439,33 @@ codeApp model =
     }
 
 
-screenshotViewerApp : Model -> AppWiring ScreenshotViewer.Model ScreenshotViewer.Types.UiId ScreenshotViewer.OutMsg
-screenshotViewerApp model =
-    { app = UiId.ScreenshotViewerApp
-    , get = .screenshotViewer
-    , set = \screenshotViewer model2 -> { model2 | screenshotViewer = screenshotViewer }
-    , noOutMsg = ScreenshotViewer.NoOutMsg
+mediaViewerApp : Model -> AppWiring MediaViewer.Model MediaViewer.Types.UiId MediaViewer.OutMsg
+mediaViewerApp model =
+    { app = UiId.MediaViewerApp
+    , get = .mediaViewer
+    , set = \mediaViewer model2 -> { model2 | mediaViewer = mediaViewer }
+    , noOutMsg = MediaViewer.NoOutMsg
     , perform =
         \outMsg model2 ->
             case outMsg of
-                ScreenshotViewer.NoOutMsg ->
+                MediaViewer.NoOutMsg ->
                     ( model2, [] )
 
-                ScreenshotViewer.DeleteScreenshot index ->
+                MediaViewer.DeleteScreenshot index ->
                     ( { model2 | screenshots = List.take index model2.screenshots ++ List.drop (index + 1) model2.screenshots }
                     , []
                     )
 
-                ScreenshotViewer.ShowInList part ->
-                    ( { model2 | uiState = Ui.scrollToShow (UiId.ScreenshotViewer ScreenshotViewer.Types.PreviewList) part model2.uiState }
+                MediaViewer.ShowInList part ->
+                    ( { model2 | uiState = Ui.scrollToShow (UiId.MediaViewer MediaViewer.Types.PreviewList) part model2.uiState }
                     , []
                     )
     , handlers =
-        { onAppOpen = ScreenshotViewer.onAppOpen (Display.uiScale (displayOf UiId.ScreenshotViewerApp model)) model.screenshots
-        , onAppClose = ScreenshotViewer.onAppClose
-        , onClick = ScreenshotViewer.onClick (Display.uiScale (displayOf UiId.ScreenshotViewerApp model)) model.screenshots
-        , onKey = ScreenshotViewer.onKey (Display.uiScale (displayOf UiId.ScreenshotViewerApp model)) model.screenshots
-        , onTextInput = ScreenshotViewer.onTextInput
+        { onAppOpen = MediaViewer.onAppOpen (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.screenshots
+        , onAppClose = MediaViewer.onAppClose
+        , onClick = MediaViewer.onClick (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.screenshots
+        , onKey = MediaViewer.onKey (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.screenshots
+        , onTextInput = MediaViewer.onTextInput
         }
     }
 
@@ -5858,19 +5858,19 @@ appConfig app model =
             , limits = History.appSize
             }
 
-        UiId.ScreenshotViewerApp ->
-            { name = "Screenshot viewer"
+        UiId.MediaViewerApp ->
+            { name = "Media viewer"
             , view =
                 \size ->
-                    ScreenshotViewer.view
+                    MediaViewer.view
                         closeButton
                         model.lazyCache
                         model.utcOffsetMinutes
-                        (Display.uiScale (displayOf UiId.ScreenshotViewerApp model))
+                        (Display.uiScale (displayOf UiId.MediaViewerApp model))
                         model.time
                         size
                         model.screenshots
-                        model.screenshotViewer
+                        model.mediaViewer
             , limits = { min = Coord.xy 800 400, preferred = Coord.xy 1200 900, max = Coord.xy 100000 100000 }
             }
 

@@ -23,13 +23,13 @@ import HackerNews.Types
 import History.Types
 import Install.Types
 import Lichess.Types
+import MediaViewer.Types
 import MidiViewer.Types
 import ModelViewer.Types
 import Network.Types
 import News.Types
 import Paint.Types
 import Reddit.Types
-import ScreenshotViewer.Types
 import TicTacToe.Types
 import VectorEditor.Types
 import Weather.Types
@@ -63,7 +63,7 @@ type UiId
     | AsciiCollab AsciiCollab.Types.UiId
     | Email Email.Types.UiId
     | WebViewer WebViewer.Types.UiId
-    | ScreenshotViewer ScreenshotViewer.Types.UiId
+    | MediaViewer MediaViewer.Types.UiId
     | Install Install.Types.UiId
     | History History.Types.UiId
     | ModelViewer ModelViewer.Types.UiId
@@ -98,7 +98,7 @@ type App
     | VectorEditorApp
     | EditorApp
     | CodeApp
-    | ScreenshotViewerApp
+    | MediaViewerApp
     | InstallApp
     | HistoryApp
     | ModelViewerApp

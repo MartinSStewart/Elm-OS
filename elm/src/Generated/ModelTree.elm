@@ -33,6 +33,7 @@ import Lichess.Bot
 import Lichess.Chess
 import Lichess.Sounds
 import Lichess.Types
+import MediaViewer.Types
 import MidiViewer.Midi
 import MidiViewer.Types
 import ModelTree
@@ -43,7 +44,6 @@ import News.Types
 import Paint.Types
 import Reddit.Api
 import Reddit.Types
-import ScreenshotViewer.Types
 import Sprite
 import Sprites
 import StartupSound
@@ -5561,7 +5561,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "screenshotViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -5717,7 +5717,7 @@ field_Main_Model put value i =
             ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "display", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | display = x1 })) value1.display ), ( "sources", \() -> ModelTree.list tree_Ui_Source (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sources = x1 })) value1.sources ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | uiSourceMap = x })) value.uiSourceMap
 
         50 ->
-            tree_ScreenshotViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | screenshotViewer = x })) value.screenshotViewer
+            tree_MediaViewer_Model (ModelTree.Put (\x -> ModelTree.apply put { value | mediaViewer = x })) value.mediaViewer
 
         51 ->
             tree_Install_Model (ModelTree.Put (\x -> ModelTree.apply put { value | install = x })) value.install
@@ -5772,6 +5772,146 @@ field_Main_Model put value i =
 
         _ ->
             tree_Reddit_Model (ModelTree.Put (\x -> ModelTree.apply put { value | reddit = x })) value.reddit
+
+
+tree_MediaViewer_Model put value =
+    ModelTree.record [ "selected", "zoom", "offset", "dragging", "deleting", "position", "playingSince", "seeking" ] (field_MediaViewer_Model put value)
+
+
+field_MediaViewer_Model put value i =
+    case i of
+        0 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
+
+        1 ->
+            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
+
+        2 ->
+            ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
+
+        3 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dragging = x })) value.dragging
+
+        4 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+        6 ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | seeking = x })) value.seeking
+
+
+tree_MediaViewer_Types_UiId put value =
+    case value of
+        MediaViewer.Types.PreviewList ->
+            ModelTree.variant "PreviewList" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.Preview _ ->
+            ModelTree.variant "Preview" 1 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.ImageArea ->
+            ModelTree.variant "ImageArea" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.ZoomInButton ->
+            ModelTree.variant "ZoomInButton" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.ZoomOutButton ->
+            ModelTree.variant "ZoomOutButton" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.ActualSizeButton ->
+            ModelTree.variant "ActualSizeButton" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.FitButton ->
+            ModelTree.variant "FitButton" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.DeleteButton ->
+            ModelTree.variant "DeleteButton" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.PlayButton ->
+            ModelTree.variant "PlayButton" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.SeekBar ->
+            ModelTree.variant "SeekBar" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+
+args_MediaViewer_Types_UiId put value i =
+    case value of
+        MediaViewer.Types.PreviewList ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.Preview a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MediaViewer.Types.Preview new))) a0
+
+        MediaViewer.Types.ImageArea ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.ZoomInButton ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.ZoomOutButton ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.ActualSizeButton ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.FitButton ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.DeleteButton ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.PlayButton ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.SeekBar ->
+            ModelTree.noChild i
+
+
+names_MediaViewer_Types_UiId =
+    [ "PreviewList"
+    , "ImageArea"
+    , "ZoomInButton"
+    , "ZoomOutButton"
+    , "ActualSizeButton"
+    , "FitButton"
+    , "DeleteButton"
+    , "PlayButton"
+    , "SeekBar"
+    ]
+
+
+choose_MediaViewer_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put MediaViewer.Types.PreviewList
+
+        1 ->
+            ModelTree.apply put MediaViewer.Types.ImageArea
+
+        2 ->
+            ModelTree.apply put MediaViewer.Types.ZoomInButton
+
+        3 ->
+            ModelTree.apply put MediaViewer.Types.ZoomOutButton
+
+        4 ->
+            ModelTree.apply put MediaViewer.Types.ActualSizeButton
+
+        5 ->
+            ModelTree.apply put MediaViewer.Types.FitButton
+
+        6 ->
+            ModelTree.apply put MediaViewer.Types.DeleteButton
+
+        7 ->
+            ModelTree.apply put MediaViewer.Types.PlayButton
+
+        _ ->
+            ModelTree.apply put MediaViewer.Types.SeekBar
 
 
 tree_MidiViewer_Browser put value =
@@ -7733,146 +7873,6 @@ choose_Reddit_Types_UiId put i =
             ModelTree.apply put Reddit.Types.PostLink
 
 
-tree_ScreenshotViewer_Model put value =
-    ModelTree.record [ "selected", "zoom", "offset", "dragging", "deleting", "position", "playingSince", "seeking" ] (field_ScreenshotViewer_Model put value)
-
-
-field_ScreenshotViewer_Model put value i =
-    case i of
-        0 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
-
-        1 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
-
-        2 ->
-            ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
-
-        3 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dragging = x })) value.dragging
-
-        4 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
-
-        5 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
-
-        6 ->
-            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
-
-        _ ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | seeking = x })) value.seeking
-
-
-tree_ScreenshotViewer_Types_UiId put value =
-    case value of
-        ScreenshotViewer.Types.PreviewList ->
-            ModelTree.variant "PreviewList" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
-
-        ScreenshotViewer.Types.Preview _ ->
-            ModelTree.variant "Preview" 1 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
-
-        ScreenshotViewer.Types.ImageArea ->
-            ModelTree.variant "ImageArea" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
-
-        ScreenshotViewer.Types.ZoomInButton ->
-            ModelTree.variant "ZoomInButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
-
-        ScreenshotViewer.Types.ZoomOutButton ->
-            ModelTree.variant "ZoomOutButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
-
-        ScreenshotViewer.Types.ActualSizeButton ->
-            ModelTree.variant "ActualSizeButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
-
-        ScreenshotViewer.Types.FitButton ->
-            ModelTree.variant "FitButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
-
-        ScreenshotViewer.Types.DeleteButton ->
-            ModelTree.variant "DeleteButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
-
-        ScreenshotViewer.Types.PlayButton ->
-            ModelTree.variant "PlayButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
-
-        ScreenshotViewer.Types.SeekBar ->
-            ModelTree.variant "SeekBar" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
-
-
-args_ScreenshotViewer_Types_UiId put value i =
-    case value of
-        ScreenshotViewer.Types.PreviewList ->
-            ModelTree.noChild i
-
-        ScreenshotViewer.Types.Preview a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (ScreenshotViewer.Types.Preview new))) a0
-
-        ScreenshotViewer.Types.ImageArea ->
-            ModelTree.noChild i
-
-        ScreenshotViewer.Types.ZoomInButton ->
-            ModelTree.noChild i
-
-        ScreenshotViewer.Types.ZoomOutButton ->
-            ModelTree.noChild i
-
-        ScreenshotViewer.Types.ActualSizeButton ->
-            ModelTree.noChild i
-
-        ScreenshotViewer.Types.FitButton ->
-            ModelTree.noChild i
-
-        ScreenshotViewer.Types.DeleteButton ->
-            ModelTree.noChild i
-
-        ScreenshotViewer.Types.PlayButton ->
-            ModelTree.noChild i
-
-        ScreenshotViewer.Types.SeekBar ->
-            ModelTree.noChild i
-
-
-names_ScreenshotViewer_Types_UiId =
-    [ "PreviewList"
-    , "ImageArea"
-    , "ZoomInButton"
-    , "ZoomOutButton"
-    , "ActualSizeButton"
-    , "FitButton"
-    , "DeleteButton"
-    , "PlayButton"
-    , "SeekBar"
-    ]
-
-
-choose_ScreenshotViewer_Types_UiId put i =
-    case i of
-        0 ->
-            ModelTree.apply put ScreenshotViewer.Types.PreviewList
-
-        1 ->
-            ModelTree.apply put ScreenshotViewer.Types.ImageArea
-
-        2 ->
-            ModelTree.apply put ScreenshotViewer.Types.ZoomInButton
-
-        3 ->
-            ModelTree.apply put ScreenshotViewer.Types.ZoomOutButton
-
-        4 ->
-            ModelTree.apply put ScreenshotViewer.Types.ActualSizeButton
-
-        5 ->
-            ModelTree.apply put ScreenshotViewer.Types.FitButton
-
-        6 ->
-            ModelTree.apply put ScreenshotViewer.Types.DeleteButton
-
-        7 ->
-            ModelTree.apply put ScreenshotViewer.Types.PlayButton
-
-        _ ->
-            ModelTree.apply put ScreenshotViewer.Types.SeekBar
-
-
 tree_SoundVolume_Model put value =
     ModelTree.record [ "level", "muted", "lastAdjusted", "gainBefore" ] (field_SoundVolume_Model put value)
 
@@ -8857,8 +8857,8 @@ tree_UiId_App put value =
         UiId.CodeApp ->
             ModelTree.variant "CodeApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
-        UiId.ScreenshotViewerApp ->
-            ModelTree.variant "ScreenshotViewerApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+        UiId.MediaViewerApp ->
+            ModelTree.variant "MediaViewerApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
         UiId.InstallApp ->
             ModelTree.variant "InstallApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
@@ -8907,7 +8907,7 @@ names_UiId_App =
     , "VectorEditorApp"
     , "EditorApp"
     , "CodeApp"
-    , "ScreenshotViewerApp"
+    , "MediaViewerApp"
     , "InstallApp"
     , "HistoryApp"
     , "ModelViewerApp"
@@ -8961,7 +8961,7 @@ choose_UiId_App put i =
             ModelTree.apply put UiId.CodeApp
 
         12 ->
-            ModelTree.apply put UiId.ScreenshotViewerApp
+            ModelTree.apply put UiId.MediaViewerApp
 
         13 ->
             ModelTree.apply put UiId.InstallApp
@@ -9074,8 +9074,8 @@ tree_UiId_UiId put value =
         UiId.WebViewer _ ->
             ModelTree.variant "WebViewer" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
-        UiId.ScreenshotViewer _ ->
-            ModelTree.variant "ScreenshotViewer" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+        UiId.MediaViewer _ ->
+            ModelTree.variant "MediaViewer" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.Install _ ->
             ModelTree.variant "Install" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -9203,8 +9203,8 @@ args_UiId_UiId put value i =
         UiId.WebViewer a0 ->
             tree_WebViewer_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.WebViewer new))) a0
 
-        UiId.ScreenshotViewer a0 ->
-            tree_ScreenshotViewer_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.ScreenshotViewer new))) a0
+        UiId.MediaViewer a0 ->
+            tree_MediaViewer_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.MediaViewer new))) a0
 
         UiId.Install a0 ->
             tree_Install_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Install new))) a0
