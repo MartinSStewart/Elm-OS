@@ -404,12 +404,12 @@ date text =
         offset : Int
         offset =
             case String.right 6 text |> String.toList of
-                [ sign, h1, h2, ':', m1, m2 ] ->
+                [ sign, hourTens, hourOnes, ':', minuteTens, minuteOnes ] ->
                     let
                         seconds : Int
                         seconds =
-                            (Maybe.withDefault 0 (String.toInt (String.fromList [ h1, h2 ])) * 3600)
-                                + (Maybe.withDefault 0 (String.toInt (String.fromList [ m1, m2 ])) * 60)
+                            (Maybe.withDefault 0 (String.toInt (String.fromList [ hourTens, hourOnes ])) * 3600)
+                                + (Maybe.withDefault 0 (String.toInt (String.fromList [ minuteTens, minuteOnes ])) * 60)
                     in
                     if sign == '-' then
                         -seconds
