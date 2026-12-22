@@ -5887,7 +5887,7 @@ historyApp model =
 
 {-| The Model viewer shows and edits the whole Model.
 -}
-modelViewerApp : Model -> AppWiring ModelViewer.Model ModelViewer.Types.UiId (ModelViewer.OutMsg Model)
+modelViewerApp : Model -> AppWiring ModelViewer.Model ModelViewer.Types.UiId (ModelViewer.OutMsg EditedModel)
 modelViewerApp model =
     { app = UiId.ModelViewerApp
     , get = .modelViewer
@@ -5899,7 +5899,7 @@ modelViewerApp model =
                 ModelViewer.NoOutMsg ->
                     ( current, [] )
 
-                ModelViewer.Replace changed ->
+                ModelViewer.Replace (EditedModel changed) ->
                     ( replaceModel changed current, [] )
 
                 ModelViewer.StartEditing text ->
@@ -5908,7 +5908,7 @@ modelViewerApp model =
                 ModelViewer.StopEditing ->
                     focusOn Nothing current
 
-                ModelViewer.Saved changed ->
+                ModelViewer.Saved (EditedModel changed) ->
                     focusOn Nothing (replaceModel changed current)
     , handlers =
         { onAppOpen = ModelViewer.onAppOpen
@@ -7058,6 +7058,15 @@ codeStyle model =
 {-| The Model as a tree, for the Model viewer (Generated/ModelTree.elm, which tools/wire
 writes from the Model's types).
 -}
-modelTree : Model -> ModelTree.Node Model
+modelTree : Model -> ModelTree.Node EditedModel
 modelTree model =
-    Generated.ModelTree.model (ModelTree.Put identity) model
+    Generated.ModelTree.model (ModelTree.Put EditedModel) model
+
+
+{-| What an edit in the Model viewer makes. It is a type of its own because the thousands
+of functions in Generated/ModelTree.elm all have what they make in their types, and eco
+writes a type alias out in full in each one: with the Model itself there, the native
+compile takes a minute and a half longer.
+-}
+type EditedModel
+    = EditedModel Model
