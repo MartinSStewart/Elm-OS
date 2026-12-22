@@ -20,7 +20,7 @@ import Units
 
 
 type alias App =
-    { -- The app's name in the test facts.
+    { -- The app's name, in the app list and the test facts.
       name : String
     , -- The app's window contents, given the size of its App. The apps that are always
       -- the same size ignore it.

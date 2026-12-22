@@ -71,6 +71,8 @@ type UiId
     | Lazy LazyKey
     | AppListOverlay
     | AppListStart App
+      -- What is typed in the app list, to find an app: nothing to click, only its text's place.
+    | AppListText
     | DummyId
     | CloseApp App
 

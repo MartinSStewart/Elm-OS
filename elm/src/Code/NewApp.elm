@@ -330,7 +330,7 @@ wireMain names uiIdVariants appVariants lines =
         |> Result.andThen
             (onApp "appConfig"
                 [ "        " ++ app ++ " ->"
-                , "            { name = \"" ++ names.module_ ++ "\""
+                , "            { name = \"" ++ names.title ++ "\""
                 , "            , view = \\size -> " ++ names.module_ ++ ".view closeButton size model." ++ names.field
                 , "            , limits = " ++ names.module_ ++ ".limits"
                 , "            }"

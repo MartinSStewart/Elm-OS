@@ -6106,6 +6106,9 @@ tree_UiId_UiId put value =
         UiId.AppListStart _ ->
             ModelTree.variant "AppListStart" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
+        UiId.AppListText ->
+            ModelTree.variant "AppListText" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
         UiId.DummyId ->
             ModelTree.variant "DummyId" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -6220,6 +6223,9 @@ args_UiId_UiId put value i =
         UiId.AppListStart a0 ->
             tree_UiId_App (ModelTree.Put (\new -> ModelTree.apply put (UiId.AppListStart new))) a0
 
+        UiId.AppListText ->
+            ModelTree.noChild i
+
         UiId.DummyId ->
             ModelTree.noChild i
 
@@ -6239,6 +6245,7 @@ names_UiId_UiId =
     , "MuteButton"
     , "TestSoundButton"
     , "AppListOverlay"
+    , "AppListText"
     , "DummyId"
     ]
 
@@ -6277,6 +6284,9 @@ choose_UiId_UiId put i =
 
         10 ->
             ModelTree.apply put UiId.AppListOverlay
+
+        11 ->
+            ModelTree.apply put UiId.AppListText
 
         _ ->
             ModelTree.apply put UiId.DummyId

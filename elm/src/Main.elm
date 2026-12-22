@@ -16,6 +16,7 @@ list of effects (Effect.elm), such as the triangles to draw, which go back on on
 import About
 import About.Types
 import App exposing (App)
+import AppList
 import AsciiCollab
 import AsciiCollab.Types
 import Async
@@ -1566,7 +1567,13 @@ step event unnoted =
                         model
             in
             if key == Keyboard.Windows && down && not repeat then
-                ( { model2 | showAppList = not model2.showAppList }, [] )
+                ( if model2.showAppList then
+                    { model2 | showAppList = False }
+
+                  else
+                    { model2 | showAppList = True } |> setAppListText ""
+                , []
+                )
 
             else if key == Keyboard.PrintScreen then
                 if repeat then
@@ -1641,6 +1648,14 @@ step event unnoted =
 
             else if model2.takingScreenshot /= Nothing && key == Keyboard.Escape then
                 ( { model2 | takingScreenshot = Nothing }, [] )
+
+            else if model2.showAppList then
+                -- The list covers the apps, so keys don't go to them.
+                if model2.ctrl || model2.alt then
+                    ( model2, [] )
+
+                else
+                    appListKey key model2
 
             else
                 case keyTarget model2 of
@@ -1970,6 +1985,9 @@ click model id =
         UiId.AppListOverlay ->
             ( { model | showAppList = False }, [] )
 
+        UiId.AppListText ->
+            ( model, [] )
+
         UiId.AppListStart app ->
             let
                 display =
@@ -2093,6 +2111,9 @@ textChanged id text model =
             ( model, [] )
 
         UiId.AppListOverlay ->
+            ( model, [] )
+
+        UiId.AppListText ->
             ( model, [] )
 
         UiId.AppListStart _ ->
@@ -2264,6 +2285,9 @@ appOf id =
             Nothing
 
         UiId.AppListOverlay ->
+            Nothing
+
+        UiId.AppListText ->
             Nothing
 
         UiId.AppListStart _ ->
@@ -3057,6 +3081,9 @@ dragSelect focus mouse position model =
             model
 
         UiId.AppListOverlay ->
+            model
+
+        UiId.AppListText ->
             model
 
         UiId.AppListStart _ ->
@@ -3880,6 +3907,53 @@ type ElementEvent
       TextChanged String
 
 
+{-| A key while the app list is shown: typing finds an app by its name, Enter opens the
+first one found (on the display with the mouse) and Escape closes the list.
+-}
+appListKey : Keyboard.Key -> Model -> ( Model, List Effect )
+appListKey key model =
+    case AppList.key key (appListText model) of
+        AppList.Typed text ->
+            ( setAppListText text model, [] )
+
+        AppList.OpenFirst ->
+            case appsFound model of
+                ( app, _ ) :: _ ->
+                    openApp app (mouseDisplay model) { model | showAppList = False }
+
+                [] ->
+                    ( model, [] )
+
+        AppList.Close ->
+            ( { model | showAppList = False }, [] )
+
+        AppList.Ignored ->
+            ( model, [] )
+
+
+{-| What is typed in the app list, to find an app.
+-}
+appListText : Model -> String
+appListText model =
+    (Ui.getTextInput UiId.AppListText model.uiState).current.text
+
+
+setAppListText : String -> Model -> Model
+setAppListText text model =
+    { model
+        | uiState = Ui.insertElement UiId.AppListText (Ui.TextInputState (TextInput.withText text)) model.uiState
+    }
+
+
+{-| The apps the app list shows, with their names: the ones what is typed in it finds.
+-}
+appsFound : Model -> List ( UiId.App, String )
+appsFound model =
+    List.filter (\app -> app /= UiId.InstallApp || Install.fromUsbStick model.install) allApps
+        |> List.map (\app -> ( app, (appConfig app model).name ))
+        |> AppList.matching (appListText model)
+
+
 {-| Lets an app know about an event.
 -}
 signalApp : AppSignal -> UiId.App -> Model -> ( Model, List Effect )
@@ -4654,7 +4728,7 @@ appConfig app model =
             }
 
         UiId.HackerNewsApp ->
-            { name = "HackerNews"
+            { name = "Hacker News"
             , view = \size -> HackerNews.view model.lazyCache size model.hackerNews
             , limits =
                 { min = Coord.xy 400 300
@@ -4670,13 +4744,13 @@ appConfig app model =
             }
 
         UiId.WebViewerApp ->
-            { name = "WebViewer"
+            { name = "Web viewer"
             , view = \size -> WebViewer.view closeButton size model.webViewer
             , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 900, max = Coord.xy 1400 100000 }
             }
 
         UiId.AsciiCollabApp ->
-            { name = "AsciiCollab"
+            { name = "Ascii collab"
             , view =
                 \size ->
                     AsciiCollab.view
@@ -4699,7 +4773,7 @@ appConfig app model =
             }
 
         UiId.TicTacToeApp ->
-            { name = "TicTacToe"
+            { name = "Tic Tac Toe"
             , view = \_ -> TicTacToe.view closeButton model.ticTacToe
             , limits = TicTacToe.appSize
             }
@@ -4711,7 +4785,7 @@ appConfig app model =
             }
 
         UiId.VectorEditorApp ->
-            { name = "VectorEditor"
+            { name = "Vector editor"
             , view = \size -> VectorEditor.view closeButton size (shownUsages Drawing.Vector model) model.vectorEditor
             , limits = VectorEditor.limits
             }
@@ -4772,13 +4846,13 @@ appConfig app model =
             }
 
         UiId.ModelViewerApp ->
-            { name = "ModelViewer"
+            { name = "Model viewer"
             , view = ModelViewer.view closeButton (modelTree model) model.modelViewer
             , limits = ModelViewer.appSize
             }
 
         UiId.MidiViewerApp ->
-            { name = "MidiViewer"
+            { name = "MIDI viewer"
             , view = \size -> MidiViewer.view closeButton size model.time model.midiViewer
             , limits = MidiViewer.limits
             }
@@ -4790,7 +4864,7 @@ appConfig app model =
             }
 
         UiId.ScreenshotViewerApp ->
-            { name = "ScreenshotViewer"
+            { name = "Screenshot viewer"
             , view =
                 \size ->
                     ScreenshotViewer.view
@@ -5243,25 +5317,63 @@ appOpenList display model width =
         openHere app =
             List.any (\( windowApp, _ ) -> windowApp == app) shown
 
+        typed : String
+        typed =
+            appListText model
+
+        found : List ( UiId.App, String )
+        found =
+            appsFound model
+
+        typedLine : Ui.Element UiId
+        typedLine =
+            Ui.el { pad = Ui.padXY 0 8, style = Ui.NoBorderOrFill }
+                (if typed == "" then
+                    Ui.colorText Color.dimTextColor "Type to find an app"
+
+                 else if List.isEmpty found then
+                    Ui.colorText Color.errorColor ("No app is called \"" ++ typed ++ "\"")
+
+                 else
+                    Ui.bigText typed
+                )
+
         small =
             Ui.padXY 12 6
 
         row items =
             Ui.centerX width (Ui.row 4 (List.reverse items))
     in
-    List.filterMap
-        (\app ->
-            if app /= UiId.InstallApp || Install.fromUsbStick model.install then
-                appConfig app model
-                    |> .name
-                    |> Ui.bigText
-                    |> Ui.selectableButton { id = UiId.AppListStart app, pad = small } (openHere app)
-                    |> Just
+    List.indexedMap
+        (\i ( app, name ) ->
+            let
+                fill : Color
+                fill =
+                    if openHere app then
+                        Color.highlightColor
 
-            else
-                Nothing
+                    else
+                        Color.fillColor2
+
+                outline : Color
+                outline =
+                    -- The one Enter opens.
+                    if i == 0 && String.trim typed /= "" then
+                        Color.focusedUiColor
+
+                    else
+                        Color.outlineColor
+            in
+            Ui.customButton
+                { id = UiId.AppListStart app
+                , pad = small
+                , inFront = []
+                , style = Ui.BorderAndFill { borderWidth = 2, borderColor = outline, fillColor = fill }
+                , borderAndFillFocus = Ui.BorderAndFill { borderWidth = 2, borderColor = Color.focusedUiColor, fillColor = fill }
+                }
+                (Ui.bigText name)
         )
-        allApps
+        found
         |> List.foldl
             (\item state ->
                 let
@@ -5278,7 +5390,9 @@ appOpenList display model width =
                     { rows = row state.currentRow :: state.rows, currentRow = [ item ], width = itemWidth }
             )
             { rows = [], currentRow = [], width = 0 }
-        |> (\state -> row state.currentRow :: state.rows |> List.reverse |> Ui.column 4)
+        |> (\state -> row state.currentRow :: state.rows |> List.reverse)
+        |> (::) (Ui.centerX width typedLine)
+        |> Ui.column 4
 
 
 {-| The toolbar on a display. An app's button looks pressed where the app is open; on
