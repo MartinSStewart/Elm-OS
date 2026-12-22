@@ -5086,11 +5086,12 @@ appConfig app model =
                 \size ->
                     ScreenshotViewer.view
                         closeButton
+                        model.utcOffsetMinutes
                         (Display.uiScale (displayOf UiId.ScreenshotViewerApp model))
                         size
                         model.screenshots
                         model.screenshotViewer
-            , limits = { min = Coord.xy 500 400, preferred = Coord.xy 1200 900, max = Coord.xy 100000 100000 }
+            , limits = { min = Coord.xy 800 400, preferred = Coord.xy 1200 900, max = Coord.xy 100000 100000 }
             }
 
 

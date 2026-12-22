@@ -29,6 +29,7 @@ blocks they are; below that, they are blended (`Sprite.Linear`).
 -}
 
 import App
+import Clock
 import Color
 import Coord exposing (Coord)
 import Keyboard
@@ -482,10 +483,11 @@ nth index list =
 -- VIEW
 
 
-{-| The viewer's window, filling a window of the given size (UI pixels).
+{-| The viewer's window, filling a window of the given size (UI pixels). The offset (minutes from
+UTC) is for the time the screenshot shown was taken.
 -}
-view : UiId -> Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
-view closeApp scale window screenshots model =
+view : UiId -> Maybe Int -> Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
+view closeApp utcOffsetMinutes scale window screenshots model =
     let
         area =
             areaSize window
@@ -502,9 +504,11 @@ view closeApp scale window screenshots model =
                     , Ui.el
                         { pad = Ui.padXY 6 3, style = Ui.NoBorderOrFill }
                         (text
-                            (case model.selected of
-                                Just _ ->
-                                    String.fromInt (round (model.zoom * 100)) ++ "%"
+                            (case Maybe.andThen (\index -> nth index screenshots) model.selected of
+                                Just screenshot ->
+                                    String.fromInt (round (model.zoom * 100))
+                                        ++ "%, taken "
+                                        ++ Clock.toString utcOffsetMinutes (LargeData.get screenshot).frame.time
 
                                 Nothing ->
                                     ""
@@ -572,7 +576,7 @@ previewList scale height screenshots model =
                     { pad = Ui.padXY buttonPadding buttonPadding, style = Ui.NoBorderOrFill }
                     (Ui.customTextWrapped Sprite.Small
                         (Units.ui (Coord.xRaw previewSize))
-                        [ { text = "No screenshots yet. Press Print Screen, then click what to capture."
+                        [ { text = "No screenshots yet. Print Screen takes one."
                           , color = Color.textColor
                           , font = Sprite.Sans Sprite.Regular
                           , decorations = []
