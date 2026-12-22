@@ -63,6 +63,9 @@ type alias Model =
     -- The screens Back goes to, the nearest first.
     , back : List Visit
 
+    -- The screens Forward goes to again after Back, the nearest first.
+    , forward : List Visit
+
     -- The pictures of these screens, by their addresses.
     , pictures : SeqDict String PictureEntry
 
@@ -76,6 +79,9 @@ type alias Model =
 
     -- Whether the lists of those accounts are shown in place of the screen.
     , showOptions : Bool
+
+    -- Whether posts an account passed on, rather than wrote, are left out of feeds.
+    , hideReposts : Bool
     }
 
 
@@ -134,11 +140,13 @@ init : Model
 init =
     { visit = newVisit 0 Bluesky.Api.PopularScreen
     , back = []
+    , forward = []
     , pictures = SeqDict.empty
     , counter = 1
     , adultAllowed = SeqDict.empty
     , signedOutShown = SeqDict.empty
     , showOptions = False
+    , hideReposts = False
     }
 
 
@@ -238,6 +246,12 @@ click event uiId model =
 
         Bluesky.Types.BackButton ->
             goBack model
+
+        Bluesky.Types.ForwardButton ->
+            goForward model
+
+        Bluesky.Types.HideRepostsButton ->
+            ( { model | hideReposts = not model.hideReposts }, [] )
 
         Bluesky.Types.PopularButton ->
             open Bluesky.Api.PopularScreen model
@@ -389,6 +403,9 @@ onKey event press model =
     if (event.alt && press.key == Keyboard.ArrowLeft) || (press.key == Keyboard.Escape && not typing) then
         goBack model |> toOutMsg
 
+    else if event.alt && press.key == Keyboard.ArrowRight then
+        goForward model |> toOutMsg
+
     else if event.ctrl && press.key == Keyboard.Character "r" && not press.repeat then
         refresh model |> toOutMsg
 
@@ -454,6 +471,7 @@ open screen model =
                 | showOptions = False
                 , visit = newVisit model.counter screen
                 , back = List.take maxBack (model.visit :: model.back)
+                , forward = []
                 , counter = model.counter + 1
             }
 
@@ -471,19 +489,31 @@ goBackAScreen : Model -> ( Model, List Effect )
 goBackAScreen model =
     case model.back of
         visit :: back ->
-            let
-                shown : Model
-                shown =
-                    { model | visit = visit, back = back }
-            in
-            if List.isEmpty visit.entries && visit.waiting == NotWaiting then
-                load shown
-
-            else
-                fetchPictures shown
+            show { model | visit = visit, back = back, forward = model.visit :: model.forward }
 
         [] ->
             ( model, [] )
+
+
+goForward : Model -> ( Model, List Effect )
+goForward model =
+    case model.forward of
+        visit :: forward ->
+            show { model | showOptions = False, visit = visit, back = model.visit :: model.back, forward = forward }
+
+        [] ->
+            ( model, [] )
+
+
+{-| Gets what a screen gone back or forward to is missing.
+-}
+show : Model -> ( Model, List Effect )
+show model =
+    if List.isEmpty model.visit.entries && model.visit.waiting == NotWaiting then
+        load model
+
+    else
+        fetchPictures model
 
 
 {-| Loads the screen shown again, and the pictures that failed.
@@ -614,7 +644,7 @@ gotPicture requestId result model =
 
 updateVisits : (Visit -> Visit) -> Model -> Model
 updateVisits change model =
-    { model | visit = change model.visit, back = List.map change model.back }
+    { model | visit = change model.visit, back = List.map change model.back, forward = List.map change model.forward }
 
 
 decodeBody : Json.Decode.Decoder a -> Effect.HttpResponse -> Result Effect.HttpError a
@@ -756,7 +786,7 @@ fetchPictures model =
                     in
                     pictures.avatars ++ pictures.others
                 )
-                (model.visit :: model.back)
+                (model.visit :: model.back ++ model.forward)
                 |> SeqSet.fromList
 
         shown =
@@ -805,7 +835,7 @@ setPicture number state model =
 -}
 pixelsFor : String -> Model -> Int
 pixelsFor url model =
-    if List.any (\visit -> List.member url (visitPictures model visit).avatars) (model.visit :: model.back) then
+    if List.any (\visit -> List.member url (visitPictures model visit).avatars) (model.visit :: model.back ++ model.forward) then
         avatarPixels
 
     else
@@ -841,11 +871,18 @@ maxIndent =
     5
 
 
-{-| The box a post's one picture fits in (UI pixels).
+{-| The box a post's picture fits in (UI pixels), if it has only the one.
 -}
 pictureBox : ( Int, Int )
 pictureBox =
     ( 400, 300 )
+
+
+{-| The box each of several pictures fits in, so that two go side by side.
+-}
+severalPictureBox : ( Int, Int )
+severalPictureBox =
+    ( 260, 260 )
 
 
 textInputStyle : TextInput.Style
@@ -902,6 +939,14 @@ view savedPictures windowSize time model =
                      else
                         Color.textColor
                     )
+                , button Bluesky.Types.ForwardButton
+                    "Forward >"
+                    (if List.isEmpty model.forward then
+                        Color.dimTextColor
+
+                     else
+                        Color.textColor
+                    )
                 , button Bluesky.Types.PopularButton "Popular" Color.textColor
                 , button Bluesky.Types.RefreshButton "Refresh" Color.textColor
                 , button Bluesky.Types.OptionsButton
@@ -931,7 +976,7 @@ view savedPictures windowSize time model =
                             Nothing ->
                                 []
                          )
-                            ++ List.indexedMap (entryView savedPictures time model) visit.entries
+                            ++ entriesView savedPictures time model
                             ++ footer visit
                         )
                     )
@@ -940,13 +985,30 @@ view savedPictures windowSize time model =
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
 
 
-{-| The two lists of accounts, each account with a button that takes it off.
+{-| The screen's posts. The ids of their buttons count every post, also those left out.
+-}
+entriesView : SavedPictures.Model -> Maybe Time.Posix -> Model -> List (Ui.TargetSize -> Ui.Element UiId)
+entriesView savedPictures time model =
+    List.indexedMap Tuple.pair model.visit.entries
+        |> List.filter (\( _, entry ) -> not model.hideReposts || entry.repostedBy == Nothing)
+        |> List.map (\( index, entry ) -> entryView savedPictures time model index entry)
+
+
+{-| The settings, and the two lists of accounts, each account with a button that takes it
+off.
 -}
 optionsView : Model -> Ui.TargetSize -> Ui.Element UiId
 optionsView model =
     Ui.column2
         postSpacing
-        [ accountList
+        [ smallButton Bluesky.Types.HideRepostsButton
+            (if model.hideReposts then
+                "Reposts: hidden"
+
+             else
+                "Reposts: shown"
+            )
+        , accountList
             "Adult and graphic pictures are shown for"
             Bluesky.Types.RemoveAdultButton
             model.adultAllowed
@@ -1042,18 +1104,18 @@ dimText =
     Ui.colorText2 Color.dimTextColor
 
 
-{-| A button that looks like the text in it.
+{-| A button that looks like the text in it, and is only as big.
 -}
 textButton : Bluesky.Types.UiId -> (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
-textButton id child =
-    Ui.customButton2
+textButton id child target =
+    Ui.customButton
         { id = UiId.Bluesky id
         , pad = Ui.noPadding
         , inFront = []
         , style = Ui.NoBorderOrFill
         , borderAndFillFocus = Ui.BorderOnly { borderWidth = 1, borderColor = Color.highlightColor }
         }
-        child
+        (child target)
 
 
 {-| An avatar, or the same room left empty while it isn't there.
@@ -1126,13 +1188,13 @@ pictureView savedPictures pictures ( boxWidth, boxHeight ) picture target =
                 target
 
         Just PictureLoading ->
-            dimText "[loading picture]" target
+            dimText "[loading picture]" { target | width = Just width }
 
         Just PictureFailed ->
-            dimText described target
+            dimText described { target | width = Just width }
 
         Nothing ->
-            dimText described target
+            dimText described { target | width = Just width }
 
 
 picturesView : SavedPictures.Model -> Model -> Int -> Bluesky.Api.Post -> List (Ui.TargetSize -> Ui.Element UiId)
@@ -1148,7 +1210,61 @@ picturesView savedPictures model index post =
         ]
 
     else
-        List.map (pictureView savedPictures model.pictures pictureBox) post.pictures
+        case post.pictures of
+            [] ->
+                []
+
+            [ picture ] ->
+                [ pictureView savedPictures model.pictures pictureBox picture ]
+
+            pictures ->
+                [ picturesRow savedPictures model.pictures pictures ]
+
+
+{-| Pictures side by side, going on in another row under them where they don't fit.
+-}
+picturesRow : SavedPictures.Model -> SeqDict String PictureEntry -> List Bluesky.Api.Picture -> Ui.TargetSize -> Ui.Element UiId
+picturesRow savedPictures pictures shown target =
+    let
+        ( boxWidth, boxHeight ) =
+            severalPictureBox
+
+        width : Int
+        width =
+            Maybe.withDefault boxWidth target.width
+
+        add : Ui.Element UiId -> List (List (Ui.Element UiId)) -> List (List (Ui.Element UiId))
+        add element rows =
+            case rows of
+                row :: rest ->
+                    if Coord.xRaw (Ui.size (Ui.row pictureGap (List.reverse (element :: row)))) > width then
+                        [ element ] :: rows
+
+                    else
+                        (element :: row) :: rest
+
+                [] ->
+                    [ [ element ] ]
+    in
+    List.map
+        (\picture ->
+            pictureView savedPictures
+                pictures
+                ( min width boxWidth, boxHeight )
+                picture
+                { width = Nothing, height = Nothing }
+        )
+        shown
+        |> List.foldl add []
+        |> List.reverse
+        |> List.map (\row -> Ui.row pictureGap (List.reverse row))
+        |> Ui.column pictureGap
+        |> (\column -> Ui.fixed2 column target)
+
+
+pictureGap : Int
+pictureGap =
+    4
 
 
 cardView : SavedPictures.Model -> SeqDict String PictureEntry -> Bool -> Bluesky.Api.Card -> Ui.TargetSize -> Ui.Element UiId
@@ -1193,12 +1309,21 @@ boxed =
 
 
 nameLine : Bluesky.Api.Author -> String -> Ui.TargetSize -> Ui.Element UiId
-nameLine author age =
-    Ui.customText2
-        Sprite.Small
-        [ segment Color.textColor (Sprite.Sans Sprite.Bold) author.name
-        , segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  @" ++ author.handle ++ "  " ++ age)
-        ]
+nameLine author age target =
+    let
+        segments : List Sprite.Segment
+        segments =
+            [ segment Color.textColor (Sprite.Sans Sprite.Bold) author.name
+            , segment Color.dimTextColor (Sprite.Sans Sprite.Regular) ("  @" ++ author.handle ++ "  " ++ age)
+            ]
+    in
+    -- Wrapped to the width but no wider than its words, unlike `Ui.customText2`.
+    case target.width of
+        Just width ->
+            Ui.customTextWrapped Sprite.Small (Units.ui width) segments
+
+        Nothing ->
+            Ui.customText Sprite.Small segments
 
 
 {-| How long ago a post was made, if it says when.

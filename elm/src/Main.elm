@@ -2235,7 +2235,7 @@ step event unnoted =
                 ( model, [] )
 
             else
-                scrollUnderMouse (Scroll.Momentum velocity) model
+                scrollUnderMouse (hover model) (Scroll.Momentum velocity) model
 
         Key code down repeat ->
             let
@@ -4996,7 +4996,13 @@ dragZoom before after =
 -}
 wheelTurned : Int -> Model -> ( Model, List Effect )
 wheelTurned clicks model =
-    case paintCanvasUnderMouse model of
+    let
+        -- Found once: `hover` builds every window's elements.
+        hovered : Hovered
+        hovered =
+            hover model
+    in
+    case canvasIn (UiId.Paint Paint.Types.Canvas) hovered model of
         Just mouse ->
             ( { model
                 | paint =
@@ -5012,7 +5018,7 @@ wheelTurned clicks model =
             )
 
         Nothing ->
-            case vectorCanvasUnderMouse model of
+            case canvasIn (UiId.VectorEditor VectorEditor.Types.Canvas) hovered model of
                 Just mouse ->
                     ( { model
                         | vectorEditor =
@@ -5026,19 +5032,25 @@ wheelTurned clicks model =
                     )
 
                 Nothing ->
-                    case mapCanvasUnderMouse model of
+                    case canvasIn (UiId.Map Map.Types.Canvas) hovered model of
                         Just mouse ->
                             ( { model | map = Map.wheel (appUiSize UiId.MapApp model) mouse clicks model.map }, [] )
 
                         Nothing ->
-                            scrollUnderMouse (Scroll.WheelClicks clicks) model
+                            scrollUnderMouse hovered (Scroll.WheelClicks clicks) model
 
 
 {-| Two fingers moved on the touchpad, or pinched: what is under the mouse takes it.
 -}
 touchpadScrolled : Float -> Float -> Float -> Model -> ( Model, List Effect )
 touchpadScrolled across pixels pinch model =
-    case paintCanvasUnderMouse model of
+    let
+        -- Found once: `hover` builds every window's elements.
+        hovered : Hovered
+        hovered =
+            hover model
+    in
+    case canvasIn (UiId.Paint Paint.Types.Canvas) hovered model of
         Just mouse ->
             ( { model
                 | paint =
@@ -5054,7 +5066,7 @@ touchpadScrolled across pixels pinch model =
             )
 
         Nothing ->
-            case vectorCanvasUnderMouse model of
+            case canvasIn (UiId.VectorEditor VectorEditor.Types.Canvas) hovered model of
                 Just mouse ->
                     ( { model
                         | vectorEditor =
@@ -5070,7 +5082,7 @@ touchpadScrolled across pixels pinch model =
                     )
 
                 Nothing ->
-                    case mapCanvasUnderMouse model of
+                    case canvasIn (UiId.Map Map.Types.Canvas) hovered model of
                         Just mouse ->
                             ( { model
                                 | map =
@@ -5086,12 +5098,12 @@ touchpadScrolled across pixels pinch model =
                             )
 
                         Nothing ->
-                            case pictureUnderMouse model of
+                            case canvasIn (UiId.MediaViewer MediaViewer.Types.ImageArea) hovered model of
                                 Just mouse ->
                                     ( updateMediaViewer (MediaViewer.scrolledBy mouse ( across, pixels ) pinch) model, [] )
 
                                 Nothing ->
-                                    scrollUnderMouse (Scroll.ScrollPixels (Units.ui pixels)) model
+                                    scrollUnderMouse hovered (Scroll.ScrollPixels (Units.ui pixels)) model
 
 
 {-| The mouse moved from where `before` has it to where `after` has it: moves a screenshot
@@ -5262,12 +5274,7 @@ vectorEditorMoved before after =
 -}
 vectorCanvasUnderMouse : Model -> Maybe (Coord Units.UiPixels)
 vectorCanvasUnderMouse model =
-    case List.filter (\( id, _ ) -> id == UiId.VectorEditor VectorEditor.Types.Canvas) (hover model) of
-        ( _, { relativePositionToUi } ) :: _ ->
-            Just (Coord.minus relativePositionToUi (uiMouse model))
-
-        [] ->
-            Nothing
+    canvasIn (UiId.VectorEditor VectorEditor.Types.Canvas) (hover model) model
 
 
 {-| Which of ascii-collab's elements the mouse is over, and where on it.
@@ -5353,41 +5360,11 @@ dragMap before after =
         after
 
 
-{-| Where the mouse is on the map, if it is over it.
--}
-mapCanvasUnderMouse : Model -> Maybe (Coord Units.UiPixels)
-mapCanvasUnderMouse model =
-    case List.filter (\( id, _ ) -> id == UiId.Map Map.Types.Canvas) (hover model) of
-        ( _, { relativePositionToUi } ) :: _ ->
-            Just (Coord.minus relativePositionToUi (uiMouse model))
-
-        [] ->
-            Nothing
-
-
 {-| Where the mouse is on the paint canvas, if it is over it.
 -}
 paintCanvasUnderMouse : Model -> Maybe (Coord Units.UiPixels)
 paintCanvasUnderMouse model =
-    case List.filter (\( id, _ ) -> id == UiId.Paint Paint.Types.Canvas) (hover model) of
-        ( _, { relativePositionToUi } ) :: _ ->
-            Just (Coord.minus relativePositionToUi (uiMouse model))
-
-        [] ->
-            Nothing
-
-
-{-| Where the mouse is in the area the Media viewer shows a picture in, if it is over it
-(UI pixels from its top left corner).
--}
-pictureUnderMouse : Model -> Maybe (Coord Units.UiPixels)
-pictureUnderMouse model =
-    case List.filter (\( id, _ ) -> id == UiId.MediaViewer MediaViewer.Types.ImageArea) (hover model) of
-        ( _, { relativePositionToUi } ) :: _ ->
-            Just (Coord.minus relativePositionToUi (uiMouse model))
-
-        [] ->
-            Nothing
+    canvasIn (UiId.Paint Paint.Types.Canvas) (hover model) model
 
 
 {-| Moves or zooms the picture shown, some of it staying in sight.
@@ -5407,9 +5384,9 @@ updateMediaViewer change model =
 {-| The wheel or a touchpad scrolled: the grid or the innermost scrolling element under
 the mouse scrolls.
 -}
-scrollUnderMouse : Scroll.By -> Model -> ( Model, List Effect )
-scrollUnderMouse scrollBy model =
-    case pictureUnderMouse model of
+scrollUnderMouse : Hovered -> Scroll.By -> Model -> ( Model, List Effect )
+scrollUnderMouse hovered scrollBy model =
+    case canvasIn (UiId.MediaViewer MediaViewer.Types.ImageArea) hovered model of
         Just mouse ->
             ( case scrollBy of
                 Scroll.WheelClicks clicks ->
@@ -5425,7 +5402,7 @@ scrollUnderMouse scrollBy model =
             )
 
         Nothing ->
-            case List.filter (\( id, _ ) -> id == UiId.MidiViewer MidiViewer.Types.RollArea) (hover model) of
+            case List.filter (\( id, _ ) -> id == UiId.MidiViewer MidiViewer.Types.RollArea) hovered of
                 _ :: _ ->
                     -- The wheel and the touchpad move through the song.
                     case scrollBy of
@@ -5451,7 +5428,7 @@ scrollUnderMouse scrollBy model =
                             ( model, [] )
 
                 [] ->
-                    scrollUnderMouseOutsideViewer scrollBy model
+                    scrollUnderMouseOutsideViewer hovered scrollBy model
 
 
 {-| How far a click of the wheel moves the MIDI roll, in UI pixels.
@@ -5461,9 +5438,9 @@ wheelClickPixels =
     60
 
 
-scrollUnderMouseOutsideViewer : Scroll.By -> Model -> ( Model, List Effect )
-scrollUnderMouseOutsideViewer scrollBy model =
-    case List.filter (\( _, { ui } ) -> Ui.scrolls ui) (hover model) of
+scrollUnderMouseOutsideViewer : Hovered -> Scroll.By -> Model -> ( Model, List Effect )
+scrollUnderMouseOutsideViewer hovered scrollBy model =
+    case List.filter (\( _, { ui } ) -> Ui.scrolls ui) hovered of
         ( id, { ui } ) :: _ ->
             ( { model | uiState = Ui.onWheel id scrollBy ui model.uiState }, [] )
 
@@ -5471,9 +5448,28 @@ scrollUnderMouseOutsideViewer scrollBy model =
             ( model, [] )
 
 
+{-| What `hover` found.
+-}
+type alias Hovered =
+    List ( UiId, { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId } )
+
+
+{-| Where the mouse is on the element `id` (from its top left corner), if it is what's on top
+there.
+-}
+canvasIn : UiId -> Hovered -> Model -> Maybe (Coord Units.UiPixels)
+canvasIn id hovered model =
+    case List.filter (\( other, _ ) -> other == id) hovered of
+        ( _, { relativePositionToUi } ) :: _ ->
+            Just (Coord.minus relativePositionToUi (uiMouse model))
+
+        [] ->
+            Nothing
+
+
 {-| What is under the mouse, innermost first.
 -}
-hover : Model -> List ( UiId, { relativePositionToUi : Coord Units.UiPixels, ui : Ui.Element UiId } )
+hover : Model -> Hovered
 hover model =
     let
         display =

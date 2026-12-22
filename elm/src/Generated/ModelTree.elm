@@ -1543,7 +1543,7 @@ choose_Blogs_Types_UiId put i =
 
 
 tree_Bluesky_Model put value =
-    ModelTree.record [ "visit", "back", "pictures", "counter", "adultAllowed", "signedOutShown", "showOptions" ] (field_Bluesky_Model put value)
+    ModelTree.record [ "visit", "back", "forward", "pictures", "counter", "adultAllowed", "signedOutShown", "showOptions", "hideReposts" ] (field_Bluesky_Model put value)
 
 
 field_Bluesky_Model put value i =
@@ -1555,19 +1555,25 @@ field_Bluesky_Model put value i =
             ModelTree.list tree_Bluesky_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
 
         2 ->
-            ModelTree.seqDict ModelTree.string tree_Bluesky_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+            ModelTree.list tree_Bluesky_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
 
         3 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | counter = x })) value.counter
+            ModelTree.seqDict ModelTree.string tree_Bluesky_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
         4 ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | adultAllowed = x })) value.adultAllowed
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | counter = x })) value.counter
 
         5 ->
+            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | adultAllowed = x })) value.adultAllowed
+
+        6 ->
             ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | signedOutShown = x })) value.signedOutShown
 
-        _ ->
+        7 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showOptions = x })) value.showOptions
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | hideReposts = x })) value.hideReposts
 
 
 tree_Bluesky_PictureEntry put value =
@@ -1845,6 +1851,12 @@ tree_Bluesky_Types_UiId put value =
         Bluesky.Types.BackButton ->
             ModelTree.variant "BackButton" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
 
+        Bluesky.Types.ForwardButton ->
+            ModelTree.variant "ForwardButton" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
+        Bluesky.Types.HideRepostsButton ->
+            ModelTree.variant "HideRepostsButton" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
+
         Bluesky.Types.PopularButton ->
             ModelTree.variant "PopularButton" 0 (args_Bluesky_Types_UiId put value) names_Bluesky_Types_UiId (choose_Bluesky_Types_UiId put)
 
@@ -1908,6 +1920,12 @@ args_Bluesky_Types_UiId put value i =
         Bluesky.Types.BackButton ->
             ModelTree.noChild i
 
+        Bluesky.Types.ForwardButton ->
+            ModelTree.noChild i
+
+        Bluesky.Types.HideRepostsButton ->
+            ModelTree.noChild i
+
         Bluesky.Types.PopularButton ->
             ModelTree.noChild i
 
@@ -1964,6 +1982,8 @@ names_Bluesky_Types_UiId =
     [ "HandleInput"
     , "GoButton"
     , "BackButton"
+    , "ForwardButton"
+    , "HideRepostsButton"
     , "PopularButton"
     , "RefreshButton"
     , "MoreButton"
@@ -1987,24 +2007,30 @@ choose_Bluesky_Types_UiId put i =
             ModelTree.apply put Bluesky.Types.BackButton
 
         3 ->
-            ModelTree.apply put Bluesky.Types.PopularButton
+            ModelTree.apply put Bluesky.Types.ForwardButton
 
         4 ->
-            ModelTree.apply put Bluesky.Types.RefreshButton
+            ModelTree.apply put Bluesky.Types.HideRepostsButton
 
         5 ->
-            ModelTree.apply put Bluesky.Types.MoreButton
+            ModelTree.apply put Bluesky.Types.PopularButton
 
         6 ->
-            ModelTree.apply put Bluesky.Types.OptionsButton
+            ModelTree.apply put Bluesky.Types.RefreshButton
 
         7 ->
-            ModelTree.apply put Bluesky.Types.OptionsViewport
+            ModelTree.apply put Bluesky.Types.MoreButton
 
         8 ->
-            ModelTree.apply put Bluesky.Types.ProfileAllowAdultButton
+            ModelTree.apply put Bluesky.Types.OptionsButton
 
         9 ->
+            ModelTree.apply put Bluesky.Types.OptionsViewport
+
+        10 ->
+            ModelTree.apply put Bluesky.Types.ProfileAllowAdultButton
+
+        11 ->
             ModelTree.apply put Bluesky.Types.ProfileShowButton
 
         _ ->
