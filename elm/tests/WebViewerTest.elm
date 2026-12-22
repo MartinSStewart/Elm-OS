@@ -1,12 +1,16 @@
 module WebViewerTest exposing (suite)
 
+import App
 import Array
+import Audio
 import Bytes.Encode
 import Expect
 import Image
 import LargeData
 import Test exposing (Test)
 import TestEvent
+import Time
+import ToneMp3
 import WebViewer
 import WebViewer.Page
 import WebViewer.Picture
@@ -197,7 +201,90 @@ suite =
             , Test.test "something that isn't a picture doesn't decode"
                 (\_ -> WebViewer.Picture.decode WebViewer.Picture.maxSize (Bytes.Encode.encode (Bytes.Encode.unsignedInt8 1)) |> Result.map .width |> Expect.equal (Err "not a PNG or JPEG"))
             ]
+        , Test.describe "sound files"
+            [ Test.test "a link to an MP3 file is silent until Play is pressed"
+                (\_ -> soundPage |> playingFrom |> Expect.equal [])
+            , Test.test "Play plays it from the start"
+                (\_ -> soundPage |> pressAt 1000 WebViewer.Types.PlayButton |> playingFrom |> Expect.equal [ ( 1000, 0 ) ])
+            , Test.test "paused, it goes on from there"
+                (\_ ->
+                    soundPage
+                        |> pressAt 1000 WebViewer.Types.PlayButton
+                        |> pressAt 1250 WebViewer.Types.PlayButton
+                        |> pressAt 9000 WebViewer.Types.PlayButton
+                        |> playingFrom
+                        |> Expect.equal [ ( 9000, 250 ) ]
+                )
+            , Test.test "after the end, Play starts it again"
+                (\_ ->
+                    soundPage
+                        |> pressAt 1000 WebViewer.Types.PlayButton
+                        |> pressAt 5000 WebViewer.Types.PlayButton
+                        |> playingFrom
+                        |> Expect.equal [ ( 5000, 0 ) ]
+                )
+            , Test.test "a press on the seek bar goes there and plays on"
+                (\_ ->
+                    soundPage
+                        |> pressAt 1000 WebViewer.Types.PlayButton
+                        |> WebViewer.seek (Just (Time.millisToPosix 1100)) { width = 200, x = 100 }
+                        |> playingFrom
+                        |> Expect.equal [ ( 1100, 500 ) ]
+                )
+            , Test.test "leaving the page pauses it, and Back finds it where it was"
+                (\_ ->
+                    soundPage
+                        |> pressAt 1000 WebViewer.Types.PlayButton
+                        |> WebViewer.go (Just (Time.millisToPosix 1400)) "2.example"
+                        |> Tuple.first
+                        |> (\left -> ( playingFrom left, left |> pressAt 7000 WebViewer.Types.BackButton |> pressAt 8000 WebViewer.Types.PlayButton |> playingFrom ))
+                        |> Expect.equal ( [], [ ( 8000, 400 ) ] )
+                )
+            , Test.test "closing the app pauses it"
+                (\_ ->
+                    soundPage
+                        |> pressAt 1000 WebViewer.Types.PlayButton
+                        |> WebViewer.onAppClose (eventAt 1100)
+                        |> Tuple.first
+                        |> playingFrom
+                        |> Expect.equal []
+                )
+            ]
         ]
+
+
+{-| The viewer with an MP3 file open, which is 1 second long.
+-}
+soundPage : WebViewer.Model
+soundPage =
+    go "example.com/tone.mp3" WebViewer.init
+        |> WebViewer.gotHttpRequest (WebViewer.PageRequest 1) (Ok { status = 200, body = LargeData.set ToneMp3.bytes })
+        |> Tuple.first
+
+
+eventAt : Int -> App.Event
+eventAt ms =
+    let
+        event : App.Event
+        event =
+            TestEvent.event
+    in
+    { event | time = Just (Time.millisToPosix ms) }
+
+
+pressAt : Int -> WebViewer.Types.UiId -> WebViewer.Model -> WebViewer.Model
+pressAt ms uiId model =
+    WebViewer.onClick (eventAt ms) uiId model |> Tuple.first
+
+
+{-| When what is playing started, and from how far into it, in ms.
+-}
+playingFrom : WebViewer.Model -> List ( Int, Int )
+playingFrom model =
+    WebViewer.audio model
+        |> Audio.voices
+        |> Tuple.first
+        |> List.map (\voice -> ( round voice.startTime, round voice.startAt ))
 
 
 loadedPage : ( WebViewer.Model, List WebViewer.Next )
@@ -217,7 +304,7 @@ plain text =
 
 go : String -> WebViewer.Model -> WebViewer.Model
 go address model =
-    WebViewer.go address model |> Tuple.first
+    WebViewer.go Nothing address model |> Tuple.first
 
 
 press : WebViewer.Types.UiId -> WebViewer.Model -> WebViewer.Model
@@ -295,6 +382,9 @@ imageStates model =
                             WebViewer.ImageFailed _ ->
                                 "failed"
                     )
+
+        WebViewer.SoundPage _ ->
+            []
 
         WebViewer.NoPage ->
             []

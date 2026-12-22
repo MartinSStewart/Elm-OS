@@ -46,6 +46,9 @@ type UiId
     | ArticleModeButton
     | TextModeButton
     | HtmlModeButton
+      -- A sound file's player.
+    | PlayButton
+    | SeekBar
       -- By the number of the page shown, so that each keeps where it is scrolled to.
     | TextViewport Int
     | HtmlViewport Int

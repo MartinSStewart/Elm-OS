@@ -1708,6 +1708,18 @@ step event unnoted =
                             Nothing ->
                                 ( model, [] )
 
+                    ( UiId.WebViewer WebViewer.Types.SeekBar, { relativePositionToUi, ui } ) :: _ ->
+                        ( { model
+                            | webViewer =
+                                WebViewer.seek
+                                    model.time
+                                    { width = Coord.xRaw (Ui.size ui), x = Coord.xRaw (Coord.minus relativePositionToUi cursor) }
+                                    model.webViewer
+                            , uiState = Ui.setFocus Nothing model.uiState
+                          }
+                        , []
+                        )
+
                     ( UiId.WebViewer WebViewer.Types.PageLink, { relativePositionToUi, ui } ) :: _ ->
                         case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
                             Just url ->
@@ -2763,7 +2775,7 @@ openInWebViewer url model =
             ensureOpen UiId.WebViewerApp model
 
         ( webViewer, outMsg ) =
-            WebViewer.go url opened.webViewer
+            WebViewer.go model.time url opened.webViewer
 
         ( model2, effects ) =
             performWebViewer outMsg { opened | webViewer = webViewer }
@@ -5570,7 +5582,7 @@ appConfig app model =
 
         UiId.WebViewerApp ->
             { name = "Web viewer"
-            , view = \size -> WebViewer.view closeButton model.lazyCache size model.webViewer
+            , view = \size -> WebViewer.view closeButton model.lazyCache size model.time model.webViewer
             , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 900, max = Coord.xy 1400 100000 }
             }
 
@@ -5882,6 +5894,7 @@ audio model =
         , StartupSound.audio model.startupSound
         , MidiViewer.audio model.time model.midiViewer
         , Lichess.audio model.lichess
+        , WebViewer.audio model.webViewer
         ]
         |> SoundVolume.apply model.volume
 

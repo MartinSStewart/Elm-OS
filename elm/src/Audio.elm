@@ -1,8 +1,8 @@
 module Audio exposing
     ( Audio, audio, audioWithConfig, audioDefaultConfig, PlayAudioConfig, LoopConfig, group, silence
     , scaleVolume, scaleVolumeAt, offsetBy, playbackRateAt, PlaybackRatePoint
-    , Source, length, fromWav, fromSamples
-    , SourceData, sourceData, Voice, voices
+    , Source, length, fromFile, fromWav, fromSamples
+    , SourceContents(..), SourceData, sourceContents, Voice, voices
     )
 
 {-| Sound, the way elm-audio (MartinSStewart/elm-audio) describes it: the program says
@@ -33,15 +33,16 @@ doesn't make the sound stutter.
 
 # Sources
 
-@docs Source, length, fromWav, fromSamples
+@docs Source, length, fromFile, fromWav, fromSamples
 
 
 # For Persist.elm and AudioMix.elm
 
-@docs SourceData, sourceData, Voice, voices
+@docs SourceContents, SourceData, sourceContents, Voice, voices
 
 -}
 
+import AudioFile exposing (AudioFile)
 import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode
@@ -62,10 +63,16 @@ type Audio
     | Offset Duration Audio
 
 
-{-| Samples to play: 16-bit, at some sample rate, mono or stereo.
+{-| Something to play: samples (16-bit, at some sample rate, mono or stereo), or a file that
+is decoded as it plays.
 -}
 type Source
-    = Source SourceData
+    = Source SourceContents
+
+
+type SourceContents
+    = Samples SourceData
+    | File AudioFile
 
 
 {-| A source's samples (16-bit little-endian, the channels interleaved), and an id
@@ -223,13 +230,26 @@ offsetBy =
 {-| How long the source plays for.
 -}
 length : Source -> Duration
-length (Source source) =
-    Duration.seconds (toFloat (frameCount source) / toFloat (max 1 source.sampleRate))
+length (Source contents) =
+    case contents of
+        Samples source ->
+            Duration.seconds (toFloat (frameCount source) / toFloat (max 1 source.sampleRate))
+
+        File file ->
+            AudioFile.duration file
 
 
 frameCount : SourceData -> Int
 frameCount source =
     Bytes.width source.samples // (2 * max 1 source.channels)
+
+
+{-| A sound file's sound, such as an MP3's (AudioFile.elm). It is read and decoded a little
+ahead of what is heard, so a long one takes no more memory than a short one.
+-}
+fromFile : AudioFile -> Source
+fromFile file =
+    Source (File file)
 
 
 {-| A WAV file's sound: 16-bit PCM, mono or stereo, at any sample rate.
@@ -334,7 +354,7 @@ fromSamples sampleRate samples =
 
 makeSource : Int -> Int -> Bytes -> Source
 makeSource sampleRate channels samples =
-    Source { id = sourceId sampleRate channels samples, sampleRate = sampleRate, channels = channels, samples = samples }
+    Source (Samples { id = sourceId sampleRate channels samples, sampleRate = sampleRate, channels = channels, samples = samples })
 
 
 {-| An id for a source, from its sample rate, channels, length, and up to about 4,000
@@ -390,9 +410,19 @@ sourceId sampleRate channels samples =
     Bytes.Decode.decode (Bytes.Decode.loop ( count, start ) read) samples |> Maybe.withDefault start
 
 
-sourceData : Source -> SourceData
-sourceData (Source data) =
-    data
+sourceContents : Source -> SourceContents
+sourceContents (Source contents) =
+    contents
+
+
+contentsId : Source -> Int
+contentsId (Source contents) =
+    case contents of
+        Samples source ->
+            source.id
+
+        File file ->
+            AudioFile.id file
 
 
 {-| One sound playing, with everything above it applied: what AudioMix.elm plays. Times
@@ -424,10 +454,11 @@ voices audio_ =
 
                 Basic basic ->
                     let
-                        (Source data) =
-                            basic.source
+                        id : Int
+                        id =
+                            contentsId basic.source
                     in
-                    ( { source = data.id
+                    ( { source = id
                       , startTime = toFloat (Time.posixToMillis basic.startTime)
                       , startAt = Duration.inMilliseconds basic.config.startAt
                       , volume = 1
@@ -438,7 +469,7 @@ voices audio_ =
                                 |> Maybe.map (\loop -> { loopStart = Duration.inMilliseconds loop.loopStart, loopEnd = Duration.inMilliseconds loop.loopEnd })
                       }
                         :: acc
-                    , Dict.insert data.id basic.source sources
+                    , Dict.insert id basic.source sources
                     )
 
                 ScaleVolume by inner ->

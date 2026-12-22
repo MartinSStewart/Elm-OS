@@ -80,6 +80,7 @@ replaced.
 
 import Array exposing (Array)
 import Audio exposing (Audio)
+import AudioFile exposing (AudioFile)
 import AudioMix
 import Bitwise
 import Bytes exposing (Bytes)
@@ -181,7 +182,7 @@ program : Config model msg -> Codecs model -> Program () (Process model msg) (Ms
 program config codecs =
     Platform.worker
         { init = \_ -> ( { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init, framesSinceGc = 0 }, Cmd.none )
-        , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames
+        , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames |> decodeBetweenSamples msg
         , subscriptions = \process -> subscriptions config process.persist
         }
 
@@ -219,6 +220,37 @@ collectBetweenFrames ( process, effects ) =
 
     else
         ( process, Effect.toCmd effects )
+
+
+{-| In the audio process, once the samples the host asked for are sent, gets some of what will
+be played after them ready (AudioMix.decodeAhead), if any of it is from a file.
+-}
+decodeBetweenSamples : Msg msg -> ( Process model msg, Cmd (Msg msg) ) -> ( Process model msg, Cmd (Msg msg) )
+decodeBetweenSamples msg ( process, cmd ) =
+    case msg of
+        Mix (MixNeed request) ->
+            if AudioMix.playsFiles process.mixer then
+                ( process
+                , Cmd.batch
+                    [ cmd
+
+                    -- On the event loop's next turn, as in `collectBetweenFrames`.
+                    , Process.sleep 0 |> Task.perform (\() -> Mix (MixAhead (requestEnd request)))
+                    ]
+                )
+
+            else
+                ( process, cmd )
+
+        _ ->
+            ( process, cmd )
+
+
+{-| The wall-clock time (ms) up to which the host asked for samples.
+-}
+requestEnd : { startMs : Float, frames : Int, sampleRate : Int } -> Float
+requestEnd request =
+    request.startMs + toFloat request.frames * 1000 / toFloat (max 1 request.sampleRate)
 
 
 isRender : Effect -> Bool
@@ -266,17 +298,24 @@ processUpdate : Config model msg -> Codecs model -> Msg msg -> Process model msg
 processUpdate config codecs msg process =
     case msg of
         Mix (MixGraph graph sources) ->
-            ( { process | mixer = AudioMix.setGraph (AudioMix.decodeGraph graph |> Maybe.withDefault []) sources process.mixer }, [] )
+            ( { process | mixer = AudioMix.setGraph (AudioMix.decodeGraph graph |> Maybe.withDefault { voices = [], files = [] }) sources process.mixer }, [] )
 
         Mix (MixNeed request) ->
-            ( process
+            let
+                ( samples, mixer ) =
+                    AudioMix.mix request process.mixer
+            in
+            ( { process | mixer = mixer }
             , [ Effect.AudioSamples
                     { startMs = request.startMs
-                    , samples = AudioMix.mix request process.mixer
-                    , more = AudioMix.playsAfter (request.startMs + toFloat request.frames * 1000 / toFloat (max 1 request.sampleRate)) process.mixer
+                    , samples = samples
+                    , more = AudioMix.playsAfter (requestEnd request) mixer
                     }
               ]
             )
+
+        Mix (MixAhead fromMs) ->
+            ( { process | mixer = AudioMix.decodeAhead fromMs process.mixer }, [] )
 
         AudioRestarted ->
             -- It has nothing: everything goes again.
@@ -329,15 +368,41 @@ sendAudio config process effects =
 
             else
                 let
-                    new : List Audio.SourceData
+                    new : List Audio.SourceContents
                     new =
                         sources
                             |> Dict.filter (\id _ -> not (Set.member id process.sent.sources))
                             |> Dict.values
-                            |> List.map Audio.sourceData
+                            |> List.map Audio.sourceContents
+
+                    samples : List Audio.SourceData
+                    samples =
+                        List.filterMap
+                            (\contents ->
+                                case contents of
+                                    Audio.Samples data ->
+                                        Just data
+
+                                    Audio.File _ ->
+                                        Nothing
+                            )
+                            new
+
+                    files : List AudioFile
+                    files =
+                        List.filterMap
+                            (\contents ->
+                                case contents of
+                                    Audio.Samples _ ->
+                                        Nothing
+
+                                    Audio.File file ->
+                                        Just file
+                            )
+                            new
                 in
                 ( { process | sent = { voices = voices, sources = Set.fromList (Dict.keys sources) } }
-                , effects ++ [ Effect.Audio { graph = AudioMix.encodeGraph voices, sources = new } ]
+                , effects ++ [ Effect.Audio { graph = AudioMix.encodeGraph { onDisk = hasDisk process.persist } { voices = voices, files = files }, sources = samples } ]
                 )
 
         Nothing ->
@@ -400,6 +465,8 @@ type Mix
       MixGraph Bytes (List Audio.SourceData)
     | -- The samples to work out next.
       MixNeed { startMs : Float, frames : Int, sampleRate : Int }
+    | -- Time to decode more of the files that are playing, from this wall-clock time (ms) on.
+      MixAhead Float
 
 
 {-| Take a snapshot once the messages since the last one add up to this many bytes.
@@ -425,6 +492,27 @@ appModel model =
 
         Replaying _ _ _ ->
             Nothing
+
+
+{-| Whether what the program keeps is saved, so that there is a disk with LargeData's files.
+-}
+hasDisk : Model model msg -> Bool
+hasDisk model =
+    case model of
+        Running _ (Saving _) _ ->
+            True
+
+        Running _ NotSaving _ ->
+            False
+
+        WaitingForDisk _ ->
+            False
+
+        ReadingSnapshot _ _ ->
+            False
+
+        Replaying _ _ _ ->
+            False
 
 
 init : ( Model model msg, List Effect )

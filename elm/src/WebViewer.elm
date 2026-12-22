@@ -8,7 +8,9 @@ module WebViewer exposing
     , PageImage
     , Picture
     , RequestId(..)
+    , Sound
     , Visit
+    , audio
     , go
     , gotHttpRequest
     , gotPicture
@@ -21,6 +23,7 @@ module WebViewer exposing
     , onKey
     , onTextInput
     , requestIdToString
+    , seek
     , stringToRequestId
     , textBlock
     , urlStyle
@@ -37,18 +40,26 @@ sends. Pictures are PNG and JPEG (Png.elm, Jpeg.elm), fetched once the page is i
 address once, however often the page shows it), decoded in a worker process
 (Workers.elm), as that takes a while, and kept as LargeData.
 
+A link to an MP3 file gets a player: the file stays on the disk, and the audio process
+decodes it as it plays (AudioFile.elm).
+
 -}
 
 import App
 import Array exposing (Array)
+import Audio exposing (Audio)
+import AudioFile exposing (AudioFile)
 import Bytes exposing (Bytes)
 import Color exposing (Color)
 import Coord exposing (Coord)
+import Duration exposing (Duration)
 import Effect
 import Keyboard
 import LargeData exposing (LargeData)
+import Quantity
 import Sprite
 import TextInput
+import Time
 import Ui
 import UiId exposing (UiId)
 import Units
@@ -91,9 +102,21 @@ type Page
     = NoPage
     | Loading String
     | Loaded { url : String, status : Int, html : String, blocks : List WebViewer.Types.Block, article : Maybe { first : Int, count : Int }, images : Array PageImage }
+    | -- A link to a sound file itself.
+      SoundPage Sound
     | Failed { url : String, error : String }
       -- Opened before, but too long ago for its contents to be kept: it is loaded again.
     | Forgotten String
+
+
+{-| A sound file, and where it is: `position` as of `playingSince`, or where it is paused.
+-}
+type alias Sound =
+    { url : String
+    , file : AudioFile
+    , position : Duration
+    , playingSince : Maybe Time.Posix
+    }
 
 
 {-| A picture on a page: where it is from, its alternative text, and how fetching it went.
@@ -166,8 +189,8 @@ onAppOpen _ model =
 
 
 onAppClose : App.Event -> Model -> ( Model, OutMsg )
-onAppClose _ model =
-    ( model, NoOutMsg )
+onAppClose event model =
+    ( pauseShown event.time model, NoOutMsg )
 
 
 {-| A click on one of the app's elements. The Go button loads the address typed in the
@@ -180,10 +203,10 @@ onClick event uiId model =
             goTyped event model
 
         WebViewer.Types.BackButton ->
-            goBack model
+            goBack event.time model
 
         WebViewer.Types.ForwardButton ->
-            goForward model
+            goForward event.time model
 
         WebViewer.Types.ReloadButton ->
             reload model
@@ -206,6 +229,13 @@ onClick event uiId model =
         WebViewer.Types.HtmlViewport _ ->
             ( model, NoOutMsg )
 
+        WebViewer.Types.PlayButton ->
+            ( updatePage model.number (playOrPause event.time) model, NoOutMsg )
+
+        WebViewer.Types.SeekBar ->
+            -- Main moves the sound (`seek`).
+            ( model, NoOutMsg )
+
         WebViewer.Types.PageLink ->
             -- Main opens it (`go`).
             ( model, NoOutMsg )
@@ -217,10 +247,10 @@ and forward, and Ctrl+R loads the page again.
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
     if event.alt && press.key == Keyboard.ArrowLeft then
-        goBack model
+        goBack event.time model
 
     else if event.alt && press.key == Keyboard.ArrowRight then
-        goForward model
+        goForward event.time model
 
     else if event.ctrl && press.key == Keyboard.Character "r" && not press.repeat then
         reload model
@@ -241,7 +271,7 @@ onTextInput _ _ _ model =
 -}
 goTyped : App.Event -> Model -> ( Model, OutMsg )
 goTyped event model =
-    go (Ui.getTextInput urlInputId event.uiState |> .current |> .text) model
+    go event.time (Ui.getTextInput urlInputId event.uiState |> .current |> .text) model
 
 
 urlInputId : UiId
@@ -249,36 +279,37 @@ urlInputId =
     UiId.WebViewer WebViewer.Types.UrlInput
 
 
-goBack : Model -> ( Model, OutMsg )
-goBack model =
+goBack : Maybe Time.Posix -> Model -> ( Model, OutMsg )
+goBack now model =
     case model.back of
         visit :: back ->
-            { model | back = back, forward = remember model model.forward } |> show visit
+            { model | back = back, forward = remember now model model.forward } |> show visit
 
         [] ->
             ( model, NoOutMsg )
 
 
-goForward : Model -> ( Model, OutMsg )
-goForward model =
+goForward : Maybe Time.Posix -> Model -> ( Model, OutMsg )
+goForward now model =
     case model.forward of
         visit :: forward ->
-            { model | back = remember model model.back, forward = forward } |> show visit
+            { model | back = remember now model model.back, forward = forward } |> show visit
 
         [] ->
             ( model, NoOutMsg )
 
 
-{-| The page shown, added to the ones to go back (or forward) to.
+{-| The page shown, added to the ones to go back (or forward) to. A sound playing on it is
+paused.
 -}
-remember : Model -> List Visit -> List Visit
-remember model visits =
+remember : Maybe Time.Posix -> Model -> List Visit -> List Visit
+remember now model visits =
     case model.page of
         NoPage ->
             visits
 
         _ ->
-            { number = model.number, page = model.page }
+            { number = model.number, page = (pauseShown now model).page }
                 :: List.indexedMap
                     (\index visit ->
                         if index < maxKeptPages - 1 then
@@ -353,6 +384,9 @@ pageUrl page =
         Loaded { url } ->
             Just url
 
+        SoundPage { url } ->
+            Just url
+
         Failed { url } ->
             Just url
 
@@ -406,11 +440,11 @@ stringToRequestId parts =
 {-| Opens what was typed in the address box, or the address of a link, after the page
 shown.
 -}
-go : String -> Model -> ( Model, OutMsg )
-go typed model =
+go : Maybe Time.Posix -> String -> Model -> ( Model, OutMsg )
+go now typed model =
     case normaliseUrl typed of
         Just url ->
-            load url { model | back = remember model model.back, forward = [] }
+            load url { model | back = remember now model model.back, forward = [] }
 
         Nothing ->
             ( model, NoOutMsg )
@@ -487,6 +521,17 @@ gotPage count url result =
                 , [ Decode (ImageRequest count 0) data.body ]
                 )
 
+            else if AudioFile.isSoundFile data.body then
+                -- A link to a sound file itself.
+                ( case AudioFile.fromBytes data.body of
+                    Ok file ->
+                        SoundPage { url = url, file = file, position = Quantity.zero, playingSince = Nothing }
+
+                    Err error ->
+                        Failed { url = url, error = "This can't be played: " ++ error ++ "." }
+                , []
+                )
+
             else
                 case Effect.bodyToString data.body of
                     Just html ->
@@ -522,7 +567,7 @@ gotPage count url result =
                         )
 
                     Nothing ->
-                        ( Failed { url = url, error = "The page isn't text (" ++ String.fromInt data.status ++ ")." }
+                        ( Failed { url = url, error = "The page isn't text, a picture or an MP3 file (" ++ String.fromInt data.status ++ ")." }
                         , []
                         )
 
@@ -587,6 +632,9 @@ setImage index state page =
         Loading _ ->
             page
 
+        SoundPage _ ->
+            page
+
         Failed _ ->
             page
 
@@ -608,6 +656,140 @@ fetchedImage result =
 
         Err error ->
             Err (Effect.httpErrorToString error)
+
+
+
+-- SOUND
+
+
+{-| What the viewer plays (`Persist.Config`'s `audio`): the sound file shown, while it plays.
+-}
+audio : Model -> Audio
+audio model =
+    case model.page of
+        SoundPage sound ->
+            case sound.playingSince of
+                Just since ->
+                    Audio.audioWithConfig { loop = Nothing, startAt = sound.position } (Audio.fromFile sound.file) since
+
+                Nothing ->
+                    Audio.silence
+
+        NoPage ->
+            Audio.silence
+
+        Loading _ ->
+            Audio.silence
+
+        Loaded _ ->
+            Audio.silence
+
+        Failed _ ->
+            Audio.silence
+
+        Forgotten _ ->
+            Audio.silence
+
+
+{-| How far into the sound it is: no further than its end, which it stays at.
+-}
+positionAt : Maybe Time.Posix -> Sound -> Duration
+positionAt maybeNow sound =
+    case sound.playingSince of
+        Just since ->
+            case maybeNow of
+                Just now ->
+                    Duration.from since now
+                        |> Quantity.max Quantity.zero
+                        |> Quantity.plus sound.position
+                        |> Quantity.min (AudioFile.duration sound.file)
+
+                Nothing ->
+                    sound.position
+
+        Nothing ->
+            sound.position
+
+
+{-| Playing, and not past its end yet.
+-}
+isPlaying : Maybe Time.Posix -> Sound -> Bool
+isPlaying now sound =
+    sound.playingSince /= Nothing && (positionAt now sound |> Quantity.lessThan (AudioFile.duration sound.file))
+
+
+{-| The Play button was pressed. After the end, the sound plays from the start again.
+-}
+playOrPause : Maybe Time.Posix -> Page -> Page
+playOrPause now =
+    updateSound
+        (\sound ->
+            if isPlaying now sound then
+                pause now sound
+
+            else if positionAt now sound |> Quantity.lessThan (AudioFile.duration sound.file) then
+                { sound | playingSince = now }
+
+            else
+                { sound | position = Quantity.zero, playingSince = now }
+        )
+
+
+pause : Maybe Time.Posix -> Sound -> Sound
+pause now sound =
+    { sound | position = positionAt now sound, playingSince = Nothing }
+
+
+{-| Pauses the sound shown, if there is one: the page is about to be left.
+-}
+pauseShown : Maybe Time.Posix -> Model -> Model
+pauseShown now model =
+    { model | page = updateSound (pause now) model.page }
+
+
+{-| A press on the seek bar, `x` UI pixels along its `width`: the sound goes there, and goes on
+playing if it was.
+-}
+seek : Maybe Time.Posix -> { width : Int, x : Int } -> Model -> Model
+seek now { width, x } model =
+    updatePage
+        model.number
+        (updateSound
+            (\sound ->
+                { sound
+                    | position = Quantity.multiplyBy (clamp 0 1 (toFloat x / toFloat (max 1 width))) (AudioFile.duration sound.file)
+                    , playingSince =
+                        if isPlaying now sound then
+                            now
+
+                        else
+                            Nothing
+                }
+            )
+        )
+        model
+
+
+updateSound : (Sound -> Sound) -> Page -> Page
+updateSound change page =
+    case page of
+        SoundPage sound ->
+            SoundPage (change sound)
+
+        NoPage ->
+            page
+
+        Loading _ ->
+            page
+
+        Loaded _ ->
+            page
+
+        Failed _ ->
+            page
+
+        Forgotten _ ->
+            page
 
 
 
@@ -648,8 +830,8 @@ urlStyle windowSize =
     }
 
 
-view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp lazyCache windowSize model =
+view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
+view closeApp lazyCache windowSize now model =
     let
         modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.TargetSize -> Ui.Element UiId
         modeButton id mode label =
@@ -682,7 +864,7 @@ view closeApp lazyCache windowSize model =
                 , modeButton WebViewer.Types.HtmlModeButton HtmlMode "HTML"
                 , statusText model.page
                 ]
-            , content lazyCache model
+            , content lazyCache now model
             ]
         )
         { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
@@ -725,6 +907,9 @@ statusText page =
         Loading _ ->
             dim "Loading..."
 
+        SoundPage _ ->
+            Ui.fixed2 Ui.empty
+
         Failed _ ->
             Ui.fixed2 Ui.empty
 
@@ -737,8 +922,8 @@ statusText page =
 
 {-| The page, in a viewport of its own for each page and mode.
 -}
-content : Ui.LazyCache UiId -> Model -> Ui.TargetSize -> Ui.Element UiId
-content lazyCache model =
+content : Ui.LazyCache UiId -> Maybe Time.Posix -> Model -> Ui.TargetSize -> Ui.Element UiId
+content lazyCache now model =
     Ui.viewport2
         (UiId.WebViewer
             (case model.mode of
@@ -761,6 +946,9 @@ content lazyCache model =
 
             Forgotten _ ->
                 Ui.fixed2 Ui.empty
+
+            SoundPage sound ->
+                viewSound now sound
 
             Failed { error } ->
                 Ui.colorText2 Color.errorColor error
@@ -797,6 +985,96 @@ content lazyCache model =
                             Sprite.Small
                             [ { text = page.html, color = Color.textColor, font = Sprite.Mono, decorations = [], link = Nothing } ]
         )
+
+
+{-| The player for a sound file: its name, a Play button, and a bar showing how far it is.
+-}
+viewSound : Maybe Time.Posix -> Sound -> Ui.TargetSize -> Ui.Element UiId
+viewSound now sound target =
+    let
+        length : Duration
+        length =
+            AudioFile.duration sound.file
+
+        position : Duration
+        position =
+            positionAt now sound
+
+        width : Int
+        width =
+            Maybe.withDefault 400 target.width
+    in
+    Ui.column
+        gap
+        [ wrapped width Color.textColor (Sprite.Sans Sprite.Bold) (fileName sound.url)
+        , Ui.row
+            gap
+            [ Ui.button
+                { id = UiId.WebViewer WebViewer.Types.PlayButton, pad = Ui.padXY 6 0 }
+                (Ui.text
+                    (if isPlaying now sound then
+                        "Pause"
+
+                     else
+                        "Play"
+                    )
+                )
+            , Ui.colorText Color.dimTextColor (clock position ++ " / " ++ clock length)
+            ]
+        , seekBar width (Quantity.ratio position (Quantity.max (Duration.milliseconds 1) length))
+        ]
+
+
+{-| A bar filled as far as the sound has played. A press on it moves the sound there.
+-}
+seekBar : Int -> Float -> Ui.Element UiId
+seekBar width played =
+    let
+        height : Int
+        height =
+            12
+
+        part : Color -> Int -> List (Sprite.Triangle Units.UiPixels)
+        part color partWidth =
+            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = Coord.xy width height } Coord.origin (Coord.xy partWidth height)
+    in
+    Ui.elWithId (UiId.WebViewer WebViewer.Types.SeekBar)
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (Ui.triangles
+            { size = Coord.xy width height
+            , triangles =
+                part (Color.soundSeekBarColor False) width
+                    ++ part (Color.soundSeekBarColor True) (round (toFloat width * played))
+            }
+        )
+
+
+{-| Minutes and seconds: 1:05
+-}
+clock : Duration -> String
+clock duration =
+    let
+        seconds : Int
+        seconds =
+            floor (Duration.inSeconds duration)
+    in
+    String.fromInt (seconds // 60) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 seconds))
+
+
+{-| The last part of an address, as in "song.mp3".
+-}
+fileName : String -> String
+fileName url =
+    let
+        path : String
+        path =
+            String.split "?" url |> List.head |> Maybe.withDefault url
+
+        name : String
+        name =
+            String.split "/" path |> List.reverse |> List.head |> Maybe.withDefault url
+    in
+    String.replace "%20" " " name
 
 
 wrapped : Int -> Color -> Sprite.Font -> String -> Ui.Element id

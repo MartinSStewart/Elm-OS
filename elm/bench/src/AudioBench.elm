@@ -87,6 +87,16 @@ mixes =
     ]
 
 
+samples : Audio.Source -> Maybe Audio.SourceData
+samples source =
+    case Audio.sourceContents source of
+        Audio.Samples data ->
+            Just data
+
+        Audio.File _ ->
+            Nothing
+
+
 bench : ( String, Audio ) -> Task Never ()
 bench ( name, audio ) =
     let
@@ -95,7 +105,7 @@ bench ( name, audio ) =
 
         mixer : AudioMix.Mixer
         mixer =
-            AudioMix.setGraph voices (List.map Audio.sourceData (Dict.values sources)) AudioMix.init
+            AudioMix.setGraph { voices = voices, files = [] } (List.filterMap samples (Dict.values sources)) AudioMix.init
 
         chunk : Int -> Task Never ( Int, Int )
         chunk i =
@@ -103,7 +113,7 @@ bench ( name, audio ) =
                 |> Task.andThen
                     (\t0 ->
                         let
-                            out =
+                            ( out, _ ) =
                                 AudioMix.mix { startMs = toFloat i * 10, frames = frames, sampleRate = 48000 } mixer
                         in
                         Time.now |> Task.map (\t1 -> ( Time.posixToMillis t1 - Time.posixToMillis t0, Bytes.width out ))

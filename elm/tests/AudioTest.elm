@@ -41,9 +41,20 @@ play audio startMs frames =
             Audio.voices audio
     in
     AudioMix.init
-        |> AudioMix.setGraph voices (List.map Audio.sourceData (Dict.values sources))
+        |> AudioMix.setGraph { voices = voices, files = [] } (List.map sourceData (Dict.values sources))
         |> AudioMix.mix { startMs = startMs, frames = frames, sampleRate = 1000 }
+        |> Tuple.first
         |> left frames
+
+
+sourceData : Audio.Source -> Audio.SourceData
+sourceData source =
+    case Audio.sourceContents source of
+        Audio.Samples data ->
+            data
+
+        Audio.File _ ->
+            { id = 0, sampleRate = 0, channels = 0, samples = Bytes.Encode.encode (Bytes.Encode.sequence []) }
 
 
 left : Int -> Bytes -> List Int
@@ -172,12 +183,13 @@ suite =
                                 ]
                             )
                 in
-                AudioMix.decodeGraph (AudioMix.encodeGraph voices) |> Expect.equal (Just voices)
+                AudioMix.decodeGraph (AudioMix.encodeGraph { onDisk = False } { voices = voices, files = [] })
+                    |> Expect.equal (Just { voices = voices, files = [] })
             )
         , Test.test "sources no voice plays are dropped"
             (\() ->
                 AudioMix.init
-                    |> AudioMix.setGraph [] [ Audio.sourceData half ]
+                    |> AudioMix.setGraph { voices = [], files = [] } [ sourceData half ]
                     |> .sources
                     |> Dict.size
                     |> Expect.equal 0
@@ -186,7 +198,7 @@ suite =
             (\() ->
                 case Audio.fromWav (wav 8000 2 [ 1, -1, 2, -2 ]) of
                     Ok source ->
-                        Audio.sourceData source
+                        sourceData source
                             |> (\data -> ( data.sampleRate, data.channels, Bytes.width data.samples ))
                             |> Expect.equal ( 8000, 2, 8 )
 
@@ -197,7 +209,7 @@ suite =
             (\() -> Audio.fromWav (Bytes.Encode.encode (Bytes.Encode.string "hello")) |> Expect.err)
         , Test.test "the same samples get the same id, and others another"
             (\() ->
-                [ Audio.sourceData half |> .id, Audio.sourceData (Audio.fromSamples 1000 (List.repeat 100 0.5)) |> .id, Audio.sourceData ramp |> .id ]
+                [ sourceData half |> .id, sourceData (Audio.fromSamples 1000 (List.repeat 100 0.5)) |> .id, sourceData ramp |> .id ]
                     |> (\ids -> ( List.head ids == List.head (List.drop 1 ids), List.head ids == List.head (List.drop 2 ids) ))
                     |> Expect.equal ( True, False )
             )

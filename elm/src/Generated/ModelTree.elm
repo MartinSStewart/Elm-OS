@@ -9332,6 +9332,9 @@ tree_WebViewer_Page put value =
         WebViewer.Loaded _ ->
             ModelTree.variant "Loaded" 1 (args_WebViewer_Page put value) names_WebViewer_Page (choose_WebViewer_Page put)
 
+        WebViewer.SoundPage _ ->
+            ModelTree.variant "SoundPage" 1 (args_WebViewer_Page put value) names_WebViewer_Page (choose_WebViewer_Page put)
+
         WebViewer.Failed _ ->
             ModelTree.variant "Failed" 1 (args_WebViewer_Page put value) names_WebViewer_Page (choose_WebViewer_Page put)
 
@@ -9349,6 +9352,9 @@ args_WebViewer_Page put value i =
 
         WebViewer.Loaded a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "status", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | status = x1 })) value1.status ), ( "html", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | html = x1 })) value1.html ), ( "blocks", \() -> ModelTree.list tree_WebViewer_Types_Block (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | blocks = x1 })) value1.blocks ), ( "article", \() -> ModelTree.maybe (\put2 value2 -> ModelTree.fields [ ( "first", \() -> ModelTree.int (ModelTree.Put (\x2 -> ModelTree.apply put2 { value2 | first = x2 })) value2.first ), ( "count", \() -> ModelTree.int (ModelTree.Put (\x2 -> ModelTree.apply put2 { value2 | count = x2 })) value2.count ) ]) (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | article = x1 })) value1.article ), ( "images", \() -> ModelTree.array tree_WebViewer_PageImage (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | images = x1 })) value1.images ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Loaded new))) a0
+
+        WebViewer.SoundPage a0 ->
+            tree_WebViewer_Sound (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.SoundPage new))) a0
 
         WebViewer.Failed a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "error", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | error = x1 })) value1.error ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Failed new))) a0
@@ -9384,6 +9390,25 @@ field_WebViewer_PageImage put value i =
 
 tree_WebViewer_Picture put value =
     tree_WebViewer_Picture_Picture put value
+
+
+tree_WebViewer_Sound put value =
+    ModelTree.record [ "url", "file", "position", "playingSince" ] (field_WebViewer_Sound put value)
+
+
+field_WebViewer_Sound put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+        1 ->
+            ModelTree.opaqueTree "AudioFile.AudioFile" (ModelTree.Put (\x -> ModelTree.apply put { value | file = x })) value.file
+
+        2 ->
+            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+        _ ->
+            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
 
 
 tree_WebViewer_Visit put value =
@@ -9558,6 +9583,12 @@ tree_WebViewer_Types_UiId put value =
         WebViewer.Types.HtmlModeButton ->
             ModelTree.variant "HtmlModeButton" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
+        WebViewer.Types.PlayButton ->
+            ModelTree.variant "PlayButton" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+
+        WebViewer.Types.SeekBar ->
+            ModelTree.variant "SeekBar" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+
         WebViewer.Types.TextViewport _ ->
             ModelTree.variant "TextViewport" 1 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
@@ -9594,6 +9625,12 @@ args_WebViewer_Types_UiId put value i =
         WebViewer.Types.HtmlModeButton ->
             ModelTree.noChild i
 
+        WebViewer.Types.PlayButton ->
+            ModelTree.noChild i
+
+        WebViewer.Types.SeekBar ->
+            ModelTree.noChild i
+
         WebViewer.Types.TextViewport a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Types.TextViewport new))) a0
 
@@ -9613,6 +9650,8 @@ names_WebViewer_Types_UiId =
     , "ArticleModeButton"
     , "TextModeButton"
     , "HtmlModeButton"
+    , "PlayButton"
+    , "SeekBar"
     , "PageLink"
     ]
 
@@ -9642,6 +9681,12 @@ choose_WebViewer_Types_UiId put i =
 
         7 ->
             ModelTree.apply put WebViewer.Types.HtmlModeButton
+
+        8 ->
+            ModelTree.apply put WebViewer.Types.PlayButton
+
+        9 ->
+            ModelTree.apply put WebViewer.Types.SeekBar
 
         _ ->
             ModelTree.apply put WebViewer.Types.PageLink

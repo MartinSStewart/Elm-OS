@@ -62,6 +62,7 @@ module Color exposing
     , scrollbarErrorMarkColor
     , scrollbarMarkColor
     , selectionColor
+    , soundSeekBarColor
     , successColor
     , textColor
     , toInt
@@ -187,6 +188,17 @@ recordingBackgroundColor =
 -}
 recordingSeekBarColor : Bool -> Color
 recordingSeekBarColor played =
+    if played then
+        highlightColor
+
+    else
+        fillColor2
+
+
+{-| The bar that shows how far into a sound file the web viewer is: the part played, and the rest.
+-}
+soundSeekBarColor : Bool -> Color
+soundSeekBarColor played =
     if played then
         highlightColor
 

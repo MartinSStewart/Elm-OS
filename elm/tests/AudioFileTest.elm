@@ -1,0 +1,116 @@
+module AudioFileTest exposing (suite)
+
+import Audio
+import AudioFile exposing (AudioFile)
+import AudioMix
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Bytes.Encode
+import Duration
+import Expect
+import LargeData
+import Test exposing (Test)
+import Time
+import ToneMp3
+
+
+suite : Test
+suite =
+    Test.describe "AudioFile"
+        [ Test.test "an MP3 file's length leaves out the silence its encoder put around it"
+            (\_ -> tone |> Result.map (\file -> Duration.inMilliseconds (AudioFile.duration file)) |> Expect.equal (Ok 1000))
+        , Test.test "it plays with the samples ffmpeg decodes it to"
+            (\_ ->
+                Result.map (\file -> play 0 8000 file |> pick [ 0, 1, 10, 1000, 4001, 7990 ]) tone
+                    |> expectNear [ 1502, 5829, -4914, 3, 5271, 4671 ]
+            )
+        , Test.test "started from the middle, it has the same samples as when it got there from the start"
+            (\_ ->
+                Result.map (play 500 100) tone
+                    |> Expect.equal (Result.map (\file -> play 0 8000 file |> List.drop 4000 |> List.take 100) tone)
+            )
+        , Test.test "after its end it is silent"
+            (\_ -> Result.map (play 1000 100) tone |> Expect.equal (Ok (List.repeat 100 0)))
+        , Test.test "a file cut short plays up to there"
+            (\_ ->
+                AudioFile.fromBytes (LargeData.set (firstBytes 800 ToneMp3.bytes))
+                    |> Result.map (\file -> play 0 1010 file |> pick [ 0, 1, 10, 1000 ])
+                    |> expectNear [ 1502, 5829, -4914, 3 ]
+            )
+        , Test.test "text isn't an MP3 file"
+            (\_ ->
+                AudioFile.fromBytes (LargeData.set (Bytes.Encode.encode (Bytes.Encode.string (String.repeat 500 "Not a song. "))))
+                    |> Result.map AudioFile.duration
+                    |> Expect.err
+            )
+        ]
+
+
+{-| The left channel of `count` samples at 8,000 Hz from `startMs` into the file, as the
+audio process plays it: the description goes there as bytes.
+-}
+play : Float -> Int -> AudioFile -> List Int
+play startMs count file =
+    let
+        ( voices, _ ) =
+            Audio.voices
+                (Audio.audioWithConfig
+                    { loop = Nothing, startAt = Duration.milliseconds startMs }
+                    (Audio.fromFile file)
+                    (Time.millisToPosix 1800000000000)
+                )
+    in
+    case AudioMix.decodeGraph (AudioMix.encodeGraph { onDisk = False } { voices = voices, files = [ file ] }) of
+        Just graph ->
+            AudioMix.init
+                |> AudioMix.setGraph graph []
+                |> AudioMix.mix { startMs = 1800000000000, frames = count, sampleRate = 8000 }
+                |> Tuple.first
+                |> Bytes.Decode.decode (Bytes.Decode.loop ( count, [] ) leftSamples)
+                |> Maybe.withDefault []
+
+        Nothing ->
+            []
+
+
+leftSamples : ( Int, List Int ) -> Bytes.Decode.Decoder (Bytes.Decode.Step ( Int, List Int ) (List Int))
+leftSamples ( remaining, samples ) =
+    if remaining <= 0 then
+        Bytes.Decode.succeed (Bytes.Decode.Done (List.reverse samples))
+
+    else
+        Bytes.Decode.map2
+            (\sample _ -> Bytes.Decode.Loop ( remaining - 1, sample :: samples ))
+            (Bytes.Decode.signedInt16 Bytes.LE)
+            (Bytes.Decode.signedInt16 Bytes.LE)
+
+
+pick : List Int -> List Int -> List Int
+pick indexes samples =
+    List.filterMap (\index -> List.drop index samples |> List.head) indexes
+
+
+{-| Each within 1 of these, as programs round samples differently.
+-}
+expectNear : List Int -> Result String (List Int) -> Expect.Expectation
+expectNear expected result =
+    case result of
+        Ok samples ->
+            if List.length samples == List.length expected && List.all (\difference -> abs difference <= 1) (List.map2 (-) samples expected) then
+                Expect.pass
+
+            else
+                Expect.equal expected samples
+
+        Err error ->
+            Expect.fail error
+
+
+firstBytes : Int -> Bytes -> Bytes
+firstBytes count bytes =
+    Bytes.Decode.decode (Bytes.Decode.bytes count) bytes |> Maybe.withDefault bytes
+
+
+tone : Result String AudioFile
+tone =
+    AudioFile.fromBytes (LargeData.set ToneMp3.bytes)
