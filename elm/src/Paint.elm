@@ -208,6 +208,13 @@ boxSize windowSize =
         (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title UiId.DummyId init 1000)) - gap))
 
 
+{-| Where the box the canvas is seen through is in the window (see `boxSize`).
+-}
+boxTopLeft : Coord Units.UiPixels
+boxTopLeft =
+    Coord.xy (8 + sidebarWidth + gap) (8 + Coord.yRaw (Ui.size (title UiId.DummyId init 1000)) + gap)
+
+
 {-| The canvas sizes to pick from, in chunks across and down. The canvas takes 4 bytes a
 pixel, in memory and in each snapshot, for the chunks that aren't the same as another
 (`pixels`), so the biggest is about 9 MB when every chunk has been drawn on.
@@ -1530,10 +1537,11 @@ title closeApp model width =
 
 
 {-| The window: the title, and under it the sidebar and the canvas, which has all the
-space that's left.
+space that's left. `mouse` is where the mouse is in the window, if it is over it: the canvas
+shows what the brush would paint there.
 -}
-view : UiId -> Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
-view closeApp windowSize usages model =
+view : UiId -> Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
+view closeApp windowSize mouse usages model =
     let
         box =
             boxSize windowSize
@@ -1548,14 +1556,14 @@ view closeApp windowSize usages model =
                     picker box model
 
                   else
-                    canvasView box model
+                    canvasView box (Maybe.map (Coord.minus boxTopLeft) mouse) model
                 ]
             ]
         )
 
 
-canvasView : Coord Units.UiPixels -> Model -> Ui.Element UiId
-canvasView box model =
+canvasView : Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Model -> Ui.Element UiId
+canvasView box mouse model =
     let
         width =
             Coord.xRaw box
@@ -1581,8 +1589,102 @@ canvasView box model =
                                     Sprite.Linear
                                 )
                        )
+                    ++ (case mouse of
+                            Just at ->
+                                if model.pickingColor || model.panning || model.slider /= Nothing then
+                                    []
+
+                                else
+                                    brushOutline at model
+                                        |> Sprite.clipTo { left = 0, top = 0, right = toFloat width, bottom = toFloat height }
+
+                            Nothing ->
+                                []
+                       )
             }
         )
+
+
+{-| A line around the pixels the brush paints with the mouse at this point of the box (for the fill
+tool, around how far it reaches), white between black so that it shows on any colour. Nothing
+when that is so small that the line would hide it.
+-}
+brushOutline : Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
+brushOutline mouse model =
+    let
+        -- The radius, and the square of how far a pixel in reach can be (as `paintChunk` and
+        -- `fillAround` have it).
+        ( r, limit ) =
+            case model.tool of
+                Paint.Types.Pen ->
+                    ( model.brush, model.brush * model.brush + model.brush )
+
+                Paint.Types.Fill ->
+                    ( fillRadius model, fillRadius model * fillRadius model )
+
+        ( cx, cy ) =
+            canvasPoint model (Coord.toTuple mouse |> Tuple.mapBoth toFloat toFloat)
+                |> Tuple.mapBoth floor floor
+
+        -- How far the brush reaches to each side in the row this far from its middle, or -1
+        -- above and below it.
+        reach dy =
+            if abs dy > r then
+                -1
+
+            else
+                floor (sqrt (toFloat (limit - dy * dy)))
+
+        toBoxX x =
+            toFloat (round (Tuple.first model.offset + toFloat x * model.zoom))
+
+        toBoxY y =
+            toFloat (round (Tuple.second model.offset + toFloat y * model.zoom))
+
+        -- Lines along the edges of pixels, from one corner of a pixel to another.
+        edge x1 y1 x2 y2 =
+            { left = toBoxX x1, top = toBoxY y1, right = toBoxX x2, bottom = toBoxY y2 }
+
+        -- The sides of a row, and where it or the row above it reaches further than the other.
+        rowEdges dy =
+            let
+                here =
+                    reach dy
+
+                above =
+                    reach (dy - 1)
+
+                y =
+                    cy + dy
+
+                sides =
+                    if here < 0 then
+                        []
+
+                    else
+                        [ edge (cx - here) y (cx - here) (y + 1), edge (cx + here + 1) y (cx + here + 1) (y + 1) ]
+            in
+            if here == above then
+                sides
+
+            else
+                edge (cx - max here above) y (cx - min here above) y
+                    :: edge (cx + min here above + 1) y (cx + max here above + 1) y
+                    :: sides
+
+        edges =
+            List.concatMap rowEdges (List.range -r (r + 1))
+
+        thick n color { left, top, right, bottom } =
+            [ Sprite.triangle color ( left - n, top - n ) ( right + n + 1, top - n ) ( right + n + 1, bottom + n + 1 )
+            , Sprite.triangle color ( left - n, top - n ) ( right + n + 1, bottom + n + 1 ) ( left - n, bottom + n + 1 )
+            ]
+    in
+    if toFloat (2 * r + 1) * model.zoom < 6 then
+        []
+
+    else
+        List.concatMap (thick 1 Color.black) edges ++ List.concatMap (thick 0 Color.white) edges
 
 
 {-| Grey squares, the same size at every zoom, where the canvas is in the box: they show
@@ -1972,7 +2074,7 @@ brushButton model radius =
         (radius == model.brush)
         (Ui.triangles
             { size = Coord.xy swatchSize swatchSize
-            , triangles = Sprite.circle Color.textColor 1 ( s / 2, s / 2 ) (min (s / 2) (toFloat radius + 0.5))
+            , triangles = Sprite.circle Color.textColor 1 ( s / 2, s / 2 ) (clamp 1 (s / 2) (toFloat radius + 0.5))
             }
         )
 

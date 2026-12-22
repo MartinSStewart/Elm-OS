@@ -1,4 +1,4 @@
-module Bounds exposing (Bounds, fromTopLeftAndSize, intersection, shrink)
+module Bounds exposing (Bounds, contains, fromTopLeftAndSize, intersection, shrink)
 
 import Coord exposing (Coord)
 import Quantity exposing (Quantity)
@@ -6,6 +6,16 @@ import Quantity exposing (Quantity)
 
 type alias Bounds units =
     { topLeft : Coord units, bottomRight : Coord units }
+
+
+{-| Whether a point (a pixel) is in it.
+-}
+contains : Coord units -> Bounds units -> Bool
+contains point { topLeft, bottomRight } =
+    (Coord.xRaw point >= Coord.xRaw topLeft)
+        && (Coord.yRaw point >= Coord.yRaw topLeft)
+        && (Coord.xRaw point < Coord.xRaw bottomRight)
+        && (Coord.yRaw point < Coord.yRaw bottomRight)
 
 
 intersection : Bounds units -> Bounds units -> Maybe (Bounds units)

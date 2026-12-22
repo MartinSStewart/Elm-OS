@@ -3540,6 +3540,29 @@ appUiSize app model =
             Display.uiSize display
 
 
+{-| Where the mouse is in an app's window, in UI pixels from its top left corner, if it is over it.
+-}
+mouseInWindow : UiId.App -> Model -> Maybe (Coord Units.UiPixels)
+mouseInWindow app model =
+    let
+        display : Display
+        display =
+            mouseDisplay model
+
+        mouse : Coord Units.UiPixels
+        mouse =
+            uiMouse model
+    in
+    if model.showAppList then
+        -- The list of apps is over the windows.
+        Nothing
+
+    else
+        List.filter (\( windowApp, bounds ) -> windowApp == app && Bounds.contains mouse bounds) (windows model display)
+            |> List.head
+            |> Maybe.map (\( _, bounds ) -> Coord.minus bounds.topLeft mouse)
+
+
 {-| Device pixels per UI pixel where the mouse is: the cursor's size, and how far the
 mouse moves it.
 -}
@@ -4865,7 +4888,7 @@ appConfig app model =
 
         UiId.PaintApp ->
             { name = "Paint"
-            , view = \size -> Paint.view closeButton size (shownUsages Drawing.Painted model) model.paint
+            , view = \size -> Paint.view closeButton size (mouseInWindow UiId.PaintApp model) (shownUsages Drawing.Painted model) model.paint
             , limits = Paint.limits
             }
 
