@@ -11916,9 +11916,6 @@ tree_UiId_UiId put value =
         UiId.SavePictureButton _ ->
             ModelTree.variant "SavePictureButton" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
-        UiId.ZoomPictureButton _ ->
-            ModelTree.variant "ZoomPictureButton" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
-
         UiId.PictureZoomOverlay ->
             ModelTree.variant "PictureZoomOverlay" 0 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
@@ -12064,13 +12061,10 @@ args_UiId_UiId put value i =
             tree_Syncthing_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Syncthing new))) a0
 
         UiId.SaveablePicture a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (UiId.SaveablePicture new))) a0
+            (\put1 value1 -> ModelTree.fields [ ( "address", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | address = x1 })) value1.address ), ( "description", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | description = x1 })) value1.description ) ]) (ModelTree.Put (\new -> ModelTree.apply put (UiId.SaveablePicture new))) a0
 
         UiId.SavePictureButton a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "address", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | address = x1 })) value1.address ), ( "description", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | description = x1 })) value1.description ) ]) (ModelTree.Put (\new -> ModelTree.apply put (UiId.SavePictureButton new))) a0
-
-        UiId.ZoomPictureButton a0 ->
-            (\put1 value1 -> ModelTree.fields [ ( "address", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | address = x1 })) value1.address ), ( "description", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | description = x1 })) value1.description ) ]) (ModelTree.Put (\new -> ModelTree.apply put (UiId.ZoomPictureButton new))) a0
 
         UiId.PictureZoomOverlay ->
             ModelTree.noChild i

@@ -86,11 +86,10 @@ type UiId
     | Spreadsheet Spreadsheet.Types.UiId
     | Syncthing Syncthing.Types.UiId
       -- A picture that can be saved, and its Save button, by the address it is shown from
-      -- (SavedPictures.saveable).
-    | SaveablePicture String
+      -- A web picture, which a click zooms, and its Save button (SavedPictures.saveable).
+    | SaveablePicture { address : String, description : String }
     | SavePictureButton { address : String, description : String }
-      -- A large one's Zoom button, and what a zoomed picture covers a window with (PictureZoom.elm).
-    | ZoomPictureButton { address : String, description : String }
+      -- What a zoomed picture covers a window with (PictureZoom.elm).
     | PictureZoomOverlay
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int

@@ -1157,7 +1157,7 @@ pictureView savedPictures title pictures ( boxWidth, boxHeight ) picture target 
         Just (PictureLoaded data) ->
             Ui.fixed2
                 (fitImage ( min boxWidth (Maybe.withDefault boxWidth target.width), boxHeight ) (LargeData.get data)
-                    |> SavedPictures.saveable savedPictures { address = picture.url, description = title } (LargeData.get data)
+                    |> SavedPictures.saveable savedPictures { address = picture.url, description = title }
                 )
                 target
 

@@ -1113,7 +1113,7 @@ pictureView savedPictures pictures ( boxWidth, boxHeight ) picture target =
         Just (PictureLoaded data) ->
             Ui.fixed2
                 (fitImage ( width, boxHeight ) (LargeData.get data)
-                    |> SavedPictures.saveable savedPictures { address = picture.url, description = picture.alt } (LargeData.get data)
+                    |> SavedPictures.saveable savedPictures { address = picture.url, description = picture.alt }
                 )
                 target
 

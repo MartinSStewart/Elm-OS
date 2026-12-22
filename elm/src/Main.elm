@@ -2779,14 +2779,11 @@ click model id =
         UiId.Syncthing appId ->
             elementApp (syncthingApp model) Clicked appId model
 
-        UiId.SaveablePicture _ ->
-            ( model, [] )
+        UiId.SaveablePicture source ->
+            clickZoom source model
 
         UiId.SavePictureButton source ->
             clickSave source model
-
-        UiId.ZoomPictureButton source ->
-            clickZoom source model
 
         UiId.PictureZoomOverlay ->
             ( model, [] )
@@ -2979,9 +2976,6 @@ textChanged id text model =
             ( model, [] )
 
         UiId.SavePictureButton _ ->
-            ( model, [] )
-
-        UiId.ZoomPictureButton _ ->
             ( model, [] )
 
         UiId.PictureZoomOverlay ->
@@ -3274,9 +3268,6 @@ appOf id =
         UiId.SavePictureButton _ ->
             Nothing
 
-        UiId.ZoomPictureButton _ ->
-            Nothing
-
         UiId.PictureZoomOverlay ->
             Nothing
 
@@ -3398,7 +3389,7 @@ clickSave source model =
             ( { model | savedPictures = savedPictures }, List.map savedPicturesEffect effects )
 
 
-{-| The Zoom button on a large picture (SavedPictures.saveable): it fills the window it is in.
+{-| A click on a picture (SavedPictures.saveable): it fills the window it is in.
 -}
 clickZoom : { address : String, description : String } -> Model -> ( Model, List Effect )
 clickZoom source model =
@@ -4554,9 +4545,6 @@ dragSelect focus mouse position model =
         UiId.SavePictureButton _ ->
             model
 
-        UiId.ZoomPictureButton _ ->
-            model
-
         UiId.PictureZoomOverlay ->
             model
 
@@ -4624,7 +4612,18 @@ cursorShape model uis =
         else
             case List.filter (\( d, _ ) -> d.id == display.id) uis of
                 ( _, ui ) :: _ ->
-                    Ui.cursorAt model.uiState (uiMouseOn display (mousePosition model)) ui
+                    let
+                        mouse : Coord Units.UiPixels
+                        mouse =
+                            uiMouseOn display (mousePosition model)
+                    in
+                    case Ui.hoverIdOnly model.uiState mouse ui of
+                        ( UiId.SaveablePicture _, _ ) :: _ ->
+                            -- A click zooms it.
+                            Cursor.Pointer
+
+                        _ ->
+                            Ui.cursorAt model.uiState mouse ui
 
                 [] ->
                     Cursor.Arrow

@@ -18,7 +18,7 @@ module SavedPictures exposing
     )
 
 {-| Saving pictures shown in the web viewer and the other apps that show the web's. Each has a
-Save button while the mouse is over it (`saveable`), which works the same in every app: Main has
+Save button while the mouse is over it, and zooms when clicked (`saveable`), which works the same in every app: Main has
 the clicks and what is being saved (`Model`), and the pictures saved go in the Media viewer's list.
 
 Saving fetches the picture's file again rather than keeping what the app shows, which is shrunk
@@ -371,74 +371,34 @@ decodePercent text =
 -- VIEW
 
 
-{-| A picture from this address, with a Save button in its top right corner while the mouse is
-over it. Not on one too small to hold the button, such as an icon. A large one, with more to see
-than the app shows, has a Zoom button beside it (PictureZoom.elm). `decoded` is the size of the
-picture the app has, which `picture` may show shrunk.
+{-| A picture from this address, which a click zooms (PictureZoom.elm), with a Save button in its
+top right corner while the mouse is over it. No button on one too small to hold it, such as an icon.
 -}
-saveable : Model -> { address : String, description : String } -> { a | width : Int, height : Int } -> Ui.Element UiId -> Ui.Element UiId
-saveable model source decoded picture =
+saveable : Model -> { address : String, description : String } -> Ui.Element UiId -> Ui.Element UiId
+saveable model source picture =
     let
-        saveButton : Ui.Element UiId
-        saveButton =
+        button : Ui.Element UiId
+        button =
             Ui.button
                 { id = UiId.SavePictureButton source, pad = Ui.padXY 6 2 }
                 (Ui.text (label (SeqDict.get source.address model.saves |> Maybe.map .state)))
-
-        ( shownWidth, shownHeight ) =
-            Coord.toTuple (Ui.size picture)
-
-        -- The app shows it smaller than it has it, it may have been shrunk as it was decoded,
-        -- or there is a bigger copy of it. (Shrinking is by a whole factor, so a shrunk picture
-        -- is more than half of the limit across or down.)
-        large : Bool
-        large =
-            max shownWidth shownHeight
-                >= 100
-                && (decoded.width
-                        > shownWidth
-                        || max decoded.width decoded.height
-                        > WebViewer.Picture.maxSize
-                        // 2
-                        || fullSizeAddress source.address
-                        /= Nothing
-                   )
 
         margin : Int
         margin =
             4
 
-        fits : Ui.Element UiId -> Bool
-        fits buttons =
-            let
-                space : Coord Units.UiPixels
-                space =
-                    Coord.minus (Ui.size buttons) (Ui.size picture)
-            in
-            Coord.xRaw space >= 2 * margin && Coord.yRaw space >= 2 * margin
-
-        withButtons : Ui.Element UiId -> Ui.Element UiId
-        withButtons buttons =
-            Ui.showOnHover
-                (UiId.SaveablePicture source.address)
-                ( Coord.xy (shownWidth - Coord.xRaw (Ui.size buttons) - margin) margin, buttons )
-                picture
-
-        zoomAndSave : Ui.Element UiId
-        zoomAndSave =
-            Ui.row
-                margin
-                [ Ui.button { id = UiId.ZoomPictureButton source, pad = Ui.padXY 6 2 } (Ui.text "Zoom")
-                , saveButton
-                ]
+        space : Coord Units.UiPixels
+        space =
+            Coord.minus (Ui.size button) (Ui.size picture)
     in
-    if large && fits zoomAndSave then
-        withButtons zoomAndSave
+    Ui.showOnHover
+        (UiId.SaveablePicture source)
+        (if Coord.xRaw space < 2 * margin || Coord.yRaw space < 2 * margin then
+            ( Coord.origin, Ui.empty )
 
-    else if fits saveButton then
-        withButtons saveButton
-
-    else
+         else
+            ( Coord.xy (Coord.xRaw space - margin) margin, button )
+        )
         picture
 
 
