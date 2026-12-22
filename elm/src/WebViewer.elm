@@ -1,6 +1,5 @@
 module WebViewer exposing
-    ( Block(..)
-    , ImageState(..)
+    ( ImageState(..)
     , Mode(..)
     , Model
     , Next(..)
@@ -9,6 +8,7 @@ module WebViewer exposing
     , PageImage
     , Picture
     , RequestId(..)
+    , Visit
     , go
     , gotHttpRequest
     , gotPicture
@@ -19,7 +19,6 @@ module WebViewer exposing
     , onClick
     , onKey
     , onTextInput
-    , pageText
     , requestIdToString
     , stringToRequestId
     , urlStyle
@@ -27,12 +26,13 @@ module WebViewer exposing
     )
 
 {-| The website viewer: type an address, and it fetches the page and shows it as the
-text in it with its pictures (`pageBlocks`), or as the raw HTML string.
+text in it with its links and pictures (WebViewer.Page), or as the raw HTML string. A
+press on a link opens it here, and Back and Forward go through the pages opened.
 
-It shows one page at a time and has no links, scripts or styles: it is a way to look at
-what a server sends. Pictures are PNG and JPEG (Png.elm, Jpeg.elm), fetched once the
-page is in (each address once, however often the page shows it), decoded in a worker
-process (Workers.elm), as that takes a while, and kept as LargeData.
+It has no scripts or styles: it is a way to read a page and to look at what a server
+sends. Pictures are PNG and JPEG (Png.elm, Jpeg.elm), fetched once the page is in (each
+address once, however often the page shows it), decoded in a worker process
+(Workers.elm), as that takes a while, and kept as LargeData.
 
 -}
 
@@ -42,7 +42,6 @@ import Bytes exposing (Bytes)
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Effect
-import HtmlParser
 import Keyboard
 import LargeData exposing (LargeData)
 import Sprite
@@ -50,37 +49,48 @@ import TextInput
 import Ui
 import UiId exposing (UiId)
 import Units
+import WebViewer.Page
 import WebViewer.Picture
 import WebViewer.Types
 
 
 type alias Model =
     { mode : Mode
-    , page : Page
 
-    -- How many pages have been asked for. A reply for an earlier one is ignored.
+    -- The page shown, and its number: how many pages had been asked for when it was,
+    -- which its requests' ids have, so that the answers find it.
+    , page : Page
+    , number : Int
+
+    -- The pages Back and Forward go to, the nearest first.
+    , back : List Visit
+    , forward : List Visit
     , requestCount : Int
     }
 
 
+{-| A page opened before.
+-}
+type alias Visit =
+    { number : Int, page : Page }
+
+
+{-| The page's own content (all of it, if the page doesn't tell it from the rest), all the
+text, or the HTML.
+-}
 type Mode
-    = TextMode
+    = ArticleMode
+    | TextMode
     | HtmlMode
 
 
 type Page
     = NoPage
     | Loading String
-    | Loaded { url : String, status : Int, html : String, blocks : List Block, images : Array PageImage }
+    | Loaded { url : String, status : Int, html : String, blocks : List WebViewer.Types.Block, article : Maybe { first : Int, count : Int }, images : Array PageImage }
     | Failed { url : String, error : String }
-
-
-{-| A piece of a page's text view: a paragraph's text, or a picture (by its place in the
-page's `images`).
--}
-type Block
-    = TextBlock String
-    | ImageBlock Int
+      -- Opened before, but too long ago for its contents to be kept: it is loaded again.
+    | Forgotten String
 
 
 {-| A picture on a page: where it is from, its alternative text, and how fetching it went.
@@ -120,16 +130,17 @@ type Next
     | Decode RequestId (LargeData Bytes)
 
 
-{-| How many pictures of a page are fetched at most.
+{-| How many pages' contents are kept each way for Back and Forward. Those further away
+keep only their address.
 -}
-maxImages : Int
-maxImages =
-    40
+maxKeptPages : Int
+maxKeptPages =
+    5
 
 
 init : Model
 init =
-    { mode = TextMode, page = NoPage, requestCount = 0 }
+    { mode = ArticleMode, page = NoPage, number = 0, back = [], forward = [], requestCount = 0 }
 
 
 
@@ -140,8 +151,10 @@ init =
 -}
 type OutMsg
     = NoOutMsg
-    | -- Get the page at this address.
+    | -- Get the page at this address, and put the address in the box.
       Load RequestId String
+    | -- Put this address in the box.
+      ShowAddress String
 
 
 onAppOpen : App.Event -> Model -> ( Model, OutMsg )
@@ -163,15 +176,53 @@ onClick event uiId model =
         WebViewer.Types.GoButton ->
             goTyped event model
 
-        _ ->
-            ( click uiId model, NoOutMsg )
+        WebViewer.Types.BackButton ->
+            goBack model
+
+        WebViewer.Types.ForwardButton ->
+            goForward model
+
+        WebViewer.Types.ReloadButton ->
+            reload model
+
+        WebViewer.Types.ArticleModeButton ->
+            ( { model | mode = ArticleMode }, NoOutMsg )
+
+        WebViewer.Types.TextModeButton ->
+            ( { model | mode = TextMode }, NoOutMsg )
+
+        WebViewer.Types.HtmlModeButton ->
+            ( { model | mode = HtmlMode }, NoOutMsg )
+
+        WebViewer.Types.UrlInput ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.TextViewport _ ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.HtmlViewport _ ->
+            ( model, NoOutMsg )
+
+        WebViewer.Types.PageLink ->
+            -- Main opens it (`go`).
+            ( model, NoOutMsg )
 
 
-{-| Enter in the address box loads the page.
+{-| Enter in the address box loads the page. Alt with the left and right arrows goes back
+and forward, and Ctrl+R loads the page again.
 -}
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey event press model =
-    if event.uiState.focus == Just urlInputId && press.key == Keyboard.Enter && not event.ctrl then
+    if event.alt && press.key == Keyboard.ArrowLeft then
+        goBack model
+
+    else if event.alt && press.key == Keyboard.ArrowRight then
+        goForward model
+
+    else if event.ctrl && press.key == Keyboard.Character "r" && not press.repeat then
+        reload model
+
+    else if event.uiState.focus == Just urlInputId && press.key == Keyboard.Enter && not event.ctrl then
         goTyped event model
 
     else
@@ -187,12 +238,7 @@ onTextInput _ _ _ model =
 -}
 goTyped : App.Event -> Model -> ( Model, OutMsg )
 goTyped event model =
-    case go (Ui.getTextInput urlInputId event.uiState |> .current |> .text) model of
-        ( model2, Just ( request, url ) ) ->
-            ( model2, Load request url )
-
-        ( model2, Nothing ) ->
-            ( model2, NoOutMsg )
+    go (Ui.getTextInput urlInputId event.uiState |> .current |> .text) model
 
 
 urlInputId : UiId
@@ -200,26 +246,115 @@ urlInputId =
     UiId.WebViewer WebViewer.Types.UrlInput
 
 
-click : WebViewer.Types.UiId -> Model -> Model
-click uiId model =
-    case uiId of
-        WebViewer.Types.TextModeButton ->
-            { model | mode = TextMode }
+goBack : Model -> ( Model, OutMsg )
+goBack model =
+    case model.back of
+        visit :: back ->
+            { model | back = back, forward = remember model model.forward } |> show visit
 
-        WebViewer.Types.HtmlModeButton ->
-            { model | mode = HtmlMode }
+        [] ->
+            ( model, NoOutMsg )
 
-        WebViewer.Types.UrlInput ->
-            model
 
-        WebViewer.Types.GoButton ->
-            model
+goForward : Model -> ( Model, OutMsg )
+goForward model =
+    case model.forward of
+        visit :: forward ->
+            { model | back = remember model model.back, forward = forward } |> show visit
 
-        WebViewer.Types.TextViewport ->
-            model
+        [] ->
+            ( model, NoOutMsg )
 
-        WebViewer.Types.HtmlViewport ->
-            model
+
+{-| The page shown, added to the ones to go back (or forward) to.
+-}
+remember : Model -> List Visit -> List Visit
+remember model visits =
+    case model.page of
+        NoPage ->
+            visits
+
+        _ ->
+            { number = model.number, page = model.page }
+                :: List.indexedMap
+                    (\index visit ->
+                        if index < maxKeptPages - 1 then
+                            visit
+
+                        else
+                            { visit
+                                | page =
+                                    case pageUrl visit.page of
+                                        Just url ->
+                                            Forgotten url
+
+                                        Nothing ->
+                                            NoPage
+                            }
+                    )
+                    visits
+
+
+{-| Shows a page opened before.
+-}
+show : Visit -> Model -> ( Model, OutMsg )
+show visit model =
+    case visit.page of
+        Forgotten url ->
+            load url model
+
+        _ ->
+            ( { model | page = visit.page, number = visit.number }
+            , case pageUrl visit.page of
+                Just url ->
+                    ShowAddress url
+
+                Nothing ->
+                    NoOutMsg
+            )
+
+
+reload : Model -> ( Model, OutMsg )
+reload model =
+    case pageUrl model.page of
+        Just url ->
+            load url model
+
+        Nothing ->
+            ( model, NoOutMsg )
+
+
+{-| Loads an address in place of the page shown.
+-}
+load : String -> Model -> ( Model, OutMsg )
+load url model =
+    let
+        number : Int
+        number =
+            model.requestCount + 1
+    in
+    ( { model | page = Loading url, number = number, requestCount = number }
+    , Load (PageRequest number) url
+    )
+
+
+pageUrl : Page -> Maybe String
+pageUrl page =
+    case page of
+        NoPage ->
+            Nothing
+
+        Loading url ->
+            Just url
+
+        Loaded { url } ->
+            Just url
+
+        Failed { url } ->
+            Just url
+
+        Forgotten url ->
+            Just url
 
 
 {-| What was typed as a URL: trimmed, with <https://> in front when it has no scheme.
@@ -265,19 +400,37 @@ stringToRequestId parts =
             Nothing
 
 
-{-| Starts loading what was typed in the address box: the new model, and the id and URL
-of the request to make (Nothing if nothing was typed).
+{-| Opens what was typed in the address box, or the address of a link, after the page
+shown.
 -}
-go : String -> Model -> ( Model, Maybe ( RequestId, String ) )
+go : String -> Model -> ( Model, OutMsg )
 go typed model =
     case normaliseUrl typed of
         Just url ->
-            ( { model | page = Loading url, requestCount = model.requestCount + 1 }
-            , Just ( PageRequest (model.requestCount + 1), url )
-            )
+            load url { model | back = remember model model.back, forward = [] }
 
         Nothing ->
-            ( model, Nothing )
+            ( model, NoOutMsg )
+
+
+{-| Changes the page with this number, whether it is shown or was opened before.
+-}
+updatePage : Int -> (Page -> Page) -> Model -> Model
+updatePage number change model =
+    let
+        changeVisit : Visit -> Visit
+        changeVisit visit =
+            if visit.number == number then
+                { visit | page = change visit.page }
+
+            else
+                visit
+    in
+    if number == model.number then
+        { model | page = change model.page }
+
+    else
+        { model | back = List.map changeVisit model.back, forward = List.map changeVisit model.forward }
 
 
 {-| An answer to one of the viewer's requests: the new model, and what to do next (fetch
@@ -287,109 +440,91 @@ gotHttpRequest : RequestId -> Result Effect.HttpError Effect.HttpResponse -> Mod
 gotHttpRequest requestId result model =
     case requestId of
         PageRequest count ->
-            case model.page of
-                Loading url ->
-                    if count == model.requestCount then
-                        gotPage count url result model
+            case { number = model.number, page = model.page } :: model.back ++ model.forward |> List.filter (\visit -> visit.number == count) of
+                visit :: _ ->
+                    case visit.page of
+                        Loading url ->
+                            let
+                                ( page, next ) =
+                                    gotPage count url result
+                            in
+                            ( updatePage count (\_ -> page) model, next )
 
-                    else
-                        ( model, [] )
+                        _ ->
+                            ( model, [] )
 
-                NoPage ->
-                    ( model, [] )
-
-                Loaded _ ->
-                    ( model, [] )
-
-                Failed _ ->
+                [] ->
                     ( model, [] )
 
         ImageRequest count index ->
-            case model.page of
-                Loaded page ->
-                    if count == model.requestCount then
-                        case fetchedImage result of
-                            Ok body ->
-                                ( model, [ Decode requestId body ] )
+            case fetchedImage result of
+                Ok body ->
+                    ( model, [ Decode requestId body ] )
 
-                            Err error ->
-                                ( { model | page = Loaded (setImage index (ImageFailed error) page) }, [] )
-
-                    else
-                        ( model, [] )
-
-                NoPage ->
-                    ( model, [] )
-
-                Loading _ ->
-                    ( model, [] )
-
-                Failed _ ->
-                    ( model, [] )
+                Err error ->
+                    ( updatePage count (setImage index (ImageFailed error)) model, [] )
 
 
-gotPage : Int -> String -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Next )
-gotPage count url result model =
+{-| The page a response has, and what to fetch or decode for it.
+-}
+gotPage : Int -> String -> Result Effect.HttpError Effect.HttpResponse -> ( Page, List Next )
+gotPage count url result =
     case result of
         Ok data ->
-            case Effect.bodyToString data.body of
-                Just html ->
-                    let
-                        ( blocks, sources ) =
-                            pageBlocks html
+            if WebViewer.Picture.isPicture (LargeData.get data.body) then
+                -- A link to a picture itself.
+                ( Loaded
+                    { url = url
+                    , status = data.status
+                    , html = ""
+                    , blocks = [ WebViewer.Types.ImageBlock 0 ]
+                    , article = Nothing
+                    , images = Array.fromList [ { url = url, alt = "", state = ImageLoading } ]
+                    }
+                , [ Decode (ImageRequest count 0) data.body ]
+                )
 
-                        images : List PageImage
-                        images =
-                            List.take maxImages sources
-                                |> List.map
-                                    (\( src, alt ) ->
-                                        { url = resolveUrl url src
-                                        , alt = alt
-                                        , state = ImageLoading
-                                        }
-                                    )
-                    in
-                    ( { model
-                        | page =
-                            Loaded
-                                { url = url
-                                , status = data.status
-                                , html = html
-                                , blocks = List.filter (isShown (List.length images)) blocks
-                                , images = Array.fromList images
-                                }
-                      }
-                    , List.indexedMap (\index image -> ( index, image.url )) images
-                        |> List.foldl
-                            (\( index, imageUrl ) ( seen, fetches ) ->
-                                if List.member imageUrl seen then
-                                    ( seen, fetches )
+            else
+                case Effect.bodyToString data.body of
+                    Just html ->
+                        let
+                            contents : WebViewer.Page.Contents
+                            contents =
+                                WebViewer.Page.read url html
 
-                                else
-                                    ( imageUrl :: seen, Fetch (ImageRequest count index) imageUrl :: fetches )
-                            )
-                            ( [], [] )
-                        |> Tuple.second
-                        |> List.reverse
-                    )
+                            images : List PageImage
+                            images =
+                                List.map (\( src, alt ) -> { url = src, alt = alt, state = ImageLoading }) contents.images
+                        in
+                        ( Loaded
+                            { url = url
+                            , status = data.status
+                            , html = html
+                            , blocks = contents.blocks
+                            , article = contents.article
+                            , images = Array.fromList images
+                            }
+                        , List.indexedMap (\index image -> ( index, image.url )) images
+                            |> List.foldl
+                                (\( index, imageUrl ) ( seen, fetches ) ->
+                                    if List.member imageUrl seen then
+                                        ( seen, fetches )
 
-                Nothing ->
-                    ( { model | page = Failed { url = url, error = "The page isn't text (" ++ String.fromInt data.status ++ ")." } }
-                    , []
-                    )
+                                    else
+                                        ( imageUrl :: seen, Fetch (ImageRequest count index) imageUrl :: fetches )
+                                )
+                                ( [], [] )
+                            |> Tuple.second
+                            |> List.reverse
+                        )
+
+                    Nothing ->
+                        ( Failed { url = url, error = "The page isn't text (" ++ String.fromInt data.status ++ ")." }
+                        , []
+                        )
 
         Err error ->
-            ( { model | page = Failed { url = url, error = Effect.httpErrorToString error } }, [] )
-
-
-isShown : Int -> Block -> Bool
-isShown imageCount block =
-    case block of
-        TextBlock _ ->
-            True
-
-        ImageBlock index ->
-            index < imageCount
+            ( Failed { url = url, error = Effect.httpErrorToString error }, [] )
 
 
 {-| A worker's answer to a `Decode`: the picture, or why it couldn't be decoded. A page
@@ -399,36 +534,19 @@ gotPicture : RequestId -> Result String Picture -> Model -> Model
 gotPicture requestId result model =
     case requestId of
         ImageRequest count index ->
-            case model.page of
-                Loaded page ->
-                    if count == model.requestCount then
-                        { model
-                            | page =
-                                Loaded
-                                    (setImage
-                                        index
-                                        (case result of
-                                            Ok picture ->
-                                                ImageLoaded (LargeData.set picture)
+            updatePage
+                count
+                (setImage
+                    index
+                    (case result of
+                        Ok picture ->
+                            ImageLoaded (LargeData.set picture)
 
-                                            Err error ->
-                                                ImageFailed error
-                                        )
-                                        page
-                                    )
-                        }
-
-                    else
-                        model
-
-                NoPage ->
-                    model
-
-                Loading _ ->
-                    model
-
-                Failed _ ->
-                    model
+                        Err error ->
+                            ImageFailed error
+                    )
+                )
+                model
 
         PageRequest _ ->
             model
@@ -437,24 +555,39 @@ gotPicture requestId result model =
 {-| Sets the state of the picture at `index`, and of every other one on the page from the
 same address (which was fetched once).
 -}
-setImage : Int -> ImageState -> { a | images : Array PageImage } -> { a | images : Array PageImage }
+setImage : Int -> ImageState -> Page -> Page
 setImage index state page =
-    case Array.get index page.images of
-        Just image ->
-            { page
-                | images =
-                    Array.map
-                        (\other ->
-                            if other.url == image.url then
-                                { other | state = state }
+    case page of
+        Loaded loaded ->
+            case Array.get index loaded.images of
+                Just image ->
+                    Loaded
+                        { loaded
+                            | images =
+                                Array.map
+                                    (\other ->
+                                        if other.url == image.url then
+                                            { other | state = state }
 
-                            else
-                                other
-                        )
-                        page.images
-            }
+                                        else
+                                            other
+                                    )
+                                    loaded.images
+                        }
 
-        Nothing ->
+                Nothing ->
+                    page
+
+        NoPage ->
+            page
+
+        Loading _ ->
+            page
+
+        Failed _ ->
+            page
+
+        Forgotten _ ->
             page
 
 
@@ -474,305 +607,6 @@ fetchedImage result =
             Err (Effect.httpErrorToString error)
 
 
-{-| A picture's address on a page at `pageUrl`: as it is if it is a whole URL, else
-relative to the page.
--}
-resolveUrl : String -> String -> String
-resolveUrl pageUrl src0 =
-    let
-        src =
-            String.replace "&amp;" "&" (String.trim src0)
-
-        scheme =
-            case String.split "://" pageUrl of
-                first :: _ ->
-                    first
-
-                [] ->
-                    "https"
-
-        afterScheme =
-            String.dropLeft (String.length scheme + 3) pageUrl
-
-        origin =
-            scheme ++ "://" ++ (String.split "/" afterScheme |> List.head |> Maybe.withDefault "")
-
-        withoutQuery =
-            String.split "?" pageUrl |> List.head |> Maybe.withDefault pageUrl
-
-        directory =
-            if String.contains "/" afterScheme then
-                String.split "/" withoutQuery |> List.reverse |> List.drop 1 |> List.reverse |> String.join "/"
-
-            else
-                withoutQuery
-    in
-    if String.contains "://" src then
-        src
-
-    else if String.startsWith "//" src then
-        scheme ++ ":" ++ src
-
-    else if String.startsWith "/" src then
-        origin ++ src
-
-    else
-        directory ++ "/" ++ src
-
-
-
--- THE TEXT OF A PAGE
-
-
-{-| The text in an HTML page: no tags, no scripts or styles, character references
-decoded, spaces collapsed. A paragraph, heading, list item, table row and the like
-start a new line (a blank line between paragraphs), a `<br>` ends one.
--}
-pageText : String -> String
-pageText html =
-    pageLines html
-        |> List.filter (\line -> not (String.startsWith imageMark line))
-        |> dropExtraBlankLines
-        |> String.join "\n"
-
-
-pageLines : String -> List String
-pageLines html =
-    HtmlParser.parse html
-        |> List.foldr textOf []
-        |> resolveBreaks
-        |> String.split "\n"
-        |> List.map (\line -> String.words line |> String.join " ")
-
-
-{-| The page as `pageText` has it, with each picture (`<img>`) as a block of its own, and
-the pictures' addresses (as written in the page) and alternative texts, in order.
--}
-pageBlocks : String -> ( List Block, List ( String, String ) )
-pageBlocks html =
-    let
-        step : String -> { blocks : List Block, text : List String, images : List ( String, String ) } -> { blocks : List Block, text : List String, images : List ( String, String ) }
-        step line acc =
-            if String.startsWith imageMark line then
-                case String.split imageMark line of
-                    [ _, src, alt ] ->
-                        { blocks = ImageBlock (List.length acc.images) :: textBlock acc.text acc.blocks
-                        , text = []
-                        , images = ( src, alt ) :: acc.images
-                        }
-
-                    _ ->
-                        acc
-
-            else
-                { acc | text = line :: acc.text }
-
-        textBlock : List String -> List Block -> List Block
-        textBlock reversedLines blocks =
-            case dropExtraBlankLines (List.reverse reversedLines) of
-                [] ->
-                    blocks
-
-                lines ->
-                    TextBlock (String.join "\n" lines) :: blocks
-
-        done =
-            List.foldl step { blocks = [], text = [], images = [] } (pageLines html)
-    in
-    ( List.reverse (textBlock done.text done.blocks), List.reverse done.images )
-
-
-{-| Marks in the text for where a block starts or ends: a line break, or a blank line.
-Several in a row make just one of the larger (`resolveBreaks`).
--}
-lineBreak : String
-lineBreak =
-    "\u{0001}"
-
-
-blankLine : String
-blankLine =
-    "\u{0002}"
-
-
-{-| Starts a line that is a picture: the mark, its address, the mark, its alternative text.
--}
-imageMark : String
-imageMark =
-    "\u{0003}"
-
-
-textOf : HtmlParser.Node -> List String -> List String
-textOf node acc =
-    case node of
-        HtmlParser.Text text ->
-            collapseSpaces text :: acc
-
-        HtmlParser.Comment _ ->
-            acc
-
-        HtmlParser.Element name attributes children ->
-            if List.member name hiddenTags then
-                acc
-
-            else if name == "br" then
-                "\n" :: acc
-
-            else if name == "img" then
-                case HtmlParser.getAttribute "src" attributes of
-                    Just src ->
-                        if String.isEmpty (String.trim src) || String.startsWith "data:" (String.trim src) then
-                            acc
-
-                        else
-                            "\n"
-                                :: imageMark
-                                :: String.replace " " "%20" (String.trim src)
-                                :: imageMark
-                                :: (HtmlParser.getAttribute "alt" attributes |> Maybe.withDefault "" |> collapseSpaces)
-                                :: "\n"
-                                :: acc
-
-                    Nothing ->
-                        acc
-
-            else if name == "li" then
-                lineBreak :: "• " :: List.foldr textOf (lineBreak :: acc) children
-
-            else if name == "td" || name == "th" then
-                List.foldr textOf (" " :: acc) children
-
-            else if List.member name paragraphTags then
-                blankLine :: List.foldr textOf (blankLine :: acc) children
-
-            else if List.member name lineTags then
-                lineBreak :: List.foldr textOf (lineBreak :: acc) children
-
-            else
-                List.foldr textOf acc children
-
-
-{-| The text with each run of breaks (and the spaces between them) as the newlines of
-the largest, and none at the start or the end.
--}
-resolveBreaks : List String -> String
-resolveBreaks tokens =
-    let
-        step : String -> ( List String, Int ) -> ( List String, Int )
-        step token ( out, pending ) =
-            if token == lineBreak then
-                ( out, max pending 1 )
-
-            else if token == blankLine then
-                ( out, 2 )
-
-            else if pending > 0 && token == " " then
-                ( out, pending )
-
-            else if pending > 0 && not (List.isEmpty out) then
-                ( token :: String.repeat pending "\n" :: out, 0 )
-
-            else
-                ( token :: out, 0 )
-    in
-    List.foldl step ( [], 0 ) tokens |> Tuple.first |> List.reverse |> String.concat
-
-
-{-| Tags whose contents aren't text on the page.
--}
-hiddenTags : List String
-hiddenTags =
-    [ "script", "style", "noscript", "template", "svg", "iframe", "object", "canvas", "meta", "link" ]
-
-
-{-| Tags with a blank line before and after.
--}
-paragraphTags : List String
-paragraphTags =
-    [ "p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "table", "ul", "ol", "dl", "title", "hr", "figure" ]
-
-
-{-| Tags with a line break before and after.
--}
-lineTags : List String
-lineTags =
-    [ "div", "section", "article", "header", "footer", "nav", "main", "aside", "form", "fieldset", "tr", "dt", "dd", "details", "summary", "address", "figcaption", "caption", "center" ]
-
-
-{-| Every run of spaces, tabs and line breaks becomes one space.
--}
-collapseSpaces : String -> String
-collapseSpaces text =
-    let
-        words : List String
-        words =
-            String.words text
-
-        isSpace : Char -> Bool
-        isSpace char =
-            char == ' ' || char == '\n' || char == '\t' || char == '\u{000D}'
-    in
-    case words of
-        [] ->
-            if String.isEmpty text then
-                ""
-
-            else
-                " "
-
-        _ ->
-            (if String.left 1 text |> String.all isSpace then
-                " "
-
-             else
-                ""
-            )
-                ++ String.join " " words
-                ++ (if String.right 1 text |> String.all isSpace then
-                        " "
-
-                    else
-                        ""
-                   )
-
-
-{-| No blank line at the start or the end, and never two in a row.
--}
-dropExtraBlankLines : List String -> List String
-dropExtraBlankLines lines =
-    List.foldl
-        (\line acc ->
-            case acc of
-                [] ->
-                    if line == "" then
-                        acc
-
-                    else
-                        [ line ]
-
-                previous :: _ ->
-                    if line == "" && previous == "" then
-                        acc
-
-                    else
-                        line :: acc
-        )
-        []
-        lines
-        |> dropLeadingBlank
-        |> List.reverse
-
-
-dropLeadingBlank : List String -> List String
-dropLeadingBlank reversed =
-    case reversed of
-        "" :: rest ->
-            dropLeadingBlank rest
-
-        _ ->
-            reversed
-
-
 
 -- VIEW
 
@@ -785,6 +619,13 @@ windowPadding =
 gap : Int
 gap =
     8
+
+
+{-| The gap above a paragraph, heading or picture.
+-}
+blockSpacing : Int
+blockSpacing =
+    12
 
 
 goButtonWidth : Int
@@ -804,103 +645,155 @@ urlStyle windowSize =
     }
 
 
-view : UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-view closeApp windowSize model =
+view : UiId -> Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
+view closeApp lazyCache windowSize model =
     let
-        width : Int
-        width =
-            Coord.xRaw windowSize - 2 * windowPadding
-
-        close : Ui.Element UiId
-        close =
-            Ui.button { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text "Close")
-
-        modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.Element UiId
+        modeButton : WebViewer.Types.UiId -> Mode -> String -> Ui.TargetSize -> Ui.Element UiId
         modeButton id mode label =
-            Ui.selectableButton
+            Ui.selectableButton2
                 { id = UiId.WebViewer id, pad = Ui.padXY 6 0 }
                 (model.mode == mode)
-                (Ui.text label)
-
-        header : Ui.Element UiId
-        header =
-            Ui.column
-                gap
-                [ Ui.leftAndRight
-                    (Units.ui width)
-                    (Ui.customText Sprite.Small [ { text = "Web viewer", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ])
-                    (Ui.right { width = Coord.x (Ui.size close) } close)
-                , Ui.row
-                    gap
-                    [ Ui.textInput { id = UiId.WebViewer WebViewer.Types.UrlInput, style = urlStyle windowSize, isValid = True }
-                    , Ui.button { id = UiId.WebViewer WebViewer.Types.GoButton, pad = Ui.padXY 6 0 } (Ui.text "Go")
-                    ]
-                , Ui.row
-                    gap
-                    [ modeButton WebViewer.Types.TextModeButton TextMode "Text"
-                    , modeButton WebViewer.Types.HtmlModeButton HtmlMode "HTML"
-                    , statusText model
-                    ]
-                ]
-
-        content : Ui.Element UiId
-        content =
-            case model.page of
-                NoPage ->
-                    Ui.colorText Color.dimTextColor "Type a web address above."
-
-                Loading _ ->
-                    Ui.colorText Color.dimTextColor "Loading..."
-
-                Failed { error } ->
-                    wrapped width Color.errorColor (Sprite.Sans Sprite.Regular) error
-
-                Loaded page ->
-                    case model.mode of
-                        TextMode ->
-                            Ui.column gap (List.map (viewBlock width page.images) page.blocks)
-
-                        HtmlMode ->
-                            wrapped width Color.textColor Sprite.Mono page.html
+                (Ui.text2 label)
     in
-    Ui.el
+    Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
-        (Ui.column
+        (Ui.columnFromTop
             gap
-            [ header
-            , Ui.left (Units.ui width) content
-                |> Ui.viewport
-                    { id =
-                        UiId.WebViewer
-                            (case model.mode of
-                                TextMode ->
-                                    WebViewer.Types.TextViewport
-
-                                HtmlMode ->
-                                    WebViewer.Types.HtmlViewport
-                            )
-                    , viewportHeight =
-                        Units.ui
-                            (Coord.yRaw windowSize - 2 * windowPadding - Coord.yRaw (Ui.size header) - gap)
-                    }
+            [ Ui.rowFromRight
+                gap
+                [ Ui.customText2 Sprite.Small [ { text = "Web viewer", color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
+                , Ui.button2 { id = closeApp, pad = Ui.padXY 6 0 } (Ui.text2 "Close")
+                ]
+            , Ui.rowFromLeft
+                gap
+                [ Ui.fixed2 (Ui.textInput { id = UiId.WebViewer WebViewer.Types.UrlInput, style = urlStyle windowSize, isValid = True })
+                , \_ -> Ui.button { id = UiId.WebViewer WebViewer.Types.GoButton, pad = Ui.padXY 6 0 } (Ui.text "Go")
+                ]
+            , Ui.rowFromLeft
+                gap
+                [ stepButton WebViewer.Types.BackButton "< Back" model.back
+                , stepButton WebViewer.Types.ForwardButton "Forward >" model.forward
+                , Ui.button2 { id = UiId.WebViewer WebViewer.Types.ReloadButton, pad = Ui.padXY 6 0 } (Ui.text2 "Reload")
+                , modeButton WebViewer.Types.ArticleModeButton ArticleMode "Article"
+                , modeButton WebViewer.Types.TextModeButton TextMode "Whole page"
+                , modeButton WebViewer.Types.HtmlModeButton HtmlMode "HTML"
+                , statusText model.page
+                ]
+            , content lazyCache model
             ]
+        )
+        { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
+
+
+{-| The Back or Forward button, dim when there is nowhere to go.
+-}
+stepButton : WebViewer.Types.UiId -> String -> List Visit -> Ui.TargetSize -> Ui.Element UiId
+stepButton id label visits =
+    Ui.button2
+        { id = UiId.WebViewer id, pad = Ui.padXY 6 0 }
+        (Ui.colorText2
+            (if List.isEmpty visits then
+                Color.dimTextColor
+
+             else
+                Color.textColor
+            )
+            label
         )
 
 
-statusText : Model -> Ui.Element UiId
-statusText model =
-    case model.page of
-        Loaded page ->
-            Ui.colorText Color.dimTextColor (page.url ++ " (" ++ String.fromInt page.status ++ ")")
+{-| How loading the page went, unless it went well.
+-}
+statusText : Page -> Ui.TargetSize -> Ui.Element UiId
+statusText page =
+    let
+        dim : String -> Ui.TargetSize -> Ui.Element UiId
+        dim =
+            Ui.ellipsisText2 { color = Color.dimTextColor, font = Sprite.Sans Sprite.Regular }
+    in
+    case page of
+        Loaded { status } ->
+            if status >= 200 && status < 300 then
+                Ui.fixed2 Ui.empty
 
-        Loading url ->
-            Ui.colorText Color.dimTextColor url
+            else
+                dim ("The server answered " ++ String.fromInt status)
 
-        Failed { url } ->
-            Ui.colorText Color.dimTextColor url
+        Loading _ ->
+            dim "Loading..."
+
+        Failed _ ->
+            Ui.fixed2 Ui.empty
 
         NoPage ->
-            Ui.empty
+            Ui.fixed2 Ui.empty
+
+        Forgotten _ ->
+            Ui.fixed2 Ui.empty
+
+
+{-| The page, in a viewport of its own for each page and mode.
+-}
+content : Ui.LazyCache UiId -> Model -> Ui.TargetSize -> Ui.Element UiId
+content lazyCache model =
+    Ui.viewport2
+        (UiId.WebViewer
+            (case model.mode of
+                ArticleMode ->
+                    WebViewer.Types.TextViewport model.number
+
+                TextMode ->
+                    WebViewer.Types.TextViewport model.number
+
+                HtmlMode ->
+                    WebViewer.Types.HtmlViewport model.number
+            )
+        )
+        (case model.page of
+            NoPage ->
+                Ui.colorText2 Color.dimTextColor "Type a web address above."
+
+            Loading url ->
+                Ui.colorText2 Color.dimTextColor ("Loading " ++ url)
+
+            Forgotten _ ->
+                Ui.fixed2 Ui.empty
+
+            Failed { error } ->
+                Ui.colorText2 Color.errorColor error
+
+            Loaded page ->
+                let
+                    viewBlocks : List WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+                    viewBlocks blocks =
+                        Ui.column2
+                            0
+                            (List.map (viewBlock lazyCache page.images) blocks
+                                ++ (if needsScripts page then
+                                        [ spaceAbove (Ui.colorText2 Color.dimTextColor "This page has no text of its own: scripts make it, which the web viewer doesn't run.") ]
+
+                                    else
+                                        []
+                                   )
+                            )
+                in
+                case model.mode of
+                    ArticleMode ->
+                        case page.article of
+                            Just { first, count } ->
+                                List.drop first page.blocks |> List.take count |> viewBlocks
+
+                            Nothing ->
+                                viewBlocks page.blocks
+
+                    TextMode ->
+                        viewBlocks page.blocks
+
+                    HtmlMode ->
+                        Ui.customText2
+                            Sprite.Small
+                            [ { text = page.html, color = Color.textColor, font = Sprite.Mono, decorations = [], link = Nothing } ]
+        )
 
 
 wrapped : Int -> Color -> Sprite.Font -> String -> Ui.Element id
@@ -911,19 +804,131 @@ wrapped width color font text =
         [ { text = text, color = color, font = font, decorations = [], link = Nothing } ]
 
 
-viewBlock : Int -> Array PageImage -> Block -> Ui.Element UiId
-viewBlock width images block =
-    case block of
-        TextBlock text ->
-            wrapped width Color.textColor (Sprite.Sans Sprite.Regular) text
+{-| Whether a page has scripts and nothing to show but its title.
+-}
+needsScripts : { a | html : String, blocks : List WebViewer.Types.Block, images : Array PageImage } -> Bool
+needsScripts page =
+    (List.length page.blocks <= 1)
+        && Array.isEmpty page.images
+        && String.contains "<script" page.html
 
-        ImageBlock index ->
+
+viewBlock : Ui.LazyCache UiId -> Array PageImage -> WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+viewBlock lazyCache images block =
+    case block of
+        WebViewer.Types.TextBlock text ->
+            Ui.lazy2 lazyCache viewText text
+
+        WebViewer.Types.ImageBlock index ->
             case Array.get index images of
                 Just image ->
-                    viewImage width image
+                    if isShown image then
+                        \target ->
+                            spaceAbove (\inside -> viewImage (Maybe.withDefault 0 inside.width) image) target
+
+                    else
+                        Ui.fixed2 Ui.empty
 
                 Nothing ->
-                    Ui.empty
+                    Ui.fixed2 Ui.empty
+
+
+{-| Whether there is anything to show for a picture: one that failed (most are SVG icons,
+which this can't draw) and has no alternative text is left out.
+-}
+isShown : PageImage -> Bool
+isShown image =
+    case image.state of
+        ImageFailed _ ->
+            not (String.isEmpty image.alt)
+
+        ImageLoading ->
+            True
+
+        ImageLoaded _ ->
+            True
+
+
+spaceAbove : (Ui.TargetSize -> Ui.Element UiId) -> Ui.TargetSize -> Ui.Element UiId
+spaceAbove =
+    Ui.el2 { pad = { left = 0, right = 0, top = blockSpacing, bottom = 0 }, style = Ui.NoBorderOrFill }
+
+
+viewText : { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span } -> Ui.TargetSize -> Ui.Element UiId
+viewText { kind, spaceBefore, spans } =
+    let
+        text : Ui.TargetSize -> Ui.Element UiId
+        text target =
+            Ui.customText2
+                (case kind of
+                    WebViewer.Types.BigHeading ->
+                        Sprite.Big
+
+                    WebViewer.Types.Heading ->
+                        Sprite.Small
+
+                    WebViewer.Types.Paragraph ->
+                        Sprite.Small
+
+                    WebViewer.Types.Preformatted ->
+                        Sprite.Small
+                )
+                (List.map (segment kind) spans)
+                target
+                |> Ui.links (UiId.WebViewer WebViewer.Types.PageLink)
+    in
+    if spaceBefore then
+        spaceAbove text
+
+    else
+        text
+
+
+segment : WebViewer.Types.Kind -> WebViewer.Types.Span -> Sprite.Segment
+segment kind span =
+    let
+        style : Sprite.Font
+        style =
+            case span.style of
+                WebViewer.Types.Plain ->
+                    Sprite.Sans Sprite.Regular
+
+                WebViewer.Types.Bold ->
+                    Sprite.Sans Sprite.Bold
+
+                WebViewer.Types.Italic ->
+                    Sprite.Sans Sprite.Italic
+
+                WebViewer.Types.BoldItalic ->
+                    Sprite.Sans Sprite.BoldItalic
+
+                WebViewer.Types.Code ->
+                    Sprite.Mono
+    in
+    { text = span.text
+    , color =
+        case span.link of
+            Just _ ->
+                Color.linkColor
+
+            Nothing ->
+                Color.textColor
+    , font =
+        case kind of
+            WebViewer.Types.Paragraph ->
+                style
+
+            WebViewer.Types.BigHeading ->
+                style
+
+            WebViewer.Types.Heading ->
+                Sprite.Sans Sprite.Bold
+
+            WebViewer.Types.Preformatted ->
+                Sprite.Mono
+    , decorations = []
+    , link = span.link
+    }
 
 
 {-| A picture, a pixel of it for each UI pixel, shrunk to the width if it is wider.
@@ -932,7 +937,8 @@ Until it is in, or if it can't be shown, its alternative text.
 viewImage : Int -> PageImage -> Ui.Element UiId
 viewImage width image =
     let
-        placeholder why =
+        placeholder : Ui.Element UiId
+        placeholder =
             wrapped
                 width
                 Color.dimTextColor
@@ -944,16 +950,15 @@ viewImage width image =
                         else
                             image.alt
                        )
-                    ++ why
                     ++ "]"
                 )
     in
     case image.state of
         ImageLoading ->
-            placeholder ""
+            placeholder
 
-        ImageFailed error ->
-            placeholder (": " ++ error)
+        ImageFailed _ ->
+            placeholder
 
         ImageLoaded data ->
             let

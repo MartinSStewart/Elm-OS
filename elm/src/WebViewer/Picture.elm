@@ -1,4 +1,4 @@
-module WebViewer.Picture exposing (Picture, decode)
+module WebViewer.Picture exposing (Picture, decode, isPicture)
 
 {-| The web viewer's pictures, decoded in a worker process (Workers.elm). Here rather
 than in WebViewer.elm because Workers can't import a module that imports Effect or Ui.
@@ -26,6 +26,13 @@ a page's pictures fit in the image texture (Image.elm).
 maxSize : Int
 maxSize =
     800
+
+
+{-| Whether some bytes are a picture this can decode.
+-}
+isPicture : Bytes -> Bool
+isPicture body =
+    Png.isPng body || Jpeg.isJpeg body
 
 
 {-| A fetched picture, decoded and shrunk to fit: what a worker does with the web

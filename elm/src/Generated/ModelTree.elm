@@ -6920,24 +6920,6 @@ choose_Weather_Types_UiId put _ =
     ModelTree.apply put Weather.Types.RefreshButton
 
 
-tree_WebViewer_Block put value =
-    case value of
-        WebViewer.TextBlock _ ->
-            ModelTree.variant "TextBlock" 1 (args_WebViewer_Block put value) [] (ModelTree.unchanged put value)
-
-        WebViewer.ImageBlock _ ->
-            ModelTree.variant "ImageBlock" 1 (args_WebViewer_Block put value) [] (ModelTree.unchanged put value)
-
-
-args_WebViewer_Block put value i =
-    case value of
-        WebViewer.TextBlock a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.TextBlock new))) a0
-
-        WebViewer.ImageBlock a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.ImageBlock new))) a0
-
-
 tree_WebViewer_ImageState put value =
     case value of
         WebViewer.ImageLoading ->
@@ -6973,6 +6955,9 @@ choose_WebViewer_ImageState put _ =
 
 tree_WebViewer_Mode put value =
     case value of
+        WebViewer.ArticleMode ->
+            ModelTree.variant "ArticleMode" 0 ModelTree.noChild names_WebViewer_Mode (choose_WebViewer_Mode put)
+
         WebViewer.TextMode ->
             ModelTree.variant "TextMode" 0 ModelTree.noChild names_WebViewer_Mode (choose_WebViewer_Mode put)
 
@@ -6981,7 +6966,8 @@ tree_WebViewer_Mode put value =
 
 
 names_WebViewer_Mode =
-    [ "TextMode"
+    [ "ArticleMode"
+    , "TextMode"
     , "HtmlMode"
     ]
 
@@ -6989,6 +6975,9 @@ names_WebViewer_Mode =
 choose_WebViewer_Mode put i =
     case i of
         0 ->
+            ModelTree.apply put WebViewer.ArticleMode
+
+        1 ->
             ModelTree.apply put WebViewer.TextMode
 
         _ ->
@@ -6996,7 +6985,7 @@ choose_WebViewer_Mode put i =
 
 
 tree_WebViewer_Model put value =
-    ModelTree.record [ "mode", "page", "requestCount" ] (field_WebViewer_Model put value)
+    ModelTree.record [ "mode", "page", "number", "back", "forward", "requestCount" ] (field_WebViewer_Model put value)
 
 
 field_WebViewer_Model put value i =
@@ -7006,6 +6995,15 @@ field_WebViewer_Model put value i =
 
         1 ->
             tree_WebViewer_Page (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
+
+        2 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        3 ->
+            ModelTree.list tree_WebViewer_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
+
+        4 ->
+            ModelTree.list tree_WebViewer_Visit (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
@@ -7025,6 +7023,9 @@ tree_WebViewer_Page put value =
         WebViewer.Failed _ ->
             ModelTree.variant "Failed" 1 (args_WebViewer_Page put value) names_WebViewer_Page (choose_WebViewer_Page put)
 
+        WebViewer.Forgotten _ ->
+            ModelTree.variant "Forgotten" 1 (args_WebViewer_Page put value) names_WebViewer_Page (choose_WebViewer_Page put)
+
 
 args_WebViewer_Page put value i =
     case value of
@@ -7035,10 +7036,13 @@ args_WebViewer_Page put value i =
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Loading new))) a0
 
         WebViewer.Loaded a0 ->
-            (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "status", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | status = x1 })) value1.status ), ( "html", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | html = x1 })) value1.html ), ( "blocks", \() -> ModelTree.list tree_WebViewer_Block (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | blocks = x1 })) value1.blocks ), ( "images", \() -> ModelTree.array tree_WebViewer_PageImage (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | images = x1 })) value1.images ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Loaded new))) a0
+            (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "status", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | status = x1 })) value1.status ), ( "html", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | html = x1 })) value1.html ), ( "blocks", \() -> ModelTree.list tree_WebViewer_Types_Block (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | blocks = x1 })) value1.blocks ), ( "article", \() -> ModelTree.maybe (\put2 value2 -> ModelTree.fields [ ( "first", \() -> ModelTree.int (ModelTree.Put (\x2 -> ModelTree.apply put2 { value2 | first = x2 })) value2.first ), ( "count", \() -> ModelTree.int (ModelTree.Put (\x2 -> ModelTree.apply put2 { value2 | count = x2 })) value2.count ) ]) (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | article = x1 })) value1.article ), ( "images", \() -> ModelTree.array tree_WebViewer_PageImage (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | images = x1 })) value1.images ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Loaded new))) a0
 
         WebViewer.Failed a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "url", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | url = x1 })) value1.url ), ( "error", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | error = x1 })) value1.error ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Failed new))) a0
+
+        WebViewer.Forgotten a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Forgotten new))) a0
 
 
 names_WebViewer_Page =
@@ -7070,6 +7074,19 @@ tree_WebViewer_Picture put value =
     tree_WebViewer_Picture_Picture put value
 
 
+tree_WebViewer_Visit put value =
+    ModelTree.record [ "number", "page" ] (field_WebViewer_Visit put value)
+
+
+field_WebViewer_Visit put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        _ ->
+            tree_WebViewer_Page (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
+
+
 tree_WebViewer_Picture_Picture put value =
     ModelTree.record [ "width", "height", "image" ] (field_WebViewer_Picture_Picture put value)
 
@@ -7086,34 +7103,205 @@ field_WebViewer_Picture_Picture put value i =
             tree_Image_Image (ModelTree.Put (\x -> ModelTree.apply put { value | image = x })) value.image
 
 
+tree_WebViewer_Types_Block put value =
+    case value of
+        WebViewer.Types.TextBlock _ ->
+            ModelTree.variant "TextBlock" 1 (args_WebViewer_Types_Block put value) [] (ModelTree.unchanged put value)
+
+        WebViewer.Types.ImageBlock _ ->
+            ModelTree.variant "ImageBlock" 1 (args_WebViewer_Types_Block put value) [] (ModelTree.unchanged put value)
+
+
+args_WebViewer_Types_Block put value i =
+    case value of
+        WebViewer.Types.TextBlock a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "kind", \() -> tree_WebViewer_Types_Kind (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | kind = x1 })) value1.kind ), ( "spaceBefore", \() -> ModelTree.bool (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | spaceBefore = x1 })) value1.spaceBefore ), ( "spans", \() -> ModelTree.list tree_WebViewer_Types_Span (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | spans = x1 })) value1.spans ) ]) (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Types.TextBlock new))) a0
+
+        WebViewer.Types.ImageBlock a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Types.ImageBlock new))) a0
+
+
+tree_WebViewer_Types_Kind put value =
+    case value of
+        WebViewer.Types.Paragraph ->
+            ModelTree.variant "Paragraph" 0 ModelTree.noChild names_WebViewer_Types_Kind (choose_WebViewer_Types_Kind put)
+
+        WebViewer.Types.BigHeading ->
+            ModelTree.variant "BigHeading" 0 ModelTree.noChild names_WebViewer_Types_Kind (choose_WebViewer_Types_Kind put)
+
+        WebViewer.Types.Heading ->
+            ModelTree.variant "Heading" 0 ModelTree.noChild names_WebViewer_Types_Kind (choose_WebViewer_Types_Kind put)
+
+        WebViewer.Types.Preformatted ->
+            ModelTree.variant "Preformatted" 0 ModelTree.noChild names_WebViewer_Types_Kind (choose_WebViewer_Types_Kind put)
+
+
+names_WebViewer_Types_Kind =
+    [ "Paragraph"
+    , "BigHeading"
+    , "Heading"
+    , "Preformatted"
+    ]
+
+
+choose_WebViewer_Types_Kind put i =
+    case i of
+        0 ->
+            ModelTree.apply put WebViewer.Types.Paragraph
+
+        1 ->
+            ModelTree.apply put WebViewer.Types.BigHeading
+
+        2 ->
+            ModelTree.apply put WebViewer.Types.Heading
+
+        _ ->
+            ModelTree.apply put WebViewer.Types.Preformatted
+
+
+tree_WebViewer_Types_Span put value =
+    ModelTree.record [ "text", "style", "link" ] (field_WebViewer_Types_Span put value)
+
+
+field_WebViewer_Types_Span put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        1 ->
+            tree_WebViewer_Types_Style (ModelTree.Put (\x -> ModelTree.apply put { value | style = x })) value.style
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | link = x })) value.link
+
+
+tree_WebViewer_Types_Style put value =
+    case value of
+        WebViewer.Types.Plain ->
+            ModelTree.variant "Plain" 0 ModelTree.noChild names_WebViewer_Types_Style (choose_WebViewer_Types_Style put)
+
+        WebViewer.Types.Bold ->
+            ModelTree.variant "Bold" 0 ModelTree.noChild names_WebViewer_Types_Style (choose_WebViewer_Types_Style put)
+
+        WebViewer.Types.Italic ->
+            ModelTree.variant "Italic" 0 ModelTree.noChild names_WebViewer_Types_Style (choose_WebViewer_Types_Style put)
+
+        WebViewer.Types.BoldItalic ->
+            ModelTree.variant "BoldItalic" 0 ModelTree.noChild names_WebViewer_Types_Style (choose_WebViewer_Types_Style put)
+
+        WebViewer.Types.Code ->
+            ModelTree.variant "Code" 0 ModelTree.noChild names_WebViewer_Types_Style (choose_WebViewer_Types_Style put)
+
+
+names_WebViewer_Types_Style =
+    [ "Plain"
+    , "Bold"
+    , "Italic"
+    , "BoldItalic"
+    , "Code"
+    ]
+
+
+choose_WebViewer_Types_Style put i =
+    case i of
+        0 ->
+            ModelTree.apply put WebViewer.Types.Plain
+
+        1 ->
+            ModelTree.apply put WebViewer.Types.Bold
+
+        2 ->
+            ModelTree.apply put WebViewer.Types.Italic
+
+        3 ->
+            ModelTree.apply put WebViewer.Types.BoldItalic
+
+        _ ->
+            ModelTree.apply put WebViewer.Types.Code
+
+
 tree_WebViewer_Types_UiId put value =
     case value of
         WebViewer.Types.UrlInput ->
-            ModelTree.variant "UrlInput" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+            ModelTree.variant "UrlInput" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
         WebViewer.Types.GoButton ->
-            ModelTree.variant "GoButton" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+            ModelTree.variant "GoButton" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+
+        WebViewer.Types.BackButton ->
+            ModelTree.variant "BackButton" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+
+        WebViewer.Types.ForwardButton ->
+            ModelTree.variant "ForwardButton" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+
+        WebViewer.Types.ReloadButton ->
+            ModelTree.variant "ReloadButton" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+
+        WebViewer.Types.ArticleModeButton ->
+            ModelTree.variant "ArticleModeButton" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
         WebViewer.Types.TextModeButton ->
-            ModelTree.variant "TextModeButton" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+            ModelTree.variant "TextModeButton" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
         WebViewer.Types.HtmlModeButton ->
-            ModelTree.variant "HtmlModeButton" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+            ModelTree.variant "HtmlModeButton" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
-        WebViewer.Types.TextViewport ->
-            ModelTree.variant "TextViewport" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+        WebViewer.Types.TextViewport _ ->
+            ModelTree.variant "TextViewport" 1 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
 
-        WebViewer.Types.HtmlViewport ->
-            ModelTree.variant "HtmlViewport" 0 ModelTree.noChild names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+        WebViewer.Types.HtmlViewport _ ->
+            ModelTree.variant "HtmlViewport" 1 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+
+        WebViewer.Types.PageLink ->
+            ModelTree.variant "PageLink" 0 (args_WebViewer_Types_UiId put value) names_WebViewer_Types_UiId (choose_WebViewer_Types_UiId put)
+
+
+args_WebViewer_Types_UiId put value i =
+    case value of
+        WebViewer.Types.UrlInput ->
+            ModelTree.noChild i
+
+        WebViewer.Types.GoButton ->
+            ModelTree.noChild i
+
+        WebViewer.Types.BackButton ->
+            ModelTree.noChild i
+
+        WebViewer.Types.ForwardButton ->
+            ModelTree.noChild i
+
+        WebViewer.Types.ReloadButton ->
+            ModelTree.noChild i
+
+        WebViewer.Types.ArticleModeButton ->
+            ModelTree.noChild i
+
+        WebViewer.Types.TextModeButton ->
+            ModelTree.noChild i
+
+        WebViewer.Types.HtmlModeButton ->
+            ModelTree.noChild i
+
+        WebViewer.Types.TextViewport a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Types.TextViewport new))) a0
+
+        WebViewer.Types.HtmlViewport a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (WebViewer.Types.HtmlViewport new))) a0
+
+        WebViewer.Types.PageLink ->
+            ModelTree.noChild i
 
 
 names_WebViewer_Types_UiId =
     [ "UrlInput"
     , "GoButton"
+    , "BackButton"
+    , "ForwardButton"
+    , "ReloadButton"
+    , "ArticleModeButton"
     , "TextModeButton"
     , "HtmlModeButton"
-    , "TextViewport"
-    , "HtmlViewport"
+    , "PageLink"
     ]
 
 
@@ -7126,16 +7314,25 @@ choose_WebViewer_Types_UiId put i =
             ModelTree.apply put WebViewer.Types.GoButton
 
         2 ->
-            ModelTree.apply put WebViewer.Types.TextModeButton
+            ModelTree.apply put WebViewer.Types.BackButton
 
         3 ->
-            ModelTree.apply put WebViewer.Types.HtmlModeButton
+            ModelTree.apply put WebViewer.Types.ForwardButton
 
         4 ->
-            ModelTree.apply put WebViewer.Types.TextViewport
+            ModelTree.apply put WebViewer.Types.ReloadButton
+
+        5 ->
+            ModelTree.apply put WebViewer.Types.ArticleModeButton
+
+        6 ->
+            ModelTree.apply put WebViewer.Types.TextModeButton
+
+        7 ->
+            ModelTree.apply put WebViewer.Types.HtmlModeButton
 
         _ ->
-            ModelTree.apply put WebViewer.Types.HtmlViewport
+            ModelTree.apply put WebViewer.Types.PageLink
 
 
 tree_Workers_Job put value =

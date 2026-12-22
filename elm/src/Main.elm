@@ -1406,6 +1406,14 @@ step event unnoted =
                             Nothing ->
                                 ( model, [] )
 
+                    ( UiId.WebViewer WebViewer.Types.PageLink, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                openInWebViewer url model
+
+                            Nothing ->
+                                ( model, [] )
+
                     ( id, { relativePositionToUi, ui } ) :: _ ->
                         let
                             model2 : Model
@@ -2389,30 +2397,37 @@ openInWebViewer url model =
         ( opened, openEffects ) =
             ensureOpen UiId.WebViewerApp model
 
-        ( webViewer, request ) =
+        ( webViewer, outMsg ) =
             WebViewer.go url opened.webViewer
-    in
-    ( { opened
-        | webViewer = webViewer
-        , uiState =
-            Ui.insertElement
-                (UiId.WebViewer WebViewer.Types.UrlInput)
-                (Ui.TextInputState
-                    { current = { cursorPosition = String.length url, cursorSize = 0, text = url }
-                    , undoHistory = []
-                    , redoHistory = []
-                    , lastClick = Nothing
-                    }
-                )
-                opened.uiState
-      }
-    , case request of
-        Just ( request2, url2 ) ->
-            openEffects ++ [ httpGet (WebViewerRequest request2) url2 ]
 
-        Nothing ->
-            openEffects
-    )
+        ( model2, effects ) =
+            performWebViewer outMsg { opened | webViewer = webViewer }
+    in
+    ( model2, openEffects ++ effects )
+
+
+performWebViewer : WebViewer.OutMsg -> Model -> ( Model, List Effect )
+performWebViewer outMsg model =
+    let
+        showAddress : String -> Model
+        showAddress url =
+            { model
+                | uiState =
+                    Ui.insertElement
+                        (UiId.WebViewer WebViewer.Types.UrlInput)
+                        (Ui.TextInputState (TextInput.withText url))
+                        model.uiState
+            }
+    in
+    case outMsg of
+        WebViewer.NoOutMsg ->
+            ( model, [] )
+
+        WebViewer.Load request url ->
+            ( showAddress url, [ webViewerNext (WebViewer.Fetch request url) ] )
+
+        WebViewer.ShowAddress url ->
+            ( showAddress url, [] )
 
 
 hackerNewsEffect : HackerNews.Effect -> Effect
@@ -4436,14 +4451,7 @@ webViewerApp _ =
     , get = .webViewer
     , set = \webViewer model -> { model | webViewer = webViewer }
     , noOutMsg = WebViewer.NoOutMsg
-    , perform =
-        \outMsg model ->
-            case outMsg of
-                WebViewer.NoOutMsg ->
-                    ( model, [] )
-
-                WebViewer.Load request url ->
-                    ( model, [ webViewerNext (WebViewer.Fetch request url) ] )
+    , perform = performWebViewer
     , handlers =
         { onAppOpen = WebViewer.onAppOpen
         , onAppClose = WebViewer.onAppClose
@@ -4814,7 +4822,7 @@ appConfig app model =
 
         UiId.WebViewerApp ->
             { name = "Web viewer"
-            , view = \size -> WebViewer.view closeButton size model.webViewer
+            , view = \size -> WebViewer.view closeButton model.lazyCache size model.webViewer
             , limits = { min = Coord.xy 400 300, preferred = Coord.xy 900 900, max = Coord.xy 1400 100000 }
             }
 
