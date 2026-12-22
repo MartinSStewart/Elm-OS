@@ -589,7 +589,7 @@ onKey typeCheck event press model =
         handled (moveTargetKey boxStyle press.key event.uiState model)
 
     else if focused Code.Types.ModuleSearchInput then
-        handled (moduleSearchKey press.key event.uiState model)
+        handled (moduleSearchKey boxStyle press.key event.uiState model)
 
     else if focused Code.Types.RenameInput then
         handled (renameKey boxStyle press.key event.uiState model)
@@ -776,7 +776,7 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             ( model, Ui.setFocus (Just (UiId.Code Code.Types.ModuleSearchInput)) uiState, [] )
 
         Code.Types.ModuleButton name ->
-            openModule name (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) uiState { model | moduleSearch = Nothing }
+            openModule boxStyle name (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) uiState { model | moduleSearch = Nothing }
 
         Code.Types.SaveButton ->
             let
@@ -1025,6 +1025,7 @@ createApp boxStyle uiState model =
             let
                 ( opened, openedUiState, _ ) =
                     openModule
+                        boxStyle
                         app.module_
                         (Ui.getCodeEditor (UiId.Code Code.Types.Input) savedUiState)
                         (Ui.insertElement (UiId.Code Code.Types.NewAppInput) (Ui.TextInputState TextInput.init) savedUiState)
@@ -2027,8 +2028,8 @@ open is saved first when `editor` has changes that aren't saved, so changing mod
 loses a change. (Only then: a box with no changes of its own may not hold the module, such
 as one emptied by a migration, and saving it would empty the module.)
 -}
-openModule : String -> CodeEditor.Model -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
-openModule name editor uiState model =
+openModule : CodeEditor.Style -> String -> CodeEditor.Model -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
+openModule boxStyle name editor uiState model =
     if model.module_ == Just name then
         ( { model | showErrors = False, committing = False, newApp = Nothing }
         , Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState
@@ -2044,8 +2045,95 @@ openModule name editor uiState model =
 
                 else
                     save (CodeEditor.text editor) model
+
+            ( opened, openedUiState, effects ) =
+                load name uiState { saved | module_ = Just name, committing = False, newApp = Nothing }
         in
-        load name uiState { saved | module_ = Just name, committing = False, newApp = Nothing }
+        ( opened
+        , openedUiState
+            |> toLastPlace boxStyle name model
+            |> showInModulesList boxStyle name opened
+        , effects
+        )
+
+
+{-| Puts the cursor where it was when the module was last left, as far as the cursor's
+history goes back.
+-}
+toLastPlace : CodeEditor.Style -> String -> Model -> Ui.Model UiId -> Ui.Model UiId
+toLastPlace boxStyle name model uiState =
+    case List.filter (\place -> place.module_ == name) (model.back ++ model.forward) of
+        place :: _ ->
+            let
+                editor : CodeEditor.Model
+                editor =
+                    Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+            in
+            Ui.insertElement
+                (UiId.Code Code.Types.Input)
+                (Ui.CodeEditorState (CodeEditor.selectCentered boxStyle place.position place.position editor))
+                uiState
+
+        [] ->
+            uiState
+
+
+{-| Scrolls the list of modules to have the module in view, if it isn't.
+-}
+showInModulesList : CodeEditor.Style -> String -> Model -> Ui.Model UiId -> Ui.Model UiId
+showInModulesList boxStyle name model uiState =
+    let
+        top : Int
+        top =
+            modulesListRow name model.saved * modulesListRowHeight
+
+        height : Int
+        height =
+            Coord.yRaw (CodeEditor.size boxStyle)
+
+        above : Int
+        above =
+            round (negate (Quantity.unwrap (Ui.getViewport (UiId.Code Code.Types.ModulesViewport) uiState).target))
+    in
+    -- Two rows' room at the bottom, for the button under the list, which is taken off its
+    -- height.
+    if top >= above && top + 3 * modulesListRowHeight <= above + height then
+        uiState
+
+    else
+        Ui.scrollViewportTo (UiId.Code Code.Types.ModulesViewport) (top - height // 2) uiState
+
+
+{-| Which row (from 0) of the list of modules (`modulesList`) a module is on.
+-}
+modulesListRow : String -> SeqDict String String -> Int
+modulesListRow name saved =
+    let
+        count : ModuleTree -> Int
+        count (ModuleTree tree) =
+            SeqDict.foldl (\_ value rows -> rows + 1 + count value.children) 0 tree
+
+        rowIn : ModuleTree -> List String -> Int
+        rowIn (ModuleTree tree) parts =
+            case parts of
+                first :: rest ->
+                    (SeqDict.toList tree
+                        |> List.filter (\( key, _ ) -> key < first)
+                        |> List.map (\( _, value ) -> 1 + count value.children)
+                        |> List.sum
+                    )
+                        + (case ( rest, SeqDict.get first tree ) of
+                            ( _ :: _, Just value ) ->
+                                1 + rowIn value.children rest
+
+                            _ ->
+                                0
+                          )
+
+                [] ->
+                    0
+    in
+    rowIn (moduleNameTree saved) (String.split "." name)
 
 
 {-| Shift was pressed (`time` in milliseconds): twice within a moment shows the search over
@@ -2107,8 +2195,8 @@ doubleShiftMilliseconds =
 from the results, Enter opens it and Escape closes the search. Nothing for the others, which
 type in the box.
 -}
-moduleSearchKey : Keyboard.Key -> Ui.Model UiId -> Model -> Maybe ( Model, Ui.Model UiId )
-moduleSearchKey key uiState model =
+moduleSearchKey : CodeEditor.Style -> Keyboard.Key -> Ui.Model UiId -> Model -> Maybe ( Model, Ui.Model UiId )
+moduleSearchKey boxStyle key uiState model =
     case model.moduleSearch of
         Just selected ->
             let
@@ -2132,6 +2220,7 @@ moduleSearchKey key uiState model =
                             let
                                 ( opened, openedUiState, _ ) =
                                     openModule
+                                        boxStyle
                                         name
                                         (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
                                         uiState
@@ -3103,7 +3192,7 @@ goTo : CodeEditor.Style -> Code.Types.Place -> Ui.Model UiId -> Model -> ( Model
 goTo boxStyle target uiState model =
     let
         ( opened, uiState2, _ ) =
-            openModule target.module_ (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) uiState model
+            openModule boxStyle target.module_ (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) uiState model
 
         editor : CodeEditor.Model
         editor =
@@ -4104,6 +4193,13 @@ fitInSidebar name =
         shorten (String.split "." name)
 
 
+{-| How far apart the rows of the list of modules are.
+-}
+modulesListRowHeight : Int
+modulesListRowHeight =
+    27
+
+
 modulesList : Maybe String -> SeqDict String String -> Ui.Element UiId
 modulesList open saved =
     modulesListHelper [] open saved (moduleNameTree saved)
@@ -4140,10 +4236,10 @@ modulesListHelper moduleName open saved (ModuleTree tree) =
                       else
                         ( Coord.origin, Ui.el { pad = moduleButtonPadding, style = Ui.NoBorderOrFill } (Ui.text key) )
                     , if value.children |> (\(ModuleTree a) -> SeqDict.isEmpty a) then
-                        ( Coord.xy 0 27, content )
+                        ( Coord.xy 0 modulesListRowHeight, content )
 
                       else
-                        ( Coord.xy 0 27
+                        ( Coord.xy 0 modulesListRowHeight
                         , Ui.row
                             0
                             [ Ui.el
