@@ -29,6 +29,7 @@ module Color exposing
     , linkColor
     , midiChannelColor
     , midiKeyColor
+    , midiKeyNameColor
     , midiLitNoteBorderColor
     , midiLitNoteColor
     , midiNoteBorderColor
@@ -544,6 +545,13 @@ midiLitNoteBorderColor channel =
 midiUserKeyColor : Color
 midiUserKeyColor =
     rgb255 0xFF 0xFF 0xFF
+
+
+{-| The names on the MIDI app's white piano keys.
+-}
+midiKeyNameColor : Color
+midiKeyNameColor =
+    rgb255 110 104 99
 
 
 {-| The MIDI app's piano keys, white (True) or black, when not pressed.

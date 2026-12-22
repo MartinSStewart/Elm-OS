@@ -1144,16 +1144,21 @@ rows maybeNow model size =
                 , Ui.elWithId
                     (UiId.MidiViewer MidiViewer.Types.RollArea)
                     { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-                    (Ui.triangles
-                        { size = rollSize
-                        , triangles =
-                            case model.song of
-                                Just song ->
-                                    songRoll (positionAt maybeNow song) rollSize model song
+                    (Ui.inFront
+                        (( Coord.origin
+                         , Ui.triangles
+                            { size = rollSize
+                            , triangles =
+                                case model.song of
+                                    Just song ->
+                                        songRoll (positionAt maybeNow song) rollSize model song
 
-                                Nothing ->
-                                    pianoRoll now rollSize model
-                        }
+                                    Nothing ->
+                                        pianoRoll now rollSize model
+                            }
+                         )
+                            :: keyNames rollSize
+                        )
                     )
                 , footer
                 ]
@@ -1465,6 +1470,40 @@ lane l note =
 
     else
         ( l.left + white * l.whiteWidth, l.whiteWidth )
+
+
+{-| The name of each C (C4 is middle C) at the bottom of its key, if the keys are wide enough,
+to find the place on the real keyboard.
+-}
+keyNames : Coord Units.UiPixels -> List ( Coord Units.UiPixels, Ui.Element UiId )
+keyNames size =
+    let
+        l =
+            layout size
+
+        name note =
+            let
+                ( x, w ) =
+                    lane l note
+
+                label =
+                    Ui.colorText Color.midiKeyNameColor (MidiViewer.Midi.noteName note)
+
+                ( labelWidth, labelHeight ) =
+                    Coord.toTuple (Ui.size label)
+            in
+            if toFloat labelWidth + 2 > w || toFloat labelHeight > l.keysHeight * 0.38 then
+                Nothing
+
+            else
+                Just
+                    ( Coord.xy (round (x + (w - 1 - toFloat labelWidth) / 2)) (Coord.yRaw size - labelHeight - 2)
+                    , label
+                    )
+    in
+    List.range lowest highest
+        |> List.filter (\note -> modBy 12 note == 0)
+        |> List.filterMap name
 
 
 pianoRoll : Int -> Coord Units.UiPixels -> Model -> List (Sprite.Triangle Units.UiPixels)
