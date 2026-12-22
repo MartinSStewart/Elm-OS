@@ -3579,6 +3579,22 @@ appUiSize app model =
 -}
 mouseInWindow : UiId.App -> Model -> Maybe (Coord Units.UiPixels)
 mouseInWindow app model =
+    case windowUnderMouse model of
+        Just ( under, mouse ) ->
+            if under == app then
+                Just mouse
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| The app whose window the mouse is over, and where it is in it.
+-}
+windowUnderMouse : Model -> Maybe ( UiId.App, Coord Units.UiPixels )
+windowUnderMouse model =
     let
         display : Display
         display =
@@ -3593,9 +3609,9 @@ mouseInWindow app model =
         Nothing
 
     else
-        List.filter (\( windowApp, bounds ) -> windowApp == app && Bounds.contains mouse bounds) (windows model display)
+        List.filter (\( _, bounds ) -> Bounds.contains mouse bounds) (windows model display)
             |> List.head
-            |> Maybe.map (\( _, bounds ) -> Coord.minus bounds.topLeft mouse)
+            |> Maybe.map (\( app, bounds ) -> ( app, Coord.minus bounds.topLeft mouse ))
 
 
 {-| How far right the mouse is of the left side of an app's window, which it needn't be over, and
@@ -4322,7 +4338,7 @@ keyTarget model =
             appOf focus
 
         Nothing ->
-            List.filterMap (\( id, _ ) -> appOf id) (hover model) |> List.head
+            windowUnderMouse model |> Maybe.map Tuple.first
     )
         |> Maybe.andThen
             (\app ->
