@@ -1723,7 +1723,15 @@ step event unnoted =
             )
 
         BootInfo bootInput ->
-            BootInfo.update bootInput model.bootInfo |> Tuple.mapFirst (\info -> { model | bootInfo = info })
+            let
+                ( bootInfo, effects ) =
+                    BootInfo.update bootInput model.bootInfo
+            in
+            if BootInfo.batteryLow bootInfo && not (BootInfo.batteryLow model.bootInfo) then
+                showDebug { model | bootInfo = bootInfo } |> Tuple.mapSecond (\more -> effects ++ more)
+
+            else
+                ( { model | bootInfo = bootInfo }, effects )
 
         Brightness brightnessInput ->
             Brightness.update brightnessInput model.brightness
@@ -5508,39 +5516,26 @@ toolbar model display =
                     { width = Units.ui room }
                     (Ui.row
                         8
-                        [ case model.bootInfo.battery of
-                            Just battery ->
-                                case battery.percent of
-                                    Just percent ->
-                                        Ui.el
-                                            { pad = Ui.padXY 6 3
-                                            , style =
-                                                Ui.BorderAndFill
-                                                    { borderWidth = 2
-                                                    , borderColor = Color.outlineColor
-                                                    , fillColor = Color.fillColor
-                                                    }
+                        [ case BootInfo.batteryText model.bootInfo of
+                            Just text ->
+                                Ui.el
+                                    { pad = Ui.padXY 6 3
+                                    , style =
+                                        Ui.BorderAndFill
+                                            { borderWidth = 2
+                                            , borderColor = Color.outlineColor
+                                            , fillColor = Color.fillColor
                                             }
-                                            (String.fromInt (round percent)
-                                                ++ "%"
-                                                ++ (case battery.status of
-                                                        BootInfo.Charging _ ->
-                                                            "+"
+                                    }
+                                    (Ui.colorText
+                                        (if BootInfo.batteryLow model.bootInfo then
+                                            Color.errorColor
 
-                                                        BootInfo.Discharging _ ->
-                                                            "-"
-
-                                                        BootInfo.FullyCharged ->
-                                                            ""
-
-                                                        BootInfo.BatteryStatusUnknown ->
-                                                            "?"
-                                                   )
-                                                |> Ui.text
-                                            )
-
-                                    Nothing ->
-                                        Ui.empty
+                                         else
+                                            Color.textColor
+                                        )
+                                        text
+                                    )
 
                             Nothing ->
                                 Ui.empty

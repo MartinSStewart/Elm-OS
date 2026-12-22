@@ -232,13 +232,20 @@ view closeApp model size =
 
 {-| What needs attention, at the top of the Debug app (which opens when one comes,
 `showDebug`): an upgrade going on, a newer build that needs a reflash, low memory,
-nothing being saved, a data disk low on space.
+nothing being saved, a data disk low on space, a battery nearly empty.
 Jobs whose worker ran out of memory are listed there too (`outOfMemory`).
 -}
 notices : Info a -> List String
 notices model =
     List.filterMap identity
-        [ Maybe.map (\build -> "Upgrade to " ++ build ++ " in progress") model.upgradingTo
+        [ if BootInfo.batteryLow model.bootInfo then
+            Maybe.map
+                (\battery -> "The battery is low (" ++ battery ++ "). Plug the computer in.")
+                (BootInfo.batteryText model.bootInfo)
+
+          else
+            Nothing
+        , Maybe.map (\build -> "Upgrade to " ++ build ++ " in progress") model.upgradingTo
         , Maybe.map
             (\build ->
                 "Build " ++ build ++ " is out, but it needs a newer Elm OS image to run (a freshly flashed USB stick)"
