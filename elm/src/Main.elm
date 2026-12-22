@@ -5113,6 +5113,7 @@ appConfig app model =
                 \size ->
                     ScreenshotViewer.view
                         closeButton
+                        model.lazyCache
                         model.utcOffsetMinutes
                         (Display.uiScale (displayOf UiId.ScreenshotViewerApp model))
                         size

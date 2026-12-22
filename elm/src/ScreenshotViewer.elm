@@ -512,8 +512,8 @@ nth index list =
 {-| The viewer's window, filling a window of the given size (UI pixels). The offset (minutes from
 UTC) is for the time the screenshot shown was taken.
 -}
-view : UiId -> Maybe Int -> Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
-view closeApp utcOffsetMinutes scale window screenshots model =
+view : UiId -> Ui.LazyCache UiId -> Maybe Int -> Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
+view closeApp lazyCache utcOffsetMinutes scale window screenshots model =
     let
         area =
             areaSize window
@@ -569,7 +569,7 @@ view closeApp utcOffsetMinutes scale window screenshots model =
             [ header
             , Ui.row
                 gap
-                [ previewList scale (Coord.yRaw area) screenshots model, imageArea scale area screenshots model ]
+                [ previewList lazyCache scale (Coord.yRaw area) screenshots model, imageArea lazyCache scale area screenshots model ]
             ]
         )
 
@@ -589,8 +589,8 @@ text =
     Ui.text
 
 
-previewList : Units.UiScale -> Int -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
-previewList scale height screenshots model =
+previewList : Ui.LazyCache UiId -> Units.UiScale -> Int -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
+previewList lazyCache scale height screenshots model =
     Ui.viewport
         { id = UiId.ScreenshotViewer ScreenshotViewer.Types.PreviewList
         , viewportHeight = Units.ui height
@@ -613,14 +613,25 @@ previewList scale height screenshots model =
                 ]
 
              else
-                List.indexedMap (\index screenshot -> preview scale model index (LargeData.get screenshot)) screenshots
+                List.indexedMap (\index screenshot -> preview lazyCache scale model index screenshot) screenshots
             )
         )
 
 
-preview : Units.UiScale -> Model -> Int -> Ui.Screenshot -> Ui.Element UiId
-preview scale model index screenshot =
+preview : Ui.LazyCache UiId -> Units.UiScale -> Model -> Int -> LargeData Ui.Screenshot -> Ui.Element UiId
+preview lazyCache scale model index screenshot =
+    Ui.selectableButton
+        { id = UiId.ScreenshotViewer (ScreenshotViewer.Types.Preview index), pad = Ui.padXY buttonPadding buttonPadding }
+        (model.selected == Just index)
+        (Ui.lazy2 lazyCache previewPicture scale screenshot)
+
+
+previewPicture : Units.UiScale -> LargeData Ui.Screenshot -> Ui.Element UiId
+previewPicture scale largeScreenshot =
     let
+        screenshot =
+            LargeData.get largeScreenshot
+
         ( w, h ) =
             pictureSize screenshot
 
@@ -635,44 +646,46 @@ preview scale model index screenshot =
         size =
             Coord.xy (ceiling (w * zoom * uiPerScreenPixel scale)) (ceiling (h * zoom * uiPerScreenPixel scale))
     in
-    Ui.selectableButton
-        { id = UiId.ScreenshotViewer (ScreenshotViewer.Types.Preview index), pad = Ui.padXY buttonPadding buttonPadding }
-        (model.selected == Just index)
-        (Ui.center { size = previewSize }
-            (Ui.triangles
-                { size = size
-                , triangles = pictureTriangles scale zoom ( 0, 0 ) size screenshot
-                }
-            )
+    Ui.center { size = previewSize }
+        (Ui.triangles
+            { size = size
+            , triangles = pictureTriangles scale zoom ( 0, 0 ) size screenshot
+            }
         )
 
 
-imageArea : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
-imageArea scale area screenshots model =
+imageArea : Ui.LazyCache UiId -> Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Model -> Ui.Element UiId
+imageArea lazyCache scale area screenshots model =
+    Ui.elWithId
+        (UiId.ScreenshotViewer ScreenshotViewer.Types.ImageArea)
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (Ui.lazy3 lazyCache
+            picture
+            ( scale, area )
+            ( model.zoom, model.offset )
+            (Maybe.andThen (\index -> nth index screenshots) model.selected)
+        )
+
+
+picture : ( Units.UiScale, Coord Units.UiPixels ) -> ( Float, ( Float, Float ) ) -> Maybe (LargeData Ui.Screenshot) -> Ui.Element UiId
+picture ( scale, area ) ( zoom, offset ) selected =
     let
         background : List (Sprite.Triangle Units.UiPixels)
         background =
             Sprite.rectangle (Color.rgb255 60 60 60) { topLeft = Coord.origin, bottomRight = area } Coord.origin area
     in
-    Ui.elWithId
-        (UiId.ScreenshotViewer ScreenshotViewer.Types.ImageArea)
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles
-            { size = area
-            , triangles =
-                background
-                    ++ (case
-                            Maybe.andThen (\index -> nth index screenshots) model.selected
-                                |> Maybe.map LargeData.get
-                        of
-                            Just screenshot ->
-                                pictureTriangles scale model.zoom model.offset area screenshot
+    Ui.triangles
+        { size = area
+        , triangles =
+            background
+                ++ (case selected of
+                        Just screenshot ->
+                            pictureTriangles scale zoom offset area (LargeData.get screenshot)
 
-                            Nothing ->
-                                []
-                       )
-            }
-        )
+                        Nothing ->
+                            []
+                   )
+        }
 
 
 {-| A screenshot drawn on a screen with the given UI scale, `zoom` of its pixels for each of
@@ -688,6 +701,9 @@ pictureTriangles scale zoom offset box screenshot =
     -- The picture is in pixels of the screen it was taken on, the box in UI pixels of this one.
     Ui.screenshotView screenshot
         |> Sprite.scaleAndMove (zoom * uiPerScreenPixel scale) offset
+        -- Without this, a screenshot of the viewer holds all there is in every preview, and in
+        -- the previews in those.
+        |> Sprite.withoutSpecks (uiPerScreenPixel scale / 4)
         |> Sprite.clipTo { left = 0, top = 0, right = boxW, bottom = boxH }
         |> Sprite.sampled
             (if zoom >= 2 then

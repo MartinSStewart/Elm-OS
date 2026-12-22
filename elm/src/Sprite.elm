@@ -36,6 +36,7 @@ module Sprite exposing
     , textSize
     , toDevice
     , triangle
+    , withoutSpecks
     , wrap
     , wrapLines
     , wrapMarker
@@ -292,6 +293,22 @@ with `Nearest` and soft with `Linear`.
 scaleAndMove : Float -> ( Float, Float ) -> List (Triangle a) -> List (Triangle b)
 scaleAndMove factor ( dx, dy ) =
     mapCorners (\v -> { v | x = v.x * factor + dx, y = v.y * factor + dy })
+
+
+{-| Leaves out the triangles that are smaller than `size` both ways: shapes scaled so far down that
+they'd hardly show, however many there are.
+-}
+withoutSpecks : Float -> List (Triangle units) -> List (Triangle units)
+withoutSpecks size triangles =
+    List.filter
+        (\(Triangle { a, b, c }) ->
+            let
+                length p q r =
+                    max p (max q r) - min p (min q r)
+            in
+            length a.x b.x c.x >= size || length a.y b.y c.y >= size
+        )
+        triangles
 
 
 {-| Shapes cut to a rectangle: what is outside it is not drawn, and a triangle across an
