@@ -5,10 +5,12 @@ JSON, and what it asks of the host as a game is found and played.
 -}
 
 import Bytes.Encode
+import Coord
 import Effect exposing (Effect)
 import Expect
 import Lichess
 import Lichess.Api
+import Lichess.Board
 import Lichess.Bot
 import Lichess.Chess
 import Lichess.Computer
@@ -752,6 +754,62 @@ computer =
                 in
                 Expect.equal (Just (Lichess.Chess.squareFromName "g1"))
                     (Maybe.map .selected (gameOf (answer ( picked, job ))))
+            )
+        , Test.test "a piece is dragged, and put back where it can't go"
+            (\_ ->
+                let
+                    start =
+                        computerGame ""
+
+                    -- Presses the middle of a square, moves by this many squares and lets go.
+                    drag name across up model =
+                        let
+                            square =
+                                Lichess.Chess.squareFromName name |> Maybe.withDefault -1
+                        in
+                        Tuple.first (click (squareId name) model)
+                            |> Lichess.mouseDown { before = model, square = square, within = Coord.xy 24 24 }
+                            |> Lichess.dragBy (Coord.xy (across * 48) (up * -48))
+                            |> Lichess.mouseUp
+
+                    summary ( model, effects ) =
+                        ( Maybe.map (\game -> ( List.reverse game.moves, Maybe.map Lichess.Chess.squareName game.selected )) (gameOf model)
+                        , List.length effects
+                        , model.drag
+                        )
+                in
+                Expect.equal
+                    [ ( Just ( [ "e2e4" ], Nothing ), 1, Nothing )
+                    , ( Just ( [], Nothing ), 0, Nothing )
+                    , ( Just ( [], Nothing ), 0, Nothing )
+                    , ( Just ( [], Just "e2" ), 0, Nothing )
+                    , ( Just ( [], Nothing ), 0, Nothing )
+                    , ( Just ( [], Nothing ), 0, Nothing )
+                    ]
+                    (List.map summary
+                        [ drag "e2" 0 2 start
+                        , drag "e2" 1 2 start
+                        , -- Off the board.
+                          drag "e2" 0 -3 start
+                        , -- A click picks it up, and another puts it back.
+                          drag "e2" 0 0 start
+                        , drag "e2" 0 0 (Tuple.first (drag "e2" 0 0 start))
+                        , -- An empty square.
+                          drag "e4" 0 1 start
+                        ]
+                    )
+            )
+        , Test.test "the board's squares are found from either side"
+            (\_ ->
+                Expect.equal [ Just "a8", Just "h1", Just "h1", Just "a8", Nothing ]
+                    (List.map (Maybe.map Lichess.Chess.squareName)
+                        [ Lichess.Board.squareUnder Lichess.Chess.White (Coord.xy 0 0)
+                        , Lichess.Board.squareUnder Lichess.Chess.White (Coord.xy 383 383)
+                        , Lichess.Board.squareUnder Lichess.Chess.Black (Coord.xy 0 0)
+                        , Lichess.Board.squareUnder Lichess.Chess.Black (Coord.xy 383 383)
+                        , Lichess.Board.squareUnder Lichess.Chess.White (Coord.xy 384 10)
+                        ]
+                    )
             )
         , Test.test "the clock runs only while the game is shown, and ends it"
             (\_ ->

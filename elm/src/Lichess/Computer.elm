@@ -6,6 +6,7 @@ module Lichess.Computer exposing
     , answered
     , boardView
     , cancelPromotion
+    , dropPiece
     , init
     , isShown
     , numberStyle
@@ -13,6 +14,7 @@ module Lichess.Computer exposing
     , onTextInput
     , pressSquare
     , promote
+    , sideShown
     , tick
     , view
     , watched
@@ -379,13 +381,28 @@ tick shown now model =
 
 pressSquare : Int -> Model -> ( Model, List Effect )
 pressSquare square model =
+    onBoard (\held -> Lichess.Board.press held square) model
+
+
+{-| Lets go of the piece picked up: Nothing is beside the board.
+-}
+dropPiece : Maybe Int -> Model -> ( Model, List Effect )
+dropPiece target model =
+    onBoard (\held -> Lichess.Board.drop held target) model
+
+
+onBoard :
+    ({ selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Lichess.Board.Press)
+    -> Model
+    -> ( Model, List Effect )
+onBoard toPress model =
     case model.game of
         Just game ->
             if game.result /= Nothing then
                 ( model, [] )
 
             else
-                case Lichess.Board.press { selected = game.selected, position = game.position, side = game.side } square of
+                case toPress { selected = game.selected, position = game.position, side = game.side } of
                     Lichess.Board.Hold selected ->
                         ( { model | game = Just { game | selected = selected, promoting = Nothing, premove = Nothing } }, [] )
 
@@ -714,10 +731,22 @@ statusText game =
                 "Your turn"
 
 
+{-| The side at the bottom of the board.
+-}
+sideShown : Model -> Lichess.Chess.Side
+sideShown model =
+    case model.game of
+        Just game ->
+            game.side
+
+        Nothing ->
+            Maybe.withDefault Lichess.Chess.White model.side
+
+
 {-| The game's board, or the start of one.
 -}
-boardView : Model -> Ui.Element UiId
-boardView model =
+boardView : Maybe Lichess.Board.Drag -> Model -> Ui.Element UiId
+boardView drag model =
     case model.game of
         Just game ->
             Lichess.Board.view
@@ -726,13 +755,15 @@ boardView model =
                 , selected = game.selected
                 , lastMove = List.head game.moves
                 , premove = game.premove
+                , drag = drag
                 }
 
         Nothing ->
             Lichess.Board.view
                 { position = Lichess.Chess.start
-                , side = Maybe.withDefault Lichess.Chess.White model.side
+                , side = sideShown model
                 , selected = Nothing
                 , lastMove = Nothing
                 , premove = Nothing
+                , drag = Nothing
                 }

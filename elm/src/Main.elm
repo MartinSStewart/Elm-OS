@@ -1473,6 +1473,7 @@ step event unnoted =
                 model2 =
                     dragScreenshot model { model | mouse = Coord.xy x y }
                         |> paintStroke model
+                        |> dragChessPiece model
                         |> seekMidi
                         |> seekRecording
                         |> vectorEditorMoved model
@@ -1609,6 +1610,24 @@ step event unnoted =
                         , []
                         )
 
+                    ( UiId.Lichess (Lichess.Types.Square square), { relativePositionToUi } ) :: _ ->
+                        let
+                            ( clicked, effects ) =
+                                click { model | uiState = Ui.setFocus Nothing model.uiState }
+                                    (UiId.Lichess (Lichess.Types.Square square))
+                        in
+                        ( { clicked
+                            | lichess =
+                                Lichess.mouseDown
+                                    { before = model.lichess
+                                    , square = square
+                                    , within = Coord.minus relativePositionToUi cursor
+                                    }
+                                    clicked.lichess
+                          }
+                        , effects
+                        )
+
                     ( UiId.Paint (Paint.Types.ColorSlider channel), { relativePositionToUi } ) :: _ ->
                         ( { model
                             | paint =
@@ -1741,6 +1760,10 @@ step event unnoted =
                         ( { model | pressed = True, uiState = Ui.setFocus Nothing model.uiState }, [] )
 
         Button 0 False ->
+            let
+                ( lichess, lichessEffects ) =
+                    Lichess.mouseUp model.lichess
+            in
             ( { model
                 | pressed = False
                 , selectingText = False
@@ -1753,8 +1776,9 @@ step event unnoted =
                         (appUiSize UiId.VectorEditorApp model)
                         { ctrl = model.ctrl, shift = model.shift }
                         model.vectorEditor
+                , lichess = lichess
               }
-            , []
+            , lichessEffects
             )
 
         Button 1 True ->
@@ -4169,6 +4193,29 @@ paintStroke before after =
 
             else
                 after
+
+
+{-| The mouse moved from where `before` has it to where `after` has it: moves the chess piece it
+holds.
+-}
+dragChessPiece : Model -> Model -> Model
+dragChessPiece before after =
+    case after.lichess.drag of
+        Just _ ->
+            let
+                display : Display
+                display =
+                    displayOf UiId.LichessApp after
+            in
+            { after
+                | lichess =
+                    Lichess.dragBy
+                        (Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse))
+                        after.lichess
+            }
+
+        Nothing ->
+            after
 
 
 {-| The colour the screen shows under the mouse, which the paint program's colour picker

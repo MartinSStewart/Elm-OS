@@ -1,14 +1,19 @@
 module Lichess.Board exposing
-    ( Press(..)
+    ( Drag
+    , Press(..)
     , button
     , clockText
+    , drop
+    , grab
     , keepIf
+    , moveBy
     , panelWidth
     , paragraph
     , premoveText
     , press
     , promotionView
     , size
+    , squareUnder
     , stillThere
     , view
     )
@@ -19,7 +24,7 @@ Lichess (Lichess.elm) and against the computer (Lichess.Computer).
 
 import App
 import Color exposing (Color)
-import Coord
+import Coord exposing (Coord)
 import Lichess.Chess
 import Lichess.Types
 import Sprite
@@ -60,10 +65,7 @@ press : { selected : Maybe Int, position : Lichess.Chess.Position, side : Liches
 press { selected, position, side } square =
     let
         holdOrPutBack =
-            if
-                (Maybe.map .side (Lichess.Chess.pieceAt square position) == Just side)
-                    && (selected /= Just square)
-            then
+            if Maybe.map .side (Lichess.Chess.pieceAt square position) == Just side then
                 Hold (Just square)
 
             else
@@ -82,6 +84,27 @@ press { selected, position, side } square =
 
         Nothing ->
             holdOrPutBack
+
+
+{-| What letting go of the piece picked up does, over a square or beside the board: moves it
+there, or puts it back if it can't go there.
+-}
+drop : { selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Maybe Int -> Press
+drop held target =
+    case ( held.selected, target ) of
+        ( Just _, Just square ) ->
+            case press held square of
+                Hold _ ->
+                    Hold Nothing
+
+                AskPromotion promoting ->
+                    AskPromotion promoting
+
+                Play move ->
+                    Play move
+
+        _ ->
+            Hold Nothing
 
 
 {-| Where the player (`side`) may put the piece on a square, now or as a premove.
@@ -114,6 +137,84 @@ keepIf keep maybe =
 
         Nothing ->
             Nothing
+
+
+
+-- DRAGGING
+
+
+{-| The mouse button is held down since pressing a piece. Until the mouse has moved a little it
+may be a click instead, after which the piece stays picked up.
+-}
+type alias Drag =
+    { from : Int
+    , -- The piece was picked up already: a click puts it back.
+      again : Bool
+    , -- Where on the board the mouse pressed, and where it is.
+      start : Coord Units.UiPixels
+    , at : Coord Units.UiPixels
+    , moved : Bool
+    }
+
+
+{-| A press on a square, `within` it, with this side at the bottom.
+-}
+grab : { side : Lichess.Chess.Side, square : Int, again : Bool, within : Coord Units.UiPixels } -> Drag
+grab { side, square, again, within } =
+    let
+        start =
+            Coord.plus (topLeftOf side square) within
+    in
+    { from = square, again = again, start = start, at = start, moved = False }
+
+
+moveBy : Coord Units.UiPixels -> Drag -> Drag
+moveBy by drag =
+    let
+        at =
+            Coord.plus by drag.at
+
+        ( x, y ) =
+            Coord.toTuple (Coord.minus drag.start at)
+    in
+    { drag | at = at, moved = drag.moved || abs x > 3 || abs y > 3 }
+
+
+{-| The square at a point of the board, Nothing beside it.
+-}
+squareUnder : Lichess.Chess.Side -> Coord Units.UiPixels -> Maybe Int
+squareUnder side point =
+    let
+        ( x, y ) =
+            Coord.toTuple point
+    in
+    if x >= 0 && x < size && y >= 0 && y < size then
+        Just (turned side (y // squareSize * 8 + x // squareSize))
+
+    else
+        Nothing
+
+
+topLeftOf : Lichess.Chess.Side -> Int -> Coord Units.UiPixels
+topLeftOf side square =
+    let
+        place =
+            turned side square
+    in
+    Coord.xy (modBy 8 place * squareSize) (place // 8 * squareSize)
+
+
+{-| From a square to its place on the board as shown, counted in rows from the top left, and
+back.
+-}
+turned : Lichess.Chess.Side -> Int -> Int
+turned side n =
+    case side of
+        Lichess.Chess.White ->
+            (7 - n // 8) * 8 + modBy 8 n
+
+        Lichess.Chess.Black ->
+            n // 8 * 8 + 7 - modBy 8 n
 
 
 
@@ -187,10 +288,18 @@ view :
     , selected : Maybe Int
     , lastMove : Maybe String
     , premove : Maybe Lichess.Chess.Move
+    , drag : Maybe Drag
     }
     -> Ui.Element UiId
-view { position, side, selected, lastMove, premove } =
+view { position, side, selected, lastMove, premove, drag } =
     let
+        -- The piece that is drawn under the mouse instead of on its square.
+        dragged =
+            keepIf (\{ from, moved } -> moved && selected == Just from) drag
+
+        over =
+            Maybe.andThen (\{ at } -> squareUnder side at) dragged
+
         targets =
             case selected of
                 Just from ->
@@ -226,12 +335,17 @@ view { position, side, selected, lastMove, premove } =
             in
             squareView
                 { square = square
-                , piece = Lichess.Chess.pieceAt square position
+                , piece =
+                    if Maybe.map .from dragged == Just square then
+                        Nothing
+
+                    else
+                        Lichess.Chess.pieceAt square position
                 , mark =
                     if List.member square premoveSquares then
                         Premoved
 
-                    else if selected == Just square || List.member square lastSquares then
+                    else if selected == Just square || List.member square lastSquares || (over == Just square && List.member square targets) then
                         Marked
 
                     else
@@ -239,7 +353,38 @@ view { position, side, selected, lastMove, premove } =
                 , target = List.member square targets
                 }
     in
-    Ui.column 0 (List.map (\rank -> Ui.row 0 (List.map (squareAt rank) files)) ranks)
+    Ui.inFront
+        [ ( Coord.origin, Ui.column 0 (List.map (\rank -> Ui.row 0 (List.map (squareAt rank) files)) ranks) )
+        , ( Coord.origin
+          , case dragged of
+                Just { from, at } ->
+                    draggedView (Lichess.Chess.pieceAt from position) at
+
+                Nothing ->
+                    Ui.empty
+          )
+        ]
+
+
+{-| A piece with its middle under the mouse, or at the board's edge once the mouse is beyond it.
+The element covers the board, as only what is inside an element is drawn.
+-}
+draggedView : Maybe Lichess.Chess.Piece -> Coord Units.UiPixels -> Ui.Element id
+draggedView piece at =
+    let
+        board =
+            Coord.xy size size
+
+        middle =
+            Coord.componentMax Coord.origin (Coord.componentMin board at)
+    in
+    Ui.triangles
+        { size = board
+        , triangles =
+            Sprite.move
+                (Coord.minus (Coord.xy (squareSize // 2) (squareSize // 2)) middle)
+                (pieceTriangles piece)
+        }
 
 
 {-| The two squares of a move in UCI.
@@ -286,27 +431,6 @@ squareView { square, piece, mark, target } =
         background =
             Sprite.rectangle color { topLeft = Coord.origin, bottomRight = area } Coord.origin area
 
-        pieceTriangles =
-            case piece of
-                Just { side, kind } ->
-                    let
-                        ( fill, line ) =
-                            pieceSprites kind
-
-                        fillColor =
-                            case side of
-                                Lichess.Chess.White ->
-                                    Color.chessWhitePieceColor
-
-                                Lichess.Chess.Black ->
-                                    Color.chessBlackPieceColor
-                    in
-                    Sprite.wholeSprite fillColor fill Coord.origin
-                        ++ Sprite.wholeSprite Color.black line Coord.origin
-
-                Nothing ->
-                    []
-
         dot =
             if target then
                 Sprite.circle Color.chessTargetColor 1 ( toFloat squareSize / 2, toFloat squareSize / 2 ) 7
@@ -316,7 +440,30 @@ squareView { square, piece, mark, target } =
     in
     Ui.elWithId (UiId.Lichess (Lichess.Types.Square square))
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles { size = area, triangles = background ++ pieceTriangles ++ dot })
+        (Ui.triangles { size = area, triangles = background ++ pieceTriangles piece ++ dot })
+
+
+pieceTriangles : Maybe Lichess.Chess.Piece -> List (Sprite.Triangle Units.UiPixels)
+pieceTriangles piece =
+    case piece of
+        Just { side, kind } ->
+            let
+                ( fill, line ) =
+                    pieceSprites kind
+
+                fillColor =
+                    case side of
+                        Lichess.Chess.White ->
+                            Color.chessWhitePieceColor
+
+                        Lichess.Chess.Black ->
+                            Color.chessBlackPieceColor
+            in
+            Sprite.wholeSprite fillColor fill Coord.origin
+                ++ Sprite.wholeSprite Color.black line Coord.origin
+
+        Nothing ->
+            []
 
 
 pieceSprites : Lichess.Chess.PieceKind -> ( Sprites.Name, Sprites.Name )

@@ -7,9 +7,12 @@ module Lichess exposing
     , audio
     , challengeStyle
     , computerMoved
+    , dragBy
     , httpResponse
     , init
     , limits
+    , mouseDown
+    , mouseUp
     , onAppClose
     , onAppOpen
     , onClick
@@ -130,6 +133,8 @@ type alias Model =
       -- shown over it, and its clock stops while it isn't shown.
       computer : Lichess.Computer.Model
     , sounds : Lichess.Sounds.Model
+    , -- The piece the mouse holds, in the game shown.
+      drag : Maybe Lichess.Board.Drag
     , error : Maybe String
     , connectionCount : Int
     , -- No connection is opened before this (ms).
@@ -164,6 +169,7 @@ init =
     , game = Nothing
     , computer = Lichess.Computer.init
     , sounds = Lichess.Sounds.init
+    , drag = Nothing
     , error = Nothing
     , connectionCount = 0
     , retryAt = 0
@@ -1131,15 +1137,20 @@ playPremove game model =
             ( { model | game = Just game }, [] )
 
 
-pressSquare : Int -> Model -> ( Model, List Effect )
-pressSquare square model =
+{-| What a press on a square, or letting go of a piece, does in the game on Lichess.
+-}
+onBoard :
+    ({ selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Lichess.Board.Press)
+    -> Model
+    -> ( Model, List Effect )
+onBoard toPress model =
     case model.game of
         Just game ->
             if not (isPlayable game) then
                 ( model, [] )
 
             else
-                case Lichess.Board.press { selected = game.selected, position = shownPosition game, side = mySide model game } square of
+                case toPress { selected = game.selected, position = shownPosition game, side = mySide model game } of
                     Lichess.Board.Hold selected ->
                         ( { model | game = Just { game | selected = selected, promoting = Nothing, premove = Nothing } }, [] )
 
@@ -1148,6 +1159,120 @@ pressSquare square model =
 
                     Lichess.Board.Play move ->
                         chooseMove move game model
+
+        Nothing ->
+            ( model, [] )
+
+
+pressSquare : Int -> Model -> ( Model, List Effect )
+pressSquare square model =
+    case model.game of
+        Just _ ->
+            onBoard (\held -> Lichess.Board.press held square) model
+
+        Nothing ->
+            inComputer model (Lichess.Computer.pressSquare square model.computer)
+
+
+{-| Lets go of the piece picked up: Nothing is beside the board.
+-}
+dropPiece : Maybe Int -> Model -> ( Model, List Effect )
+dropPiece target model =
+    case model.game of
+        Just _ ->
+            onBoard (\held -> Lichess.Board.drop held target) model
+
+        Nothing ->
+            inComputer model (Lichess.Computer.dropPiece target model.computer)
+
+
+inComputer : Model -> ( Lichess.Computer.Model, List Effect ) -> ( Model, List Effect )
+inComputer model ( computer, effects ) =
+    ( { model | computer = computer }, effects )
+
+
+{-| The square of the piece picked up, in the game shown.
+-}
+selectedSquare : Model -> Maybe Int
+selectedSquare model =
+    case model.game of
+        Just game ->
+            game.selected
+
+        Nothing ->
+            Maybe.andThen .selected model.computer.game
+
+
+{-| The side at the bottom of the board shown.
+-}
+sideShown : Model -> Lichess.Chess.Side
+sideShown model =
+    case model.game of
+        Just game ->
+            mySide model game
+
+        Nothing ->
+            Lichess.Computer.sideShown model.computer
+
+
+
+-- DRAGGING A PIECE
+
+
+{-| The mouse pressed a square, `within` it: its click has been handled already, and
+`before` is the model from before that. If it picked up a piece, the mouse holds it.
+-}
+mouseDown : { before : Model, square : Int, within : Coord Units.UiPixels } -> Model -> Model
+mouseDown { before, square, within } model =
+    { model
+        | drag =
+            if selectedSquare model == Just square then
+                Just
+                    (Lichess.Board.grab
+                        { side = sideShown model
+                        , square = square
+                        , again = selectedSquare before == Just square
+                        , within = within
+                        }
+                    )
+
+            else
+                Nothing
+    }
+
+
+dragBy : Coord Units.UiPixels -> Model -> Model
+dragBy by model =
+    { model | drag = Maybe.map (Lichess.Board.moveBy by) model.drag }
+
+
+{-| The mouse button went up. A piece that was dragged is dropped; one that was only clicked
+stays picked up, or is put back if it already was.
+-}
+mouseUp : Model -> ( Model, List Effect )
+mouseUp model =
+    case model.drag of
+        Just drag ->
+            let
+                released =
+                    { model | drag = Nothing }
+
+                target =
+                    if drag.moved then
+                        Lichess.Board.squareUnder (sideShown model) drag.at
+
+                    else
+                        Just drag.from
+            in
+            if target == Just drag.from && not drag.again then
+                ( released, [] )
+
+            else if selectedSquare model == Just drag.from then
+                dropPiece target released
+
+            else
+                -- It was taken meanwhile.
+                ( released, [] )
 
         Nothing ->
             ( model, [] )
@@ -1166,8 +1291,8 @@ computerMoved job move model =
 
 
 withComputer : Model -> ( Lichess.Computer.Model, List Effect ) -> ( Model, OutMsg )
-withComputer model ( computer, effects ) =
-    host ( { model | computer = computer }, effects )
+withComputer model result =
+    host (inComputer model result)
 
 
 {-| The window opened. `tick` opens the connections.
@@ -1265,12 +1390,7 @@ onClick event id model =
             host (openGame now gameId model)
 
         Lichess.Types.Square square ->
-            case model.game of
-                Just _ ->
-                    host (pressSquare square model)
-
-                Nothing ->
-                    withComputer model (Lichess.Computer.pressSquare square model.computer)
+            host (pressSquare square model)
 
         Lichess.Types.Computer computerId ->
             withComputer model (Lichess.Computer.onClick now computerId model.computer)
@@ -1801,7 +1921,8 @@ boardView model =
                         Nothing ->
                             Maybe.andThen (\state -> List.head (List.reverse (moveList state.moves))) game.state
                 , premove = game.premove
+                , drag = model.drag
                 }
 
         Nothing ->
-            Lichess.Computer.boardView model.computer
+            Lichess.Computer.boardView model.drag model.computer
