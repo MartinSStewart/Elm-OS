@@ -1,10 +1,9 @@
-module Lichess.Sounds exposing (Model, Seen, Sound(..), Watched, audio, init, tick)
+module Lichess.Sounds exposing (Model, Sound(..), audio, forgetEnded, init, ofMove, play)
 
 {-| The Lichess app's sounds: a knock for a move, two for a capture, and notes for a check
 and for a game's start and end.
 
-`tick` compares the game shown with what it was a frame before, so whatever moves a piece
-(a click, the computer, Lichess, a premove) needs to do nothing for its sound.
+Whatever changes a game (Lichess.elm, Lichess.Computer) starts its sound with `play`.
 
 There are no recordings: each is worked out here (`source`) from sine waves that die away.
 
@@ -25,113 +24,47 @@ type Sound
     | Ended
 
 
-type alias Model =
-    { -- The game as it was at the last tick.
-      game : Maybe Seen
-    , -- Those that haven't ended, the newest first.
-      playing : List { sound : Sound, at : Time.Posix }
-    }
-
-
-type alias Seen =
-    { id : String, moves : Int, pieces : Int, isOver : Bool }
-
-
-{-| The game shown, if there is one. `moves` is how many were played.
+{-| Those of a game that haven't ended, the newest first.
 -}
-type alias Watched =
-    { id : String, moves : Int, position : Lichess.Chess.Position, isOver : Bool }
+type alias Model =
+    List { sound : Sound, at : Time.Posix }
 
 
 init : Model
 init =
-    { game = Nothing, playing = [] }
+    []
 
 
-{-| Every frame. Nothing starts to play while the app isn't `shown`.
+{-| The sound of a move that gave the position `after`.
 -}
-tick : { shown : Bool, now : Time.Posix } -> Maybe Watched -> Model -> Model
-tick { shown, now } watched model =
-    let
-        new : List Sound
-        new =
-            case watched of
-                Just game ->
-                    if shown then
-                        changes model.game game
+ofMove : { before : Lichess.Chess.Position, after : Lichess.Chess.Position, isOver : Bool } -> Sound
+ofMove { before, after, isOver } =
+    if isOver then
+        Ended
 
-                    else
-                        []
+    else if Lichess.Chess.inCheck after.turn after then
+        Checked
 
-                Nothing ->
-                    []
-    in
-    { game = Maybe.map seen watched
-    , playing = List.foldl (add now) (List.filter (isPlaying now) model.playing) new
-    }
-
-
-seen : Watched -> Seen
-seen { id, moves, position, isOver } =
-    { id = id, moves = moves, pieces = Lichess.Chess.pieceCount position, isOver = isOver }
-
-
-{-| What there is to hear since the last tick, in order.
--}
-changes : Maybe Seen -> Watched -> List Sound
-changes before game =
-    if Maybe.map .id before == Just game.id then
-        case before of
-            Just { moves, pieces, isOver } ->
-                if game.isOver then
-                    if isOver then
-                        []
-
-                    else
-                        [ Ended ]
-
-                else if game.moves <= moves then
-                    []
-
-                else
-                    let
-                        last : Sound
-                        last =
-                            if Lichess.Chess.inCheck game.position.turn game.position then
-                                Checked
-
-                            else if Lichess.Chess.pieceCount game.position < pieces then
-                                Captured
-
-                            else
-                                Moved
-                    in
-                    if game.moves == moves + 2 then
-                        -- Their move, and the premove that followed it at once.
-                        [ Moved, last ]
-
-                    else
-                        [ last ]
-
-            Nothing ->
-                []
-
-    else if game.moves <= 1 && not game.isOver then
-        [ Started ]
+    else if Lichess.Chess.pieceCount after < Lichess.Chess.pieceCount before then
+        Captured
 
     else
-        []
+        Moved
 
 
 {-| Starts a sound: a little ahead, as the sound card plays what it is given some tens of
 ms later, and not on top of the one before it.
 -}
-add : Time.Posix -> Sound -> List { sound : Sound, at : Time.Posix } -> List { sound : Sound, at : Time.Posix }
-add now sound playing =
+play : Int -> Sound -> Model -> Model
+play now sound model =
     let
         soonest : Int
         soonest =
-            Time.posixToMillis now + 80
+            now + 80
+
+        playing : Model
+        playing =
+            forgetEnded now model
 
         at : Int
         at =
@@ -143,6 +76,11 @@ add now sound playing =
                     soonest
     in
     { sound = sound, at = Time.millisToPosix at } :: playing
+
+
+forgetEnded : Int -> Model -> Model
+forgetEnded now model =
+    List.filter (isPlaying (Time.millisToPosix now)) model
 
 
 {-| Until it has ended. One that is far from starting was left by a clock that was set back.
@@ -160,7 +98,7 @@ isPlaying now { sound, at } =
 
 audio : Model -> Audio
 audio model =
-    Audio.group (List.map (\{ sound, at } -> Audio.audio (source sound) at) model.playing)
+    Audio.group (List.map (\{ sound, at } -> Audio.audio (source sound) at) model)
 
 
 

@@ -15,6 +15,7 @@ import Lichess.Board
 import Lichess.Bot
 import Lichess.Chess
 import Lichess.Computer
+import Lichess.Sounds
 import Lichess.Stream
 import Lichess.Types
 import Test exposing (Test)
@@ -597,6 +598,41 @@ playing =
                     , Maybe.map .premove takenBack.game
                     )
             )
+        , Test.test "our move is heard when it is made, theirs when it comes, and what is told again isn't"
+            (\_ ->
+                let
+                    ( listening, effects ) =
+                        Lichess.tick True 1000 loggedIn
+
+                    ( found, gameEffects ) =
+                        receive (Maybe.withDefault "" (List.head (opened effects))) (line gameStartLine) listening
+
+                    gameId =
+                        List.head (opened gameEffects) |> Maybe.withDefault ""
+
+                    ( game, _ ) =
+                        receive gameId (line gameFullLine) found
+
+                    ( moved, _ ) =
+                        clicks [ "e7", "e5" ] game
+
+                    ( toldBack, _ ) =
+                        receive gameId (chunk (stateLine "e2e4 e7e5")) moved
+
+                    ( answered, _ ) =
+                        receive gameId (chunk (stateLine "e2e4 e7e5 d1h5")) toldBack
+
+                    sounds model =
+                        List.map .sound (Maybe.withDefault [] (Maybe.map .sounds model.game))
+                in
+                Expect.equal
+                    [ [ Lichess.Sounds.Started ]
+                    , [ Lichess.Sounds.Moved, Lichess.Sounds.Started ]
+                    , [ Lichess.Sounds.Moved, Lichess.Sounds.Started ]
+                    , [ Lichess.Sounds.Moved, Lichess.Sounds.Moved, Lichess.Sounds.Started ]
+                    ]
+                    (List.map sounds [ game, moved, toldBack, answered ])
+            )
         , Test.test "a silent stream is closed, and opened again"
             (\_ ->
                 let
@@ -852,6 +888,14 @@ computer =
                 Expect.equal [ Just 1, Just 1, Just 2 ]
                     [ movesAt [], movesAt [ 1000, 1499 ], movesAt [ 1000, 1499, 1500 ] ]
             )
+        , Test.test "a move against the computer is heard when it is made"
+            (\_ ->
+                clicks [ "e2", "e4" ] (computerGame "")
+                    |> Tuple.first
+                    |> gameOf
+                    |> Maybe.map (\game -> List.map .sound game.sounds)
+                    |> Expect.equal (Just [ Lichess.Sounds.Moved, Lichess.Sounds.Started ])
+            )
         , Test.test "the arrows go back and forth through the moves, and a click on the board back to now"
             (\_ ->
                 let
@@ -905,7 +949,7 @@ computer =
                         Tuple.first (click (squareId name) model)
                             |> Lichess.mouseDown { before = model, square = square, copy = 0, within = Coord.xy 24 24, windowSize = Coord.xy 1920 1080 }
                             |> Lichess.dragBy (Coord.xy (across * 125) (up * -125))
-                            |> Lichess.mouseUp
+                            |> Lichess.mouseUp 0
 
                     summary ( model, effects ) =
                         ( Maybe.map (\game -> ( List.reverse game.moves, Maybe.map Lichess.Chess.squareName game.selected )) (gameOf model)

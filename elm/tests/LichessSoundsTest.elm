@@ -4,91 +4,55 @@ import Expect
 import Lichess.Chess
 import Lichess.Sounds
 import Test exposing (Test)
-import Time
 
 
-{-| The game after these moves.
+{-| The sound of the last of these moves.
 -}
-game : List String -> Lichess.Sounds.Watched
-game moves =
-    { id = "a"
-    , moves = List.length moves
-    , position = List.foldl Lichess.Chess.applyUci Lichess.Chess.start moves
-    , isOver = False
-    }
+heard : { isOver : Bool } -> List String -> Lichess.Sounds.Sound
+heard { isOver } moves =
+    let
+        position played =
+            List.foldl Lichess.Chess.applyUci Lichess.Chess.start played
+    in
+    Lichess.Sounds.ofMove
+        { before = position (List.take (List.length moves - 1) moves), after = position moves, isOver = isOver }
 
 
-tickAt : Int -> Bool -> Maybe Lichess.Sounds.Watched -> Lichess.Sounds.Model -> Lichess.Sounds.Model
-tickAt ms shown watched model =
-    Lichess.Sounds.tick { shown = shown, now = Time.millisToPosix (1800000000000 + ms) } watched model
-
-
-{-| What starts to play when the game goes from one to the other, in order.
+{-| A time like today's, plus this many milliseconds.
 -}
-heard : Bool -> Maybe Lichess.Sounds.Watched -> Lichess.Sounds.Watched -> List Lichess.Sounds.Sound
-heard shown before after =
-    Lichess.Sounds.init
-        |> tickAt 0 False before
-        |> tickAt 20 shown (Just after)
-        |> .playing
-        |> List.reverse
-        |> List.map .sound
+at : Int -> Int
+at ms =
+    1800000000000 + ms
 
 
 suite : Test
 suite =
     Test.describe "Lichess.Sounds"
-        [ Test.test "each change of the game has its sound"
+        [ Test.test "each kind of move has its sound"
             (\_ ->
-                let
-                    opening =
-                        [ "e2e4", "d7d5" ]
-
-                    ended =
-                        game opening
-                in
                 Expect.equal
-                    [ [ Lichess.Sounds.Started ]
-                    , [ Lichess.Sounds.Moved ]
-                    , [ Lichess.Sounds.Captured ]
-                    , [ Lichess.Sounds.Checked ]
-                    , [ Lichess.Sounds.Moved, Lichess.Sounds.Captured ]
-                    , [ Lichess.Sounds.Ended ]
-                    ]
-                    [ heard True Nothing (game [])
-                    , heard True (Just (game [])) (game [ "e2e4" ])
-                    , heard True (Just (game opening)) (game (opening ++ [ "e4d5" ]))
-                    , heard True (Just (game opening)) (game (opening ++ [ "f1b5" ]))
-                    , heard True (Just (game [ "e2e4" ])) (game (opening ++ [ "e4d5" ]))
-                    , heard True (Just ended) { ended | isOver = True }
+                    [ Lichess.Sounds.Moved, Lichess.Sounds.Captured, Lichess.Sounds.Checked, Lichess.Sounds.Ended ]
+                    [ heard { isOver = False } [ "e2e4" ]
+                    , heard { isOver = False } [ "e2e4", "d7d5", "e4d5" ]
+                    , heard { isOver = False } [ "e2e4", "d7d5", "f1b5" ]
+                    , heard { isOver = True } [ "e2e4", "d7d5", "f1b5" ]
                     ]
             )
-        , Test.test "silent when nothing changed, a move is taken back, a game under way is opened, or the app is closed"
+        , Test.test "a sound waits for the one before it"
             (\_ ->
-                let
-                    now =
-                        game [ "e2e4", "d7d5" ]
-                in
-                Expect.equal [ [], [], [], [] ]
-                    [ heard True (Just now) now
-                    , heard True (Just now) (game [ "e2e4" ])
-                    , heard True Nothing now
-                    , heard False (Just (game [ "e2e4" ])) now
-                    ]
+                Lichess.Sounds.init
+                    |> Lichess.Sounds.play (at 0) Lichess.Sounds.Moved
+                    |> Lichess.Sounds.play (at 0) Lichess.Sounds.Captured
+                    |> List.map .sound
+                    |> Expect.equal [ Lichess.Sounds.Captured, Lichess.Sounds.Moved ]
             )
         , Test.test "a sound is dropped once it has ended, or when the clock is set back"
             (\_ ->
                 let
                     started =
-                        Lichess.Sounds.init |> tickAt 0 True (Just (game []))
+                        Lichess.Sounds.play (at 0) Lichess.Sounds.Started Lichess.Sounds.init
                 in
-                Expect.equal [ 1, 1, 0, 0 ]
-                    (List.map List.length
-                        [ started.playing
-                        , (tickAt 500 True (Just (game [])) started).playing
-                        , (tickAt 2000 True (Just (game [])) started).playing
-                        , (tickAt -60000 True (Just (game [])) started).playing
-                        ]
-                    )
+                Expect.equal [ 1, 0, 0 ]
+                    (List.map (\ms -> List.length (Lichess.Sounds.forgetEnded (at ms) started)) [ 500, 2000, -60000 ])
             )
         ]

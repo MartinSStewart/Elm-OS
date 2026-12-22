@@ -7,14 +7,9 @@ import Coord
 import Editor.Types
 import Expect
 import HostMessage
-import Lichess
-import Lichess.Chess
-import Lichess.Types
 import Main
 import SeqDict
 import Test exposing (Test)
-import TestEvent
-import Time
 import Ui
 import UiId exposing (UiId)
 
@@ -120,8 +115,6 @@ suite =
                 typedInEditor [ UiId.CodeApp, UiId.PaintApp, UiId.HackerNewsApp, UiId.WebViewerApp, UiId.VectorEditorApp ]
                     |> Expect.equal ""
             )
-        , Test.test "a chess move is heard at the next frame, not the next second"
-            (\_ -> chessSoundsAfterMove |> Expect.equal 1)
         , Test.test "opening an app closes the oldest one when they can't all have a window"
             (\_ ->
                 (withApps [ UiId.DebugApp, UiId.VectorEditorApp ] |> openPaint).appDisplays
@@ -148,42 +141,3 @@ suite =
         , Test.test "without the app list, a right click closes nothing"
             (\_ -> rightClick 20 700 (withApps [ UiId.DebugApp ]) False |> Expect.equal [ UiId.DebugApp ])
         ]
-
-
-{-| How many of the Lichess app's sounds play after a move is made on its board and the next
-frame comes, well before the host's next Tick.
--}
-chessSoundsAfterMove : Int
-chessSoundsAfterMove =
-    let
-        frame : Int -> Main.Model -> Main.Model
-        frame ms =
-            send [ HostMessage.Frame (toFloat ms) (Time.millisToPosix (1800000000000 + ms)) ]
-
-        clicked : Lichess.Types.UiId -> Lichess.Model -> Lichess.Model
-        clicked id model =
-            Lichess.onClick TestEvent.event id model |> Tuple.first
-
-        opened : Main.Model
-        opened =
-            withApps [ UiId.LichessApp ]
-
-        started : Main.Model
-        started =
-            { opened
-                | lichess =
-                    opened.lichess
-                        |> clicked (Lichess.Types.Computer Lichess.Types.SetUp)
-                        |> clicked (Lichess.Types.Computer (Lichess.Types.ChooseSide (Just Lichess.Chess.White)))
-                        |> clicked (Lichess.Types.Computer Lichess.Types.StartGame)
-            }
-                |> frame 0
-                -- The start's sound has ended.
-                |> frame 5000
-    in
-    { started | lichess = started.lichess |> clicked (Lichess.Types.Square 12) |> clicked (Lichess.Types.Square 28) }
-        |> frame 5016
-        |> .lichess
-        |> .sounds
-        |> .playing
-        |> List.length

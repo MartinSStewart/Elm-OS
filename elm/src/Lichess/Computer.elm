@@ -19,7 +19,6 @@ module Lichess.Computer exposing
     , sideShown
     , tick
     , view
-    , watched
     , wrapsShown
     )
 
@@ -85,6 +84,7 @@ type alias Game =
       premove : Maybe Lichess.Chess.Move
     , result : Maybe Outcome
     , confirmResign : Bool
+    , sounds : Lichess.Sounds.Model
     }
 
 
@@ -134,21 +134,6 @@ init =
     , game = Nothing
     , jobCount = 0
     }
-
-
-{-| The game, for its sounds.
--}
-watched : Model -> Maybe Lichess.Sounds.Watched
-watched model =
-    Maybe.map
-        (\game ->
-            { id = gameId game
-            , moves = List.length game.moves
-            , position = game.position
-            , isOver = game.result /= Nothing
-            }
-        )
-        model.game
 
 
 gameId : Game -> String
@@ -233,6 +218,7 @@ start now model =
                             , premove = Nothing
                             , result = Nothing
                             , confirmResign = False
+                            , sounds = Lichess.Sounds.play now Lichess.Sounds.Started Lichess.Sounds.init
                             }
                 }
 
@@ -337,11 +323,11 @@ playFound now model =
                             if now - since >= thinkingMs || now < since then
                                 let
                                     after =
-                                        moved found game
+                                        moved now found game
                                 in
                                 case game.premove of
                                     Just premove ->
-                                        choose premove after model
+                                        choose now premove after model
 
                                     Nothing ->
                                         ( { model | game = Just after }, [] )
@@ -359,8 +345,8 @@ playFound now model =
             ( model, [] )
 
 
-moved : Lichess.Chess.Move -> Game -> Game
-moved move game =
+moved : Int -> Lichess.Chess.Move -> Game -> Game
+moved now move game =
     let
         uci =
             Lichess.Chess.toUci move
@@ -373,6 +359,9 @@ moved move game =
 
         stillThere square =
             Lichess.Board.stillThere game.position position square
+
+        result =
+            Maybe.map (endingResult game.position.turn) (Lichess.Chess.ending (position :: earlier))
     in
     { game
         | moves = uci :: game.moves
@@ -386,8 +375,19 @@ moved move game =
         , promoting = Lichess.Board.keepIf (\{ from } -> stillThere from) game.promoting
         , premove = Nothing
         , confirmResign = False
-        , result = Maybe.map (endingResult game.position.turn) (Lichess.Chess.ending (position :: earlier))
+        , result = result
+        , sounds =
+            Lichess.Sounds.play now
+                (Lichess.Sounds.ofMove { before = game.position, after = position, isOver = result /= Nothing })
+                game.sounds
     }
+
+
+{-| Ends the game without a move.
+-}
+ended : Int -> Outcome -> Game -> Game
+ended now outcome game =
+    { game | result = Just outcome, sounds = Lichess.Sounds.play now Lichess.Sounds.Ended game.sounds }
 
 
 {-| How a game ended, after a move by `mover`.
@@ -440,22 +440,22 @@ countDown shown now model =
 
                         counted =
                             addTime turn -passed { clock | at = now }
+
+                        goesOn =
+                            { game | clock = Just counted }
                     in
                     { model
                         | game =
                             Just
-                                { game
-                                    | clock = Just counted
-                                    , result =
-                                        if timeLeft turn counted > 0 then
-                                            Nothing
+                                (if timeLeft turn counted > 0 then
+                                    goesOn
 
-                                        else if Lichess.Chess.canMate (Lichess.Chess.other turn) game.position then
-                                            Just { winner = Just (Lichess.Chess.other turn), why = "on time" }
+                                 else if Lichess.Chess.canMate (Lichess.Chess.other turn) game.position then
+                                    ended now { winner = Just (Lichess.Chess.other turn), why = "on time" } goesOn
 
-                                        else
-                                            Just { winner = Nothing, why = "on time, as the other can't checkmate" }
-                                }
+                                 else
+                                    ended now { winner = Nothing, why = "on time, as the other can't checkmate" } goesOn
+                                )
                     }
 
                 _ ->
@@ -465,23 +465,24 @@ countDown shown now model =
             model
 
 
-pressSquare : Int -> Model -> ( Model, List Effect )
-pressSquare square model =
-    onBoard (\held -> Lichess.Board.press held square) model
+pressSquare : Int -> Int -> Model -> ( Model, List Effect )
+pressSquare now square model =
+    onBoard now (\held -> Lichess.Board.press held square) model
 
 
 {-| Lets go of the piece picked up: Nothing is beside the board.
 -}
-dropPiece : Maybe Int -> Model -> ( Model, List Effect )
-dropPiece target model =
-    onBoard (\held -> Lichess.Board.drop held target) model
+dropPiece : Int -> Maybe Int -> Model -> ( Model, List Effect )
+dropPiece now target model =
+    onBoard now (\held -> Lichess.Board.drop held target) model
 
 
 onBoard :
-    ({ selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Lichess.Board.Press)
+    Int
+    -> ({ selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Lichess.Board.Press)
     -> Model
     -> ( Model, List Effect )
-onBoard toPress model =
+onBoard now toPress model =
     case model.game of
         Just game ->
             if game.result /= Nothing then
@@ -496,7 +497,7 @@ onBoard toPress model =
                         ( { model | game = Just { game | promoting = Just promoting } }, [] )
 
                     Lichess.Board.Play move ->
-                        choose move game model
+                        choose now move game model
 
         Nothing ->
             ( model, [] )
@@ -505,8 +506,8 @@ onBoard toPress model =
 {-| The player's move: played if it is their turn (and it is legal, which a premove may not
 be), or else kept as a premove.
 -}
-choose : Lichess.Chess.Move -> Game -> Model -> ( Model, List Effect )
-choose move game model =
+choose : Int -> Lichess.Chess.Move -> Game -> Model -> ( Model, List Effect )
+choose now move game model =
     let
         putBack =
             { game | selected = Nothing, promoting = Nothing, premove = Nothing }
@@ -518,19 +519,19 @@ choose move game model =
         ( { model | game = Just { putBack | premove = Just move } }, [] )
 
     else if Lichess.Chess.isLegal move game.position then
-        computerToMove { model | game = Just (moved move putBack) }
+        computerToMove { model | game = Just (moved now move putBack) }
 
     else
         ( { model | game = Just putBack }, [] )
 
 
-promote : Lichess.Chess.PieceKind -> Model -> ( Model, List Effect )
-promote kind model =
+promote : Int -> Lichess.Chess.PieceKind -> Model -> ( Model, List Effect )
+promote now kind model =
     case model.game of
         Just game ->
             case game.promoting of
                 Just { from, to } ->
-                    choose { from = from, to = to, promotion = Just kind } game model
+                    choose now { from = from, to = to, promotion = Just kind } game model
 
                 Nothing ->
                     ( model, [] )
@@ -575,13 +576,9 @@ onClick now id model =
                         | game =
                             Just
                                 (if game.confirmResign then
-                                    { game
-                                        | result = Just { winner = Just (Lichess.Chess.other game.side), why = "by resignation" }
-                                        , confirmResign = False
-                                        , selected = Nothing
-                                        , promoting = Nothing
-                                        , premove = Nothing
-                                    }
+                                    ended now
+                                        { winner = Just (Lichess.Chess.other game.side), why = "by resignation" }
+                                        { game | confirmResign = False, selected = Nothing, promoting = Nothing, premove = Nothing }
 
                                  else
                                     { game | confirmResign = True }

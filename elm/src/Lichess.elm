@@ -108,6 +108,7 @@ type alias Game =
       selected : Maybe Int
     , -- A pawn move waiting for the choice of the new piece.
       promoting : Maybe { from : Int, to : Int }
+    , sounds : Lichess.Sounds.Model
     , -- A move sent that Lichess hasn't told back yet.
       pending : Maybe String
     , -- Our next move, chosen before it is our turn.
@@ -141,7 +142,6 @@ type alias Model =
     , -- The game against the computer, or what the next one will be like. A game on Lichess is
       -- shown over it, and its clock stops while it isn't shown.
       computer : Lichess.Computer.Model
-    , sounds : Lichess.Sounds.Model
     , -- The piece the mouse holds, in the game shown.
       drag : Maybe Lichess.Board.Drag
     , -- Going back through the moves of the game shown.
@@ -179,7 +179,6 @@ init =
     , expecting = False
     , game = Nothing
     , computer = Lichess.Computer.init
-    , sounds = Lichess.Sounds.init
     , drag = Nothing
     , browsing = Nothing
     , error = Nothing
@@ -328,46 +327,45 @@ running game =
             True
 
 
-{-| Once a second, also while the window is closed: what `onFrame` does, drops the connections
-that have gone silent, and opens those that should be open.
+{-| Once a second, also while the window is closed: what `onFrame` does, forgets the sounds
+that have ended, drops the connections that have gone silent, and opens those that should be
+open.
 -}
 tick : Bool -> Int -> Model -> ( Model, List Effect )
 tick appOpen now model =
     let
         ( played, playedEffects ) =
-            play appOpen now model
+            playComputer appOpen now model
+
+        computer =
+            played.computer
     in
-    tickConnections appOpen now played
+    { played
+        | game = Maybe.map (forgetSounds now) played.game
+        , computer = { computer | game = Maybe.map (forgetSounds now) computer.game }
+    }
+        |> tickConnections appOpen now
         |> Tuple.mapSecond (\effects -> playedEffects ++ effects)
 
 
-{-| Every frame while the window is open, so a move is heard, and the computer's is played,
-when it is made and not up to a second later.
+forgetSounds : Int -> { game | sounds : Lichess.Sounds.Model } -> { game | sounds : Lichess.Sounds.Model }
+forgetSounds now game =
+    { game | sounds = Lichess.Sounds.forgetEnded now game.sounds }
+
+
+{-| Every frame while the window is open, for what depends on the time: the clocks of the game
+against the computer, and its moves, which wait until it has thought long enough.
 -}
 onFrame : Int -> Model -> ( Model, List Effect )
 onFrame now model =
-    play True now model
+    playComputer True now model
 
 
-{-| Counts down the clock of the game against the computer and plays its moves, and starts
-the sounds of what changed on the board.
--}
-play : Bool -> Int -> Model -> ( Model, List Effect )
-play appOpen now model =
+playComputer : Bool -> Int -> Model -> ( Model, List Effect )
+playComputer appOpen now model =
     let
-        shown =
-            appOpen && model.game == Nothing
-
-        ( computer, computerEffects ) =
-            Lichess.Computer.tick shown now model.computer
-
-        watched =
-            case model.game of
-                Just game ->
-                    watchedGame game
-
-                Nothing ->
-                    Lichess.Computer.watched computer
+        ( computer, effects ) =
+            Lichess.Computer.tick (appOpen && model.game == Nothing) now model.computer
     in
     ( { model
         | computer = computer
@@ -378,40 +376,24 @@ play appOpen now model =
 
             else
                 model.browsing
-        , sounds = Lichess.Sounds.tick { shown = appOpen, now = Time.millisToPosix now } watched model.sounds
       }
-    , computerEffects
+    , effects
     )
 
 
-{-| The game on Lichess for its sounds, once Lichess has said how it stands. A move of ours
-is heard at once.
--}
-watchedGame : Game -> Maybe Lichess.Sounds.Watched
-watchedGame game =
-    Maybe.map
-        (\state ->
-            { id = game.id
-            , moves =
-                List.length (moveList state.moves)
-                    + (if game.pending == Nothing then
-                        0
-
-                       else
-                        1
-                      )
-            , position = shownPosition game
-            , isOver = not (running game)
-            }
-        )
-        game.state
-
-
-{-| What should be playing.
+{-| What should be playing while the window is open.
 -}
 audio : Model -> Audio
 audio model =
-    Lichess.Sounds.audio model.sounds
+    case ( model.game, model.computer.game ) of
+        ( Just game, _ ) ->
+            Lichess.Sounds.audio game.sounds
+
+        ( Nothing, Just game ) ->
+            Lichess.Sounds.audio game.sounds
+
+        ( Nothing, Nothing ) ->
+            Audio.silence
 
 
 tickConnections : Bool -> Int -> Model -> ( Model, List Effect )
@@ -569,7 +551,7 @@ tlsData now id bytes model =
                                     { game | connection = Just connection2 }
                             in
                             if connection2.response.status == Just 200 then
-                                playPremove (List.foldl (gotGameLine now) game2 lines) model
+                                playPremove now (List.foldl (gotGameLine now) game2 lines) model
 
                             else
                                 ( { model | game = Just game2 }, [] )
@@ -668,6 +650,7 @@ newGame id =
     , plays = []
     , selected = Nothing
     , promoting = Nothing
+    , sounds = Lichess.Sounds.init
     , pending = Nothing
     , premove = Nothing
     , gone = Nothing
@@ -826,6 +809,40 @@ gotState now state game =
 
         stillThere square =
             goesOn && Lichess.Board.stillThere (shownPosition game) position square
+
+        moves =
+            List.length plays
+
+        -- Ours was heard when it was made.
+        movesHeard =
+            List.length (moveList movesBefore)
+                + (if game.pending == Nothing then
+                    0
+
+                   else
+                    1
+                  )
+
+        after =
+            { game | state = Just state }
+
+        sound =
+            if game.state == Nothing then
+                -- A game that was under way already is shown silently.
+                if moves <= 1 && running after then
+                    Just Lichess.Sounds.Started
+
+                else
+                    Nothing
+
+            else if running game && not (running after) then
+                Just Lichess.Sounds.Ended
+
+            else if running after && moves > movesHeard then
+                Just (Lichess.Sounds.ofMove { before = shownPosition game, after = position, isOver = False })
+
+            else
+                Nothing
     in
     { game
         | state = Just state
@@ -843,6 +860,13 @@ gotState now state game =
         , promoting = Lichess.Board.keepIf (\{ from } -> stillThere from) game.promoting
         , premove = Lichess.Board.keepIf (\_ -> goesOn && state.status == "started") game.premove
         , confirmResign = game.confirmResign && state.status == "started"
+        , sounds =
+            case sound of
+                Just new ->
+                    Lichess.Sounds.play now new game.sounds
+
+                Nothing ->
+                    game.sounds
     }
 
 
@@ -1031,7 +1055,6 @@ loggedOut error model =
         , rated = model.rated
         , timeControl = model.timeControl
         , computer = model.computer
-        , sounds = model.sounds
         , connectionCount = model.connectionCount
       }
     , effects
@@ -1134,14 +1157,21 @@ boolText bool =
         "false"
 
 
-playMove : Lichess.Chess.Move -> Game -> Model -> ( Model, List Effect )
-playMove move game model =
+playMove : Int -> Lichess.Chess.Move -> Game -> Model -> ( Model, List Effect )
+playMove now move game model =
     let
         uci =
             Lichess.Chess.toUci move
+
+        before =
+            shownPosition game
+
+        sound =
+            Lichess.Sounds.ofMove
+                { before = before, after = Lichess.Chess.applyUci uci before, isOver = False }
     in
     ( { model
-        | game = Just { game | pending = Just uci }
+        | game = Just { game | pending = Just uci, sounds = Lichess.Sounds.play now sound game.sounds }
         , error = Nothing
       }
     , [ httpRequest "move" "POST" ("/api/board/game/" ++ game.id ++ "/move/" ++ uci) Nothing model.token ]
@@ -1151,8 +1181,8 @@ playMove move game model =
 {-| Our move: sent if it is our turn (and it is legal, which a premove may not be), or else
 kept as a premove.
 -}
-chooseMove : Lichess.Chess.Move -> Game -> Model -> ( Model, List Effect )
-chooseMove move game model =
+chooseMove : Int -> Lichess.Chess.Move -> Game -> Model -> ( Model, List Effect )
+chooseMove now move game model =
     let
         putBack =
             { game | selected = Nothing, promoting = Nothing, premove = Nothing }
@@ -1167,7 +1197,7 @@ chooseMove move game model =
         ( { model | game = Just { putBack | premove = Just move } }, [] )
 
     else if Lichess.Chess.isLegal move position then
-        playMove move putBack model
+        playMove now move putBack model
 
     else
         ( { model | game = Just putBack }, [] )
@@ -1175,11 +1205,11 @@ chooseMove move game model =
 
 {-| Sends the premove once it is our turn.
 -}
-playPremove : Game -> Model -> ( Model, List Effect )
-playPremove game model =
+playPremove : Int -> Game -> Model -> ( Model, List Effect )
+playPremove now game model =
     case game.premove of
         Just premove ->
-            chooseMove premove game model
+            chooseMove now premove game model
 
         Nothing ->
             ( { model | game = Just game }, [] )
@@ -1188,10 +1218,11 @@ playPremove game model =
 {-| What a press on a square, or letting go of a piece, does in the game on Lichess.
 -}
 onBoard :
-    ({ selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Lichess.Board.Press)
+    Int
+    -> ({ selected : Maybe Int, position : Lichess.Chess.Position, side : Lichess.Chess.Side } -> Lichess.Board.Press)
     -> Model
     -> ( Model, List Effect )
-onBoard toPress model =
+onBoard now toPress model =
     case model.game of
         Just game ->
             if not (isPlayable game) then
@@ -1206,32 +1237,32 @@ onBoard toPress model =
                         ( { model | game = Just { game | promoting = Just promoting } }, [] )
 
                     Lichess.Board.Play move ->
-                        chooseMove move game model
+                        chooseMove now move game model
 
         Nothing ->
             ( model, [] )
 
 
-pressSquare : Int -> Model -> ( Model, List Effect )
-pressSquare square model =
+pressSquare : Int -> Int -> Model -> ( Model, List Effect )
+pressSquare now square model =
     case model.game of
         Just _ ->
-            onBoard (\held -> Lichess.Board.press held square) model
+            onBoard now (\held -> Lichess.Board.press held square) model
 
         Nothing ->
-            inComputer model (Lichess.Computer.pressSquare square model.computer)
+            inComputer model (Lichess.Computer.pressSquare now square model.computer)
 
 
 {-| Lets go of the piece picked up: Nothing is beside the board.
 -}
-dropPiece : Maybe Int -> Model -> ( Model, List Effect )
-dropPiece target model =
+dropPiece : Int -> Maybe Int -> Model -> ( Model, List Effect )
+dropPiece now target model =
     case model.game of
         Just _ ->
-            onBoard (\held -> Lichess.Board.drop held target) model
+            onBoard now (\held -> Lichess.Board.drop held target) model
 
         Nothing ->
-            inComputer model (Lichess.Computer.dropPiece target model.computer)
+            inComputer model (Lichess.Computer.dropPiece now target model.computer)
 
 
 inComputer : Model -> ( Lichess.Computer.Model, List Effect ) -> ( Model, List Effect )
@@ -1346,8 +1377,8 @@ dragBy by model =
 {-| The mouse button went up. A piece that was dragged is dropped; one that was only clicked
 stays picked up, or is put back if it already was.
 -}
-mouseUp : Model -> ( Model, List Effect )
-mouseUp model =
+mouseUp : Int -> Model -> ( Model, List Effect )
+mouseUp now model =
     case model.drag of
         Just drag ->
             let
@@ -1365,7 +1396,7 @@ mouseUp model =
                 ( released, [] )
 
             else if selectedSquare model == Just drag.from then
-                dropPiece target released
+                dropPiece now target released
 
             else
                 -- It was taken meanwhile.
@@ -1490,7 +1521,7 @@ onClick event id model =
 
         Lichess.Types.Square square ->
             if browsed model == Nothing then
-                host (pressSquare square model)
+                host (pressSquare now square model)
 
             else
                 -- Back to the game as it stands.
@@ -1510,13 +1541,13 @@ onClick event id model =
                 Just game ->
                     case game.promoting of
                         Just { from, to } ->
-                            host (chooseMove { from = from, to = to, promotion = Just kind } game model)
+                            host (chooseMove now { from = from, to = to, promotion = Just kind } game model)
 
                         Nothing ->
                             ( model, NoOutMsg )
 
                 Nothing ->
-                    withComputer model (Lichess.Computer.promote kind model.computer)
+                    withComputer model (Lichess.Computer.promote now kind model.computer)
 
         Lichess.Types.CancelPromotion ->
             ( { model

@@ -2170,7 +2170,7 @@ step event unnoted =
         Button 0 False ->
             let
                 ( lichess, lichessEffects ) =
-                    Lichess.mouseUp model.lichess
+                    Lichess.mouseUp (timeMillis model) model.lichess
 
                 ( model2, asciiEffects ) =
                     releaseAsciiCollab AsciiCollab.mouseUp
@@ -7677,7 +7677,11 @@ audio model =
                 Audio.silence
         , StartupSound.audio model.startupSound
         , MidiViewer.audio model.time model.midiViewer
-        , Lichess.audio model.lichess
+        , if appIsOpen UiId.LichessApp model then
+            Lichess.audio model.lichess
+
+          else
+            Audio.silence
         , WebViewer.audio model.webViewer
         , Music.audio model.music
         , GameBoy.audio model.gameBoy
