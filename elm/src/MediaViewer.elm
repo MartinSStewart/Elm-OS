@@ -389,7 +389,7 @@ onKey scale screenshots event press model =
             Keyboard.Character "0" ->
                 button MediaViewer.Types.FitButton
 
-            Keyboard.Character " " ->
+            Keyboard.Spacebar ->
                 if press.repeat then
                     ( model, NoOutMsg )
 
