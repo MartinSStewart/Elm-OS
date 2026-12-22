@@ -33,6 +33,7 @@ main =
                             { main = request.main
                             , uiId = request.uiId
                             , moduleNames = request.moduleNames ++ List.map Tuple.first Generated.PackageInterfaces.interfaces
+                            , changedHere = []
                             }
                             request.name
                      of

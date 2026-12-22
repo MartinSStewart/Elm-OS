@@ -50,10 +50,11 @@ type alias Names =
 
 
 {-| Makes the app called `name`, given the text of Main and UiId, and the names of every
-module there is, the packages' too, as an app can't have those. The error says what to do
-about it.
+module there is, the packages' too, as an app can't have those. `changedHere` are the modules
+with local changes, which a place that can't be found is likely to come from. The error says
+what to do about it.
 -}
-create : { main : String, uiId : String, moduleNames : List String } -> String -> Result String NewApp
+create : { main : String, uiId : String, moduleNames : List String, changedHere : List String } -> String -> Result String NewApp
 create modules name =
     let
         main_ : List String
@@ -79,9 +80,25 @@ create modules name =
                             ]
                         }
                     )
-                    (wireMain names (appIdVariants uiId) (variantsOf "App" uiId) main_ |> Result.andThen (parsed "Main"))
-                    (wireUiId names uiId |> Result.andThen (parsed "UiId"))
+                    (wireMain names (appIdVariants uiId) (variantsOf "App" uiId) main_ |> Result.andThen (parsed "Main") |> Result.mapError (withLocalChanges modules.changedHere))
+                    (wireUiId names uiId |> Result.andThen (parsed "UiId") |> Result.mapError (withLocalChanges modules.changedHere))
             )
+
+
+{-| The problem with wiring an app up, and that local changes to Main or UiId may be why: they
+can be from before the way apps are wired up last changed.
+-}
+withLocalChanges : List String -> String -> String
+withLocalChanges changedHere problem =
+    case List.filter (\name -> List.member name changedHere) [ "Main", "UiId" ] of
+        [] ->
+            problem
+
+        changed ->
+            problem
+                ++ " There are local changes to "
+                ++ String.join " and " changed
+                ++ ", which may be the cause. Reverting them may fix it."
 
 
 {-| A new module's text, formatted (which puts its imports in order, wherever its own name comes).

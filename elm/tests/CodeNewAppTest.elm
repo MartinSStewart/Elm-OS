@@ -25,7 +25,7 @@ textOf name =
 
 create : String -> Result String Code.NewApp.NewApp
 create =
-    Code.NewApp.create { main = textOf "Main", uiId = textOf "UiId", moduleNames = SeqDict.keys SourceCode.sourceCode ++ [ "Dict" ] }
+    Code.NewApp.create { main = textOf "Main", uiId = textOf "UiId", moduleNames = SeqDict.keys SourceCode.sourceCode ++ [ "Dict" ], changedHere = [] }
 
 
 {-| The text of a module of a new app.
@@ -96,6 +96,7 @@ suite =
                     { main = made "Main" stopWatch
                     , uiId = made "UiId" stopWatch
                     , moduleNames = SeqDict.keys SourceCode.sourceCode ++ [ "StopWatch", "StopWatch.Types" ]
+                    , changedHere = []
                     }
                     "Dice"
                     |> made "UiId"
@@ -218,5 +219,31 @@ codeApp =
                 in
                 ( SeqDict.keys model.saved, Maybe.map (\newApp -> newApp.problem /= Nothing) model.newApp )
                     |> Expect.equal ( [], Just True )
+            )
+        , Test.test "local changes to Main are named when it can't be wired up"
+            (\_ ->
+                let
+                    problem : List String -> String
+                    problem changedHere =
+                        case
+                            Code.NewApp.create
+                                { main = String.replace "textChanged" "textWasChanged" (textOf "Main")
+                                , uiId = textOf "UiId"
+                                , moduleNames = SeqDict.keys SourceCode.sourceCode
+                                , changedHere = changedHere
+                                }
+                                "Dice"
+                        of
+                            Ok _ ->
+                                ""
+
+                            Err text ->
+                                text
+                in
+                ( String.contains "`textChanged` in Main" (problem [])
+                , String.contains "local changes" (problem [])
+                , String.contains "local changes to Main," (problem [ "Drawings", "Main" ])
+                )
+                    |> Expect.equal ( True, False, True )
             )
         ]

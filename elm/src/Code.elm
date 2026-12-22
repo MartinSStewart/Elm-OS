@@ -1022,6 +1022,7 @@ createApp boxStyle uiState model =
             { main = textOf "Main"
             , uiId = textOf "UiId"
             , moduleNames = moduleNames saved.saved ++ Set.toList packageModules
+            , changedHere = SeqDict.keys saved.saved
             }
             (inputText Code.Types.NewAppInput uiState)
     of
