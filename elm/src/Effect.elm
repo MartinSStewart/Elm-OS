@@ -46,6 +46,7 @@ import Install.Types
 import LargeData exposing (LargeData)
 import Network.Types
 import Network.Wpa2Password
+import Pieces
 import Postcard
 import Sprite
 import Units
@@ -103,11 +104,11 @@ type Effect
     | SwitchReady
       -- The Model on the data disk (Persist.elm, host/init/src/persist.rs). The host
       -- logs every message it sends; ReadSnapshot is answered with the snapshot file's
-      -- bytes, WriteSnapshot replaces it (the host adds its length and checksum) and
+      -- bytes, WriteSnapshot replaces it (sent in pieces: Pieces.elm) and
       -- drops the logged messages up to that number, and ReplayLog has the host send
       -- the logged messages after that number again, then ReplayDone.
     | ReadSnapshot
-    | WriteSnapshot { data : Bytes, seq : Int, large : List String }
+    | WriteSnapshot { pieces : List Pieces.Piece, seq : Int, large : List String }
     | ReplayLog { after : Int }
       -- WebSockets (host/init/src/websocket.rs), ws:// or wss://, with extra request
       -- headers (a cookie, say). Answered on `fromHost` with webSocketOpened, a
@@ -413,8 +414,8 @@ encode effect =
         ReadSnapshot ->
             Postcard.variant 16 []
 
-        WriteSnapshot { data, seq, large } ->
-            Postcard.variant 17 [ Postcard.bytes data, Postcard.unsigned seq, Postcard.list Postcard.string large ]
+        WriteSnapshot { pieces, seq, large } ->
+            Postcard.variant 17 [ Postcard.list encodePiece pieces, Postcard.unsigned seq, Postcard.list Postcard.string large ]
 
         ReplayLog { after } ->
             Postcard.variant 18 [ Postcard.unsigned after ]
@@ -550,3 +551,13 @@ encodeTexture texture =
 
         ImageTexture ->
             Postcard.variant 1 []
+
+
+encodePiece : Pieces.Piece -> Bytes.Encode.Encoder
+encodePiece piece =
+    case piece of
+        Pieces.New id data ->
+            Postcard.variant 0 [ Postcard.unsigned id, Postcard.bytes data ]
+
+        Pieces.Again id ->
+            Postcard.variant 1 [ Postcard.unsigned id ]

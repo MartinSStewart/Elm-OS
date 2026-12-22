@@ -32,6 +32,8 @@ already happened.
 
 So this program only ever encodes its Model, now and then; what it is sent is logged
 by the host, as the bytes it sends, which is quick and needs nothing from the Msg type.
+And it only encodes the parts of the Model that changed since the snapshot before: a snapshot
+is sent in pieces (Pieces.elm), and the host has the others.
 
   - The disk: the host mounts the partition named "Elm OS data" (on the USB stick,
     or a virtual disk in QEMU) and says where with `HostMessage.DataDisk` (without a
@@ -45,11 +47,12 @@ by the host, as the bytes it sends, which is quick and needs nothing from the Ms
   - Messages that come meanwhile wait, and are applied once the log is replayed.
   - A snapshot is format, version, modelHash, n, model, pending and structureHash, in Wire3
     (Wire.elm: Lamdera's format, which the Model's codecs write too), written with
-    `Effect.WriteSnapshot { data, seq = n }`; the host adds its length and CRC-32
-    (host/common/src/msglog.rs) and writes it atomically, then drops the logged
-    messages up to `n`. The host checks them when it reads the snapshot back, in
-    Rust: in Elm that took 4 s for a 50 MB snapshot in the JavaScript build, while
-    nothing was drawn.
+    `Effect.WriteSnapshot { pieces, seq = n }`: the snapshot's bytes in pieces, some of them
+    named as ones the snapshot before had. The host keeps the big pieces as files named by
+    their SHA-256, then replaces the snapshot file, which lists the pieces, atomically
+    (host/common/src/pieces.rs), then drops the logged messages up to `n`. When it reads the
+    snapshot back, it checks the pieces and gives them joined up. It checks them in Rust: in
+    Elm that took 4 s for a 50 MB snapshot in the JavaScript build, while nothing was drawn.
     `version` is the version of the Model's types (elm/src/Evergreen, see
     tools/wire), `modelHash` is of their shape, with the types' names, and
     `structureHash` of their structure, without them (see `sameTypes`; snapshots
@@ -91,6 +94,7 @@ import Eco.GC
 import Effect exposing (Effect)
 import HostMessage
 import LargeData
+import Pieces
 import Process
 import Set exposing (Set)
 import Task
@@ -157,6 +161,9 @@ each earlier version of the Model's types.
 -}
 type alias Codecs model =
     { encodeModel : model -> Wire.Value
+
+    -- The same bytes in pieces, given the Model in the last snapshot and what it was encoded as.
+    , splitModel : Pieces.Before model -> model -> Pieces.Draft
     , modelDecoder : Wire.Decoder model
 
     -- The newest version of the Model's types in elm/src/Evergreen, which these
@@ -441,7 +448,7 @@ type Model model msg
     | -- Until the host has sent the logged messages again.
       Replaying Disk (Restored model) (List (Arrival msg))
     | -- The ids of the HTTP requests that haven't been answered yet, oldest first.
-      Running model Saving (List String)
+      Running model (Saving model) (List String)
 
 
 type alias Disk =
@@ -455,10 +462,27 @@ type alias Arrival msg =
     { seq : Maybe Int, bytes : Int, msg : msg }
 
 
-type Saving
+type Saving model
     = NotSaving
-    | -- The number of the last logged message applied, and the bytes of the ones since the last snapshot.
-      Saving { dir : String, seq : Int, logBytes : Int, slowMessages : Int }
+    | Saving (Since model)
+
+
+{-| Since the last snapshot.
+-}
+type alias Since model =
+    { dir : String
+
+    -- The number of the last logged message applied, and the bytes of the ones since the snapshot.
+    , seq : Int
+    , logBytes : Int
+    , slowMessages : Int
+
+    -- The Model in the snapshot, and the pieces it was sent in, if this program has written one.
+    , written : Maybe ( model, Pieces.Part )
+
+    -- The number the next new piece gets.
+    , nextPiece : Int
+    }
 
 
 type Msg msg
@@ -466,9 +490,9 @@ type Msg msg
       -- this program made that the host is still answering: those weren't cut off.
       -- And the ids of the WebSockets open now.
       DataDisk (Maybe String) (List String) (List String)
-    | -- What the last snapshot written holds, which the host checked against its length
-      -- and CRC-32; or Nothing, `damaged` when the file is there but cut short or isn't
-      -- its CRC-32 (the host keeps it as snapshot-unreadable).
+    | -- What the last snapshot written holds, which the host checked against its
+      -- checksums; or Nothing, `damaged` when the file is there but it is cut short, isn't its
+      -- checksum or lacks a piece (the host keeps it as snapshot-unreadable).
       GotSnapshot { data : Maybe Bytes, damaged : Bool }
     | ReplayDone Int
       -- A message for the program: its number in the log, its length in bytes, and the Msg.
@@ -652,7 +676,7 @@ update config codecs msg model =
                             if snapshot.damaged then
                                 { model = config.init
                                 , seq = Nothing
-                                , notes = [ "the snapshot is damaged (cut short, or not its CRC-32); starting afresh, and the host kept it as snapshot-unreadable" ]
+                                , notes = [ "the snapshot is damaged (cut short, not its checksum, or without one of its pieces); starting afresh, and the host kept it as snapshot-unreadable" ]
                                 , unreadable = Nothing
                                 , pending = []
                                 }
@@ -791,17 +815,17 @@ resume config codecs disk restored upto arrivals =
             runAll config
                 codecs
                 (interrupted ++ sockets :: new)
-                ( Running replayed.model (Saving { dir = disk.dir, seq = replayed.seq, logBytes = 0, slowMessages = 0 }) replayed.pending, [] )
+                ( Running replayed.model (Saving { dir = disk.dir, seq = replayed.seq, logBytes = 0, slowMessages = 0, written = Nothing, nextPiece = 0 }) replayed.pending, [] )
     in
     case resumed of
         Running app saving pending ->
             case saving of
                 Saving s ->
                     let
-                        ( noted, snapshotEffects ) =
-                            writeSnapshot config codecs app pending s.seq
+                        ( noted, since, snapshotEffects ) =
+                            writeSnapshot config codecs app pending s
                     in
-                    ( Running noted (Saving { s | logBytes = 0, slowMessages = 0 }) pending
+                    ( Running noted (Saving since) pending
                     , notes ++ kept ++ liveEffects ++ config.restartJobs disk.httpInFlight replayed.model ++ snapshotEffects
                     )
 
@@ -839,7 +863,7 @@ runAll config codecs arrivals start =
         arrivals
 
 
-live : Config model msg -> Codecs model -> Arrival msg -> model -> Saving -> List String -> ( Model model msg, List Effect )
+live : Config model msg -> Codecs model -> Arrival msg -> model -> Saving model -> List String -> ( Model model msg, List Effect )
 live config codecs arrival app saving pending =
     let
         apply () =
@@ -899,15 +923,15 @@ live config codecs arrival app saving pending =
 
 {-| Writes a snapshot when the log has grown long enough, or the program is about to stop.
 -}
-saved : Config model msg -> Codecs model -> model -> { dir : String, seq : Int, logBytes : Int, slowMessages : Int } -> List String -> List Effect -> ( Model model msg, List Effect )
+saved : Config model msg -> Codecs model -> model -> Since model -> List String -> List Effect -> ( Model model msg, List Effect )
 saved config codecs app s pending effects =
     if s.logBytes >= snapshotAfterBytes || s.slowMessages >= snapshotAfterSlowMessages || List.any endsThisRun effects then
         -- Before the effects, so it's written before the host powers off or switches builds.
         let
-            ( noted, snapshotEffects ) =
-                writeSnapshot config codecs app pending s.seq
+            ( noted, since, snapshotEffects ) =
+                writeSnapshot config codecs app pending s
         in
-        ( Running noted (Saving { s | logBytes = 0, slowMessages = 0 }) pending, snapshotEffects ++ effects )
+        ( Running noted (Saving since) pending, snapshotEffects ++ effects )
 
     else
         ( Running app (Saving s) pending, effects )
@@ -974,36 +998,66 @@ endsThisRun effect =
             False
 
 
-{-| Writes the Model, and tells the Model (after encoding it) how many bytes that took.
+{-| Writes the Model: encodes what changed since the last snapshot, and tells the Model (after
+encoding it) how many bytes the whole snapshot is.
 -}
-writeSnapshot : Config model msg -> Codecs model -> model -> List String -> Int -> ( model, List Effect )
-writeSnapshot config codecs app pending seq =
+writeSnapshot : Config model msg -> Codecs model -> model -> List String -> Since model -> ( model, Since model, List Effect )
+writeSnapshot config codecs app pending since =
     let
-        data : Bytes
-        data =
+        model : Pieces.Saved
+        model =
+            codecs.splitModel { limits = Pieces.limits, old = since.written } app
+                |> Pieces.save since.nextPiece
+
+        -- What is around the Model, which is always new. With `model`, the same bytes as
+        -- `Wire.encodeBytes` of the whole Model between them (`decodeSaved`).
+        before : Bytes
+        before =
             Wire.toBytes
                 (Bytes.Encode.sequence
                     [ Wire.encodeString snapshotFormat
                     , Wire.encodeSnapshotInt codecs.version
                     , Wire.encodeString (hash codecs.modelShape)
-                    , Wire.encodeSnapshotInt seq
-                    , Wire.encodeBytes (Wire.toBytes (codecs.encodeModel app))
-                    , Wire.encodeList Wire.encodeString pending
+                    , Wire.encodeSnapshotInt since.seq
+                    , Wire.encodeInt model.width
+                    ]
+                )
+
+        after : Bytes
+        after =
+            Wire.toBytes
+                (Bytes.Encode.sequence
+                    [ Wire.encodeList Wire.encodeString pending
                     , Wire.encodeString (structureShape codecs.modelShape |> Maybe.map hash |> Maybe.withDefault "")
                     ]
                 )
 
         -- The LargeData files it needs; and the values nothing saved or reached are
         -- dropped (LargeData.afterSnapshot), so every LargeData the program keeps must
-        -- be in its Model (tools/wire checks the rest of what it keeps has none).
+        -- be in its Model (tools/wire checks the rest of what it keeps has none), and is
+        -- encoded each time (Pieces.EncodeAgain). It is given `before`, which has the Model's
+        -- length, so that it is called once the Model is encoded.
         large : List String
         large =
-            LargeData.afterSnapshot data
+            LargeData.afterSnapshot before
 
         ( noted, noteEffects ) =
-            config.update (config.snapshotWritten (Bytes.width data)) app
+            config.update (config.snapshotWritten (Bytes.width before + model.width + Bytes.width after)) app
     in
-    ( noted, Effect.WriteSnapshot { data = data, seq = seq, large = large } :: noteEffects )
+    ( noted
+    , { since
+        | logBytes = 0
+        , slowMessages = 0
+        , written = Just ( app, model.part )
+        , nextPiece = model.next + 2
+      }
+    , Effect.WriteSnapshot
+        { pieces = Pieces.New model.next before :: model.pieces ++ [ Pieces.New (model.next + 1) after ]
+        , seq = since.seq
+        , large = large
+        }
+        :: noteEffects
+    )
 
 
 {-| Changes whenever this file's format does. Since elmos-persist-6 a snapshot is

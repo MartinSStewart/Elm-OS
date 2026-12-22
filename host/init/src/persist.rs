@@ -14,9 +14,11 @@
 //! its Model with
 //!
 //!   readSnapshot             the last snapshot written, as ToElm::Snapshot, once its
-//!                            length and CRC-32 check out (msglog::read_snapshot)
-//!   writeSnapshot(T, N)      replaces the snapshot with T (framed: length, CRC-32),
-//!                            then drops the log's messages up to number N
+//!                            checksums check out (msglog::read_snapshot)
+//!   writeSnapshot(P, N)      replaces the snapshot with the pieces P, of which it
+//!                            writes only the new ones (common::pieces: /data/snapshot
+//!                            and /data/pieces), then drops the log's messages up to
+//!                            number N
 //!   replayLog(N)             the logged messages after N that earlier programs got
 //!
 //! Messages that a program hung or crashed on (elm.rs, `skip_suspects`) are listed in
@@ -54,7 +56,8 @@
 //! both at the top of the Debug app.
 
 use common::msglog::{self, MsgLog};
-use protocol::ToElm;
+use common::pieces::Pieces;
+use protocol::{SnapshotPiece, ToElm};
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::CString;
 use std::fs::{File, OpenOptions};
@@ -81,7 +84,7 @@ enum Op {
     Append { path: PathBuf, text: String },
     Write { path: PathBuf, data: Vec<u8> },
     Log { seq: u64, message: Vec<u8> },
-    WriteSnapshot { data: Vec<u8>, seq: u64, large: Vec<String> },
+    WriteSnapshot { pieces: Vec<SnapshotPiece>, seq: u64, large: Vec<String> },
     Flush(Sender<()>),
     Run(Box<dyn FnOnce(&mut Writer) + Send>),
 }
@@ -384,8 +387,8 @@ fn read_numbers(name: &str) -> BTreeSet<u64> {
 }
 
 /// Effect::WriteSnapshot.
-pub fn write_snapshot(data: Vec<u8>, seq: u64, large: Vec<String>) {
-    send(Op::WriteSnapshot { data, seq, large });
+pub fn write_snapshot(pieces: Vec<SnapshotPiece>, seq: u64, large: Vec<String>) {
+    send(Op::WriteSnapshot { pieces, seq, large });
 }
 
 /// Effect::ReadSnapshot, for program number `program`: after the writes before it.
@@ -394,8 +397,8 @@ pub fn read_snapshot(program: u64) {
         let file = msglog::read_snapshot(&Disk::path("snapshot"), &Disk::path("snapshot-unreadable"));
         if let msglog::SnapshotFile::Damaged { kept } = &file {
             match kept {
-                Ok(()) => log!("host", "/data/snapshot is cut short or not its CRC-32; kept as snapshot-unreadable"),
-                Err(e) => log!("host", "/data/snapshot is cut short or not its CRC-32, and couldn't be kept: {e}"),
+                Ok(()) => log!("host", "/data/snapshot is cut short, not its checksum or lacks a piece; kept as snapshot-unreadable"),
+                Err(e) => log!("host", "/data/snapshot is cut short, not its checksum or lacks a piece, and couldn't be kept: {e}"),
             }
         }
         let (data, damaged) = file.answer();
@@ -527,6 +530,8 @@ fn mount(dev: &str) -> bool {
 struct Writer {
     open: HashMap<PathBuf, File>,
     log: Option<MsgLog>,
+    /// The last snapshot's.
+    pieces: Pieces,
     sync_due: Option<Instant>,
     failed: bool,
     /// The logged messages replays leave out (`skip`).
@@ -552,8 +557,8 @@ impl Writer {
                 Some(Op::Append { path, text }) => self.append(path, &text),
                 Some(Op::Write { path, data }) => self.write(&path, &data),
                 Some(Op::Log { seq, message }) => self.log(seq, &message),
-                Some(Op::WriteSnapshot { data, seq, large }) => {
-                    self.write(&Disk::path("snapshot"), &msglog::frame_snapshot_with_large(&data, &large));
+                Some(Op::WriteSnapshot { pieces, seq, large }) => {
+                    self.write_snapshot(pieces, large);
                     if !self.failed {
                         if let Some(log) = &mut self.log {
                             if let Err(err) = log.trim(seq) {
@@ -636,6 +641,25 @@ impl Writer {
                 }
             }
             Err(err) => self.fail(format!("writing {}: {err}", path.display())),
+        }
+    }
+
+    fn write_snapshot(&mut self, pieces: Vec<SnapshotPiece>, large: Vec<String>) {
+        let count = pieces.len();
+        match self.pieces.write(Path::new(MOUNT_POINT), pieces, large) {
+            Ok(done) => {
+                if crate::sys::debug() {
+                    // scripts/test-persist.py reads this.
+                    log!(
+                        "persist",
+                        "wrote /data/snapshot ({} bytes, {} of them now, in {count} pieces; {} old ones deleted)",
+                        done.bytes,
+                        done.written,
+                        done.deleted
+                    );
+                }
+            }
+            Err(err) => self.fail(format!("writing /data/snapshot: {err}")),
         }
     }
 

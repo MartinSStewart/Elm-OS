@@ -16,8 +16,11 @@ host/init/src/persist.rs), in QEMU, on a copy of build/data-empty.img.
      have "hello". Type " world" and restart with the toolbar's Restart button: Elm
      takes a snapshot before the restart, so the log has only the messages after it,
      and the next boot has "hello world".
-  4. Power cuts at random moments while typing (and sometimes taking a screenshot), a
-     few times over: every boot must come back, with the editor's text one of the texts
+  4. Draw in Paint, so that the Model is big enough for its snapshot to have pieces in
+     files (host/common/src/pieces.rs), and type a letter: the next snapshot must keep the
+     files of the pieces that didn't change, and the disk must have no other files.
+  5. Power cuts at random moments while typing (and sometimes drawing, or taking a
+     screenshot), and while the next boot writes its snapshot, a few times over: every boot must come back, with the editor's text one of the texts
      it had, never something else, every screenshot from before readable,
      and the log on the disk must have everything the host said it had fsynced.
 
@@ -35,7 +38,7 @@ KVM can take seconds to get round to a key press.
 
     python3 scripts/test-persist.py      (make test-persist)
 """
-import json, os, random, re, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
+import hashlib, json, os, random, re, shutil, socket, struct, subprocess, sys, tempfile, time, zlib
 
 from testfacts import Facts
 
@@ -192,6 +195,54 @@ def open_app(label):
     app_list(False)
 
 
+def restart():
+    """Restarts with the app list's button, and waits for the computer to go off."""
+    app_list(True)
+    press("Restart")
+    move(*facts.button("Yes"))
+    try:
+        cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": True}}])
+        time.sleep(0.3)
+        cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": False}}])
+    except (OSError, ValueError):
+        pass  # with KVM, Elm can restart (and QEMU exit) before the button comes back up
+    try:
+        qemu.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        fail("Restart didn't restart")
+    if "[persist] wrote /data/snapshot" not in serial():
+        fail("no snapshot before the restart")
+
+
+def snapshots_written():
+    """The snapshots this boot wrote, as (their bytes, how many of them were written)."""
+    return [(int(a), int(b)) for a, b in re.findall(r"wrote /data/snapshot \((\d+) bytes, (\d+) of them now", serial())]
+
+
+def scribble():
+    """Opens the Paint app, drags the mouse all over its canvas, and closes it. That puts tens of
+    KB of pixels in the Model: enough for its snapshot to have pieces in files of their own. The
+    canvas is a small one, and Paint is only open meanwhile, as drawing a big one takes QEMU's
+    emulated CPU seconds a frame."""
+    open_app("Paint")
+    press("320 × 192")
+    # The canvas is as wide as fits to the right of the buttons, and in the middle.
+    left, right = facts.button("1920 × 1152")[0] + 160, w - 40
+    middle, across = (facts.button("Clear")[1] + h) / 2, (right - left) * 0.25
+
+    def somewhere():
+        move(random.randint(left, right), int(middle + random.uniform(-across, across)))
+
+    somewhere()
+    cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": True}}])
+    for _ in range(8):
+        time.sleep(0.05)
+        somewhere()
+    cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": False}}])
+    time.sleep(0.3)
+    open_app("Paint")
+
+
 def click_editor():
     """Clicks in the text editor (the only text box on screen here), and waits for it to
     have the keyboard focus: the keyboard and the mouse are separate devices, so keys
@@ -262,6 +313,12 @@ def disk_file(name):
     return r.stdout if r.returncode == 0 and b"not found" not in r.stderr else None
 
 
+def files_in(name):
+    """The names of the files in a directory of the data disk."""
+    r = subprocess.run(["debugfs", "-R", f"ls -p /{name}", partition_copy()], capture_output=True, text=True, check=True)
+    return {line.split("/")[5] for line in r.stdout.splitlines() if line.count("/") > 5} - {".", ".."}
+
+
 def replace_file(name, data):
     """Replaces a file on the data disk (with its journal replayed first)."""
     part = partition_copy()
@@ -272,29 +329,42 @@ def replace_file(name, data):
     subprocess.run(["dd", f"if={part}", f"of={disk}", "bs=1M", "seek=1", "conv=notrunc", "status=none"], check=True)
 
 
-def entries(data, name, torn_ok=False):
-    """The payloads of a file's entries (`LENGTH CRC32 payload\n`, the payload any
-    bytes); each must have the right length and CRC-32. Only the last may be cut
-    short, and only if torn_ok."""
-    out, at = [], 0
-    while at < len(data):
-        header_end = data.find(b" ", data.find(b" ", at) + 1)
-        try:
-            length, crc = data[at:header_end].split(b" ")
-            length, crc = int(length), int(crc, 16)
-        except ValueError:
-            length = None
-        end = header_end + 1 + (length or 0)
-        if header_end < 0 or length is None or end >= len(data):
-            if not torn_ok:
-                fail(f"{name} ends with part of an entry: {data[at:at + 80]!r}")
-            break
-        payload = data[header_end + 1:end]
-        if zlib.crc32(payload) != crc or data[end] != 10:
-            fail(f"{name}: entry {len(out)} has the wrong length or CRC-32: {data[at:at + 120]!r}")
-        out.append(payload)
-        at = end + 1
-    return out
+def snapshot_pieces(data):
+    """A snapshot file's pieces (host/common/src/pieces.rs: `ELMOSSN1`, the length of the
+    rest (u64), its CRC-32 (u32), and the rest in postcard), as ("inline", bytes) or
+    ("file", SHA-256 in hex, length)."""
+    if data[:8] != b"ELMOSSN1":
+        fail(f"the snapshot isn't a list of pieces: {data[:40]!r}")
+    length, crc = struct.unpack_from("<QI", data, 8)
+    body = data[20:]
+    if len(body) != length or zlib.crc32(body) != crc:
+        fail("the snapshot file has the wrong length or CRC-32")
+    at = 0
+
+    def varint():
+        nonlocal at
+        n = shift = 0
+        while True:
+            byte = body[at]
+            at += 1
+            n |= (byte & 127) << shift
+            shift += 7
+            if byte < 128:
+                return n
+
+    def take(n):
+        nonlocal at
+        at += n
+        return body[at - n:at]
+
+    pieces = []
+    for _ in range(varint()):
+        if varint() == 0:
+            pieces.append(("inline", take(varint())))
+        else:
+            sha = take(32).hex()
+            pieces.append(("file", sha, varint()))
+    return pieces
 
 
 class Wire3:
@@ -367,14 +437,28 @@ def log_entries(data, torn_ok=False):
     return base, out
 
 
+def piece_files():
+    """The snapshot's pieces that are files, by name. Every file it names must be there and
+    whole; `snapshot_text` checks that."""
+    return {piece[1] for piece in snapshot_pieces(disk_file("snapshot")) if piece[0] == "file"}
+
+
 def snapshot_text():
     """The snapshot as [format, version, modelHash, seq, model bytes, pending] (see
     Persist.elm's writeSnapshot; structureHash, after them, isn't read)."""
     data = disk_file("snapshot")
     if data is None:
         fail("no snapshot on the disk")
-    # The second entry, if any, lists the LargeData files the snapshot needs (msglog.rs).
-    payload, *_large = entries(data, "snapshot")
+    payload = b""
+    for piece in snapshot_pieces(data):
+        if piece[0] == "inline":
+            payload += piece[1]
+        else:
+            _, sha, length = piece
+            stored = disk_file(f"pieces/{sha}")
+            if stored is None or len(stored) != length or hashlib.sha256(stored).hexdigest() != sha:
+                fail(f"the snapshot's piece {sha} is missing or damaged")
+            payload += stored
     r = Wire3(payload)
     try:
         return [r.string(), r.int(), r.string(), r.int(), r.bytes(), r.list(r.string)]
@@ -448,21 +532,7 @@ print("the snapshot taken at start has 'hello', and the screenshot, read from it
 click_editor()
 type_text(" world")
 wait_text("editor", "hello world")
-app_list(True)
-press("Restart")
-move(*facts.button("Yes"))
-try:
-    cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": True}}])
-    time.sleep(0.3)
-    cmd("input-send-event", events=[{"type": "btn", "data": {"button": "left", "down": False}}])
-except (OSError, ValueError):
-    pass  # with KVM, Elm can restart (and QEMU exit) before the button comes back up
-try:
-    qemu.wait(timeout=30)
-except subprocess.TimeoutExpired:
-    fail("Restart didn't restart")
-if "[persist] wrote /data/snapshot" not in serial():
-    fail("no snapshot before the restart")
+restart()
 snap = snapshot_text()
 # The host goes on logging what it sends (frames, say) until it restarts: those are
 # after the snapshot's number.
@@ -475,14 +545,48 @@ if restored_text() != "hello world":
 check_screenshots(shots)
 print(f"Restart takes a snapshot first: 'hello world', and the log has only the {len(after_restart)} messages after it")
 
-# ---- 4. power cuts at random moments
+# ---- 4. a Model with pieces in files
+
+scribble()
+wait_for_syncs()
+power_cut()
+boot()
+wait_for("[persist] wrote /data/snapshot")
+time.sleep(1)
+power_cut()
+snapshot_text()
+drawn = piece_files()
+if not drawn:
+    fail("the snapshot has no pieces in files after drawing in Paint")
+boot()
+click_editor()
+type_text("s")
+wait_text("editor", "hello worlds")
+restart()
+total, written = snapshots_written()[-1]
+if written > total // 4:
+    fail(f"after typing one letter, {written} of the snapshot's {total} bytes were written")
+snapshot_text()
+if piece_files() != drawn:
+    fail(f"typing a letter changed the snapshot's files from {drawn} to {piece_files()}")
+if files_in("pieces") != drawn:
+    fail(f"the disk has the pieces {files_in('pieces')}, but the snapshot names {drawn}")
+boot()
+if restored_text() != "hello worlds":
+    fail(f"after Restart the editor has {facts.get('editor')!r}, not 'hello worlds'")
+check_screenshots(shots)
+print(f"one letter typed: {written} of the snapshot's {total} bytes written, its {len(drawn)} files kept")
+
+# ---- 5. power cuts at random moments
 
 random.seed(int(os.environ.get("SEED", time.time())))
-texts = ["hello world"]
+texts = ["hello worlds"]
 for round in range(int(os.environ.get("ROUNDS", 3))):
     # Sometimes a screenshot too, so a power cut can come while its file is written.
     if random.random() < 0.5:
         take_screenshot()
+    if random.random() < 0.5:
+        scribble()
     click_editor()
     durable = texts[-1]
     text = texts[-1]
@@ -497,6 +601,10 @@ for round in range(int(os.environ.get("ROUNDS", 3))):
     if len(on_disk) < synced:
         fail(f"the host said it had fsynced {synced} bytes of the log, but the disk has {len(on_disk)}")
     log_entries(on_disk[:synced])  # and what it fsynced is whole
+    # Another around when the next boot writes the snapshot it takes at start.
+    boot()
+    time.sleep(random.uniform(0, 1.5))
+    power_cut()
     boot()
     got = restored_text()
     print(f"round {round + 1}: typed {text!r}, after the power cut {got!r} ({synced} bytes of the log were fsynced)")

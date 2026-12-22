@@ -546,7 +546,7 @@ impl Host {
                 }
                 Effect::SwitchReady => elm::switch_ready(self.program),
                 Effect::ReadSnapshot => persist::read_snapshot(self.program),
-                Effect::WriteSnapshot { data, seq, large } => persist::write_snapshot(data, seq, large),
+                Effect::WriteSnapshot { pieces, seq, large } => persist::write_snapshot(pieces, seq, large),
                 Effect::ReplayLog { after } => elm::replay_log(self.program, after),
                 Effect::WebSocketOpen { id, url, headers } => websocket::open(id, url, headers),
                 Effect::WebSocketSend { id, data } => websocket::send(&id, data),
