@@ -68,6 +68,7 @@ import Keyboard
 import LargeData
 import Layout
 import Lichess
+import Lichess.Board
 import Lichess.Computer
 import Lichess.Types
 import Map
@@ -784,8 +785,11 @@ update msg model =
         ( handled, handledEffects ) =
             updateHelp msg model
 
-        ( updated, mapEffects ) =
+        ( withTiles, mapEffects ) =
             fetchMapTiles handled
+
+        updated =
+            scrollToChessMove model withTiles
 
         effects =
             handledEffects ++ mapEffects
@@ -1570,6 +1574,13 @@ step event unnoted =
                         Nothing ->
                             Quantity.zero
 
+                ( lichess, lichessEffects ) =
+                    if appIsOpen UiId.LichessApp model then
+                        Lichess.onFrame (Time.posixToMillis posix) model.lichess
+
+                    else
+                        ( model.lichess, [] )
+
                 next =
                     { model
                         | lastFrame = Just time
@@ -1594,10 +1605,11 @@ step event unnoted =
 
                             else
                                 model.gameBoy
+                        , lichess = lichess
                     }
             in
             -- `draw` draws it, unless the message is being replayed.
-            ( captureFrame next, [] )
+            ( captureFrame next, lichessEffects )
 
         HttpResponse id result ->
             case stringToHttpRequestId id of
@@ -5248,6 +5260,31 @@ pressChessSquare { square, copy, within } model =
     )
 
 
+{-| When another move of the chess game is shown than `before`, or the app has just opened, its
+list of moves scrolls to it.
+-}
+scrollToChessMove : Model -> Model -> Model
+scrollToChessMove before after =
+    if
+        appIsOpen UiId.LichessApp after
+            && (not (appIsOpen UiId.LichessApp before) || Lichess.shownMove before.lichess /= Lichess.shownMove after.lichess)
+    then
+        case Lichess.shownMoveSpan (chessScreen after) (appUiSize UiId.LichessApp after) after.time after.lichess of
+            Just span ->
+                { after | uiState = Ui.scrollToShow (UiId.Lichess Lichess.Types.MovesViewport) span after.uiState }
+
+            Nothing ->
+                after
+
+    else
+        after
+
+
+chessScreen : Model -> Lichess.Board.Screen
+chessScreen model =
+    { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.LichessApp model) }
+
+
 {-| The mouse moved from where `before` has it to where `after` has it: moves the chess piece it
 holds.
 -}
@@ -7404,7 +7441,7 @@ appConfig app model =
 
         UiId.LichessApp ->
             { name = "Lichess"
-            , view = \size -> Lichess.view { lazyCache = model.lazyCache, uiScale = Display.uiScale (displayOf UiId.LichessApp model) } size model.time model.lichess
+            , view = \size -> Lichess.view (chessScreen model) size model.time model.lichess
             , sizes = Lichess.windowSizes
             }
 

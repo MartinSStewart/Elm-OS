@@ -15,9 +15,12 @@ module Lichess exposing
     , onAppClose
     , onAppOpen
     , onClick
+    , onFrame
     , onKey
     , onSlide
     , onTextInput
+    , shownMove
+    , shownMoveSpan
     , tick
     , tlsClosed
     , tlsData
@@ -325,12 +328,32 @@ running game =
             True
 
 
-{-| Every frame: counts down the clock of the game against the computer and plays its moves, starts the sounds of
-what changed on the board, drops the connections that have gone silent, and opens those that
-should be open.
+{-| Once a second, also while the window is closed: what `onFrame` does, drops the connections
+that have gone silent, and opens those that should be open.
 -}
 tick : Bool -> Int -> Model -> ( Model, List Effect )
 tick appOpen now model =
+    let
+        ( played, playedEffects ) =
+            play appOpen now model
+    in
+    tickConnections appOpen now played
+        |> Tuple.mapSecond (\effects -> playedEffects ++ effects)
+
+
+{-| Every frame while the window is open, so a move is heard, and the computer's is played,
+when it is made and not up to a second later.
+-}
+onFrame : Int -> Model -> ( Model, List Effect )
+onFrame now model =
+    play True now model
+
+
+{-| Counts down the clock of the game against the computer and plays its moves, and starts
+the sounds of what changed on the board.
+-}
+play : Bool -> Int -> Model -> ( Model, List Effect )
+play appOpen now model =
     let
         shown =
             appOpen && model.game == Nothing
@@ -346,20 +369,19 @@ tick appOpen now model =
                 Nothing ->
                     Lichess.Computer.watched computer
     in
-    tickConnections appOpen
-        now
-        { model
-            | computer = computer
-            , browsing =
-                -- Forgotten once its move was taken back or another game is shown.
-                if browsed model == Nothing then
-                    Nothing
+    ( { model
+        | computer = computer
+        , browsing =
+            -- Forgotten once its move was taken back or another game is shown.
+            if browsed model == Nothing then
+                Nothing
 
-                else
-                    model.browsing
-            , sounds = Lichess.Sounds.tick { shown = appOpen, now = Time.millisToPosix now } watched model.sounds
-        }
-        |> Tuple.mapSecond (\effects -> computerEffects ++ effects)
+            else
+                model.browsing
+        , sounds = Lichess.Sounds.tick { shown = appOpen, now = Time.millisToPosix now } watched model.sounds
+      }
+    , computerEffects
+    )
 
 
 {-| The game on Lichess for its sounds, once Lichess has said how it stands. A move of ours
@@ -1408,6 +1430,9 @@ onClick event id model =
             millisOf event
     in
     case id of
+        Lichess.Types.MovesViewport ->
+            ( model, NoOutMsg )
+
         Lichess.Types.Panel ->
             ( model, NoOutMsg )
 
@@ -1566,6 +1591,9 @@ onKey event { key, repeat } model =
         Keyboard.ArrowRight ->
             ( browse 1 model, NoOutMsg )
 
+        Keyboard.Escape ->
+            onClick event Lichess.Types.CancelPromotion model
+
         _ ->
             ( model, NoOutMsg )
 
@@ -1613,15 +1641,11 @@ tokenStyle =
 
 challengeStyle : TextInput.Style
 challengeStyle =
-    { font = App.sans, fontSize = App.bodySize, width = Units.ui 140, masked = False }
+    { font = App.sans, fontSize = App.bodySize, width = Units.ui 100, masked = False }
 
 
 view : Lichess.Board.Screen -> Coord Units.UiPixels -> Maybe Time.Posix -> Model -> Ui.Element UiId
 view screen windowSize time model =
-    let
-        now =
-            Maybe.map Time.posixToMillis time |> Maybe.withDefault 0
-    in
     Ui.elWithId (UiId.Lichess Lichess.Types.Panel)
         { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
         (App.smallWindow
@@ -1629,7 +1653,7 @@ view screen windowSize time model =
             (\_ ->
                 Ui.row Lichess.Board.panelGap
                     [ boardView screen (boardLayout windowSize model) model
-                    , panelView screen (Coord.yRaw windowSize - 50) now model
+                    , panelView screen windowSize (millis time) model
                     ]
             )
         )
@@ -1637,41 +1661,89 @@ view screen windowSize time model =
 
 {-| What is beside the board: about the game, with its moves in the rest of the height.
 -}
-panelView : Lichess.Board.Screen -> Int -> Int -> Model -> Ui.Element UiId
-panelView screen height now model =
+panelView : Lichess.Board.Screen -> Coord Units.UiPixels -> Int -> Model -> Ui.Element UiId
+panelView screen windowSize now model =
     let
-        earlier =
-            Maybe.map .position (browsed model)
-
         about =
-            case model.game of
-                Just game ->
-                    gameView screen now (Maybe.withDefault (shownPosition game) earlier) model game
-
-                Nothing ->
-                    case Lichess.Computer.view screen earlier model.computer of
-                        Just computer ->
-                            computer
-
-                        Nothing ->
-                            case model.account of
-                                Just account ->
-                                    lobbyView account model
-
-                                Nothing ->
-                                    loginView model
+            aboutView screen now model
     in
     Ui.column 12
         [ about
         , case history model of
             Just played ->
-                Lichess.History.view
-                    { height = height - Coord.yRaw (Ui.size about) - 12, browsing = model.browsing }
-                    played
+                Lichess.History.view { height = movesHeight windowSize about, browsing = model.browsing } played
 
             Nothing ->
                 Ui.empty
         ]
+
+
+{-| Below `about` and the gap after it, in the window without its title.
+-}
+movesHeight : Coord Units.UiPixels -> Ui.Element UiId -> Int
+movesHeight windowSize about =
+    Coord.yRaw windowSize - 50 - Coord.yRaw (Ui.size about) - 12
+
+
+{-| The panel without the moves.
+-}
+aboutView : Lichess.Board.Screen -> Int -> Model -> Ui.Element UiId
+aboutView screen now model =
+    let
+        earlier =
+            Maybe.map .position (browsed model)
+    in
+    case model.game of
+        Just game ->
+            gameView screen now (Maybe.withDefault (shownPosition game) earlier) model game
+
+        Nothing ->
+            case Lichess.Computer.view screen earlier model.computer of
+                Just computer ->
+                    computer
+
+                Nothing ->
+                    case model.account of
+                        Just account ->
+                            lobbyView account model
+
+                        Nothing ->
+                            loginView model
+
+
+{-| Which move of which game is shown: when it changes, Main scrolls the list to it
+(`shownMoveSpan`).
+-}
+shownMove : Model -> Maybe { id : String, moves : Int }
+shownMove model =
+    Maybe.map
+        (\played ->
+            { id = played.id
+            , moves = Maybe.withDefault (List.length played.plays) (Lichess.History.shownMoves model.browsing played)
+            }
+        )
+        (history model)
+
+
+{-| Where that move is in the list of moves, for Ui.scrollToShow.
+-}
+shownMoveSpan :
+    Lichess.Board.Screen
+    -> Coord Units.UiPixels
+    -> Maybe Time.Posix
+    -> Model
+    -> Maybe { top : Int, bottom : Int, height : Int }
+shownMoveSpan screen windowSize time model =
+    Maybe.map
+        (Lichess.History.currentSpan
+            { height = movesHeight windowSize (aboutView screen (millis time) model), browsing = model.browsing }
+        )
+        (history model)
+
+
+millis : Maybe Time.Posix -> Int
+millis time =
+    Maybe.map Time.posixToMillis time |> Maybe.withDefault 0
 
 
 errorView : Model -> Ui.Element id
@@ -1696,7 +1768,7 @@ loginView model =
             Lichess.Board.paragraph Color.dimTextColor "Logging in..."
 
           else
-            Ui.row 6 [ Lichess.Board.button Lichess.Types.LogIn "Log in", playComputerButton ]
+            Ui.column 6 [ Lichess.Board.button Lichess.Types.LogIn "Log in", playComputerButton ]
         , errorView model
         ]
 
@@ -1957,9 +2029,6 @@ gameButtons now model game =
             if state.status /= "started" then
                 Ui.empty
 
-            else if game.promoting /= Nothing then
-                Lichess.Board.promotionView
-
             else
                 let
                     ( theyOfferDraw, theyWantTakeback ) =
@@ -2037,6 +2106,7 @@ boardView screen layout model =
                 , selected = Nothing
                 , lastMove = lastMove
                 , premove = Nothing
+                , promoting = Nothing
                 , drag = Nothing
                 , layout = layout
                 }
@@ -2063,6 +2133,7 @@ boardNow screen layout model =
                         Nothing ->
                             Maybe.andThen (\state -> List.head (List.reverse (moveList state.moves))) game.state
                 , premove = game.premove
+                , promoting = game.promoting
                 , drag = model.drag
                 , layout = layout
                 }

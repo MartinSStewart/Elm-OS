@@ -31,6 +31,8 @@ type UiId
     | CancelPromotion
       -- Shows the board as it was after this many moves (Lichess.History).
     | ShowMove Int
+      -- The list of moves.
+    | MovesViewport
     | Resign
     | CancelResign
     | Abort

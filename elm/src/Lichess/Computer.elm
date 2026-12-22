@@ -851,9 +851,6 @@ gameView screen shown game =
                 , takeBackButton
                 ]
 
-          else if game.promoting /= Nothing then
-            Lichess.Board.promotionView
-
           else if game.confirmResign then
             Ui.row 6
                 [ button Lichess.Types.ResignGame "Yes, resign"
@@ -943,6 +940,7 @@ boardView screen layout drag model =
                 , selected = game.selected
                 , lastMove = List.head game.moves
                 , premove = game.premove
+                , promoting = game.promoting
                 , drag = drag
                 , layout = layout
                 }
@@ -958,6 +956,7 @@ boardView screen layout drag model =
                 , selected = Nothing
                 , lastMove = Nothing
                 , premove = Nothing
+                , promoting = Nothing
                 , drag = Nothing
                 , layout = layout
                 }

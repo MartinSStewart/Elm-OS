@@ -16,7 +16,6 @@ module Lichess.Board exposing
     , paragraph
     , premoveText
     , press
-    , promotionView
     , squareUnder
     , stillThere
     , view
@@ -95,7 +94,7 @@ labelRoom =
 
 panelWidth : Int
 panelWidth =
-    260
+    200
 
 
 {-| Between the board and the panel.
@@ -301,22 +300,6 @@ premoveText =
     "Premove chosen (click to cancel)"
 
 
-promotionView : Ui.Element UiId
-promotionView =
-    Ui.column 4
-        [ Ui.text "Promote to:"
-        , Ui.row 4
-            [ button (Lichess.Types.Promote Lichess.Chess.Queen) "Queen"
-            , button (Lichess.Types.Promote Lichess.Chess.Knight) "Knight"
-            ]
-        , Ui.row 4
-            [ button (Lichess.Types.Promote Lichess.Chess.Rook) "Rook"
-            , button (Lichess.Types.Promote Lichess.Chess.Bishop) "Bishop"
-            ]
-        , button Lichess.Types.CancelPromotion "Cancel"
-        ]
-
-
 clockText : Int -> String
 clockText ms =
     let
@@ -341,7 +324,8 @@ clockText ms =
 
 
 {-| The board with the player's `side` at the bottom, the last move (UCI), the premove and the
-piece picked up marked, and a dot on the squares that piece may go to. A king in check is
+piece picked up marked, and a dot on the squares that piece may go to. A pawn that is
+`promoting` is on its new square already, with what it can become in a row under it. A king in check is
 marked too, with the pieces attacking it and the way they do. Where the sides wrap round,
 faded copies of the board are on its left and right.
 -}
@@ -353,11 +337,12 @@ view :
         , selected : Maybe Int
         , lastMove : Maybe String
         , premove : Maybe Lichess.Chess.Move
+        , promoting : Maybe { from : Int, to : Int }
         , drag : Maybe Drag
         , layout : Layout
         }
     -> Ui.Element UiId
-view screen { position, side, selected, lastMove, premove, drag, layout } =
+view screen { position, side, selected, lastMove, premove, promoting, drag, layout } =
     let
         { squareSize, copies } =
             layout
@@ -375,8 +360,24 @@ view screen { position, side, selected, lastMove, premove, drag, layout } =
                 []
                 position.pieces
 
+        -- Whose piece is drawn on a square.
+        standsOn square =
+            case promoting of
+                Just { from, to } ->
+                    if square == from then
+                        Nothing
+
+                    else if square == to then
+                        Lichess.Chess.pieceAt from position
+
+                    else
+                        Lichess.Chess.pieceAt square position
+
+                Nothing ->
+                    Lichess.Chess.pieceAt square position
+
         drawingAt square =
-            List.filter (\( piece, _ ) -> Just piece == Lichess.Chess.pieceAt square position) drawings
+            List.filter (\( piece, _ ) -> Just piece == standsOn square) drawings
                 |> List.head
                 |> Maybe.map Tuple.second
                 |> Maybe.withDefault Ui.empty
@@ -389,11 +390,11 @@ view screen { position, side, selected, lastMove, premove, drag, layout } =
             Maybe.andThen (squareUnder side) dragged
 
         targets =
-            case selected of
-                Just from ->
+            case ( selected, promoting ) of
+                ( Just from, Nothing ) ->
                     targetsFrom side from position
 
-                Nothing ->
+                _ ->
                     []
 
         lastSquares =
@@ -500,11 +501,57 @@ view screen { position, side, selected, lastMove, premove, drag, layout } =
                     Nothing ->
                         Ui.empty
               )
+            , case promoting of
+                Just { to } ->
+                    promotionView screen layout side to
+
+                Nothing ->
+                    ( Coord.origin, Ui.empty )
             ]
          )
             :: List.indexedMap rankLabel ranks
             ++ List.indexedMap fileLabel files
         )
+
+
+{-| The pieces a pawn can become, in a row under the square it reaches, and where on the board
+that is. Clicking the board instead puts the pawn back.
+-}
+promotionView : Screen -> Layout -> Lichess.Chess.Side -> Int -> ( Coord Units.UiPixels, Ui.Element UiId )
+promotionView screen { squareSize, copies } side square =
+    let
+        place =
+            turned side square
+
+        area =
+            Coord.xy squareSize squareSize
+
+        -- A button's own colour is too dark for the black pieces, and the board's would look like part of it.
+        background =
+            Sprite.rectangle Color.chessLightMarkedColor { topLeft = Coord.origin, bottomRight = area } Coord.origin area
+
+        choice kind =
+            Ui.button { id = UiId.Lichess (Lichess.Types.Promote kind), pad = Ui.padXY 2 2 }
+                (Ui.inFront
+                    [ ( Coord.origin, Ui.triangles { size = area, triangles = background } )
+                    , ( Coord.origin, pieceView screen squareSize { side = side, kind = kind } )
+                    ]
+                )
+
+        choices =
+            Ui.row 0 (List.map choice [ Lichess.Chess.Queen, Lichess.Chess.Knight, Lichess.Chess.Rook, Lichess.Chess.Bishop ])
+
+        width =
+            Coord.xRaw (Ui.size choices)
+    in
+    ( Coord.xy
+        (clamp 0
+            ((8 + 2 * copies) * squareSize - width)
+            ((copies + modBy 8 place) * squareSize + (squareSize - width) // 2)
+        )
+        ((place // 8 + 1) * squareSize)
+    , choices
+    )
 
 
 {-| A piece with its middle under the mouse, or at the board's edge once the mouse is beyond it.

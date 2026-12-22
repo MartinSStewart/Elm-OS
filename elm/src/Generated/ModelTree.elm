@@ -7199,6 +7199,9 @@ tree_Lichess_Types_UiId put value =
         Lichess.Types.ShowMove _ ->
             ModelTree.variant "ShowMove" 1 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
 
+        Lichess.Types.MovesViewport ->
+            ModelTree.variant "MovesViewport" 0 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
+
         Lichess.Types.Resign ->
             ModelTree.variant "Resign" 0 (args_Lichess_Types_UiId put value) names_Lichess_Types_UiId (choose_Lichess_Types_UiId put)
 
@@ -7291,6 +7294,9 @@ args_Lichess_Types_UiId put value i =
         Lichess.Types.ShowMove a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Lichess.Types.ShowMove new))) a0
 
+        Lichess.Types.MovesViewport ->
+            ModelTree.noChild i
+
         Lichess.Types.Resign ->
             ModelTree.noChild i
 
@@ -7333,6 +7339,7 @@ names_Lichess_Types_UiId =
     , "SendChallenge"
     , "CancelWaiting"
     , "CancelPromotion"
+    , "MovesViewport"
     , "Resign"
     , "CancelResign"
     , "Abort"
@@ -7378,27 +7385,30 @@ choose_Lichess_Types_UiId put i =
             ModelTree.apply put Lichess.Types.CancelPromotion
 
         10 ->
-            ModelTree.apply put Lichess.Types.Resign
+            ModelTree.apply put Lichess.Types.MovesViewport
 
         11 ->
-            ModelTree.apply put Lichess.Types.CancelResign
+            ModelTree.apply put Lichess.Types.Resign
 
         12 ->
-            ModelTree.apply put Lichess.Types.Abort
+            ModelTree.apply put Lichess.Types.CancelResign
 
         13 ->
-            ModelTree.apply put Lichess.Types.OfferDraw
+            ModelTree.apply put Lichess.Types.Abort
 
         14 ->
-            ModelTree.apply put Lichess.Types.DeclineDraw
+            ModelTree.apply put Lichess.Types.OfferDraw
 
         15 ->
-            ModelTree.apply put Lichess.Types.AcceptTakeback
+            ModelTree.apply put Lichess.Types.DeclineDraw
 
         16 ->
-            ModelTree.apply put Lichess.Types.DeclineTakeback
+            ModelTree.apply put Lichess.Types.AcceptTakeback
 
         17 ->
+            ModelTree.apply put Lichess.Types.DeclineTakeback
+
+        18 ->
             ModelTree.apply put Lichess.Types.ClaimWin
 
         _ ->
