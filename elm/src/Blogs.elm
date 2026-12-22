@@ -685,9 +685,8 @@ readPost number post =
     )
 
 
-{-| A post's HTML made ready to read: Substack's pictures asked for smaller and as PNG (its
-JPEGs are progressive, which can't be decoded here), and without Medium's picture that
-counts views.
+{-| A post's HTML made ready to read: Substack's pictures asked for smaller, and without
+Medium's picture that counts views.
 -}
 prepare : String -> String
 prepare html =
@@ -715,8 +714,6 @@ prepare html =
     in
     withoutCounter
         |> String.replace ",w_1456," ",w_800,"
-        |> String.replace ",f_auto," ",f_png,"
-        |> String.replace ",fl_progressive:steep" ""
 
 
 gotHttpRequest : RequestId -> Result Effect.HttpError Effect.HttpResponse -> Model -> ( Model, List Effect )

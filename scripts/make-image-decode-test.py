@@ -10,6 +10,13 @@ def rgba_img():
         for x in range(W):
             im.putpixel((x, y), ((x * 7) % 256, (y * 9) % 256, (x * y) % 256, 255 if (x + y) % 5 else 128))
     return im
+def noise_rgb():
+    im = Image.new("RGB", (W, H)); state = 1
+    for y in range(H):
+        for x in range(W):
+            state = (state * 1103515245 + 12345) % 2147483648
+            im.putpixel((x, y), ((state >> 8) % 256, (state >> 16) % 256, (state >> 22) % 256))
+    return im
 def smooth_rgb():
     im = Image.new("RGB", (W, H))
     for y in range(H):
@@ -40,7 +47,13 @@ jpg("jpeg grey", smooth_rgb().convert("L"), 6, quality=90)
 b = io.BytesIO(); smooth_rgb().save(b, "JPEG", quality=90, subsampling=0, restart_marker_blocks=1); data = b.getvalue()
 assert b"\xff\xdd" in data
 back = Image.open(io.BytesIO(data)).convert("RGBA"); cases.append(("jpeg restarts", data, list(back.get_flattened_data()), 6, W, H, 1000))
-b = io.BytesIO(); smooth_rgb().save(b, "JPEG", progressive=True); cases.append(("jpeg progressive", b.getvalue(), None, "progressive JPEG", W, H, 1000))
+# Progressive: several scans (libjpeg's own script has bits added in later ones too).
+jpg("jpeg progressive 4:4:4", smooth_rgb(), 6, quality=95, subsampling=0, progressive=True)
+jpg("jpeg progressive 4:2:0", smooth_rgb(), 24, quality=90, subsampling=2, progressive=True)
+jpg("jpeg progressive grey", smooth_rgb().convert("L"), 6, quality=90, progressive=True)
+jpg("jpeg progressive restarts", smooth_rgb(), 6, quality=90, subsampling=0, progressive=True, restart_marker_blocks=1)
+# Noise has many coefficients, so long runs of them are refined.
+jpg("jpeg progressive noise", noise_rgb(), 6, quality=100, subsampling=0, progressive=True)
 import struct, zlib
 def png_chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -91,7 +104,7 @@ b = io.BytesIO(); smooth_rgb().save(b, "JPEG", quality=50); data = bytearray(b.g
 sof = data.index(b"\xff\xc0")
 data[sof + 5 : sof + 9] = b"\xff\xff\xff\xff"
 cases.append(("jpeg 65535x65535", bytes(data), None, "JPEG too big", W, H, 1000))
-out = ["module ImageDecodeTest exposing (suite)", "", "{-| Pictures made by Python's Pillow (scripts/make-image-decode-test.py), with the pixels Pillow reads", "from them.", "-}", "", "import Array", "import Bytes exposing (Bytes)", "import Bytes.Encode as BE", "import Expect", "import Jpeg", "import Png", "import Test exposing (Test)", "", ""]
+out = ["module ImageDecodeTest exposing (suite)", "", "{-| Pictures made by Python's Pillow (scripts/make-image-decode-test.py), with the pixels Pillow reads", "from them.", "-}", "", "import Array exposing (Array)", "import Bytes exposing (Bytes)", "import Bytes.Encode", "import Expect", "import Jpeg", "import Png", "import Test exposing (Test)", "", ""]
 out.append("suite : Test")
 out.append("suite =")
 out.append('    Test.describe "Png and Jpeg"')
@@ -103,7 +116,7 @@ for i, (name, data, pixels, tol, w, h, limit) in enumerate(cases):
     else:
         lines.append(f'Test.test "{name}" (\\_ -> check {tol} {w} {h} (bytes file{i}) ({dec}) pixels{i})')
 out.append("        [ " + "\n        , ".join(lines) + "\n        ]")
-out += ["", "", """check : Int -> Int -> Int -> Bytes -> (Bytes -> Result String { width : Int, height : Int, pixels : Array.Array Int }) -> List Int -> Expect.Expectation
+out += ["", "", """check : Int -> Int -> Int -> Bytes -> (Bytes -> Result String { width : Int, height : Int, pixels : Array Int }) -> List Int -> Expect.Expectation
 check tolerance width height data decode expected =
     case decode data of
         Ok picture ->
@@ -128,7 +141,7 @@ check tolerance width height data decode expected =
 
 bytes : List Int -> Bytes
 bytes list =
-    BE.encode (BE.sequence (List.map BE.unsignedInt8 list))
+    Bytes.Encode.encode (Bytes.Encode.sequence (List.map Bytes.Encode.unsignedInt8 list))
 """]
 for i, (name, data, pixels, tol, w, h, limit) in enumerate(cases):
     out += ["", "", f"file{i} : List Int", f"file{i} =", "    [ " + ", ".join(str(b) for b in data) + " ]"]

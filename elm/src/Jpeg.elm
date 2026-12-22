@@ -1,16 +1,19 @@
 module Jpeg exposing (decode, isJpeg)
 
-{-| Reads baseline JPEG pictures (<https://www.w3.org/Graphics/JPEG/itu-t81.pdf>): Huffman
-coded, 8-bit, greyscale or YCbCr with any chroma subsampling, with restart markers. Not
-progressive ones (an error), nor CMYK.
+{-| Reads JPEG pictures (<https://www.w3.org/Graphics/JPEG/itu-t81.pdf>): baseline and
+progressive, Huffman coded, 8-bit, greyscale or YCbCr with any chroma subsampling, with
+restart markers. Not CMYK.
 
-A row of MCUs is decoded at a time and turned into rows of pixels, which go to
-Image.Rows (shrunk as they come), so only one row of blocks is ever in memory. Huffman
-codes up to 9 bits long are looked up in a table; the inverse DCT is the separable one,
-each 8-point pass split into its even and odd halves.
+A baseline picture is decoded a row of MCUs at a time and turned into rows of pixels,
+which go to Image.Rows (shrunk as they come), so only one row of blocks is ever in
+memory. A progressive one comes in several scans, each adding to the coefficients of all
+its blocks, so those are all kept until the last scan is read. Huffman codes up to 9 bits
+long are looked up in a table; the inverse DCT is the separable one, each 8-point pass
+split into its even and odd halves.
 
 -}
 
+import Array exposing (Array)
 import Bitwise
 import ByteWords
 import Bytes exposing (Bytes)
@@ -52,6 +55,12 @@ type alias State =
     , ac : Dict Int Huffman
     , frame : Maybe Frame
     , restart : Int
+    , progressive : Bool
+
+    -- A progressive picture's coefficients so far: each component's blocks, row by row,
+    -- and how many scans have added to them.
+    , planes : Array (Array Block)
+    , scans : Int
     }
 
 
@@ -70,7 +79,7 @@ decode limit bytes =
         Err "not a JPEG"
 
     else
-        markers limit { words = ByteWords.fromBytes bytes, length = Bytes.width bytes } 2 { quant = Dict.empty, dc = Dict.empty, ac = Dict.empty, frame = Nothing, restart = 0 }
+        markers limit { words = ByteWords.fromBytes bytes, length = Bytes.width bytes } 2 { quant = Dict.empty, dc = Dict.empty, ac = Dict.empty, frame = Nothing, restart = 0, progressive = False, planes = Array.empty, scans = 0 }
 
 
 {-| The file's bytes (ByteWords.elm).
@@ -103,10 +112,19 @@ word segment i =
 markers : Int -> Data -> Int -> State -> Result String Image.Pixels
 markers limit data pos state =
     if pos + 4 > data.length then
-        Err "JPEG cut short"
+        -- A progressive picture that stops early is shown as far as it got.
+        if state.scans > 0 then
+            progressivePixels limit state
+
+        else
+            Err "JPEG cut short"
 
     else if byte data pos /= 0xFF then
-        Err "broken JPEG"
+        if state.scans > 0 then
+            progressivePixels limit state
+
+        else
+            Err "broken JPEG"
 
     else
         let
@@ -132,32 +150,42 @@ markers limit data pos state =
         else if marker == 0xC4 then
             markers limit data next (huffmanTables segment 0 state)
 
-        else if marker == 0xC0 || marker == 0xC1 then
+        else if marker == 0xC0 || marker == 0xC1 || marker == 0xC2 then
             case frame segment of
                 Just found ->
                     if found.width <= 0 || found.height <= 0 || found.width * found.height > 16000000 then
                         Err "JPEG too big"
 
                     else
-                        markers limit data next { state | frame = Just found }
+                        markers limit data next { state | frame = Just found, progressive = marker == 0xC2 }
 
                 Nothing ->
                     Err "unsupported JPEG"
 
-        else if marker == 0xC2 || marker == 0xC6 || marker == 0xCA || marker == 0xCE then
-            Err "progressive JPEG"
-
-        else if List.member marker [ 0xC3, 0xC5, 0xC7, 0xC9, 0xCB, 0xCD, 0xCF ] then
+        else if List.member marker [ 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF ] then
             Err "unsupported JPEG"
 
         else if marker == 0xDD then
             markers limit data next { state | restart = word segment 0 }
 
         else if marker == 0xDA then
-            scan limit data segment next state
+            if state.progressive then
+                case progressiveScan data segment next state of
+                    Ok ( state2, end ) ->
+                        markers limit data end state2
+
+                    Err error ->
+                        Err error
+
+            else
+                scan limit data segment next state
 
         else if marker == 0xD9 then
-            Err "JPEG without pixels"
+            if state.scans > 0 then
+                progressivePixels limit state
+
+            else
+                Err "JPEG without pixels"
 
         else
             -- APPn, COM and the rest: skipped.
@@ -357,12 +385,12 @@ extend size value =
 
 
 {-| The entropy-coded data after SOS, without the stuffed zero bytes, cut at each restart
-marker, each part as 16-bit words.
+marker, each part as 16-bit words. Also gives where the data ends (the marker after it).
 -}
-segments : Data -> Int -> List Int -> List (FlatArray Int) -> List (FlatArray Int)
+segments : Data -> Int -> List Int -> List (FlatArray Int) -> ( List (FlatArray Int), Int )
 segments data pos current done =
     if pos >= data.length then
-        List.reverse (finish current done)
+        ( List.reverse (finish current done), data.length )
 
     else
         let
@@ -384,7 +412,7 @@ segments data pos current done =
                 segments data (pos + 1) current done
 
             else
-                List.reverse (finish current done)
+                ( List.reverse (finish current done), pos )
 
         else
             segments data (pos + 1) (b :: current) done
@@ -462,7 +490,7 @@ scan limit data header next state =
                 Err "unsupported JPEG"
 
             else
-                decodeFrame limit found components state.restart (segments data next [] [])
+                decodeFrame limit found components state.restart (Tuple.first (segments data next [] []))
 
 
 
@@ -484,42 +512,15 @@ type alias Reader =
 decodeFrame : Int -> Frame -> List ScanComponent -> Int -> List (FlatArray Int) -> Result String Image.Pixels
 decodeFrame limit found components restart parts =
     let
-        hMax =
-            List.foldl (\c m -> max c.component.h m) 1 components
+        { single, mcusAcross, mcusDown } =
+            geometry found (List.map .component components)
 
-        vMax =
-            List.foldl (\c m -> max c.component.v m) 1 components
-
-        single =
-            List.length components == 1
-
-        -- A single component's MCU is one block, whatever its sampling factors.
         ( blocksWide, blocksHigh ) =
             if single then
                 ( \_ -> 1, \_ -> 1 )
 
             else
                 ( \c -> c.component.h, \c -> c.component.v )
-
-        mcuWidth =
-            if single then
-                8
-
-            else
-                8 * hMax
-
-        mcuHeight =
-            if single then
-                8
-
-            else
-                8 * vMax
-
-        mcusAcross =
-            (found.width + mcuWidth - 1) // mcuWidth
-
-        mcusDown =
-            (found.height + mcuHeight - 1) // mcuHeight
 
         perPart =
             if restart > 0 then
@@ -615,90 +616,8 @@ decodeFrame limit found components restart parts =
         greyBlock =
             FlatArray.repeat 64 128
 
-        pixelRows : Int -> List (FlatArray (FlatArray Int)) -> Image.Rows -> Image.Rows
-        pixelRows my planes shrinking =
-            let
-                top =
-                    my * mcuHeight
-
-                sample : ScanComponent -> FlatArray (FlatArray Int) -> Int -> Int -> Int
-                sample c plane x y =
-                    let
-                        cx =
-                            if single then
-                                x
-
-                            else
-                                x * c.component.h // hMax
-
-                        cy =
-                            if single then
-                                y
-
-                            else
-                                y * c.component.v // vMax
-
-                        across =
-                            mcusAcross * blocksWide c
-                    in
-                    case FlatArray.get ((cy // 8) * across + cx // 8) plane of
-                        Just samples ->
-                            at (Bitwise.and cx 7 * 8 + Bitwise.and cy 7) samples
-
-                        Nothing ->
-                            128
-
-                -- A row's pixels, red, green, blue and alpha, made from its end back.
-                row y =
-                    case List.map2 Tuple.pair components planes of
-                        [ ( c, plane ) ] ->
-                            let
-                                greys x done =
-                                    if x < 0 then
-                                        done
-
-                                    else
-                                        let
-                                            g =
-                                                sample c plane x y
-                                        in
-                                        greys (x - 1) (g :: g :: g :: 255 :: done)
-                            in
-                            FlatArray.fromList (greys (found.width - 1) [])
-
-                        [ ( lumaC, luma ), ( blueC, blue ), ( redC, red ) ] ->
-                            let
-                                colors x done =
-                                    if x < 0 then
-                                        done
-
-                                    else
-                                        let
-                                            yy =
-                                                toFloat (sample lumaC luma x y)
-
-                                            cb =
-                                                toFloat (sample blueC blue x y - 128)
-
-                                            cr =
-                                                toFloat (sample redC red x y - 128)
-                                        in
-                                        colors (x - 1)
-                                            (clamp255 (yy + 1.402 * cr)
-                                                :: clamp255 (yy - 0.344136 * cb - 0.714136 * cr)
-                                                :: clamp255 (yy + 1.772 * cb)
-                                                :: 255
-                                                :: done
-                                            )
-                            in
-                            FlatArray.fromList (colors (found.width - 1) [])
-
-                        _ ->
-                            FlatArray.repeat (found.width * 4) 0
-            in
-            List.foldl (\y acc -> Image.addRow (row y) acc)
-                shrinking
-                (List.range 0 (min mcuHeight (found.height - top) - 1))
+        picture =
+            geometry found (List.map .component components)
 
         greyRow =
             List.map (\c -> FlatArray.repeat (mcusAcross * blocksWide c * blocksHigh c) greyBlock) components
@@ -713,14 +632,14 @@ decodeFrame limit found components restart parts =
                     Just reader ->
                         case mcuRow reader of
                             Ok ( reader2, planes ) ->
-                                rowsLoop (my + 1) (Just reader2) (pixelRows my planes shrinking)
+                                rowsLoop (my + 1) (Just reader2) (pixelRows found picture (List.map .component components) my planes shrinking)
 
                             Err error ->
                                 Err error
 
                     Nothing ->
                         -- Data cut short: the rest stays grey.
-                        rowsLoop (my + 1) Nothing (pixelRows my greyRow shrinking)
+                        rowsLoop (my + 1) Nothing (pixelRows found picture (List.map .component components) my greyRow shrinking)
     in
     rowsLoop 0 (startReader parts) (Image.rows limit found.width found.height)
         |> Result.map Image.toPixels
@@ -729,6 +648,765 @@ decodeFrame limit found components restart parts =
 clamp255 : Float -> Int
 clamp255 value =
     clamp 0 255 (round value)
+
+
+{-| How a picture is cut into MCUs. `single` is a picture of one component, whose MCU is
+one block, whatever its sampling factors.
+-}
+type alias Geometry =
+    { single : Bool
+    , hMax : Int
+    , vMax : Int
+    , mcuHeight : Int
+    , mcusAcross : Int
+    , mcusDown : Int
+    }
+
+
+geometry : Frame -> List Component -> Geometry
+geometry found components =
+    let
+        hMax =
+            List.foldl (\c m -> max c.h m) 1 components
+
+        vMax =
+            List.foldl (\c m -> max c.v m) 1 components
+
+        single =
+            List.length components == 1
+
+        mcuWidth =
+            if single then
+                8
+
+            else
+                8 * hMax
+
+        mcuHeight =
+            if single then
+                8
+
+            else
+                8 * vMax
+    in
+    { single = single
+    , hMax = hMax
+    , vMax = vMax
+    , mcuHeight = mcuHeight
+    , mcusAcross = (found.width + mcuWidth - 1) // mcuWidth
+    , mcusDown = (found.height + mcuHeight - 1) // mcuHeight
+    }
+
+
+{-| Adds the pixels of the `my`th row of MCUs, from each component's blocks in it.
+-}
+pixelRows : Frame -> Geometry -> List Component -> Int -> List (FlatArray (FlatArray Int)) -> Image.Rows -> Image.Rows
+pixelRows found picture components my planes shrinking =
+    let
+        { single, hMax, vMax, mcuHeight, mcusAcross } =
+            { single = picture.single, hMax = picture.hMax, vMax = picture.vMax, mcuHeight = picture.mcuHeight, mcusAcross = picture.mcusAcross }
+
+        blocksWide : Component -> Int
+        blocksWide c =
+            if single then
+                1
+
+            else
+                c.h
+
+        top =
+            my * mcuHeight
+
+        sample : Component -> FlatArray (FlatArray Int) -> Int -> Int -> Int
+        sample c plane x y =
+            let
+                cx =
+                    if single then
+                        x
+
+                    else
+                        x * c.h // hMax
+
+                cy =
+                    if single then
+                        y
+
+                    else
+                        y * c.v // vMax
+
+                across =
+                    mcusAcross * blocksWide c
+            in
+            case FlatArray.get ((cy // 8) * across + cx // 8) plane of
+                Just samples ->
+                    at (Bitwise.and cx 7 * 8 + Bitwise.and cy 7) samples
+
+                Nothing ->
+                    128
+
+        -- A row's pixels, red, green, blue and alpha, made from its end back.
+        row y =
+            case List.map2 Tuple.pair components planes of
+                [ ( c, plane ) ] ->
+                    let
+                        greys x done =
+                            if x < 0 then
+                                done
+
+                            else
+                                let
+                                    g =
+                                        sample c plane x y
+                                in
+                                greys (x - 1) (g :: g :: g :: 255 :: done)
+                    in
+                    FlatArray.fromList (greys (found.width - 1) [])
+
+                [ ( lumaC, luma ), ( blueC, blue ), ( redC, red ) ] ->
+                    let
+                        colors x done =
+                            if x < 0 then
+                                done
+
+                            else
+                                let
+                                    yy =
+                                        toFloat (sample lumaC luma x y)
+
+                                    cb =
+                                        toFloat (sample blueC blue x y - 128)
+
+                                    cr =
+                                        toFloat (sample redC red x y - 128)
+                                in
+                                colors (x - 1)
+                                    (clamp255 (yy + 1.402 * cr)
+                                        :: clamp255 (yy - 0.344136 * cb - 0.714136 * cr)
+                                        :: clamp255 (yy + 1.772 * cb)
+                                        :: 255
+                                        :: done
+                                    )
+                    in
+                    FlatArray.fromList (colors (found.width - 1) [])
+
+                _ ->
+                    FlatArray.repeat (found.width * 4) 0
+    in
+    List.foldl (\y acc -> Image.addRow (row y) acc)
+        shrinking
+        (List.range 0 (min mcuHeight (found.height - top) - 1))
+
+
+
+-- PROGRESSIVE
+--
+-- Each scan adds some of the coefficients (the DC values, or a band of the others in
+-- zigzag order), or one more bit of ones given before (T.81 annex G).
+
+
+{-| A block's 64 coefficients so far, in zigzag order, not yet dequantized.
+-}
+type alias Block =
+    Array Int
+
+
+{-| What a scan adds: coefficients `start` to `end`. `high` is 0 for the first scan of
+them, and `low` the bit they are given down to.
+-}
+type alias Band =
+    { start : Int
+    , end : Int
+    , high : Int
+    , low : Int
+    }
+
+
+type alias ProgressiveComponent =
+    { plane : Int
+    , h : Int
+    , v : Int
+
+    -- The blocks across a row of its plane.
+    , across : Int
+    , dc : Maybe Huffman
+    , ac : Maybe Huffman
+    }
+
+
+{-| Where a scan is: like `Reader`, with the DC prediction of each of its components, how
+many blocks from here have no more coefficients in the band, and the coefficients.
+-}
+type alias ScanReader =
+    { words : FlatArray Int
+    , rest : List (FlatArray Int)
+    , pos : Int
+    , left : Int
+    , predictions : Array Int
+    , emptyRun : Int
+    , planes : Array (Array Block)
+    }
+
+
+{-| Reads a scan into the coefficients: the new state, and where the next marker is.
+-}
+progressiveScan : Data -> FlatArray Int -> Int -> State -> Result String ( State, Int )
+progressiveScan data header next state =
+    case state.frame of
+        Nothing ->
+            Err "JPEG scan before its frame"
+
+        Just found ->
+            let
+                count =
+                    at 0 header
+
+                picture =
+                    geometry found found.components
+
+                approximation =
+                    at (3 + 2 * count) header
+
+                band =
+                    { start = at (1 + 2 * count) header
+                    , end = at (2 + 2 * count) header
+                    , high = Bitwise.shiftRightBy 4 approximation
+                    , low = Bitwise.and 15 approximation
+                    }
+
+                blocksWide c =
+                    if picture.single then
+                        1
+
+                    else
+                        c.h
+
+                blocksHigh c =
+                    if picture.single then
+                        1
+
+                    else
+                        c.v
+
+                components : List ProgressiveComponent
+                components =
+                    List.filterMap
+                        (\i ->
+                            let
+                                id =
+                                    at (1 + 2 * i) header
+
+                                tables =
+                                    at (2 + 2 * i) header
+                            in
+                            List.filter (\( _, c ) -> c.id == id) (List.indexedMap Tuple.pair found.components)
+                                |> List.head
+                                |> Maybe.map
+                                    (\( plane, c ) ->
+                                        { plane = plane
+                                        , h = blocksWide c
+                                        , v = blocksHigh c
+                                        , across = picture.mcusAcross * blocksWide c
+                                        , dc = Dict.get (Bitwise.shiftRightBy 4 tables) state.dc
+                                        , ac = Dict.get (Bitwise.and 15 tables) state.ac
+                                        }
+                                    )
+                        )
+                        (List.range 0 (count - 1))
+
+                -- Before the first scan, every coefficient is 0.
+                planes =
+                    if state.scans > 0 then
+                        state.planes
+
+                    else
+                        List.map
+                            (\c ->
+                                Array.repeat
+                                    (picture.mcusAcross * blocksWide c * picture.mcusDown * blocksHigh c)
+                                    (Array.repeat 64 0)
+                            )
+                            found.components
+                            |> Array.fromList
+
+                ( parts, end ) =
+                    segments data next [] []
+
+                -- How many MCUs the scan has, and the blocks of each, as their component's
+                -- place in the scan and the block's place in its plane. A scan of one
+                -- component goes over just the blocks the picture reaches, one an MCU.
+                ( mcus, blocksOf ) =
+                    case components of
+                        [ c ] ->
+                            let
+                                reach size sampling largest =
+                                    if picture.single then
+                                        (size + 7) // 8
+
+                                    else
+                                        ((size * sampling + largest - 1) // largest + 7) // 8
+
+                                wide =
+                                    reach found.width c.h picture.hMax
+
+                                high =
+                                    reach found.height c.v picture.vMax
+                            in
+                            ( wide * high
+                            , \mcu -> [ ( 0, c, (mcu // wide) * c.across + modBy wide mcu ) ]
+                            )
+
+                        _ ->
+                            ( picture.mcusAcross * picture.mcusDown
+                            , \mcu ->
+                                let
+                                    mx =
+                                        modBy picture.mcusAcross mcu
+
+                                    my =
+                                        mcu // picture.mcusAcross
+                                in
+                                List.indexedMap Tuple.pair components
+                                    |> List.concatMap
+                                        (\( slot, c ) ->
+                                            List.range 0 (c.h * c.v - 1)
+                                                |> List.map
+                                                    (\i ->
+                                                        ( slot
+                                                        , c
+                                                        , (my * c.v + i // c.h) * c.across + mx * c.h + modBy c.h i
+                                                        )
+                                                    )
+                                        )
+                            )
+
+                perPart =
+                    if state.restart > 0 then
+                        state.restart
+
+                    else
+                        mcus
+
+                startPart : List (FlatArray Int) -> Array (Array Block) -> ScanReader
+                startPart remaining planes2 =
+                    case remaining of
+                        words :: more ->
+                            { words = words, rest = more, pos = 0, left = perPart, predictions = Array.repeat count 0, emptyRun = 0, planes = planes2 }
+
+                        [] ->
+                            { words = FlatArray.empty, rest = [], pos = 0, left = perPart, predictions = Array.repeat count 0, emptyRun = 0, planes = planes2 }
+
+                loop : Int -> ScanReader -> Result String (Array (Array Block))
+                loop mcu reader0 =
+                    if mcu >= mcus then
+                        Ok reader0.planes
+
+                    else
+                        let
+                            reader =
+                                if reader0.left <= 0 then
+                                    startPart reader0.rest reader0.planes
+
+                                else
+                                    reader0
+                        in
+                        case
+                            List.foldl
+                                (\( slot, c, index ) result -> Maybe.andThen (scanBlock band slot c index) result)
+                                (Just reader)
+                                (blocksOf mcu)
+                        of
+                            Just reader2 ->
+                                loop (mcu + 1) { reader2 | left = reader2.left - 1 }
+
+                            Nothing ->
+                                Err "broken JPEG data"
+
+                isValid =
+                    List.length components
+                        == count
+                        && count
+                        > 0
+                        && band.low
+                        <= 13
+                        && (if band.start == 0 then
+                                band.end == 0
+
+                            else
+                                count == 1 && band.end >= band.start && band.end <= 63
+                           )
+            in
+            -- A file of endless scans would take forever; encoders make around ten.
+            if not isValid || state.scans >= 100 then
+                Err "unsupported JPEG"
+
+            else
+                loop 0 (startPart parts planes)
+                    |> Result.map (\planes2 -> ( { state | planes = planes2, scans = state.scans + 1 }, end ))
+
+
+{-| What a scan adds to one block; Nothing if the data is broken.
+-}
+scanBlock : Band -> Int -> ProgressiveComponent -> Int -> ScanReader -> Maybe ScanReader
+scanBlock band slot c index reader =
+    case Array.get c.plane reader.planes of
+        Just plane ->
+            case Array.get index plane of
+                Just block ->
+                    let
+                        store : Int -> Int -> Block -> ScanReader
+                        store pos emptyRun block2 =
+                            { reader
+                                | pos = pos
+                                , emptyRun = emptyRun
+                                , planes = Array.set c.plane (Array.set index block2 plane) reader.planes
+                            }
+                    in
+                    if band.start == 0 then
+                        if band.high == 0 then
+                            case c.dc of
+                                Just table ->
+                                    let
+                                        found =
+                                            decodeSymbol reader.words table reader.pos
+
+                                        size =
+                                            Bitwise.and found 1023
+
+                                        pos2 =
+                                            reader.pos + Bitwise.shiftRightBy 10 found
+
+                                        prediction =
+                                            (Array.get slot reader.predictions |> Maybe.withDefault 0)
+                                                + extend size (peek reader.words pos2 size)
+
+                                        stored =
+                                            store (pos2 + size) 0 (Array.set 0 (prediction * Bitwise.shiftLeftBy band.low 1) block)
+                                    in
+                                    if found < 0 || size > 16 then
+                                        Nothing
+
+                                    else
+                                        Just { stored | predictions = Array.set slot prediction stored.predictions }
+
+                                Nothing ->
+                                    Nothing
+
+                        else if peek reader.words reader.pos 1 == 1 then
+                            Just
+                                (store (reader.pos + 1)
+                                    0
+                                    (Array.set 0 (Bitwise.or (valueAt 0 block) (Bitwise.shiftLeftBy band.low 1)) block)
+                                )
+
+                        else
+                            Just { reader | pos = reader.pos + 1 }
+
+                    else
+                        case c.ac of
+                            Just table ->
+                                if band.high == 0 then
+                                    if reader.emptyRun > 0 then
+                                        Just { reader | emptyRun = reader.emptyRun - 1 }
+
+                                    else
+                                        firstAc reader.words table band band.start reader.pos block
+                                            |> Maybe.map (\result -> store result.pos result.emptyRun result.block)
+
+                                else if reader.emptyRun > 0 then
+                                    let
+                                        ( pos, block2 ) =
+                                            refineRest reader.words band band.start reader.pos block
+                                    in
+                                    Just (store pos (reader.emptyRun - 1) block2)
+
+                                else
+                                    refineAc reader.words table band band.start reader.pos block
+                                        |> Maybe.map (\result -> store result.pos result.emptyRun result.block)
+
+                            Nothing ->
+                                Nothing
+
+                Nothing ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
+valueAt : Int -> Block -> Int
+valueAt k block =
+    Array.get k block |> Maybe.withDefault 0
+
+
+{-| The first scan of a band, for one block, from coefficient `k` on.
+-}
+firstAc : FlatArray Int -> Huffman -> Band -> Int -> Int -> Block -> Maybe { pos : Int, emptyRun : Int, block : Block }
+firstAc words table band k pos block =
+    if k > band.end then
+        Just { pos = pos, emptyRun = 0, block = block }
+
+    else
+        let
+            found =
+                decodeSymbol words table pos
+
+            rs =
+                Bitwise.and found 1023
+
+            pos2 =
+                pos + Bitwise.shiftRightBy 10 found
+
+            run =
+                Bitwise.shiftRightBy 4 rs
+
+            size =
+                Bitwise.and 15 rs
+        in
+        if found < 0 then
+            Nothing
+
+        else if size == 0 then
+            if run == 15 then
+                firstAc words table band (k + 16) pos2 block
+
+            else
+                -- This block and the next ones have nothing more.
+                Just { pos = pos2 + run, emptyRun = Bitwise.shiftLeftBy run 1 + peek words pos2 run - 1, block = block }
+
+        else if k + run > 63 then
+            Nothing
+
+        else
+            firstAc words
+                table
+                band
+                (k + run + 1)
+                (pos2 + size)
+                (Array.set (k + run) (extend size (peek words pos2 size) * Bitwise.shiftLeftBy band.low 1) block)
+
+
+{-| A later scan of a band, for one block, from coefficient `k` on: the next bit of each
+coefficient that isn't zero, and between them the ones that stop being zero.
+-}
+refineAc : FlatArray Int -> Huffman -> Band -> Int -> Int -> Block -> Maybe { pos : Int, emptyRun : Int, block : Block }
+refineAc words table band k pos block =
+    if k > band.end then
+        Just { pos = pos, emptyRun = 0, block = block }
+
+    else
+        let
+            found =
+                decodeSymbol words table pos
+
+            rs =
+                Bitwise.and found 1023
+
+            pos2 =
+                pos + Bitwise.shiftRightBy 10 found
+
+            run =
+                Bitwise.shiftRightBy 4 rs
+
+            size =
+                Bitwise.and 15 rs
+        in
+        if found < 0 || size > 1 then
+            Nothing
+
+        else if size == 0 && run < 15 then
+            let
+                -- This block and the next ones have no more new coefficients.
+                emptyRun =
+                    Bitwise.shiftLeftBy run 1 + peek words pos2 run - 1
+
+                ( end, refined ) =
+                    refineRest words band k (pos2 + run) block
+            in
+            Just { pos = end, emptyRun = emptyRun, block = refined }
+
+        else
+            let
+                -- What the next zero coefficient after `run` of them becomes.
+                value =
+                    if size == 0 then
+                        0
+
+                    else if peek words pos2 1 == 1 then
+                        Bitwise.shiftLeftBy band.low 1
+
+                    else
+                        -(Bitwise.shiftLeftBy band.low 1)
+
+                skipped =
+                    skipZeros words band run k (pos2 + size) block
+            in
+            refineAc words
+                table
+                band
+                (skipped.k + 1)
+                skipped.pos
+                (if value /= 0 && skipped.k <= band.end then
+                    Array.set skipped.k value skipped.block
+
+                 else
+                    skipped.block
+                )
+
+
+{-| Goes past `zeros` coefficients that are zero, to the one after them that is, adding a
+bit to those passed that aren't.
+-}
+skipZeros : FlatArray Int -> Band -> Int -> Int -> Int -> Block -> { k : Int, pos : Int, block : Block }
+skipZeros words band zeros_ k pos block =
+    if k > band.end then
+        { k = k, pos = pos, block = block }
+
+    else
+        let
+            value =
+                valueAt k block
+        in
+        if value /= 0 then
+            skipZeros words band zeros_ (k + 1) (pos + 1) (refine words band pos k value block)
+
+        else if zeros_ == 0 then
+            { k = k, pos = pos, block = block }
+
+        else
+            skipZeros words band (zeros_ - 1) (k + 1) pos block
+
+
+{-| Adds a bit to every coefficient from `k` on that isn't zero: the position after the
+bits, and the block.
+-}
+refineRest : FlatArray Int -> Band -> Int -> Int -> Block -> ( Int, Block )
+refineRest words band k pos block =
+    if k > band.end then
+        ( pos, block )
+
+    else
+        let
+            value =
+                valueAt k block
+        in
+        if value /= 0 then
+            refineRest words band (k + 1) (pos + 1) (refine words band pos k value block)
+
+        else
+            refineRest words band (k + 1) pos block
+
+
+{-| Coefficient `k`, which isn't zero, with the bit at `pos`: a 1 takes it further from 0.
+-}
+refine : FlatArray Int -> Band -> Int -> Int -> Int -> Block -> Block
+refine words band pos k value block =
+    let
+        bit =
+            Bitwise.shiftLeftBy band.low 1
+    in
+    if peek words pos 1 == 1 && Bitwise.and value bit == 0 then
+        Array.set k
+            (if value > 0 then
+                value + bit
+
+             else
+                value - bit
+            )
+            block
+
+    else
+        block
+
+
+{-| The picture from a progressive file's coefficients.
+-}
+progressivePixels : Int -> State -> Result String Image.Pixels
+progressivePixels limit state =
+    case state.frame of
+        Nothing ->
+            Err "JPEG without pixels"
+
+        Just found ->
+            let
+                picture =
+                    geometry found found.components
+
+                quants =
+                    List.filterMap (\c -> Dict.get c.quant state.quant) found.components
+
+                -- Component `c`'s samples in the `my`th row of MCUs, block by block.
+                samples : Int -> Component -> FlatArray Int -> Array Block -> FlatArray (FlatArray Int)
+                samples my c quant plane =
+                    let
+                        ( h, v ) =
+                            if picture.single then
+                                ( 1, 1 )
+
+                            else
+                                ( c.h, c.v )
+
+                        across =
+                            picture.mcusAcross * h
+                    in
+                    List.range (my * v * across) ((my + 1) * v * across - 1)
+                        |> List.map
+                            (\index ->
+                                case Array.get index plane of
+                                    Just block ->
+                                        blockSamples quant block
+
+                                    Nothing ->
+                                        FlatArray.repeat 64 128
+                            )
+                        |> FlatArray.fromList
+
+                rowsLoop : Int -> Image.Rows -> Image.Rows
+                rowsLoop my shrinking =
+                    if my >= picture.mcusDown then
+                        shrinking
+
+                    else
+                        rowsLoop (my + 1)
+                            (pixelRows found
+                                picture
+                                found.components
+                                my
+                                (List.map3 (samples my) found.components quants (Array.toList state.planes))
+                                shrinking
+                            )
+            in
+            if List.length quants /= List.length found.components then
+                Err "unsupported JPEG"
+
+            else
+                rowsLoop 0 (Image.rows limit found.width found.height)
+                    |> Image.toPixels
+                    |> Ok
+
+
+blockSamples : FlatArray Int -> Block -> FlatArray Int
+blockSamples quant block =
+    let
+        collect : Int -> List Int -> List Int
+        collect k nonzero =
+            if k <= 0 then
+                nonzero
+
+            else
+                let
+                    value =
+                        valueAt k block
+                in
+                if value == 0 then
+                    collect (k - 1) nonzero
+
+                else
+                    collect (k - 1) (packCoefficient k (value * at k quant) :: nonzero)
+
+        others =
+            collect 63 []
+    in
+    inverseDct (toFloat (valueAt 0 block * at 0 quant)) (rowsOf others 0) others
 
 
 
@@ -818,7 +1496,14 @@ acCoefficients words c pos k nonzero =
                     c
                     (pos2 + size)
                     (k2 + 1)
-                    ((at k2 zigzag + 64 * (clamp -1048575 1048575 (extend size (peek words pos2 size) * at k2 c.quant) + 1048576)) :: nonzero)
+                    (packCoefficient k2 (extend size (peek words pos2 size) * at k2 c.quant) :: nonzero)
+
+
+{-| A dequantized coefficient, the `k`th in zigzag order, as inverseDct takes it.
+-}
+packCoefficient : Int -> Int -> Int
+packCoefficient k value =
+    at k zigzag + 64 * (clamp -1048575 1048575 value + 1048576)
 
 
 {-| Which rows the coefficients are in, a bit each.
