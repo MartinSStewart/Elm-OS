@@ -22,6 +22,8 @@ import AsciiCollab.Types
 import Async
 import Atlas
 import Audio exposing (Audio)
+import Blogs
+import Blogs.Types
 import Bluesky
 import Bluesky.Types
 import BootInfo
@@ -544,6 +546,7 @@ type alias Model =
     , showAppList : Bool
     , lichess : Lichess.Model
     , bluesky : Bluesky.Model
+    , blogs : Blogs.Model
     }
 
 
@@ -588,6 +591,7 @@ allApps =
     , UiId.MidiViewerApp
     , UiId.LichessApp
     , UiId.BlueskyApp
+    , UiId.BlogsApp
     ]
 
 
@@ -677,6 +681,7 @@ init =
     , showAppList = True
     , lichess = Lichess.init
     , bluesky = Bluesky.init
+    , blogs = Blogs.init
     }
 
 
@@ -1169,6 +1174,23 @@ step event unnoted =
                         Err error ->
                             ( model, [ asyncBug id error ] )
 
+                Just (BlogsJob picture) ->
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            ( { model | blogs = Blogs.gotPicture picture decoded model.blogs }, [] )
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            ( model, [ asyncBug id error ] )
+
                 Nothing ->
                     ( model, [] )
 
@@ -1361,6 +1383,13 @@ step event unnoted =
                             ( { model | bluesky = bluesky }
                             , List.map blueskyEffect effects
                             )
+
+                        BlogsRequest request ->
+                            let
+                                ( blogs, effects ) =
+                                    Blogs.gotHttpRequest request result model.blogs
+                            in
+                            ( { model | blogs = blogs }, List.map blogsEffect effects )
 
                         CodeRequest n ->
                             Code.httpResponse
@@ -1618,6 +1647,19 @@ step event unnoted =
 
                                         else
                                             ( model, [] )
+
+                            Nothing ->
+                                ( model, [] )
+
+                    ( UiId.Blogs Blogs.Types.Link, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                case Blogs.openLink url model.blogs of
+                                    Just ( blogs, outMsg ) ->
+                                        performBlogs outMsg { model | blogs = blogs }
+
+                                    Nothing ->
+                                        openInWebViewer url model
 
                             Nothing ->
                                 ( model, [] )
@@ -2256,6 +2298,9 @@ click model id =
         UiId.Bluesky appId ->
             elementApp (blueskyApp model) Clicked appId model
 
+        UiId.Blogs appId ->
+            elementApp (blogsApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2421,6 +2466,9 @@ textChanged id text model =
 
         UiId.Bluesky appId ->
             elementApp (blueskyApp model) (TextChanged text) appId model
+
+        UiId.Blogs appId ->
+            elementApp (blogsApp model) (TextChanged text) appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -2638,6 +2686,9 @@ appOf id =
         UiId.Bluesky _ ->
             Just UiId.BlueskyApp
 
+        UiId.Blogs _ ->
+            Just UiId.BlogsApp
+
         UiId.UiSourceMapLine _ ->
             Nothing
 
@@ -2727,6 +2778,36 @@ blueskyEffect effect =
 
         Bluesky.Decode request maxSize body ->
             Async.run (asyncRequestIdToString (BlueskyJob request)) (Workers.DecodePicture maxSize body)
+
+
+performBlogs : Blogs.OutMsg -> Model -> ( Model, List Effect )
+performBlogs outMsg model =
+    case outMsg of
+        Blogs.NoOutMsg ->
+            ( model, [] )
+
+        Blogs.Requests effects ->
+            ( model, List.map blogsEffect effects )
+
+
+blogsEffect : Blogs.Effect -> Effect
+blogsEffect effect =
+    case effect of
+        Blogs.Get request url ->
+            httpGet (BlogsRequest request) url
+
+        Blogs.PostJson request url body ->
+            Effect.Http
+                { id = httpRequestIdToString (BlogsRequest request)
+                , method = "POST"
+                , url = url
+                , headers = [ ( "Content-Type", "application/json" ) ]
+                , body = Bytes.Encode.encode (Bytes.Encode.string body)
+                , timeoutMs = Just (Duration.seconds 30)
+                }
+
+        Blogs.Decode request body ->
+            Async.run (asyncRequestIdToString (BlogsJob request)) (Workers.DecodePicture WebViewer.Picture.maxSize body)
 
 
 hackerNewsEffect : HackerNews.Effect -> Effect
@@ -2865,6 +2946,8 @@ type AsyncRequestId
     | BlueskyJob Bluesky.RequestId
       -- The computer's move in the Lichess app (Lichess.Computer's id for it).
     | ChessJob String
+      -- A picture in a blog post, to decode.
+    | BlogsJob Blogs.RequestId
 
 
 {-| Every one starts "async\_", so it can't be an HTTP request's id.
@@ -2886,6 +2969,9 @@ asyncRequestIdToString request =
 
         ChessJob job ->
             "async_" ++ job
+
+        BlogsJob picture ->
+            "async_blogs_" ++ Blogs.requestIdToString picture
 
 
 {-| A worker's answer that can't happen (a bug): logged, and the job dropped.
@@ -2912,6 +2998,9 @@ stringToAsyncRequestId string =
 
         [ "async", "chess", n ] ->
             Just (ChessJob ("chess_" ++ n))
+
+        "async" :: "blogs" :: rest ->
+            Blogs.stringToRequestId rest |> Maybe.map BlogsJob
 
         _ ->
             Nothing
@@ -2955,6 +3044,7 @@ type HttpRequestId
     | HackerNewsRequest HackerNews.HttpRequestId
     | WebViewerRequest WebViewer.RequestId
     | BlueskyRequest Bluesky.RequestId
+    | BlogsRequest Blogs.RequestId
       -- The Code app's commits (Code.GitHub.requestId).
     | CodeRequest Int
       -- Whether the deployed builds have the commit the Code app pushed (Code.GitHub.containsCheck).
@@ -2991,6 +3081,9 @@ httpRequestIdToString request =
 
         BlueskyRequest request2 ->
             "bluesky_" ++ Bluesky.requestIdToString request2
+
+        BlogsRequest request2 ->
+            "blogs_" ++ Blogs.requestIdToString request2
 
         CodeRequest n ->
             Code.GitHub.requestId n
@@ -3037,6 +3130,9 @@ stringToHttpRequestId string =
 
         "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyRequest
+
+        "blogs" :: rest ->
+            Blogs.stringToRequestId rest |> Maybe.map BlogsRequest
 
         [ "code", n ] ->
             String.toInt n |> Maybe.map CodeRequest
@@ -3511,6 +3607,12 @@ dragSelect focus mouse position model =
             dragSelectSingleLine Bluesky.textInputStyle focus mouse position model
 
         UiId.Bluesky _ ->
+            model
+
+        UiId.Blogs Blogs.Types.AddressInput ->
+            dragSelectSingleLine (Blogs.textInputStyle (appUiSize UiId.BlogsApp model)) focus mouse position model
+
+        UiId.Blogs _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -4609,6 +4711,9 @@ signalApp signal app model =
         UiId.BlueskyApp ->
             runSignal (blueskyApp model) signal model
 
+        UiId.BlogsApp ->
+            runSignal (blogsApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -5351,6 +5456,23 @@ blueskyApp _ =
     }
 
 
+blogsApp : Model -> AppWiring Blogs.Model Blogs.Types.UiId Blogs.OutMsg
+blogsApp _ =
+    { app = UiId.BlogsApp
+    , get = .blogs
+    , set = \blogs model -> { model | blogs = blogs }
+    , noOutMsg = Blogs.NoOutMsg
+    , perform = performBlogs
+    , handlers =
+        { onAppOpen = Blogs.onAppOpen
+        , onAppClose = Blogs.onAppClose
+        , onClick = Blogs.onClick
+        , onKey = Blogs.onKey
+        , onTextInput = Blogs.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
@@ -5548,6 +5670,12 @@ appConfig app model =
                 , preferred = Coord.xy Bluesky.maxWindowWidth 1100
                 , max = Coord.xy Bluesky.maxWindowWidth 100000
                 }
+            }
+
+        UiId.BlogsApp ->
+            { name = "Blogs"
+            , view = \size -> Blogs.view closeButton model.lazyCache size model.blogs
+            , limits = Blogs.limits
             }
 
 

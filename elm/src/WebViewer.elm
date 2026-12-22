@@ -13,6 +13,7 @@ module WebViewer exposing
     , gotHttpRequest
     , gotPicture
     , init
+    , isShown
     , normaliseUrl
     , onAppClose
     , onAppOpen
@@ -24,6 +25,7 @@ module WebViewer exposing
     , textBlock
     , urlStyle
     , view
+    , viewImage
     )
 
 {-| The website viewer: type an address, and it fetches the page and shows it as the
