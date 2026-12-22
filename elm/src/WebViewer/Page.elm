@@ -1,4 +1,4 @@
-module WebViewer.Page exposing (Contents, linkedSpans, read, resolveUrl, text)
+module WebViewer.Page exposing (Contents, linkedSpans, read, readWithout, resolveUrl, text)
 
 {-| What the website viewer shows of an HTML page: its text, with headings, links, bold,
 italics and code told apart, and where its pictures go. There are no scripts or
@@ -50,7 +50,7 @@ type Token
 {-| What is the same all through a page.
 -}
 type alias PageInfo =
-    { pageUrl : String, articleTag : Maybe String }
+    { pageUrl : String, articleTag : Maybe String, skip : String -> HtmlParser.Attributes -> Bool }
 
 
 {-| What the tags around a text say about it.
@@ -94,7 +94,15 @@ text html =
 `Preformatted` block.
 -}
 read : String -> String -> Contents
-read pageUrl html =
+read =
+    readWithout (\_ _ -> False)
+
+
+{-| `read`, leaving out the elements (by their tag and attributes) that `skip` says to, and
+everything in them.
+-}
+readWithout : (String -> HtmlParser.Attributes -> Bool) -> String -> String -> Contents
+readWithout skip pageUrl html =
     if String.contains "</" html || String.contains "<!" html then
         let
             nodes : List HtmlParser.Node
@@ -102,7 +110,7 @@ read pageUrl html =
                 HtmlParser.parse html
         in
         tokensIn
-            { pageUrl = pageUrl, articleTag = articleTag nodes }
+            { pageUrl = pageUrl, articleTag = articleTag nodes, skip = skip }
             { kind = WebViewer.Types.Paragraph, bold = False, italic = False, code = False, link = Nothing }
             []
             nodes
@@ -192,7 +200,7 @@ tokensOf page context node after =
                 heading kind =
                     BlankLine :: inside { context | kind = kind } (BlankLine :: after)
             in
-            if List.member name hiddenTags || isHidden attributes then
+            if List.member name hiddenTags || isHidden attributes || page.skip name attributes then
                 after
 
             else

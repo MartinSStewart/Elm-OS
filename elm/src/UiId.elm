@@ -36,6 +36,7 @@ import TicTacToe.Types
 import VectorEditor.Types
 import Weather.Types
 import WebViewer.Types
+import Wikipedia.Types
 
 
 type UiId
@@ -77,6 +78,7 @@ type UiId
     | Reddit Reddit.Types.UiId
     | GameBoy GameBoy.Types.UiId
     | Map Map.Types.UiId
+    | Wikipedia Wikipedia.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -116,6 +118,7 @@ type App
     | RedditApp
     | GameBoyApp
     | MapApp
+    | WikipediaApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

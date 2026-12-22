@@ -60,6 +60,8 @@ import Weather
 import Weather.Types
 import WebViewer
 import WebViewer.Types
+import Wikipedia
+import Wikipedia.Types
 import Workers
 
 
@@ -6329,7 +6331,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map", "wikipedia" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -6544,8 +6546,11 @@ field_Main_Model put value i =
         69 ->
             tree_GameBoy_Model (ModelTree.Put (\x -> ModelTree.apply put { value | gameBoy = x })) value.gameBoy
 
-        _ ->
+        70 ->
             tree_Map_Model (ModelTree.Put (\x -> ModelTree.apply put { value | map = x })) value.map
+
+        _ ->
+            tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
 
 
 tree_Map_Model put value =
@@ -9926,6 +9931,9 @@ tree_UiId_App put value =
         UiId.MapApp ->
             ModelTree.variant "MapApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.WikipediaApp ->
+            ModelTree.variant "WikipediaApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -9954,6 +9962,7 @@ names_UiId_App =
     , "RedditApp"
     , "GameBoyApp"
     , "MapApp"
+    , "WikipediaApp"
     ]
 
 
@@ -10034,8 +10043,11 @@ choose_UiId_App put i =
         24 ->
             ModelTree.apply put UiId.GameBoyApp
 
-        _ ->
+        25 ->
             ModelTree.apply put UiId.MapApp
+
+        _ ->
+            ModelTree.apply put UiId.WikipediaApp
 
 
 tree_UiId_UiId put value =
@@ -10150,6 +10162,9 @@ tree_UiId_UiId put value =
 
         UiId.Map _ ->
             ModelTree.variant "Map" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.Wikipedia _ ->
+            ModelTree.variant "Wikipedia" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -10285,6 +10300,9 @@ args_UiId_UiId put value i =
 
         UiId.Map a0 ->
             tree_Map_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Map new))) a0
+
+        UiId.Wikipedia a0 ->
+            tree_Wikipedia_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Wikipedia new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
@@ -11254,6 +11272,235 @@ choose_WebViewer_Types_UiId put i =
 
         _ ->
             ModelTree.apply put WebViewer.Types.PageLink
+
+
+tree_Wikipedia_Address put value =
+    case value of
+        Wikipedia.Home ->
+            ModelTree.variant "Home" 0 (args_Wikipedia_Address put value) names_Wikipedia_Address (choose_Wikipedia_Address put)
+
+        Wikipedia.SearchFor _ ->
+            ModelTree.variant "SearchFor" 1 (args_Wikipedia_Address put value) names_Wikipedia_Address (choose_Wikipedia_Address put)
+
+        Wikipedia.ArticleAt _ ->
+            ModelTree.variant "ArticleAt" 1 (args_Wikipedia_Address put value) names_Wikipedia_Address (choose_Wikipedia_Address put)
+
+        Wikipedia.RandomArticle ->
+            ModelTree.variant "RandomArticle" 0 (args_Wikipedia_Address put value) names_Wikipedia_Address (choose_Wikipedia_Address put)
+
+
+args_Wikipedia_Address put value i =
+    case value of
+        Wikipedia.Home ->
+            ModelTree.noChild i
+
+        Wikipedia.SearchFor a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Wikipedia.SearchFor new))) a0
+
+        Wikipedia.ArticleAt a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Wikipedia.ArticleAt new))) a0
+
+        Wikipedia.RandomArticle ->
+            ModelTree.noChild i
+
+
+names_Wikipedia_Address =
+    [ "Home"
+    , "RandomArticle"
+    ]
+
+
+choose_Wikipedia_Address put i =
+    case i of
+        0 ->
+            ModelTree.apply put Wikipedia.Home
+
+        _ ->
+            ModelTree.apply put Wikipedia.RandomArticle
+
+
+tree_Wikipedia_Model put value =
+    ModelTree.record [ "page", "back", "forward", "requestCount" ] (field_Wikipedia_Model put value)
+
+
+field_Wikipedia_Model put value i =
+    case i of
+        0 ->
+            tree_Wikipedia_Page (ModelTree.Put (\x -> ModelTree.apply put { value | page = x })) value.page
+
+        1 ->
+            ModelTree.list tree_Wikipedia_Page (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
+
+        2 ->
+            ModelTree.list tree_Wikipedia_Page (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+
+
+tree_Wikipedia_Page put value =
+    ModelTree.record [ "number", "address", "state" ] (field_Wikipedia_Page put value)
+
+
+field_Wikipedia_Page put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        1 ->
+            tree_Wikipedia_Address (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+        _ ->
+            tree_Wikipedia_PageState (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+
+tree_Wikipedia_PageState put value =
+    case value of
+        Wikipedia.Loading ->
+            ModelTree.variant "Loading" 0 (args_Wikipedia_PageState put value) names_Wikipedia_PageState (choose_Wikipedia_PageState put)
+
+        Wikipedia.Results _ ->
+            ModelTree.variant "Results" 1 (args_Wikipedia_PageState put value) names_Wikipedia_PageState (choose_Wikipedia_PageState put)
+
+        Wikipedia.Article _ ->
+            ModelTree.variant "Article" 1 (args_Wikipedia_PageState put value) names_Wikipedia_PageState (choose_Wikipedia_PageState put)
+
+        Wikipedia.Failed _ ->
+            ModelTree.variant "Failed" 1 (args_Wikipedia_PageState put value) names_Wikipedia_PageState (choose_Wikipedia_PageState put)
+
+        Wikipedia.Forgotten ->
+            ModelTree.variant "Forgotten" 0 (args_Wikipedia_PageState put value) names_Wikipedia_PageState (choose_Wikipedia_PageState put)
+
+
+args_Wikipedia_PageState put value i =
+    case value of
+        Wikipedia.Loading ->
+            ModelTree.noChild i
+
+        Wikipedia.Results a0 ->
+            ModelTree.list tree_Wikipedia_Api_SearchResult (ModelTree.Put (\new -> ModelTree.apply put (Wikipedia.Results new))) a0
+
+        Wikipedia.Article a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "title", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | title = x1 })) value1.title ), ( "blocks", \() -> ModelTree.list tree_WebViewer_Types_Block (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | blocks = x1 })) value1.blocks ), ( "images", \() -> ModelTree.array tree_WebViewer_PageImage (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | images = x1 })) value1.images ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Wikipedia.Article new))) a0
+
+        Wikipedia.Failed a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Wikipedia.Failed new))) a0
+
+        Wikipedia.Forgotten ->
+            ModelTree.noChild i
+
+
+names_Wikipedia_PageState =
+    [ "Loading"
+    , "Forgotten"
+    ]
+
+
+choose_Wikipedia_PageState put i =
+    case i of
+        0 ->
+            ModelTree.apply put Wikipedia.Loading
+
+        _ ->
+            ModelTree.apply put Wikipedia.Forgotten
+
+
+tree_Wikipedia_Api_SearchResult put value =
+    ModelTree.record [ "title", "description" ] (field_Wikipedia_Api_SearchResult put value)
+
+
+field_Wikipedia_Api_SearchResult put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | description = x })) value.description
+
+
+tree_Wikipedia_Types_UiId put value =
+    case value of
+        Wikipedia.Types.SearchInput ->
+            ModelTree.variant "SearchInput" 0 (args_Wikipedia_Types_UiId put value) names_Wikipedia_Types_UiId (choose_Wikipedia_Types_UiId put)
+
+        Wikipedia.Types.SearchButton ->
+            ModelTree.variant "SearchButton" 0 (args_Wikipedia_Types_UiId put value) names_Wikipedia_Types_UiId (choose_Wikipedia_Types_UiId put)
+
+        Wikipedia.Types.BackButton ->
+            ModelTree.variant "BackButton" 0 (args_Wikipedia_Types_UiId put value) names_Wikipedia_Types_UiId (choose_Wikipedia_Types_UiId put)
+
+        Wikipedia.Types.ForwardButton ->
+            ModelTree.variant "ForwardButton" 0 (args_Wikipedia_Types_UiId put value) names_Wikipedia_Types_UiId (choose_Wikipedia_Types_UiId put)
+
+        Wikipedia.Types.RandomButton ->
+            ModelTree.variant "RandomButton" 0 (args_Wikipedia_Types_UiId put value) names_Wikipedia_Types_UiId (choose_Wikipedia_Types_UiId put)
+
+        Wikipedia.Types.ResultButton _ ->
+            ModelTree.variant "ResultButton" 1 (args_Wikipedia_Types_UiId put value) names_Wikipedia_Types_UiId (choose_Wikipedia_Types_UiId put)
+
+        Wikipedia.Types.Link ->
+            ModelTree.variant "Link" 0 (args_Wikipedia_Types_UiId put value) names_Wikipedia_Types_UiId (choose_Wikipedia_Types_UiId put)
+
+        Wikipedia.Types.PageViewport _ ->
+            ModelTree.variant "PageViewport" 1 (args_Wikipedia_Types_UiId put value) names_Wikipedia_Types_UiId (choose_Wikipedia_Types_UiId put)
+
+
+args_Wikipedia_Types_UiId put value i =
+    case value of
+        Wikipedia.Types.SearchInput ->
+            ModelTree.noChild i
+
+        Wikipedia.Types.SearchButton ->
+            ModelTree.noChild i
+
+        Wikipedia.Types.BackButton ->
+            ModelTree.noChild i
+
+        Wikipedia.Types.ForwardButton ->
+            ModelTree.noChild i
+
+        Wikipedia.Types.RandomButton ->
+            ModelTree.noChild i
+
+        Wikipedia.Types.ResultButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Wikipedia.Types.ResultButton new))) a0
+
+        Wikipedia.Types.Link ->
+            ModelTree.noChild i
+
+        Wikipedia.Types.PageViewport a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Wikipedia.Types.PageViewport new))) a0
+
+
+names_Wikipedia_Types_UiId =
+    [ "SearchInput"
+    , "SearchButton"
+    , "BackButton"
+    , "ForwardButton"
+    , "RandomButton"
+    , "Link"
+    ]
+
+
+choose_Wikipedia_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put Wikipedia.Types.SearchInput
+
+        1 ->
+            ModelTree.apply put Wikipedia.Types.SearchButton
+
+        2 ->
+            ModelTree.apply put Wikipedia.Types.BackButton
+
+        3 ->
+            ModelTree.apply put Wikipedia.Types.ForwardButton
+
+        4 ->
+            ModelTree.apply put Wikipedia.Types.RandomButton
+
+        _ ->
+            ModelTree.apply put Wikipedia.Types.Link
 
 
 tree_Workers_Job put value =

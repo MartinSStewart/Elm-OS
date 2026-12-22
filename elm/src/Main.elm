@@ -115,6 +115,8 @@ import Weather.Types
 import WebViewer
 import WebViewer.Picture
 import WebViewer.Types
+import Wikipedia
+import Wikipedia.Types
 import Workers
 
 
@@ -567,6 +569,7 @@ type alias Model =
     , reddit : Reddit.Model
     , gameBoy : GameBoy.Model
     , map : Map.Model
+    , wikipedia : Wikipedia.Model
     }
 
 
@@ -615,6 +618,7 @@ allApps =
     , UiId.RedditApp
     , UiId.GameBoyApp
     , UiId.MapApp
+    , UiId.WikipediaApp
     ]
 
 
@@ -708,6 +712,7 @@ init =
     , reddit = Reddit.init
     , gameBoy = GameBoy.init
     , map = Map.init
+    , wikipedia = Wikipedia.init
     }
 
 
@@ -1259,6 +1264,23 @@ step event unnoted =
                         Err error ->
                             ( model, [ asyncBug id error ] )
 
+                Just (WikipediaJob picture) ->
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            ( { model | wikipedia = Wikipedia.gotPicture picture decoded model.wikipedia }, [] )
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            ( model, [ asyncBug id error ] )
+
                 Just (BlogsJob picture) ->
                     case result of
                         Ok (Workers.PictureDecoded decoded) ->
@@ -1494,6 +1516,13 @@ step event unnoted =
                             ( { model | bluesky = bluesky }
                             , List.map blueskyEffect effects
                             )
+
+                        WikipediaRequest request ->
+                            let
+                                ( wikipedia, effects ) =
+                                    Wikipedia.gotHttpRequest request result model.wikipedia
+                            in
+                            ( { model | wikipedia = wikipedia }, List.map wikipediaEffect effects )
 
                         BlogsRequest request ->
                             let
@@ -1788,6 +1817,19 @@ step event unnoted =
 
                                         else
                                             ( model, [] )
+
+                            Nothing ->
+                                ( model, [] )
+
+                    ( UiId.Wikipedia Wikipedia.Types.Link, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                case Wikipedia.openLink url model.wikipedia of
+                                    Just ( wikipedia, outMsg ) ->
+                                        performWikipedia outMsg { model | wikipedia = wikipedia }
+
+                                    Nothing ->
+                                        openInWebViewer url model
 
                             Nothing ->
                                 ( model, [] )
@@ -2514,6 +2556,9 @@ click model id =
         UiId.Map appId ->
             elementApp (mapApp model) Clicked appId model
 
+        UiId.Wikipedia appId ->
+            elementApp (wikipediaApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2691,6 +2736,9 @@ textChanged id text model =
 
         UiId.Map appId ->
             elementApp (mapApp model) (TextChanged text) appId model
+
+        UiId.Wikipedia appId ->
+            elementApp (wikipediaApp model) (TextChanged text) appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -2920,6 +2968,9 @@ appOf id =
         UiId.Map _ ->
             Just UiId.MapApp
 
+        UiId.Wikipedia _ ->
+            Just UiId.WikipediaApp
+
         UiId.UiSourceMapLine _ ->
             Nothing
 
@@ -3101,6 +3152,35 @@ blogsEffect effect =
             Async.run (asyncRequestIdToString (BlogsJob request)) (Workers.DecodePicture WebViewer.Picture.maxSize body)
 
 
+performWikipedia : Wikipedia.OutMsg -> Model -> ( Model, List Effect )
+performWikipedia outMsg model =
+    case outMsg of
+        Wikipedia.NoOutMsg ->
+            ( model, [] )
+
+        Wikipedia.Requests effects ->
+            ( model, List.map wikipediaEffect effects )
+
+
+wikipediaEffect : Wikipedia.Effect -> Effect
+wikipediaEffect effect =
+    case effect of
+        Wikipedia.Get request url ->
+            Effect.Http
+                { id = httpRequestIdToString (WikipediaRequest request)
+                , method = "GET"
+                , url = url
+                , headers =
+                    -- Wikimedia asks every program to say who it is and how to reach its authors.
+                    [ ( "User-Agent", "ElmOS/0.1 (https://github.com/MartinSStewart/Elm-OS)" ) ]
+                , body = Effect.noBody
+                , timeoutMs = Just (Duration.seconds 30)
+                }
+
+        Wikipedia.Decode request body ->
+            Async.run (asyncRequestIdToString (WikipediaJob request)) (Workers.DecodePicture WebViewer.Picture.maxSize body)
+
+
 hackerNewsEffect : HackerNews.Effect -> Effect
 hackerNewsEffect effect =
     case effect of
@@ -3243,6 +3323,7 @@ type AsyncRequestId
     | ChessJob String
       -- A picture in a blog post, to decode.
     | BlogsJob Blogs.RequestId
+    | WikipediaJob Wikipedia.RequestId
 
 
 {-| Every one starts "async\_", so it can't be an HTTP request's id.
@@ -3273,6 +3354,9 @@ asyncRequestIdToString request =
 
         BlogsJob picture ->
             "async_blogs_" ++ Blogs.requestIdToString picture
+
+        WikipediaJob picture ->
+            "async_wikipedia_" ++ Wikipedia.requestIdToString picture
 
 
 {-| A worker's answer that can't happen (a bug): logged, and the job dropped.
@@ -3305,6 +3389,9 @@ stringToAsyncRequestId string =
 
         [ "async", "chess", n ] ->
             Just (ChessJob ("chess_" ++ n))
+
+        "async" :: "wikipedia" :: rest ->
+            Wikipedia.stringToRequestId rest |> Maybe.map WikipediaJob
 
         "async" :: "blogs" :: rest ->
             Blogs.stringToRequestId rest |> Maybe.map BlogsJob
@@ -3354,6 +3441,7 @@ type HttpRequestId
     | MapRequest Map.RequestId
     | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
+    | WikipediaRequest Wikipedia.RequestId
     | GameBoyRequest GameBoy.RequestId
       -- The Code app's commits (Code.GitHub.requestId).
     | CodeRequest Int
@@ -3397,6 +3485,9 @@ httpRequestIdToString request =
 
         RedditRequest request2 ->
             "reddit_" ++ Reddit.requestIdToString request2
+
+        WikipediaRequest request2 ->
+            "wikipedia_" ++ Wikipedia.requestIdToString request2
 
         BlogsRequest request2 ->
             "blogs_" ++ Blogs.requestIdToString request2
@@ -3455,6 +3546,9 @@ stringToHttpRequestId string =
 
         "reddit" :: rest ->
             Reddit.stringToRequestId rest |> Maybe.map RedditRequest
+
+        "wikipedia" :: rest ->
+            Wikipedia.stringToRequestId rest |> Maybe.map WikipediaRequest
 
         "blogs" :: rest ->
             Blogs.stringToRequestId rest |> Maybe.map BlogsRequest
@@ -3962,6 +4056,12 @@ dragSelect focus mouse position model =
             dragSelectSingleLine Map.textInputStyle focus mouse position model
 
         UiId.Map _ ->
+            model
+
+        UiId.Wikipedia Wikipedia.Types.SearchInput ->
+            dragSelectSingleLine (Wikipedia.textInputStyle (appUiSize UiId.WikipediaApp model)) focus mouse position model
+
+        UiId.Wikipedia _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -5124,6 +5224,9 @@ signalApp signal app model =
         UiId.MapApp ->
             runSignal (mapApp model) signal model
 
+        UiId.WikipediaApp ->
+            runSignal (wikipediaApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -5965,6 +6068,23 @@ mapApp _ =
     }
 
 
+wikipediaApp : Model -> AppWiring Wikipedia.Model Wikipedia.Types.UiId Wikipedia.OutMsg
+wikipediaApp _ =
+    { app = UiId.WikipediaApp
+    , get = .wikipedia
+    , set = \wikipedia model -> { model | wikipedia = wikipedia }
+    , noOutMsg = Wikipedia.NoOutMsg
+    , perform = performWikipedia
+    , handlers =
+        { onAppOpen = Wikipedia.onAppOpen
+        , onAppClose = Wikipedia.onAppClose
+        , onClick = Wikipedia.onClick
+        , onKey = Wikipedia.onKey
+        , onTextInput = Wikipedia.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
@@ -6190,6 +6310,12 @@ appConfig app model =
             { name = "Map"
             , view = \size -> Map.view closeButton size model.map
             , limits = Map.limits
+            }
+
+        UiId.WikipediaApp ->
+            { name = "Wikipedia"
+            , view = \size -> Wikipedia.view closeButton model.lazyCache size model.wikipedia
+            , limits = Wikipedia.limits
             }
 
 
