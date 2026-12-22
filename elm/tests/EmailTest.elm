@@ -165,28 +165,35 @@ suite =
             , Test.test "plain text body"
                 (\_ ->
                     Email.Imap.decodeBody [] "Hello\u{000D}\nthere\u{000D}\n"
-                        |> Expect.equal "Hello\nthere"
+                        |> Expect.equal { text = Email.Imap.PlainText "Hello\nthere", attachments = [] }
                 )
             , Test.test "quoted-printable UTF-8 body"
                 (\_ ->
                     Email.Imap.decodeBody
                         [ ( "content-type", "text/plain; charset=utf-8" ), ( "content-transfer-encoding", "quoted-printable" ) ]
                         "Gr=C3=BC=C3=9Fe, a long =\nline"
-                        |> Expect.equal "Grüße, a long line"
+                        |> Expect.equal { text = Email.Imap.PlainText "Grüße, a long line", attachments = [] }
                 )
             , Test.test "the plain part of a multipart message, base64"
                 (\_ ->
                     Email.Imap.decodeBody
                         [ ( "content-type", "multipart/alternative; boundary=\"XX\"" ) ]
                         (crlf "preamble\n--XX\nContent-Type: text/plain; charset=utf-8\nContent-Transfer-Encoding: base64\n\nSGVsbG8gd29ybGQh\n--XX\nContent-Type: text/html\n\n<p>Other</p>\n--XX--\n")
-                        |> Expect.equal "Hello world!"
+                        |> Expect.equal { text = Email.Imap.PlainText "Hello world!", attachments = [] }
+                )
+            , Test.test "the files with a message, and the HTML when the plain part is empty"
+                (\_ ->
+                    Email.Imap.decodeBody
+                        [ ( "content-type", "multipart/mixed; boundary=\"XX\"" ) ]
+                        (crlf "--XX\nContent-Type: text/plain\n\n \n--XX\nContent-Type: text/html\n\n<p>Hi</p>\n--XX\nContent-Type: application/pdf\nContent-Disposition: attachment; filename=\"report.pdf\"\nContent-Transfer-Encoding: base64\n\nAAAA\n--XX\nContent-Type: image/png; name=logo.png\n\nAAAA\n--XX--\n")
+                        |> Expect.equal { text = Email.Imap.Html "<p>Hi</p>", attachments = [ "report.pdf", "logo.png" ] }
                 )
             , Test.test "HTML only"
                 (\_ ->
                     Email.Imap.decodeBody
                         [ ( "content-type", "text/html" ) ]
-                        "<html><style>p{color:red}</style><body><p>Hi &amp; bye</p><p>Two</p></body></html>"
-                        |> Expect.equal "Hi & bye\nTwo"
+                        "<html><p>Two</p></html>"
+                        |> Expect.equal { text = Email.Imap.Html "<html><p>Two</p></html>", attachments = [] }
                 )
             ]
         ]

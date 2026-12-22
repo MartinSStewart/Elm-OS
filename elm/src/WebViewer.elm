@@ -21,6 +21,7 @@ module WebViewer exposing
     , onTextInput
     , requestIdToString
     , stringToRequestId
+    , textBlock
     , urlStyle
     , view
     )
@@ -855,7 +856,14 @@ spaceAbove =
 
 
 viewText : { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span } -> Ui.TargetSize -> Ui.Element UiId
-viewText { kind, spaceBefore, spans } =
+viewText text =
+    textBlock (UiId.WebViewer WebViewer.Types.PageLink) text
+
+
+{-| A run of a page's lines, its links with this id (the email app's messages have them too).
+-}
+textBlock : UiId -> { kind : WebViewer.Types.Kind, spaceBefore : Bool, spans : List WebViewer.Types.Span } -> Ui.TargetSize -> Ui.Element UiId
+textBlock linkId { kind, spaceBefore, spans } =
     let
         text : Ui.TargetSize -> Ui.Element UiId
         text target =
@@ -875,7 +883,7 @@ viewText { kind, spaceBefore, spans } =
                 )
                 (List.map (segment kind) spans)
                 target
-                |> Ui.links (UiId.WebViewer WebViewer.Types.PageLink)
+                |> Ui.links linkId
     in
     if spaceBefore then
         spaceAbove text

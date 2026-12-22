@@ -41,6 +41,7 @@ import HackerNews.Types
 import Hex
 import HtmlParser
 import Keyboard
+import Links
 import SeqDict exposing (SeqDict)
 import Sprite
 import Ui
@@ -737,10 +738,23 @@ parsePostPage html =
     , text =
         HtmlParser.findAll (\node -> isElement "div" "toptext" node || isElement "div" "commtext" node) about
             |> List.head
-            |> Maybe.map (\node -> commentText (nodeChildren node))
+            |> Maybe.map (\node -> commentText (nodeChildren node) |> List.concatMap linkAddresses)
             |> Maybe.withDefault []
     , comments = commentsIn nodes
     }
+
+
+{-| Hacker News makes links of the addresses in comments, but not of those in a post's text.
+-}
+linkAddresses : HackerNews.Types.Span -> List HackerNews.Types.Span
+linkAddresses span =
+    case span.link of
+        Just _ ->
+            [ span ]
+
+        Nothing ->
+            Links.inText span.text
+                |> List.map (\piece -> { text = piece.text, link = piece.link, isItalic = span.isItalic })
 
 
 {-| The comments on a post's page, in a tree. Each is a `<tr class="athing comtr">` with

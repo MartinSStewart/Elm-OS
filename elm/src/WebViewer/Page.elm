@@ -1,4 +1,4 @@
-module WebViewer.Page exposing (Contents, read, resolveUrl, text)
+module WebViewer.Page exposing (Contents, linkedSpans, read, resolveUrl, text)
 
 {-| What the website viewer shows of an HTML page: its text, with headings, links, bold,
 italics and code told apart, and where its pictures go. There are no scripts or
@@ -6,6 +6,7 @@ stylesheets: a page is laid out by its tags alone.
 -}
 
 import HtmlParser
+import Links
 import WebViewer.Types
 
 
@@ -112,12 +113,20 @@ read pageUrl html =
             [ WebViewer.Types.TextBlock
                 { kind = WebViewer.Types.Preformatted
                 , spaceBefore = False
-                , spans = [ { text = html, style = WebViewer.Types.Plain, link = Nothing } ]
+                , spans = linkedSpans html
                 }
             ]
         , images = []
         , article = Nothing
         }
+
+
+{-| Plain text, with the web addresses in it as links.
+-}
+linkedSpans : String -> List WebViewer.Types.Span
+linkedSpans string =
+    Links.inText string
+        |> List.map (\piece -> { text = piece.text, style = WebViewer.Types.Plain, link = piece.link })
 
 
 {-| The tag the page's own content is in: its one `<main>`, or its one `<article>` (a page

@@ -1406,6 +1406,14 @@ step event unnoted =
                             Nothing ->
                                 ( model, [] )
 
+                    ( UiId.Email Email.Types.MessageLink, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                openInWebViewer url model
+
+                            Nothing ->
+                                ( model, [] )
+
                     ( UiId.WebViewer WebViewer.Types.PageLink, { relativePositionToUi, ui } ) :: _ ->
                         case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
                             Just url ->

@@ -1,6 +1,7 @@
 module Email exposing
     ( Account
     , Job(..)
+    , Message
     , MessageState(..)
     , Model
     , OutMsg(..)
@@ -39,6 +40,7 @@ own, and Outlook.com has turned that off for many accounts.
 -}
 
 import App
+import Array exposing (Array)
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Color exposing (Color)
@@ -53,6 +55,9 @@ import TextInput
 import Ui
 import UiId exposing (UiId)
 import Units
+import WebViewer
+import WebViewer.Page
+import WebViewer.Types
 
 
 type alias Model =
@@ -88,8 +93,19 @@ type Page
 
 type MessageState
     = MessageLoading
-    | MessageLoaded String
+    | MessageLoaded Message
     | MessageFailed String
+
+
+{-| A message's text, as the website viewer shows a page, and the names of the files with
+it. A picture is only its alternative text (`pictures`): fetching it would tell the sender
+that the message was read.
+-}
+type alias Message =
+    { blocks : List WebViewer.Types.Block
+    , pictures : Array String
+    , attachments : List String
+    }
 
 
 {-| One trip to the server: connect, log in, read, leave.
@@ -147,7 +163,7 @@ inboxSize =
 -}
 bodyLimit : Int
 bodyLimit =
-    40000
+    200000
 
 
 imapPort : Int
@@ -376,7 +392,11 @@ click uiId model =
         Email.Types.ListViewport ->
             ( model, [] )
 
-        Email.Types.MessageViewport ->
+        Email.Types.MessageViewport _ ->
+            ( model, [] )
+
+        Email.Types.MessageLink ->
+            -- Main opens it in the website viewer.
             ( model, [] )
 
 
@@ -680,14 +700,16 @@ finish session model =
 
         ReadMessage uid ->
             let
-                text : String
-                text =
+                state : MessageState
+                state =
                     case List.filter (\fetched -> fetched.uid == uid) session.results of
                         fetched :: _ ->
                             Email.Imap.decodeBody (Email.Imap.parseHeaders fetched.header) fetched.text
+                                |> toMessage
+                                |> MessageLoaded
 
                         [] ->
-                            "The message is gone."
+                            MessageFailed "The message is gone."
             in
             ( { model
                 | session = Nothing
@@ -695,7 +717,7 @@ finish session model =
                     case model.page of
                         MessagePage page ->
                             if page.uid == uid then
-                                MessagePage { page | state = MessageLoaded text }
+                                MessagePage { page | state = state }
 
                             else
                                 model.page
@@ -705,6 +727,47 @@ finish session model =
               }
             , leave
             )
+
+
+{-| A message's text as blocks: a plain one keeps its lines, and the web addresses in it are
+links.
+-}
+toMessage : Email.Imap.Body -> Message
+toMessage body =
+    let
+        plain : String -> Message
+        plain text =
+            { blocks =
+                String.split "\n\n" text
+                    |> List.indexedMap
+                        (\index paragraph ->
+                            WebViewer.Types.TextBlock
+                                { kind = WebViewer.Types.Paragraph
+                                , spaceBefore = index > 0
+                                , spans = WebViewer.Page.linkedSpans paragraph
+                                }
+                        )
+            , pictures = Array.empty
+            , attachments = body.attachments
+            }
+    in
+    case body.text of
+        Email.Imap.PlainText text ->
+            plain text
+
+        Email.Imap.Html html ->
+            let
+                contents : WebViewer.Page.Contents
+                contents =
+                    WebViewer.Page.read "https://" html
+            in
+            { blocks = contents.blocks
+            , pictures = List.map Tuple.second contents.images |> Array.fromList
+            , attachments = body.attachments
+            }
+
+        Email.Imap.NoText ->
+            plain "(This message has no text.)"
 
 
 summary : Email.Imap.Fetched -> Summary
@@ -991,15 +1054,51 @@ messageView windowSize width model page =
             MessageLoading ->
                 Ui.colorText Color.dimTextColor "Loading..."
 
-            MessageLoaded text ->
-                wrapped width Color.textColor text
+            MessageLoaded message ->
+                messageBody message { width = Just width, height = Nothing }
 
             MessageFailed error ->
                 wrapped width Color.errorColor error
           )
             |> Ui.left (Units.ui width)
-            |> scrolling (UiId.Email Email.Types.MessageViewport) windowSize (Coord.yRaw (Ui.size header))
+            |> scrolling (UiId.Email (Email.Types.MessageViewport page.uid)) windowSize (Coord.yRaw (Ui.size header))
         ]
+
+
+messageBody : Message -> Ui.TargetSize -> Ui.Element UiId
+messageBody message =
+    let
+        dim : String -> Ui.TargetSize -> Ui.Element UiId
+        dim text =
+            Ui.colorText2 Color.dimTextColor text
+
+        viewBlock : WebViewer.Types.Block -> Ui.TargetSize -> Ui.Element UiId
+        viewBlock block =
+            case block of
+                WebViewer.Types.TextBlock text ->
+                    WebViewer.textBlock (UiId.Email Email.Types.MessageLink) text
+
+                WebViewer.Types.ImageBlock index ->
+                    case Array.get index message.pictures |> Maybe.withDefault "" of
+                        "" ->
+                            Ui.fixed2 Ui.empty
+
+                        name ->
+                            dim ("[" ++ name ++ "]")
+    in
+    Ui.column2
+        0
+        ((case message.attachments of
+            [] ->
+                []
+
+            names ->
+                [ dim ("Files with it, which can't be opened here: " ++ String.join ", " names)
+                , Ui.fixed2 (Ui.text " ")
+                ]
+         )
+            ++ List.map viewBlock message.blocks
+        )
 
 
 {-| Content in a viewport that reaches from below the header (`headerHeight` high) to

@@ -2187,6 +2187,22 @@ choose_Email_Job put _ =
     ModelTree.apply put Email.ListInbox
 
 
+tree_Email_Message put value =
+    ModelTree.record [ "blocks", "pictures", "attachments" ] (field_Email_Message put value)
+
+
+field_Email_Message put value i =
+    case i of
+        0 ->
+            ModelTree.list tree_WebViewer_Types_Block (ModelTree.Put (\x -> ModelTree.apply put { value | blocks = x })) value.blocks
+
+        1 ->
+            ModelTree.array ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | attachments = x })) value.attachments
+
+
 tree_Email_MessageState put value =
     case value of
         Email.MessageLoading ->
@@ -2205,7 +2221,7 @@ args_Email_MessageState put value i =
             ModelTree.noChild i
 
         Email.MessageLoaded a0 ->
-            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Email.MessageLoaded new))) a0
+            tree_Email_Message (ModelTree.Put (\new -> ModelTree.apply put (Email.MessageLoaded new))) a0
 
         Email.MessageFailed a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Email.MessageFailed new))) a0
@@ -2440,8 +2456,11 @@ tree_Email_Types_UiId put value =
         Email.Types.ListViewport ->
             ModelTree.variant "ListViewport" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
-        Email.Types.MessageViewport ->
-            ModelTree.variant "MessageViewport" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
+        Email.Types.MessageViewport _ ->
+            ModelTree.variant "MessageViewport" 1 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
+
+        Email.Types.MessageLink ->
+            ModelTree.variant "MessageLink" 0 (args_Email_Types_UiId put value) names_Email_Types_UiId (choose_Email_Types_UiId put)
 
 
 args_Email_Types_UiId put value i =
@@ -2467,7 +2486,10 @@ args_Email_Types_UiId put value i =
         Email.Types.ListViewport ->
             ModelTree.noChild i
 
-        Email.Types.MessageViewport ->
+        Email.Types.MessageViewport a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Email.Types.MessageViewport new))) a0
+
+        Email.Types.MessageLink ->
             ModelTree.noChild i
 
 
@@ -2477,7 +2499,7 @@ names_Email_Types_UiId =
     , "SignOutButton"
     , "BackButton"
     , "ListViewport"
-    , "MessageViewport"
+    , "MessageLink"
     ]
 
 
@@ -2499,7 +2521,7 @@ choose_Email_Types_UiId put i =
             ModelTree.apply put Email.Types.ListViewport
 
         _ ->
-            ModelTree.apply put Email.Types.MessageViewport
+            ModelTree.apply put Email.Types.MessageLink
 
 
 tree_HackerNews_CommentsState put value =

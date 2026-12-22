@@ -22,4 +22,7 @@ type UiId
       -- A message in the list, by its IMAP UID.
     | MessageButton Int
     | ListViewport
-    | MessageViewport
+      -- By the message's UID, so that each starts at its top.
+    | MessageViewport Int
+      -- A link in a message: which one is found from where the mouse is (Ui.linkAt).
+    | MessageLink
