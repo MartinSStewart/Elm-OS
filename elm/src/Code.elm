@@ -2553,6 +2553,28 @@ showInModulesList boxStyle name model uiState =
         Ui.scrollViewportTo (UiId.Code Code.Types.ModulesViewport) (top - height // 2) uiState
 
 
+{-| The segments of a line of text that fit in `width`, the last one cut short with an
+ellipsis.
+-}
+fitSegments : Int -> List Sprite.Segment -> List Sprite.Segment
+fitSegments width segments =
+    case segments of
+        first :: rest ->
+            let
+                firstWidth : Int
+                firstWidth =
+                    Coord.xRaw (Ui.size (Ui.customText Sprite.Small [ first ]))
+            in
+            if firstWidth <= width then
+                first :: fitSegments (width - firstWidth) rest
+
+            else
+                [ { first | text = Sprite.ellipsis Sprite.Small first.font (Units.ui width) first.text } ]
+
+        [] ->
+            []
+
+
 {-| Which row (from 0) of the list of modules (`modulesList`) a module is on.
 -}
 modulesListRow : String -> Model -> Int
@@ -4096,7 +4118,7 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                         ]
                     , pane
                     ]
-                , Ui.customText Sprite.Small (fileStatus ++ checkStatus ++ buildStatus)
+                , Ui.customText Sprite.Small (fitSegments (Coord.xRaw windowSize - 16) (fileStatus ++ checkStatus ++ buildStatus))
                 ]
 
         newAppButton : Ui.Element UiId

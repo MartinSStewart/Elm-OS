@@ -33,7 +33,10 @@ suite =
             Code.init
 
         sizeOf m =
-            Ui.size (Code.view Ui.noLazyCache window (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing False TypeCheck.emptyCache m)
+            sizeIn window m
+
+        sizeIn size m =
+            Ui.size (Code.view Ui.noLazyCache size (CodeEditor.withText "module A exposing (a)\n") "" "" "" Nothing False TypeCheck.emptyCache m)
 
         failed =
             Just (Code.Types.BuildFailed "Compiling" (String.repeat 30 "a long line of compiler output that is wider than the window, much wider\n"))
@@ -41,6 +44,11 @@ suite =
     Test.describe "Code app size"
         [ Test.test "editing" (\_ -> sizeOf { model | module_ = Just "Code" } |> Expect.equal window)
         , Test.test "editing with a failed build" (\_ -> sizeOf { model | module_ = Just "Code", build = failed } |> Expect.equal window)
+        , Test.test "editing with a long build message in a narrow window"
+            (\_ ->
+                sizeIn (Coord.xy 500 1035) { model | module_ = Just "Code", build = Just (Code.Types.BuildFailed "Going to a commit, with a step name that is long" "") }
+                    |> Expect.equal (Coord.xy 500 1035)
+            )
         , Test.test "editing with the module search" (\_ -> sizeOf { model | module_ = Just "Code", moduleSearch = Just 0 } |> Expect.equal window)
         , Test.test "editing with the find bar" (\_ -> sizeOf { model | module_ = Just "Code", finding = True } |> Expect.equal window)
         , Test.test "list of modules" (\_ -> sizeOf model |> Expect.equal window)
