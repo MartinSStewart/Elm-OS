@@ -1,4 +1,4 @@
-module Editor exposing (OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onTextInput, style, view, windowSizes)
+module Editor exposing (OutMsg(..), onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, style, view, windowSizes)
 
 {-| The text editor: a title, the text, and where the cursor is. The
 text stays when the window closes and when Elm OS restarts.
@@ -168,6 +168,13 @@ onClick _ id model =
 -}
 onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
 onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Editor.Types.UiId -> Float -> () -> ( (), OutMsg )
+onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 

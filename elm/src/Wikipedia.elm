@@ -13,6 +13,7 @@ module Wikipedia exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , openLink
     , requestIdToString
@@ -248,6 +249,13 @@ onKey event press model =
 
     else
         ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Wikipedia.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> Wikipedia.Types.UiId -> String -> Model -> ( Model, OutMsg )

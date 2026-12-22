@@ -1,4 +1,4 @@
-module DebugInfo exposing (Info, OutMsg(..), notices, onAppClose, onAppOpen, onClick, onKey, onTextInput, view, windowSizes)
+module DebugInfo exposing (Info, OutMsg(..), notices, onAppClose, onAppOpen, onClick, onKey, onSlide, onTextInput, view, windowSizes)
 
 {-| The debug app: the build, the displays, the mouse, frame times and the boot's timings,
 and the screen's brightness and the sound's volume.
@@ -597,6 +597,13 @@ onClick _ _ model =
 
 onKey : App.Event -> App.KeyPress -> () -> ( (), OutMsg )
 onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> DebugInfo.Types.UiId -> Float -> () -> ( (), OutMsg )
+onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 

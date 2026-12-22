@@ -227,7 +227,7 @@ codeApp =
                     problem changedHere =
                         case
                             Code.NewApp.create
-                                { main = String.replace "textChanged" "textWasChanged" (textOf "Main")
+                                { main = String.replace "elementChanged" "elementWasChanged" (textOf "Main")
                                 , uiId = textOf "UiId"
                                 , moduleNames = SeqDict.keys SourceCode.sourceCode
                                 , changedHere = changedHere
@@ -240,7 +240,7 @@ codeApp =
                             Err text ->
                                 text
                 in
-                ( String.contains "`textChanged` in Main" (problem [])
+                ( String.contains "`elementChanged` in Main" (problem [])
                 , String.contains "local changes" (problem [])
                 , String.contains "local changes to Main," (problem [ "Drawings", "Main" ])
                 )

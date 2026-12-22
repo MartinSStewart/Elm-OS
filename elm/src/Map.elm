@@ -18,6 +18,7 @@ module Map exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , requestIdToString
     , scrolledBy
@@ -455,6 +456,13 @@ onKey event press model =
 
             _ ->
                 ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Map.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> Map.Types.UiId -> String -> Model -> ( Model, OutMsg )

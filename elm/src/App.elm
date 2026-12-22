@@ -40,6 +40,7 @@ the same way for every app (Main's `AppWiring`):
     onAppClose : App.Event -> Model -> ( Model, OutMsg )
     onClick : App.Event -> UiId -> Model -> ( Model, OutMsg )
     onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
+    onSlide : App.Event -> UiId -> Float -> Model -> ( Model, OutMsg )
     onTextInput : App.Event -> UiId -> String -> Model -> ( Model, OutMsg )
 
   - `onAppOpen`: the app's window opened (it wasn't open).
@@ -52,6 +53,9 @@ the same way for every app (Main's `AppWiring`):
     If the app gives back its `NoOutMsg` and a text box has the focus, the key then goes to
     the box (Ui.typeKey: Escape leaves it, Ctrl+V pastes, Ctrl+C copies...); any other
     OutMsg keeps the key from the box.
+  - `onSlide`: the mouse pressed or is dragging one of its sliders (Ui.slider), and this is
+    the level (0 to 1) to put it at. `onClick` isn't called for a slider. The focus is on it,
+    and moving the focus elsewhere ends the drag.
   - `onTextInput`: the text in one of its text boxes changed, to this.
 
 The OutMsg says what the app asks of the OS: effects for the host, moving the focus, and so
@@ -65,6 +69,7 @@ type alias Handlers model id outMsg =
     , onAppClose : Event -> model -> ( model, outMsg )
     , onClick : Event -> id -> model -> ( model, outMsg )
     , onKey : Event -> KeyPress -> model -> ( model, outMsg )
+    , onSlide : Event -> id -> Float -> model -> ( model, outMsg )
     , onTextInput : Event -> id -> String -> model -> ( model, outMsg )
     }
 

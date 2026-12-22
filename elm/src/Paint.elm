@@ -13,6 +13,7 @@ module Paint exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , panBy
     , pickAt
@@ -21,9 +22,7 @@ module Paint exposing
     , save
     , scrolledBy
     , sidebarWidth
-    , slideBy
     , startPan
-    , startSlider
     , startStroke
     , strokeBy
     , undo
@@ -89,9 +88,6 @@ type alias Model =
     -- are kept apart from the colour so that a grey doesn't lose its hue as you drag.
     , space : Paint.Types.Space
     , channels : ( Float, Float, Float )
-
-    -- Which slider's channel the mouse is dragging.
-    , slider : Maybe Int
 
     -- The next click, anywhere, chooses the colour under the mouse (Main does it).
     , pickingColor : Bool
@@ -169,7 +165,6 @@ init =
     , color = Color.black
     , space = Paint.Types.Rgb
     , channels = Paint.ColorSpace.toChannels Paint.Types.Rgb Color.black
-    , slider = Nothing
     , pickingColor = False
     , brush = 3
     , tool = Paint.Types.Pen
@@ -500,7 +495,7 @@ strokeBy ( dx, dy ) model =
 
 endStroke : Model -> Model
 endStroke model =
-    prune { model | stroke = Nothing, slider = Nothing }
+    prune { model | stroke = Nothing }
 
 
 
@@ -1393,6 +1388,87 @@ hotkey key model =
             Nothing
 
 
+{-| A colour slider was moved: its channel takes that value.
+-}
+onSlide : App.Event -> Paint.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ id level model =
+    case id of
+        Paint.Types.ColorSlider channel ->
+            ( setChannel channel level model, NoOutMsg )
+
+        Paint.Types.ClearButton ->
+            ( model, NoOutMsg )
+
+        Paint.Types.UndoButton ->
+            ( model, NoOutMsg )
+
+        Paint.Types.RedoButton ->
+            ( model, NoOutMsg )
+
+        Paint.Types.Canvas ->
+            ( model, NoOutMsg )
+
+        Paint.Types.ColorButton _ ->
+            ( model, NoOutMsg )
+
+        Paint.Types.TransparentButton ->
+            ( model, NoOutMsg )
+
+        Paint.Types.BrushButton _ ->
+            ( model, NoOutMsg )
+
+        Paint.Types.ToolButton _ ->
+            ( model, NoOutMsg )
+
+        Paint.Types.SizeButton _ _ ->
+            ( model, NoOutMsg )
+
+        Paint.Types.SaveButton ->
+            ( model, NoOutMsg )
+
+        Paint.Types.NameInput ->
+            ( model, NoOutMsg )
+
+        Paint.Types.LoadButton ->
+            ( model, NoOutMsg )
+
+        Paint.Types.PicturesViewport ->
+            ( model, NoOutMsg )
+
+        Paint.Types.SavedButton _ ->
+            ( model, NoOutMsg )
+
+        Paint.Types.DeleteButton _ ->
+            ( model, NoOutMsg )
+
+        Paint.Types.UsagesViewport ->
+            ( model, NoOutMsg )
+
+        Paint.Types.UsageButton _ ->
+            ( model, NoOutMsg )
+
+        Paint.Types.SpriteButton _ _ ->
+            ( model, NoOutMsg )
+
+        Paint.Types.SpaceButton _ ->
+            ( model, NoOutMsg )
+
+        Paint.Types.PickButton ->
+            ( model, NoOutMsg )
+
+        Paint.Types.ZoomOutButton ->
+            ( model, NoOutMsg )
+
+        Paint.Types.ZoomInButton ->
+            ( model, NoOutMsg )
+
+        Paint.Types.ActualSizeButton ->
+            ( model, NoOutMsg )
+
+        Paint.Types.FitButton ->
+            ( model, NoOutMsg )
+
+
 onTextInput : App.Event -> Paint.Types.UiId -> String -> Model -> ( Model, OutMsg )
 onTextInput _ _ _ model =
     ( model, NoOutMsg )
@@ -1533,78 +1609,28 @@ pickAt mouse model =
     pixelAt at model |> Maybe.map (\pixel -> chooseColor (Color.fromInt pixel) model)
 
 
-{-| The mouse went down on a colour slider at this x (UI pixels from its left end): the
-channel takes that value, and follows the mouse until the button comes up.
--}
-startSlider : Int -> Int -> Model -> Model
-startSlider channel x model =
-    setChannel channel (toFloat x / toFloat sliderWidth) { model | slider = Just channel, stroke = Nothing }
-
-
-{-| The mouse moved this many UI pixels sideways while dragging a slider.
--}
-slideBy : Int -> Model -> Model
-slideBy dx model =
-    case model.slider of
-        Just channel ->
-            let
-                ( a, b, c ) =
-                    model.channels
-
-                current =
-                    case channel of
-                        0 ->
-                            a
-
-                        1 ->
-                            b
-
-                        _ ->
-                            c
-            in
-            setChannel channel (current + toFloat dx / toFloat sliderWidth) model
-
-        Nothing ->
-            model
-
-
 setChannel : Int -> Float -> Model -> Model
 setChannel channel value model =
     let
         ( a, b, c ) =
             model.channels
 
-        v =
-            clamp 0 1 value
-
         channels =
             case channel of
                 0 ->
-                    ( v, b, c )
+                    ( value, b, c )
 
                 1 ->
-                    ( a, v, c )
+                    ( a, value, c )
 
                 _ ->
-                    ( a, b, v )
+                    ( a, b, value )
     in
     { model | channels = channels, color = Paint.ColorSpace.fromChannels model.space 255 channels }
 
 
 
 -- VIEW
-
-
-{-| The width of a colour slider's track, in UI pixels.
--}
-sliderWidth : Int
-sliderWidth =
-    150
-
-
-sliderHeight : Int
-sliderHeight =
-    18
 
 
 {-| The box for the name to Save under (Main reads it to handle typing and the mouse).
@@ -1687,7 +1713,7 @@ canvasView box mouse model =
                        )
                     ++ (case mouse of
                             Just at ->
-                                if model.pickingColor || model.panning || model.slider /= Nothing then
+                                if model.pickingColor || model.panning then
                                     []
 
                                 else
@@ -2001,41 +2027,6 @@ colorSlider model channel =
 
                 _ ->
                     ( a, b, v )
-
-        bands =
-            40
-
-        bandWidth =
-            toFloat sliderWidth / toFloat bands
-
-        band i =
-            let
-                left =
-                    toFloat i * bandWidth
-            in
-            [ Sprite.triangle
-                (Paint.ColorSpace.fromChannels model.space 255 (at ((toFloat i + 0.5) / toFloat bands)))
-                ( left, 0 )
-                ( left + bandWidth, 0 )
-                ( left + bandWidth, toFloat sliderHeight )
-            , Sprite.triangle
-                (Paint.ColorSpace.fromChannels model.space 255 (at ((toFloat i + 0.5) / toFloat bands)))
-                ( left, 0 )
-                ( left + bandWidth, toFloat sliderHeight )
-                ( left, toFloat sliderHeight )
-            ]
-
-        markX =
-            value * toFloat sliderWidth
-
-        mark color width =
-            [ Sprite.triangle color ( markX - width, 0 ) ( markX + width, 0 ) ( markX + width, toFloat sliderHeight )
-            , Sprite.triangle
-                color
-                ( markX - width, 0 )
-                ( markX + width, toFloat sliderHeight )
-                ( markX - width, toFloat sliderHeight )
-            ]
     in
     Ui.row 6
         [ Ui.left (Units.ui 14)
@@ -2051,16 +2042,12 @@ colorSlider model channel =
                         nameC
                 )
             )
-        , Ui.elWithId (UiId.Paint (Paint.Types.ColorSlider channel))
-            { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-            (Ui.triangles
-                { size = Coord.xy sliderWidth sliderHeight
-                , triangles =
-                    List.concatMap band (List.range 0 (bands - 1))
-                        ++ mark Color.black 3
-                        ++ mark Color.white 1.5
-                }
-            )
+        , Ui.colorSlider
+            { id = UiId.Paint (Paint.Types.ColorSlider channel)
+            , width = Units.ui 150
+            , level = value
+            , colorAt = \level -> Paint.ColorSpace.fromChannels model.space 255 (at level)
+            }
         , Ui.text (Paint.ColorSpace.channelText model.space channel value)
         ]
 

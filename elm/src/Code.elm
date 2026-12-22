@@ -33,6 +33,7 @@ module Code exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , openActions
     , programStarted
@@ -752,6 +753,13 @@ textBoxKey typeCheck boxStyle event key model =
 
             else
                 ( reset, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Code.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| The text in one of the app's boxes changed: the move's and the module search's lists

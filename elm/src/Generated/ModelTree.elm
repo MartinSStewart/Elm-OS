@@ -4624,7 +4624,7 @@ tree_GameBoy_Machine put value =
 
 
 tree_GameBoy_Model put value =
-    ModelTree.record [ "address", "games", "playing", "volume", "brightness", "contrast", "drag", "catalogue", "search", "shownCount", "pictures", "download", "requestCount", "notice", "removing" ] (field_GameBoy_Model put value)
+    ModelTree.record [ "address", "games", "playing", "volume", "brightness", "contrast", "catalogue", "search", "shownCount", "pictures", "download", "requestCount", "notice", "removing" ] (field_GameBoy_Model put value)
 
 
 field_GameBoy_Model put value i =
@@ -4648,27 +4648,24 @@ field_GameBoy_Model put value i =
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | contrast = x })) value.contrast
 
         6 ->
-            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "slider", \() -> tree_GameBoy_Types_Slider (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | slider = x1 })) value1.slider ), ( "at", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | drag = x })) value.drag
-
-        7 ->
             tree_GameBoy_Catalogue (ModelTree.Put (\x -> ModelTree.apply put { value | catalogue = x })) value.catalogue
 
-        8 ->
+        7 ->
             tree_GameBoy_Search (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
 
-        9 ->
+        8 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | shownCount = x })) value.shownCount
 
-        10 ->
+        9 ->
             ModelTree.seqDict ModelTree.string tree_GameBoy_PictureEntry (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
-        11 ->
+        10 ->
             ModelTree.maybe tree_GameBoy_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
 
-        12 ->
+        11 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
 
-        13 ->
+        12 ->
             tree_GameBoy_Notice (ModelTree.Put (\x -> ModelTree.apply put { value | notice = x })) value.notice
 
         _ ->
@@ -9444,7 +9441,7 @@ field_Paint_Canvas put value i =
 
 
 tree_Paint_Model put value =
-    ModelTree.record [ "canvas", "color", "space", "channels", "slider", "pickingColor", "brush", "tool", "undoable", "redoable", "saved", "picking", "deleting", "pixels", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
+    ModelTree.record [ "canvas", "color", "space", "channels", "pickingColor", "brush", "tool", "undoable", "redoable", "saved", "picking", "deleting", "pixels", "stroke", "zoom", "offset", "panning" ] (field_Paint_Model put value)
 
 
 field_Paint_Model put value i =
@@ -9462,42 +9459,39 @@ field_Paint_Model put value i =
             ModelTree.tuple3 ModelTree.float ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | channels = x })) value.channels
 
         4 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | slider = x })) value.slider
-
-        5 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | pickingColor = x })) value.pickingColor
 
-        6 ->
+        5 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | brush = x })) value.brush
 
-        7 ->
+        6 ->
             tree_Paint_Types_Tool (ModelTree.Put (\x -> ModelTree.apply put { value | tool = x })) value.tool
 
-        8 ->
+        7 ->
             ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | undoable = x })) value.undoable
 
-        9 ->
+        8 ->
             ModelTree.list tree_Paint_Canvas (ModelTree.Put (\x -> ModelTree.apply put { value | redoable = x })) value.redoable
 
-        10 ->
+        9 ->
             ModelTree.list tree_Paint_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
-        11 ->
+        10 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | picking = x })) value.picking
 
-        12 ->
+        11 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
 
-        13 ->
+        12 ->
             ModelTree.dict (ModelTree.tuple2 ModelTree.int ModelTree.int) ModelTree.bytes (ModelTree.Put (\x -> ModelTree.apply put { value | pixels = x })) value.pixels
 
-        14 ->
+        13 ->
             ModelTree.maybe tree_Paint_Stroke (ModelTree.Put (\x -> ModelTree.apply put { value | stroke = x })) value.stroke
 
-        15 ->
+        14 ->
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
 
-        16 ->
+        15 ->
             ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         _ ->

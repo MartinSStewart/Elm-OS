@@ -9,6 +9,7 @@ module Install exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , programStarted
     , sizeText
@@ -114,6 +115,13 @@ onClick _ id model =
 
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Install.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 

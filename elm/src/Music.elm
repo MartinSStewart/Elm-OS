@@ -14,6 +14,7 @@ module Music exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , removeFile
     , requestIdToString
@@ -341,6 +342,13 @@ onKey event press model =
 
             _ ->
                 ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Music.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| The text in a text box changed.

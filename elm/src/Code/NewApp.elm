@@ -8,7 +8,7 @@ StopWatch.Types, and it shows a text box and a button. The wiring is in two modu
 
   - UiId: a variant for its elements' ids in `UiId`, and one for the app in `App`.
   - Main: a field in `Model` and `init`, its `AppWiring` (`stopWatchApp`), and a line or
-    branch in `allApps`, `click`, `textChanged`, `appOf`, `dragSelect`, `signalApp` and
+    branch in `allApps`, `click`, `elementChanged`, `appOf`, `dragSelect`, `signalApp` and
     `appConfig`.
 
 The new code goes after what the last app has in each place. The modules are changed line
@@ -318,9 +318,9 @@ wireMain names uiIdVariants appVariants lines =
                 ]
             )
         |> Result.andThen
-            (onUiId "textChanged"
+            (onUiId "elementChanged"
                 [ "        " ++ id ++ " appId ->"
-                , "            elementApp (" ++ names.wiring ++ " model) (TextChanged text) appId model"
+                , "            elementApp (" ++ names.wiring ++ " model) elementEvent appId model"
                 ]
             )
         |> Result.andThen
@@ -396,6 +396,7 @@ wiring names =
         , onAppClose = @Module.onAppClose
         , onClick = @Module.onClick
         , onKey = @Module.onKey
+        , onSlide = @Module.onSlide
         , onTextInput = @Module.onTextInput
         }
     }"""
@@ -443,6 +444,7 @@ appModule names =
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , textInputStyle
     , view
@@ -520,6 +522,13 @@ onClick _ id model =
 -}
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
 onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+{-| A slider was moved: there are none so far (Ui.slider makes one).
+-}
+onSlide : App.Event -> @Module.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 

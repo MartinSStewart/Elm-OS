@@ -8,6 +8,7 @@ module TicTacToe exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , press
     , status
@@ -239,6 +240,13 @@ squareOfDigit digit =
 
     else
         Nothing
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> TicTacToe.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> TicTacToe.Types.UiId -> String -> Model -> ( Model, OutMsg )

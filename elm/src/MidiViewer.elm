@@ -18,6 +18,7 @@ module MidiViewer exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , positionAt
     , received
@@ -268,6 +269,13 @@ onKey appEvent press model =
 isSeekKey : Keyboard.Key -> Bool
 isSeekKey key =
     key == Keyboard.ArrowLeft || key == Keyboard.ArrowRight
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> MidiViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| What the Tempo and Delay boxes say sets the speed and the delay.

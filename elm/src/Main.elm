@@ -520,7 +520,7 @@ type alias Model =
     , capsLock : Bool
     , lastPressedKeys : List Int
     , clipboard : String
-    , selectingText : Bool -- the mouse went down in the focused text box and is still down
+    , selectingText : Bool -- the mouse went down in the focused element (a text box, scroll bar or slider) and is still down
     , network : Network
     , weather : Weather.WeatherState
     , lastSnapshot : Maybe { bytes : Int, time : Maybe Time.Posix } -- the newest snapshot: its size, and when it was written
@@ -1833,7 +1833,6 @@ step event unnoted =
                     dragScreenshot model { model | mouse = Coord.xy x y }
                         |> dragZoom model
                         |> paintStroke model
-                        |> dragGameBoySlider model
                         |> dragMap model
                         |> dragChessPiece model
                         |> seekMidi
@@ -1850,6 +1849,9 @@ step event unnoted =
 
                         Just ( _, Ui.ButtonType _ ) ->
                             ( model2, asciiEffects )
+
+                        Just ( display, Ui.SliderType slider ) ->
+                            slide display focus slider model2 |> Tuple.mapSecond (\effects -> asciiEffects ++ effects)
 
                         Just ( display, Ui.ViewportType viewport ) ->
                             ( { model2
@@ -1995,31 +1997,6 @@ step event unnoted =
 
                     ( UiId.Lichess (Lichess.Types.SquareCopy square copy), { relativePositionToUi } ) :: _ ->
                         pressChessSquare { square = square, copy = copy, within = Coord.minus relativePositionToUi cursor } model
-
-                    ( UiId.Paint (Paint.Types.ColorSlider channel), { relativePositionToUi } ) :: _ ->
-                        ( { model
-                            | paint =
-                                Paint.startSlider
-                                    channel
-                                    (Coord.xRaw (Coord.minus relativePositionToUi cursor))
-                                    model.paint
-                            , uiState = Ui.setFocus Nothing model.uiState
-                          }
-                        , []
-                        )
-
-                    ( UiId.GameBoy (GameBoy.Types.Slider slider), { relativePositionToUi } ) :: _ ->
-                        -- The keys stay the game's.
-                        focusOn
-                            (Just (UiId.GameBoy GameBoy.Types.Panel))
-                            { model
-                                | gameBoy =
-                                    GameBoy.startDrag
-                                        model.time
-                                        slider
-                                        (Coord.xRaw (Coord.minus relativePositionToUi cursor))
-                                        model.gameBoy
-                            }
 
                     ( UiId.AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
                         pressAsciiCollab AsciiCollab.mouseDown (Coord.minus relativePositionToUi cursor) model
@@ -2176,7 +2153,21 @@ step event unnoted =
                                 }
 
                             ( model3, effects ) =
-                                click model2 id
+                                case findInput id model2 of
+                                    Just ( display, Ui.SliderType slider ) ->
+                                        slide display id slider model2
+
+                                    Just ( _, Ui.ButtonType _ ) ->
+                                        click model2 id
+
+                                    Just ( _, Ui.TextInputType _ ) ->
+                                        click model2 id
+
+                                    Just ( _, Ui.ViewportType _ ) ->
+                                        click model2 id
+
+                                    Nothing ->
+                                        click model2 id
                         in
                         case ( id, model3.ctrl ) of
                             ( UiId.Code Code.Types.Input, True ) ->
@@ -2216,7 +2207,6 @@ step event unnoted =
                             , mediaViewer = MediaViewer.stopDragging model.mediaViewer |> MediaViewer.stopSeeking
                             , pictureZoom = PictureZoom.release model.pictureZoom
                             , paint = Paint.endStroke model.paint
-                            , gameBoy = GameBoy.endDrag model.gameBoy
                             , map = Map.endDrag model.map
                             , midiViewer = MidiViewer.stopSeeking model.midiViewer
                             , vectorEditor =
@@ -2883,97 +2873,97 @@ click model id =
                 openApp app display model
 
 
-{-| A text box of an app's has new text (typed, pasted...).
+{-| A text box of an app's has new text (typed, pasted...), or the mouse moved one of its sliders.
 -}
-textChanged : UiId -> String -> Model -> ( Model, List Effect )
-textChanged id text model =
+elementChanged : ElementEvent -> UiId -> Model -> ( Model, List Effect )
+elementChanged elementEvent id model =
     case id of
         UiId.Network appId ->
-            elementApp (networkApp model) (TextChanged text) appId model
+            elementApp (networkApp model) elementEvent appId model
 
         UiId.Weather appId ->
-            elementApp (weatherApp model) (TextChanged text) appId model
+            elementApp (weatherApp model) elementEvent appId model
 
         UiId.Editor appId ->
-            elementApp (editorApp model) (TextChanged text) appId model
+            elementApp (editorApp model) elementEvent appId model
 
         UiId.Code appId ->
-            elementApp (codeApp model) (TextChanged text) appId model
+            elementApp (codeApp model) elementEvent appId model
 
         UiId.DebugInfo appId ->
-            elementApp (debugApp model) (TextChanged text) appId model
+            elementApp (debugApp model) elementEvent appId model
 
         UiId.Calculator appId ->
-            elementApp (calculatorApp model) (TextChanged text) appId model
+            elementApp (calculatorApp model) elementEvent appId model
 
         UiId.TicTacToe appId ->
-            elementApp (ticTacToeApp model) (TextChanged text) appId model
+            elementApp (ticTacToeApp model) elementEvent appId model
 
         UiId.News appId ->
-            elementApp (newsApp model) (TextChanged text) appId model
+            elementApp (newsApp model) elementEvent appId model
 
         UiId.AsciiCollab appId ->
-            elementApp (asciiCollabApp model) (TextChanged text) appId model
+            elementApp (asciiCollabApp model) elementEvent appId model
 
         UiId.HackerNews appId ->
-            elementApp (hackerNewsApp model) (TextChanged text) appId model
+            elementApp (hackerNewsApp model) elementEvent appId model
 
         UiId.Email appId ->
-            elementApp (emailApp model) (TextChanged text) appId model
+            elementApp (emailApp model) elementEvent appId model
 
         UiId.WebViewer appId ->
-            elementApp (webViewerApp model) (TextChanged text) appId model
+            elementApp (webViewerApp model) elementEvent appId model
 
         UiId.Paint appId ->
-            elementApp (paintApp model) (TextChanged text) appId model
+            elementApp (paintApp model) elementEvent appId model
 
         UiId.VectorEditor appId ->
-            elementApp (vectorEditorApp model) (TextChanged text) appId model
+            elementApp (vectorEditorApp model) elementEvent appId model
 
         UiId.Install appId ->
-            elementApp (installApp model) (TextChanged text) appId model
+            elementApp (installApp model) elementEvent appId model
 
         UiId.History appId ->
-            elementApp (historyApp model) (TextChanged text) appId model
+            elementApp (historyApp model) elementEvent appId model
 
         UiId.ModelViewer appId ->
-            elementApp (modelViewerApp model) (TextChanged text) appId model
+            elementApp (modelViewerApp model) elementEvent appId model
 
         UiId.MidiViewer appId ->
-            elementApp (midiViewerApp model) (TextChanged text) appId model
+            elementApp (midiViewerApp model) elementEvent appId model
 
         UiId.MediaViewer appId ->
-            elementApp (mediaViewerApp model) (TextChanged text) appId model
+            elementApp (mediaViewerApp model) elementEvent appId model
 
         UiId.Lichess appId ->
-            elementApp (lichessApp model) (TextChanged text) appId model
+            elementApp (lichessApp model) elementEvent appId model
 
         UiId.Bluesky appId ->
-            elementApp (blueskyApp model) (TextChanged text) appId model
+            elementApp (blueskyApp model) elementEvent appId model
 
         UiId.Blogs appId ->
-            elementApp (blogsApp model) (TextChanged text) appId model
+            elementApp (blogsApp model) elementEvent appId model
 
         UiId.Reddit appId ->
-            elementApp (redditApp model) (TextChanged text) appId model
+            elementApp (redditApp model) elementEvent appId model
 
         UiId.GameBoy appId ->
-            elementApp (gameBoyApp model) (TextChanged text) appId model
+            elementApp (gameBoyApp model) elementEvent appId model
 
         UiId.Map appId ->
-            elementApp (mapApp model) (TextChanged text) appId model
+            elementApp (mapApp model) elementEvent appId model
 
         UiId.Wikipedia appId ->
-            elementApp (wikipediaApp model) (TextChanged text) appId model
+            elementApp (wikipediaApp model) elementEvent appId model
 
         UiId.Music appId ->
-            elementApp (musicApp model) (TextChanged text) appId model
+            elementApp (musicApp model) elementEvent appId model
 
         UiId.Spreadsheet appId ->
-            elementApp (spreadsheetApp model) (TextChanged text) appId model
+            elementApp (spreadsheetApp model) elementEvent appId model
 
         UiId.Syncthing appId ->
-            elementApp (syncthingApp model) (TextChanged text) appId model
+            elementApp (syncthingApp model) elementEvent appId model
 
         UiId.SaveablePicture _ ->
             ( model, [] )
@@ -5241,23 +5231,6 @@ seekMidi model =
         model
 
 
-{-| The mouse moved from where `before` has it to where `after` has it: the Game Boy's
-slider being dragged follows it.
--}
-dragGameBoySlider : Model -> Model -> Model
-dragGameBoySlider before after =
-    let
-        display : Display
-        display =
-            displayOf UiId.GameBoyApp after
-
-        by : Int
-        by =
-            Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse) |> Coord.xRaw
-    in
-    { after | gameBoy = GameBoy.dragBy after.time by after.gameBoy }
-
-
 {-| The mouse moved from where `before` has it to where `after` has it: paints along the
 way if a stroke is being drawn.
 -}
@@ -5276,10 +5249,7 @@ paintStroke before after =
             { after | paint = Paint.strokeBy by after.paint }
 
         Nothing ->
-            if after.paint.slider /= Nothing then
-                { after | paint = Paint.slideBy (Coord.xRaw by) after.paint }
-
-            else if after.paint.panning then
+            if after.paint.panning then
                 { after
                     | paint =
                         Paint.panBy
@@ -5848,7 +5818,7 @@ windowGap =
 
 {-| How Main reaches an app: where its Model is in Main's, its event handlers
 (App.Handlers), and what to do with the `OutMsg` they give. Each app has one, made the same
-way: a new app needs its own, and a line in `signalApp`, `click` and `textChanged`, which
+way: a new app needs its own, and a line in `signalApp`, `click` and `elementChanged`, which
 Code.NewApp writes (the Code app's "New app" button, or `make new-app NAME=...`).
 -}
 type alias AppWiring appModel id outMsg =
@@ -5878,6 +5848,8 @@ type ElementEvent
     = Clicked
     | -- A text box's text is now this.
       TextChanged String
+    | -- The mouse put a slider at this level, 0 to 1.
+      Slid Float
 
 
 {-| A key while the app list is shown: typing finds an app by its name, Enter opens the
@@ -6047,6 +6019,16 @@ elementApp wiring elementEvent id model =
         TextChanged text ->
             runApp wiring (\handlers event -> handlers.onTextInput event id text) noEffects model
 
+        Slid level ->
+            runApp wiring (\handlers event -> handlers.onSlide event id level) noEffects model
+
+
+{-| The mouse holds this slider: its app puts it where the mouse is.
+-}
+slide : Display -> UiId -> { position : Coord Units.UiPixels, size : Coord Units.UiPixels } -> Model -> ( Model, List Effect )
+slide display id slider model =
+    elementChanged (Slid (Ui.sliderLevel slider (uiMouseOn display model.mouse))) id model
+
 
 {-| Runs one of an app's event handlers, and does what its OutMsg asks: `orElse` when it
 asks for nothing.
@@ -6109,7 +6091,7 @@ typeKey app key model =
                 Just text ->
                     case focusBefore of
                         Just focus ->
-                            textChanged focus text typed
+                            elementChanged (TextChanged text) focus typed
 
                         Nothing ->
                             ( typed, [] )
@@ -6182,6 +6164,7 @@ aboutApp _ =
         , onAppClose = About.onAppClose
         , onClick = About.onClick
         , onKey = About.onKey
+        , onSlide = About.onSlide
         , onTextInput = About.onTextInput
         }
     }
@@ -6203,6 +6186,7 @@ debugApp _ =
         , onAppClose = DebugInfo.onAppClose
         , onClick = DebugInfo.onClick
         , onKey = DebugInfo.onKey
+        , onSlide = DebugInfo.onSlide
         , onTextInput = DebugInfo.onTextInput
         }
     }
@@ -6227,6 +6211,7 @@ editorApp _ =
         , onAppClose = Editor.onAppClose
         , onClick = Editor.onClick
         , onKey = Editor.onKey
+        , onSlide = Editor.onSlide
         , onTextInput = Editor.onTextInput
         }
     }
@@ -6251,6 +6236,7 @@ newsApp _ =
         , onAppClose = News.onAppClose
         , onClick = News.onClick
         , onKey = News.onKey
+        , onSlide = News.onSlide
         , onTextInput = News.onTextInput
         }
     }
@@ -6275,6 +6261,7 @@ weatherApp _ =
         , onAppClose = Weather.onAppClose
         , onClick = Weather.onClick
         , onKey = Weather.onKey
+        , onSlide = Weather.onSlide
         , onTextInput = Weather.onTextInput
         }
     }
@@ -6311,6 +6298,7 @@ networkApp _ =
         , onAppClose = Network.onAppClose
         , onClick = Network.onClick
         , onKey = Network.onKey
+        , onSlide = Network.onSlide
         , onTextInput = Network.onTextInput
         }
     }
@@ -6335,6 +6323,7 @@ hackerNewsApp _ =
         , onAppClose = HackerNews.onAppClose
         , onClick = HackerNews.onClick
         , onKey = HackerNews.onKey
+        , onSlide = HackerNews.onSlide
         , onTextInput = HackerNews.onTextInput
         }
     }
@@ -6362,6 +6351,7 @@ emailApp _ =
         , onAppClose = Email.onAppClose
         , onClick = Email.onClick
         , onKey = Email.onKey
+        , onSlide = Email.onSlide
         , onTextInput = Email.onTextInput
         }
     }
@@ -6379,6 +6369,7 @@ webViewerApp _ =
         , onAppClose = WebViewer.onAppClose
         , onClick = WebViewer.onClick
         , onKey = WebViewer.onKey
+        , onSlide = WebViewer.onSlide
         , onTextInput = WebViewer.onTextInput
         }
     }
@@ -6415,6 +6406,7 @@ asciiCollabApp main_ =
         , onAppClose = AsciiCollab.onAppClose
         , onClick = AsciiCollab.onClick
         , onKey = AsciiCollab.onKey main_.clipboard
+        , onSlide = AsciiCollab.onSlide
         , onTextInput = AsciiCollab.onTextInput
         }
     }
@@ -6442,6 +6434,7 @@ calculatorApp main_ =
         , onAppClose = Calculator.onAppClose
         , onClick = Calculator.onClick
         , onKey = Calculator.onKey main_.clipboard
+        , onSlide = Calculator.onSlide
         , onTextInput = Calculator.onTextInput
         }
     }
@@ -6466,6 +6459,7 @@ ticTacToeApp _ =
         , onAppClose = TicTacToe.onAppClose
         , onClick = TicTacToe.onClick
         , onKey = TicTacToe.onKey
+        , onSlide = TicTacToe.onSlide
         , onTextInput = TicTacToe.onTextInput
         }
     }
@@ -6499,6 +6493,7 @@ paintApp _ =
         , onAppClose = Paint.onAppClose
         , onClick = Paint.onClick
         , onKey = Paint.onKey
+        , onSlide = Paint.onSlide
         , onTextInput = Paint.onTextInput
         }
     }
@@ -6533,6 +6528,7 @@ vectorEditorApp _ =
         , onAppClose = VectorEditor.onAppClose
         , onClick = VectorEditor.onClick
         , onKey = VectorEditor.onKey
+        , onSlide = VectorEditor.onSlide
         , onTextInput = VectorEditor.onTextInput
         }
     }
@@ -6560,6 +6556,7 @@ codeApp model =
         , onAppClose = Code.onAppClose
         , onClick = Code.onClick (model.paint.saved ++ model.vectorEditor.saved) model.typeCheck
         , onKey = Code.onKey model.typeCheck
+        , onSlide = Code.onSlide
         , onTextInput = Code.onTextInput
         }
     }
@@ -6632,6 +6629,7 @@ mediaViewerApp model =
         , onAppClose = MediaViewer.onAppClose
         , onClick = MediaViewer.onClick (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.media
         , onKey = MediaViewer.onKey (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.media
+        , onSlide = MediaViewer.onSlide
         , onTextInput = MediaViewer.onTextInput
         }
     }
@@ -6656,6 +6654,7 @@ installApp _ =
         , onAppClose = Install.onAppClose
         , onClick = Install.onClick
         , onKey = Install.onKey
+        , onSlide = Install.onSlide
         , onTextInput = Install.onTextInput
         }
     }
@@ -6690,6 +6689,7 @@ historyApp model =
         , onAppClose = History.onAppClose
         , onClick = History.onClick (historyRequest model)
         , onKey = History.onKey (historyRequest model)
+        , onSlide = History.onSlide
         , onTextInput = History.onTextInput
         }
     }
@@ -6725,6 +6725,7 @@ modelViewerApp model =
         , onAppClose = ModelViewer.onAppClose
         , onClick = ModelViewer.onClick (modelTree model)
         , onKey = ModelViewer.onKey (modelTree model)
+        , onSlide = ModelViewer.onSlide
         , onTextInput = ModelViewer.onTextInput
         }
     }
@@ -6763,6 +6764,7 @@ midiViewerApp _ =
         , onAppClose = MidiViewer.onAppClose
         , onClick = MidiViewer.onClick
         , onKey = MidiViewer.onKey
+        , onSlide = MidiViewer.onSlide
         , onTextInput = MidiViewer.onTextInput
         }
     }
@@ -6798,6 +6800,7 @@ lichessApp _ =
         , onAppClose = Lichess.onAppClose
         , onClick = Lichess.onClick
         , onKey = Lichess.onKey
+        , onSlide = Lichess.onSlide
         , onTextInput = Lichess.onTextInput
         }
     }
@@ -6822,6 +6825,7 @@ blueskyApp _ =
         , onAppClose = Bluesky.onAppClose
         , onClick = Bluesky.onClick
         , onKey = Bluesky.onKey
+        , onSlide = Bluesky.onSlide
         , onTextInput = Bluesky.onTextInput
         }
     }
@@ -6839,6 +6843,7 @@ blogsApp _ =
         , onAppClose = Blogs.onAppClose
         , onClick = Blogs.onClick
         , onKey = Blogs.onKey
+        , onSlide = Blogs.onSlide
         , onTextInput = Blogs.onTextInput
         }
     }
@@ -6863,6 +6868,7 @@ redditApp _ =
         , onAppClose = Reddit.onAppClose
         , onClick = Reddit.onClick
         , onKey = Reddit.onKey
+        , onSlide = Reddit.onSlide
         , onTextInput = Reddit.onTextInput
         }
     }
@@ -6914,6 +6920,7 @@ gameBoyApp _ =
         , onAppClose = GameBoy.onAppClose
         , onClick = GameBoy.onClick
         , onKey = GameBoy.onKey
+        , onSlide = GameBoy.onSlide
         , onTextInput = GameBoy.onTextInput
         }
     }
@@ -6938,6 +6945,7 @@ mapApp _ =
         , onAppClose = Map.onAppClose
         , onClick = Map.onClick
         , onKey = Map.onKey
+        , onSlide = Map.onSlide
         , onTextInput = Map.onTextInput
         }
     }
@@ -6955,6 +6963,7 @@ wikipediaApp _ =
         , onAppClose = Wikipedia.onAppClose
         , onClick = Wikipedia.onClick
         , onKey = Wikipedia.onKey
+        , onSlide = Wikipedia.onSlide
         , onTextInput = Wikipedia.onTextInput
         }
     }
@@ -6996,6 +7005,7 @@ musicApp _ =
         , onAppClose = Music.onAppClose
         , onClick = Music.onClick
         , onKey = Music.onKey
+        , onSlide = Music.onSlide
         , onTextInput = Music.onTextInput
         }
     }
@@ -7046,6 +7056,7 @@ spreadsheetApp main_ =
         , onAppClose = Spreadsheet.onAppClose
         , onClick = Spreadsheet.onClick
         , onKey = Spreadsheet.onKey main_.clipboard
+        , onSlide = Spreadsheet.onSlide
         , onTextInput = Spreadsheet.onTextInput
         }
     }
@@ -7208,6 +7219,7 @@ syncthingApp _ =
         , onAppClose = Syncthing.onAppClose
         , onClick = Syncthing.onClick
         , onKey = Syncthing.onKey
+        , onSlide = Syncthing.onSlide
         , onTextInput = Syncthing.onTextInput
         }
     }
@@ -7296,7 +7308,20 @@ appConfig app model =
 
         UiId.PaintApp ->
             { name = "Paint"
-            , view = \size -> Paint.view model.lazyCache size (mouseInWindow UiId.PaintApp model) (shownUsages Drawing.Painted model) model.paint
+            , view =
+                \size ->
+                    Paint.view
+                        model.lazyCache
+                        size
+                        (if model.selectingText then
+                            -- It is dragging something, so it doesn't show the brush.
+                            Nothing
+
+                         else
+                            mouseInWindow UiId.PaintApp model
+                        )
+                        (shownUsages Drawing.Painted model)
+                        model.paint
             , sizes = Paint.windowSizes
             }
 

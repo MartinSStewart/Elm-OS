@@ -27,6 +27,7 @@ module Ui exposing
     , center2
     , centerX
     , codeEditor
+    , colorSlider
     , colorText
     , colorText2
     , column
@@ -98,6 +99,8 @@ module Ui exposing
     , setFocus
     , showOnHover
     , size
+    , slider
+    , sliderLevel
     , sourced
     , sourcesAt
     , startRecording
@@ -355,6 +358,8 @@ type Element id
       -- it. `cachedSize` is the first one's size: the others can reach outside it.
     | InFront { cachedSize : Coord Units.UiPixels } (List ( Coord Units.UiPixels, Element id ))
     | Quads { size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) }
+      -- Quads the mouse can drag along (`slider`).
+    | Slider { id : id, size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) }
       -- An image (`image`): its triangles are made in `view`, only for the chunks in sight.
     | Picture { size : Coord Units.UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling }
     | Empty
@@ -510,6 +515,9 @@ compact model element nodes =
 
         Quads data ->
             intern (CompactQuads data) nodes
+
+        Slider data ->
+            intern (CompactQuads { size = data.size, triangles = data.triangles }) nodes
 
         Picture data ->
             intern (CompactPicture data) nodes
@@ -1145,6 +1153,9 @@ onMouseDownHelper time shift relativePositionToUi cursor id element model =
         Quads _ ->
             { model | focus = Nothing }
 
+        Slider _ ->
+            { model | focus = Just id }
+
         Picture _ ->
             { model | focus = Nothing }
 
@@ -1325,6 +1336,9 @@ onWheelHelper id scrollBy element model =
         Quads _ ->
             model
 
+        Slider _ ->
+            model
+
         Picture _ ->
             model
 
@@ -1397,6 +1411,9 @@ scrolls element =
             False
 
         Quads _ ->
+            False
+
+        Slider _ ->
             False
 
         Picture _ ->
@@ -1965,6 +1982,9 @@ lazyParts element found =
         Quads _ ->
             found
 
+        Slider _ ->
+            found
+
         Picture _ ->
             found
 
@@ -2027,6 +2047,118 @@ lazyKeyed (LazyCache cache) key build =
 triangles : { size : Coord Units.UiPixels, triangles : List (Sprite.Triangle Units.UiPixels) } -> Element id
 triangles data =
     Quads data
+
+
+{-| A line with a mark on it at `level` (0 at the left end, 1 at the right), brighter up to the
+mark. While the mouse holds it, Main tells the app where the mark should go with the app's
+`onSlide` (App.Handlers).
+-}
+slider : { id : id, width : Quantity Int Units.UiPixels, level : Float } -> Element id
+slider { id, width, level } =
+    let
+        size2 : Coord Units.UiPixels
+        size2 =
+            Coord.xy (Quantity.unwrap width) sliderHeight
+
+        markLeft : Int
+        markLeft =
+            sliderMarkLeft size2 level
+
+        part : Color -> Coord Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.UiPixels)
+        part color =
+            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = size2 }
+    in
+    Slider
+        { id = id
+        , size = size2
+        , triangles =
+            part (Color.soundSeekBarColor False) (Coord.xy 0 8) (Coord.xy (Coord.xRaw size2) 4)
+                ++ part (Color.soundSeekBarColor True) (Coord.xy 0 8) (Coord.xy (markLeft + sliderMarkRadius) 4)
+                ++ part Color.textColor (Coord.xy markLeft 0) (Coord.xy (2 * sliderMarkRadius) sliderHeight)
+        }
+
+
+{-| A `slider` whose line is as tall as the mark, and shows the colour `colorAt` gives for each
+level.
+-}
+colorSlider : { id : id, width : Quantity Int Units.UiPixels, level : Float, colorAt : Float -> Color } -> Element id
+colorSlider { id, width, level, colorAt } =
+    let
+        size2 : Coord Units.UiPixels
+        size2 =
+            Coord.xy (Quantity.unwrap width) sliderHeight
+
+        markLeft : Int
+        markLeft =
+            sliderMarkLeft size2 level
+
+        part : Color -> Int -> Int -> List (Sprite.Triangle Units.UiPixels)
+        part color left2 right2 =
+            Sprite.rectangle
+                color
+                { topLeft = Coord.origin, bottomRight = size2 }
+                (Coord.xy left2 0)
+                (Coord.xy (right2 - left2) sliderHeight)
+
+        bands : Int
+        bands =
+            40
+
+        bandLeft : Int -> Int
+        bandLeft band =
+            Coord.xRaw size2 * band // bands
+    in
+    Slider
+        { id = id
+        , size = size2
+        , triangles =
+            List.concatMap
+                (\band ->
+                    part
+                        (colorAt (levelAt size2 (toFloat (bandLeft band + bandLeft (band + 1)) / 2)))
+                        (bandLeft band)
+                        (bandLeft (band + 1))
+                )
+                (List.range 0 (bands - 1))
+                ++ part Color.black (markLeft + 2) (markLeft + 2 * sliderMarkRadius - 2)
+                ++ part Color.white (markLeft + 4) (markLeft + 2 * sliderMarkRadius - 4)
+        }
+
+
+sliderHeight : Int
+sliderHeight =
+    20
+
+
+sliderMarkRadius : Int
+sliderMarkRadius =
+    5
+
+
+{-| How far a slider's mark goes from one end to the other.
+-}
+sliderTravel : Coord Units.UiPixels -> Int
+sliderTravel sliderSize =
+    max 1 (Coord.xRaw sliderSize - 2 * sliderMarkRadius)
+
+
+sliderMarkLeft : Coord Units.UiPixels -> Float -> Int
+sliderMarkLeft sliderSize level =
+    round (clamp 0 1 level * toFloat (sliderTravel sliderSize))
+
+
+{-| The level (0 to 1) whose mark has its middle this far from the slider's left end.
+-}
+levelAt : Coord Units.UiPixels -> Float -> Float
+levelAt sliderSize x =
+    clamp 0 1 ((x - toFloat sliderMarkRadius) / toFloat (sliderTravel sliderSize))
+
+
+{-| Where the mouse puts the mark of a slider found with `findInput`, also from past its ends.
+-}
+sliderLevel : { position : Coord Units.UiPixels, size : Coord Units.UiPixels } -> Coord Units.UiPixels -> Float
+sliderLevel found mouse =
+    levelAt found.size (toFloat (Coord.xRaw mouse - Coord.xRaw found.position))
 
 
 {-| An image (Image.elm), `scale` UI pixels to an image pixel, cut off at `size`. Unlike
@@ -2160,6 +2292,9 @@ sizeHelper element =
             data.cachedSize
 
         Quads data ->
+            data.size
+
+        Slider data ->
             data.size
 
         Picture data ->
@@ -2469,6 +2604,9 @@ withOutlineColor color element =
             element
 
         Quads _ ->
+            element
+
+        Slider _ ->
             element
 
         Picture _ ->
@@ -2802,6 +2940,9 @@ sourcesAtHelper model point clip position element found =
             Quads _ ->
                 Just found
 
+            Slider _ ->
+                Just found
+
             Picture _ ->
                 Just found
 
@@ -2996,6 +3137,9 @@ buttonsHelper model clip position element found =
         Quads _ ->
             found
 
+        Slider _ ->
+            found
+
         Picture _ ->
             found
 
@@ -3048,6 +3192,9 @@ textsIn element found =
             found
 
         Quads _ ->
+            found
+
+        Slider _ ->
             found
 
         Picture _ ->
@@ -3150,6 +3297,9 @@ cursorAt uiState point element =
                 Quads _ ->
                     Cursor.Arrow
 
+                Slider _ ->
+                    Cursor.Arrow
+
                 Picture _ ->
                     Cursor.Arrow
 
@@ -3170,6 +3320,15 @@ cursorAt uiState point element =
 
         [] ->
             Cursor.Arrow
+
+
+{-| Triangles placed at `position`, in device pixels, and only what is inside the bounds.
+-}
+viewTriangles : Units.UiScale -> Bounds Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.UiPixels) -> List (Sprite.Triangle Units.DevicePixels)
+viewTriangles scale clipBounds position list =
+    Sprite.move position list
+        |> Sprite.clipTo (boundsToArea clipBounds)
+        |> Sprite.toDevice scale
 
 
 contains : Coord Units.UiPixels -> Coord Units.UiPixels -> Coord Units.UiPixels -> Bool
@@ -3246,6 +3405,9 @@ hoverHelper model hovers point position element =
             Quads _ ->
                 ( Nothing, { relativePositionToUi = position, ui = element } ) :: hovers
 
+            Slider data ->
+                ( Just data.id, { relativePositionToUi = position, ui = element } ) :: hovers
+
             Picture _ ->
                 ( Nothing, { relativePositionToUi = position, ui = element } ) :: hovers
 
@@ -3294,6 +3456,7 @@ hoverHelper model hovers point position element =
 type InputType id
     = ButtonType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
     | TextInputType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
+    | SliderType { position : Coord Units.UiPixels, size : Coord Units.UiPixels }
     | ViewportType { position : Coord Units.UiPixels, viewportHeight : Quantity Int Units.UiPixels, contentSize : Coord Units.UiPixels }
 
 
@@ -3361,6 +3524,13 @@ findInputHelper model id position element =
 
         Quads _ ->
             Nothing
+
+        Slider data ->
+            if data.id == id then
+                Just (SliderType { position = position, size = data.size })
+
+            else
+                Nothing
 
         Picture _ ->
             Nothing
@@ -3508,6 +3678,9 @@ typeKey keys key element model =
                 Just (Quads _) ->
                     Nothing
 
+                Just (Slider _) ->
+                    Nothing
+
                 Just (Picture _) ->
                     Nothing
 
@@ -3615,6 +3788,9 @@ findElement id element =
 
         Quads _ ->
             Nothing
+
+        Slider data ->
+            found data
 
         Picture _ ->
             Nothing
@@ -3875,9 +4051,10 @@ viewList model time scale showUiBorder maybeHover clipBounds position element =
                         children
 
                 Quads data ->
-                    Sprite.move position data.triangles
-                        |> Sprite.clipTo (boundsToArea viewport3)
-                        |> Sprite.toDevice scale
+                    viewTriangles scale viewport3 position data.triangles
+
+                Slider data ->
+                    viewTriangles scale viewport3 position data.triangles
 
                 Picture data ->
                     let

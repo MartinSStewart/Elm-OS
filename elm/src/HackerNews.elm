@@ -19,6 +19,7 @@ module HackerNews exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , postIdToString
     , stringToHttpRequestId
@@ -414,6 +415,13 @@ onKey event press model =
 
     else
         ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> HackerNews.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> HackerNews.Types.UiId -> String -> Model -> ( Model, OutMsg )

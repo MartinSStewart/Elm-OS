@@ -16,8 +16,6 @@ module GameBoy exposing
     , SoundChunk
     , addFile
     , audio
-    , dragBy
-    , endDrag
     , fullAddress
     , gotHttpRequest
     , gotPicture
@@ -29,12 +27,12 @@ module GameBoy exposing
     , onFrame
     , onKey
     , onKeyUp
+    , onSlide
     , onTextInput
     , removeFile
     , requestIdToString
     , searchAuthor
     , searchStyle
-    , startDrag
     , stringToRequestId
     , textInputStyle
     , view
@@ -96,8 +94,6 @@ type alias Model =
     , -- How the games look, 0 to 1, and 0.5 as they are (Color.gameBoyShade).
       brightness : Float
     , contrast : Float
-    , -- The slider the mouse is dragging, and where on it: 0 to 1 along it, or past an end.
-      drag : Maybe { slider : GameBoy.Types.Slider, at : Float }
     , catalogue : Catalogue
     , -- What is typed to search it.
       search : Search
@@ -224,7 +220,6 @@ init =
     , volume = SoundVolume.initAt 1
     , brightness = 0.5
     , contrast = 0.5
-    , drag = Nothing
     , catalogue = NotLoaded
     , search = noSearch
     , shownCount = morePerClick
@@ -336,7 +331,6 @@ onClick event id before =
             ( { model | volume = SoundVolume.toggleMute event.time model.volume }, TakeFocus )
 
         GameBoy.Types.Slider _ ->
-            -- Main starts a drag (startDrag).
             ( model, NoOutMsg )
 
         GameBoy.Types.TitleInput ->
@@ -406,6 +400,75 @@ onKeyUp key model =
 
         Nothing ->
             model
+
+
+{-| A slider was moved: what it sets goes there.
+-}
+onSlide : App.Event -> GameBoy.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide event id level model =
+    case id of
+        GameBoy.Types.Slider GameBoy.Types.Volume ->
+            ( { model | volume = SoundVolume.setLevel event.time level model.volume }, NoOutMsg )
+
+        GameBoy.Types.Slider GameBoy.Types.Brightness ->
+            ( repaint { model | brightness = snapToMiddle level }, NoOutMsg )
+
+        GameBoy.Types.Slider GameBoy.Types.Contrast ->
+            ( repaint { model | contrast = snapToMiddle level }, NoOutMsg )
+
+        GameBoy.Types.AddressInput ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.DownloadAddressButton ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.PlayButton _ ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.RemoveButton _ ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.DownloadButton _ ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.ReloadListButton ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.TitleInput ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.AuthorInput ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.ClearSearchButton ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.MoreButton ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.AuthorLink ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.GamesViewport ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.Panel ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.GamesButton ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.PauseButton ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.StartOverButton ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.SoundButton ->
+            ( model, NoOutMsg )
+
+        GameBoy.Types.Link ->
+            ( model, NoOutMsg )
 
 
 {-| The text in the address box changed.
@@ -784,48 +847,6 @@ audio model =
             Audio.silence
 
 
-{-| The mouse went down on a slider, this many UI pixels from its left end: what it sets goes
-there, and follows the mouse until the button comes up.
--}
-startDrag : Maybe Time.Posix -> GameBoy.Types.Slider -> Int -> Model -> Model
-startDrag now slider x model =
-    dragTo now slider (toFloat (x - sliderMarkRadius) / toFloat (sliderTravel slider)) model
-
-
-{-| The mouse moved this many UI pixels sideways.
--}
-dragBy : Maybe Time.Posix -> Int -> Model -> Model
-dragBy now dx model =
-    case model.drag of
-        Just { slider, at } ->
-            if dx == 0 then
-                model
-
-            else
-                dragTo now slider (at + toFloat dx / toFloat (sliderTravel slider)) model
-
-        Nothing ->
-            model
-
-
-dragTo : Maybe Time.Posix -> GameBoy.Types.Slider -> Float -> Model -> Model
-dragTo now slider at before =
-    let
-        model : Model
-        model =
-            { before | drag = Just { slider = slider, at = at } }
-    in
-    case slider of
-        GameBoy.Types.Volume ->
-            { model | volume = SoundVolume.setLevel now at model.volume }
-
-        GameBoy.Types.Brightness ->
-            repaint { model | brightness = snapToMiddle at }
-
-        GameBoy.Types.Contrast ->
-            repaint { model | contrast = snapToMiddle at }
-
-
 {-| The middle leaves the picture as it is, so it is easy to get back to.
 -}
 snapToMiddle : Float -> Float
@@ -834,7 +855,7 @@ snapToMiddle at =
         0.5
 
     else
-        clamp 0 1 at
+        at
 
 
 {-| Shows the last picture with the brightness and contrast there are now, as a paused game
@@ -845,13 +866,6 @@ repaint model =
     updatePlaying
         (\playing -> { playing | screen = Maybe.map (\{ drawn } -> picture model drawn) playing.screen })
         model
-
-
-{-| The mouse button came up.
--}
-endDrag : Model -> Model
-endDrag model =
-    { model | drag = Nothing }
 
 
 
@@ -1405,15 +1419,15 @@ playingView model playing size =
                         "Sound off"
                     )
                 )
-            , Ui.fixed2 (viewSlider GameBoy.Types.Volume (SoundVolume.shownLevel model.volume))
+            , Ui.fixed2 (slider GameBoy.Types.Volume 160 (SoundVolume.shownLevel model.volume))
             , dimText (SoundVolume.percentText model.volume)
             ]
         , Ui.fixed2
             (Ui.row 6
                 [ Ui.text "Brightness"
-                , viewSlider GameBoy.Types.Brightness model.brightness
+                , slider GameBoy.Types.Brightness 100 model.brightness
                 , Ui.text "Contrast"
-                , viewSlider GameBoy.Types.Contrast model.contrast
+                , slider GameBoy.Types.Contrast 100 model.contrast
                 ]
             )
         , Ui.fixed2
@@ -1437,66 +1451,9 @@ playingView model playing size =
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
 
-{-| How wide a slider is, in UI pixels.
--}
-sliderWidth : GameBoy.Types.Slider -> Int
-sliderWidth slider =
-    case slider of
-        GameBoy.Types.Volume ->
-            160
-
-        GameBoy.Types.Brightness ->
-            100
-
-        GameBoy.Types.Contrast ->
-            100
-
-
-sliderHeight : Int
-sliderHeight =
-    20
-
-
-sliderMarkRadius : Int
-sliderMarkRadius =
-    5
-
-
-{-| How far a slider's mark goes from one end to the other.
--}
-sliderTravel : GameBoy.Types.Slider -> Int
-sliderTravel slider =
-    sliderWidth slider - 2 * sliderMarkRadius
-
-
-{-| A slider: a line, brighter up to the mark, and the mark at `level` (0 to 1).
--}
-viewSlider : GameBoy.Types.Slider -> Float -> Ui.Element UiId
-viewSlider slider level =
-    let
-        markX : Int
-        markX =
-            round (level * toFloat (sliderTravel slider))
-
-        size : Coord Units.UiPixels
-        size =
-            Coord.xy (sliderWidth slider) sliderHeight
-
-        part : Color -> Coord Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.UiPixels)
-        part color =
-            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = size }
-    in
-    Ui.elWithId
-        (UiId.GameBoy (GameBoy.Types.Slider slider))
-        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
-        (Ui.triangles
-            { size = size
-            , triangles =
-                part (Color.soundSeekBarColor False) (Coord.xy 0 8) (Coord.xy (sliderWidth slider) 4)
-                    ++ part (Color.soundSeekBarColor True) (Coord.xy 0 8) (Coord.xy (markX + sliderMarkRadius) 4)
-                    ++ part Color.textColor (Coord.xy markX 0) (Coord.xy (2 * sliderMarkRadius) sliderHeight)
-            }
-        )
+slider : GameBoy.Types.Slider -> Int -> Float -> Ui.Element UiId
+slider which width level =
+    Ui.slider { id = UiId.GameBoy (GameBoy.Types.Slider which), width = Units.ui width, level = level }
 
 
 dimText : String -> Ui.TargetSize -> Ui.Element UiId

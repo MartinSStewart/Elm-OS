@@ -21,6 +21,7 @@ module Syncthing exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , pictureRejected
     , rejected
@@ -1682,6 +1683,13 @@ onKey event press model =
 
     else
         ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Syncthing.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| The text in the text box changed.

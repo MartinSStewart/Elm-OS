@@ -6,6 +6,7 @@ module Spreadsheet exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , rowSpan
     , textInputStyle
@@ -441,6 +442,13 @@ gridKey event key model =
 
         _ ->
             ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Spreadsheet.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| The text in the formula bar changed.

@@ -6,6 +6,7 @@ module ModelViewer exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , view
     , windowSizes
@@ -231,6 +232,13 @@ onKey root event press model =
 
     else
         ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> ModelViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg root )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> ModelViewer.Types.UiId -> String -> Model -> ( Model, OutMsg root )

@@ -73,6 +73,11 @@ click id model =
     GameBoy.onClick TestEvent.event id model |> Tuple.first
 
 
+slide : GameBoy.Types.Slider -> Float -> GameBoy.Model -> GameBoy.Model
+slide slider level model =
+    GameBoy.onSlide TestEvent.event (GameBoy.Types.Slider slider) level model |> Tuple.first
+
+
 {-| The model after typing an address, and what the website answers.
 -}
 downloaded : Bytes -> GameBoy.Model
@@ -293,29 +298,9 @@ suite =
                     ]
                     ()
             )
-        , Test.test "the volume slider follows the mouse, also from past its end"
+        , Test.test "the volume slider sets the volume"
             (\() ->
-                let
-                    volume model =
-                        ( SoundVolume.percentText model.volume, model.drag /= Nothing )
-
-                    now =
-                        Just (Time.millisToPosix 1000000)
-
-                    atRightEnd =
-                        GameBoy.startDrag now GameBoy.Types.Volume 155 GameBoy.init
-
-                    pastIt =
-                        GameBoy.dragBy now 75 atRightEnd
-                in
-                [ atRightEnd
-                , pastIt
-                , GameBoy.dragBy now -75 pastIt
-                , GameBoy.dragBy now -150 pastIt
-                , GameBoy.dragBy now -150 pastIt |> GameBoy.endDrag |> GameBoy.dragBy now 75
-                ]
-                    |> List.map volume
-                    |> Expect.equal [ ( "100%", True ), ( "100%", True ), ( "100%", True ), ( "50%", True ), ( "50%", False ) ]
+                slide GameBoy.Types.Volume 0.5 GameBoy.init |> .volume |> SoundVolume.percentText |> Expect.equal "50%"
             )
         , Test.test "brightness and contrast change the picture, also of a paused game, and the middle puts it back"
             (\() ->
@@ -327,17 +312,17 @@ suite =
                         Maybe.andThen .screen model.playing
 
                     brighter =
-                        GameBoy.startDrag Nothing GameBoy.Types.Brightness 20 paused
+                        slide GameBoy.Types.Brightness 0.2 paused
 
                     lessContrast =
-                        GameBoy.startDrag Nothing GameBoy.Types.Contrast 20 paused
+                        slide GameBoy.Types.Contrast 0.2 paused
                 in
                 Expect.all
                     [ \() -> screenOf paused |> Expect.notEqual Nothing
                     , \() -> screenOf brighter |> Expect.notEqual (screenOf paused)
                     , \() -> screenOf lessContrast |> Expect.notEqual (screenOf paused)
-                    , \() -> GameBoy.dragBy Nothing 32 brighter |> screenOf |> Expect.equal (screenOf paused)
-                    , \() -> GameBoy.dragBy Nothing 32 lessContrast |> screenOf |> Expect.equal (screenOf paused)
+                    , \() -> slide GameBoy.Types.Brightness 0.52 brighter |> screenOf |> Expect.equal (screenOf paused)
+                    , \() -> slide GameBoy.Types.Contrast 0.52 lessContrast |> screenOf |> Expect.equal (screenOf paused)
                     ]
                     ()
             )

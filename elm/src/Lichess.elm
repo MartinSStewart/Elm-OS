@@ -16,6 +16,7 @@ module Lichess exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , tick
     , tlsClosed
@@ -1567,6 +1568,13 @@ onKey event { key, repeat } model =
 
         _ ->
             ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Lichess.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 {-| The text in a text box changed.

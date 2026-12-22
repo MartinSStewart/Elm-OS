@@ -21,6 +21,7 @@ module WebViewer exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , requestIdToString
     , seek
@@ -283,6 +284,13 @@ onKey event press model =
 
             _ ->
                 ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> WebViewer.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> WebViewer.Types.UiId -> String -> Model -> ( Model, OutMsg )

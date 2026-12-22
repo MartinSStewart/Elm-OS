@@ -16,6 +16,7 @@ module History exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , parseTime
     , relativeTime
@@ -249,6 +250,13 @@ detailFromTop before after uiState =
 
     else
         Ui.scrollViewportTo (UiId.History History.Types.DetailViewport) 0 uiState
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> History.Types.UiId -> Float -> History.Types.Model -> ( History.Types.Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> History.Types.UiId -> String -> History.Types.Model -> ( History.Types.Model, OutMsg )

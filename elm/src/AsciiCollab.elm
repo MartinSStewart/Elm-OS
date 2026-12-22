@@ -19,6 +19,7 @@ module AsciiCollab exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , randomBytesPath
     , rightMouseDown
@@ -1250,6 +1251,13 @@ updateForm change model =
 
         SubmitFailed ->
             model
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> AsciiCollab.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> AsciiCollab.Types.UiId -> String -> Model -> ( Model, OutMsg )

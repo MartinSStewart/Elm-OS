@@ -16,6 +16,7 @@ module VectorEditor exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , scrolledBy
     , setCtrl
@@ -1176,6 +1177,13 @@ onKey event press model =
 
     else
         ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> VectorEditor.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> VectorEditor.Types.UiId -> String -> Model -> ( Model, OutMsg )

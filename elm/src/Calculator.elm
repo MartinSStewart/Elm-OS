@@ -11,6 +11,7 @@ module Calculator exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , press
     , view
@@ -705,6 +706,13 @@ numberIn text =
 
     else
         Nothing
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Calculator.Types.UiId -> Float -> Model -> ( Model, OutMsg )
+onSlide _ _ _ model =
+    ( model, NoOutMsg )
 
 
 onTextInput : App.Event -> Calculator.Types.UiId -> String -> Model -> ( Model, OutMsg )

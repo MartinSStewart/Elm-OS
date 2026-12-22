@@ -14,6 +14,7 @@ module Weather exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , refreshDue
     , view
@@ -535,6 +536,13 @@ onClick _ id model =
 
 onKey : App.Event -> App.KeyPress -> WeatherState -> ( WeatherState, OutMsg )
 onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> Weather.Types.UiId -> Float -> WeatherState -> ( WeatherState, OutMsg )
+onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 

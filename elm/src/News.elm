@@ -6,6 +6,7 @@ module News exposing
     , onAppOpen
     , onClick
     , onKey
+    , onSlide
     , onTextInput
     , parseWikitext
     , request
@@ -1161,6 +1162,13 @@ onClick _ _ model =
 
 onKey : App.Event -> App.KeyPress -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
 onKey _ _ model =
+    ( model, NoOutMsg )
+
+
+{-| There are no sliders to move.
+-}
+onSlide : App.Event -> News.Types.UiId -> Float -> News.Types.NewsState -> ( News.Types.NewsState, OutMsg )
+onSlide _ _ _ model =
     ( model, NoOutMsg )
 
 
