@@ -337,22 +337,35 @@ clipTo area triangles =
 clipTriangle : { left : Float, top : Float, right : Float, bottom : Float } -> Triangle units -> List (Triangle units)
 clipTriangle area (Triangle t) =
     let
-        xs =
-            [ t.a.x, t.b.x, t.c.x ]
+        -- Not with lists of the corners: this runs for every triangle on screen, every frame.
+        smallest : Float -> Float -> Float -> Float
+        smallest p q r =
+            min p (min q r)
 
-        ys =
-            [ t.a.y, t.b.y, t.c.y ]
+        largest : Float -> Float -> Float -> Float
+        largest p q r =
+            max p (max q r)
 
-        minOf =
-            List.foldl min (1 / 0)
+        left : Float
+        left =
+            smallest t.a.x t.b.x t.c.x
 
-        maxOf =
-            List.foldl max (-1 / 0)
+        right : Float
+        right =
+            largest t.a.x t.b.x t.c.x
+
+        top : Float
+        top =
+            smallest t.a.y t.b.y t.c.y
+
+        bottom : Float
+        bottom =
+            largest t.a.y t.b.y t.c.y
     in
-    if maxOf xs <= area.left || minOf xs >= area.right || maxOf ys <= area.top || minOf ys >= area.bottom then
+    if right <= area.left || left >= area.right || bottom <= area.top || top >= area.bottom then
         []
 
-    else if minOf xs >= area.left && maxOf xs <= area.right && minOf ys >= area.top && maxOf ys <= area.bottom then
+    else if left >= area.left && right <= area.right && top >= area.top && bottom <= area.bottom then
         [ Triangle t ]
 
     else
