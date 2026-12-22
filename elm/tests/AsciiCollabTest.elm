@@ -5,6 +5,7 @@ and its grid's rules.
 -}
 
 import Array
+import AsciiCollab
 import AsciiCollab.Grid
 import AsciiCollab.LocalGrid
 import AsciiCollab.Types
@@ -16,6 +17,7 @@ import Dict
 import Expect
 import SeqSet
 import Test exposing (Test)
+import TestEvent
 import Wire
 import WireCodecs
 
@@ -148,6 +150,14 @@ suite =
                 in
                 ( cellText local ( 0, 0 ), cellText undone ( 0, 0 ), cellText (AsciiCollab.LocalGrid.update (AsciiCollab.Types.LocalChange AsciiCollab.Types.LocalRedo) undone) ( 0, 0 ) )
                     |> Expect.equal ( "ab", "a", "ab" )
+            )
+        , Test.test "Start goes back to where the app starts, after scrolling away"
+            (\_ ->
+                AsciiCollab.wheel (Coord.xy 1000 800) True -4 AsciiCollab.init
+                    |> Tuple.first
+                    |> AsciiCollab.onClick TestEvent.event AsciiCollab.Types.StartButton
+                    |> Tuple.first
+                    |> Expect.equal AsciiCollab.init
             )
         , Test.test "someone else's change shows"
             (\_ ->

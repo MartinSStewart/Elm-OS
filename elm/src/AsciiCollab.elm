@@ -194,10 +194,13 @@ onAppClose _ model =
 
 
 onClick : App.Event -> AsciiCollab.Types.UiId -> Model -> ( Model, OutMsg )
-onClick _ uiId model =
+onClick event uiId model =
     case uiId of
         AsciiCollab.Types.GridArea ->
             ( model, NoOutMsg )
+
+        AsciiCollab.Types.StartButton ->
+            goToStart event.size model |> toOutMsg
 
 
 {-| Keys type on the grid while it has the focus.
@@ -652,6 +655,15 @@ updateViewBounds screen model =
             ( model, [] )
 
 
+{-| Shows the place the app starts at, with the cursor there.
+-}
+goToStart : Coord Units.UiPixels -> Model -> ( Model, List Effect )
+goToStart screen model =
+    updateViewBounds
+        screen
+        { model | viewPoint = startPoint, cursor = startPoint, lineStart = Coord.xRaw startPoint, scrollRemainder = 0 }
+
+
 {-| Moves the view so the cursor is in it.
 -}
 followCursor : Coord Units.UiPixels -> Model -> Model
@@ -791,6 +803,9 @@ key screen ctrl pressed model =
             Keyboard.ArrowDown ->
                 { model | cursor = Coord.plus (Coord.xy 0 1) model.cursor } |> done
 
+            Keyboard.Home ->
+                goToStart screen model
+
             Keyboard.PageUp ->
                 { model | cursor = Coord.plus (Coord.xy 0 -(Tuple.second (gridSize screen))) model.cursor } |> done
 
@@ -869,7 +884,7 @@ view closeApp screen focused model =
                 Connected ->
                     case model.state of
                         Loaded _ ->
-                            "Connected. Click the grid and type; Ctrl+Z undoes, Ctrl+Y redoes; the wheel scrolls (Shift: across)."
+                            "Click the grid and type. Ctrl+Z undoes, Ctrl+Y redoes; the wheel scrolls (Shift: across)."
 
                         NotLoaded ->
                             "Loading…"
@@ -886,6 +901,21 @@ view closeApp screen focused model =
 
                     else
                         "Disconnected (" ++ reason ++ "), trying again…"
+
+        -- The top left corner's, as it is what moves when scrolling.
+        place : String
+        place =
+            String.fromInt (Coord.xRaw model.viewPoint) ++ ", " ++ String.fromInt (Coord.yRaw model.viewPoint)
+
+        buttons : Ui.Element UiId
+        buttons =
+            Ui.row
+                8
+                [ Ui.button
+                    { id = UiId.AsciiCollab AsciiCollab.Types.StartButton, pad = Ui.padXY 6 3 }
+                    (Ui.text "Start (Home)")
+                , Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close")
+                ]
     in
     Ui.el2
         { pad = Ui.padXY pad pad, style = Ui.windowBorderAndFill }
@@ -893,16 +923,12 @@ view closeApp screen focused model =
             6
             [ Ui.leftAndRight
                 (Quantity.Quantity (cols * charWidth))
-                (Ui.text
-                    ("ascii-collab.app: "
-                        ++ Sprite.ellipsis
-                            Sprite.Small
-                            (Sprite.Sans Sprite.Regular)
-                            (Quantity.Quantity (cols * charWidth - 200))
-                            status
-                    )
+                (Ui.ellipsisText2
+                    { color = Color.textColor, font = Sprite.Sans Sprite.Regular }
+                    ("ascii-collab.app at " ++ place ++ ": " ++ status)
+                    { width = Just (cols * charWidth - Coord.xRaw (Ui.size buttons) - 8), height = Nothing }
                 )
-                (Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close"))
+                buttons
             , Ui.elWithId
                 (UiId.AsciiCollab AsciiCollab.Types.GridArea)
                 { pad = Ui.noPadding, style = Ui.NoBorderOrFill }

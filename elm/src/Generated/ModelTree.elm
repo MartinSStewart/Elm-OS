@@ -491,14 +491,23 @@ tree_AsciiCollab_Types_UiId put value =
         AsciiCollab.Types.GridArea ->
             ModelTree.variant "GridArea" 0 ModelTree.noChild names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
 
+        AsciiCollab.Types.StartButton ->
+            ModelTree.variant "StartButton" 0 ModelTree.noChild names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
 
 names_AsciiCollab_Types_UiId =
     [ "GridArea"
+    , "StartButton"
     ]
 
 
-choose_AsciiCollab_Types_UiId put _ =
-    ModelTree.apply put AsciiCollab.Types.GridArea
+choose_AsciiCollab_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put AsciiCollab.Types.GridArea
+
+        _ ->
+            ModelTree.apply put AsciiCollab.Types.StartButton
 
 
 tree_AsciiCollab_Types_UserId put value =
