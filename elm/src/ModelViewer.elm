@@ -210,6 +210,9 @@ onClick root event id model =
         ModelViewer.Types.EditInput ->
             ( model, NoOutMsg )
 
+        ModelViewer.Types.CloseAllButton ->
+            ( { model | expanded = Set.empty }, NoOutMsg )
+
         ModelViewer.Types.ListViewport ->
             ( model, NoOutMsg )
 
@@ -259,7 +262,7 @@ view closeApp root model size =
         { title = "Model", close = closeApp }
         (\target ->
             Ui.columnFromBottom 8
-                [ Ui.viewport2 (UiId.ModelViewer ModelViewer.Types.ListViewport) (Ui.fixed2 (Ui.column 0 (children model 0 [] root)))
+                [ Ui.viewport2 (UiId.ModelViewer ModelViewer.Types.ListViewport) (Ui.fixed2 (Ui.column 0 (children (Coord.xRaw size - 40) model 0 [] root)))
 
                 -- Below the rows, so starting to edit doesn't move the one clicked.
                 , Ui.fixed2 (editBar root model size)
@@ -298,7 +301,19 @@ editBar root model size =
                 ]
 
         Nothing ->
-            Ui.colorText Color.dimTextColor "Click a value to open it or change it."
+            Ui.row 8
+                (Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill }
+                    (Ui.colorText Color.dimTextColor "Click a value to open it or change it.")
+                    :: (if Set.isEmpty model.expanded then
+                            []
+
+                        else
+                            [ Ui.button
+                                { id = UiId.ModelViewer ModelViewer.Types.CloseAllButton, pad = small }
+                                (Ui.text "Close all")
+                            ]
+                       )
+                )
 
 
 {-| The labels along `path`, as `field.3.name`.
@@ -331,13 +346,13 @@ pathName path root =
                     "?"
 
 
-{-| The rows of a value's children, `depth` levels in, and those of the ones that are open.
+{-| The rows, at most `width` wide, of a value's children, `depth` levels in, and those of the ones that are open.
 -}
-children : Model -> Int -> List Int -> ModelTree.Node root -> List (Ui.Element UiId)
-children model depth path node =
+children : Int -> Model -> Int -> List Int -> ModelTree.Node root -> List (Ui.Element UiId)
+children width model depth path node =
     case ModelTree.show node of
         ModelTree.BranchNode branch ->
-            List.indexedMap (\i ( label, child ) -> rows model depth (path ++ [ i ]) label (child ())) branch.children
+            List.indexedMap (\i ( label, child ) -> rows width model depth (path ++ [ i ]) label (child ())) branch.children
                 |> List.concat
 
         ModelTree.LeafNode _ ->
@@ -347,8 +362,8 @@ children model depth path node =
             []
 
 
-rows : Model -> Int -> List Int -> String -> ModelTree.Node root -> List (Ui.Element UiId)
-rows model depth path label node =
+rows : Int -> Model -> Int -> List Int -> String -> ModelTree.Node root -> List (Ui.Element UiId)
+rows width model depth path label node =
     let
         isOpen =
             Set.member path model.expanded
@@ -367,12 +382,12 @@ rows model depth path label node =
                         )
                         label
                         Color.textColor
-                        branch.summary
+                        (shortened width depth label branch.summary)
                     )
                 )
                 :: (if isOpen then
                         choiceRow depth path branch.summary branch.choices
-                            ++ children model (depth + 1) path node
+                            ++ children width model (depth + 1) path node
 
                     else
                         []
@@ -384,15 +399,27 @@ rows model depth path label node =
                     Just _ ->
                         Ui.button
                             { id = UiId.ModelViewer (ModelViewer.Types.Row path), pad = small }
-                            (line "  " label Color.linkColor leaf.text)
+                            (line "  " label Color.linkColor (shortened width depth label leaf.text))
 
                     Nothing ->
-                        Ui.el { pad = small, style = Ui.NoBorderOrFill } (line "  " label Color.textColor leaf.text)
+                        Ui.el { pad = small, style = Ui.NoBorderOrFill } (line "  " label Color.textColor (shortened width depth label leaf.text))
                 )
             ]
 
         ModelTree.Opaque name ->
             [ row depth (Ui.el { pad = small, style = Ui.NoBorderOrFill } (line "  " label Color.dimTextColor name)) ]
+
+
+{-| A value's text, cut off where its row would be wider than the window.
+-}
+shortened : Int -> Int -> String -> String -> String
+shortened width depth label value =
+    let
+        labelWidth : Int
+        labelWidth =
+            Coord.xRaw (Sprite.textSize App.bodySize App.sans ("+ " ++ label ++ ": "))
+    in
+    Sprite.ellipsis App.bodySize App.sans (Units.ui (max 50 (width - 16 * depth - labelWidth - 16))) value
 
 
 {-| Buttons for the variants an open custom type can be changed to, other than the one

@@ -4039,6 +4039,9 @@ tree_ModelViewer_Types_UiId put value =
         ModelViewer.Types.EditInput ->
             ModelTree.variant "EditInput" 0 (args_ModelViewer_Types_UiId put value) names_ModelViewer_Types_UiId (choose_ModelViewer_Types_UiId put)
 
+        ModelViewer.Types.CloseAllButton ->
+            ModelTree.variant "CloseAllButton" 0 (args_ModelViewer_Types_UiId put value) names_ModelViewer_Types_UiId (choose_ModelViewer_Types_UiId put)
+
         ModelViewer.Types.SaveButton ->
             ModelTree.variant "SaveButton" 0 (args_ModelViewer_Types_UiId put value) names_ModelViewer_Types_UiId (choose_ModelViewer_Types_UiId put)
 
@@ -4065,6 +4068,9 @@ args_ModelViewer_Types_UiId put value i =
         ModelViewer.Types.EditInput ->
             ModelTree.noChild i
 
+        ModelViewer.Types.CloseAllButton ->
+            ModelTree.noChild i
+
         ModelViewer.Types.SaveButton ->
             ModelTree.noChild i
 
@@ -4075,6 +4081,7 @@ args_ModelViewer_Types_UiId put value i =
 names_ModelViewer_Types_UiId =
     [ "ListViewport"
     , "EditInput"
+    , "CloseAllButton"
     , "SaveButton"
     , "CancelButton"
     ]
@@ -4089,6 +4096,9 @@ choose_ModelViewer_Types_UiId put i =
             ModelTree.apply put ModelViewer.Types.EditInput
 
         2 ->
+            ModelTree.apply put ModelViewer.Types.CloseAllButton
+
+        3 ->
             ModelTree.apply put ModelViewer.Types.SaveButton
 
         _ ->
