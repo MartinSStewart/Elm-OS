@@ -182,7 +182,7 @@ program : Config model msg -> Codecs model -> Program () (Process model msg) (Ms
 program config codecs =
     Platform.worker
         { init = \_ -> ( { persist = Tuple.first init, sent = nothingSent, mixer = AudioMix.init, framesSinceGc = 0 }, Cmd.none )
-        , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames |> decodeBetweenSamples msg
+        , update = \msg process -> processUpdate config codecs msg process |> collectBetweenFrames |> decodeBetweenSamples msg |> collectBeforeSound process msg
         , subscriptions = \process -> subscriptions config process.persist
         }
 
@@ -238,6 +238,25 @@ decodeBetweenSamples msg ( process, cmd ) =
                     , Process.sleep 0 |> Task.perform (\() -> Mix (MixAhead (requestEnd request)))
                     ]
                 )
+
+            else
+                ( process, cmd )
+
+        _ ->
+            ( process, cmd )
+
+
+{-| In the audio process, a minor garbage collection when it gets something to play and had
+nothing. Its first one has all that the program made when it started to go through, which took
+50 ms in a cloud machine: longer than the sound card's buffer lasts, so a gap was heard a few
+seconds into the first sound. Later ones take about 5 ms.
+-}
+collectBeforeSound : Process model msg -> Msg msg -> ( Process model msg, Cmd (Msg msg) ) -> ( Process model msg, Cmd (Msg msg) )
+collectBeforeSound before msg ( process, cmd ) =
+    case msg of
+        Mix (MixGraph _ _) ->
+            if List.isEmpty before.mixer.voices then
+                ( process, Cmd.batch [ cmd, Eco.GC.minorGC |> Task.perform (\_ -> Collected) ] )
 
             else
                 ( process, cmd )
