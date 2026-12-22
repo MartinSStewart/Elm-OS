@@ -5065,6 +5065,18 @@ tree_Paint_Types_UiId put value =
         Paint.Types.PickButton ->
             ModelTree.variant "PickButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
+        Paint.Types.ZoomOutButton ->
+            ModelTree.variant "ZoomOutButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.ZoomInButton ->
+            ModelTree.variant "ZoomInButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.ActualSizeButton ->
+            ModelTree.variant "ActualSizeButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
+        Paint.Types.FitButton ->
+            ModelTree.variant "FitButton" 0 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
 
 args_Paint_Types_UiId put value i =
     case value of
@@ -5141,6 +5153,18 @@ args_Paint_Types_UiId put value i =
         Paint.Types.PickButton ->
             ModelTree.noChild i
 
+        Paint.Types.ZoomOutButton ->
+            ModelTree.noChild i
+
+        Paint.Types.ZoomInButton ->
+            ModelTree.noChild i
+
+        Paint.Types.ActualSizeButton ->
+            ModelTree.noChild i
+
+        Paint.Types.FitButton ->
+            ModelTree.noChild i
+
 
 names_Paint_Types_UiId =
     [ "ClearButton"
@@ -5154,6 +5178,10 @@ names_Paint_Types_UiId =
     , "PicturesViewport"
     , "UsagesViewport"
     , "PickButton"
+    , "ZoomOutButton"
+    , "ZoomInButton"
+    , "ActualSizeButton"
+    , "FitButton"
     ]
 
 
@@ -5189,8 +5217,20 @@ choose_Paint_Types_UiId put i =
         9 ->
             ModelTree.apply put Paint.Types.UsagesViewport
 
-        _ ->
+        10 ->
             ModelTree.apply put Paint.Types.PickButton
+
+        11 ->
+            ModelTree.apply put Paint.Types.ZoomOutButton
+
+        12 ->
+            ModelTree.apply put Paint.Types.ZoomInButton
+
+        13 ->
+            ModelTree.apply put Paint.Types.ActualSizeButton
+
+        _ ->
+            ModelTree.apply put Paint.Types.FitButton
 
 
 tree_ScreenshotViewer_Model put value =

@@ -58,3 +58,8 @@ type UiId
     | SpaceButton Space
       -- The next click, anywhere, chooses the colour under the mouse.
     | PickButton
+    | ZoomOutButton
+    | ZoomInButton
+    | ActualSizeButton
+      -- Zooms to show the whole canvas.
+    | FitButton

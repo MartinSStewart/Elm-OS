@@ -1,5 +1,6 @@
 module PaintTest exposing (suite)
 
+import Array
 import Bitwise
 import Bytes
 import Color exposing (Color)
@@ -21,8 +22,11 @@ suite =
         [ Test.test "the biggest canvas (9 MB), drawn on ten times, is under 1 MB in a snapshot, and undoes"
             (\_ ->
                 let
-                    biggest =
+                    zoomedToFit =
                         Tuple.first (Paint.onClick (TestEvent.sized window) (Paint.Types.SizeButton 60 36) Paint.init)
+
+                    biggest =
+                        { zoomedToFit | zoom = 1, offset = ( 0, 0 ) }
 
                     stroke i model =
                         model
@@ -132,6 +136,27 @@ suite =
                     , black (size 10 6) 100 100
                     , black (size 5 3) 100 100
                     ]
+            )
+        , Test.test "a small canvas is saved and opened at its own size, zoomed by a whole number to show all of it"
+            (\_ ->
+                let
+                    click id model =
+                        Tuple.first (Paint.onClick (TestEvent.sized window) id model)
+
+                    small =
+                        click (Paint.Types.SizeButton 2 2) Paint.init
+
+                    reopened =
+                        Paint.save "Cat" small |> click (Paint.Types.SizeButton 20 12) |> click (Paint.Types.SavedButton "Cat")
+                in
+                Expect.equal
+                    { small = ( 2, 4 ), whole = True, big = True, reopened = ( 2, 4 ), saved = [ ( 64, 64 ) ] }
+                    { small = ( small.canvas.across, Array.length small.canvas.chunks )
+                    , whole = small.zoom == toFloat (round small.zoom)
+                    , big = small.zoom > 8
+                    , reopened = ( reopened.canvas.across, Array.length reopened.canvas.chunks )
+                    , saved = List.map (\saved -> ( saved.width, saved.height )) reopened.saved
+                    }
             )
         , Test.test "the transparent colour rubs out with the pen, fills, clears, and survives Save and Load"
             (\_ ->
@@ -258,8 +283,14 @@ suite =
         , Test.test "only so many changes can be undone"
             (\_ ->
                 let
+                    pen =
+                        fillModel 0
+
+                    onePixelPen =
+                        { pen | tool = Paint.Types.Pen }
+
                     many =
-                        List.foldl (\i model -> Paint.startStroke (Coord.xy i 10) model |> Paint.endStroke) (fillModel 0) (List.range 1 30)
+                        List.foldl (\i model -> Paint.startStroke (Coord.xy i 10) model |> Paint.endStroke) onePixelPen (List.range 1 30)
                             |> repeat 40 Paint.undo
                 in
                 Expect.equal [ Just True, Just True, Just False ] [ isRed 1 10 many, isRed 20 10 many, isRed 21 10 many ]
