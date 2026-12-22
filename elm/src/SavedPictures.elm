@@ -314,7 +314,7 @@ fullSizeAddress address =
 
 isPictureName : String -> Bool
 isPictureName name =
-    List.any (\ending -> String.endsWith ending (String.toLower name)) [ ".jpg", ".jpeg", ".png" ]
+    List.any (\ending -> String.endsWith ending (String.toLower name)) [ ".jpg", ".jpeg", ".png", ".webp" ]
 
 
 withoutQuery : String -> String

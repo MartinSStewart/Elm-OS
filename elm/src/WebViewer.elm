@@ -36,7 +36,7 @@ text in it with its links and pictures (WebViewer.Page), or as the raw HTML stri
 press on a link opens it here, and Back and Forward go through the pages opened.
 
 It has no scripts or styles: it is a way to read a page and to look at what a server
-sends. Pictures are PNG and JPEG (Png.elm, Jpeg.elm), fetched once the page is in (each
+sends. Pictures are PNG, JPEG and WebP (Png.elm, Jpeg.elm, WebP.elm), fetched once the page is in (each
 address once, however often the page shows it), decoded in a worker process
 (Workers.elm), as that takes a while, and kept as LargeData.
 

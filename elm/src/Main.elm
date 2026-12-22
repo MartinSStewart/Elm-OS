@@ -3404,7 +3404,7 @@ pictureZoomEffect effect =
                 { id = httpRequestIdToString (ZoomPictureRequest number)
                 , method = "GET"
                 , url = url
-                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png" ) ]
+                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ]
                 , body = Effect.noBody
 
                 -- A full-size photo is several MB, which takes a while on slow wifi.
@@ -3423,7 +3423,7 @@ savedPicturesEffect effect =
                 { id = httpRequestIdToString (SavePictureRequest number)
                 , method = "GET"
                 , url = url
-                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png" ) ]
+                , headers = [ ( "User-Agent", SavedPictures.userAgent ), ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ]
                 , body = Effect.noBody
 
                 -- A full-size photo is several MB, which takes a while on slow wifi.

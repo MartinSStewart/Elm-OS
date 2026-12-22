@@ -59,6 +59,25 @@ suite =
                     Nothing ->
                         Expect.fail "not a picture"
             )
+        , Test.test "reads a WebP's size and its Exif"
+            (\_ ->
+                case PictureInfo.read (bytes exifWebP) of
+                    Just info ->
+                        Expect.all
+                            [ \_ -> Expect.equal ( PictureInfo.WebP, 48, 32 ) ( info.format, info.width, info.height )
+                            , \_ -> Expect.equal ( Just "Pixel 9", Just "A tram" ) ( info.camera, info.description )
+                            , \_ -> Expect.equal PictureInfo.RightTop (PictureInfo.orientation (bytes exifWebP))
+                            , \_ ->
+                                -- The sizes of the ones that say nothing else are in the pixels' own headers.
+                                Expect.equal [ Just ( 32, 48 ), Just ( 32, 48 ) ]
+                                    (List.map (\file -> PictureInfo.read (bytes file) |> Maybe.map (\{ width, height } -> ( width, height ))) [ plainWebP, losslessWebP ])
+                            , \_ -> Expect.equal (Ok ( 48, 32 )) (WebViewer.Picture.decode 100 (bytes exifWebP) |> Result.map (\{ width, height } -> ( width, height )))
+                            ]
+                            ()
+
+                    Nothing ->
+                        Expect.fail "not a picture"
+            )
         , Test.test "a file cut short anywhere does no harm"
             (\_ ->
                 -- All but the first two, which don't even say it's a JPEG.
@@ -264,3 +283,24 @@ cameraJpeg =
 textPng : String
 textPng =
     "89504e470d0a1a0a0000000d49484452000000030000000208020000001216f14d0000000d744558745469746c650041207469746c65df7fd99100000017695458744465736372697074696f6e00000000005ac3bc726963681ae236330000000a74455874417574686f7200426f62e52e3ddc000000ec655849664d4d002a000000080005011a0005000000010000004a011b0005000000010000005201280003000000010002000002130003000000010001000088250004000000010000005a0000000000000048000000010000004800000001000700000001000000040203000000010002000000024e0000000002000500000003000000b40003000200000002570000000004000500000003000000cc0005000100000001000000000006000500000001000000e4000000000000002f0000000100000016000000010000001e0000000100000008000000010000001e0000000100000000000000010000019000000001be886a210000001a49444154789c05c18101002008c020ec72bd7c81107ac3de960f39840680c0a710710000000049454e44ae426082"
+
+
+{-| A lossy WebP file, 32 x 48 pixels, whose Exif says it has to be turned a quarter.
+-}
+exifWebP : String
+exifWebP =
+    "52494646a200000057454250565038580a000000080000001f00002f0000565038203a0000003003009d012a200030003ed166ac50a825a422a56801001a096700cb2c0f0a9a080000fee969111868d7ffe378fee53fc53e3fc79b3aba15640045584946420000004d4d002a000000080003010e0002000000070000003201100002000000080000003a0112000300000001000600000000000041207472616d0000506978656c203900"
+
+
+{-| A lossy WebP file without anything else in it, 32 x 48 pixels.
+-}
+plainWebP : String
+plainWebP =
+    "524946464600000057454250565038203a0000003003009d012a200030003ed166ac50a825a422a56801001a096700cb2c0f0a9a080000fee969111868d7ffe378fee53fc53e3fc79b3aba156400"
+
+
+{-| A lossless WebP file, 32 x 48 pixels.
+-}
+losslessWebP : String
+losslessWebP =
+    "524946461e000000574542505650384c110000002f1fc00b0007508f2297a7ff8188e87f0000"

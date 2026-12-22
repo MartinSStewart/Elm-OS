@@ -806,7 +806,7 @@ fetchPictures model =
                     , counter = model2.counter + 1
                   }
                   -- Pictures need no login, so the cookie isn't sent to their server.
-                , Fetch (PictureRequest model2.counter) picture.url [ userAgent, ( "Accept", "image/jpeg,image/png" ) ] :: fetches
+                , Fetch (PictureRequest model2.counter) picture.url [ userAgent, ( "Accept", "image/jpeg,image/png,*/*;q=0.1" ) ] :: fetches
                 )
 
         ( added, reversed ) =

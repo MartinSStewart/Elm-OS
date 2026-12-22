@@ -3,7 +3,8 @@ module PictureInfo exposing (Format(..), Info, Location, Orientation(..), orient
 {-| What a picture file says about itself besides its pixels: its size, and what the camera or
 program that made it wrote down (when, where, with what). From a JPEG's Exif segment
 (<https://www.cipa.jp/std/documents/download_e.html?DC-008-Translation-2023-E>), a TIFF file in
-miniature, and a PNG's `eXIf` and text chunks (<https://www.w3.org/TR/png-3/#11textinfo>).
+miniature, a PNG's `eXIf` and text chunks (<https://www.w3.org/TR/png-3/#11textinfo>), and a
+WebP's `EXIF` chunk (<https://www.rfc-editor.org/rfc/rfc9649>).
 
 The files come from anywhere, so nothing in them is trusted: a value that is missing, points
 outside the file or makes no sense is left out.
@@ -20,6 +21,7 @@ import Length exposing (Length)
 type Format
     = Jpeg
     | Png
+    | WebP
 
 
 {-| `width` and `height` are the file's own, in pixels, turned upright (see `Orientation`).
@@ -69,7 +71,7 @@ type Orientation
     | LeftBottom
 
 
-{-| What a JPEG or PNG file says. Nothing if it is neither.
+{-| What a JPEG, PNG or WebP file says. Nothing if it is none of them.
 -}
 read : Bytes -> Maybe Info
 read file =
@@ -317,6 +319,14 @@ parts file =
                 )
                 file
 
+        -- "RI" of "RIFF", which other kinds of files start with too.
+        Just 0x5249 ->
+            if readAt 8 (Bytes.Decode.unsignedInt32 Bytes.BE) file == Just 0x57454250 then
+                Just (webpChunks file 12 { format = WebP, width = 0, height = 0, exif = Nothing, texts = Dict.empty })
+
+            else
+                Nothing
+
         _ ->
             Nothing
 
@@ -362,6 +372,71 @@ exifSegment at length file =
 
     else
         Nothing
+
+
+{-| A WebP's chunks from `at` on. The first that says a size has the picture's.
+-}
+webpChunks : Bytes -> Int -> Parts -> Parts
+webpChunks file at found =
+    case readAt at (Bytes.Decode.map2 Tuple.pair (Bytes.Decode.unsignedInt32 Bytes.BE) (Bytes.Decode.unsignedInt32 Bytes.LE)) file of
+        Just ( kind, length ) ->
+            let
+                sized : Bytes.Decode.Decoder ( Int, Int ) -> Int -> Parts
+                sized decoder from =
+                    if found.width > 0 then
+                        found
+
+                    else
+                        case readAt (at + 8 + from) decoder file of
+                            Just ( width, height ) ->
+                                { found | width = width, height = height }
+
+                            Nothing ->
+                                found
+
+                twoBytes : Bytes.Decode.Decoder Int
+                twoBytes =
+                    Bytes.Decode.unsignedInt16 Bytes.LE
+
+                threeBytes : Bytes.Decode.Decoder Int
+                threeBytes =
+                    Bytes.Decode.map2 (\low high -> low + 65536 * high) twoBytes Bytes.Decode.unsignedInt8
+            in
+            webpChunks file
+                (at + 8 + length + modBy 2 length)
+                (case kind of
+                    -- VP8X
+                    0x56503858 ->
+                        sized (Bytes.Decode.map2 (\width height -> ( width + 1, height + 1 )) threeBytes threeBytes) 4
+
+                    -- VP8 and a space: 14 bits each, and two for a scale nothing uses.
+                    0x56503820 ->
+                        sized (Bytes.Decode.map2 (\width height -> ( modBy 16384 width, modBy 16384 height )) twoBytes twoBytes) 6
+
+                    -- VP8L: 14 bits each, one after the other.
+                    0x5650384C ->
+                        sized
+                            (Bytes.Decode.map
+                                (\sizes -> ( modBy 16384 sizes + 1, modBy 16384 (sizes // 16384) + 1 ))
+                                (Bytes.Decode.unsignedInt32 Bytes.LE)
+                            )
+                            1
+
+                    -- EXIF: the TIFF file, which some programs put a JPEG segment's start before.
+                    0x45584946 ->
+                        case exifSegment (at + 8) length file of
+                            Just exif ->
+                                { found | exif = Just exif }
+
+                            Nothing ->
+                                { found | exif = readAt (at + 8) (Bytes.Decode.bytes length) file }
+
+                    _ ->
+                        found
+                )
+
+        Nothing ->
+            found
 
 
 {-| A PNG's chunks, with this many bytes left of the file.

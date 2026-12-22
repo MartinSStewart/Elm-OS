@@ -8812,10 +8812,14 @@ tree_PictureInfo_Format put value =
         PictureInfo.Png ->
             ModelTree.variant "Png" 0 ModelTree.noChild names_PictureInfo_Format (choose_PictureInfo_Format put)
 
+        PictureInfo.WebP ->
+            ModelTree.variant "WebP" 0 ModelTree.noChild names_PictureInfo_Format (choose_PictureInfo_Format put)
+
 
 names_PictureInfo_Format =
     [ "Jpeg"
     , "Png"
+    , "WebP"
     ]
 
 
@@ -8824,8 +8828,11 @@ choose_PictureInfo_Format put i =
         0 ->
             ModelTree.apply put PictureInfo.Jpeg
 
-        _ ->
+        1 ->
             ModelTree.apply put PictureInfo.Png
+
+        _ ->
+            ModelTree.apply put PictureInfo.WebP
 
 
 tree_PictureInfo_Info put value =

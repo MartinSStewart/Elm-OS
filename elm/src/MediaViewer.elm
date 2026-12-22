@@ -1101,6 +1101,9 @@ details utcOffsetMinutes height saved =
 
                 PictureInfo.Png ->
                     "PNG"
+
+                PictureInfo.WebP ->
+                    "WebP"
     in
     Ui.viewport
         { id = UiId.MediaViewer MediaViewer.Types.DetailsViewport, viewportHeight = Units.ui height }
