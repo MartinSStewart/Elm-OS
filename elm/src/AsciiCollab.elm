@@ -887,7 +887,7 @@ view closeApp screen focused model =
                     else
                         "Disconnected (" ++ reason ++ "), trying again…"
     in
-    Ui.el
+    Ui.el2
         { pad = Ui.padXY pad pad, style = Ui.windowBorderAndFill }
         (Ui.column
             6
@@ -908,7 +908,9 @@ view closeApp screen focused model =
                 { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
                 (gridView focused cols rows model)
             ]
+            |> Ui.fixed2
         )
+        { width = Just (Coord.xRaw screen), height = Just (Coord.yRaw screen) }
 
 
 gridView : Bool -> Int -> Int -> Model -> Ui.Element UiId

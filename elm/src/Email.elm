@@ -761,9 +761,9 @@ view closeApp windowSize model =
         width =
             Coord.xRaw windowSize - 2 * windowPadding
     in
-    Ui.el
+    Ui.el2
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }
-        (case model.account of
+        ((case model.account of
             Nothing ->
                 formView closeApp width model
 
@@ -774,7 +774,10 @@ view closeApp windowSize model =
 
                     MessagePage page ->
                         messageView windowSize width model page
+         )
+            |> Ui.fixed2
         )
+        { width = Just (Coord.xRaw windowSize), height = Just (Coord.yRaw windowSize) }
 
 
 heading : String -> Ui.Element id
