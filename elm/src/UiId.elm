@@ -33,6 +33,7 @@ import Network.Types
 import News.Types
 import Paint.Types
 import Reddit.Types
+import Spreadsheet.Types
 import TicTacToe.Types
 import VectorEditor.Types
 import Weather.Types
@@ -81,6 +82,7 @@ type UiId
     | Map Map.Types.UiId
     | Wikipedia Wikipedia.Types.UiId
     | Music Music.Types.UiId
+    | Spreadsheet Spreadsheet.Types.UiId
       -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
     | UiSourceMapLine Int
       -- The `Ui.lazy` elements, which nothing clicks or focuses.
@@ -122,6 +124,7 @@ type App
     | MapApp
     | WikipediaApp
     | MusicApp
+    | SpreadsheetApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

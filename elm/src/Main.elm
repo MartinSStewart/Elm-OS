@@ -98,6 +98,8 @@ import Reddit.Types
 import Scroll
 import SeqDict exposing (SeqDict)
 import SoundVolume
+import Spreadsheet
+import Spreadsheet.Types
 import Sprite
 import SpritePictures
 import StartupSound
@@ -573,6 +575,7 @@ type alias Model =
     , map : Map.Model
     , wikipedia : Wikipedia.Model
     , music : Music.Model
+    , spreadsheet : Spreadsheet.Model
     }
 
 
@@ -623,6 +626,7 @@ allApps =
     , UiId.MapApp
     , UiId.WikipediaApp
     , UiId.MusicApp
+    , UiId.SpreadsheetApp
     ]
 
 
@@ -718,6 +722,7 @@ init =
     , map = Map.init
     , wikipedia = Wikipedia.init
     , music = Music.init
+    , spreadsheet = Spreadsheet.init
     }
 
 
@@ -2582,6 +2587,9 @@ click model id =
         UiId.Music appId ->
             elementApp (musicApp model) Clicked appId model
 
+        UiId.Spreadsheet appId ->
+            elementApp (spreadsheetApp model) Clicked appId model
+
         UiId.PowerOffButton ->
             ( { model | confirmPower = Just PowerOff }, [] )
 
@@ -2765,6 +2773,9 @@ textChanged id text model =
 
         UiId.Music appId ->
             elementApp (musicApp model) (TextChanged text) appId model
+
+        UiId.Spreadsheet appId ->
+            elementApp (spreadsheetApp model) (TextChanged text) appId model
 
         UiId.PowerOffButton ->
             ( model, [] )
@@ -2999,6 +3010,9 @@ appOf id =
 
         UiId.Music _ ->
             Just UiId.MusicApp
+
+        UiId.Spreadsheet _ ->
+            Just UiId.SpreadsheetApp
 
         UiId.UiSourceMapLine _ ->
             Nothing
@@ -4107,6 +4121,12 @@ dragSelect focus mouse position model =
             dragSelectSingleLine Music.textInputStyle focus mouse position model
 
         UiId.Music _ ->
+            model
+
+        UiId.Spreadsheet Spreadsheet.Types.FormulaBar ->
+            dragSelectSingleLine Spreadsheet.textInputStyle focus mouse position model
+
+        UiId.Spreadsheet _ ->
             model
 
         UiId.UiSourceMapLine _ ->
@@ -5275,6 +5295,9 @@ signalApp signal app model =
         UiId.MusicApp ->
             runSignal (musicApp model) signal model
 
+        UiId.SpreadsheetApp ->
+            runSignal (spreadsheetApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -6169,6 +6192,56 @@ musicApp _ =
     }
 
 
+spreadsheetApp : Model -> AppWiring Spreadsheet.Model Spreadsheet.Types.UiId Spreadsheet.OutMsg
+spreadsheetApp main_ =
+    let
+        selectCell : { cell : Int, text : String } -> Model -> ( Model, List Effect )
+        selectCell { cell, text } model =
+            let
+                uiState : Ui.Model UiId
+                uiState =
+                    model.uiState
+                        |> Ui.insertElement
+                            (UiId.Spreadsheet Spreadsheet.Types.FormulaBar)
+                            (Ui.TextInputState (TextInput.withText text))
+                        |> Ui.setFocus (Just (UiId.Spreadsheet (Spreadsheet.Types.Cell cell)))
+                        |> Ui.scrollToShow
+                            (UiId.Spreadsheet Spreadsheet.Types.Rows)
+                            (Spreadsheet.rowSpan (appUiSize UiId.SpreadsheetApp model) cell)
+            in
+            ( { model | uiState = uiState }, [] )
+    in
+    { app = UiId.SpreadsheetApp
+    , get = .spreadsheet
+    , set = \spreadsheet model -> { model | spreadsheet = spreadsheet }
+    , noOutMsg = Spreadsheet.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Spreadsheet.NoOutMsg ->
+                    ( model, [] )
+
+                Spreadsheet.KeyUsed ->
+                    ( model, [] )
+
+                Spreadsheet.Select selection ->
+                    selectCell selection model
+
+                Spreadsheet.TypeInBar text ->
+                    showText (UiId.Spreadsheet Spreadsheet.Types.FormulaBar) text model
+
+                Spreadsheet.Copy selection ->
+                    selectCell selection { model | clipboard = selection.text }
+    , handlers =
+        { onAppOpen = Spreadsheet.onAppOpen
+        , onAppClose = Spreadsheet.onAppClose
+        , onClick = Spreadsheet.onClick
+        , onKey = Spreadsheet.onKey main_.clipboard
+        , onTextInput = Spreadsheet.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, window size limits, and a view that takes the
 size of its App.
 -}
@@ -6406,6 +6479,12 @@ appConfig app model =
             { name = "Music"
             , view = \size -> Music.view model.time closeButton size model.music
             , limits = Music.limits
+            }
+
+        UiId.SpreadsheetApp ->
+            { name = "Spreadsheet"
+            , view = \size -> Spreadsheet.view closeButton size model.spreadsheet
+            , limits = Spreadsheet.limits
             }
 
 

@@ -49,6 +49,7 @@ import News.Types
 import Paint.Types
 import Reddit.Api
 import Reddit.Types
+import Spreadsheet.Types
 import Sprite
 import Sprites
 import StartupSound
@@ -6332,7 +6333,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map", "wikipedia", "music" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "screenshots", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map", "wikipedia", "music", "spreadsheet" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -6553,8 +6554,11 @@ field_Main_Model put value i =
         71 ->
             tree_Wikipedia_Model (ModelTree.Put (\x -> ModelTree.apply put { value | wikipedia = x })) value.wikipedia
 
-        _ ->
+        72 ->
             tree_Music_Model (ModelTree.Put (\x -> ModelTree.apply put { value | music = x })) value.music
+
+        _ ->
+            tree_Spreadsheet_Model (ModelTree.Put (\x -> ModelTree.apply put { value | spreadsheet = x })) value.spreadsheet
 
 
 tree_Map_Model put value =
@@ -9233,6 +9237,67 @@ field_SoundVolume_Model put value i =
             ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | gainBefore = x })) value.gainBefore
 
 
+tree_Spreadsheet_Model put value =
+    ModelTree.record [ "cells", "selected", "editing", "undo", "redo" ] (field_Spreadsheet_Model put value)
+
+
+field_Spreadsheet_Model put value i =
+    case i of
+        0 ->
+            ModelTree.dict ModelTree.int ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | cells = x })) value.cells
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | selected = x })) value.selected
+
+        2 ->
+            ModelTree.maybe (ModelTree.dict ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | editing = x })) value.editing
+
+        3 ->
+            ModelTree.list (ModelTree.dict ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | undo = x })) value.undo
+
+        _ ->
+            ModelTree.list (ModelTree.dict ModelTree.int ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | redo = x })) value.redo
+
+
+tree_Spreadsheet_Types_UiId put value =
+    case value of
+        Spreadsheet.Types.FormulaBar ->
+            ModelTree.variant "FormulaBar" 0 (args_Spreadsheet_Types_UiId put value) names_Spreadsheet_Types_UiId (choose_Spreadsheet_Types_UiId put)
+
+        Spreadsheet.Types.Cell _ ->
+            ModelTree.variant "Cell" 1 (args_Spreadsheet_Types_UiId put value) names_Spreadsheet_Types_UiId (choose_Spreadsheet_Types_UiId put)
+
+        Spreadsheet.Types.Rows ->
+            ModelTree.variant "Rows" 0 (args_Spreadsheet_Types_UiId put value) names_Spreadsheet_Types_UiId (choose_Spreadsheet_Types_UiId put)
+
+
+args_Spreadsheet_Types_UiId put value i =
+    case value of
+        Spreadsheet.Types.FormulaBar ->
+            ModelTree.noChild i
+
+        Spreadsheet.Types.Cell a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Spreadsheet.Types.Cell new))) a0
+
+        Spreadsheet.Types.Rows ->
+            ModelTree.noChild i
+
+
+names_Spreadsheet_Types_UiId =
+    [ "FormulaBar"
+    , "Rows"
+    ]
+
+
+choose_Spreadsheet_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put Spreadsheet.Types.FormulaBar
+
+        _ ->
+            ModelTree.apply put Spreadsheet.Types.Rows
+
+
 tree_Sprite_Decoration put value =
     case value of
         Sprite.Underline ->
@@ -10246,6 +10311,9 @@ tree_UiId_App put value =
         UiId.MusicApp ->
             ModelTree.variant "MusicApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.SpreadsheetApp ->
+            ModelTree.variant "SpreadsheetApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -10276,6 +10344,7 @@ names_UiId_App =
     , "MapApp"
     , "WikipediaApp"
     , "MusicApp"
+    , "SpreadsheetApp"
     ]
 
 
@@ -10362,8 +10431,11 @@ choose_UiId_App put i =
         26 ->
             ModelTree.apply put UiId.WikipediaApp
 
-        _ ->
+        27 ->
             ModelTree.apply put UiId.MusicApp
+
+        _ ->
+            ModelTree.apply put UiId.SpreadsheetApp
 
 
 tree_UiId_UiId put value =
@@ -10484,6 +10556,9 @@ tree_UiId_UiId put value =
 
         UiId.Music _ ->
             ModelTree.variant "Music" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.Spreadsheet _ ->
+            ModelTree.variant "Spreadsheet" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.UiSourceMapLine _ ->
             ModelTree.variant "UiSourceMapLine" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -10625,6 +10700,9 @@ args_UiId_UiId put value i =
 
         UiId.Music a0 ->
             tree_Music_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Music new))) a0
+
+        UiId.Spreadsheet a0 ->
+            tree_Spreadsheet_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Spreadsheet new))) a0
 
         UiId.UiSourceMapLine a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (UiId.UiSourceMapLine new))) a0
