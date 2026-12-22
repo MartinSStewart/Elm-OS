@@ -1,7 +1,9 @@
 module TicTacToeTest exposing (suite)
 
 import Expect
+import Keyboard
 import Test exposing (Test)
+import TestEvent
 import TicTacToe
 
 
@@ -38,4 +40,17 @@ suite =
             (\_ -> Expect.equal (play [ 0, 3, 1, 4, 2, 5, 8 ]) (play [ 0, 3, 1, 4, 2 ]))
         , Test.test "an unfinished game is still playing"
             (\_ -> Expect.equal (TicTacToe.status (play [ 0, 4 ])) TicTacToe.Playing)
+        , Test.test "the digits are the squares as on the number pad, and Enter starts again"
+            (\_ ->
+                let
+                    typed : List Keyboard.Key -> TicTacToe.Model
+                    typed keys =
+                        List.foldl
+                            (\key model -> TicTacToe.onKey TestEvent.event { key = key, repeat = False } model |> Tuple.first)
+                            TicTacToe.init
+                            keys
+                in
+                ( typed (List.map Keyboard.Character [ "7", "5", "3", "0" ]), typed [ Keyboard.Character "7", Keyboard.Enter ] )
+                    |> Expect.equal ( play [ 0, 4, 8 ], TicTacToe.init )
+            )
         ]

@@ -25,6 +25,7 @@ The board is a list of nine squares, top row first, each empty or holding a mark
 import App
 import Color
 import Coord exposing (Coord)
+import Keyboard
 import Sprite
 import TicTacToe.Types
 import Ui
@@ -215,9 +216,39 @@ onClick _ id model =
             ( model, NoOutMsg )
 
 
+{-| The digits are the squares, laid out as on the number pad (7 is the top left one), and
+Enter starts a new game.
+-}
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
-onKey _ _ model =
-    ( model, NoOutMsg )
+onKey event { key, repeat } model =
+    if event.ctrl || repeat then
+        ( model, NoOutMsg )
+
+    else
+        case key of
+            Keyboard.Character character ->
+                case String.toInt character |> Maybe.andThen squareOfDigit of
+                    Just i ->
+                        ( press i model, NoOutMsg )
+
+                    Nothing ->
+                        ( model, NoOutMsg )
+
+            Keyboard.Enter ->
+                ( init, NoOutMsg )
+
+            _ ->
+                ( model, NoOutMsg )
+
+
+squareOfDigit : Int -> Maybe Int
+squareOfDigit digit =
+    if digit >= 1 && digit <= 9 then
+        -- 789 are the top row, 0 to 2.
+        Just (3 * (2 - (digit - 1) // 3) + modBy 3 (digit - 1))
+
+    else
+        Nothing
 
 
 onTextInput : App.Event -> TicTacToe.Types.UiId -> String -> Model -> ( Model, OutMsg )
@@ -280,13 +311,16 @@ boardRow model row =
 squareView : Model -> Int -> Ui.Element UiId
 squareView model i =
     let
-        label =
+        ( label, color ) =
             case squareAt i model of
-                Just mark ->
-                    markName mark
+                Just X ->
+                    ( markName X, Color.linkColor )
+
+                Just O ->
+                    ( markName O, Color.codeExposedVariantsColor )
 
                 Nothing ->
-                    ""
+                    ( "", Color.textColor )
 
         -- The squares of the winning line stay lit.
         isWinning =
@@ -306,7 +340,7 @@ squareView model i =
             { size = squareSize }
             (Ui.customText
                 Sprite.Big
-                [ { text = label, color = Color.textColor, font = sans, decorations = [], link = Nothing } ]
+                [ { text = label, color = color, font = sans, decorations = [], link = Nothing } ]
             )
         )
 
