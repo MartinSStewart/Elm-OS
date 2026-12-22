@@ -4814,7 +4814,7 @@ appConfig app model =
 
         UiId.HackerNewsApp ->
             { name = "Hacker News"
-            , view = \size -> HackerNews.view model.lazyCache size model.hackerNews
+            , view = \size -> HackerNews.view closeButton model.lazyCache size model.hackerNews
             , limits =
                 { min = Coord.xy 400 300
                 , preferred = Coord.xy HackerNews.maxWindowWidth 1100
