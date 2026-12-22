@@ -1,7 +1,8 @@
 module CodeEditor.Header exposing (Exposing(..), exposing_, length, moduleDeclaration, moduleLines, withExposing)
 
 {-| The header of an Elm module, which the Code app hides and writes itself: the `module`
-line, the module's doc comment, the imports and the blank lines after them.
+line, the module's doc comment, the imports and the blank lines the formatter puts after
+them. Any more blank lines are the code's, so that Enter at the top of the code shows.
 
 These go by the text alone (no parser), a line at a time, so the code editor can ask
 every frame. `line n` gives line `n` (from 0), or `Nothing` past the last.
@@ -18,7 +19,7 @@ length line =
     case line 0 of
         Just first ->
             if isModuleLine first then
-                lengthHelper line False False 1
+                lengthHelper line False False 1 1
 
             else
                 0
@@ -32,27 +33,36 @@ isModuleLine text =
     String.startsWith "module " text || String.startsWith "port module " text || String.startsWith "effect module " text
 
 
-lengthHelper : (Int -> Maybe String) -> Bool -> Bool -> Int -> Int
-lengthHelper line inComment afterImport n =
+{-| `end` is the line after the last one that isn't blank, and `n` the line to look at.
+-}
+lengthHelper : (Int -> Maybe String) -> Bool -> Bool -> Int -> Int -> Int
+lengthHelper line inComment afterImport end n =
     case line n of
         Just text ->
             if inComment then
-                lengthHelper line (not (String.contains "-}" text)) afterImport (n + 1)
+                lengthHelper line (not (String.contains "-}" text)) afterImport (n + 1) (n + 1)
 
-            else if String.trim text == "" || String.startsWith " " text then
-                lengthHelper line False afterImport (n + 1)
+            else if String.trim text == "" then
+                lengthHelper line False afterImport end (n + 1)
+
+            else if String.startsWith " " text && n == end then
+                lengthHelper line False afterImport (n + 1) (n + 1)
 
             else if String.startsWith "import " text then
-                lengthHelper line False True (n + 1)
+                lengthHelper line False True (n + 1) (n + 1)
 
             else if String.startsWith "{-" text && not afterImport then
-                lengthHelper line (not (String.contains "-}" (String.dropLeft 2 text))) afterImport (n + 1)
+                lengthHelper line (not (String.contains "-}" (String.dropLeft 2 text))) afterImport (n + 1) (n + 1)
+
+            else if String.startsWith "--" text then
+                -- The formatter puts three blank lines before a comment.
+                min n (end + 3)
 
             else
-                n
+                min n (end + 2)
 
         Nothing ->
-            n
+            min n (end + 2)
 
 
 {-| How many lines the `module` line takes (it goes on over the indented lines after it),

@@ -77,6 +77,16 @@ suite =
                 CodeEditor.Header.length (lineOf "module A exposing\n    ( a\n    )\n\n{-| Docs\n\nmore\n-}\n\nimport B\nimport C\n\n\n{-| a's docs\n-}\na =\n    1\n")
                     |> Expect.equal 13
             )
+        , Test.test "blank lines past the two after the imports are the code's"
+            (\_ ->
+                CodeEditor.Header.length (lineOf "module A exposing (a)\n\nimport B\n\n\n\n\na =\n    1\n")
+                    |> Expect.equal 5
+            )
+        , Test.test "an indented line after the blank lines is the code's"
+            (\_ ->
+                CodeEditor.Header.length (lineOf "module A exposing (a)\n\nimport B\n\n\n    x\na =\n    1\n")
+                    |> Expect.equal 5
+            )
         , Test.test "exposing another list"
             (\_ ->
                 CodeEditor.Header.withExposing [ ( "a", False ), ( "T", True ) ] "module A exposing\n    ( a\n    )\n\nimport B\n"
