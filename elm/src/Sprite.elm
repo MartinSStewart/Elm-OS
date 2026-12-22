@@ -37,6 +37,7 @@ module Sprite exposing
     , textSize
     , toDevice
     , triangle
+    , wholeSprite
     , withoutSpecks
     , wrap
     , wrapLines
@@ -823,6 +824,28 @@ rectangle color clip position size =
         ( 2, 2 )
         ( 4, 4 )
         |> fromSprite Sprites.Solid
+
+
+{-| A whole sprite's fill in one colour, with its top left corner at `position`, the size of
+its 1x picture. Made in UI pixels, so on a 2x screen it shows the 2x picture.
+-}
+wholeSprite : Color -> Sprites.Name -> Coord units -> List (Triangle units)
+wholeSprite color name position =
+    let
+        { width, height } =
+            Sprites.get 1 name
+
+        ( left, top ) =
+            Coord.toTuple position
+    in
+    clippedSprite
+        color
+        { left = left, right = left + width, top = top, bottom = top + height }
+        ( left, top )
+        ( width, height )
+        ( 0, 0 )
+        ( width, height )
+        |> fromSprite name
 
 
 {-| The dot grid tile (elm/assets/Sprites/dot-grid.1x.webp), all of it, in its pixels.

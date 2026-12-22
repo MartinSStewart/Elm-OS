@@ -149,8 +149,41 @@ choose_AsciiCollab_Connection put i =
             ModelTree.apply put AsciiCollab.Connected
 
 
+tree_AsciiCollab_Hovered put value =
+    case value of
+        AsciiCollab.HoveringNothing ->
+            ModelTree.variant "HoveringNothing" 0 (args_AsciiCollab_Hovered put value) names_AsciiCollab_Hovered (choose_AsciiCollab_Hovered put)
+
+        AsciiCollab.HoveringGrid _ ->
+            ModelTree.variant "HoveringGrid" 1 (args_AsciiCollab_Hovered put value) names_AsciiCollab_Hovered (choose_AsciiCollab_Hovered put)
+
+        AsciiCollab.HoveringUser _ ->
+            ModelTree.variant "HoveringUser" 1 (args_AsciiCollab_Hovered put value) names_AsciiCollab_Hovered (choose_AsciiCollab_Hovered put)
+
+
+args_AsciiCollab_Hovered put value i =
+    case value of
+        AsciiCollab.HoveringNothing ->
+            ModelTree.noChild i
+
+        AsciiCollab.HoveringGrid a0 ->
+            tree_Coord_Coord (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.HoveringGrid new))) a0
+
+        AsciiCollab.HoveringUser a0 ->
+            tree_AsciiCollab_Types_UserId (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.HoveringUser new))) a0
+
+
+names_AsciiCollab_Hovered =
+    [ "HoveringNothing"
+    ]
+
+
+choose_AsciiCollab_Hovered put _ =
+    ModelTree.apply put AsciiCollab.HoveringNothing
+
+
 tree_AsciiCollab_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "appVersion", "nextSeq", "unacked", "state", "cursor", "lineStart", "viewPoint", "scrollRemainder", "pendingChanges", "now", "lastUndoPoint", "lastSent" ] (field_AsciiCollab_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "appVersion", "nextSeq", "unacked", "state", "cursor", "viewPoint", "zoom", "tool", "leftButton", "middleButton", "lastLeftUp", "hovered", "contextMenu", "highlightedAt", "notifyMe", "pendingChanges", "now", "lastUndoPoint", "lastSent" ] (field_AsciiCollab_Model put value)
 
 
 field_AsciiCollab_Model put value i =
@@ -171,34 +204,120 @@ field_AsciiCollab_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nextSeq = x })) value.nextSeq
 
         5 ->
-            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "seq", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | seq = x1 })) value1.seq ), ( "data", \() -> ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | data = x1 })) value1.data ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | unacked = x })) value.unacked
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "seq", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | seq = x1 })) value1.seq ), ( "data", \() -> ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | data = x1 })) value1.data ), ( "sentAt", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | sentAt = x1 })) value1.sentAt ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | unacked = x })) value.unacked
 
         6 ->
             tree_AsciiCollab_State (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
 
         7 ->
-            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | cursor = x })) value.cursor
+            tree_AsciiCollab_Cursor_Cursor (ModelTree.Put (\x -> ModelTree.apply put { value | cursor = x })) value.cursor
 
         8 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lineStart = x })) value.lineStart
+            (\put1 value1 -> ModelTree.fields [ ( "x", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | x = x1 })) value1.x ), ( "y", \() -> ModelTree.float (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | y = x1 })) value1.y ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | viewPoint = x })) value.viewPoint
 
         9 ->
-            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | viewPoint = x })) value.viewPoint
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | zoom = x })) value.zoom
 
         10 ->
-            ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | scrollRemainder = x })) value.scrollRemainder
+            tree_AsciiCollab_Types_Tool (ModelTree.Put (\x -> ModelTree.apply put { value | tool = x })) value.tool
 
         11 ->
-            ModelTree.list tree_AsciiCollab_Types_LocalChange (ModelTree.Put (\x -> ModelTree.apply put { value | pendingChanges = x })) value.pendingChanges
+            ModelTree.maybe tree_AsciiCollab_Press (ModelTree.Put (\x -> ModelTree.apply put { value | leftButton = x })) value.leftButton
 
         12 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | now = x })) value.now
+            ModelTree.maybe tree_AsciiCollab_Press (ModelTree.Put (\x -> ModelTree.apply put { value | middleButton = x })) value.middleButton
 
         13 ->
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "at", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ), ( "position", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | position = x1 })) value1.position ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | lastLeftUp = x })) value.lastLeftUp
+
+        14 ->
+            tree_AsciiCollab_Hovered (ModelTree.Put (\x -> ModelTree.apply put { value | hovered = x })) value.hovered
+
+        15 ->
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "userId", \() -> tree_AsciiCollab_Types_UserId (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | userId = x1 })) value1.userId ), ( "at", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | contextMenu = x })) value.contextMenu
+
+        16 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | highlightedAt = x })) value.highlightedAt
+
+        17 ->
+            tree_AsciiCollab_NotifyMe (ModelTree.Put (\x -> ModelTree.apply put { value | notifyMe = x })) value.notifyMe
+
+        18 ->
+            ModelTree.list tree_AsciiCollab_Types_LocalChange (ModelTree.Put (\x -> ModelTree.apply put { value | pendingChanges = x })) value.pendingChanges
+
+        19 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | now = x })) value.now
+
+        20 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastUndoPoint = x })) value.lastUndoPoint
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastSent = x })) value.lastSent
+
+
+tree_AsciiCollab_NotifyMe put value =
+    case value of
+        AsciiCollab.NotShown ->
+            ModelTree.variant "NotShown" 0 (args_AsciiCollab_NotifyMe put value) names_AsciiCollab_NotifyMe (choose_AsciiCollab_NotifyMe put)
+
+        AsciiCollab.Form _ ->
+            ModelTree.variant "Form" 1 (args_AsciiCollab_NotifyMe put value) names_AsciiCollab_NotifyMe (choose_AsciiCollab_NotifyMe put)
+
+        AsciiCollab.Confirmed ->
+            ModelTree.variant "Confirmed" 0 (args_AsciiCollab_NotifyMe put value) names_AsciiCollab_NotifyMe (choose_AsciiCollab_NotifyMe put)
+
+        AsciiCollab.SubmitFailed ->
+            ModelTree.variant "SubmitFailed" 0 (args_AsciiCollab_NotifyMe put value) names_AsciiCollab_NotifyMe (choose_AsciiCollab_NotifyMe put)
+
+
+args_AsciiCollab_NotifyMe put value i =
+    case value of
+        AsciiCollab.NotShown ->
+            ModelTree.noChild i
+
+        AsciiCollab.Form a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "status", \() -> tree_AsciiCollab_SubmitStatus (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | status = x1 })) value1.status ), ( "email", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | email = x1 })) value1.email ), ( "frequency", \() -> ModelTree.maybe tree_AsciiCollab_Types_Frequency (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | frequency = x1 })) value1.frequency ) ]) (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Form new))) a0
+
+        AsciiCollab.Confirmed ->
+            ModelTree.noChild i
+
+        AsciiCollab.SubmitFailed ->
+            ModelTree.noChild i
+
+
+names_AsciiCollab_NotifyMe =
+    [ "NotShown"
+    , "Confirmed"
+    , "SubmitFailed"
+    ]
+
+
+choose_AsciiCollab_NotifyMe put i =
+    case i of
+        0 ->
+            ModelTree.apply put AsciiCollab.NotShown
+
+        1 ->
+            ModelTree.apply put AsciiCollab.Confirmed
+
+        _ ->
+            ModelTree.apply put AsciiCollab.SubmitFailed
+
+
+tree_AsciiCollab_Press put value =
+    ModelTree.record [ "start", "startCharacter", "current" ] (field_AsciiCollab_Press put value)
+
+
+field_AsciiCollab_Press put value i =
+    case i of
+        0 ->
+            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | start = x })) value.start
+
+        1 ->
+            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | startCharacter = x })) value.startCharacter
+
+        _ ->
+            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | current = x })) value.current
 
 
 tree_AsciiCollab_State put value =
@@ -226,6 +345,60 @@ names_AsciiCollab_State =
 
 choose_AsciiCollab_State put _ =
     ModelTree.apply put AsciiCollab.NotLoaded
+
+
+tree_AsciiCollab_SubmitStatus put value =
+    case value of
+        AsciiCollab.Editing ->
+            ModelTree.variant "Editing" 0 ModelTree.noChild names_AsciiCollab_SubmitStatus (choose_AsciiCollab_SubmitStatus put)
+
+        AsciiCollab.EditingWithError ->
+            ModelTree.variant "EditingWithError" 0 ModelTree.noChild names_AsciiCollab_SubmitStatus (choose_AsciiCollab_SubmitStatus put)
+
+        AsciiCollab.SendingToBackend ->
+            ModelTree.variant "SendingToBackend" 0 ModelTree.noChild names_AsciiCollab_SubmitStatus (choose_AsciiCollab_SubmitStatus put)
+
+        AsciiCollab.WaitingOnConfirmation ->
+            ModelTree.variant "WaitingOnConfirmation" 0 ModelTree.noChild names_AsciiCollab_SubmitStatus (choose_AsciiCollab_SubmitStatus put)
+
+
+names_AsciiCollab_SubmitStatus =
+    [ "Editing"
+    , "EditingWithError"
+    , "SendingToBackend"
+    , "WaitingOnConfirmation"
+    ]
+
+
+choose_AsciiCollab_SubmitStatus put i =
+    case i of
+        0 ->
+            ModelTree.apply put AsciiCollab.Editing
+
+        1 ->
+            ModelTree.apply put AsciiCollab.EditingWithError
+
+        2 ->
+            ModelTree.apply put AsciiCollab.SendingToBackend
+
+        _ ->
+            ModelTree.apply put AsciiCollab.WaitingOnConfirmation
+
+
+tree_AsciiCollab_Cursor_Cursor put value =
+    ModelTree.record [ "position", "startingColumn", "size" ] (field_AsciiCollab_Cursor_Cursor put value)
+
+
+field_AsciiCollab_Cursor_Cursor put value i =
+    case i of
+        0 ->
+            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
+
+        1 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | startingColumn = x })) value.startingColumn
+
+        _ ->
+            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | size = x })) value.size
 
 
 tree_AsciiCollab_LocalGrid_LocalGrid put value =
@@ -350,6 +523,51 @@ args_AsciiCollab_Types_ClientChange put value i =
 
                 _ ->
                     ModelTree.list (ModelTree.tuple2 tree_Coord_Coord tree_AsciiCollab_Types_Cell) (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ViewBoundsChange a0 new))) a1
+
+
+tree_AsciiCollab_Types_Frequency put value =
+    case value of
+        AsciiCollab.Types.Every3Hours ->
+            ModelTree.variant "Every3Hours" 0 ModelTree.noChild names_AsciiCollab_Types_Frequency (choose_AsciiCollab_Types_Frequency put)
+
+        AsciiCollab.Types.Every12Hours ->
+            ModelTree.variant "Every12Hours" 0 ModelTree.noChild names_AsciiCollab_Types_Frequency (choose_AsciiCollab_Types_Frequency put)
+
+        AsciiCollab.Types.Daily ->
+            ModelTree.variant "Daily" 0 ModelTree.noChild names_AsciiCollab_Types_Frequency (choose_AsciiCollab_Types_Frequency put)
+
+        AsciiCollab.Types.Weekly ->
+            ModelTree.variant "Weekly" 0 ModelTree.noChild names_AsciiCollab_Types_Frequency (choose_AsciiCollab_Types_Frequency put)
+
+        AsciiCollab.Types.Monthly ->
+            ModelTree.variant "Monthly" 0 ModelTree.noChild names_AsciiCollab_Types_Frequency (choose_AsciiCollab_Types_Frequency put)
+
+
+names_AsciiCollab_Types_Frequency =
+    [ "Every3Hours"
+    , "Every12Hours"
+    , "Daily"
+    , "Weekly"
+    , "Monthly"
+    ]
+
+
+choose_AsciiCollab_Types_Frequency put i =
+    case i of
+        0 ->
+            ModelTree.apply put AsciiCollab.Types.Every3Hours
+
+        1 ->
+            ModelTree.apply put AsciiCollab.Types.Every12Hours
+
+        2 ->
+            ModelTree.apply put AsciiCollab.Types.Daily
+
+        3 ->
+            ModelTree.apply put AsciiCollab.Types.Weekly
+
+        _ ->
+            ModelTree.apply put AsciiCollab.Types.Monthly
 
 
 tree_AsciiCollab_Types_Grid put value =
@@ -512,18 +730,151 @@ args_AsciiCollab_Types_ServerChange put value i =
             tree_AsciiCollab_Types_UserId (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ServerToggleUserVisibilityForAll new))) a0
 
 
+tree_AsciiCollab_Types_Tool put value =
+    case value of
+        AsciiCollab.Types.DragTool ->
+            ModelTree.variant "DragTool" 0 ModelTree.noChild names_AsciiCollab_Types_Tool (choose_AsciiCollab_Types_Tool put)
+
+        AsciiCollab.Types.SelectTool ->
+            ModelTree.variant "SelectTool" 0 ModelTree.noChild names_AsciiCollab_Types_Tool (choose_AsciiCollab_Types_Tool put)
+
+        AsciiCollab.Types.HighlightTool ->
+            ModelTree.variant "HighlightTool" 0 ModelTree.noChild names_AsciiCollab_Types_Tool (choose_AsciiCollab_Types_Tool put)
+
+
+names_AsciiCollab_Types_Tool =
+    [ "DragTool"
+    , "SelectTool"
+    , "HighlightTool"
+    ]
+
+
+choose_AsciiCollab_Types_Tool put i =
+    case i of
+        0 ->
+            ModelTree.apply put AsciiCollab.Types.DragTool
+
+        1 ->
+            ModelTree.apply put AsciiCollab.Types.SelectTool
+
+        _ ->
+            ModelTree.apply put AsciiCollab.Types.HighlightTool
+
+
 tree_AsciiCollab_Types_UiId put value =
     case value of
         AsciiCollab.Types.GridArea ->
-            ModelTree.variant "GridArea" 0 ModelTree.noChild names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+            ModelTree.variant "GridArea" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
 
-        AsciiCollab.Types.StartButton ->
-            ModelTree.variant "StartButton" 0 ModelTree.noChild names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+        AsciiCollab.Types.ZoomButton _ ->
+            ModelTree.variant "ZoomButton" 1 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.ToolButton _ ->
+            ModelTree.variant "ToolButton" 1 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.UndoButton ->
+            ModelTree.variant "UndoButton" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.RedoButton ->
+            ModelTree.variant "RedoButton" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.CopyButton ->
+            ModelTree.variant "CopyButton" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.CutButton ->
+            ModelTree.variant "CutButton" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.YouTag ->
+            ModelTree.variant "YouTag" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.UnhideButton _ ->
+            ModelTree.variant "UnhideButton" 1 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.HideButton _ ->
+            ModelTree.variant "HideButton" 1 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.NotifyBackdrop ->
+            ModelTree.variant "NotifyBackdrop" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.NotifyForm ->
+            ModelTree.variant "NotifyForm" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.EmailInput ->
+            ModelTree.variant "EmailInput" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.FrequencyButton _ ->
+            ModelTree.variant "FrequencyButton" 1 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.SubmitButton ->
+            ModelTree.variant "SubmitButton" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+        AsciiCollab.Types.CancelButton ->
+            ModelTree.variant "CancelButton" 0 (args_AsciiCollab_Types_UiId put value) names_AsciiCollab_Types_UiId (choose_AsciiCollab_Types_UiId put)
+
+
+args_AsciiCollab_Types_UiId put value i =
+    case value of
+        AsciiCollab.Types.GridArea ->
+            ModelTree.noChild i
+
+        AsciiCollab.Types.ZoomButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ZoomButton new))) a0
+
+        AsciiCollab.Types.ToolButton a0 ->
+            tree_AsciiCollab_Types_Tool (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.ToolButton new))) a0
+
+        AsciiCollab.Types.UndoButton ->
+            ModelTree.noChild i
+
+        AsciiCollab.Types.RedoButton ->
+            ModelTree.noChild i
+
+        AsciiCollab.Types.CopyButton ->
+            ModelTree.noChild i
+
+        AsciiCollab.Types.CutButton ->
+            ModelTree.noChild i
+
+        AsciiCollab.Types.YouTag ->
+            ModelTree.noChild i
+
+        AsciiCollab.Types.UnhideButton a0 ->
+            tree_AsciiCollab_Types_UserId (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.UnhideButton new))) a0
+
+        AsciiCollab.Types.HideButton a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "userId", \() -> tree_AsciiCollab_Types_UserId (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | userId = x1 })) value1.userId ), ( "at", \() -> tree_Coord_Coord (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | at = x1 })) value1.at ) ]) (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.HideButton new))) a0
+
+        AsciiCollab.Types.NotifyBackdrop ->
+            ModelTree.noChild i
+
+        AsciiCollab.Types.NotifyForm ->
+            ModelTree.noChild i
+
+        AsciiCollab.Types.EmailInput ->
+            ModelTree.noChild i
+
+        AsciiCollab.Types.FrequencyButton a0 ->
+            tree_AsciiCollab_Types_Frequency (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.FrequencyButton new))) a0
+
+        AsciiCollab.Types.SubmitButton ->
+            ModelTree.noChild i
+
+        AsciiCollab.Types.CancelButton ->
+            ModelTree.noChild i
 
 
 names_AsciiCollab_Types_UiId =
     [ "GridArea"
-    , "StartButton"
+    , "UndoButton"
+    , "RedoButton"
+    , "CopyButton"
+    , "CutButton"
+    , "YouTag"
+    , "NotifyBackdrop"
+    , "NotifyForm"
+    , "EmailInput"
+    , "SubmitButton"
+    , "CancelButton"
     ]
 
 
@@ -532,8 +883,35 @@ choose_AsciiCollab_Types_UiId put i =
         0 ->
             ModelTree.apply put AsciiCollab.Types.GridArea
 
+        1 ->
+            ModelTree.apply put AsciiCollab.Types.UndoButton
+
+        2 ->
+            ModelTree.apply put AsciiCollab.Types.RedoButton
+
+        3 ->
+            ModelTree.apply put AsciiCollab.Types.CopyButton
+
+        4 ->
+            ModelTree.apply put AsciiCollab.Types.CutButton
+
+        5 ->
+            ModelTree.apply put AsciiCollab.Types.YouTag
+
+        6 ->
+            ModelTree.apply put AsciiCollab.Types.NotifyBackdrop
+
+        7 ->
+            ModelTree.apply put AsciiCollab.Types.NotifyForm
+
+        8 ->
+            ModelTree.apply put AsciiCollab.Types.EmailInput
+
+        9 ->
+            ModelTree.apply put AsciiCollab.Types.SubmitButton
+
         _ ->
-            ModelTree.apply put AsciiCollab.Types.StartButton
+            ModelTree.apply put AsciiCollab.Types.CancelButton
 
 
 tree_AsciiCollab_Types_UserId put value =
@@ -10547,6 +10925,21 @@ tree_Sprites_Name put value =
         Sprites.Solid ->
             ModelTree.variant "Solid" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
 
+        Sprites.IconDrag ->
+            ModelTree.variant "IconDrag" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.IconUndo ->
+            ModelTree.variant "IconUndo" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.IconRedo ->
+            ModelTree.variant "IconRedo" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.IconCopy ->
+            ModelTree.variant "IconCopy" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
+        Sprites.IconCut ->
+            ModelTree.variant "IconCut" 0 ModelTree.noChild names_Sprites_Name (choose_Sprites_Name put)
+
 
 names_Sprites_Name =
     [ "CursorArrow"
@@ -10562,6 +10955,11 @@ names_Sprites_Name =
     , "CursorWait"
     , "DotGrid"
     , "Solid"
+    , "IconDrag"
+    , "IconUndo"
+    , "IconRedo"
+    , "IconCopy"
+    , "IconCut"
     ]
 
 
@@ -10603,8 +11001,23 @@ choose_Sprites_Name put i =
         11 ->
             ModelTree.apply put Sprites.DotGrid
 
-        _ ->
+        12 ->
             ModelTree.apply put Sprites.Solid
+
+        13 ->
+            ModelTree.apply put Sprites.IconDrag
+
+        14 ->
+            ModelTree.apply put Sprites.IconUndo
+
+        15 ->
+            ModelTree.apply put Sprites.IconRedo
+
+        16 ->
+            ModelTree.apply put Sprites.IconCopy
+
+        _ ->
+            ModelTree.apply put Sprites.IconCut
 
 
 tree_StartupSound_Model put value =

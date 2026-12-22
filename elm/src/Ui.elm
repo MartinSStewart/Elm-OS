@@ -60,6 +60,7 @@ module Ui exposing
     , hoverIdOnly
     , image
     , inFront
+    , inFrontClipped
     , init
     , insertElement
     , lazy2
@@ -1855,6 +1856,14 @@ inFront inFront2 =
                 inFront2
         }
         inFront2
+
+
+{-| `inFront`, exactly this big whatever is in it: what goes past its edges is cut off, so it
+can show a part of something bigger, such as a canvas that is dragged around.
+-}
+inFrontClipped : Coord Units.UiPixels -> List ( Coord Units.UiPixels, Element id ) -> Element id
+inFrontClipped size2 children =
+    InFront { cachedSize = size2 } children
 
 
 viewport : { id : id, viewportHeight : Quantity Int Units.UiPixels } -> Element id -> Element id

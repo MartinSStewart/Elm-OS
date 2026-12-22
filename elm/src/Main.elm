@@ -1829,7 +1829,7 @@ step event unnoted =
                 modelOld =
                     model
 
-                model2 =
+                ( model2, asciiEffects ) =
                     dragScreenshot model { model | mouse = Coord.xy x y }
                         |> dragZoom model
                         |> paintStroke model
@@ -1839,16 +1839,17 @@ step event unnoted =
                         |> seekMidi
                         |> seekRecording
                         |> vectorEditorMoved model
+                        |> asciiCollabMoved model
             in
             case ( model2.selectingText, model2.uiState.focus ) of
                 ( True, Just focus ) ->
                     case findInput focus modelOld of
                         Just ( display, Ui.TextInputType { position } ) ->
                             -- The mouse in that display's UI pixels, even once it has left it.
-                            ( dragSelect focus (uiMouseOn display model2.mouse) position model2, [] )
+                            ( dragSelect focus (uiMouseOn display model2.mouse) position model2, asciiEffects )
 
                         Just ( _, Ui.ButtonType _ ) ->
-                            ( model2, [] )
+                            ( model2, asciiEffects )
 
                         Just ( display, Ui.ViewportType viewport ) ->
                             ( { model2
@@ -1859,14 +1860,14 @@ step event unnoted =
                                         viewport
                                         model2.uiState
                               }
-                            , []
+                            , asciiEffects
                             )
 
                         Nothing ->
-                            ( model2, [] )
+                            ( model2, asciiEffects )
 
                 _ ->
-                    ( model2, [] )
+                    ( model2, asciiEffects )
 
         Button 0 True ->
             let
@@ -2021,18 +2022,7 @@ step event unnoted =
                             }
 
                     ( UiId.AsciiCollab AsciiCollab.Types.GridArea, { relativePositionToUi } ) :: _ ->
-                        ( { model
-                            | asciiCollab =
-                                AsciiCollab.clickGrid
-                                    (Coord.minus relativePositionToUi cursor)
-                                    model.asciiCollab
-                            , uiState =
-                                Ui.setFocus
-                                    (Just (UiId.AsciiCollab AsciiCollab.Types.GridArea))
-                                    model.uiState
-                          }
-                        , []
-                        )
+                        pressAsciiCollab AsciiCollab.mouseDown (Coord.minus relativePositionToUi cursor) model
 
                     ( UiId.HackerNews HackerNews.Types.CommentLink, { relativePositionToUi, ui } ) :: _ ->
                         case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
@@ -2216,26 +2206,28 @@ step event unnoted =
             let
                 ( lichess, lichessEffects ) =
                     Lichess.mouseUp model.lichess
+
+                ( model2, asciiEffects ) =
+                    releaseAsciiCollab AsciiCollab.mouseUp
+                        { model
+                            | pressed = False
+                            , selectingText = False
+                            , uiState = Ui.onMouseUp model.uiState
+                            , mediaViewer = MediaViewer.stopDragging model.mediaViewer |> MediaViewer.stopSeeking
+                            , pictureZoom = PictureZoom.release model.pictureZoom
+                            , paint = Paint.endStroke model.paint
+                            , gameBoy = GameBoy.endDrag model.gameBoy
+                            , map = Map.endDrag model.map
+                            , midiViewer = MidiViewer.stopSeeking model.midiViewer
+                            , vectorEditor =
+                                VectorEditor.mouseUp
+                                    (appUiSize UiId.VectorEditorApp model)
+                                    { ctrl = model.ctrl, shift = model.shift }
+                                    model.vectorEditor
+                            , lichess = lichess
+                        }
             in
-            ( { model
-                | pressed = False
-                , selectingText = False
-                , uiState = Ui.onMouseUp model.uiState
-                , mediaViewer = MediaViewer.stopDragging model.mediaViewer |> MediaViewer.stopSeeking
-                , pictureZoom = PictureZoom.release model.pictureZoom
-                , paint = Paint.endStroke model.paint
-                , gameBoy = GameBoy.endDrag model.gameBoy
-                , map = Map.endDrag model.map
-                , midiViewer = MidiViewer.stopSeeking model.midiViewer
-                , vectorEditor =
-                    VectorEditor.mouseUp
-                        (appUiSize UiId.VectorEditorApp model)
-                        { ctrl = model.ctrl, shift = model.shift }
-                        model.vectorEditor
-                , lichess = lichess
-              }
-            , lichessEffects
-            )
+            ( model2, lichessEffects ++ asciiEffects )
 
         Button 1 True ->
             if model.showAppList then
@@ -2248,10 +2240,16 @@ step event unnoted =
                         ( { model | paint = paint }, [] )
 
                     Nothing ->
-                        ( { model | pressed = True }, [] )
+                        case asciiCollabUnderMouse model of
+                            Just ( AsciiCollab.Types.GridArea, position ) ->
+                                -- The right button on ascii-collab's grid asks who wrote what is there.
+                                pressAsciiCollab AsciiCollab.rightMouseDown position model
+
+                            _ ->
+                                ( { model | pressed = True }, [] )
 
         Button 2 True ->
-            -- The middle button over the paint canvas moves it with the mouse.
+            -- The middle button over the paint canvas, or ascii-collab's grid, moves it with the mouse.
             case ( paintCanvasUnderMouse model, vectorCanvasUnderMouse model ) of
                 ( Just _, _ ) ->
                     ( { model | paint = Paint.startPan model.paint }, [] )
@@ -2260,15 +2258,19 @@ step event unnoted =
                     ( { model | vectorEditor = VectorEditor.startPan model.vectorEditor }, [] )
 
                 ( Nothing, Nothing ) ->
-                    ( model, [] )
+                    case asciiCollabUnderMouse model of
+                        Just ( AsciiCollab.Types.GridArea, position ) ->
+                            pressAsciiCollab AsciiCollab.middleMouseDown position model
+
+                        _ ->
+                            ( model, [] )
 
         Button 2 False ->
-            ( { model
-                | paint = Paint.endPan model.paint
-                , vectorEditor = VectorEditor.endPan model.vectorEditor
-              }
-            , []
-            )
+            releaseAsciiCollab AsciiCollab.middleMouseUp
+                { model
+                    | paint = Paint.endPan model.paint
+                    , vectorEditor = VectorEditor.endPan model.vectorEditor
+                }
 
         Button _ down ->
             ( { model | pressed = down }, [] )
@@ -4621,6 +4623,9 @@ cursorShape model uis =
                             -- A click zooms it.
                             Cursor.Pointer
 
+                        ( UiId.AsciiCollab AsciiCollab.Types.GridArea, _ ) :: _ ->
+                            AsciiCollab.mouseCursor (appUiSize UiId.AsciiCollabApp model) model.asciiCollab
+
                         _ ->
                             Ui.cursorAt model.uiState mouse ui
 
@@ -5384,6 +5389,72 @@ vectorCanvasUnderMouse model =
             Nothing
 
 
+{-| Which of ascii-collab's elements the mouse is over, and where on it.
+-}
+asciiCollabUnderMouse : Model -> Maybe ( AsciiCollab.Types.UiId, Coord Units.UiPixels )
+asciiCollabUnderMouse model =
+    -- Not while it's closed: this lays out every window.
+    if appIsOpen UiId.AsciiCollabApp model then
+        case hover model of
+            ( UiId.AsciiCollab id, { relativePositionToUi } ) :: _ ->
+                Just ( id, Coord.minus relativePositionToUi (uiMouse model) )
+
+            _ ->
+                Nothing
+
+    else
+        Nothing
+
+
+{-| A mouse button went down on ascii-collab's grid, here on it.
+-}
+pressAsciiCollab :
+    (App.Event -> Coord Units.UiPixels -> AsciiCollab.Model -> AsciiCollab.Model)
+    -> Coord Units.UiPixels
+    -> Model
+    -> ( Model, List Effect )
+pressAsciiCollab press position model =
+    focusOn
+        (Just (UiId.AsciiCollab AsciiCollab.Types.GridArea))
+        { model | asciiCollab = press (appEvent UiId.AsciiCollabApp model) position model.asciiCollab }
+
+
+{-| A mouse button went up, wherever the mouse is.
+-}
+releaseAsciiCollab :
+    (App.Event -> AsciiCollab.Model -> ( AsciiCollab.Model, AsciiCollab.OutMsg ))
+    -> Model
+    -> ( Model, List Effect )
+releaseAsciiCollab release model =
+    let
+        ( asciiCollab, outMsg ) =
+            release (appEvent UiId.AsciiCollabApp model) model.asciiCollab
+    in
+    (asciiCollabApp model).perform outMsg { model | asciiCollab = asciiCollab }
+
+
+{-| The mouse moved from where `before` has it to where `after` has it.
+-}
+asciiCollabMoved : Model -> Model -> ( Model, List Effect )
+asciiCollabMoved before after =
+    if appIsOpen UiId.AsciiCollabApp after then
+        let
+            display : Display
+            display =
+                displayOf UiId.AsciiCollabApp after
+        in
+        AsciiCollab.mouseMoved
+            (appEvent UiId.AsciiCollabApp after)
+            { over = asciiCollabUnderMouse after
+            , by = Coord.minus (uiMouseOn display before.mouse) (uiMouseOn display after.mouse)
+            }
+            after.asciiCollab
+            |> Tuple.mapFirst (\asciiCollab -> { after | asciiCollab = asciiCollab })
+
+    else
+        ( after, [] )
+
+
 {-| The mouse moved from where `before` has it to where `after` has it: a map being
 dragged follows it.
 -}
@@ -5511,28 +5582,12 @@ wheelClickPixels =
 
 scrollUnderMouseOutsideViewer : Scroll.By -> Model -> ( Model, List Effect )
 scrollUnderMouseOutsideViewer scrollBy model =
-    case List.filter (\( id, _ ) -> id == UiId.AsciiCollab AsciiCollab.Types.GridArea) (hover model) of
-        _ :: _ ->
-            (case scrollBy of
-                Scroll.WheelClicks clicks ->
-                    AsciiCollab.wheel (appUiSize UiId.AsciiCollabApp model) model.shift clicks model.asciiCollab
-
-                Scroll.ScrollPixels pixels ->
-                    AsciiCollab.scrollPixels (appUiSize UiId.AsciiCollabApp model) (Quantity.unwrap pixels) model.asciiCollab
-
-                Scroll.Momentum _ ->
-                    -- the grid moves a whole row at a time, so it doesn't glide
-                    ( model.asciiCollab, [] )
-            )
-                |> Tuple.mapFirst (\a -> { model | asciiCollab = a })
+    case List.filter (\( _, { ui } ) -> Ui.scrolls ui) (hover model) of
+        ( id, { ui } ) :: _ ->
+            ( { model | uiState = Ui.onWheel id scrollBy ui model.uiState }, [] )
 
         [] ->
-            case List.filter (\( _, { ui } ) -> Ui.scrolls ui) (hover model) of
-                ( id, { ui } ) :: _ ->
-                    ( { model | uiState = Ui.onWheel id scrollBy ui model.uiState }, [] )
-
-                _ ->
-                    ( model, [] )
+            ( model, [] )
 
 
 {-| What is under the mouse, innermost first.
@@ -6316,7 +6371,7 @@ webViewerApp _ =
 
 
 asciiCollabApp : Model -> AppWiring AsciiCollab.Model AsciiCollab.Types.UiId AsciiCollab.OutMsg
-asciiCollabApp _ =
+asciiCollabApp main_ =
     { app = UiId.AsciiCollabApp
     , get = .asciiCollab
     , set = \asciiCollab model -> { model | asciiCollab = asciiCollab }
@@ -6329,11 +6384,23 @@ asciiCollabApp _ =
 
                 AsciiCollab.Host effects ->
                     ( model, effects )
+
+                AsciiCollab.FocusGrid effects ->
+                    focusOn (Just (UiId.AsciiCollab AsciiCollab.Types.GridArea)) model |> Tuple.mapSecond (\_ -> effects)
+
+                AsciiCollab.Copy text ->
+                    ( { model | clipboard = text }, [] )
+
+                AsciiCollab.OpenPage url ->
+                    openInWebViewer url model
+
+                AsciiCollab.FocusEmail ->
+                    showText (UiId.AsciiCollab AsciiCollab.Types.EmailInput) "" model
     , handlers =
         { onAppOpen = AsciiCollab.onAppOpen
         , onAppClose = AsciiCollab.onAppClose
         , onClick = AsciiCollab.onClick
-        , onKey = AsciiCollab.onKey
+        , onKey = AsciiCollab.onKey main_.clipboard
         , onTextInput = AsciiCollab.onTextInput
         }
     }
@@ -7182,8 +7249,16 @@ appConfig app model =
             , view =
                 \size ->
                     AsciiCollab.view
+                        model.lazyCache
                         size
-                        (model.uiState.focus == Just (UiId.AsciiCollab AsciiCollab.Types.GridArea))
+                        (case model.uiState.focus of
+                            Just (UiId.AsciiCollab _) ->
+                                True
+
+                            _ ->
+                                False
+                        )
+                        model.time
                         model.asciiCollab
             , sizes = AsciiCollab.windowSizes
             }

@@ -1,5 +1,10 @@
 module Color exposing
     ( Color
+    , asciiCollabIconGreen
+    , asciiCollabIconPurple
+    , asciiCollabIconRed
+    , asciiCollabLinkColor
+    , asciiCollabShade
     , black
     , checkerColor
     , chessBlackPieceColor
@@ -770,3 +775,34 @@ gameBoyShade { brightness, contrast } shade =
 
         _ ->
             adjusted 24 32 28
+
+
+{-| ascii-collab's icon for its highlight tool: three pieces of writing by three users.
+-}
+asciiCollabIconRed : Color
+asciiCollabIconRed =
+    rgb255 0xFE 0x55 0x55
+
+
+asciiCollabIconPurple : Color
+asciiCollabIconPurple =
+    rgb255 0x73 0x44 0x9E
+
+
+asciiCollabIconGreen : Color
+asciiCollabIconGreen =
+    rgb255 0x09 0xDC 0x95
+
+
+{-| A link on ascii-collab's grid, while the mouse is over it.
+-}
+asciiCollabLinkColor : Color
+asciiCollabLinkColor =
+    rgb255 0 0 255
+
+
+{-| Over ascii-collab's grid while its form for email notifications is in front of it.
+-}
+asciiCollabShade : Color
+asciiCollabShade =
+    rgba255 0 0 0 128

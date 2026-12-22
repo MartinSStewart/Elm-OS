@@ -3,6 +3,7 @@ module AsciiCollab.Types exposing
     , AsciiUnit(..)
     , Bounds(..)
     , Cell(..)
+    , CellStyle
     , CellUnit(..)
     , Change(..)
     , ClientChange(..)
@@ -19,6 +20,7 @@ module AsciiCollab.Types exposing
     , ServerChange(..)
     , ToBackend(..)
     , ToFrontend(..)
+    , Tool(..)
     , UiId(..)
     , UnsubscribeEmailKey(..)
     , UserId(..)
@@ -187,8 +189,45 @@ type alias LoadingData_ =
     }
 
 
-{-| The ids of the app's elements (not one of ascii-collab's types).
+
+-- NOT ASCII-COLLAB'S
+
+
+{-| What the mouse does on the grid: moves the view, selects characters, or shows who
+wrote what.
+-}
+type Tool
+    = DragTool
+    | SelectTool
+    | HighlightTool
+
+
+{-| How a cell is drawn: UI pixels to a pixel of the font, and whether each character is
+on its author's colour (the highlight tool) or black on white.
+-}
+type alias CellStyle =
+    { zoom : Int, showColors : Bool }
+
+
+{-| The ids of the app's elements.
 -}
 type UiId
     = GridArea
-    | StartButton
+    | ZoomButton Int
+    | ToolButton Tool
+    | UndoButton
+    | RedoButton
+    | CopyButton
+    | CutButton
+      -- This computer's user, at the top of the list of users.
+    | YouTag
+    | UnhideButton UserId
+      -- Beside a character that was clicked, for whoever wrote it.
+    | HideButton { userId : UserId, at : Coord AsciiUnit }
+      -- The form for email notifications, and what it covers.
+    | NotifyBackdrop
+    | NotifyForm
+    | EmailInput
+    | FrequencyButton Frequency
+    | SubmitButton
+    | CancelButton
