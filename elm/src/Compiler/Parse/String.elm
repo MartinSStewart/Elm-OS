@@ -280,6 +280,9 @@ addEscape chunk start end revChunks =
 Ordinary characters and escapes such as `\n` extend that stretch; only a bare
 `'` or a `\u{...}` escape closes it and adds an escape chunk.
 
+It calls itself directly, not through `|>`, which would not be a loop: a literal
+with thousands of escapes then overflows the stack in JavaScript.
+
 -}
 singleString : String -> Int -> Int -> Row -> Col -> Int -> List ES.Chunk -> StringResult
 singleString src pos end row col initialPos revChunks =
@@ -308,7 +311,7 @@ singleString src pos end row col initialPos revChunks =
                 newPos =
                     pos + 1
             in
-            addEscape singleQuote initialPos pos revChunks |> singleString src newPos end row (col + 1) newPos
+            singleString src newPos end row (col + 1) newPos (addEscape singleQuote initialPos pos revChunks)
 
         else if word == '\\' then
             case eatEscape src (pos + 1) end row col of
@@ -321,7 +324,7 @@ singleString src pos end row col initialPos revChunks =
                         newPos =
                             pos + delta
                     in
-                    addEscape (ES.CodePoint code) initialPos pos revChunks |> singleString src newPos end row (col + delta) newPos
+                    singleString src newPos end row (col + delta) newPos (addEscape (ES.CodePoint code) initialPos pos revChunks)
 
                 EscapeProblem r c x ->
                     SRErr r c (E.StringEscape x)
@@ -372,7 +375,7 @@ multiString src pos end row col initialPos sr sc revChunks =
                 pos1 =
                     pos + 1
             in
-            addEscape singleQuote initialPos pos revChunks |> multiString src pos1 end row (col + 1) pos1 sr sc
+            multiString src pos1 end row (col + 1) pos1 sr sc (addEscape singleQuote initialPos pos revChunks)
 
         else if word == '\n' then
             let
@@ -380,7 +383,7 @@ multiString src pos end row col initialPos sr sc revChunks =
                 pos1 =
                     pos + 1
             in
-            addEscape newline initialPos pos revChunks |> multiString src pos1 end (row + 1) 1 pos1 sr sc
+            multiString src pos1 end (row + 1) 1 pos1 sr sc (addEscape newline initialPos pos revChunks)
 
         else if word == '\u{000D}' then
             let
@@ -388,7 +391,7 @@ multiString src pos end row col initialPos sr sc revChunks =
                 pos1 =
                     pos + 1
             in
-            addEscape carriageReturn initialPos pos revChunks |> multiString src pos1 end row col pos1 sr sc
+            multiString src pos1 end row col pos1 sr sc (addEscape carriageReturn initialPos pos revChunks)
 
         else if word == '\\' then
             case eatEscape src (pos + 1) end row col of
@@ -401,7 +404,7 @@ multiString src pos end row col initialPos sr sc revChunks =
                         newPos =
                             pos + delta
                     in
-                    addEscape (ES.CodePoint code) initialPos pos revChunks |> multiString src newPos end row (col + delta) newPos sr sc
+                    multiString src newPos end row (col + delta) newPos sr sc (addEscape (ES.CodePoint code) initialPos pos revChunks)
 
                 EscapeProblem r c x ->
                     SRErr r c (E.StringEscape x)

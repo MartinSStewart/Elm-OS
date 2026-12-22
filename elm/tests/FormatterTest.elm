@@ -42,6 +42,20 @@ suite =
                             )
                         )
             )
+        , Test.test "a long multi-line string comes back unchanged, and soon"
+            (\_ ->
+                let
+                    text : String
+                    text =
+                        "module A exposing (a)\n\n\na : String\na =\n    \"\"\"" ++ String.repeat 2000 "one 'two' \"three\" \"\"four\n" ++ "\"\"\"\n"
+                in
+                Formatter.format text |> Expect.equal (Just text)
+            )
+        , Test.test "quotes in a multi-line string are escaped where three could end it"
+            (\_ ->
+                Formatter.format "module A exposing (a)\n\n\na =\n    \"\"\"x\\\"\"\"y\\\"z\\\"\"\"\"\n"
+                    |> Expect.equal (Just "module A exposing (a)\n\n\na =\n    \"\"\"x\\\"\\\"\\\"y\"z\\\"\"\"\"\n")
+            )
         , Test.test "formatted code comes back unchanged"
             (\_ ->
                 let

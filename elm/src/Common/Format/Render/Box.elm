@@ -3358,29 +3358,38 @@ formatString style s =
 
         SString TripleQuotedString ->
             let
+                -- `okay` is what is done, last character first. Working on characters
+                -- rather than Strings keeps this linear in the length of the literal.
+                step : List Char -> Int -> List Char -> List Char
+                step okay quotes remaining =
+                    case remaining of
+                        [] ->
+                            escapedQuotes quotes okay
+
+                        next :: rest ->
+                            if next == '"' then
+                                step okay (quotes + 1) rest
+
+                            else if quotes >= 3 then
+                                step (next :: escapedQuotes quotes okay) 0 rest
+
+                            else if quotes > 0 then
+                                step (next :: List.repeat quotes '"' ++ okay) 0 rest
+
+                            else
+                                step (next :: okay) 0 rest
+
+                escapedQuotes : Int -> List Char -> List Char
+                escapedQuotes quotes okay =
+                    if quotes <= 0 then
+                        okay
+
+                    else
+                        escapedQuotes (quotes - 1) ('"' :: '\\' :: okay)
+
                 escapeMultiQuote : String -> String
-                escapeMultiQuote =
-                    let
-                        step : String -> Int -> String -> String
-                        step okay quotes remaining =
-                            case String.toList remaining of
-                                [] ->
-                                    String.reverse (String.repeat quotes "\"\\" ++ okay)
-
-                                next :: rest ->
-                                    if next == '"' then
-                                        step okay (quotes + 1) (String.fromList rest)
-
-                                    else if quotes >= 3 then
-                                        step (String.cons next (String.repeat quotes "\"\\") ++ okay) 0 (String.fromList rest)
-
-                                    else if quotes > 0 then
-                                        step (String.cons next (String.fromList (List.repeat quotes '"') ++ okay)) 0 (String.fromList rest)
-
-                                    else
-                                        step (String.cons next okay) 0 (String.fromList rest)
-                    in
-                    step "" 0
+                escapeMultiQuote string =
+                    step [] 0 (String.toList string) |> List.reverse |> String.fromList
             in
             stringBox "\"\"\"" escapeMultiQuote
 
