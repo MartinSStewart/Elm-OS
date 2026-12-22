@@ -79,7 +79,7 @@ view closeApp info =
                     (App.em 31)
                     ("The Elm program is compiled to native code by eco (github.com/eco-lang/eco-compiler). "
                         ++ "The UI framework and the debug app's pixel font are from town-collab. "
-                        ++ "Text is in Noto Sans (SIL Open Font License). "
+                        ++ "Text is in Noto Sans (SIL Open Font License), emoji are Twemoji's (CC-BY 4.0). "
                         ++ "Weather: open-meteo.com, location: geojs.io."
                     )
                 )

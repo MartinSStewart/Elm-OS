@@ -81,6 +81,7 @@ import Compiler.Core.Annotation
 import Coord exposing (Coord)
 import Dict exposing (Dict)
 import ElmSyntax
+import Emoji
 import Formatter
 import History.Diff
 import Keyboard
@@ -1087,6 +1088,41 @@ nearestCaret positions x =
 -- WORDS
 
 
+{-| Where Left goes from caret `index`: over a whole emoji, or a character. Before the start
+of the text at the start.
+-}
+stepBack : CodeEditor.Document.Document -> Int -> Int
+stepBack document index =
+    let
+        ( line, column ) =
+            CodeEditor.Document.position index document
+    in
+    if column == 0 then
+        index - 1
+
+    else
+        index - column + Emoji.stepBack (CodeEditor.Document.line line document).text column
+
+
+{-| Where Right goes from caret `index`, the same way. Past the end of the text at the end.
+-}
+stepForward : CodeEditor.Document.Document -> Int -> Int
+stepForward document index =
+    let
+        ( line, column ) =
+            CodeEditor.Document.position index document
+
+        shown : CodeEditor.Document.Line
+        shown =
+            CodeEditor.Document.line line document
+    in
+    if column >= shown.length then
+        index + 1
+
+    else
+        index - column + Emoji.stepForward shown.text column
+
+
 {-| Where Ctrl+Left goes from caret `index` (see `TextInput.wordStart`): within its line,
 or from the start of a line back over the one line break.
 -}
@@ -1787,20 +1823,20 @@ keyMsg style ctrl shift key model0 =
 
             Keyboard.ArrowLeft ->
                 if shift then
-                    move (model.cursorPosition - 1)
+                    move (stepBack document model.cursorPosition)
 
                 else if collapsed then
-                    move (model.cursorPosition - 1)
+                    move (stepBack document model.cursorPosition)
 
                 else
                     move (selectionMin model)
 
             Keyboard.ArrowRight ->
                 if shift then
-                    move (model.cursorPosition + 1)
+                    move (stepForward document model.cursorPosition)
 
                 else if collapsed then
-                    move (model.cursorPosition + 1)
+                    move (stepForward document model.cursorPosition)
 
                 else
                     move (selectionMax model)
@@ -1822,7 +1858,7 @@ keyMsg style ctrl shift key model0 =
                                 modBy 4 (column - 1) + 1
 
                             else
-                                1
+                                model.cursorPosition - stepBack document model.cursorPosition
                     in
                     edit (deleteRange (model.cursorPosition - count) model.cursorPosition model)
 
@@ -1837,7 +1873,7 @@ keyMsg style ctrl shift key model0 =
                     edit (deleteSelection model)
 
                 else if model.cursorPosition < length then
-                    edit (deleteRange model.cursorPosition (model.cursorPosition + 1) model)
+                    edit (deleteRange model.cursorPosition (stepForward document model.cursorPosition) model)
 
                 else
                     ( model, TextInput.NoOutMsg )

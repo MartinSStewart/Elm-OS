@@ -174,7 +174,8 @@ or a build's `assets` beside its program on the data disk). A snapshot that reac
 copies its file to `/data/large`, so a later build without it still reads the Model. A build
 on the computer (Code app) keeps the running build's assets.
 
-The assets are the MIDI app's songs (`elm/assets/Midi`) and everything in the texture atlas:
+The assets are the MIDI app's songs (`elm/assets/Midi`), the emoji (`elm/assets/Emoji`, read when
+one is first on screen, see `elm/src/Emoji.elm`) and everything in the texture atlas:
 Noto Sans and the pixel font (`elm/assets/Fonts`) and the sprites (`elm/assets/Sprites`, see
 `elm/src/Sprites.elm`). Elm makes the atlas from them (`elm/src/Atlas.elm`, with a lossless
 WebP decoder in `elm/src/WebP.elm`) and sends it to the host as each program starts, so a new

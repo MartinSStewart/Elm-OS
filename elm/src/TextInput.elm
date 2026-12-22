@@ -37,6 +37,7 @@ shows dots.
 import Bounds exposing (Bounds)
 import Color
 import Coord exposing (Coord)
+import Emoji
 import Keyboard
 import Quantity exposing (Quantity)
 import Sprite
@@ -183,15 +184,10 @@ keyMsg ctrlDown shiftDown key model =
             ( replaceState
                 (\state ->
                     { state
-                        | cursorPosition = state.cursorPosition - 1 |> max 0
+                        | cursorPosition = Emoji.stepBack state.text state.cursorPosition
                     }
                         |> setCursorSize
-                            (if state.cursorPosition > 0 then
-                                state.cursorSize + 1
-
-                             else
-                                state.cursorSize
-                            )
+                            (state.cursorSize + state.cursorPosition - Emoji.stepBack state.text state.cursorPosition)
                 )
                 model
             , NoOutMsg
@@ -203,7 +199,7 @@ keyMsg ctrlDown shiftDown key model =
                     { state
                         | cursorPosition =
                             if state.cursorSize == 0 then
-                                state.cursorPosition - 1 |> max 0
+                                Emoji.stepBack state.text state.cursorPosition
 
                             else
                                 selectionMin state
@@ -223,15 +219,10 @@ keyMsg ctrlDown shiftDown key model =
             ( replaceState
                 (\state ->
                     { state
-                        | cursorPosition = state.cursorPosition + 1 |> min (String.length state.text)
+                        | cursorPosition = Emoji.stepForward state.text state.cursorPosition
                     }
                         |> setCursorSize
-                            (if state.cursorPosition < String.length state.text then
-                                state.cursorSize - 1
-
-                             else
-                                state.cursorSize
-                            )
+                            (state.cursorSize + state.cursorPosition - Emoji.stepForward state.text state.cursorPosition)
                 )
                 model
             , NoOutMsg
@@ -243,7 +234,7 @@ keyMsg ctrlDown shiftDown key model =
                     { state
                         | cursorPosition =
                             (if state.cursorSize == 0 then
-                                state.cursorPosition + 1
+                                Emoji.stepForward state.text state.cursorPosition
 
                              else
                                 selectionMax state
@@ -314,11 +305,14 @@ keyMsg ctrlDown shiftDown key model =
             ( pushState
                 (\state ->
                     if state.cursorSize == 0 then
+                        let
+                            before : Int
+                            before =
+                                Emoji.stepBack state.text state.cursorPosition
+                        in
                         { state
-                            | text =
-                                String.left (state.cursorPosition - 1) state.text
-                                    ++ String.dropLeft state.cursorPosition state.text
-                            , cursorPosition = state.cursorPosition - 1 |> max 0
+                            | text = String.left before state.text ++ String.dropLeft state.cursorPosition state.text
+                            , cursorPosition = before
                             , cursorSize = 0
                         }
 
@@ -336,7 +330,7 @@ keyMsg ctrlDown shiftDown key model =
                         { state
                             | text =
                                 String.left state.cursorPosition state.text
-                                    ++ String.dropLeft (state.cursorPosition + 1) state.text
+                                    ++ String.dropLeft (Emoji.stepForward state.text state.cursorPosition) state.text
                         }
 
                     else
@@ -626,23 +620,23 @@ wordStep chars =
                             blanks
 
                 WordChar ->
-                    countKind WordChar rest 1
+                    countKind WordChar rest (Emoji.charLength first)
 
                 Symbol ->
-                    countKind Symbol rest 1
+                    countKind Symbol rest (Emoji.charLength first)
 
         [] ->
             0
 
 
-{-| `count` plus how many of `chars` from the start are of `kind`.
+{-| `count` plus how long (String.length) the `chars` from the start that are of `kind` are.
 -}
 countKind : CharKind -> List Char -> Int -> Int
 countKind kind chars count =
     case chars of
         first :: rest ->
             if charKind first == kind then
-                countKind kind rest (count + 1)
+                countKind kind rest (count + Emoji.charLength first)
 
             else
                 count

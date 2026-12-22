@@ -1,7 +1,7 @@
 module ImageCache exposing (ImageCache, empty, place)
 
-{-| Where image chunks (Image.elm) are in the image texture (2048 x 2048, so 64 x 64
-places for 32 x 32 chunks), by their hashes. Each frame, `place` finds every chunk the
+{-| Where image chunks (Image.elm, and the emoji of Emoji.elm) are in the image texture (2048 x 2048, so 64 x 64
+places for 32 x 32 chunks), by their hashes (`emojiKey` for emoji). Each frame, `place` finds every chunk the
 frame shows a place, writing the ones that aren't there yet into the texture; when the
 texture is full, the chunk shown longest ago makes way.
 
@@ -11,8 +11,10 @@ on screen into it again.
 
 -}
 
+import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Effect exposing (Effect)
+import Emoji
 import Image
 import Sprite
 
@@ -53,40 +55,44 @@ place (ImageCache cache) scenes =
             cache.frame + 1
 
         placeOne triangle ( state, kept ) =
-            case Sprite.chunkOf triangle of
+            case Sprite.colorPicture triangle of
                 Nothing ->
                     ( state, triangle :: kept )
 
-                Just chunk ->
-                    placeChunk chunk triangle ( { state | seen = True }, kept )
+                Just (Sprite.ImageChunk chunk) ->
+                    placeTriangle chunk.hash (\() -> [ ( chunk.hash, chunk.pixels ) ]) triangle ( { state | seen = True }, kept )
 
-        placeChunk chunk triangle ( state, kept ) =
-            case Dict.get chunk.hash state.places of
-                Just found ->
-                    ( if found.shown == frame then
+                Just (Sprite.EmojiPart part) ->
+                    placeTriangle
+                        (emojiKey part)
+                        -- The whole emoji's, as the picture has to be read for any of them.
+                        (\() -> List.map (Tuple.mapFirst emojiKey) (Emoji.chunks part.emoji part.size))
+                        triangle
+                        ( { state | seen = True }, kept )
+
+        -- `make` makes the chunk with this key, and any others worth writing with it.
+        placeTriangle key make triangle ( state, kept ) =
+            let
+                state2 : State
+                state2 =
+                    if Dict.member key state.places then
                         state
 
+                    else
+                        List.foldl (writeChunk frame) state (make ())
+            in
+            case Dict.get key state2.places of
+                Just found ->
+                    ( if found.shown == frame then
+                        state2
+
                       else
-                        { state | places = Dict.insert chunk.hash { found | shown = frame } state.places }
+                        { state2 | places = Dict.insert key { found | shown = frame } state2.places }
                     , Sprite.fromImageTexture (position found.place) triangle :: kept
                     )
 
                 Nothing ->
-                    case freePlace frame state of
-                        Just ( place_, state2 ) ->
-                            let
-                                ( left, top ) =
-                                    position place_
-                            in
-                            ( { state2
-                                | places = Dict.insert chunk.hash { place = place_, shown = frame } state2.places
-                                , writes = Effect.WriteTexture { texture = Effect.ImageTexture, left = left, top = top, width = Image.chunkSize, pixels = chunk.pixels } :: state2.writes
-                              }
-                            , Sprite.fromImageTexture ( left, top ) triangle :: kept
-                            )
-
-                        Nothing ->
-                            ( state, kept )
+                    ( state2, kept )
 
         ( final, placed ) =
             List.foldl
@@ -109,6 +115,45 @@ place (ImageCache cache) scenes =
     , List.reverse placed
     , List.reverse final.writes
     )
+
+
+{-| `place` on its way through a frame: `seen` is whether it has shown any image.
+-}
+type alias State =
+    { places : Dict ( Int, Int ) { place : Int, shown : Int }, unused : List Int, writes : List Effect, seen : Bool }
+
+
+{-| A key for a chunk of an emoji. No image chunk's hash has a negative number in it.
+-}
+emojiKey : Emoji.Part -> ( Int, Int )
+emojiKey part =
+    ( -part.size, part.emoji * 256 + part.chunk )
+
+
+{-| Finds a chunk a place, if it hasn't one and there is one, and writes it there.
+-}
+writeChunk : Int -> ( ( Int, Int ), Bytes ) -> State -> State
+writeChunk frame ( key, pixels ) state =
+    if Dict.member key state.places then
+        state
+
+    else
+        case freePlace frame state of
+            Just ( place_, state2 ) ->
+                let
+                    ( left, top ) =
+                        position place_
+                in
+                { state2
+                    | places = Dict.insert key { place = place_, shown = frame } state2.places
+                    , writes =
+                        Effect.WriteTexture
+                            { texture = Effect.ImageTexture, left = left, top = top, width = Image.chunkSize, pixels = pixels }
+                            :: state2.writes
+                }
+
+            Nothing ->
+                state
 
 
 {-| An unused place, or else the place of the chunk shown longest ago, if that wasn't
