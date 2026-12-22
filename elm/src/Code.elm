@@ -788,15 +788,34 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
         Code.Types.RevertButton ->
             case model.module_ of
                 Just name ->
-                    load name
-                        uiState
-                        (case SeqDict.get name builtFrom of
-                            Just text ->
-                                saveModule name text model
+                    case SeqDict.get name builtFrom of
+                        Just text ->
+                            -- As one change to the text box, so Ctrl+Z brings the edits back.
+                            ( saveModule name text model
+                            , uiState
+                                |> Ui.insertElement
+                                    (UiId.Code Code.Types.Input)
+                                    (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+                                        |> CodeEditor.replaceAll boxStyle text
+                                        |> CodeEditor.markSaved
+                                        |> Ui.CodeEditorState
+                                    )
+                                |> Ui.setFocus (Just (UiId.Code Code.Types.Input))
+                            , []
+                            )
 
-                            Nothing ->
-                                { model | saved = SeqDict.remove name model.saved }
-                        )
+                        Nothing ->
+                            -- A module made here: there is nothing to go back to.
+                            ( { model
+                                | saved = SeqDict.remove name model.saved
+                                , module_ = Nothing
+                                , usages = Nothing
+                                , back = List.filter (\place -> place.module_ /= name) model.back
+                                , forward = List.filter (\place -> place.module_ /= name) model.forward
+                              }
+                            , Ui.setFocus Nothing uiState
+                            , []
+                            )
 
                 Nothing ->
                     ( model, uiState, [] )
@@ -3374,7 +3393,14 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
                         []
                     )
                         ++ (if differsFromBuilt name model then
-                                [ button Code.Types.RevertButton "Back to built-in" ]
+                                [ button Code.Types.RevertButton
+                                    (if SeqDict.member name builtFrom then
+                                        "Back to built-in"
+
+                                     else
+                                        "Delete module"
+                                    )
+                                ]
 
                             else
                                 []
