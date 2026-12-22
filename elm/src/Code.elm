@@ -89,10 +89,12 @@ import Compiler.IR.Source
 import Compiler.Parse.Module
 import Coord exposing (Coord)
 import Dict
+import DiffView
 import Drawing
 import Effect exposing (Effect)
 import Formatter
 import Generated.PackageInterfaces
+import History.Diff
 import Json.Encode
 import Keyboard
 import LargeData exposing (LargeData)
@@ -3571,7 +3573,11 @@ view closeApp lazyCache windowSize input moveTarget searchTyped running switchin
             if model.committing then
                 Ui.viewport
                     { id = UiId.Code Code.Types.CommitViewport, viewportHeight = boxHeight }
-                    (commitView boxStyle.width model)
+                    (Ui.column 8
+                        [ commitView boxStyle.width model
+                        , Ui.lazy3 lazyCache commitChanges (Quantity.unwrap boxStyle.width) model.saved model.git.pushed
+                        ]
+                    )
 
             else if model.showErrors then
                 Ui.viewport
@@ -4446,6 +4452,44 @@ commitView width model =
          ]
             ++ status
         )
+
+
+{-| What a commit would change, module by module: the saved modules against the last push, or
+what Elm OS was built from.
+-}
+commitChanges : Int -> SeqDict String String -> SeqDict String String -> Ui.Element UiId
+commitChanges width saved pushed =
+    Ui.column2 2
+        (SeqDict.toList saved
+            |> List.filter (\( name, _ ) -> not (isLocalMigrationModule name))
+            |> List.sortBy Tuple.first
+            |> List.concatMap
+                (\( name, text ) ->
+                    let
+                        before : Maybe String
+                        before =
+                            case SeqDict.get name pushed of
+                                Just last ->
+                                    Just last
+
+                                Nothing ->
+                                    SeqDict.get name builtFrom
+                    in
+                    if before == Just text then
+                        []
+
+                    else
+                        DiffView.file name
+                            (if before == Nothing then
+                                "added"
+
+                             else
+                                "modified"
+                            )
+                            (String.join "\n" (History.Diff.diff (Maybe.withDefault "" before) text))
+                )
+        )
+        { width = Just width, height = Nothing }
 
 
 

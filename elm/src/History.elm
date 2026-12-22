@@ -45,6 +45,7 @@ import App
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Date
+import DiffView
 import Duration
 import Effect exposing (Effect)
 import History.Diff
@@ -1626,44 +1627,15 @@ detailView context bases commits details sha target =
         heading : String -> Ui.TargetSize -> Ui.Element UiId
         heading text =
             Ui.ellipsisText2 { color = Color.textColor, font = App.sans } text
-
-        row : ( Color, String ) -> (Ui.TargetSize -> Ui.Element UiId)
-        row ( color, text ) =
-            Ui.ellipsisText2 { color = color, font = Sprite.Mono } (String.replace "\t" "    " text)
-
-        diffRows : String -> List (Ui.TargetSize -> Ui.Element UiId)
-        diffRows patch =
-            let
-                lines : List String
-                lines =
-                    String.lines patch
-            in
-            List.map (\text -> row ( diffColor text, text )) (List.take maxDiffLines lines)
-                ++ (if List.length lines > maxDiffLines then
-                        [ row
-                            ( Color.dimTextColor
-                            , "… " ++ String.fromInt (List.length lines - maxDiffLines) ++ " more lines"
-                            )
-                        ]
-
-                    else
-                        []
-                   )
-
-        -- A file's name on a band of its own colour, how many lines it adds and removes, and
-        -- then those.
-        file : String -> String -> String -> List (Ui.TargetSize -> Ui.Element UiId)
-        file name note patch =
-            fileHeading name note patch :: diffRows patch
     in
     Ui.column2 2
         (if sha == uncommittedSha then
             heading "Uncommitted changes"
                 :: (if List.isEmpty context.uncommitted then
-                        [ row ( Color.dimTextColor, "Nothing is changed." ) ]
+                        [ DiffView.row ( Color.dimTextColor, "Nothing is changed." ) ]
 
                     else if context.base == "" then
-                        [ row
+                        [ DiffView.row
                             ( Color.errorColor
                             , "This build wasn't made from a commit, so there is nothing to compare with."
                             )
@@ -1674,13 +1646,13 @@ detailView context bases commits details sha target =
                             (\( name, text ) ->
                                 case SeqDict.get name bases of
                                     Just (Just before) ->
-                                        file name "modified" (String.join "\n" (History.Diff.diff before text))
+                                        DiffView.file name "modified" (String.join "\n" (History.Diff.diff before text))
 
                                     Just Nothing ->
-                                        file name "added" (String.join "\n" (History.Diff.diff "" text))
+                                        DiffView.file name "added" (String.join "\n" (History.Diff.diff "" text))
 
                                     Nothing ->
-                                        [ fileHeading name "loading…" "" ]
+                                        [ DiffView.fileHeading name "loading…" "" ]
                             )
                             context.uncommitted
                    )
@@ -1690,30 +1662,30 @@ detailView context bases commits details sha target =
                 ( Just commit, Just (History.Types.DetailFiles files) ) ->
                     commitHeading context.now commit files
                         ++ (if List.isEmpty files then
-                                [ row ( Color.dimTextColor, "No file changed." ) ]
+                                [ DiffView.row ( Color.dimTextColor, "No file changed." ) ]
 
                             else
                                 List.concatMap
                                     (\change ->
                                         if change.patch == "" then
-                                            [ fileHeading change.filename change.status ""
-                                            , row
+                                            [ DiffView.fileHeading change.filename change.status ""
+                                            , DiffView.row
                                                 ( Color.dimTextColor
                                                 , "No changes to show (too big, or not text)."
                                                 )
                                             ]
 
                                         else
-                                            file change.filename change.status change.patch
+                                            DiffView.file change.filename change.status change.patch
                                     )
                                     files
                            )
 
                 ( _, Just (History.Types.DetailFailed why) ) ->
-                    [ row ( Color.errorColor, "Couldn't load the changes: " ++ why ) ]
+                    [ DiffView.row ( Color.errorColor, "Couldn't load the changes: " ++ why ) ]
 
                 ( _, Just History.Types.DetailLoading ) ->
-                    [ row ( Color.dimTextColor, "Loading the changes…" ) ]
+                    [ DiffView.row ( Color.dimTextColor, "Loading the changes…" ) ]
 
                 ( _, Just (History.Types.DetailFiles _) ) ->
                     []
@@ -1734,7 +1706,7 @@ commitHeading now commit files =
                 (\change ( addedSoFar, removedSoFar ) ->
                     let
                         ( a, r ) =
-                            changeCounts change.patch
+                            DiffView.changeCounts change.patch
                     in
                     ( addedSoFar + a, removedSoFar + r )
                 )
@@ -1750,7 +1722,7 @@ commitHeading now commit files =
         [ { text = commit.subject, color = Color.textColor, font = Sprite.Sans Sprite.Bold, decorations = [], link = Nothing } ]
         :: Ui.customText2
             Sprite.Small
-            (plain Color.dimTextColor
+            (DiffView.plain Color.dimTextColor
                 (String.join ", "
                     [ short commit.sha
                     , commit.author
@@ -1758,7 +1730,7 @@ commitHeading now commit files =
                     , String.fromInt fileCount ++ " file" ++ plural fileCount ++ " changed  "
                     ]
                 )
-                :: countSegments added removed
+                :: DiffView.countSegments added removed
             )
         :: (if commit.description == "" then
                 []
@@ -1766,82 +1738,3 @@ commitHeading now commit files =
             else
                 [ Ui.colorText2 Color.textColor ("\n" ++ commit.description ++ "\n") ]
            )
-
-
-plain : Color -> String -> Sprite.Segment
-plain color text =
-    { text = text, color = color, font = App.sans, decorations = [], link = Nothing }
-
-
-{-| How many lines a patch adds and removes.
--}
-changeCounts : String -> ( Int, Int )
-changeCounts patch =
-    List.foldl
-        (\line ( added, removed ) ->
-            if String.startsWith "+" line then
-                ( added + 1, removed )
-
-            else if String.startsWith "-" line then
-                ( added, removed + 1 )
-
-            else
-                ( added, removed )
-        )
-        ( 0, 0 )
-        (String.lines patch)
-
-
-countSegments : Int -> Int -> List Sprite.Segment
-countSegments added removed =
-    [ plain Color.successColor ("+" ++ String.fromInt added)
-    , plain Color.errorColor (" -" ++ String.fromInt removed)
-    ]
-
-
-{-| A changed file's name on a band of colour, with what happened to it (`note`) and how many
-lines were added and removed.
--}
-fileHeading : String -> String -> String -> Ui.TargetSize -> Ui.Element UiId
-fileHeading name note patch =
-    let
-        ( added, removed ) =
-            changeCounts patch
-    in
-    Ui.el2
-        { pad = Ui.padXY 6 2, style = Ui.FillOnly Color.fillColor2 }
-        (Ui.rowFromRight 8
-            [ Ui.ellipsisText2 { color = Color.textColor, font = Sprite.Sans Sprite.Bold } name
-            , Ui.customText2 Sprite.Small
-                (plain Color.dimTextColor (note ++ "  ")
-                    :: (if patch == "" then
-                            []
-
-                        else
-                            countSegments added removed
-                       )
-                )
-            ]
-        )
-
-
-{-| How many lines of a file's changes show.
--}
-maxDiffLines : Int
-maxDiffLines =
-    400
-
-
-diffColor : String -> Color
-diffColor text =
-    if String.startsWith "+" text then
-        Color.successColor
-
-    else if String.startsWith "-" text then
-        Color.errorColor
-
-    else if String.startsWith "@@" text then
-        Color.linkColor
-
-    else
-        Color.textColor
