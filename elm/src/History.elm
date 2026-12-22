@@ -1141,12 +1141,12 @@ laneWidth =
 
 refsWidth : Int
 refsWidth =
-    150
+    180
 
 
 timeWidth : Int
 timeWidth =
-    96
+    120
 
 
 rowView : History.Types.Context -> History.Types.Model -> Maybe Int -> Int -> History.Graph.Row -> Ui.TargetSize -> Ui.Element UiId
@@ -1204,7 +1204,8 @@ rowView context model nowSeconds lanes row =
             )
 
 
-{-| The branch names at a commit, and "running" and "uncommitted".
+{-| The branch names at a commit, and "running" and "uncommitted". The branch names are cut
+short when they don't all fit in `refsWidth`, so the graph beside them stays in its column.
 -}
 tags : History.Types.Context -> History.Types.Model -> History.Graph.Row -> Ui.Element UiId
 tags context model row =
@@ -1223,31 +1224,55 @@ tags context model row =
                 { pad = Ui.padXY 4 0
                 , style = Ui.BorderAndFill { borderWidth = 1, borderColor = color, fillColor = Color.fillColor }
                 }
-                (Ui.colorText color (Sprite.ellipsis Sprite.Small App.sans (Units.ui 90) name))
-    in
-    Ui.row 3
-        (List.filterMap
-            (\head ->
-                if head.sha == sha then
-                    Just (tag laneColor head.name)
+                (Ui.colorText color name)
 
-                else
-                    Nothing
+        gap : Int
+        gap =
+            3
+
+        states : List (Ui.Element UiId)
+        states =
+            (if sha == context.running then
+                [ tag Color.successColor "running" ]
+
+             else
+                []
             )
-            model.heads
-            ++ (if sha == context.running then
-                    [ tag Color.successColor "running" ]
+                ++ (if sha == uncommittedSha then
+                        [ tag Color.errorColor "uncommitted" ]
 
-                else
-                    []
-               )
-            ++ (if sha == uncommittedSha then
-                    [ tag Color.errorColor "uncommitted" ]
+                    else
+                        []
+                   )
 
-                else
-                    []
-               )
-        )
+        branches : List String
+        branches =
+            List.filter (\head -> head.sha == sha) model.heads |> List.map .name
+
+        -- What the names of the branches share: the rest of the column, besides the gaps
+        -- and the tags' own borders and padding.
+        left : Int
+        left =
+            refsWidth
+                - List.sum (List.map (\state -> Coord.xRaw (Ui.size state) + gap) states)
+                - List.length branches
+                * (Coord.xRaw (Ui.size (tag laneColor "")) + gap)
+
+        nameWidth : String -> Int
+        nameWidth name =
+            Coord.xRaw (Sprite.textSize Sprite.Small App.sans name)
+
+        fitted : List String
+        fitted =
+            if List.sum (List.map nameWidth branches) <= left then
+                branches
+
+            else
+                List.map
+                    (Sprite.ellipsis Sprite.Small App.sans (Units.ui (max 0 left // max 1 (List.length branches))))
+                    branches
+    in
+    Ui.row gap (List.map (tag laneColor) fitted ++ states)
 
 
 {-| The subject, and the rest of the message dimmer after it, cut to fit.
