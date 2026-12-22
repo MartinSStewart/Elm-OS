@@ -123,6 +123,17 @@ running =
                     |> SeqDict.toList
                     |> Expect.equal []
             )
+        , Test.test "a change stays one to commit after Build and run (2026-12-22: the commit preview left built changes out)"
+            (\_ ->
+                let
+                    edited =
+                        { model | module_ = Just "Color", saved = SeqDict.fromList [ ( "Color", "module Color exposing (a)\n" ) ] }
+
+                    ( built, _, _ ) =
+                        clickCode Code.Types.BuildButton (Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText "module Color exposing (a)\n")) Ui.init) edited
+                in
+                Code.modulesToCommit built |> SeqDict.keys |> Expect.equal [ "Color" ]
+            )
         , Test.test "a commit leaves out the migration from this computer's Model types"
             (\_ ->
                 Code.modulesToCommit { model | saved = withMigration }

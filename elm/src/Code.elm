@@ -4150,7 +4150,7 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     { id = UiId.Code Code.Types.CommitViewport, viewportHeight = boxHeight }
                     (Ui.column 8
                         [ commitView boxStyle.width model
-                        , Ui.lazy3 lazyCache commitChanges (Quantity.unwrap boxStyle.width) model.saved model.head.files
+                        , Ui.lazy4 lazyCache commitChanges (Quantity.unwrap boxStyle.width) model.saved model.removed model.head.files
                         ]
                     )
 
@@ -5071,10 +5071,10 @@ commitView width model =
 
 {-| What a commit would change, module by module: the saved modules against the head commit's.
 -}
-commitChanges : Int -> SeqDict String String -> SeqDict String String -> Ui.Element UiId
-commitChanges width saved headFiles =
+commitChanges : Int -> SeqDict String String -> List String -> SeqDict String String -> Ui.Element UiId
+commitChanges width saved removed headFiles =
     Ui.column2 2
-        (SeqDict.toList saved
+        ((SeqDict.toList saved
             |> List.filter (\( name, _ ) -> not (isLocalMigrationModule name))
             |> List.sortBy Tuple.first
             |> List.concatMap
@@ -5097,6 +5097,18 @@ commitChanges width saved headFiles =
                             )
                             (String.join "\n" (History.Diff.diff (Maybe.withDefault "" before) text))
                 )
+         )
+            ++ (List.sort removed
+                    |> List.concatMap
+                        (\name ->
+                            case SeqDict.get name headFiles of
+                                Just before ->
+                                    DiffView.file name "removed" (String.join "\n" (History.Diff.diff before ""))
+
+                                Nothing ->
+                                    []
+                        )
+               )
         )
         { width = Just width, height = Nothing }
 
