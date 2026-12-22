@@ -17,6 +17,9 @@ module Spreadsheet exposing
 to replace what it holds (Enter or F2 to change it instead). The bar at the top shows what
 the selected cell holds. See Spreadsheet.Formula for formulas.
 
+While a formula waits for a cell (after "=", "+", "(" and so on), clicking a cell adds its
+name. Brackets still open when you leave a cell are closed.
+
 Delete empties a cell, Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste one (a pasted formula
 names cells as far from it as the original's were), and Ctrl+Z and Ctrl+Y undo and redo.
 
@@ -88,6 +91,18 @@ select cell model =
     ( { model | selected = cell, editing = Nothing }, Select { cell = cell, text = source cell model } )
 
 
+{-| Done typing in the selected cell: close the brackets a formula left open.
+-}
+finishTyping : Model -> Model
+finishTyping model =
+    case model.editing of
+        Just _ ->
+            setCell model.selected (Spreadsheet.Formula.closeBrackets (source model.selected model)) model
+
+        Nothing ->
+            model
+
+
 {-| Select the cell this far from the selected one, stopping at the sheet's edges.
 -}
 move : Int -> Int -> Model -> ( Model, OutMsg )
@@ -106,7 +121,7 @@ move right down model =
             (clamp 0 (Spreadsheet.Formula.columns - 1) column)
             (clamp 0 (Spreadsheet.Formula.rows - 1) row)
         )
-        model
+        (finishTyping model)
 
 
 {-| Remember the cells as they are, before changing them.
@@ -207,7 +222,22 @@ onClick _ id model =
             ( model, NoOutMsg )
 
         Spreadsheet.Types.Cell cell ->
-            select cell model
+            let
+                typed : String
+                typed =
+                    source model.selected model
+            in
+            -- Clicking a cell while a formula waits for one adds its name to the formula.
+            if cell /= model.selected && model.editing /= Nothing && Spreadsheet.Formula.wantsCell typed then
+                let
+                    text : String
+                    text =
+                        typed ++ Spreadsheet.Formula.name cell
+                in
+                ( typeInCell text model, TypeInBar text )
+
+            else
+                select cell (finishTyping model)
 
         Spreadsheet.Types.Rows ->
             ( model, NoOutMsg )

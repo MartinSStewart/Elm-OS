@@ -1,4 +1,4 @@
-module Spreadsheet.Formula exposing (Error(..), Value(..), columnName, columns, evaluate, indexOf, message, moved, name, rows, shortCode)
+module Spreadsheet.Formula exposing (Error(..), Value(..), closeBrackets, columnName, columns, evaluate, indexOf, message, moved, name, rows, shortCode, wantsCell)
 
 {-| Works out what every cell of a sheet shows. A cell's text is a formula if it starts with
 "=", otherwise a number if it reads as one, otherwise words.
@@ -38,6 +38,31 @@ name index =
 indexOf : Int -> Int -> Int
 indexOf column row =
     row * columns + column
+
+
+{-| Whether what is typed so far is a formula that goes on with a cell's name, as after
+"=" or "+" or "(".
+-}
+wantsCell : String -> Bool
+wantsCell text =
+    String.startsWith "=" text
+        && List.any (\end -> String.endsWith end (String.trimRight text)) [ "=", "+", "-", "*", "/", "^", "(", ",", ":", "<", ">" ]
+
+
+{-| A formula with the brackets left open at its end closed.
+-}
+closeBrackets : String -> String
+closeBrackets text =
+    let
+        count : String -> Int
+        count bracket =
+            List.length (String.indexes bracket text)
+    in
+    if String.startsWith "=" text then
+        text ++ String.repeat (count "(" - count ")") ")"
+
+    else
+        text
 
 
 type Value

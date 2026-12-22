@@ -70,6 +70,18 @@ suite =
                     [ "=A1+B1", "A1" ]
                     [ Spreadsheet.Formula.moved -1 0 "=A1+C1", Spreadsheet.Formula.moved 1 1 "A1" ]
             )
+        , Test.test "which formulas wait for a cell's name"
+            (\_ ->
+                Expect.equal
+                    [ True, True, True, False, False, False ]
+                    (List.map Spreadsheet.Formula.wantsCell [ "=", "=A1+ ", "=SUM(A1:", "=A1", "a+", "=2)" ])
+            )
+        , Test.test "open brackets are closed, in formulas only"
+            (\_ ->
+                Expect.equal
+                    [ "=SUM(A1:A2)", "=((1))", "=1)", "see (below" ]
+                    (List.map Spreadsheet.Formula.closeBrackets [ "=SUM(A1:A2", "=((1", "=1)", "see (below" ])
+            )
         , Test.test "unfinished formulas are syntax errors"
             (\_ ->
                 Expect.equal
