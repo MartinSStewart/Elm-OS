@@ -51,12 +51,15 @@ type alias Model =
 
     -- The mouse button is down on the picture, and moving the mouse moves the picture.
     , dragging : Bool
+
+    -- Delete was pressed once: pressing it again deletes the picture shown.
+    , deleting : Bool
     }
 
 
 init : Model
 init =
-    { selected = Nothing, zoom = 1, offset = ( 0, 0 ), dragging = False }
+    { selected = Nothing, zoom = 1, offset = ( 0, 0 ), dragging = False, deleting = False }
 
 
 minZoom : Float
@@ -135,10 +138,12 @@ screenshotAdded model =
     { model | selected = Maybe.map ((+) 1) model.selected }
 
 
-{-| The screenshot viewer asks nothing of the OS.
+{-| What the screenshot viewer asks of the OS.
 -}
 type OutMsg
     = NoOutMsg
+    | -- Drop the screenshot at this place in Main's list.
+      DeleteScreenshot Int
 
 
 {-| The window opened: a drag doesn't carry over from before it closed.
@@ -159,8 +164,52 @@ onAppClose _ model =
 on and the screenshots.
 -}
 onClick : Units.UiScale -> List (LargeData Ui.Screenshot) -> App.Event -> ScreenshotViewer.Types.UiId -> Model -> ( Model, OutMsg )
-onClick scale screenshots event id model =
-    ( click scale (areaSize event.size) screenshots id model, NoOutMsg )
+onClick scale screenshots event id modelBefore =
+    let
+        -- A click on anything else takes back the first press of Delete.
+        model : Model
+        model =
+            { modelBefore | deleting = False }
+    in
+    case id of
+        ScreenshotViewer.Types.DeleteButton ->
+            case model.selected of
+                Just index ->
+                    if modelBefore.deleting then
+                        ( deleted scale (areaSize event.size) screenshots index model, DeleteScreenshot index )
+
+                    else
+                        ( { model | deleting = True }, NoOutMsg )
+
+                Nothing ->
+                    ( model, NoOutMsg )
+
+        _ ->
+            ( click scale (areaSize event.size) screenshots id model, NoOutMsg )
+
+
+{-| The screenshot at this place goes from the list: the one after it (older) is shown, or if it
+was the last, the one before it.
+-}
+deleted : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Int -> Model -> Model
+deleted scale area screenshots index model =
+    select scale area (List.take index screenshots ++ List.drop (index + 1) screenshots) index model
+
+
+{-| Shows the screenshot at this place in the list (or the nearest there is), all of it.
+-}
+select : Units.UiScale -> Coord Units.UiPixels -> List (LargeData Ui.Screenshot) -> Int -> Model -> Model
+select scale area screenshots index model =
+    let
+        nearest =
+            clamp 0 (List.length screenshots - 1) index
+    in
+    case nth nearest screenshots |> Maybe.map LargeData.get of
+        Just screenshot ->
+            fit scale area screenshot { model | selected = Just nearest }
+
+        Nothing ->
+            { model | selected = Nothing }
 
 
 onKey : App.Event -> App.KeyPress -> Model -> ( Model, OutMsg )
@@ -180,14 +229,13 @@ click scale area screenshots id model =
             model
 
         ScreenshotViewer.Types.Preview index ->
-            case nth index screenshots |> Maybe.map LargeData.get of
-                Just screenshot ->
-                    fit scale area screenshot { model | selected = Just index }
-
-                Nothing ->
-                    model
+            select scale area screenshots index model
 
         ScreenshotViewer.Types.ImageArea ->
+            model
+
+        ScreenshotViewer.Types.DeleteButton ->
+            -- `onClick` handles it.
             model
 
         ScreenshotViewer.Types.ZoomInButton ->
@@ -358,7 +406,25 @@ view closeApp scale window screenshots model =
                         )
                     ]
                 )
-                (closeButton closeApp)
+                (Ui.row gap
+                    ((case model.selected of
+                        Just _ ->
+                            [ Ui.button
+                                { id = UiId.ScreenshotViewer ScreenshotViewer.Types.DeleteButton, pad = Ui.padXY 6 3 }
+                                (if model.deleting then
+                                    Ui.colorText Color.errorColor "Click again to delete"
+
+                                 else
+                                    text "Delete"
+                                )
+                            ]
+
+                        Nothing ->
+                            []
+                     )
+                        ++ [ closeButton closeApp ]
+                    )
+                )
     in
     Ui.el
         { pad = Ui.padXY windowPadding windowPadding, style = Ui.windowBorderAndFill }

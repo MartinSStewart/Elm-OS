@@ -1,0 +1,66 @@
+module ScreenshotViewerTest exposing (suite)
+
+import Expect
+import LargeData exposing (LargeData)
+import Quantity
+import ScreenshotViewer
+import ScreenshotViewer.Types
+import Test exposing (Test)
+import TestEvent
+import Time
+import Ui
+import Units
+
+
+{-| Screenshots of a word each, newest first. A function, so that each test makes its own: a test that
+takes a snapshot drops the large data made before it.
+-}
+screenshots : () -> List (LargeData Ui.Screenshot)
+screenshots () =
+    List.map
+        (\word -> LargeData.set (Ui.elementToScreenshot (Time.millisToPosix 0) scale Ui.init (Ui.text word)))
+        [ "three", "two", "one" ]
+
+
+scale : Units.UiScale
+scale =
+    Units.scaleFor (Quantity.unsafe 1000)
+
+
+click : ScreenshotViewer.Types.UiId -> ScreenshotViewer.Model -> ( ScreenshotViewer.Model, ScreenshotViewer.OutMsg )
+click id model =
+    ScreenshotViewer.onClick scale (screenshots ()) TestEvent.event id model
+
+
+suite : Test
+suite =
+    Test.describe "ScreenshotViewer"
+        [ Test.test "Delete asks first, then deletes and shows the next one, or the last one left"
+            (\_ ->
+                let
+                    delete index =
+                        click (ScreenshotViewer.Types.Preview index) ScreenshotViewer.init
+                            |> Tuple.first
+                            |> click ScreenshotViewer.Types.DeleteButton
+                            |> (\( asked, outMsg ) -> ( outMsg, click ScreenshotViewer.Types.DeleteButton asked ))
+                            |> Tuple.mapSecond (Tuple.mapFirst .selected)
+                in
+                Expect.equal
+                    [ ( ScreenshotViewer.NoOutMsg, ( Just 0, ScreenshotViewer.DeleteScreenshot 0 ) )
+                    , ( ScreenshotViewer.NoOutMsg, ( Just 1, ScreenshotViewer.DeleteScreenshot 2 ) )
+                    ]
+                    [ delete 0, delete 2 ]
+            )
+        , Test.test "a click on something else in between takes the first press of Delete back"
+            (\_ ->
+                click (ScreenshotViewer.Types.Preview 0) ScreenshotViewer.init
+                    |> Tuple.first
+                    |> click ScreenshotViewer.Types.DeleteButton
+                    |> Tuple.first
+                    |> click ScreenshotViewer.Types.ZoomInButton
+                    |> Tuple.first
+                    |> click ScreenshotViewer.Types.DeleteButton
+                    |> Tuple.second
+                    |> Expect.equal ScreenshotViewer.NoOutMsg
+            )
+        ]

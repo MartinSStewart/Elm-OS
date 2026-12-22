@@ -4761,6 +4761,11 @@ screenshotViewerApp model =
             case outMsg of
                 ScreenshotViewer.NoOutMsg ->
                     ( model2, [] )
+
+                ScreenshotViewer.DeleteScreenshot index ->
+                    ( { model2 | screenshots = List.take index model2.screenshots ++ List.drop (index + 1) model2.screenshots }
+                    , []
+                    )
     , handlers =
         { onAppOpen = ScreenshotViewer.onAppOpen
         , onAppClose = ScreenshotViewer.onAppClose

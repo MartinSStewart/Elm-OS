@@ -5250,7 +5250,7 @@ choose_Paint_Types_UiId put i =
 
 
 tree_ScreenshotViewer_Model put value =
-    ModelTree.record [ "selected", "zoom", "offset", "dragging" ] (field_ScreenshotViewer_Model put value)
+    ModelTree.record [ "selected", "zoom", "offset", "dragging", "deleting" ] (field_ScreenshotViewer_Model put value)
 
 
 field_ScreenshotViewer_Model put value i =
@@ -5264,8 +5264,11 @@ field_ScreenshotViewer_Model put value i =
         2 ->
             ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
-        _ ->
+        3 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dragging = x })) value.dragging
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
 
 
 tree_ScreenshotViewer_Types_UiId put value =
@@ -5291,6 +5294,9 @@ tree_ScreenshotViewer_Types_UiId put value =
         ScreenshotViewer.Types.FitButton ->
             ModelTree.variant "FitButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
 
+        ScreenshotViewer.Types.DeleteButton ->
+            ModelTree.variant "DeleteButton" 0 (args_ScreenshotViewer_Types_UiId put value) names_ScreenshotViewer_Types_UiId (choose_ScreenshotViewer_Types_UiId put)
+
 
 args_ScreenshotViewer_Types_UiId put value i =
     case value of
@@ -5315,6 +5321,9 @@ args_ScreenshotViewer_Types_UiId put value i =
         ScreenshotViewer.Types.FitButton ->
             ModelTree.noChild i
 
+        ScreenshotViewer.Types.DeleteButton ->
+            ModelTree.noChild i
+
 
 names_ScreenshotViewer_Types_UiId =
     [ "PreviewList"
@@ -5323,6 +5332,7 @@ names_ScreenshotViewer_Types_UiId =
     , "ZoomOutButton"
     , "ActualSizeButton"
     , "FitButton"
+    , "DeleteButton"
     ]
 
 
@@ -5343,8 +5353,11 @@ choose_ScreenshotViewer_Types_UiId put i =
         4 ->
             ModelTree.apply put ScreenshotViewer.Types.ActualSizeButton
 
-        _ ->
+        5 ->
             ModelTree.apply put ScreenshotViewer.Types.FitButton
+
+        _ ->
+            ModelTree.apply put ScreenshotViewer.Types.DeleteButton
 
 
 tree_SoundVolume_Model put value =
