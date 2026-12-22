@@ -3,16 +3,19 @@ module Code exposing
     , OutMsg(..)
     , actionsKey
     , afterEvent
+    , applyStash
     , awaitedCommit
     , buildUpdate
     , changeDrawings
     , checkoutCommit
+    , committed
     , ctrlClick
     , cursorBack
     , cursorForward
     , drawingAt
     , drawingUsages
-    , forgetPushed
+    , dropStash
+    , filesOf
     , githubToken
     , goToLine
     , goToUsage
@@ -23,6 +26,7 @@ module Code exposing
     , migrationNeeded
     , moduleSearchResults
     , moduleSearchText
+    , moduleText
     , modulesToCommit
     , moveTargetText
     , onAppClose
@@ -52,8 +56,14 @@ module Code exposing
 {-| The Code app: Elm OS's own Elm modules, coloured as code (ElmSyntax.elm), to read
 and change.
 
-The modules as Elm OS was built from them are in SourceCode.elm. Saving a module keeps
-its new text in `saved`, which is part of the Model, so it lasts across restarts.
+It works like a git working copy: `head` is the commit the modules are at, with the text of
+each, and `saved` and `removed` are the changes to them, which last across restarts as part of
+the Model. Nothing but the person's own steps changes them: a build running here, or any
+other program starting, never mixes its code in. A program of other code (a USB install, an
+update, going back to the deployed build) puts the changes in a stash on their commit
+(`stashes`, like `git stash`), and the modules are that program's exactly. Going to a commit
+does the same. A stash is applied with a three-way merge (Code.Merge), conflicts between
+git's markers.
 
 Build sends every module (saved or as built) to the host, which compiles Elm OS on this
 computer and switches to the new build, carrying the Model over (host/init/src/build.rs).
@@ -73,6 +83,7 @@ import Code.GitHub
 import Code.Imports
 import Code.Index
 import Code.Locals
+import Code.Merge
 import Code.Move
 import Code.NewApp
 import Code.Suggest
@@ -115,14 +126,25 @@ import Workers
 
 
 type alias Model =
-    { -- Elm OS runs a build made here (from the Code app's edits), as the host last said.
-      local : Bool
+    { -- The commit the modules are at, and its text of each (see the top).
+      head : Code.Types.Head
 
     -- The module being edited, by name.
     , module_ : Maybe String
 
-    -- Modules whose text was changed and saved, by name.
+    -- Modules whose text was changed and saved, by name, and the head's modules removed.
     , saved : SeqDict String String
+    , removed : List String
+
+    -- Changes put aside, newest first, and the id the next stash or Build and run gets.
+    , stashes : List Code.Types.Stash
+    , nextId : Int
+
+    -- The program that last started (the host's name for its build), and which of the
+    -- Build and runs asked for here (`treeId`) are still to start, newest first: a program
+    -- that is neither is other code, and the changes go in a stash.
+    , program : String
+    , asked : List String
 
     -- The last build asked for, as the host last said it was going.
     , build : Maybe Code.Types.BuildStatus
@@ -168,20 +190,19 @@ type alias Model =
 
     -- Which of the autocomplete's suggestions Tab takes (from 0), moved by Ctrl+Up and Down.
     , suggestion : Int
-
-    -- The commit whose modules `saved` holds, when the History app's "Go to this commit"
-    -- put them there: the next build says it was made from that commit (BuildInfo), and
-    -- `removed` are the running build's modules that commit hasn't, which it leaves out.
-    , checkedOut : Maybe String
-    , removed : List String
     }
 
 
 init : Model
 init =
-    { local = False
+    { head = runningHead
     , module_ = Nothing
     , saved = SeqDict.empty
+    , removed = []
+    , stashes = []
+    , nextId = 1
+    , program = ""
+    , asked = []
     , build = Nothing
     , showErrors = False
     , committing = False
@@ -197,8 +218,6 @@ init =
     , usages = Nothing
     , actions = Nothing
     , suggestion = 0
-    , checkedOut = Nothing
-    , removed = []
     }
 
 
@@ -209,7 +228,7 @@ codeShown model =
     not model.showErrors && not model.committing && model.newApp == Nothing
 
 
-{-| A module's text: as saved here, or as Elm OS was built.
+{-| A module's text: as saved here, or as the head commit has it.
 -}
 moduleText : String -> Model -> Maybe String
 moduleText name model =
@@ -218,27 +237,89 @@ moduleText name model =
             Just text
 
         Nothing ->
-            SeqDict.get name builtFrom
+            if List.member name model.removed then
+                Nothing
+
+            else
+                SeqDict.get name model.head.files
 
 
-{-| The modules the running build was made from (SourceCode.elm), but the migration from
+{-| The modules the running program was made from (SourceCode.elm), but the migration from
 other Model types it was made with, if any, and the copies of the types it is between
 (`isLocalMigrationModule`): those were for that build, and the next migration is from its
 types, with copies the host writes for it (`localTypes`). Keeping them would check and
-build the next migration against the wrong types.
+build the next migration against the wrong types. Nor BuildInfo and SourceCode, which a
+build gets written for it.
 -}
-builtFrom : SeqDict String String
-builtFrom =
-    SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) SourceCode.sourceCode
+runningSource : SeqDict String String
+runningSource =
+    SeqDict.filter (\name _ -> not (isLocalMigrationModule name || isWrittenForBuild name)) SourceCode.sourceCode
 
 
-{-| Every module: those Elm OS was built from and those made here (by moving code to a new
-module), in order.
+isWrittenForBuild : String -> Bool
+isWrittenForBuild name =
+    name == "BuildInfo" || name == "SourceCode"
+
+
+{-| The commit the running program was made from, and its text of each module: a build
+made here says which modules it changed and their text at that commit (BuildInfo.base).
 -}
-moduleNames : SeqDict String String -> List String
-moduleNames saved =
-    SeqDict.keys builtFrom
-        ++ List.filter (\name -> not (SeqDict.member name builtFrom)) (SeqDict.keys saved)
+runningHead : Code.Types.Head
+runningHead =
+    { commit = BuildInfo.commit
+    , branch = BuildInfo.branch
+    , files =
+        List.foldl
+            (\( name, text ) files ->
+                case text of
+                    Just commitText ->
+                        SeqDict.insert name commitText files
+
+                    Nothing ->
+                        SeqDict.remove name files
+            )
+            runningSource
+            BuildInfo.base
+    }
+
+
+{-| Every module: the head commit's and those made here (by moving code to a new module),
+but those removed, in order.
+-}
+moduleNames : Model -> List String
+moduleNames model =
+    moduleNamesIn model.head.files model.saved model.removed
+
+
+filesOf : Model -> Code.Types.Files
+filesOf model =
+    { head = model.head.files, saved = model.saved, removed = model.removed }
+
+
+textIn : Code.Types.Files -> String -> Maybe String
+textIn files name =
+    case SeqDict.get name files.saved of
+        Just text ->
+            Just text
+
+        Nothing ->
+            if List.member name files.removed then
+                Nothing
+
+            else
+                SeqDict.get name files.head
+
+
+moduleNamesOf : Code.Types.Files -> List String
+moduleNamesOf files =
+    moduleNamesIn files.head files.saved files.removed
+
+
+moduleNamesIn : SeqDict String String -> SeqDict String String -> List String -> List String
+moduleNamesIn headFiles saved removed =
+    SeqDict.keys headFiles
+        ++ List.filter (\name -> not (SeqDict.member name headFiles)) (SeqDict.keys saved)
+        |> List.filter (\name -> not (List.member name removed))
         |> List.sort
 
 
@@ -273,20 +354,17 @@ insertModuleTree parts (ModuleTree dict) =
             ModuleTree dict
 
 
-moduleNameTree : SeqDict String String -> ModuleTree
-moduleNameTree saved =
-    SeqDict.keys builtFrom
-        ++ List.filter (\name -> not (SeqDict.member name builtFrom)) (SeqDict.keys saved)
+moduleNameTree : List String -> ModuleTree
+moduleNameTree names =
+    names
         |> List.foldl
             (\name dict -> insertModuleTree (String.split "." name) dict)
             (ModuleTree SeqDict.empty)
 
 
-{-| `moduleNames`, but those a commit gone to hasn't (`removed`).
--}
 buildModuleNames : Model -> List String
-buildModuleNames model =
-    List.filter (\name -> not (List.member name model.removed)) (moduleNames model.saved)
+buildModuleNames =
+    moduleNames
 
 
 {-| Whether the module was changed and saved here.
@@ -296,21 +374,26 @@ isEdited name saved =
     SeqDict.member name saved
 
 
-{-| Whether the module was saved here with another text than the running build was made from.
+{-| Whether the module was saved here with another text than the head commit has.
 -}
 differsFromBuilt : String -> Model -> Bool
 differsFromBuilt name model =
-    moduleText name model /= SeqDict.get name builtFrom
+    moduleText name model /= SeqDict.get name model.head.files
 
 
-{-| Whether a saved module differs from what the running build was made from
-(SourceCode.elm, which a build made here has too): if none does, building would only
-make the running program again.
+{-| Whether the modules differ from what the running program was made from (SourceCode.elm):
+if none does, building would only make the running program again.
 -}
 differsFromRunning : Model -> Bool
 differsFromRunning model =
-    not (List.isEmpty model.removed)
-        || SeqDict.foldl (\name text acc -> acc || SeqDict.get name builtFrom /= Just text) False model.saved
+    let
+        names : List String
+        names =
+            moduleNames model
+    in
+    List.length names
+        /= SeqDict.size runningSource
+        || List.any (\name -> moduleText name model /= SeqDict.get name runningSource) names
 
 
 {-| The saved modules whose text isn't what the last push committed: changes no commit has.
@@ -330,7 +413,7 @@ uncommittedChanges model =
         changes =
             SeqDict.foldr
                 (\name text acc ->
-                    if SeqDict.get name model.git.pushed /= Just text then
+                    if SeqDict.get name model.head.files /= Just text then
                         ( name, text ) :: acc
 
                     else
@@ -488,33 +571,15 @@ saveText text model =
             model
 
 
-{-| Keeps `text` as the module's, or forgets the change if it is the text the running build
-was made from. Not when the next commit goes on top of a push that has another text for it
-(Code.GitHub.startingPoint): putting the module back is a change to that one.
+{-| Keeps `text` as the module's, or forgets the change if it is the head commit's text.
 -}
 saveModule : String -> String -> Model -> Model
 saveModule name text model =
-    if SeqDict.get name builtFrom == Just text && not model.local && not (pushedDiffers name text model) then
-        { model | saved = SeqDict.remove name model.saved }
+    if SeqDict.get name model.head.files == Just text then
+        { model | saved = SeqDict.remove name model.saved, removed = List.filter (\other -> other /= name) model.removed }
 
     else
-        { model | saved = SeqDict.insert name text model.saved }
-
-
-{-| Whether the push that the next commit goes on top of has another text for the module.
--}
-pushedDiffers : String -> String -> Model -> Bool
-pushedDiffers name text model =
-    if model.git.from == BuildInfo.commit then
-        case SeqDict.get name model.git.pushed of
-            Just pushed ->
-                pushed /= text
-
-            Nothing ->
-                False
-
-    else
-        False
+        { model | saved = SeqDict.insert name text model.saved, removed = List.filter (\other -> other /= name) model.removed }
 
 
 {-| What the Code app asks of the OS.
@@ -792,7 +857,7 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
         Code.Types.RevertButton ->
             case model.module_ of
                 Just name ->
-                    case SeqDict.get name builtFrom of
+                    case SeqDict.get name model.head.files of
                         Just text ->
                             -- As one change to the text box, so Ctrl+Z brings the edits back.
                             ( saveModule name text model
@@ -836,10 +901,23 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
                     else
                         saveShown boxStyle uiState model
             in
-            if differsFromRunning saved then
-                ( keepGenerated { saved | build = Just (Code.Types.BuildRunning "Starting"), showErrors = False }
+            if List.any Code.Merge.hasConflictMarkers (SeqDict.values (modulesToCommit saved)) then
+                ( { saved | build = Just (Code.Types.BuildFailed "Starting" conflictsLeft), showErrors = True }, savedUiState, [] )
+
+            else if differsFromRunning saved then
+                let
+                    tree : String
+                    tree =
+                        treeId saved
+                in
+                ( { saved
+                    | build = Just (Code.Types.BuildRunning "Starting")
+                    , showErrors = False
+                    , asked = tree :: List.take 4 saved.asked
+                    , nextId = saved.nextId + 1
+                  }
                 , savedUiState
-                , [ Effect.Build { modules = buildModules saved, running = runningModules } ]
+                , [ Effect.Build { modules = buildModules tree saved, running = runningModules } ]
                 )
 
             else
@@ -1021,7 +1099,7 @@ createApp boxStyle uiState model =
         Code.NewApp.create
             { main = textOf "Main"
             , uiId = textOf "UiId"
-            , moduleNames = moduleNames saved.saved ++ Set.toList packageModules
+            , moduleNames = moduleNames saved ++ Set.toList packageModules
             , changedHere = SeqDict.keys saved.saved
             }
             (inputText Code.Types.NewAppInput uiState)
@@ -1232,7 +1310,7 @@ syncSearch model uiState =
 
 
 {-| Finds the lines of the module in the box that differ from its last commit (the text
-the last push had, or else the text Elm OS was built from), for the scroll bar to mark.
+the head commit's text), for the scroll bar to mark.
 Does nothing while the text and that text are the ones it last compared.
 -}
 syncChanges : Model -> Ui.Model UiId -> Ui.Model UiId
@@ -1240,15 +1318,16 @@ syncChanges model uiState =
     case model.module_ of
         Just name ->
             let
-                -- The key names the text by the commit that pushed it: comparing the texts
-                -- themselves for every event would cost more.
-                ( key, baseline ) =
-                    case SeqDict.get name model.git.pushed of
-                        Just pushed ->
-                            ( name ++ ":" ++ model.git.base, pushed )
+                -- The key names the text by the head commit: comparing the texts themselves
+                -- for every event would cost more. (A head of no commit is told apart by its
+                -- text's length.)
+                baseline : String
+                baseline =
+                    Maybe.withDefault "" (SeqDict.get name model.head.files)
 
-                        Nothing ->
-                            ( name ++ ":built", Maybe.withDefault "" (SeqDict.get name builtFrom) )
+                key : String
+                key =
+                    name ++ ":" ++ model.head.commit ++ ":" ++ String.fromInt (String.length baseline)
 
                 editor : CodeEditor.Model
                 editor =
@@ -1397,8 +1476,11 @@ push pictures uiState model =
     if gitWorking model.git then
         ( model, uiState, [] )
 
-    else if SeqDict.isEmpty modules then
+    else if SeqDict.isEmpty modules && List.isEmpty model.removed then
         refuse "No module has saved changes."
+
+    else if List.any Code.Merge.hasConflictMarkers (SeqDict.values modules) then
+        refuse conflictsLeft
 
     else if token == "" then
         refuse "Type a GitHub token first."
@@ -1407,7 +1489,18 @@ push pictures uiState model =
         refuse "Type a commit message first."
 
     else
-        case Code.GitHub.start { token = token, message = message, modules = modules, files = pictureFiles pictures modules } model.git of
+        case
+            Code.GitHub.start
+                { token = token
+                , message = message
+                , base = model.head.commit
+                , branch = model.head.branch
+                , modules = modules
+                , removed = model.removed
+                , files = pictureFiles pictures modules
+                }
+                model.git
+        of
             Just ( git2, request ) ->
                 ( { model | git = git2 }, uiState, [ Effect.Http request ] )
 
@@ -1435,7 +1528,7 @@ pictureFiles pictures modules =
             []
 
 
-{-| The files of the pictures the saved Drawings has that the running build's hasn't, for the
+{-| The files of the pictures the saved Drawings has that the head commit's hasn't, for the
 commit view.
 -}
 newPictures : Model -> List String
@@ -1445,7 +1538,7 @@ newPictures model =
             let
                 built : List Drawing.Entry
                 built =
-                    Drawing.entriesOf (SeqDict.get drawingsModuleName builtFrom |> Maybe.withDefault "")
+                    Drawing.entriesOf (SeqDict.get drawingsModuleName model.head.files |> Maybe.withDefault "")
             in
             Drawing.entriesOf text
                 |> List.filter (\entry -> not (List.member entry built))
@@ -1484,92 +1577,37 @@ noCommitToStartFrom =
     "This build of Elm OS was made from code with changes that weren't committed, so there's no commit on GitHub to put these on top of."
 
 
-{-| For when Elm OS starts a program built from the commit `commit` (BuildInfo.commit).
-If it isn't the commit the last push was made on top of, it's a build made since, such
-as CI's of that push: the saved modules it has as they are, and those that are as the last
-push had them (the push is on GitHub, and a build of newer code must not be mixed with the
-older text of a module that was pushed), aren't changes any more, so they go, with the
-last push's news. Modules saved since the push stay.
-
-Not while a build made here runs (call `programStarted` first): its SourceCode is the
-saved modules, so every one of them would look like it needs no commit, although none
-was pushed. (It says the commit it was made on top of, which is the last push's only
-when nothing was pulled since.)
-
--}
-forgetPushed : String -> Model -> Model
-forgetPushed commit model =
-    let
-        git =
-            model.git
-
-        saved =
-            SeqDict.filter
-                (\name text ->
-                    SeqDict.get name builtFrom
-                        /= Just text
-                        && SeqDict.get name git.pushed
-                        /= Just text
-                )
-                model.saved
-    in
-    if model.local || commit == "" || git.from == "" || commit == git.from || saved == model.saved then
-        model
-
-    else
-        { model | saved = saved, git = { git | pushed = SeqDict.empty, status = Code.Types.GitIdle } }
+conflictsLeft : String
+conflictsLeft =
+    "Some modules still have conflicts from applying a stash (lines between <<<<<<< and >>>>>>>). Choose what to keep in each, and remove the markers, first."
 
 
-{-| The commit the running build is, for the History app: Nothing when it is a build made
-here with changes that no commit has. A build made here says the commit it was made on top
-of (BuildInfo.commit), but once its changes are pushed, it is the commit that push made,
-pushed before or after the build.
+{-| The commit the running program is, for the History app: Nothing when it was made here
+from changes no commit has. Once those are committed here, it is that commit (the code is
+the same).
 -}
 runningCommit : Model -> Maybe String
 runningCommit model =
-    let
-        git =
-            model.git
-
-        -- The saved modules the running build was made with (those saved since aren't).
-        built : SeqDict String String
-        built =
-            modulesToCommit model
-                |> SeqDict.filter (\name text -> SeqDict.get name builtFrom == Just text)
-
-        isLastPush : Bool
-        isLastPush =
-            git.base
-                /= ""
-                && git.from
-                == BuildInfo.commit
-                && List.isEmpty model.removed
-                && not (SeqDict.isEmpty git.pushed)
-                && SeqDict.foldl (\name text acc -> acc && SeqDict.get name builtFrom == Just text) True git.pushed
-                && SeqDict.foldl (\name text acc -> acc && SeqDict.get name git.pushed == Just text) True built
-    in
-    if not model.local then
+    if List.isEmpty BuildInfo.base then
         Just BuildInfo.commit
 
-    else if isLastPush then
-        Just git.base
-
-    else if SeqDict.isEmpty built then
-        Just BuildInfo.commit
+    else if not (differsFromRunning model) && SeqDict.isEmpty (modulesToCommit model) && List.isEmpty model.removed then
+        Just model.head.commit
 
     else
         Nothing
 
 
-{-| The commit to wait for in the deployed builds: while a build made here runs, the last
-push, if every saved module is as it had it. Once the deployed branch has it, CI has built
-what runs, and the host can follow the deployed builds again without dropping any change.
+{-| The commit to wait for in the deployed builds: the head, once a commit made here holds
+everything the running program (a build made here) was made from. Once the deployed branch
+has it, CI has built what runs, and the host can follow the deployed builds again without
+dropping any change.
 -}
 awaitedCommit : Model -> Maybe String
 awaitedCommit model =
     case model.git.status of
         Code.Types.GitPushed commit _ ->
-            if model.local && List.isEmpty (uncommittedModules model) then
+            if not (List.isEmpty BuildInfo.base) && commit == model.head.commit && runningCommit model == Just commit then
                 Just commit
 
             else
@@ -1594,7 +1632,47 @@ httpResponse n result model =
             ( { model | git = git }, [ Effect.Http request ] )
 
         Code.GitHub.Finished git ->
-            ( { model | git = git }, [] )
+            case model.git.status of
+                Code.Types.GitWorking work ->
+                    case git.status of
+                        Code.Types.GitPushed commit branch ->
+                            ( committed work commit branch { model | git = git }, [] )
+
+                        Code.Types.GitWorking _ ->
+                            ( { model | git = git }, [] )
+
+                        Code.Types.GitIdle ->
+                            ( { model | git = git }, [] )
+
+                        Code.Types.GitFailed _ _ ->
+                            ( { model | git = git }, [] )
+
+                Code.Types.GitIdle ->
+                    ( { model | git = git }, [] )
+
+                Code.Types.GitPushed _ _ ->
+                    ( { model | git = git }, [] )
+
+                Code.Types.GitFailed _ _ ->
+                    ( { model | git = git }, [] )
+
+
+{-| A commit made here was pushed: it is the head now, like after `git commit`, and the
+changes it holds are no longer changes (those saved since it was started are).
+-}
+committed : Code.Types.GitWork -> String -> String -> Model -> Model
+committed work commit branch model =
+    let
+        files : SeqDict String String
+        files =
+            SeqDict.union work.modules model.head.files
+                |> SeqDict.filter (\name _ -> not (List.member name work.removed))
+    in
+    { model
+        | head = { commit = commit, branch = branch, files = files }
+        , saved = SeqDict.filter (\name text -> SeqDict.get name files /= Just text) model.saved
+        , removed = List.filter (\name -> SeqDict.member name files) model.removed
+    }
 
 
 gitWorking : Code.Types.Git -> Bool
@@ -1708,42 +1786,113 @@ migrationNeeded need model =
     }
 
 
-{-| Every module, saved or as built, as its path under elm/src and its text. BuildInfo
-is this build's own, so the new build says the same commit and branch.
+{-| Every module, saved or the head's, as its path under elm/src and its text, and BuildInfo
+for the build: the head commit and branch, which Build and run it is (`tree`), and the head's
+text of each module it changes, so the new program knows its commit's code.
 -}
-buildModules : Model -> List ( String, String )
-buildModules model =
-    buildModuleNames model
-        |> List.filterMap
-            (\name ->
-                (if name == "BuildInfo" then
-                    Just (buildInfoModule (Maybe.withDefault BuildInfo.commit model.checkedOut))
+buildModules : String -> Model -> List ( String, String )
+buildModules tree model =
+    ( "BuildInfo.elm", buildInfoModule tree model )
+        :: List.filterMap
+            (\name -> moduleText name model |> Maybe.map (\text -> ( String.replace "." "/" name ++ ".elm", text )))
+            (buildModuleNames model)
 
-                 else
-                    moduleText name model
-                )
-                    |> Maybe.map (\text -> ( String.replace "." "/" name ++ ".elm", text ))
+
+{-| The id of the next Build and run, for BuildInfo.tree: how the program tells, once it
+starts, that it is the one asked for here.
+-}
+treeId : Model -> String
+treeId model =
+    "tree-" ++ String.fromInt model.nextId ++ "-" ++ String.left 12 model.head.commit
+
+
+buildInfoModule : String -> Model -> String
+buildInfoModule tree model =
+    let
+        changed : List String
+        changed =
+            (SeqDict.keys (modulesToCommit model) ++ model.removed)
+                |> List.filter (\name -> moduleText name model /= SeqDict.get name model.head.files)
+
+        -- The generated modules too, as the build writes them again.
+        base : List ( String, Maybe String )
+        base =
+            (if List.isEmpty changed then
+                []
+
+             else
+                changed ++ List.filter (\name -> not (List.member name changed)) generatedModules
             )
-
-
-buildInfoModule : String -> String
-buildInfoModule commit =
+                |> List.map (\name -> ( name, SeqDict.get name model.head.files ))
+    in
     String.join "\n"
-        [ "module BuildInfo exposing (branch, commit)"
-        , ""
-        , "{-| Written by the Code app (Code.elm), as it was in the build it ran on. -}"
-        , ""
-        , ""
-        , "commit : String"
-        , "commit ="
-        , "    " ++ Json.Encode.encode 0 (Json.Encode.string commit)
-        , ""
-        , ""
-        , "branch : String"
-        , "branch ="
-        , "    " ++ Json.Encode.encode 0 (Json.Encode.string BuildInfo.branch)
-        , ""
-        ]
+        ([ "module BuildInfo exposing (base, branch, commit, tree)"
+         , ""
+         , "{-| Written by the Code app (Code.elm) for a Build and run. -}"
+         , ""
+         , ""
+         , "commit : String"
+         , "commit ="
+         , "    " ++ elmString model.head.commit
+         , ""
+         , ""
+         , "branch : String"
+         , "branch ="
+         , "    " ++ elmString model.head.branch
+         , ""
+         , ""
+         , "tree : String"
+         , "tree ="
+         , "    " ++ elmString tree
+         , ""
+         , ""
+         , "base : List ( String, Maybe String )"
+         , "base ="
+         ]
+            ++ (case base of
+                    [] ->
+                        [ "    []" ]
+
+                    _ ->
+                        List.indexedMap
+                            (\i ( name, text ) ->
+                                (if i == 0 then
+                                    "    [ ( "
+
+                                 else
+                                    "    , ( "
+                                )
+                                    ++ elmString name
+                                    ++ ", "
+                                    ++ (case text of
+                                            Just commitText ->
+                                                "Just " ++ elmString commitText
+
+                                            Nothing ->
+                                                "Nothing"
+                                       )
+                                    ++ " )"
+                            )
+                            base
+                            ++ [ "    ]" ]
+               )
+            ++ [ "" ]
+        )
+
+
+{-| `text` as an Elm string literal (a module's text has no other control characters).
+-}
+elmString : String -> String
+elmString text =
+    "\""
+        ++ (text
+                |> String.replace "\\" "\\\\"
+                |> String.replace "\"" "\\\""
+                |> String.replace "\n" "\\n"
+                |> String.replace "\r" "\\r"
+                |> String.replace "\t" "\\t"
+           )
+        ++ "\""
 
 
 {-| For Main.testFacts (the QEMU tests): the module open, the modules saved with
@@ -1800,178 +1949,418 @@ goingBack =
 {-| A program has started, running `build` (About.Types.SystemInfo): what was said about
 another build, or about going back to the deployed one, is over. (The Model outlives
 builds, so without this the line under the code kept naming a build long gone.)
+
+The modules don't change when it is the program that ran before (a restart) or a Build and
+run asked for here. Any other program is other code (a USB install, an update, the deployed
+build, an older build after a crash): the changes go in a stash on their commit, and the
+modules are that program's exactly, like a checkout.
+
 -}
-programStarted : String -> Model -> Model
-programStarted build model =
-    let
-        local : Bool
-        local =
-            String.startsWith "local-" build
-    in
-    programStartedHelp build
-        (arrivedAtCheckout
-            { model
-                | local = local
-                , saved =
-                    (if model.build == Just (Code.Types.Built build) then
-                        -- The build asked for here runs: the migration it was made
-                        -- with, if any, has carried the Model over and is done with.
-                        SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) model.saved
+programStarted : String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+programStarted build uiState model =
+    if build == model.program then
+        ( programStartedHelp build model, uiState )
 
-                     else
-                        model.saved
-                    )
-                        |> (if local then
-                                followGenerated
-
-                            else
-                                identity
-                           )
-            }
-        )
-
-
-{-| Once a build of the commit "Go to this commit" fetched runs: its modules are what
-the build was made from, not edits, and the ones it left out are gone.
--}
-arrivedAtCheckout : Model -> Model
-arrivedAtCheckout model =
-    if model.checkedOut == Just BuildInfo.commit && model.checkedOut /= Just "" then
-        { model
-            | checkedOut = Nothing
-            , removed = []
-            , saved =
-                SeqDict.filter
-                    (\name text -> isLocalMigrationModule name || SeqDict.get name builtFrom /= Just text)
-                    model.saved
-        }
+    else if BuildInfo.tree /= "" && List.member BuildInfo.tree model.asked then
+        ( programStartedHelp build (askedBuildStarted build model), uiState )
 
     else
-        model
+        let
+            ( stashed, stashedUiState ) =
+                stashChanges ("Elm OS started other code (" ++ build ++ ")") uiState model
+        in
+        ( programStartedHelp build
+            { stashed
+                | head = runningHead
+                , saved = runningChanges
+                , removed = List.filterMap (\( name, _ ) -> unlessRunning name) BuildInfo.base
+                , program = build
+                , asked = []
+            }
+        , stashedUiState
+        )
+            |> reloadOpen
 
 
-{-| The History app's "Go to this commit" fetched commit `sha`'s modules (`files`, by path
-under elm/src): they become the edits, in place of any there were, to Build and run. With
-other Model types than the running build's, the build asks for a migration from them, as
-for any edit (Effect.Build).
+unlessRunning : String -> Maybe String
+unlessRunning name =
+    if SeqDict.member name runningSource then
+        Nothing
+
+    else
+        Just name
+
+
+{-| The changes a build made here has (BuildInfo.base) to its commit, as saved modules.
 -}
-checkoutCommit : String -> SeqDict String String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
-checkoutCommit sha files uiState model =
-    let
-        checkedOutModel : Model
-        checkedOutModel =
-            checkoutCommitHelp sha files model
-    in
-    -- The text box shows the commit's text of the open module (its edits are replaced
-    -- like the others'): left as it was, Build and run would save the old text over it.
-    ( checkedOutModel
-    , case Maybe.andThen (\name -> moduleText name checkedOutModel) checkedOutModel.module_ of
-        Just text ->
-            Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText text)) uiState
+runningChanges : SeqDict String String
+runningChanges =
+    List.foldl
+        (\( name, _ ) saved ->
+            case SeqDict.get name runningSource of
+                Just text ->
+                    if SeqDict.get name runningHead.files == Just text then
+                        saved
 
-        Nothing ->
-            uiState
+                    else
+                        SeqDict.insert name text saved
+
+                Nothing ->
+                    saved
+        )
+        SeqDict.empty
+        BuildInfo.base
+
+
+{-| A Build and run asked for here is running: the modules stay as they are (they may have
+changed since it was asked for), but the generated ones are as it wrote them. Asks from
+before it won't start any more. The migration it was made with, if any, has carried the
+Model over and is done with.
+-}
+askedBuildStarted : String -> Model -> Model
+askedBuildStarted build model =
+    let
+        withGenerated : Model
+        withGenerated =
+            List.foldl
+                (\name acc ->
+                    case SeqDict.get name runningSource of
+                        Just text ->
+                            saveModule name text acc
+
+                        Nothing ->
+                            acc
+                )
+                model
+                generatedModules
+    in
+    { withGenerated
+        | program = build
+        , asked = takeUntil BuildInfo.tree model.asked
+        , saved =
+            if model.build == Just (Code.Types.Built build) then
+                SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) withGenerated.saved
+
+            else
+                withGenerated.saved
+    }
+
+
+{-| The list up to and with `item`.
+-}
+takeUntil : a -> List a -> List a
+takeUntil item list =
+    case list of
+        first :: rest ->
+            if first == item then
+                [ first ]
+
+            else
+                first :: takeUntil item rest
+
+        [] ->
+            []
+
+
+{-| Puts the changes (and those in the text box, if it has any) in a stash on the head
+commit, like `git stash`, and leaves the modules as the head has them. The migration from
+other Model types, which is only for one build, is dropped. With no changes, no stash is made.
+-}
+stashChanges : String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+stashChanges reason uiState model =
+    let
+        withBox : Model
+        withBox =
+            if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) then
+                model
+
+            else
+                save (CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)) model
+
+        saved : SeqDict String String
+        saved =
+            SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) withBox.saved
+
+        onlyGenerated : Bool
+        onlyGenerated =
+            List.isEmpty withBox.removed && List.all (\name -> List.member name generatedModules) (SeqDict.keys saved)
+
+        stash : Code.Types.Stash
+        stash =
+            { id = withBox.nextId
+            , commit = withBox.head.commit
+            , branch = withBox.head.branch
+            , saved = saved
+            , removed = withBox.removed
+            , base =
+                SeqDict.keys saved
+                    ++ withBox.removed
+                    |> List.filterMap (\name -> SeqDict.get name withBox.head.files |> Maybe.map (Tuple.pair name))
+                    |> SeqDict.fromList
+            , reason = reason
+            }
+    in
+    ( if onlyGenerated then
+        { withBox | saved = SeqDict.empty, removed = [] }
+
+      else
+        { withBox | saved = SeqDict.empty, removed = [], stashes = stash :: withBox.stashes, nextId = withBox.nextId + 1 }
+    , uiState
     )
 
 
-checkoutCommitHelp : String -> SeqDict String String -> Model -> Model
-checkoutCommitHelp sha files model =
+{-| The text box shows the open module as it is now, losing anything it had that wasn't
+saved (callers stash that first), or closes if the module is gone.
+-}
+reloadOpen : ( Model, Ui.Model UiId ) -> ( Model, Ui.Model UiId )
+reloadOpen ( model, uiState ) =
+    case model.module_ of
+        Just name ->
+            case moduleText name model of
+                Just text ->
+                    ( model, Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText text)) uiState )
+
+                Nothing ->
+                    ( { model | module_ = Nothing }, uiState )
+
+        Nothing ->
+            ( model, uiState )
+
+
+{-| The History app's "Go to this commit" fetched commit `sha`'s modules (`files`, by path
+under elm/src): like `git checkout`, the changes go in a stash on the commit they were
+made on, and the modules are that commit's exactly, the open one too. Build and run makes
+it; with other Model types than the running build's, the build first asks for a migration
+from them, as for any edit (Effect.Build).
+-}
+checkoutCommit : String -> SeqDict String String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+checkoutCommit sha files uiState model =
     let
         byName : SeqDict String String
         byName =
             files
                 |> SeqDict.toList
                 |> List.map (\( path, text ) -> ( String.replace "/" "." (String.dropRight 4 path), text ))
-                |> List.filter
-                    (\( name, _ ) -> name /= "SourceCode" && name /= "BuildInfo" && not (isLocalMigrationModule name))
+                |> List.filter (\( name, _ ) -> not (isWrittenForBuild name || isLocalMigrationModule name))
                 |> SeqDict.fromList
+
+        ( stashed, stashedUiState ) =
+            stashChanges ("Before going to " ++ String.left 7 sha) uiState model
     in
-    { model
-        | saved = SeqDict.filter (\name text -> SeqDict.get name builtFrom /= Just text) byName
-        , removed =
-            SeqDict.keys builtFrom
-                |> List.filter
-                    (\name ->
-                        not (SeqDict.member name byName) && name /= "BuildInfo" && not (isLocalMigrationModule name)
+    reloadOpen
+        ( { stashed
+            | head = { commit = sha, branch = model.head.branch, files = byName }
+            , showErrors = True
+            , build =
+                Just
+                    (Code.Types.BuildFailed "Going to a commit"
+                        ("The Code app is at commit "
+                            ++ String.left 7 sha
+                            ++ " now, exactly as it was committed."
+                            ++ (if List.length stashed.stashes > List.length model.stashes then
+                                    " Your changes are in a stash on " ++ shortCommit model.head.commit ++ ": the History app shows it, to apply or delete."
+
+                                else
+                                    ""
+                               )
+                            ++ " Build and run makes it. If its Model's types aren't the running build's, the build first asks for a migration from them."
+                        )
                     )
-        , checkedOut = Just sha
-        , showErrors = True
-        , build =
-            Just
-                (Code.Types.BuildFailed "Going to a commit"
-                    ("The Code app has commit "
-                        ++ String.left 7 sha
-                        ++ "'s modules now, in place of the edits there were. Build and run makes it. If its Model's types aren't the running build's, the build first asks for a migration from them."
-                    )
+          }
+        , stashedUiState
+        )
+
+
+shortCommit : String -> String
+shortCommit commit =
+    if commit == "" then
+        "code that wasn't committed"
+
+    else
+        String.left 7 commit
+
+
+{-| Applies the stash with this id to the modules, like `git stash pop`: what it changed is
+merged with what changed since (Code.Merge). Where both changed the same lines, both are
+written between conflict markers, to choose from; then the stash is kept, else it goes.
+-}
+applyStash : Int -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+applyStash id uiState model =
+    case List.filter (\stash -> stash.id == id) model.stashes of
+        stash :: _ ->
+            let
+                withBox : Model
+                withBox =
+                    if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) then
+                        model
+
+                    else
+                        save (CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)) model
+
+                ( merged, conflicts ) =
+                    List.foldl
+                        (\name ( acc, count ) ->
+                            let
+                                result : { text : Maybe String, conflicts : Int }
+                                result =
+                                    mergeModule
+                                        { base = SeqDict.get name stash.base
+                                        , ours = moduleText name acc
+                                        , theirs = SeqDict.get name stash.saved
+                                        }
+                            in
+                            ( setModule name result.text acc, count + result.conflicts )
+                        )
+                        ( withBox, 0 )
+                        (SeqDict.keys stash.saved ++ stash.removed)
+
+                conflicted : List String
+                conflicted =
+                    SeqDict.keys stash.saved
+                        |> List.filter (\name -> Maybe.map Code.Merge.hasConflictMarkers (moduleText name merged) == Just True)
+            in
+            reloadOpen
+                ( { merged
+                    | stashes =
+                        if conflicts == 0 then
+                            List.filter (\other -> other.id /= id) model.stashes
+
+                        else
+                            model.stashes
+                    , showErrors = conflicts > 0
+                    , build =
+                        if conflicts == 0 then
+                            merged.build
+
+                        else
+                            Just
+                                (Code.Types.BuildFailed "Applying a stash"
+                                    ("The stash clashed with changes made since in "
+                                        ++ String.fromInt conflicts
+                                        ++ (if conflicts == 1 then
+                                                " place"
+
+                                            else
+                                                " places"
+                                           )
+                                        ++ ", in "
+                                        ++ String.join ", " conflicted
+                                        ++ ". Each has both versions, the code as it is now between <<<<<<< Updated upstream and =======, the stash's from there to >>>>>>> Stashed changes. Keep what you want and remove the markers. The stash stays in the History app until you delete it."
+                                    )
+                                )
+                  }
+                , uiState
                 )
-    }
+
+        [] ->
+            ( model, uiState )
+
+
+{-| Deletes the stash with this id.
+-}
+dropStash : Int -> Model -> Model
+dropStash id model =
+    { model | stashes = List.filter (\stash -> stash.id /= id) model.stashes }
+
+
+{-| A module's text after merging a stash's change into it: `Nothing` for no module.
+-}
+mergeModule : { base : Maybe String, ours : Maybe String, theirs : Maybe String } -> { text : Maybe String, conflicts : Int }
+mergeModule texts =
+    if texts.theirs == texts.ours || texts.theirs == texts.base then
+        { text = texts.ours, conflicts = 0 }
+
+    else if texts.ours == texts.base then
+        { text = texts.theirs, conflicts = 0 }
+
+    else
+        case ( texts.ours, texts.theirs ) of
+            ( Just ours, Just theirs ) ->
+                let
+                    base : String
+                    base =
+                        case texts.base of
+                            Just text ->
+                                text
+
+                            Nothing ->
+                                -- Made on both sides: only their lines in common are a base.
+                                History.Diff.lineOps (String.lines ours) (String.lines theirs)
+                                    |> List.filterMap
+                                        (\op ->
+                                            case op of
+                                                History.Diff.Same line ->
+                                                    Just line
+
+                                                History.Diff.Removed _ ->
+                                                    Nothing
+
+                                                History.Diff.Added _ ->
+                                                    Nothing
+
+                                                History.Diff.Skipped ->
+                                                    Nothing
+                                        )
+                                    |> String.join "\n"
+
+                    merged : Code.Merge.Merged
+                    merged =
+                        Code.Merge.merge joinImports { base = base, ours = ours, theirs = theirs }
+                in
+                { text = Just merged.text, conflicts = merged.conflicts }
+
+            ( Nothing, Just theirs ) ->
+                -- Removed since, changed in the stash.
+                { text = Just (String.join "\n" [ Code.Merge.ours, "=======", theirs, Code.Merge.theirs ]), conflicts = 1 }
+
+            ( Just ours, Nothing ) ->
+                -- Changed since, removed in the stash.
+                { text = Just (String.join "\n" [ Code.Merge.ours, ours, "=======", Code.Merge.theirs ]), conflicts = 1 }
+
+            ( Nothing, Nothing ) ->
+                { text = Nothing, conflicts = 0 }
+
+
+{-| Where both sides changed the imports (which the Code app hides and writes itself), it
+needs both sides' imports: there is no clash to show.
+-}
+joinImports : List String -> List String -> Maybe (List String)
+joinImports ours theirs =
+    let
+        isImport : String -> Bool
+        isImport line =
+            String.startsWith "import " line || String.trim line == ""
+    in
+    if List.all isImport ours && List.all isImport theirs then
+        Just (ours ++ List.filter (\line -> String.trim line /= "" && not (List.member line ours)) theirs)
+
+    else
+        Nothing
+
+
+{-| Sets a module's text (`Nothing` removes it), as a change to the head's.
+-}
+setModule : String -> Maybe String -> Model -> Model
+setModule name text model =
+    case text of
+        Just newText ->
+            saveModule name newText model
+
+        Nothing ->
+            if SeqDict.member name model.head.files then
+                { model | saved = SeqDict.remove name model.saved, removed = name :: List.filter (\other -> other /= name) model.removed }
+
+            else
+                { model | saved = SeqDict.remove name model.saved }
 
 
 {-| The modules tools/wire writes on every build, from the others (`make` copies them
 back into elm/src): editing one changes nothing, the build writes it again. A build made
-here has them in its SourceCode as it wrote them, so `followGenerated` brings them back.
+here has them in its SourceCode as it wrote them, and they follow it.
 -}
 generatedModules : List String
 generatedModules =
     [ "Generated.ModelTree" ]
-
-
-{-| As a build is asked for: the generated modules' texts from before it, in `saved`, so
-that once it runs `followGenerated` can tell whether it wrote them differently.
--}
-keepGenerated : Model -> Model
-keepGenerated model =
-    { model
-        | saved =
-            List.foldl
-                (\name saved ->
-                    case ( SeqDict.member name saved, SeqDict.get name builtFrom ) of
-                        ( False, Just text ) ->
-                            SeqDict.insert name text saved
-
-                        _ ->
-                            saved
-                )
-                model.saved
-                generatedModules
-    }
-
-
-{-| After a build failed: the generated modules `keepGenerated` put in `saved`, as the
-running build has them, are not changes (but while a build made here runs, `saved` is
-the changes since the commit, so they stay).
--}
-dropUnchangedGenerated : Model -> SeqDict String String
-dropUnchangedGenerated model =
-    if model.local then
-        model.saved
-
-    else
-        SeqDict.filter
-            (\name text -> not (List.member name generatedModules && SeqDict.get name builtFrom == Just text))
-            model.saved
-
-
-{-| As a build made here starts: each generated module as the build wrote it, when it
-wrote it differently (`keepGenerated` put the text from before it in `saved`). With a
-tools/wire from before SourceCode had them as written, it is always the same.
--}
-followGenerated : SeqDict String String -> SeqDict String String
-followGenerated saved =
-    List.foldl
-        (\name acc ->
-            case ( SeqDict.member name acc, SeqDict.get name builtFrom ) of
-                ( True, Just built ) ->
-                    SeqDict.insert name built acc
-
-                ( True, Nothing ) ->
-                    acc
-
-                ( False, _ ) ->
-                    acc
-        )
-        saved
-        generatedModules
 
 
 programStartedHelp : String -> Model -> Model
@@ -2020,7 +2409,7 @@ buildUpdate : Code.Types.BuildStatus -> Model -> Model
 buildUpdate status model =
     case status of
         Code.Types.BuildFailed _ _ ->
-            { model | build = Just status, showErrors = True, saved = dropUnchangedGenerated model }
+            { model | build = Just status, showErrors = True }
 
         Code.Types.BuildRunning _ ->
             { model | build = Just status }
@@ -2091,7 +2480,7 @@ showInModulesList boxStyle name model uiState =
     let
         top : Int
         top =
-            modulesListRow name model.saved * modulesListRowHeight
+            modulesListRow name model * modulesListRowHeight
 
         height : Int
         height =
@@ -2112,8 +2501,8 @@ showInModulesList boxStyle name model uiState =
 
 {-| Which row (from 0) of the list of modules (`modulesList`) a module is on.
 -}
-modulesListRow : String -> SeqDict String String -> Int
-modulesListRow name saved =
+modulesListRow : String -> Model -> Int
+modulesListRow name model =
     let
         count : ModuleTree -> Int
         count (ModuleTree tree) =
@@ -2139,7 +2528,7 @@ modulesListRow name saved =
                 [] ->
                     0
     in
-    rowIn (moduleNameTree saved) (String.split "." name)
+    rowIn (moduleNameTree (moduleNames model)) (String.split "." name)
 
 
 {-| Shift was pressed (`time` in milliseconds): twice within a moment shows the search over
@@ -2208,7 +2597,7 @@ moduleSearchKey boxStyle key uiState model =
             let
                 results : List String
                 results =
-                    moduleSearchResults (inputText Code.Types.ModuleSearchInput uiState) model.saved
+                    moduleSearchResults (inputText Code.Types.ModuleSearchInput uiState) (filesOf model)
             in
             case key of
                 Keyboard.ArrowUp ->
@@ -2262,8 +2651,8 @@ moduleSearchTyped model =
 {-| The modules the search lists for what is typed, the best match first (the list of
 all of them, in order, while nothing is typed), up to `searchResultsShown`.
 -}
-moduleSearchResults : String -> SeqDict String String -> List String
-moduleSearchResults typed saved =
+moduleSearchResults : String -> Code.Types.Files -> List String
+moduleSearchResults typed files =
     let
         query : List Char
         query =
@@ -2271,7 +2660,7 @@ moduleSearchResults typed saved =
 
         names : List String
         names =
-            List.filter shownModule (moduleNames saved)
+            List.filter shownModule (moduleNamesOf files)
     in
     (if List.isEmpty query then
         names
@@ -2660,23 +3049,18 @@ drawingAt uiState model =
 
 {-| Where code uses a function of Drawings (not Drawings itself, which Elm OS writes).
 -}
-drawingUsages : String -> SeqDict String String -> List Code.Index.Usage
-drawingUsages name saved =
+drawingUsages : String -> Code.Types.Files -> List Code.Index.Usage
+drawingUsages name files =
     let
         textOf : String -> Maybe String
         textOf module_ =
-            case SeqDict.get module_ saved of
-                Just text ->
-                    Just text
-
-                Nothing ->
-                    SeqDict.get module_ builtFrom
+            textIn files module_
     in
     case textOf "Drawings" of
         Just drawings ->
             case List.filter (\declaration -> declaration.name == name) (Code.Index.declarations drawings) of
                 declaration :: _ ->
-                    moduleNames saved
+                    moduleNamesOf files
                         |> List.filter (\other -> shownModule other && other /= "Drawings")
                         |> List.filterMap
                             (\other -> textOf other |> Maybe.map (\text -> { name = other, text = text }))
@@ -2837,7 +3221,7 @@ ctrlClickTopLevel windowSize thisModule state word uiState model =
 
             found : List Code.Index.Usage
             found =
-                moduleNames model.saved
+                moduleNames model
                     |> List.filter shownModule
                     |> List.concatMap
                         (\name ->
@@ -3379,14 +3763,14 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     , if unsaved then
                         segment Color.textColor "Not saved (Ctrl+S saves)"
 
-                      else if differsFromBuilt name model then
-                        segment Color.successColor "Saved, changed from the built-in code"
+                      else if Maybe.map Code.Merge.hasConflictMarkers (moduleText name model) == Just True then
+                        segment Color.errorColor "Stash conflicts left"
 
-                      else if Maybe.map (\text -> pushedDiffers name text model) (moduleText name model) == Just True then
-                        segment Color.successColor "Saved, as built but not as last pushed"
+                      else if differsFromBuilt name model then
+                        segment Color.successColor "Saved, changed from the commit"
 
                       else
-                        segment Color.dimTextColor "As built"
+                        segment Color.dimTextColor "As committed"
                     , segment Color.dimTextColor
                         ((if findShown model then
                             matchCount input
@@ -3482,8 +3866,8 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     )
                         ++ (if differsFromBuilt name model then
                                 [ button Code.Types.RevertButton
-                                    (if SeqDict.member name builtFrom then
-                                        "Back to built-in"
+                                    (if SeqDict.member name model.head.files then
+                                        "Back to the commit's"
 
                                      else
                                         "Delete module"
@@ -3571,7 +3955,7 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     { id = UiId.Code Code.Types.CommitViewport, viewportHeight = boxHeight }
                     (Ui.column 8
                         [ commitView boxStyle.width model
-                        , Ui.lazy3 lazyCache commitChanges (Quantity.unwrap boxStyle.width) model.saved model.git.pushed
+                        , Ui.lazy3 lazyCache commitChanges (Quantity.unwrap boxStyle.width) model.saved model.head.files
                         ]
                     )
 
@@ -3646,14 +4030,14 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                                                 (Units.ui 0)
                                                 (listHeight |> Quantity.minus (Units.ui (moduleSearchInputHeight + gap)))
                                         }
-                                        (Ui.lazy3 lazyCache moduleSearchList editing model.saved ( selected, searchTyped ))
+                                        (Ui.lazy3 lazyCache moduleSearchList editing (filesOf model) ( selected, searchTyped ))
                                     , moduleSearchInput
                                     ]
 
                             Nothing ->
                                 Ui.viewport
                                     { id = UiId.Code Code.Types.ModulesViewport, viewportHeight = listHeight }
-                                    (Ui.lazy2 lazyCache modulesList editing model.saved)
+                                    (Ui.lazy2 lazyCache modulesList editing (filesOf model))
                         , newAppButton
                         ]
                     , pane
@@ -3736,7 +4120,7 @@ typeCheckFrame isOpen elapsed saved uiState model typeCheck =
             -- After the module shown is checked.
             if target == Nothing || Maybe.map .revision (TypeCheck.latest name checked) == Just editor.revision then
                 TypeCheck.searchFrame (searchText uiState model)
-                    (moduleNames model.saved |> List.filter shownModule)
+                    (moduleNames model |> List.filter shownModule)
                     target
                     checked
                     |> Tuple.mapSecond (\searchJobs -> checkJobs ++ searchJobs)
@@ -4124,12 +4508,16 @@ moduleSearchInputHeight =
 {-| The search's results in place of the tree of modules, the one Enter opens (`selected`)
 marked.
 -}
-moduleSearchList : Maybe String -> SeqDict String String -> ( Int, String ) -> Ui.Element UiId
-moduleSearchList open saved ( selected, typed ) =
+moduleSearchList : Maybe String -> Code.Types.Files -> ( Int, String ) -> Ui.Element UiId
+moduleSearchList open files ( selected, typed ) =
     let
+        saved : SeqDict String String
+        saved =
+            files.saved
+
         results : List String
         results =
-            moduleSearchResults typed saved
+            moduleSearchResults typed files
     in
     Ui.column
         -2
@@ -4202,9 +4590,9 @@ modulesListRowHeight =
     27
 
 
-modulesList : Maybe String -> SeqDict String String -> Ui.Element UiId
-modulesList open saved =
-    modulesListHelper [] open saved (moduleNameTree saved)
+modulesList : Maybe String -> Code.Types.Files -> Ui.Element UiId
+modulesList open files =
+    modulesListHelper [] open files.saved (moduleNameTree (moduleNamesOf files))
         |> Ui.el { pad = { left = 8, right = 0, top = 8, bottom = 8 }, style = Ui.NoBorderOrFill }
 
 
@@ -4271,7 +4659,7 @@ modulesListHelper moduleName open saved (ModuleTree tree) =
 -}
 sidebarWidth : Int
 sidebarWidth =
-    Coord.xRaw (Ui.size (modulesList Nothing init.saved))
+    Coord.xRaw (Ui.size (modulesList Nothing (filesOf init)))
 
 
 {-| Which match the selection is, and how many there are: "3 of 15 matches", or just the
@@ -4377,12 +4765,8 @@ commitView width model =
                 , isValid = True
                 }
 
-        changed =
-            SeqDict.keys model.saved
-                |> List.filter (\name -> SeqDict.get name model.git.pushed /= SeqDict.get name model.saved)
-
         where_ =
-            case Code.GitHub.startingPoint model.git of
+            case ( model.head.commit, model.head.branch ) of
                 ( "", _ ) ->
                     line Color.errorColor noCommitToStartFrom
 
@@ -4418,14 +4802,8 @@ commitView width model =
     in
     Ui.column 8
         ([ line Color.textColor
-            ("Saved modules: "
-                ++ String.join ", " (SeqDict.keys model.saved)
-                ++ (if List.isEmpty changed then
-                        " (all already pushed)"
-
-                    else
-                        ""
-                   )
+            ("Changed modules: "
+                ++ String.join ", " (SeqDict.keys (modulesToCommit model) ++ List.map (\name -> name ++ " (removed)") model.removed)
             )
          , case newPictures model of
             [] ->
@@ -4450,11 +4828,10 @@ commitView width model =
         )
 
 
-{-| What a commit would change, module by module: the saved modules against the last push, or
-what Elm OS was built from.
+{-| What a commit would change, module by module: the saved modules against the head commit's.
 -}
 commitChanges : Int -> SeqDict String String -> SeqDict String String -> Ui.Element UiId
-commitChanges width saved pushed =
+commitChanges width saved headFiles =
     Ui.column2 2
         (SeqDict.toList saved
             |> List.filter (\( name, _ ) -> not (isLocalMigrationModule name))
@@ -4464,12 +4841,7 @@ commitChanges width saved pushed =
                     let
                         before : Maybe String
                         before =
-                            case SeqDict.get name pushed of
-                                Just last ->
-                                    Just last
-
-                                Nothing ->
-                                    SeqDict.get name builtFrom
+                            SeqDict.get name headFiles
                     in
                     if before == Just text then
                         []
@@ -4995,7 +5367,7 @@ moveTargets typed actions model =
         names =
             List.filter
                 (\name -> shownModule name && name /= localMigration && name /= actions.module_)
-                (moduleNames model.saved)
+                (moduleNames model)
 
         ( starting, containing ) =
             names
@@ -5190,7 +5562,7 @@ applyChanges boxStyle actions change message uiState model =
 
         modules : List ( String, String )
         modules =
-            List.filterMap (\name -> textOf name |> Maybe.map (Tuple.pair name)) (moduleNames model.saved)
+            List.filterMap (\name -> textOf name |> Maybe.map (Tuple.pair name)) (moduleNames model)
 
         focused : Ui.Model UiId
         focused =
@@ -5395,7 +5767,7 @@ suggestions typeCheck codeFocused input model =
                     , localNames =
                         List.map .name (Code.Locals.definitions syntax)
                             ++ Code.Locals.scopeAt ( line + 1, column + 1 ) syntax
-                    , moduleNames = moduleNames model.saved
+                    , moduleNames = moduleNames model
                     , textOf = \name -> moduleText name model
                     , packageModules = Set.toList packageModules
                     , packageNames = packageNames

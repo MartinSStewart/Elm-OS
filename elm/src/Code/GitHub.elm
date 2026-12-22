@@ -7,7 +7,6 @@ module Code.GitHub exposing
     , requestId
     , respond
     , start
-    , startingPoint
     )
 
 {-| Commits the Code app's saved modules to Elm OS's repository on GitHub and pushes
@@ -25,7 +24,6 @@ Each step is one request with the token in it; its answer gives the next.
 
 -}
 
-import BuildInfo
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
@@ -47,21 +45,7 @@ repository =
 
 init : Code.Types.Git
 init =
-    { base = "", branch = "", from = "", pushed = SeqDict.empty, status = Code.Types.GitIdle, requests = 0 }
-
-
-{-| The commit the next one goes on top of, and its branch: the last push's while Elm
-OS runs a build of the same commit as then, otherwise the one this build was made from.
-"" for the commit when there is none (the build was made from code that wasn't
-committed).
--}
-startingPoint : Code.Types.Git -> ( String, String )
-startingPoint git =
-    if git.base /= "" && git.from == BuildInfo.commit then
-        ( git.base, git.branch )
-
-    else
-        ( BuildInfo.commit, BuildInfo.branch )
+    { status = Code.Types.GitIdle, requests = 0 }
 
 
 {-| The request id of the check whether `deployed` has got to `commit`.
@@ -99,16 +83,17 @@ requestId n =
     "code_" ++ String.fromInt n
 
 
-{-| Starts committing `modules` (names and texts) and `files` (paths and contents) with this
-message and token: the first request. Nothing if there's no commit to start from.
+{-| Starts committing `modules` (names and texts), removing `removed`, and `files` (paths and
+contents) with this message and token, on top of the commit `base` on `branch`: the first
+request. Nothing if there's no commit to start from.
 -}
-start : { token : String, message : String, modules : SeqDict String String, files : List ( String, LargeData Bytes ) } -> Code.Types.Git -> Maybe ( Code.Types.Git, Effect.HttpRequest )
-start { token, message, modules, files } git =
-    case startingPoint git of
-        ( "", _ ) ->
+start : { token : String, message : String, base : String, branch : String, modules : SeqDict String String, removed : List String, files : List ( String, LargeData Bytes ) } -> Code.Types.Git -> Maybe ( Code.Types.Git, Effect.HttpRequest )
+start { token, message, base, branch, modules, removed, files } git =
+    case base of
+        "" ->
             Nothing
 
-        ( base, branch ) ->
+        _ ->
             let
                 work : Code.Types.GitWork
                 work =
@@ -119,6 +104,7 @@ start { token, message, modules, files } git =
                     , base = base
                     , branch = branch
                     , modules = modules
+                    , removed = removed
                     , files = files
                     , blobs = []
                     }
@@ -203,14 +189,7 @@ answer work response git =
 
         pushed : String -> String -> Answer
         pushed commit branch =
-            Finished
-                { git
-                    | base = commit
-                    , branch = branch
-                    , from = BuildInfo.commit
-                    , pushed = work.modules
-                    , status = Code.Types.GitPushed commit branch
-                }
+            Finished { git | status = Code.Types.GitPushed commit branch }
 
         newBranch : String -> Answer
         newBranch commit =
@@ -257,7 +236,7 @@ answer work response git =
                                     [ ( "base_tree", Json.Encode.string baseTree )
                                     , ( "tree"
                                       , Json.Encode.list identity
-                                            (List.map treeEntry (SeqDict.toList work.modules) ++ List.map blobEntry blobs)
+                                            (List.map treeEntry (SeqDict.toList work.modules) ++ List.map removedEntry work.removed ++ List.map blobEntry blobs)
                                       )
                                     ]
                                 )
@@ -317,6 +296,18 @@ answer work response git =
 
             else
                 failed (httpFailure response)
+
+
+{-| A module the new tree hasn't: its file under elm/src, with no blob (GitHub removes it).
+-}
+removedEntry : String -> Json.Encode.Value
+removedEntry name =
+    Json.Encode.object
+        [ ( "path", Json.Encode.string ("elm/src/" ++ String.replace "." "/" name ++ ".elm") )
+        , ( "mode", Json.Encode.string "100644" )
+        , ( "type", Json.Encode.string "blob" )
+        , ( "sha", Json.Encode.null )
+        ]
 
 
 {-| A module in the new tree: its file under elm/src, with its text.

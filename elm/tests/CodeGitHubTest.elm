@@ -1,6 +1,5 @@
 module CodeGitHubTest exposing (suite)
 
-import BuildInfo
 import Bytes
 import Bytes.Decode
 import Bytes.Encode
@@ -33,14 +32,9 @@ suite =
             )
         , Test.test "without a commit to build on, it doesn't start"
             (\_ ->
-                Code.GitHub.start { token = "secret", message = "m", modules = modules, files = [] } { git | base = "", from = "not this build" }
+                Code.GitHub.start { token = "secret", message = "m", base = "", branch = "dev", modules = modules, removed = [], files = [] } git
                     |> Maybe.map Tuple.second
-                    |> (if BuildInfo.commit == "" then
-                            Expect.equal Nothing
-
-                        else
-                            \_ -> Expect.pass
-                       )
+                    |> Expect.equal Nothing
             )
         , Test.test "the tree has the modules under elm/src, on the base's tree"
             (\_ ->
@@ -62,7 +56,10 @@ suite =
                         Code.GitHub.start
                             { token = "secret"
                             , message = "Change it"
+                            , base = "base1"
+                            , branch = "dev"
                             , modules = modules
+                            , removed = []
                             , files = [ ( "elm/assets/Drawings/sprite_a.png", LargeData.set (Bytes.Encode.encode (Bytes.Encode.string "Man")) ) ]
                             }
                             git
@@ -121,11 +118,11 @@ suite =
                     _ ->
                         Expect.fail "no request"
             )
-        , Test.test "once pushed, the next commit goes on top of this one"
+        , Test.test "once the branch is moved on, the commit is pushed"
             (\_ ->
                 case answers [ ok baseAnswer, ok """{"sha":"tree2"}""", ok """{"sha":"commit2"}""", ok "{}" ] of
                     ( git2, Nothing ) ->
-                        Expect.equal ( git2.status, Code.GitHub.startingPoint git2, git2.pushed ) ( Code.Types.GitPushed "commit2" "dev", ( "commit2", "dev" ), modules )
+                        Expect.equal git2.status (Code.Types.GitPushed "commit2" "dev")
 
                     _ ->
                         Expect.fail "another request"
@@ -186,16 +183,16 @@ modules =
     SeqDict.fromList [ ( "Code.Types", "module Code.Types\n" ) ]
 
 
-{-| Pushes before, to dev, while running a build of the commit those were made from.
+{-| Five requests before.
 -}
 git : Code.Types.Git
 git =
-    { base = "base1", branch = "dev", from = BuildInfo.commit, pushed = SeqDict.empty, status = Code.Types.GitIdle, requests = 5 }
+    { status = Code.Types.GitIdle, requests = 5 }
 
 
 started : Maybe ( Code.Types.Git, Effect.HttpRequest )
 started =
-    Code.GitHub.start { token = "secret", message = "Change it", modules = modules, files = [] } git
+    Code.GitHub.start { token = "secret", message = "Change it", base = "base1", branch = "dev", modules = modules, removed = [], files = [] } git
 
 
 ok : String -> { status : Int, body : String }

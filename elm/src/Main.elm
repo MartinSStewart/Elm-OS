@@ -29,7 +29,6 @@ import Bluesky.Types
 import BootInfo
 import Bounds exposing (Bounds)
 import Brightness
-import BuildInfo
 import Bytes exposing (Bytes)
 import Bytes.Encode
 import Calculator
@@ -2455,14 +2454,13 @@ step event unnoted =
         System info ->
             -- The host says this as a program starts.
             let
-                code : Code.Model
-                code =
-                    Code.programStarted info.build model.code |> Code.forgetPushed BuildInfo.commit
+                ( code, codeUiState ) =
+                    Code.programStarted info.build model.uiState model.code
             in
             ( { model
                 | system = Just info
                 , code = code
-                , uiState = Code.reloadShown model.uiState code
+                , uiState = Code.reloadShown codeUiState code
                 , install = Install.programStarted model.install
                 , network = Network.programStarted model.network
               }
@@ -3680,8 +3678,9 @@ historyContext model =
 
             Nothing ->
                 History.uncommittedSha
-    , base = Tuple.first (Code.GitHub.startingPoint model.code.git)
+    , base = model.code.head.commit
     , uncommitted = Code.uncommittedChanges model.code
+    , stashes = model.code.stashes
     , now = model.time
     }
 
@@ -3692,7 +3691,7 @@ historyRequest : Model -> History.Request
 historyRequest model =
     { branches = historyBranches model
     , token = Code.githubToken model.uiState
-    , base = Tuple.first (Code.GitHub.startingPoint model.code.git)
+    , base = model.code.head.commit
     , uncommitted = Code.uncommittedModules model.code
     }
 
@@ -3702,7 +3701,7 @@ its edits to.
 -}
 historyBranches : Model -> List String
 historyBranches model =
-    [ Tuple.second (Code.GitHub.startingPoint model.code.git) ]
+    [ model.code.head.branch ]
 
 
 {-| What a job for a worker (Async.run) is for: the id its answer comes back with.
@@ -4118,7 +4117,7 @@ openUsage kind index model =
         shownDrawing kind model
             |> Maybe.andThen
                 (\name ->
-                    Code.drawingUsages (Drawing.identifier name) model.code.saved
+                    Code.drawingUsages (Drawing.identifier name) (Code.filesOf model.code)
                         |> List.drop index
                         |> List.head
                 )
@@ -4139,8 +4138,8 @@ openUsage kind index model =
 
 {-| The box of where code uses a picture, found only when the picture or the code changes.
 -}
-usagesBox : Drawing.Kind -> String -> SeqDict String String -> Ui.Element UiId
-usagesBox kind name saved =
+usagesBox : Drawing.Kind -> String -> Code.Types.Files -> Ui.Element UiId
+usagesBox kind name files =
     Drawing.usagesList
         { viewport =
             case kind of
@@ -4165,7 +4164,7 @@ usagesBox kind name saved =
                 Drawing.Vector ->
                     VectorEditor.sidebarWidth
         , height = 90
-        , found = Code.drawingUsages (Drawing.identifier name) saved
+        , found = Code.drawingUsages (Drawing.identifier name) files
         }
 
 
@@ -4199,7 +4198,7 @@ shownDrawing kind model =
 shownUsages : Drawing.Kind -> Model -> Maybe (Ui.Element UiId)
 shownUsages kind model =
     shownDrawing kind model
-        |> Maybe.map (\name -> Ui.lazy3 model.lazyCache usagesBox kind name model.code.saved)
+        |> Maybe.map (\name -> Ui.lazy3 model.lazyCache usagesBox kind name (Code.filesOf model.code))
 
 
 {-| After Paint or the Vector editor saved or deleted pictures (`before` to `after`): the
@@ -6595,6 +6594,16 @@ historyApp model =
 
                 History.Changed uiState effects ->
                     ( { model2 | uiState = uiState }, effects )
+
+                History.ApplyStash id uiState ->
+                    let
+                        ( code, codeUiState ) =
+                            Code.applyStash id uiState model2.code
+                    in
+                    ensureOpen UiId.CodeApp { model2 | code = code, uiState = codeUiState }
+
+                History.DropStash id uiState ->
+                    ( { model2 | code = Code.dropStash id model2.code, uiState = uiState }, [] )
     , handlers =
         { onAppOpen = History.onAppOpen (historyRequest model)
         , onAppClose = History.onAppClose

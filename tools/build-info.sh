@@ -14,7 +14,7 @@ branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
 [ -n "$branch" ] || branch=${GITHUB_REF_NAME:-}
 case $branch in *[!A-Za-z0-9._/-]*) branch= ;; esac
 cat <<ELM
-module BuildInfo exposing (branch, commit)
+module BuildInfo exposing (base, branch, commit, tree)
 
 {-| Written by tools/build-info.sh. -}
 
@@ -27,4 +27,14 @@ commit =
 branch : String
 branch =
     "$branch"
+
+
+tree : String
+tree =
+    ""
+
+
+base : List ( String, Maybe String )
+base =
+    []
 ELM

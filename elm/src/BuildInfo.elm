@@ -1,4 +1,4 @@
-module BuildInfo exposing (branch, commit)
+module BuildInfo exposing (base, branch, commit, tree)
 
 {-| Where Elm OS's Elm code came from, for the Code app's commits (Code/GitHub.elm).
 
@@ -21,3 +21,20 @@ commit =
 branch : String
 branch =
     ""
+
+
+{-| Which of the Code app's Build and runs this is (Code.treeId), or "" when it wasn't
+made by the Code app.
+-}
+tree : String
+tree =
+    ""
+
+
+{-| A build the Code app made has its changes to `commit` in it: each module it changed,
+with the text `commit` has (Nothing: the commit hasn't it). The other modules in
+SourceCode are the commit's.
+-}
+base : List ( String, Maybe String )
+base =
+    []

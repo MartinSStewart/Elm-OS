@@ -1,4 +1,4 @@
-module Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Git, GitStatus(..), GitStep(..), GitWork, Place, UiId(..), UsageList)
+module Code.Types exposing (Actions, ActionsStep(..), BuildStatus(..), Files, Git, GitStatus(..), GitStep(..), GitWork, Head, Place, Stash, UiId(..), UsageList)
 
 import Bytes exposing (Bytes)
 import Code.Index
@@ -118,23 +118,40 @@ type BuildStatus
     | Built String
 
 
-{-| Commits of the saved modules to GitHub (Code/GitHub.elm).
-
-`base` is the commit the last push made, on `branch`, while Elm OS runs a build made
-from the commit `from` (BuildInfo.commit) or a build of the Code app's edits of it. Once
-it runs one from another commit, the next commit goes on top of that one instead.
-`pushed` is the saved modules as that push had them.
-
+{-| Commits of the saved modules to GitHub (Code/GitHub.elm): how the last one went.
 -}
 type alias Git =
-    { base : String
-    , branch : String
-    , from : String
-    , pushed : SeqDict String String
-    , status : GitStatus
+    { status : GitStatus
 
     -- How many requests have been sent, which gives each its own id.
     , requests : Int
+    }
+
+
+{-| The commit the Code app's modules are at, like git's HEAD: `files` is the text of each
+of its modules, by name, the saved modules are changes to them, and the next commit goes on
+top of it, on `branch`. `commit` is "" when the code isn't a commit's (a build made on the
+computer from code with changes that weren't committed).
+-}
+type alias Head =
+    { commit : String
+    , branch : String
+    , files : SeqDict String String
+    }
+
+
+{-| Changes put aside, like a git stash: on the commit `commit` (on `branch`), the saved
+modules `saved` and the removed `removed`, with the commit's text of each in `base`
+(no entry: the commit hasn't the module). `reason` says why it was made.
+-}
+type alias Stash =
+    { id : Int
+    , commit : String
+    , branch : String
+    , saved : SeqDict String String
+    , removed : List String
+    , base : SeqDict String String
+    , reason : String
     }
 
 
@@ -158,8 +175,9 @@ type alias GitWork =
     , base : String
     , branch : String
 
-    -- The modules, by name, with their text.
+    -- The modules, by name, with their text, and those the commit removes.
     , modules : SeqDict String String
+    , removed : List String
 
     -- Files to send before the tree (pictures for elm/assets/Drawings), by path, and the
     -- blobs GitHub made of those sent.
@@ -178,3 +196,13 @@ type GitStep
     | Pushing String
       -- Making a new branch for the commit, since the branch had moved on.
     | MakingBranch String String
+
+
+{-| The modules' text: the head's, and the changes to it, for views that are drawn lazily
+(`moduleNamesIn`).
+-}
+type alias Files =
+    { head : SeqDict String String
+    , saved : SeqDict String String
+    , removed : List String
+    }

@@ -1990,13 +1990,13 @@ choose_Calculator_Types_UiId put _ =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "local", "module_", "saved", "build", "showErrors", "committing", "git", "newApp", "finding", "back", "forward", "lastPlace", "moduleSearch", "lastShift", "lastKey", "usages", "actions", "suggestion", "checkedOut", "removed" ] (field_Code_Model put value)
+    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "newApp", "finding", "back", "forward", "lastPlace", "moduleSearch", "lastShift", "lastKey", "usages", "actions", "suggestion" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
     case i of
         0 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | local = x })) value.local
+            tree_Code_Types_Head (ModelTree.Put (\x -> ModelTree.apply put { value | head = x })) value.head
 
         1 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | module_ = x })) value.module_
@@ -2005,55 +2005,64 @@ field_Code_Model put value i =
             ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
 
         3 ->
-            ModelTree.maybe tree_Code_Types_BuildStatus (ModelTree.Put (\x -> ModelTree.apply put { value | build = x })) value.build
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
 
         4 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showErrors = x })) value.showErrors
+            ModelTree.list tree_Code_Types_Stash (ModelTree.Put (\x -> ModelTree.apply put { value | stashes = x })) value.stashes
 
         5 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | committing = x })) value.committing
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nextId = x })) value.nextId
 
         6 ->
-            tree_Code_Types_Git (ModelTree.Put (\x -> ModelTree.apply put { value | git = x })) value.git
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | program = x })) value.program
 
         7 ->
-            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "problem", \() -> ModelTree.maybe ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | problem = x1 })) value1.problem ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | newApp = x })) value.newApp
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | asked = x })) value.asked
 
         8 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | finding = x })) value.finding
+            ModelTree.maybe tree_Code_Types_BuildStatus (ModelTree.Put (\x -> ModelTree.apply put { value | build = x })) value.build
 
         9 ->
-            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showErrors = x })) value.showErrors
 
         10 ->
-            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | committing = x })) value.committing
 
         11 ->
-            ModelTree.maybe tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | lastPlace = x })) value.lastPlace
+            tree_Code_Types_Git (ModelTree.Put (\x -> ModelTree.apply put { value | git = x })) value.git
 
         12 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | moduleSearch = x })) value.moduleSearch
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "problem", \() -> ModelTree.maybe ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | problem = x1 })) value1.problem ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | newApp = x })) value.newApp
 
         13 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastShift = x })) value.lastShift
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | finding = x })) value.finding
 
         14 ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastKey = x })) value.lastKey
+            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | back = x })) value.back
 
         15 ->
-            ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
+            ModelTree.list tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | forward = x })) value.forward
 
         16 ->
-            ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
+            ModelTree.maybe tree_Code_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | lastPlace = x })) value.lastPlace
 
         17 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | suggestion = x })) value.suggestion
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | moduleSearch = x })) value.moduleSearch
 
         18 ->
-            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | checkedOut = x })) value.checkedOut
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastShift = x })) value.lastShift
+
+        19 ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastKey = x })) value.lastKey
+
+        20 ->
+            ModelTree.maybe tree_Code_Types_UsageList (ModelTree.Put (\x -> ModelTree.apply put { value | usages = x })) value.usages
+
+        21 ->
+            ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
 
         _ ->
-            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | suggestion = x })) value.suggestion
 
 
 tree_Code_Index_Usage put value =
@@ -2173,24 +2182,12 @@ args_Code_Types_BuildStatus put value i =
 
 
 tree_Code_Types_Git put value =
-    ModelTree.record [ "base", "branch", "from", "pushed", "status", "requests" ] (field_Code_Types_Git put value)
+    ModelTree.record [ "status", "requests" ] (field_Code_Types_Git put value)
 
 
 field_Code_Types_Git put value i =
     case i of
         0 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | base = x })) value.base
-
-        1 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
-
-        2 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | from = x })) value.from
-
-        3 ->
-            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | pushed = x })) value.pushed
-
-        4 ->
             tree_Code_Types_GitStatus (ModelTree.Put (\x -> ModelTree.apply put { value | status = x })) value.status
 
         _ ->
@@ -2313,7 +2310,7 @@ choose_Code_Types_GitStep put i =
 
 
 tree_Code_Types_GitWork put value =
-    ModelTree.record [ "request", "step", "token", "message", "base", "branch", "modules", "files", "blobs" ] (field_Code_Types_GitWork put value)
+    ModelTree.record [ "request", "step", "token", "message", "base", "branch", "modules", "removed", "files", "blobs" ] (field_Code_Types_GitWork put value)
 
 
 field_Code_Types_GitWork put value i =
@@ -2340,10 +2337,29 @@ field_Code_Types_GitWork put value i =
             ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x })) value.modules
 
         7 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
+
+        8 ->
             ModelTree.list (ModelTree.tuple2 ModelTree.string (ModelTree.largeData ModelTree.bytes)) (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
 
         _ ->
             ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string) (ModelTree.Put (\x -> ModelTree.apply put { value | blobs = x })) value.blobs
+
+
+tree_Code_Types_Head put value =
+    ModelTree.record [ "commit", "branch", "files" ] (field_Code_Types_Head put value)
+
+
+field_Code_Types_Head put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | commit = x })) value.commit
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
+
+        _ ->
+            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
 
 
 tree_Code_Types_Place put value =
@@ -2360,6 +2376,34 @@ field_Code_Types_Place put value i =
 
         _ ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | line = x })) value.line
+
+
+tree_Code_Types_Stash put value =
+    ModelTree.record [ "id", "commit", "branch", "saved", "removed", "base", "reason" ] (field_Code_Types_Stash put value)
+
+
+field_Code_Types_Stash put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | commit = x })) value.commit
+
+        2 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | branch = x })) value.branch
+
+        3 ->
+            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
+
+        4 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removed = x })) value.removed
+
+        5 ->
+            ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | base = x })) value.base
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | reason = x })) value.reason
 
 
 tree_Code_Types_UiId put value =
@@ -5139,6 +5183,12 @@ tree_History_Types_UiId put value =
         History.Types.CheckoutButton _ ->
             ModelTree.variant "CheckoutButton" 1 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
+        History.Types.ApplyStashButton _ ->
+            ModelTree.variant "ApplyStashButton" 1 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
+
+        History.Types.DropStashButton _ ->
+            ModelTree.variant "DropStashButton" 1 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
+
         History.Types.DetailViewport ->
             ModelTree.variant "DetailViewport" 0 (args_History_Types_UiId put value) names_History_Types_UiId (choose_History_Types_UiId put)
 
@@ -5162,6 +5212,12 @@ args_History_Types_UiId put value i =
 
         History.Types.CheckoutButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (History.Types.CheckoutButton new))) a0
+
+        History.Types.ApplyStashButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (History.Types.ApplyStashButton new))) a0
+
+        History.Types.DropStashButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (History.Types.DropStashButton new))) a0
 
         History.Types.DetailViewport ->
             ModelTree.noChild i

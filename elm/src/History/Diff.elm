@@ -1,4 +1,4 @@
-module History.Diff exposing (changedLines, diff)
+module History.Diff exposing (Op(..), changedLines, diff, lineOps)
 
 {-| A line diff of two texts, written like the body of a unified diff: every line starts
 with " " (in both), "-" (only in the first) or "+" (only in the second), and "@@" lines
@@ -37,6 +37,14 @@ diff before after =
             String.lines after
     in
     between a b |> withContext |> List.map toLine
+
+
+{-| What was done to the lines `a` to make them `b`, line by line (no `Skipped`), for
+Code.Merge.
+-}
+lineOps : List String -> List String -> List Op
+lineOps =
+    between
 
 
 {-| What was done to the lines `a` to make them `b`, with the lines they start and end with in

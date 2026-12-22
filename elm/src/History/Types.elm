@@ -4,6 +4,7 @@ module History.Types exposing (Checkout, Commit, Context, Detail(..), FileChange
 imports them and can't import a module that imports it.
 -}
 
+import Code.Types
 import SeqDict exposing (SeqDict)
 import Time
 
@@ -43,6 +44,9 @@ type UiId
       -- Fetches the selected commit's Elm sources for the Code app to build: going back
       -- (or on) to that commit, with a migration made here if its Model's types differ.
     | CheckoutButton String
+      -- Applies a stash of the Code app's to its modules (Code.applyStash), or deletes it, by its id.
+    | ApplyStashButton Int
+    | DropStashButton Int
     | DetailViewport
       -- Asks for the commits before the oldest ones shown.
     | OlderButton
@@ -133,11 +137,13 @@ init =
 {-| What the app shows besides its own Model: the commit the running build is ("" if it
 wasn't made from a commit, History.uncommittedSha if it is a build made here with changes
 no commit has), the commit the Code app's next commit goes on top of
-("" if none), the modules it has saved but not committed (their names and texts), and the time.
+("" if none), the modules it has saved but not committed (their names and texts), its
+stashes, and the time.
 -}
 type alias Context =
     { running : String
     , base : String
     , uncommitted : List ( String, String )
+    , stashes : List Code.Types.Stash
     , now : Maybe Time.Posix
     }

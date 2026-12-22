@@ -42,6 +42,7 @@ History.Graph lays the commits out in lanes.
 -}
 
 import App
+import Code.Types
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Date
@@ -100,6 +101,9 @@ type OutMsg
     | -- The elements' state (where the viewports are scrolled) is now this, and the host
       -- effects to do.
       Changed (Ui.Model UiId) (List Effect)
+      -- Apply or delete the Code app's stash with this id (Code.applyStash, Code.dropStash).
+    | ApplyStash Int (Ui.Model UiId)
+    | DropStash Int (Ui.Model UiId)
 
 
 {-| The window opened: ask for the branches again.
@@ -116,11 +120,49 @@ onAppClose _ model =
 
 onClick : Request -> App.Event -> History.Types.UiId -> History.Types.Model -> ( History.Types.Model, OutMsg )
 onClick request event id model =
-    let
-        ( clicked, effects ) =
-            click id request model
-    in
-    ( clicked, Changed (detailFromTop model clicked event.uiState) effects )
+    case stashAction id of
+        Just action ->
+            ( { model | selected = Nothing }, action event.uiState )
+
+        Nothing ->
+            let
+                ( clicked, effects ) =
+                    click id request model
+            in
+            ( clicked, Changed (detailFromTop model clicked event.uiState) effects )
+
+
+{-| What a click on a stash's buttons asks the Code app for.
+-}
+stashAction : History.Types.UiId -> Maybe (Ui.Model UiId -> OutMsg)
+stashAction id =
+    case id of
+        History.Types.ApplyStashButton stash ->
+            Just (ApplyStash stash)
+
+        History.Types.DropStashButton stash ->
+            Just (DropStash stash)
+
+        History.Types.RefreshButton ->
+            Nothing
+
+        History.Types.PullButton ->
+            Nothing
+
+        History.Types.ListViewport ->
+            Nothing
+
+        History.Types.RowButton _ ->
+            Nothing
+
+        History.Types.CheckoutButton _ ->
+            Nothing
+
+        History.Types.DetailViewport ->
+            Nothing
+
+        History.Types.OlderButton ->
+            Nothing
 
 
 {-| Up and Down go through the commits, showing what each changed, and Escape closes that.
@@ -239,6 +281,12 @@ click id request model =
         History.Types.CheckoutButton sha ->
             startCheckout request.token sha model
 
+        History.Types.ApplyStashButton _ ->
+            ( model, [] )
+
+        History.Types.DropStashButton _ ->
+            ( model, [] )
+
         History.Types.RowButton sha ->
             if model.selected == Just sha then
                 ( { model | selected = Nothing }, [] )
@@ -257,6 +305,9 @@ select request sha model =
 
     else if sha == uncommittedSha then
         fetchBases request { model | selected = Just sha }
+
+    else if isStashSha sha then
+        ( { model | selected = Just sha }, [] )
 
     else
         case SeqDict.get sha model.details of
@@ -1213,7 +1264,7 @@ body lazyCache context model =
     let
         list : Ui.TargetSize -> Ui.Element UiId
         list =
-            if SeqDict.isEmpty model.commits && List.isEmpty context.uncommitted then
+            if SeqDict.isEmpty model.commits && List.isEmpty context.uncommitted && List.isEmpty context.stashes then
                 Ui.text2 "No commits yet."
 
             else
@@ -1237,10 +1288,25 @@ body lazyCache context model =
                                 []
 
                             else
-                                [ Ui.button2
-                                    { id = UiId.History (History.Types.CheckoutButton sha), pad = small }
-                                    (Ui.text2 "Go to this commit")
-                                ]
+                                case stashOf context sha of
+                                    Just stash ->
+                                        [ Ui.button2
+                                            { id = UiId.History (History.Types.ApplyStashButton stash.id), pad = small }
+                                            (Ui.text2 "Apply stash")
+                                        , Ui.button2
+                                            { id = UiId.History (History.Types.DropStashButton stash.id), pad = small }
+                                            (Ui.text2 "Delete stash")
+                                        ]
+
+                                    Nothing ->
+                                        if isStashSha sha then
+                                            []
+
+                                        else
+                                            [ Ui.button2
+                                                { id = UiId.History (History.Types.CheckoutButton sha), pad = small }
+                                                (Ui.text2 "Go to this commit")
+                                            ]
 
                         Nothing ->
                             []
@@ -1284,6 +1350,23 @@ uncommittedSha =
     "uncommitted"
 
 
+{-| A stash of the Code app's, drawn as a commit on top of the one it was made on.
+-}
+stashSha : Int -> String
+stashSha id =
+    "stash-" ++ String.fromInt id
+
+
+isStashSha : String -> Bool
+isStashSha sha =
+    String.startsWith "stash-" sha
+
+
+stashOf : History.Types.Context -> String -> Maybe Code.Types.Stash
+stashOf context sha =
+    List.filter (\stash -> stashSha stash.id == sha) context.stashes |> List.head
+
+
 graph : History.Types.Context -> History.Types.Model -> Ui.TargetSize -> Ui.Element UiId
 graph context model target =
     let
@@ -1310,9 +1393,35 @@ graph context model target =
                   }
                 ]
 
+        -- Each stash just above its commit (or at the top, when that isn't loaded).
+        stashes : List History.Types.Commit
+        stashes =
+            List.indexedMap
+                (\i stash ->
+                    { sha = stashSha stash.id
+                    , parents =
+                        if stash.commit == "" then
+                            []
+
+                        else
+                            [ stash.commit ]
+                    , subject = "Stash: " ++ stash.reason
+                    , description = String.join ", " (SeqDict.keys stash.saved ++ stash.removed)
+                    , author = ""
+                    , time =
+                        case SeqDict.get stash.commit model.commits of
+                            Just commit ->
+                                commit.time + 1
+
+                            Nothing ->
+                                9999999990 - i
+                    }
+                )
+                context.stashes
+
         rows : List History.Graph.Row
         rows =
-            History.Graph.layout (uncommitted ++ SeqDict.values model.commits)
+            History.Graph.layout (uncommitted ++ stashes ++ SeqDict.values model.commits)
 
         lanes : Int
         lanes =
@@ -1398,7 +1507,7 @@ rowView context model nowSeconds lanes row =
                         Ui.right { width = Units.ui timeWidth }
                             (padded
                                 (Ui.colorText Color.dimTextColor
-                                    (if commit.sha == uncommittedSha then
+                                    (if commit.sha == uncommittedSha || isStashSha commit.sha then
                                         ""
 
                                      else
@@ -1448,6 +1557,9 @@ tags context model row =
             )
                 ++ (if sha == uncommittedSha then
                         [ tag Color.errorColor "uncommitted" ]
+
+                    else if isStashSha sha then
+                        [ tag Color.dimTextColor "stash" ]
 
                     else
                         []
@@ -1535,7 +1647,7 @@ graphCell lanes row =
 
         isUncommitted : Bool
         isUncommitted =
-            row.commit.sha == uncommittedSha
+            row.commit.sha == uncommittedSha || isStashSha row.commit.sha
 
         dot : List (Sprite.Triangle Units.UiPixels)
         dot =
@@ -1628,71 +1740,118 @@ detailView context bases commits details sha target =
             Ui.ellipsisText2 { color = Color.textColor, font = App.sans } text
     in
     Ui.column2 2
-        (if sha == uncommittedSha then
-            heading "Uncommitted changes"
-                :: (if List.isEmpty context.uncommitted then
-                        [ DiffView.row ( Color.dimTextColor, "Nothing is changed." ) ]
+        (case stashOf context sha of
+            Just stash ->
+                heading ("Stash: " ++ stash.reason)
+                    :: DiffView.row
+                        ( Color.dimTextColor
+                        , "On "
+                            ++ (if stash.commit == "" then
+                                    "code that wasn't committed"
 
-                    else if context.base == "" then
-                        [ DiffView.row
-                            ( Color.errorColor
-                            , "This build wasn't made from a commit, so there is nothing to compare with."
-                            )
-                        ]
+                                else
+                                    "commit " ++ String.left 7 stash.commit
+                               )
+                            ++ ". Apply stash merges it into the Code app's modules as they are now."
+                        )
+                    :: List.concatMap
+                        (\( name, text ) ->
+                            case SeqDict.get name stash.base of
+                                Just before ->
+                                    DiffView.file name "modified" (String.join "\n" (History.Diff.diff before text))
 
-                    else
-                        List.concatMap
-                            (\( name, text ) ->
-                                case SeqDict.get name bases of
-                                    Just (Just before) ->
-                                        DiffView.file name "modified" (String.join "\n" (History.Diff.diff before text))
+                                Nothing ->
+                                    DiffView.file name "added" (String.join "\n" (History.Diff.diff "" text))
+                        )
+                        (SeqDict.toList stash.saved)
+                    ++ List.concatMap
+                        (\name ->
+                            DiffView.file name "removed" (String.join "\n" (History.Diff.diff (Maybe.withDefault "" (SeqDict.get name stash.base)) ""))
+                        )
+                        stash.removed
 
-                                    Just Nothing ->
-                                        DiffView.file name "added" (String.join "\n" (History.Diff.diff "" text))
-
-                                    Nothing ->
-                                        [ DiffView.fileHeading name "loading…" "" ]
-                            )
-                            context.uncommitted
-                   )
-
-         else
-            case ( SeqDict.get sha commits, SeqDict.get sha details ) of
-                ( Just commit, Just (History.Types.DetailFiles files) ) ->
-                    commitHeading context.now commit files
-                        ++ (if List.isEmpty files then
-                                [ DiffView.row ( Color.dimTextColor, "No file changed." ) ]
-
-                            else
-                                List.concatMap
-                                    (\change ->
-                                        if change.patch == "" then
-                                            [ DiffView.fileHeading change.filename change.status ""
-                                            , DiffView.row
-                                                ( Color.dimTextColor
-                                                , "No changes to show (too big, or not text)."
-                                                )
-                                            ]
-
-                                        else
-                                            DiffView.file change.filename change.status change.patch
-                                    )
-                                    files
-                           )
-
-                ( _, Just (History.Types.DetailFailed why) ) ->
-                    [ DiffView.row ( Color.errorColor, "Couldn't load the changes: " ++ why ) ]
-
-                ( _, Just History.Types.DetailLoading ) ->
-                    [ DiffView.row ( Color.dimTextColor, "Loading the changes…" ) ]
-
-                ( _, Just (History.Types.DetailFiles _) ) ->
-                    []
-
-                ( _, Nothing ) ->
-                    []
+            Nothing ->
+                detailRows context bases commits details sha
         )
         target
+
+
+detailRows :
+    History.Types.Context
+    -> SeqDict String (Maybe String)
+    -> SeqDict String History.Types.Commit
+    -> SeqDict String History.Types.Detail
+    -> String
+    -> List (Ui.TargetSize -> Ui.Element UiId)
+detailRows context bases commits details sha =
+    let
+        heading : String -> Ui.TargetSize -> Ui.Element UiId
+        heading text =
+            Ui.ellipsisText2 { color = Color.textColor, font = App.sans } text
+    in
+    if sha == uncommittedSha then
+        heading "Uncommitted changes"
+            :: (if List.isEmpty context.uncommitted then
+                    [ DiffView.row ( Color.dimTextColor, "Nothing is changed." ) ]
+
+                else if context.base == "" then
+                    [ DiffView.row
+                        ( Color.errorColor
+                        , "This build wasn't made from a commit, so there is nothing to compare with."
+                        )
+                    ]
+
+                else
+                    List.concatMap
+                        (\( name, text ) ->
+                            case SeqDict.get name bases of
+                                Just (Just before) ->
+                                    DiffView.file name "modified" (String.join "\n" (History.Diff.diff before text))
+
+                                Just Nothing ->
+                                    DiffView.file name "added" (String.join "\n" (History.Diff.diff "" text))
+
+                                Nothing ->
+                                    [ DiffView.fileHeading name "loading…" "" ]
+                        )
+                        context.uncommitted
+               )
+
+    else
+        case ( SeqDict.get sha commits, SeqDict.get sha details ) of
+            ( Just commit, Just (History.Types.DetailFiles files) ) ->
+                commitHeading context.now commit files
+                    ++ (if List.isEmpty files then
+                            [ DiffView.row ( Color.dimTextColor, "No file changed." ) ]
+
+                        else
+                            List.concatMap
+                                (\change ->
+                                    if change.patch == "" then
+                                        [ DiffView.fileHeading change.filename change.status ""
+                                        , DiffView.row
+                                            ( Color.dimTextColor
+                                            , "No changes to show (too big, or not text)."
+                                            )
+                                        ]
+
+                                    else
+                                        DiffView.file change.filename change.status change.patch
+                                )
+                                files
+                       )
+
+            ( _, Just (History.Types.DetailFailed why) ) ->
+                [ DiffView.row ( Color.errorColor, "Couldn't load the changes: " ++ why ) ]
+
+            ( _, Just History.Types.DetailLoading ) ->
+                [ DiffView.row ( Color.dimTextColor, "Loading the changes…" ) ]
+
+            ( _, Just (History.Types.DetailFiles _) ) ->
+                []
+
+            ( _, Nothing ) ->
+                []
 
 
 {-| A commit's whole message, who made it and when, and how much it changes.
