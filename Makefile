@@ -440,7 +440,7 @@ test-largedata: eco
 	  echo "test-largedata: get of a migrated value didn't stop the program"; cat $(LDT)/abort.txt; exit 1; fi
 	grep -q "passed on by .migrate." $(LDT)/abort.txt || { cat $(LDT)/abort.txt; exit 1; }
 	for f in native js; do \
-	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 17 ]; then \
+	  if grep -q FAIL $(LDT)/$$f.txt || [ "$$(grep -c '^ok ' $(LDT)/$$f.txt)" != 20 ]; then \
 	    echo "test-largedata ($$f):"; cat $(LDT)/$$f.txt; exit 1; fi; done
 	# Assets (tools/largedata-test/src/LargeDataAsset.elm): read from the build's own files,
 	# copied to the program's by a snapshot, and a missing one stops the program.
