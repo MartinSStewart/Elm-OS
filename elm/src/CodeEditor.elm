@@ -58,8 +58,10 @@ lexer state each line starts in, where the search's matches are) and counts per 
 lines, so a frame, a key or a scroll costs about the same in a file of any length. Undo
 keeps the changes made, not copies of the text.
 
-The keys are the text editor's: Enter, Tab (four spaces), Up and Down (by rows, keeping
-the column), Page Up and Page Down, Home and End (of the line; with Ctrl, of the text),
+The keys are the text editor's: Enter (which also indents, a step further after a line like
+`foo =`), Tab (four spaces, and Backspace takes four off a line's indentation), Up and Down
+(by rows, keeping the column), Page Up and Page Down, Home and End (of the line, Home of its
+code first; with Ctrl, of the text),
 Ctrl with Left, Right, Backspace or Delete (a word at a time), Ctrl+Shift+J (join lines),
 Ctrl+A, C, X, Z, Y and Shift+Z. Shift with any move selects. And IntelliJ's: Ctrl+/ (make
 the lines comments, or code again), Ctrl+D (the line or the selection twice), and `moveLines`,
@@ -1698,8 +1700,20 @@ keyMsg style ctrl shift key model0 =
                         String.left
                             (selectionMin model - lineStart)
                             (String.fromList (takeWhileBlank (String.toList lineText)))
+
+                    ( minLine, minColumn ) =
+                        CodeEditor.Document.position (selectionMin model) document
+
+                    -- And one step further in after a line that something goes under.
+                    step : String
+                    step =
+                        if opensBlock (String.left minColumn (CodeEditor.Document.line minLine document).text) then
+                            "    "
+
+                        else
+                            ""
                 in
-                edit (insert ("\n" ++ indentation) model)
+                edit (insert ("\n" ++ indentation ++ step) model)
 
             Keyboard.Tab ->
                 if shift then
@@ -1731,7 +1745,19 @@ keyMsg style ctrl shift key model0 =
                 moveVertically (toRow (row + page))
 
             Keyboard.Home ->
-                move lineStart
+                -- To where the code on the line starts, and from there to the line's start.
+                let
+                    codeStart : Int
+                    codeStart =
+                        lineStart + List.length (takeWhileBlank (String.toList (CodeEditor.Document.line line document).text))
+                in
+                move
+                    (if model.cursorPosition == codeStart then
+                        lineStart
+
+                     else
+                        codeStart
+                    )
 
             Keyboard.End ->
                 move (lineStart + (CodeEditor.Document.line line document).length)
@@ -1761,7 +1787,21 @@ keyMsg style ctrl shift key model0 =
                     edit (deleteSelection model)
 
                 else if model.cursorPosition > shownStart document then
-                    edit (deleteRange (model.cursorPosition - 1) model.cursorPosition model)
+                    let
+                        column : Int
+                        column =
+                            model.cursorPosition - lineStart
+
+                        -- In a line's indentation, back to the step of four before.
+                        count : Int
+                        count =
+                            if column > 0 && String.left column (CodeEditor.Document.line line document).text == String.repeat column " " then
+                                modBy 4 (column - 1) + 1
+
+                            else
+                                1
+                    in
+                    edit (deleteRange (model.cursorPosition - count) model.cursorPosition model)
 
                 else
                     ( model, TextInput.NoOutMsg )
@@ -1791,6 +1831,23 @@ keyMsg style ctrl shift key model0 =
                 else
                     { next | goalX = Nothing }
             )
+
+
+{-| Whether what goes on the line after this one is indented further than it, as elm-format
+has it: after `=`, `->`, `of`, `let`, `then`, `else`, or the `:` of a type annotation.
+-}
+opensBlock : String -> Bool
+opensBlock line =
+    if String.startsWith "--" (String.trimLeft line) then
+        False
+
+    else
+        case List.reverse (String.words line) of
+            last :: _ ->
+                List.member last [ "=", "->", "of", "let", "then", "else", ":" ]
+
+            [] ->
+                False
 
 
 isVertical : Keyboard.Key -> Bool

@@ -439,6 +439,40 @@ editing =
                     |> (\editor -> ( CodeEditor.text editor, editor.cursorPosition ))
                     |> Expect.equal ( "a = 1\nb", 3 )
             )
+        , Test.test "Enter goes a step further in after a line that something goes under"
+            (\_ ->
+                let
+                    enterAfter : String -> String
+                    enterAfter line =
+                        CodeEditor.withText line
+                            |> CodeEditor.select style (String.length line) (String.length line)
+                            |> press Keyboard.Enter
+                            |> CodeEditor.text
+                            |> String.dropLeft (String.length line + 1)
+                in
+                List.map enterAfter [ "foo =", "    case x of", "        Just _ ->", "    if a == b then", "    -- as in =", "    a == b", "" ]
+                    |> Expect.equal [ "    ", "        ", "            ", "        ", "    ", "    ", "" ]
+            )
+        , Test.test "Backspace takes a step off the indentation, and one character elsewhere"
+            (\_ ->
+                let
+                    backspaceAt : Int -> String -> String
+                    backspaceAt at line =
+                        CodeEditor.withText line |> CodeEditor.select style at at |> press Keyboard.Backspace |> CodeEditor.text
+                in
+                [ backspaceAt 8 "        x", backspaceAt 6 "      x", backspaceAt 9 "        x", backspaceAt 3 "a\n x" ]
+                    |> Expect.equal [ "    x", "    x", "        ", "a\nx" ]
+            )
+        , Test.test "Home goes to the line's code, then to its start"
+            (\_ ->
+                let
+                    editor : CodeEditor.Model
+                    editor =
+                        CodeEditor.withText "a\n    bc" |> CodeEditor.select style 7 7
+                in
+                List.map (\n -> (repeat n (press Keyboard.Home) editor).cursorPosition) [ 1, 2, 3 ]
+                    |> Expect.equal [ 6, 2, 6 ]
+            )
         , Test.test "Ctrl+/ makes the selected lines comments, lined up, and back"
             (\_ ->
                 let
