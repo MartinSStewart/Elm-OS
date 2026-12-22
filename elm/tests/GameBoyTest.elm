@@ -12,6 +12,7 @@ import GameBoy.Types
 import Json.Decode
 import Keyboard
 import LargeData
+import SoundVolume
 import Test exposing (Test)
 import TestEvent
 import Time
@@ -107,8 +108,8 @@ refuses name body message =
     Test.test name
         (\() ->
             downloaded body
-                |> (\model -> ( model.message, List.length model.games ))
-                |> Expect.equal ( "Couldn't download my-game: " ++ message, 0 )
+                |> (\model -> ( model.notice, List.length model.games ))
+                |> Expect.equal ( GameBoy.Problem ("Couldn't download my-game: " ++ message), 0 )
         )
 
 
@@ -118,8 +119,8 @@ suite =
         [ Test.test "a game downloaded from an address is in the list"
             (\() ->
                 downloaded rom
-                    |> (\model -> ( List.map (\game -> ( game.title, game.address )) model.games, model.message, model.address ))
-                    |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], "", "" )
+                    |> (\model -> ( List.map (\game -> ( game.title, game.address )) model.games, model.notice, model.address ))
+                    |> Expect.equal ( [ ( "my-game", "https://example.com/my-game.gb" ) ], GameBoy.Downloaded "my-game", "" )
             )
         , refuses "a web page isn't a game" (Bytes.Encode.encode (Bytes.Encode.string "<html></html>")) "it isn't a Game Boy game."
         , refuses "a zip file" (Bytes.Encode.encode (Bytes.Encode.string "PK zipped")) "it is a zip file. The address has to be of the game itself (a .gb file)."
@@ -133,8 +134,8 @@ suite =
                     |> click GameBoy.Types.DownloadAddressButton
                     |> GameBoy.gotHttpRequest (GameBoy.RomRequest 0) (Ok { status = 404, body = LargeData.set rom })
                     |> Tuple.first
-                    |> .message
-                    |> Expect.equal "Couldn't download my-game: the website answered with error 404"
+                    |> .notice
+                    |> Expect.equal (GameBoy.Problem "Couldn't download my-game: the website answered with error 404")
             )
         , Test.test "the game sees keys pressed and let go of"
             (\() ->
@@ -188,6 +189,30 @@ suite =
                     ]
                     ()
             )
+        , Test.test "the volume slider follows the mouse, also from past its end"
+            (\() ->
+                let
+                    volume model =
+                        ( SoundVolume.percentText model.volume, model.volumeDrag /= Nothing )
+
+                    now =
+                        Just (Time.millisToPosix 1000000)
+
+                    atRightEnd =
+                        GameBoy.startVolumeDrag now 155 GameBoy.init
+
+                    pastIt =
+                        GameBoy.slideVolumeBy now 75 atRightEnd
+                in
+                [ atRightEnd
+                , pastIt
+                , GameBoy.slideVolumeBy now -75 pastIt
+                , GameBoy.slideVolumeBy now -150 pastIt
+                , GameBoy.slideVolumeBy now -150 pastIt |> GameBoy.endVolumeDrag |> GameBoy.slideVolumeBy now 75
+                ]
+                    |> List.map volume
+                    |> Expect.equal [ ( "100%", True ), ( "100%", True ), ( "100%", True ), ( "50%", True ), ( "50%", False ) ]
+            )
         , Test.test "closing the window pauses"
             (\() ->
                 downloaded rom
@@ -234,8 +259,9 @@ suite =
 
 catalogue : String
 catalogue =
-    """{"results":4,"page_total":3,"entries":[
+    """{"results":5,"page_total":3,"entries":[
 {"slug":"pocket-dragster","title":"Pocket Dragster","developer":{"name":"Jaensche"},"typetag":"game","gameLicense":"GPL-3.0-only","files":[{"filename":"notes.txt","playable":false},{"filename":"PocketDragster.gb","playable":true,"default":true}],"basepath":"database-gb"},
 {"slug":"maxpirate","title":"Max Pirate","developer":"Lemmy Hawkins","typetag":"game","license":"MIT","files":[{"filename":"max pirate.gb","playable":true}],"basepath":"database-gb"},
 {"slug":"no-license","title":"No license","developer":"A","typetag":"game","files":[{"filename":"a.gb","playable":true}],"basepath":"database-gb"},
+{"slug":"blank-license","title":"Blank license","developer":"A","typetag":"game","license":"","files":[{"filename":"a.gb","playable":true}],"basepath":"database-gb"},
 {"slug":"no-files","title":"No files","typetag":"game","license":"MIT","files":null,"basepath":"database-gb"}]}"""

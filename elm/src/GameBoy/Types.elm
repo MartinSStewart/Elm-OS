@@ -20,4 +20,5 @@ type UiId
     | PauseButton
     | StartOverButton
     | SoundButton
+    | VolumeSlider
     | Link

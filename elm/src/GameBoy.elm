@@ -6,6 +6,7 @@ module GameBoy exposing
     , Game
     , Machine
     , Model
+    , Notice(..)
     , OutMsg(..)
     , Playing
     , RequestId(..)
@@ -13,6 +14,7 @@ module GameBoy exposing
     , addFile
     , audio
     , decodeCatalogue
+    , endVolumeDrag
     , fullAddress
     , gotHttpRequest
     , init
@@ -27,6 +29,8 @@ module GameBoy exposing
     , onTextInput
     , removeFile
     , requestIdToString
+    , slideVolumeBy
+    , startVolumeDrag
     , stringToRequestId
     , textInputStyle
     , view
@@ -62,6 +66,7 @@ import Image exposing (Image)
 import Json.Decode
 import Keyboard
 import LargeData exposing (LargeData)
+import SoundVolume
 import Sprite
 import TextInput
 import Time
@@ -78,13 +83,16 @@ type alias Model =
     , -- The games downloaded, newest first.
       games : List Game
     , playing : Maybe Playing
-    , soundOn : Bool
+    , -- The games' own volume, under the computer's.
+      volume : SoundVolume.Model
+    , -- Where the mouse is on the volume slider while it drags it: 0 to 1 along it, or past an end.
+      volumeDrag : Maybe Float
     , catalogue : Catalogue
     , download : Maybe Download
     , -- Counts the downloads, so an answer to an older request is told apart.
       requestCount : Int
-    , -- Why the last download didn't work, on the first page.
-      message : String
+    , -- How the last download went, on the first page.
+      notice : Notice
     , -- The address of the game whose Remove button was pressed once: pressing it again
       -- removes the game, and what it saved with it.
       removing : Maybe String
@@ -148,6 +156,14 @@ type alias Download =
     { number : Int, title : String, address : String }
 
 
+type Notice
+    = NoNotice
+    | -- Something didn't work, and why.
+      Problem String
+    | -- The title of a game that was downloaded.
+      Downloaded String
+
+
 type RequestId
     = CatalogueRequest Int
     | RomRequest Int
@@ -171,11 +187,12 @@ init =
     { address = ""
     , games = []
     , playing = Nothing
-    , soundOn = True
+    , volume = SoundVolume.initAt 1
+    , volumeDrag = Nothing
     , catalogue = NotLoaded
     , download = Nothing
     , requestCount = 0
-    , message = ""
+    , notice = NoNotice
     , removing = Nothing
     }
 
@@ -212,7 +229,7 @@ onAppClose _ model =
 {-| One of the app's elements was clicked.
 -}
 onClick : App.Event -> GameBoy.Types.UiId -> Model -> ( Model, OutMsg )
-onClick _ id before =
+onClick event id before =
     let
         -- A press anywhere else cancels a removal.
         model : Model
@@ -273,7 +290,11 @@ onClick _ id before =
             ( updatePlaying startOver model, TakeFocus )
 
         GameBoy.Types.SoundButton ->
-            ( { model | soundOn = not model.soundOn }, TakeFocus )
+            ( { model | volume = SoundVolume.toggleMute event.time model.volume }, TakeFocus )
+
+        GameBoy.Types.VolumeSlider ->
+            -- Main starts a drag (startVolumeDrag).
+            ( model, NoOutMsg )
 
         GameBoy.Types.Link ->
             ( model, NoOutMsg )
@@ -405,15 +426,15 @@ play : Game -> Model -> Model
 play game model =
     case game.machine of
         Just machine ->
-            { model | playing = Just (start game machine) }
+            { model | playing = Just (start game machine), notice = NoNotice }
 
         Nothing ->
             case newMachine (LargeData.get game.rom) of
                 Just machine ->
-                    { model | playing = Just (start game machine) }
+                    { model | playing = Just (start game machine), notice = NoNotice }
 
                 Nothing ->
-                    { model | message = unsupported }
+                    { model | notice = Problem unsupported }
 
 
 start : Game -> Machine -> Playing
@@ -655,14 +676,47 @@ audio : Model -> Audio
 audio model =
     case model.playing of
         Just playing ->
-            if model.soundOn then
-                Audio.group (List.map (\sound -> Audio.audio sound.source sound.startAt) playing.sounds)
-
-            else
-                Audio.silence
+            Audio.group (List.map (\sound -> Audio.audio sound.source sound.startAt) playing.sounds)
+                |> SoundVolume.apply model.volume
 
         Nothing ->
             Audio.silence
+
+
+{-| The mouse went down on the volume slider, this many UI pixels from its left end: the volume
+goes there, and follows the mouse until the button comes up.
+-}
+startVolumeDrag : Maybe Time.Posix -> Int -> Model -> Model
+startVolumeDrag now x model =
+    dragVolumeTo now (toFloat (x - sliderMarkRadius) / toFloat sliderTravel) model
+
+
+{-| The mouse moved this many UI pixels sideways.
+-}
+slideVolumeBy : Maybe Time.Posix -> Int -> Model -> Model
+slideVolumeBy now dx model =
+    case model.volumeDrag of
+        Just at ->
+            if dx == 0 then
+                model
+
+            else
+                dragVolumeTo now (at + toFloat dx / toFloat sliderTravel) model
+
+        Nothing ->
+            model
+
+
+dragVolumeTo : Maybe Time.Posix -> Float -> Model -> Model
+dragVolumeTo now at model =
+    { model | volumeDrag = Just at, volume = SoundVolume.setLevel now at model.volume }
+
+
+{-| The mouse button came up.
+-}
+endVolumeDrag : Model -> Model
+endVolumeDrag model =
+    { model | volumeDrag = Nothing }
 
 
 
@@ -676,7 +730,7 @@ downloadTyped model =
             download (titleOfAddress address) address model
 
         Nothing ->
-            ( { model | message = "Type the address of a Game Boy game (a .gb file)." }, NoOutMsg )
+            ( { model | notice = Problem "Type the address of a Game Boy game (a .gb file)." }, NoOutMsg )
 
 
 {-| What was typed as a whole address, `https://` added if it had none.
@@ -727,13 +781,13 @@ titleOfAddress address =
 download : String -> String -> Model -> ( Model, OutMsg )
 download title address model =
     if List.any (\game -> game.address == address) model.games then
-        ( { model | message = title ++ " is in your games already." }, NoOutMsg )
+        ( { model | notice = Problem (title ++ " is in your games already.") }, NoOutMsg )
 
     else
         ( { model
             | download = Just { number = model.requestCount, title = title, address = address }
             , requestCount = model.requestCount + 1
-            , message = ""
+            , notice = NoNotice
           }
         , Requests [ HttpGet (RomRequest model.requestCount) address ]
         )
@@ -883,6 +937,12 @@ decodeCatalogueGame =
         optional field decoder =
             Json.Decode.maybe (Json.Decode.field field decoder)
 
+        -- Some games have a license field with nothing in it.
+        license : String -> Json.Decode.Decoder (Maybe String)
+        license field =
+            optional field Json.Decode.string
+                |> Json.Decode.map (Maybe.andThen nonBlank)
+
         author : Json.Decode.Decoder String
         author =
             Json.Decode.oneOf [ Json.Decode.string, Json.Decode.field "name" Json.Decode.string ]
@@ -904,8 +964,8 @@ decodeCatalogueGame =
                     )
     in
     Json.Decode.map8
-        (\slug title maybeAuthor license gameLicense typetag maybeFiles basePath ->
-            case ( firstJust license gameLicense, Maybe.withDefault [] maybeFiles ) of
+        (\slug title maybeAuthor codeLicense gameLicense typetag maybeFiles basePath ->
+            case ( firstJust codeLicense gameLicense, Maybe.withDefault [] maybeFiles ) of
                 ( Just named, file :: _ ) ->
                     if typetag == Just "game" then
                         Just
@@ -935,11 +995,20 @@ decodeCatalogueGame =
         (Json.Decode.field "slug" Json.Decode.string)
         (Json.Decode.field "title" Json.Decode.string)
         (optional "developer" author)
-        (optional "license" Json.Decode.string)
-        (optional "gameLicense" Json.Decode.string)
+        (license "license")
+        (license "gameLicense")
         (optional "typetag" Json.Decode.string)
         (optional "files" files)
         (optional "basepath" Json.Decode.string)
+
+
+nonBlank : String -> Maybe String
+nonBlank text =
+    if String.isEmpty (String.trim text) then
+        Nothing
+
+    else
+        Just text
 
 
 firstJust : Maybe a -> Maybe a -> Maybe a
@@ -958,6 +1027,7 @@ gotRom wanted result model =
         Ok rom ->
             { model
                 | games = { title = wanted.title, address = wanted.address, rom = LargeData.set rom, machine = Nothing } :: model.games
+                , notice = Downloaded wanted.title
                 , address =
                     if fullAddress model.address == Just wanted.address then
                         ""
@@ -967,7 +1037,7 @@ gotRom wanted result model =
             }
 
         Err error ->
-            { model | message = "Couldn't download " ++ wanted.title ++ ": " ++ error }
+            { model | notice = Problem ("Couldn't download " ++ wanted.title ++ ": " ++ error) }
 
 
 {-| Adds a game that another app got (Syncthing). `address` tells it apart, and the game there was
@@ -1074,11 +1144,11 @@ usualScale =
     3
 
 
-{-| Room around the screen: the window's title and border, the buttons, and the keys.
+{-| Room around the screen: the window's title and border, the buttons, the volume, and the keys.
 -}
 aroundScreen : Coord Units.UiPixels
 aroundScreen =
-    Coord.xy (2 * App.smallWindowPadding + 4) 108
+    Coord.xy (2 * App.smallWindowPadding + 4) 138
 
 
 {-| How big the window can be.
@@ -1112,7 +1182,7 @@ view closeApp windowSize model =
             in
             case model.playing of
                 Just playing ->
-                    playingView model.soundOn playing size
+                    playingView model.volume playing size
 
                 Nothing ->
                     gamesView model target
@@ -1124,15 +1194,15 @@ appButton id label =
     Ui.button2 { id = UiId.GameBoy id, pad = Ui.padXY 6 0 } (Ui.fixed2 label)
 
 
-playingView : Bool -> Playing -> Coord Units.UiPixels -> Ui.Element UiId
-playingView soundOn playing size =
+playingView : SoundVolume.Model -> Playing -> Coord Units.UiPixels -> Ui.Element UiId
+playingView volume playing size =
     let
         -- Whole numbers of UI pixels, so every pixel is as big as the others.
         scale : Int
         scale =
             min
                 (Coord.xRaw size // GameBoy.Screen.width)
-                ((Coord.yRaw size - 60) // GameBoy.Screen.height)
+                ((Coord.yRaw size - 90) // GameBoy.Screen.height)
                 |> max 1
 
         screenSize : Coord Units.UiPixels
@@ -1152,16 +1222,21 @@ playingView soundOn playing size =
                     App.hotkeyLabel "" "P" "ause"
                 )
             , appButton GameBoy.Types.StartOverButton (Ui.text "Start over")
-            , appButton GameBoy.Types.SoundButton
+            , appButton GameBoy.Types.GamesButton (Ui.text "Games")
+            ]
+        , Ui.rowFromLeft
+            gap
+            [ appButton GameBoy.Types.SoundButton
                 (Ui.text
-                    (if soundOn then
-                        "Sound off"
+                    (if volume.muted then
+                        "Sound on"
 
                      else
-                        "Sound on"
+                        "Sound off"
                     )
                 )
-            , appButton GameBoy.Types.GamesButton (Ui.text "Games")
+            , Ui.fixed2 (volumeSlider (SoundVolume.shownLevel volume))
+            , dimText (SoundVolume.percentText volume)
             ]
         , Ui.fixed2
             (Ui.centerX
@@ -1183,6 +1258,60 @@ playingView soundOn playing size =
         { width = Just (Coord.xRaw size), height = Just (Coord.yRaw size) }
 
 
+{-| How wide the volume slider is, in UI pixels.
+-}
+sliderWidth : Int
+sliderWidth =
+    160
+
+
+sliderHeight : Int
+sliderHeight =
+    20
+
+
+sliderMarkRadius : Int
+sliderMarkRadius =
+    5
+
+
+{-| How far the slider's mark goes from one end to the other.
+-}
+sliderTravel : Int
+sliderTravel =
+    sliderWidth - 2 * sliderMarkRadius
+
+
+{-| The volume slider: a line, brighter up to the mark, and the mark at `level` (0 to 1).
+-}
+volumeSlider : Float -> Ui.Element UiId
+volumeSlider level =
+    let
+        markX : Int
+        markX =
+            round (level * toFloat sliderTravel)
+
+        size : Coord Units.UiPixels
+        size =
+            Coord.xy sliderWidth sliderHeight
+
+        part : Color -> Coord Units.UiPixels -> Coord Units.UiPixels -> List (Sprite.Triangle Units.UiPixels)
+        part color =
+            Sprite.rectangle color { topLeft = Coord.origin, bottomRight = size }
+    in
+    Ui.elWithId
+        (UiId.GameBoy GameBoy.Types.VolumeSlider)
+        { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+        (Ui.triangles
+            { size = size
+            , triangles =
+                part (Color.soundSeekBarColor False) (Coord.xy 0 8) (Coord.xy sliderWidth 4)
+                    ++ part (Color.soundSeekBarColor True) (Coord.xy 0 8) (Coord.xy (markX + sliderMarkRadius) 4)
+                    ++ part Color.textColor (Coord.xy markX 0) (Coord.xy (2 * sliderMarkRadius) sliderHeight)
+            }
+        )
+
+
 dimText : String -> Ui.TargetSize -> Ui.Element UiId
 dimText string =
     Ui.customText2 App.bodySize [ plain Color.dimTextColor string ]
@@ -1202,7 +1331,7 @@ gamesView : Model -> Ui.TargetSize -> Ui.Element UiId
 gamesView model =
     Ui.columnFromBottom
         gap
-        [ Ui.viewport2
+        (Ui.viewport2
             (UiId.GameBoy GameBoy.Types.GamesViewport)
             (Ui.el2 { pad = Ui.padXY 6 4, style = Ui.NoBorderOrFill }
                 (Ui.column2
@@ -1224,26 +1353,35 @@ gamesView model =
                                 , \_ -> appButton GameBoy.Types.DownloadAddressButton (Ui.text "Download") { width = Nothing, height = Nothing }
                                 ]
                            ]
-                        ++ (case model.download of
-                                Just wanted ->
-                                    [ dimText ("Downloading " ++ wanted.title ++ "...") ]
-
-                                Nothing ->
-                                    []
-                           )
-                        ++ (if String.isEmpty model.message then
-                                []
-
-                            else
-                                [ Ui.customText2 App.bodySize [ plain Color.errorColor model.message ] ]
-                           )
                         ++ bold "Free games from Homebrew Hub"
                         :: catalogueRows model
                     )
                 )
             )
-        , credits
-        ]
+            :: downloadStatus model
+            ++ [ credits ]
+        )
+
+
+{-| How a download is going or went. It's under the list rather than in it, so that it shows
+however far the list is scrolled.
+-}
+downloadStatus : Model -> List (Ui.TargetSize -> Ui.Element UiId)
+downloadStatus model =
+    case model.download of
+        Just wanted ->
+            [ Ui.customText2 App.bodySize [ plain Color.textColor ("Downloading " ++ wanted.title ++ "...") ] ]
+
+        Nothing ->
+            case model.notice of
+                NoNotice ->
+                    []
+
+                Problem problem ->
+                    [ Ui.customText2 App.bodySize [ plain Color.errorColor problem ] ]
+
+                Downloaded title ->
+                    [ Ui.customText2 App.bodySize [ plain Color.successColor (title ++ " is in your games now, at the top of the list.") ] ]
 
 
 gameRow : Maybe String -> Int -> Game -> Ui.TargetSize -> Ui.Element UiId
@@ -1301,7 +1439,7 @@ catalogueRows model =
             [ dimText "Loading the list..." ]
 
         Loaded _ ->
-            List.indexedMap offerRow (offered model)
+            List.indexedMap (offerRow (Maybe.map .address model.download)) (offered model)
 
         LoadFailed error ->
             [ Ui.customText2 App.bodySize [ plain Color.errorColor ("Couldn't load the list: " ++ error) ]
@@ -1309,8 +1447,8 @@ catalogueRows model =
             ]
 
 
-offerRow : Int -> CatalogueGame -> Ui.TargetSize -> Ui.Element UiId
-offerRow index offer =
+offerRow : Maybe String -> Int -> CatalogueGame -> Ui.TargetSize -> Ui.Element UiId
+offerRow downloading index offer =
     Ui.rowFromRight
         gap
         [ Ui.customText2 App.bodySize
@@ -1326,7 +1464,15 @@ offerRow index offer =
                     ++ offer.license
                 )
             ]
-        , appButton (GameBoy.Types.DownloadButton index) (Ui.text "Download")
+        , appButton (GameBoy.Types.DownloadButton index)
+            (Ui.text
+                (if downloading == Just offer.address then
+                    "Downloading..."
+
+                 else
+                    "Download"
+                )
+            )
         ]
 
 

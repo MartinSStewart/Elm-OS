@@ -4046,7 +4046,7 @@ tree_GameBoy_Machine put value =
 
 
 tree_GameBoy_Model put value =
-    ModelTree.record [ "address", "games", "playing", "soundOn", "catalogue", "download", "requestCount", "message", "removing" ] (field_GameBoy_Model put value)
+    ModelTree.record [ "address", "games", "playing", "volume", "volumeDrag", "catalogue", "download", "requestCount", "notice", "removing" ] (field_GameBoy_Model put value)
 
 
 field_GameBoy_Model put value i =
@@ -4061,22 +4061,58 @@ field_GameBoy_Model put value i =
             ModelTree.maybe tree_GameBoy_Playing (ModelTree.Put (\x -> ModelTree.apply put { value | playing = x })) value.playing
 
         3 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | soundOn = x })) value.soundOn
+            tree_SoundVolume_Model (ModelTree.Put (\x -> ModelTree.apply put { value | volume = x })) value.volume
 
         4 ->
-            tree_GameBoy_Catalogue (ModelTree.Put (\x -> ModelTree.apply put { value | catalogue = x })) value.catalogue
+            ModelTree.maybe ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | volumeDrag = x })) value.volumeDrag
 
         5 ->
-            ModelTree.maybe tree_GameBoy_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
+            tree_GameBoy_Catalogue (ModelTree.Put (\x -> ModelTree.apply put { value | catalogue = x })) value.catalogue
 
         6 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+            ModelTree.maybe tree_GameBoy_Download (ModelTree.Put (\x -> ModelTree.apply put { value | download = x })) value.download
 
         7 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | message = x })) value.message
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requestCount = x })) value.requestCount
+
+        8 ->
+            tree_GameBoy_Notice (ModelTree.Put (\x -> ModelTree.apply put { value | notice = x })) value.notice
 
         _ ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | removing = x })) value.removing
+
+
+tree_GameBoy_Notice put value =
+    case value of
+        GameBoy.NoNotice ->
+            ModelTree.variant "NoNotice" 0 (args_GameBoy_Notice put value) names_GameBoy_Notice (choose_GameBoy_Notice put)
+
+        GameBoy.Problem _ ->
+            ModelTree.variant "Problem" 1 (args_GameBoy_Notice put value) names_GameBoy_Notice (choose_GameBoy_Notice put)
+
+        GameBoy.Downloaded _ ->
+            ModelTree.variant "Downloaded" 1 (args_GameBoy_Notice put value) names_GameBoy_Notice (choose_GameBoy_Notice put)
+
+
+args_GameBoy_Notice put value i =
+    case value of
+        GameBoy.NoNotice ->
+            ModelTree.noChild i
+
+        GameBoy.Problem a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.Problem new))) a0
+
+        GameBoy.Downloaded a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (GameBoy.Downloaded new))) a0
+
+
+names_GameBoy_Notice =
+    [ "NoNotice"
+    ]
+
+
+choose_GameBoy_Notice put _ =
+    ModelTree.apply put GameBoy.NoNotice
 
 
 tree_GameBoy_Playing put value =
@@ -4158,6 +4194,9 @@ tree_GameBoy_Types_UiId put value =
         GameBoy.Types.SoundButton ->
             ModelTree.variant "SoundButton" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
 
+        GameBoy.Types.VolumeSlider ->
+            ModelTree.variant "VolumeSlider" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
+
         GameBoy.Types.Link ->
             ModelTree.variant "Link" 0 (args_GameBoy_Types_UiId put value) names_GameBoy_Types_UiId (choose_GameBoy_Types_UiId put)
 
@@ -4200,6 +4239,9 @@ args_GameBoy_Types_UiId put value i =
         GameBoy.Types.SoundButton ->
             ModelTree.noChild i
 
+        GameBoy.Types.VolumeSlider ->
+            ModelTree.noChild i
+
         GameBoy.Types.Link ->
             ModelTree.noChild i
 
@@ -4214,6 +4256,7 @@ names_GameBoy_Types_UiId =
     , "PauseButton"
     , "StartOverButton"
     , "SoundButton"
+    , "VolumeSlider"
     , "Link"
     ]
 
@@ -4246,6 +4289,9 @@ choose_GameBoy_Types_UiId put i =
 
         8 ->
             ModelTree.apply put GameBoy.Types.SoundButton
+
+        9 ->
+            ModelTree.apply put GameBoy.Types.VolumeSlider
 
         _ ->
             ModelTree.apply put GameBoy.Types.Link
