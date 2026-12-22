@@ -1,7 +1,7 @@
 module Editor exposing (OutMsg(..), limits, onAppClose, onAppOpen, onClick, onKey, onTextInput, style, view)
 
 {-| The text editor: a title and a Close button, the text, and where the cursor is. The
-text stays when the window closes, until Elm OS restarts.
+text stays when the window closes and when Elm OS restarts.
 -}
 
 import App
@@ -81,7 +81,14 @@ view closeApp windowSize textInput =
                 ++ ", column "
                 ++ String.fromInt (column + 1)
                 ++ (if state.cursorSize == 0 then
-                        ""
+                        ", "
+                            ++ (case List.length (String.words state.text |> List.filter (\word -> word /= "")) of
+                                    1 ->
+                                        "1 word"
+
+                                    count ->
+                                        String.fromInt count ++ " words"
+                               )
 
                     else
                         ", " ++ String.fromInt (abs state.cursorSize) ++ " selected"
@@ -90,40 +97,47 @@ view closeApp windowSize textInput =
     Ui.elWithId
         (UiId.Editor Editor.Types.Window)
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
-        (Ui.column
+        (Ui.columnFromTop
             6
-            [ Ui.leftAndRight textStyle.width
-                (App.heading "Text editor")
-                (Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close"))
-            , Ui.textInputMultiline
-                { id = UiId.Editor Editor.Types.Input
-                , style = textStyle
-                }
-            , Ui.leftAndRight textStyle.width
-                (Ui.text status)
-                (Ui.customText App.bodySize
-                    [ { text = "Ctrl+Z"
-                      , color = Color.outlineColor
-                      , font = Sprite.Sans Sprite.Bold
-                      , decorations = []
-                      , link = Nothing
-                      }
-                    , { text = " undo, "
-                      , color = Color.outlineColor
-                      , font = App.sans
-                      , decorations = []
-                      , link = Nothing
-                      }
-                    , { text = "Ctrl+Y"
-                      , color = Color.outlineColor
-                      , font = Sprite.Sans Sprite.Bold
-                      , decorations = []
-                      , link = Nothing
-                      }
-                    , { text = " redo", color = Color.outlineColor, font = App.sans, decorations = [], link = Nothing }
-                    ]
+            [ \_ ->
+                Ui.leftAndRight textStyle.width
+                    (App.heading "Text editor")
+                    (Ui.button { id = closeApp, pad = Ui.padXY 6 3 } (Ui.text "Close"))
+            , \_ ->
+                Ui.textInputMultiline
+                    { id = UiId.Editor Editor.Types.Input
+                    , style = textStyle
+                    }
+            , -- The window is seldom a whole number of lines tall: what's left over goes here.
+              Ui.el2 { pad = Ui.noPadding, style = Ui.NoBorderOrFill }
+                (\_ ->
+                    Ui.leftAndRight textStyle.width
+                        (Ui.text status)
+                        (Ui.customText App.bodySize
+                            [ { text = "Ctrl+Z"
+                              , color = Color.outlineColor
+                              , font = Sprite.Sans Sprite.Bold
+                              , decorations = []
+                              , link = Nothing
+                              }
+                            , { text = " undo, "
+                              , color = Color.outlineColor
+                              , font = App.sans
+                              , decorations = []
+                              , link = Nothing
+                              }
+                            , { text = "Ctrl+Y"
+                              , color = Color.outlineColor
+                              , font = Sprite.Sans Sprite.Bold
+                              , decorations = []
+                              , link = Nothing
+                              }
+                            , { text = " redo", color = Color.outlineColor, font = App.sans, decorations = [], link = Nothing }
+                            ]
+                        )
                 )
             ]
+            { width = Just (Quantity.unwrap textStyle.width), height = Just (Coord.yRaw windowSize - 2 * 8) }
         )
 
 
