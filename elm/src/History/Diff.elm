@@ -35,7 +35,16 @@ diff before after =
         b : List String
         b =
             String.lines after
+    in
+    between a b |> withContext |> List.map toLine
 
+
+{-| What was done to the lines `a` to make them `b`, with the lines they start and end with in
+common left out of the comparison.
+-}
+between : List String -> List String -> List Op
+between a b =
+    let
         prefix : Int
         prefix =
             commonPrefix a b 0
@@ -63,8 +72,6 @@ diff before after =
     List.map Same (List.take prefix a)
         ++ middle middleA middleB
         ++ List.map Same (List.drop (List.length aRest - suffix) aRest)
-        |> withContext
-        |> List.map toLine
 
 
 commonPrefix : List String -> List String -> Int -> Int
@@ -92,8 +99,42 @@ middle a b =
         m =
             List.length b
     in
-    if n == 0 || m == 0 || n * m > maxCells then
+    if n == 0 || m == 0 then
         List.map Removed a ++ List.map Added b
+
+    else if n * m > maxCells then
+        let
+            aArray : Array String
+            aArray =
+                Array.fromList a
+
+            bArray : Array String
+            bArray =
+                Array.fromList b
+
+            slice : Array String -> Int -> Int -> List String
+            slice arr from to =
+                Array.slice from to arr |> Array.toList
+        in
+        case anchors aArray bArray 0 n 0 m of
+            [] ->
+                List.map Removed a ++ List.map Added b
+
+            found ->
+                -- Between the lines that are the same and only once in each side. (The parts
+                -- are put together from the last, as `++` copies what is on its left.)
+                List.foldr
+                    (\( i, j ) ( iEnd, jEnd, ops ) ->
+                        ( i
+                        , j
+                        , Same (Array.get i aArray |> Maybe.withDefault "")
+                            :: between (slice aArray (i + 1) iEnd) (slice bArray (j + 1) jEnd)
+                            ++ ops
+                        )
+                    )
+                    ( n, m, [] )
+                    found
+                    |> (\( i, j, ops ) -> between (slice aArray 0 i) (slice bArray 0 j) ++ ops)
 
     else
         walk (Array.fromList a) (Array.fromList b) (lengths (Array.fromList a) (Array.fromList b)) 0 0 []

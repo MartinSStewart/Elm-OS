@@ -20,6 +20,29 @@ suite =
                 History.Diff.diff (lines [ "a", "b", "c" ]) (lines [ "a", "x", "c" ])
                     |> Expect.equal [ " a", "-b", "+x", " c" ]
             )
+        , Test.test "two changes far apart in a long text show only those lines"
+            (\_ ->
+                let
+                    before : List String
+                    before =
+                        List.range 1 3000 |> List.map (\n -> "line " ++ String.fromInt n)
+
+                    after : List String
+                    after =
+                        List.map
+                            (\line ->
+                                if line == "line 10" || line == "line 2900" then
+                                    line ++ "!"
+
+                                else
+                                    line
+                            )
+                            before
+                in
+                History.Diff.diff (lines before) (lines after)
+                    |> List.filter (\line -> not (String.startsWith " " line))
+                    |> Expect.equal [ "-line 10", "+line 10!", "@@", "-line 2900", "+line 2900!", "@@" ]
+            )
         , Test.test "an added line"
             (\_ ->
                 History.Diff.diff (lines [ "a", "c" ]) (lines [ "a", "b", "c" ])
