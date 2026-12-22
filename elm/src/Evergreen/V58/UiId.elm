@@ -1,0 +1,144 @@
+module Evergreen.V58.UiId exposing (..)
+
+{-| Every id the UI's elements have, for every app: one type, so that an app's Element
+is a Main Element as it is, with no `Ui.map`, and one `Ui.LazyCache` serves every app
+however its parts are nested. Each app's own ids are a type in its `<App>/Types.elm`,
+in a variant named after the app.
+
+So this module imports the modules of the types the ids hold, and of the arguments of
+every `Ui.lazy` call (see `LazyKey`), and those modules mustn't import this one: an
+app keeps such types in `<App>/Types.elm`, not in `<App>.elm`.
+
+-}
+
+import Evergreen.V51.Calculator.Types
+import Evergreen.V51.Editor.Types
+import Evergreen.V51.Install.Types
+import Evergreen.V51.TicTacToe.Types
+import Evergreen.V51.Weather.Types
+import Evergreen.V55.VectorEditor.Types
+import Evergreen.V56.Email.Types
+import Evergreen.V56.HackerNews.Types
+import Evergreen.V56.Map.Types
+import Evergreen.V56.MediaViewer.Types
+import Evergreen.V56.MidiViewer.Types
+import Evergreen.V56.ModelViewer.Types
+import Evergreen.V56.Music.Types
+import Evergreen.V56.Network.Types
+import Evergreen.V56.News.Types
+import Evergreen.V56.Reddit.Types
+import Evergreen.V56.Spreadsheet.Types
+import Evergreen.V56.Syncthing.Types
+import Evergreen.V56.WebViewer.Types
+import Evergreen.V56.Wikipedia.Types
+import Evergreen.V57.Blogs.Types
+import Evergreen.V57.DebugInfo.Types
+import Evergreen.V57.GameBoy.Types
+import Evergreen.V58.AsciiCollab.Types
+import Evergreen.V58.Bluesky.Types
+import Evergreen.V58.Code.Types
+import Evergreen.V58.History.Types
+import Evergreen.V58.Lichess.Types
+import Evergreen.V58.Paint.Types
+
+
+type UiId
+    = DebugInfo Evergreen.V57.DebugInfo.Types.UiId
+    | Editor Evergreen.V51.Editor.Types.UiId
+    | Weather Evergreen.V51.Weather.Types.UiId
+    | PowerOffButton
+    | RestartButton
+    | ConfirmPowerButton
+    | CancelPowerButton
+      -- The low-memory warning's buttons for a job (Main.outOfMemory), by its id.
+    | RetryJobButton String
+    | StopJobButton String
+      -- A notice in the corner of the screen (Notifications.elm), by its text.
+    | NotificationButton String
+    | BrightnessDownButton
+    | BrightnessUpButton
+    | VolumeDownButton
+    | VolumeUpButton
+    | MuteButton
+    | TestSoundButton
+    | Network Evergreen.V56.Network.Types.UiId
+    | Calculator Evergreen.V51.Calculator.Types.UiId
+    | TicTacToe Evergreen.V51.TicTacToe.Types.UiId
+    | Paint Evergreen.V58.Paint.Types.UiId
+    | Code Evergreen.V58.Code.Types.UiId
+    | News Evergreen.V56.News.Types.UiId
+    | HackerNews Evergreen.V56.HackerNews.Types.UiId
+    | AsciiCollab Evergreen.V58.AsciiCollab.Types.UiId
+    | Email Evergreen.V56.Email.Types.UiId
+    | WebViewer Evergreen.V56.WebViewer.Types.UiId
+    | MediaViewer Evergreen.V56.MediaViewer.Types.UiId
+    | Install Evergreen.V51.Install.Types.UiId
+    | History Evergreen.V58.History.Types.UiId
+    | ModelViewer Evergreen.V56.ModelViewer.Types.UiId
+    | MidiViewer Evergreen.V56.MidiViewer.Types.UiId
+    | VectorEditor Evergreen.V55.VectorEditor.Types.UiId
+    | Lichess Evergreen.V58.Lichess.Types.UiId
+    | Bluesky Evergreen.V58.Bluesky.Types.UiId
+    | Blogs Evergreen.V57.Blogs.Types.UiId
+    | Reddit Evergreen.V56.Reddit.Types.UiId
+    | GameBoy Evergreen.V57.GameBoy.Types.UiId
+    | Map Evergreen.V56.Map.Types.UiId
+    | Wikipedia Evergreen.V56.Wikipedia.Types.UiId
+    | Music Evergreen.V56.Music.Types.UiId
+    | Spreadsheet Evergreen.V56.Spreadsheet.Types.UiId
+    | Syncthing Evergreen.V56.Syncthing.Types.UiId
+      -- A picture that can be saved, and its Save button, by the address it is shown from
+      -- A web picture, which a click zooms, and its Save button (SavedPictures.saveable).
+    | SaveablePicture { address : String, description : String }
+    | SavePictureButton { address : String, description : String }
+      -- What a zoomed picture covers a window with (PictureZoom.elm).
+    | PictureZoomOverlay
+      -- A line of the UI Source Map (Ctrl+Shift+Q), by its place in the list.
+    | UiSourceMapLine Int
+      -- The `Ui.lazy` elements, which nothing clicks or focuses.
+    | Lazy LazyKey
+    | AppListOverlay
+    | AppListStart App
+      -- What is typed in the app list, to find an app: nothing to click, only its text's place.
+    | AppListText
+
+
+type App
+    = AboutApp
+    | NewsApp
+    | HackerNewsApp
+    | EmailApp
+    | WebViewerApp
+    | AsciiCollabApp
+    | CalculatorApp
+    | TicTacToeApp
+    | PaintApp
+    | VectorEditorApp
+    | EditorApp
+    | CodeApp
+    | MediaViewerApp
+    | InstallApp
+    | HistoryApp
+    | ModelViewerApp
+    | MidiViewerApp
+    | DebugApp
+    | NetworkApp
+    | WeatherApp
+    | LichessApp
+    | BlueskyApp
+    | BlogsApp
+    | RedditApp
+    | GameBoyApp
+    | MapApp
+    | WikipediaApp
+    | MusicApp
+    | SpreadsheetApp
+    | SyncthingApp
+
+
+{-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)
+replaces this with a variant for each `Ui.lazy` call in any module, holding its
+arguments; nothing else matches on it, and it is never saved.
+-}
+type LazyKey
+    = Restored
