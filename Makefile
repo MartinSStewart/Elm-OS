@@ -110,9 +110,10 @@ ifneq ($(.SHELLSTATUS),0)
 $(error Couldn't build eco into $(ECO_DIR); see above)
 endif
 # eco/kernel (Eco.GC, in Persist.elm) where elm-review and elm-test look for packages.
+# Nothing else needs it there, so a failure (a package download, say) doesn't stop the build.
 $(shell tools/elm-home-eco-kernel.sh $(ECO_DIR))
 ifneq ($(.SHELLSTATUS),0)
-$(error Couldn't put eco/kernel into Elm's package cache; see above)
+$(warning Couldn't put eco/kernel into Elm's package cache; see above. Only elm-review and the Elm tests need it, and the next make tries again)
 endif
 endif
 endif
