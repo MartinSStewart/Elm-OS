@@ -80,6 +80,17 @@ fromFen fen =
     Lichess.Chess.fromFen fen |> Maybe.withDefault Lichess.Chess.start
 
 
+{-| The position on a board whose sides wrap round.
+-}
+wrapping : String -> Lichess.Chess.Position
+wrapping fen =
+    let
+        position =
+            fromFen fen
+    in
+    { position | wraps = True }
+
+
 after : String -> Lichess.Chess.Position
 after moves =
     List.foldl Lichess.Chess.applyUci Lichess.Chess.start (String.words moves)
@@ -138,6 +149,41 @@ chess =
                 in
                 Expect.equal ( [ "d6", "e6" ], Nothing )
                     ( targets "e5" before, pieceOn "d5" (Lichess.Chess.applyUci "e5d6" before) )
+            )
+        , Test.test "with sides that wrap, pieces go round, but not back to where they were"
+            (\_ ->
+                Expect.equal
+                    [ [ "a3", "b3", "c3", "d3", "e3", "f3", "g3" ]
+                    , [ "b1", "b5", "c2", "c4", "g2", "g4", "h1", "h5" ]
+                    , [ "a5", "g5", "h5" ]
+                    ]
+                    [ -- A rook on an otherwise empty rank, with its file blocked.
+                      targets "h3" (wrapping "4k3/8/8/8/7P/7R/7P/4K3 w - - 0 1")
+                    , targets "a3" (wrapping "4k3/8/8/8/8/N7/8/4K3 w - - 0 1")
+                    , targets "h4" (wrapping "4k3/8/8/p5p1/7P/8/8/4K3 w - - 0 1")
+                    ]
+            )
+        , Test.test "with sides that wrap, a rook gives check round the side"
+            (\_ ->
+                let
+                    fen =
+                        "8/8/8/8/1k1P3R/8/8/4K3 b - - 0 1"
+                in
+                Expect.equal ( False, True )
+                    ( Lichess.Chess.inCheck Lichess.Chess.Black (fromFen fen)
+                    , Lichess.Chess.inCheck Lichess.Chess.Black (wrapping fen)
+                    )
+            )
+        , Test.test "the usual start with sides that wrap: plays on"
+            (\_ ->
+                -- 8 fewer than the usual 400: once white's c pawn (or g pawn) has moved, its
+                -- queen (or bishop) reaches round the side and pins a pawn to black's king.
+                let
+                    wrapped =
+                        wrapping "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+                in
+                Expect.equal ( Nothing, 20, 392 )
+                    ( Lichess.Chess.ending [ wrapped ], count 1 wrapped, count 2 wrapped )
             )
         , Test.test "promotion"
             (\_ ->
@@ -475,7 +521,7 @@ levels =
 
 botMove : Lichess.Bot.Level -> Int -> String -> Maybe String
 botMove level seed moves =
-    Maybe.map Lichess.Chess.toUci (Lichess.Bot.choose { level = level, seed = seed, moves = String.words moves })
+    Maybe.map Lichess.Chess.toUci (Lichess.Bot.choose { level = level, seed = seed, moves = String.words moves, wraps = False })
 
 
 {-| The positions of a game, the last one first.

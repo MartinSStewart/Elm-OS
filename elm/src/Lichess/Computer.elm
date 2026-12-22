@@ -46,6 +46,8 @@ type alias Model =
       side : Maybe Lichess.Chess.Side
     , minutesTyped : String
     , incrementTyped : String
+    , -- Whether the sides of the board wrap round (Lichess.Chess.Position).
+      wraps : Bool
     , -- Whether the choices for a new game are shown, when there is no game.
       settingUp : Bool
     , game : Maybe Game
@@ -98,6 +100,7 @@ init =
     , side = Nothing
     , minutesTyped = ""
     , incrementTyped = ""
+    , wraps = False
     , settingUp = False
     , game = Nothing
     , jobCount = 0
@@ -120,6 +123,9 @@ start now model =
     case ( minutes model, increment model ) of
         ( Ok minutes_, Ok increment_ ) ->
             let
+                usual =
+                    Lichess.Chess.start
+
                 side =
                     case model.side of
                         Just chosen ->
@@ -140,7 +146,7 @@ start now model =
                             , side = side
                             , seed = modBy 1000003 now
                             , moves = []
-                            , position = Lichess.Chess.start
+                            , position = { usual | wraps = model.wraps }
                             , earlier = []
                             , clock =
                                 Maybe.map
@@ -181,7 +187,7 @@ computerToMove model =
                 ( { model | jobCount = model.jobCount + 1, game = Just { game | thinking = Just id } }
                 , [ Async.run ("async_" ++ id)
                         (Workers.WorkOutChessMove
-                            { level = levelInTime game, seed = game.seed, moves = List.reverse game.moves }
+                            { level = levelInTime game, seed = game.seed, moves = List.reverse game.moves, wraps = game.position.wraps }
                         )
                   ]
                 )
@@ -401,6 +407,9 @@ onClick now id model =
         Lichess.Types.IncrementBox ->
             ( model, [] )
 
+        Lichess.Types.ToggleWraps ->
+            ( { model | wraps = not model.wraps }, [] )
+
         Lichess.Types.StartGame ->
             start now model
 
@@ -556,6 +565,7 @@ setupView model =
         , numberBox Lichess.Types.MinutesBox (minutes model /= Err ())
         , Lichess.Board.paragraph Color.dimTextColor "Extra seconds for each move"
         , numberBox Lichess.Types.IncrementBox (increment model /= Err ())
+        , choice Lichess.Types.ToggleWraps model.wraps "Wrap around the sides"
         , Ui.row 6
             [ button Lichess.Types.StartGame "Start"
             , button Lichess.Types.LeaveGame "Back"
@@ -593,6 +603,11 @@ gameView game =
     in
     Ui.column 8
         [ Ui.text ("Computer (" ++ levelName game.level ++ ")")
+        , if game.position.wraps then
+            Ui.colorText Color.dimTextColor "The sides wrap around"
+
+          else
+            Ui.empty
         , clockView (Lichess.Chess.other game.side)
         , Lichess.Board.paragraph Color.textColor (statusText game)
         , Ui.text "You"

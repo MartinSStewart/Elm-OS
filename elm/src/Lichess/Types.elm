@@ -48,6 +48,7 @@ type ComputerId
     | ChooseSide (Maybe Lichess.Chess.Side)
     | MinutesBox
     | IncrementBox
+    | ToggleWraps
     | StartGame
     | ResignGame
     | CancelResignGame

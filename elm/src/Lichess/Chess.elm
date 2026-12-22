@@ -34,6 +34,7 @@ the squares left and arrived at, and the new piece's letter on a promotion ("e7e
 -}
 
 import Dict exposing (Dict)
+import Set
 
 
 type Side
@@ -67,6 +68,9 @@ type alias Position =
     , -- The square a pawn has just passed over going two squares, which an enemy pawn
       -- may capture on.
       enPassant : Maybe Int
+    , -- Whether the a and h files are next to each other, as on a cylinder: for games
+      -- against the computer that ask for it, never Lichess's.
+      wraps : Bool
     }
 
 
@@ -110,6 +114,7 @@ start =
     , turn = White
     , castling = { whiteShort = True, whiteLong = True, blackShort = True, blackLong = True }
     , enPassant = Nothing
+    , wraps = False
     }
 
 
@@ -146,6 +151,7 @@ fromFen fen =
                         , blackLong = String.contains "q" castling
                         }
                     , enPassant = squareFromName enPassant
+                    , wraps = False
                     }
 
         _ ->
@@ -389,6 +395,7 @@ apply move position =
 
                 else
                     Nothing
+            , wraps = position.wraps
             }
 
 
@@ -451,7 +458,16 @@ withPromotions from to piece =
 
 targetsOf : Int -> Piece -> Position -> List Int
 targetsOf from piece position =
-    reached from piece position ++ castlingTargets from piece position
+    let
+        squares =
+            reached from piece position ++ castlingTargets from piece position
+    in
+    if position.wraps then
+        -- Going round either way can end on the same square.
+        Set.toList (Set.fromList squares)
+
+    else
+        squares
 
 
 {-| The squares the piece on `from` may move to, if it is its side's turn: those that
@@ -607,26 +623,17 @@ attacked by square position =
                 Nothing ->
                     False
     in
-    List.any (holds Knight) (offsets square knightSteps)
+    List.any (holds Knight) (offsets position square knightSteps)
         || List.any (slider Rook) straight
         || List.any (slider Bishop) diagonal
-        || List.any (holds Pawn) (offsets square [ ( -1, -(forward by) ), ( 1, -(forward by) ) ])
-        || List.any (holds King) (offsets square (straight ++ diagonal))
+        || List.any (holds Pawn) (offsets position square [ ( -1, -(forward by) ), ( 1, -(forward by) ) ])
+        || List.any (holds King) (offsets position square (straight ++ diagonal))
 
 
 firstPiece : Int -> Position -> ( Int, Int ) -> Maybe Piece
 firstPiece from position direction =
-    case offset from direction of
-        Just next ->
-            case pieceAt next position of
-                Just piece ->
-                    Just piece
-
-                Nothing ->
-                    firstPiece next position direction
-
-        Nothing ->
-            Nothing
+    List.head (List.reverse (slide from position direction))
+        |> Maybe.andThen (\last -> pieceAt last position)
 
 
 {-| The squares a piece attacks: where it moves, but a pawn takes diagonally.
@@ -635,13 +642,13 @@ attacks : Int -> Piece -> Position -> List Int
 attacks from piece position =
     case piece.kind of
         Pawn ->
-            offsets from [ ( -1, forward piece.side ), ( 1, forward piece.side ) ]
+            offsets position from [ ( -1, forward piece.side ), ( 1, forward piece.side ) ]
 
         Knight ->
-            offsets from knightSteps
+            offsets position from knightSteps
 
         King ->
-            offsets from (straight ++ diagonal)
+            offsets position from (straight ++ diagonal)
 
         Bishop ->
             List.concatMap (slide from position) diagonal
@@ -781,11 +788,15 @@ diagonal =
     [ ( 1, 1 ), ( 1, -1 ), ( -1, 1 ), ( -1, -1 ) ]
 
 
-offset : Int -> ( Int, Int ) -> Maybe Int
-offset square ( x, y ) =
+offset : Position -> Int -> ( Int, Int ) -> Maybe Int
+offset position square ( x, y ) =
     let
         file =
-            fileOf square + x
+            if position.wraps then
+                modBy 8 (fileOf square + x)
+
+            else
+                fileOf square + x
 
         rank =
             rankOf square + y
@@ -797,19 +808,30 @@ offset square ( x, y ) =
         Nothing
 
 
-offsets : Int -> List ( Int, Int ) -> List Int
-offsets square steps =
-    List.filterMap (offset square) steps
+offsets : Position -> Int -> List ( Int, Int ) -> List Int
+offsets position square steps =
+    List.filterMap (offset position square) steps
 
 
 {-| The squares in one direction, up to and with the first that holds a piece.
 -}
 slide : Int -> Position -> ( Int, Int ) -> List Int
 slide from position direction =
-    case offset from direction of
+    slideOn from from position direction
+
+
+{-| `slide` from `square` on, for a piece that started at `origin`: on a board that wraps, it
+stops before it is back there.
+-}
+slideOn : Int -> Int -> Position -> ( Int, Int ) -> List Int
+slideOn origin square position direction =
+    case offset position square direction of
         Just next ->
-            if pieceAt next position == Nothing then
-                next :: slide next position direction
+            if next == origin then
+                []
+
+            else if pieceAt next position == Nothing then
+                next :: slideOn origin next position direction
 
             else
                 [ next ]

@@ -4759,7 +4759,7 @@ field_Lichess_Api_Player put value i =
 
 
 tree_Lichess_Bot_Job put value =
-    ModelTree.record [ "level", "seed", "moves" ] (field_Lichess_Bot_Job put value)
+    ModelTree.record [ "level", "seed", "moves", "wraps" ] (field_Lichess_Bot_Job put value)
 
 
 field_Lichess_Bot_Job put value i =
@@ -4770,8 +4770,11 @@ field_Lichess_Bot_Job put value i =
         1 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | seed = x })) value.seed
 
-        _ ->
+        2 ->
             ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | moves = x })) value.moves
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | wraps = x })) value.wraps
 
 
 tree_Lichess_Bot_Level put value =
@@ -4897,7 +4900,7 @@ choose_Lichess_Chess_PieceKind put i =
 
 
 tree_Lichess_Chess_Position put value =
-    ModelTree.record [ "pieces", "turn", "castling", "enPassant" ] (field_Lichess_Chess_Position put value)
+    ModelTree.record [ "pieces", "turn", "castling", "enPassant", "wraps" ] (field_Lichess_Chess_Position put value)
 
 
 field_Lichess_Chess_Position put value i =
@@ -4911,8 +4914,11 @@ field_Lichess_Chess_Position put value i =
         2 ->
             tree_Lichess_Chess_Castling (ModelTree.Put (\x -> ModelTree.apply put { value | castling = x })) value.castling
 
-        _ ->
+        3 ->
             ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | enPassant = x })) value.enPassant
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | wraps = x })) value.wraps
 
 
 tree_Lichess_Chess_Side put value =
@@ -5002,7 +5008,7 @@ field_Lichess_Computer_Game put value i =
 
 
 tree_Lichess_Computer_Model put value =
-    ModelTree.record [ "level", "side", "minutesTyped", "incrementTyped", "settingUp", "game", "jobCount" ] (field_Lichess_Computer_Model put value)
+    ModelTree.record [ "level", "side", "minutesTyped", "incrementTyped", "wraps", "settingUp", "game", "jobCount" ] (field_Lichess_Computer_Model put value)
 
 
 field_Lichess_Computer_Model put value i =
@@ -5020,9 +5026,12 @@ field_Lichess_Computer_Model put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | incrementTyped = x })) value.incrementTyped
 
         4 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | settingUp = x })) value.settingUp
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | wraps = x })) value.wraps
 
         5 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | settingUp = x })) value.settingUp
+
+        6 ->
             ModelTree.maybe tree_Lichess_Computer_Game (ModelTree.Put (\x -> ModelTree.apply put { value | game = x })) value.game
 
         _ ->
@@ -5078,6 +5087,9 @@ tree_Lichess_Types_ComputerId put value =
         Lichess.Types.IncrementBox ->
             ModelTree.variant "IncrementBox" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
 
+        Lichess.Types.ToggleWraps ->
+            ModelTree.variant "ToggleWraps" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
+
         Lichess.Types.StartGame ->
             ModelTree.variant "StartGame" 0 (args_Lichess_Types_ComputerId put value) names_Lichess_Types_ComputerId (choose_Lichess_Types_ComputerId put)
 
@@ -5111,6 +5123,9 @@ args_Lichess_Types_ComputerId put value i =
         Lichess.Types.IncrementBox ->
             ModelTree.noChild i
 
+        Lichess.Types.ToggleWraps ->
+            ModelTree.noChild i
+
         Lichess.Types.StartGame ->
             ModelTree.noChild i
 
@@ -5131,6 +5146,7 @@ names_Lichess_Types_ComputerId =
     [ "SetUp"
     , "MinutesBox"
     , "IncrementBox"
+    , "ToggleWraps"
     , "StartGame"
     , "ResignGame"
     , "CancelResignGame"
@@ -5151,15 +5167,18 @@ choose_Lichess_Types_ComputerId put i =
             ModelTree.apply put Lichess.Types.IncrementBox
 
         3 ->
-            ModelTree.apply put Lichess.Types.StartGame
+            ModelTree.apply put Lichess.Types.ToggleWraps
 
         4 ->
-            ModelTree.apply put Lichess.Types.ResignGame
+            ModelTree.apply put Lichess.Types.StartGame
 
         5 ->
-            ModelTree.apply put Lichess.Types.CancelResignGame
+            ModelTree.apply put Lichess.Types.ResignGame
 
         6 ->
+            ModelTree.apply put Lichess.Types.CancelResignGame
+
+        7 ->
             ModelTree.apply put Lichess.Types.NewGame
 
         _ ->

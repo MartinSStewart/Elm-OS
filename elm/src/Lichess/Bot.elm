@@ -25,6 +25,8 @@ type alias Job =
       seed : Int
     , -- The game so far, in UCI.
       moves : List String
+    , -- Whether the sides of the board wrap round (Lichess.Chess.Position).
+      wraps : Bool
     }
 
 
@@ -51,12 +53,15 @@ settings level =
 {-| The move to play, or Nothing if there is none (the game is over).
 -}
 choose : Job -> Maybe Lichess.Chess.Move
-choose { level, seed, moves } =
+choose { level, seed, moves, wraps } =
     let
+        start =
+            Lichess.Chess.start
+
         positions =
             List.foldl
                 (\uci ( position, earlier ) -> ( Lichess.Chess.applyUci uci position, position :: earlier ))
-                ( Lichess.Chess.start, [] )
+                ( { start | wraps = wraps }, [] )
                 moves
 
         ( current, before ) =
@@ -282,7 +287,7 @@ evaluate position =
         (\square { side, kind } total ->
             let
                 worth =
-                    value kind + placement endgame side kind square
+                    value kind + placement { endgame = endgame, wraps = position.wraps } side kind square
             in
             if side == position.turn then
                 total + worth
@@ -294,8 +299,8 @@ evaluate position =
         position.pieces
 
 
-placement : Bool -> Lichess.Chess.Side -> Lichess.Chess.PieceKind -> Int -> Int
-placement endgame side kind square =
+placement : { endgame : Bool, wraps : Bool } -> Lichess.Chess.Side -> Lichess.Chess.PieceKind -> Int -> Int
+placement { endgame, wraps } side kind square =
     let
         file =
             modBy 8 square
@@ -309,9 +314,16 @@ placement endgame side kind square =
                 Lichess.Chess.Black ->
                     7 - square // 8
 
-        -- 0 for the four squares in the middle, up to 6 for the corners.
+        -- 0 for the four squares in the middle, up to 6 for the corners. No file is further
+        -- out than another when the sides wrap round.
         fromMiddle =
-            max (3 - file) (file - 4) + max (3 - rank) (rank - 4)
+            (if wraps then
+                0
+
+             else
+                max (3 - file) (file - 4)
+            )
+                + max (3 - rank) (rank - 4)
 
         middleFile =
             file == 3 || file == 4
