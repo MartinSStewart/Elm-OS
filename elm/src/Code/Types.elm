@@ -143,6 +143,9 @@ type alias Head =
 {-| Changes put aside, like a git stash: on the commit `commit` (on `branch`), the saved
 modules `saved` and the removed `removed`, with the commit's text of each in `base`
 (no entry: the commit hasn't the module). `reason` says why it was made.
+
+`baseKnown` is False for changes from before stashes, which didn't keep the commit's text:
+applying the stash first fetches `base` from GitHub.
 -}
 type alias Stash =
     { id : Int
@@ -151,6 +154,7 @@ type alias Stash =
     , saved : SeqDict String String
     , removed : List String
     , base : SeqDict String String
+    , baseKnown : Bool
     , reason : String
     }
 

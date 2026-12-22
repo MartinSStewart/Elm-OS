@@ -4,6 +4,7 @@ module Code exposing
     , actionsKey
     , afterEvent
     , applyStash
+    , applyStashOn
     , awaitedCommit
     , buildUpdate
     , changeDrawings
@@ -41,6 +42,7 @@ module Code exposing
     , runningCommit
     , save
     , shiftPressed
+    , stashBaseCommit
     , style
     , syncChanges
     , syncDeclarations
@@ -2146,6 +2148,7 @@ stashChanges reason uiState model =
             , branch = withBox.head.branch
             , saved = saved
             , removed = withBox.removed
+            , baseKnown = True
             , base =
                 SeqDict.keys saved
                     ++ withBox.removed
@@ -2308,6 +2311,47 @@ applyStash id uiState model =
 
         [] ->
             ( model, uiState )
+
+
+{-| The commit whose text a stash from before stashes needs before it applies (its
+`base`), if the stash with this id is one.
+-}
+stashBaseCommit : Int -> Model -> Maybe String
+stashBaseCommit id model =
+    case List.filter (\stash -> stash.id == id) model.stashes of
+        stash :: _ ->
+            if stash.baseKnown || stash.commit == "" then
+                Nothing
+
+            else
+                Just stash.commit
+
+        [] ->
+            Nothing
+
+
+{-| Applies the stash with this id, with the text of its commit's modules (`files`, by
+path under elm/src, as the History app fetched them) as its base.
+-}
+applyStashOn : Int -> SeqDict String String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+applyStashOn id files uiState model =
+    let
+        withBase : Code.Types.Stash -> Code.Types.Stash
+        withBase stash =
+            if stash.id == id then
+                { stash
+                    | base =
+                        SeqDict.keys stash.saved
+                            ++ stash.removed
+                            |> List.filterMap (\name -> SeqDict.get (String.replace "." "/" name ++ ".elm") files |> Maybe.map (Tuple.pair name))
+                            |> SeqDict.fromList
+                    , baseKnown = True
+                }
+
+            else
+                stash
+    in
+    applyStash id uiState { model | stashes = List.map withBase model.stashes }
 
 
 {-| Deletes the stash with this id.

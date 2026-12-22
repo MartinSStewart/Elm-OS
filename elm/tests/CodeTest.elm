@@ -198,10 +198,18 @@ stashing =
             builtColor ++ "\n\nadded : Int\nadded =\n    1\n"
 
         onColor text =
-            { model | stashes = [ { id = 7, commit = model.head.commit, branch = "", saved = SeqDict.fromList [ ( "Color", text ) ], removed = [], base = SeqDict.fromList [ ( "Color", builtColor ) ], reason = "test" } ] }
+            { model | stashes = [ { id = 7, commit = model.head.commit, branch = "", saved = SeqDict.fromList [ ( "Color", text ) ], removed = [], base = SeqDict.fromList [ ( "Color", builtColor ) ], baseKnown = True, reason = "test" } ] }
 
         firstLine =
             String.lines builtColor |> List.head |> Maybe.withDefault ""
+
+        -- The stash as a migration makes it from changes from before stashes: on commit ccc, base not known.
+        fromBefore m =
+            { m | stashes = List.map (\stash -> { stash | commit = "ccc", base = SeqDict.empty, baseKnown = False }) m.stashes }
+
+        -- Color at commit ccc: without its sixth line, which came since.
+        olderColor =
+            String.lines builtColor |> (\lines -> List.take 5 lines ++ List.drop 6 lines) |> String.join "\n"
 
         stashedOnColor =
             onColor (String.replace firstLine (firstLine ++ " -- stashed") builtColor)
@@ -283,6 +291,18 @@ stashing =
 
                     _ ->
                         Expect.fail "not refused"
+            )
+        , Test.test "a stash from before stashes asks for its commit's text first"
+            (\_ ->
+                Code.stashBaseCommit 7 (fromBefore (onColor added)) |> Expect.equal (Just "ccc")
+            )
+        , Test.test "and then merges only what it changed"
+            (\_ ->
+                -- What changed since its commit (the sixth line) stays, and so does the stash's change.
+                Code.applyStashOn 7 (SeqDict.fromList [ ( "Color.elm", olderColor ) ]) Ui.init (fromBefore { model | stashes = (onColor (olderColor ++ "\n\nadded : Int\nadded =\n    1\n")).stashes })
+                    |> Tuple.first
+                    |> (\after -> ( Code.moduleText "Color" after, after.stashes ))
+                    |> Expect.equal ( Just added, [] )
             )
         , Test.test "Delete stash"
             (\_ -> (Code.dropStash 7 (onColor added)).stashes |> Expect.equal [])

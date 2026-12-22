@@ -103,6 +103,9 @@ type alias Checkout =
     , waiting : List ( Int, String )
     , files : SeqDict String String
     , error : Maybe String
+
+    -- The stash (by id) whose commit's text this is for, or Nothing to go to the commit.
+    , forStash : Maybe Int
     }
 
 

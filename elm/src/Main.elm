@@ -3977,10 +3977,15 @@ app takes them as its edits, to build with Build and run.
 takeCheckout : Model -> ( Model, List Effect )
 takeCheckout model =
     case History.checkedOut model.history of
-        Just ( sha, files ) ->
+        Just { sha, files, forStash } ->
             let
                 ( checkedOut, uiState ) =
-                    Code.checkoutCommit sha files model.uiState model.code
+                    case forStash of
+                        Just id ->
+                            Code.applyStashOn id files model.uiState model.code
+
+                        Nothing ->
+                            Code.checkoutCommit sha files model.uiState model.code
 
                 code =
                     Code.withPictures (drawingEntries model) checkedOut
@@ -6568,11 +6573,21 @@ historyApp model =
                     ( { model2 | uiState = uiState }, effects )
 
                 History.ApplyStash id uiState ->
-                    let
-                        ( code, codeUiState ) =
-                            Code.applyStash id uiState model2.code
-                    in
-                    ensureOpen UiId.CodeApp { model2 | code = code, uiState = codeUiState }
+                    case Code.stashBaseCommit id model2.code of
+                        Just commit ->
+                            -- A stash from before stashes: its commit's text comes first.
+                            let
+                                ( history, effects ) =
+                                    History.startCheckout (Code.githubToken uiState) (Just id) commit model2.history
+                            in
+                            ( { model2 | history = history, uiState = uiState }, effects )
+
+                        Nothing ->
+                            let
+                                ( code, codeUiState ) =
+                                    Code.applyStash id uiState model2.code
+                            in
+                            ensureOpen UiId.CodeApp { model2 | code = code, uiState = codeUiState }
 
                 History.DropStash id uiState ->
                     ( { model2 | code = Code.dropStash id model2.code, uiState = uiState }, [] )

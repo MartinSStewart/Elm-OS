@@ -22,6 +22,7 @@ module History exposing
     , relativeTime
     , requestId
     , standing
+    , startCheckout
     , testFact
     , uncommittedSha
     , view
@@ -287,7 +288,7 @@ click id request model =
             ( model, [] )
 
         History.Types.CheckoutButton sha ->
-            startCheckout request.token sha model
+            startCheckout request.token Nothing sha model
 
         History.Types.ApplyStashButton _ ->
             ( model, [] )
@@ -646,8 +647,8 @@ checkoutFileRequestId generation i =
 
 {-| Asks GitHub for the list of commit `sha`'s files, to fetch its modules.
 -}
-startCheckout : String -> String -> History.Types.Model -> ( History.Types.Model, List Effect )
-startCheckout token sha model =
+startCheckout : String -> Maybe Int -> String -> History.Types.Model -> ( History.Types.Model, List Effect )
+startCheckout token forStash sha model =
     let
         generation : Int
         generation =
@@ -656,7 +657,7 @@ startCheckout token sha model =
     ( { model
         | checkout =
             Just
-                { sha = sha, generation = generation, todo = [], waiting = [], files = SeqDict.empty, error = Nothing }
+                { sha = sha, generation = generation, todo = [], waiting = [], files = SeqDict.empty, error = Nothing, forStash = forStash }
       }
     , [ Effect.Http
             { id = checkoutTreeRequestId generation
@@ -808,7 +809,7 @@ gotCheckoutFile generation i result model =
 {-| A commit's modules, once all have come: its hash, and each module's path under
 elm/src and its text.
 -}
-checkedOut : History.Types.Model -> Maybe ( String, SeqDict String String )
+checkedOut : History.Types.Model -> Maybe { sha : String, files : SeqDict String String, forStash : Maybe Int }
 checkedOut model =
     case model.checkout of
         Just checkout ->
@@ -819,7 +820,7 @@ checkedOut model =
                     && List.isEmpty checkout.waiting
                     && not (SeqDict.isEmpty checkout.files)
             then
-                Just ( checkout.sha, checkout.files )
+                Just { sha = checkout.sha, files = checkout.files, forStash = checkout.forStash }
 
             else
                 Nothing
@@ -1760,7 +1761,12 @@ detailView context bases commits details sha target =
                                 else
                                     "commit " ++ String.left 7 stash.commit
                                )
-                            ++ ". Apply stash merges it into the Code app's modules as they are now."
+                            ++ (if stash.baseKnown then
+                                    ". Apply stash merges it into the Code app's modules as they are now."
+
+                                else
+                                    ". It's from before stashes, so its modules show whole: Apply stash first fetches the commit's, to merge only what it changed."
+                               )
                         )
                     :: List.concatMap
                         (\( name, text ) ->

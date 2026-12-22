@@ -2757,7 +2757,7 @@ field_Code_Types_Place put value i =
 
 
 tree_Code_Types_Stash put value =
-    ModelTree.record [ "id", "commit", "branch", "saved", "removed", "base", "reason" ] (field_Code_Types_Stash put value)
+    ModelTree.record [ "id", "commit", "branch", "saved", "removed", "base", "baseKnown", "reason" ] (field_Code_Types_Stash put value)
 
 
 field_Code_Types_Stash put value i =
@@ -2779,6 +2779,9 @@ field_Code_Types_Stash put value i =
 
         5 ->
             ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | base = x })) value.base
+
+        6 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | baseKnown = x })) value.baseKnown
 
         _ ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | reason = x })) value.reason
@@ -5384,7 +5387,7 @@ choose_HackerNews_Types_UiId put i =
 
 
 tree_History_Types_Checkout put value =
-    ModelTree.record [ "sha", "generation", "todo", "waiting", "files", "error" ] (field_History_Types_Checkout put value)
+    ModelTree.record [ "sha", "generation", "todo", "waiting", "files", "error", "forStash" ] (field_History_Types_Checkout put value)
 
 
 field_History_Types_Checkout put value i =
@@ -5404,8 +5407,11 @@ field_History_Types_Checkout put value i =
         4 ->
             ModelTree.seqDict ModelTree.string ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | files = x })) value.files
 
-        _ ->
+        5 ->
             ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+        _ ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | forStash = x })) value.forStash
 
 
 tree_History_Types_Commit put value =
