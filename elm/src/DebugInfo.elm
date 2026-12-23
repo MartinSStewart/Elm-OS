@@ -319,7 +319,7 @@ volumeLine volume =
         [ Ui.monoText (String.padRight 10 ' ' "Volume" ++ String.padRight 6 ' ' (SoundVolume.percentText volume))
         , Ui.button { id = UiId.VolumeDownButton, pad = Ui.padXY 6 0 } (Ui.monoText "-")
         , Ui.button { id = UiId.VolumeUpButton, pad = Ui.padXY 6 0 } (Ui.monoText "+")
-        , Ui.button { id = UiId.MuteButton, pad = Ui.padXY 6 0 } (Ui.monoText "Mute")
+        , Ui.checkbox { id = UiId.MuteButton, pad = Ui.padXY 6 0, isChecked = volume.muted } (Ui.monoText "Mute")
         ]
 
 

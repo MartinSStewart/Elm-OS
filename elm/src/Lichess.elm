@@ -1825,13 +1825,7 @@ lobbyView account model =
         [ Ui.leftAndRight (Units.ui Lichess.Board.panelWidth) (Ui.text account.username) (Lichess.Board.button Lichess.Types.LogOut "Log out")
         , Ui.row 4 (List.take 4 times)
         , Ui.row 4 (List.drop 4 times)
-        , Lichess.Board.button Lichess.Types.ToggleRated
-            (if model.rated then
-                "Rated game"
-
-             else
-                "Casual game"
-            )
+        , Ui.checkbox { id = UiId.Lichess Lichess.Types.ToggleRated, pad = Ui.padXY 8 3, isChecked = model.rated } (Ui.text "Rated game")
         , case model.waiting of
             Just waiting ->
                 Ui.column 4

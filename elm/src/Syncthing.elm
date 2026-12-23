@@ -1928,13 +1928,7 @@ folderRows model ( folderId, folder ) =
                     String.join ", " parts
                 )
             ]
-        , button (Syncthing.Types.FilesButton folderId)
-            (if model.listed == Just folderId then
-                "Hide files"
-
-             else
-                "Show files"
-            )
+        , Ui.checkbox { id = UiId.Syncthing (Syncthing.Types.FilesButton folderId), pad = Ui.padXY 8 2, isChecked = model.listed == Just folderId } (Ui.text "Show files") |> Ui.fixed2
         , button (Syncthing.Types.StopButton folderId) "Stop syncing"
         ]
         :: (if model.listed == Just folderId then

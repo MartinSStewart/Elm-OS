@@ -670,7 +670,7 @@ choiceView model =
                 , Ui.row2 8
                     ((case choice of
                         InstallOn _ _ ->
-                            [ Ui.checkbox { id = uiId Install.Types.KeepDataButton, isChecked = model.keepData } (Ui.text "Take my data along")
+                            [ Ui.checkbox { id = uiId Install.Types.KeepDataButton, pad = small, isChecked = model.keepData } (Ui.text "Take my data along")
                                 |> Ui.fixed2
                             ]
 

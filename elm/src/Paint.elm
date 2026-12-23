@@ -1647,9 +1647,7 @@ title model width =
         (Ui.row 4
             [ Ui.textInput { id = UiId.Paint Paint.Types.NameInput, style = nameStyle, isValid = True }
             , Ui.button { id = UiId.Paint Paint.Types.SaveButton, pad = Ui.padXY 8 0 } (Ui.text "Save")
-            , Ui.selectableButton
-                { id = UiId.Paint Paint.Types.LoadButton, pad = Ui.padXY 8 0 }
-                model.picking
+            , Ui.checkbox { id = UiId.Paint Paint.Types.LoadButton, pad = Ui.padXY 8 0, isChecked = model.picking }
                 (App.hotkeyLabel "" "L" "oad")
             , Ui.button { id = UiId.Paint Paint.Types.UndoButton, pad = Ui.padXY 8 0 } (Ui.text "Undo")
             , Ui.button { id = UiId.Paint Paint.Types.RedoButton, pad = Ui.padXY 8 0 } (Ui.text "Redo")
@@ -1886,9 +1884,7 @@ sidebar usages model =
             ([ preview model
              , Ui.row 4
                 (List.map (spaceButton model) [ ( Paint.Types.Rgb, "RGB" ), ( Paint.Types.Hsl, "HSL" ), ( Paint.Types.Hsv, "HSV" ), ( Paint.Types.Lab, "Lab" ) ]
-                    ++ [ Ui.selectableButton
-                            { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3 }
-                            model.pickingColor
+                    ++ [ Ui.checkbox { id = UiId.Paint Paint.Types.PickButton, pad = Ui.padXY 6 3, isChecked = model.pickingColor }
                             (App.hotkeyLabel "Pic" "k" "")
                        ]
                 )

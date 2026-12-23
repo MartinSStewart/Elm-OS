@@ -8733,31 +8733,16 @@ appOpenList display model width =
     List.indexedMap
         (\i ( app, name ) ->
             let
-                fill : Color
-                fill =
-                    if openHere app then
-                        Color.highlightColor
-
-                    else
-                        Color.fillColor2
-
-                outline : Color
-                outline =
-                    -- The one Enter opens.
-                    if i == 0 && String.trim typed /= "" then
-                        Color.focusedUiColor
-
-                    else
-                        Color.outlineColor
+                item : Ui.Element UiId
+                item =
+                    Ui.checkbox { id = UiId.AppListStart app, pad = small, isChecked = openHere app } (Ui.bigText name)
             in
-            Ui.customButton
-                { id = UiId.AppListStart app
-                , pad = small
-                , inFront = []
-                , style = Ui.BorderAndFill { borderWidth = 2, borderColor = outline, fillColor = fill }
-                , borderAndFillFocus = Ui.BorderAndFill { borderWidth = 2, borderColor = Color.focusedUiColor, fillColor = fill }
-                }
-                (Ui.bigText name)
+            if i == 0 && String.trim typed /= "" then
+                -- The one Enter opens.
+                Ui.withOutlineColor Color.focusedUiColor item
+
+            else
+                item
         )
         found
         |> List.foldl

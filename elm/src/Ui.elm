@@ -1843,36 +1843,21 @@ selectableButton data isSelected child =
         child
 
 
-{-| A setting that is on or off: a box, ticked when it is on, and its label to the right.
-Clicking either is a click on `id`, which the app handles as it does a button's. For picking one
-of several choices, use `selectableButton`.
+{-| A `button` that turns something on or off, with a box to the left of its content that is
+ticked while it is on. The app flips it in its `onClick`. For picking one of several choices, use
+`selectableButton`.
 -}
-checkbox : { id : id, isChecked : Bool } -> Element id -> Element id
-checkbox { id, isChecked } label =
-    let
-        pad : Padding
-        pad =
-            padXY 2 2
-
-        child : Element id
-        child =
-            row 6
-                [ center
-                    { size = Coord.xy checkboxSize (max checkboxSize (Coord.yRaw (sizeHelper label))) }
-                    (checkboxBox isChecked)
-                , label
-                ]
-    in
-    Button
-        { id = id
-        , pad = pad
-        , inFront = []
-        , style = NoBorderOrFill
-        , borderAndFillFocus = BorderOnly { borderWidth = 1, borderColor = Color.focusedUiColor }
-        , borderAndFillHover = FillOnly Color.fillColor3
-        , cachedSize = paddedSize pad child
-        }
-        child
+checkbox : { id : id, pad : Padding, isChecked : Bool } -> Element id -> Element id
+checkbox { id, pad, isChecked } child =
+    button
+        { id = id, pad = pad }
+        (row 6
+            [ center
+                { size = Coord.xy checkboxSize (max checkboxSize (Coord.yRaw (sizeHelper child))) }
+                (checkboxBox isChecked)
+            , child
+            ]
+        )
 
 
 checkboxSize : Int
@@ -2712,8 +2697,9 @@ ellipsisText2 { color, font } text3 target =
         |> fitTo target
 
 
-{-| The element with its outermost border (an `el`'s, inside nothing but other wrappers
-of the same size) in this colour: an app's window with the focus in it.
+{-| The element with its outermost border (an `el`'s or a button's, inside nothing but other
+wrappers of the same size) in this colour: an app's window with the focus in it. A button keeps
+its own colours while it has the focus or the mouse is over it.
 -}
 withOutlineColor : Color -> Element id -> Element id
 withOutlineColor color element =
@@ -2736,8 +2722,8 @@ withOutlineColor color element =
         Text _ ->
             element
 
-        Button _ _ ->
-            element
+        Button data child ->
+            Button { data | style = styleWithBorderColor color data.style } child
 
         Row _ _ ->
             element

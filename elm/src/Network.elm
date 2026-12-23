@@ -692,15 +692,7 @@ joinRows passwordValid model =
                             [ -- lined up with the text in the box, which is inset by its pad
                               Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.text "Password")
                             , passwordInput passwordValid model
-                            , Ui.button { id = uiId Network.Types.ShowPasswordButton, pad = small }
-                                (Ui.text
-                                    (if model.showPassword then
-                                        "Hide"
-
-                                     else
-                                        "Show"
-                                    )
-                                )
+                            , Ui.checkbox { id = uiId Network.Types.ShowPasswordButton, pad = small, isChecked = model.showPassword } (Ui.text "Show")
                             ]
                             |> Ui.fixed2
 

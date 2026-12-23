@@ -949,14 +949,7 @@ view savedPictures windowSize time model =
                     )
                 , button Bluesky.Types.PopularButton "Popular" Color.textColor
                 , button Bluesky.Types.RefreshButton "Refresh" Color.textColor
-                , button Bluesky.Types.OptionsButton
-                    (if model.showOptions then
-                        "Close options"
-
-                     else
-                        "Options"
-                    )
-                    Color.textColor
+                , Ui.checkbox { id = UiId.Bluesky Bluesky.Types.OptionsButton, pad = Ui.padXY 6 0, isChecked = model.showOptions } (Ui.text "Options") |> Ui.fixed2
                 , status
                 ]
             , if model.showOptions then
@@ -1001,13 +994,7 @@ optionsView : Model -> Ui.TargetSize -> Ui.Element UiId
 optionsView model =
     Ui.column2
         postSpacing
-        [ smallButton Bluesky.Types.HideRepostsButton
-            (if model.hideReposts then
-                "Reposts: hidden"
-
-             else
-                "Reposts: shown"
-            )
+        [ Ui.checkbox { id = UiId.Bluesky Bluesky.Types.HideRepostsButton, pad = Ui.padXY 6 0, isChecked = model.hideReposts } (Ui.text "Hide reposts") |> Ui.fixed2
         , accountList
             "Adult and graphic pictures are shown for"
             Bluesky.Types.RemoveAdultButton

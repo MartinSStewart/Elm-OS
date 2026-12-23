@@ -9,7 +9,7 @@ import Ui
 
 checkbox : Bool -> Ui.Element ()
 checkbox isChecked =
-    Ui.checkbox { id = (), isChecked = isChecked } (Ui.text "Wrap around")
+    Ui.checkbox { id = (), pad = Ui.padXY 6 3, isChecked = isChecked } (Ui.text "Wrap around")
 
 
 suite : Test
