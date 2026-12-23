@@ -286,7 +286,7 @@ withModules options before files next =
                     parsedOf "" parsed.files
             in
             -- `Ui.lazy`'s calls rewritten (Lazy.elm), and the files it changed parsed again.
-            case Lazy.rewrite (lazyTypeText parsed.modules) parsed.files of
+            case generatedNamesUsed options parsed.files |> Result.andThen (\() -> Lazy.rewrite (lazyTypeText parsed.modules) parsed.files) of
                 Err problems ->
                     ( known, Err problems )
 
@@ -302,6 +302,90 @@ withModules options before files next =
                             ( Dict.union known (parsedOf "lazy:" reparsed.files)
                             , withLazyKeys options (Dict.union reparsed.modules parsed.modules) next
                             )
+
+
+{-| Err if the code as written uses what is only for the code written here. The functions written
+for a type are in the type's module, so they see into an opaque type: with one, an app could read
+every app's text boxes from the `Ui.UiState` it is given, or make another app's `UiId` from bytes.
+So no module can name one (`w3_encode_T`), or import a module that is written here, and only the
+Model's own module, which no app can import, can have a function written with `Inspect.byWire`.
+
+WireCodecs' functions can be called from anywhere: their types are the ones that module lists.
+The frozen modules (Evergreen) are left out. Their types aren't the ones the program runs with, and
+the migrations written here have variables with such names.
+
+-}
+generatedNamesUsed : Options -> List ( SourceFile, File ) -> Result (List String) ()
+generatedNamesUsed options files =
+    let
+        modelModule : String
+        modelModule =
+            splitName options.model |> Maybe.map Tuple.first |> Maybe.withDefault ""
+
+        written : List String
+        written =
+            [ options.entry, largeDataModule, fuzzModule ]
+
+        problems : ( SourceFile, File ) -> List String
+        problems ( sourceFile, file ) =
+            let
+                name : String
+                name =
+                    Syntax.moduleName (Syntax.value file.moduleDefinition) |> String.join "."
+
+                at : Range -> String -> String
+                at range text =
+                    sourceFile.path ++ ", line " ++ String.fromInt range.start.row ++ ": " ++ text
+
+                imported : List String
+                imported =
+                    List.filterMap
+                        (\(Node range import_) ->
+                            let
+                                importedName : String
+                                importedName =
+                                    Syntax.value import_.moduleName |> String.join "."
+                            in
+                            if List.member importedName written then
+                                Just (at range (importedName ++ " is written by tools/wire, and can't be imported"))
+
+                            else
+                                Nothing
+                        )
+                        file.imports
+
+                used : List String
+                used =
+                    -- Looked for in the text first, as few modules have any.
+                    if String.contains "w3" sourceFile.source || String.contains "yWire" sourceFile.source then
+                        List.filterMap
+                            (\( range, ( qualifier, used_ ) ) ->
+                                if String.startsWith "w3_" used_ || String.startsWith "w3l_" used_ then
+                                    Just (at range (used_ ++ " is written by tools/wire, for the code it writes: it would see into an opaque type"))
+
+                                else if qualifier == [ "Inspect" ] && (used_ == "byWire" || used_ == "changesByWire") && name /= modelModule then
+                                    Just (at range ("Inspect." ++ used_ ++ " can only be used in " ++ modelModule ++ ": it would see into an opaque type"))
+
+                                else
+                                    Nothing
+                            )
+                            (Source.namesIn file)
+
+                    else
+                        []
+            in
+            if isFrozen name then
+                []
+
+            else
+                imported ++ used
+    in
+    case List.concatMap problems files of
+        [] ->
+            Ok ()
+
+        found ->
+            Err found
 
 
 parsedOf : String -> List ( SourceFile, File ) -> Parsed

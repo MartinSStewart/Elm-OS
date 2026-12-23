@@ -1,4 +1,4 @@
-module WireGen.Source exposing (rewrite, sourceCodeModule)
+module WireGen.Source exposing (namesIn, rewrite, sourceCodeModule)
 
 {-| Tells each UI element where in the source it was made, for the outline mode's
 UI Source Map (Ui.sourcesAt, Main): each mention of a Ui function that makes an element
@@ -167,6 +167,13 @@ declarationExpressions decl =
 
         PortDeclaration _ ->
             []
+
+
+{-| Every name of a value, function or variant in the module's declarations, with where it is.
+-}
+namesIn : File -> List ( Range, ( List String, String ) )
+namesIn file =
+    List.concatMap declarationExpressions file.declarations |> List.concatMap names
 
 
 {-| Every name in the expression, with where it is.
