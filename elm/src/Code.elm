@@ -86,6 +86,7 @@ Commit and push sends the saved modules to GitHub as a commit (Code/GitHub.elm).
 
 import App
 import Array exposing (Array)
+import BuildInfo
 import Bytes exposing (Bytes)
 import CheckedCode
 import Code.Annotate
@@ -126,6 +127,7 @@ import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import Set exposing (Set)
+import SourceCode
 import Sprite
 import TextInput
 import TypeCheck
