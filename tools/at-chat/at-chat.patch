@@ -1,7 +1,8 @@
-diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/FrontendExtra.elm
---- a/src/FrontendExtra.elm	2026-12-23 01:18:06.222542609 +0000
-+++ b/src/FrontendExtra.elm	2026-12-23 00:58:28.679419531 +0000
-@@ -4133,15 +4133,7 @@
+diff --git a/src/FrontendExtra.elm b/src/FrontendExtra.elm
+index debd135c..ff3385db 100644
+--- a/src/FrontendExtra.elm
++++ b/src/FrontendExtra.elm
+@@ -4133,15 +4133,7 @@ changeUpdate localMsg local =
                      local
  
                  Local_Admin adminChange ->
@@ -18,7 +19,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Local_SendMessage createdAt _ guildOrDmId text threadRouteWithRepliedTo attachedFiles emojis ->
                      case guildOrDmId of
-@@ -4240,99 +4232,7 @@
+@@ -4240,99 +4232,7 @@ changeUpdate localMsg local =
                              }
  
                  Local_Discord_SendMessage createdAt _ guildOrDmId text threadRouteWithRepliedTo attachedFiles ->
@@ -119,7 +120,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Local_NewChannel time guildId channelName channelDescription ->
                      { local
-@@ -4377,41 +4277,13 @@
+@@ -4377,41 +4277,13 @@ changeUpdate localMsg local =
                      { local | guilds = SeqDict.remove guildId local.guilds }
  
                  Local_NewInviteLink time guildId inviteLinkId ->
@@ -164,7 +165,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Local_NewGuild time guildName guildIdPlaceholder ->
                      case guildIdPlaceholder of
-@@ -4462,55 +4334,10 @@
+@@ -4462,55 +4334,10 @@ changeUpdate localMsg local =
                      editMessage time local.localUser.session.userId guildOrDmId newContent attachedFiles threadRoute local
  
                  Local_Discord_SendEditGuildMessage time _ currentUserId guildId channelId threadRoute newContent ->
@@ -222,7 +223,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Local_MemberEditTyping time guildOrDmId threadRoute ->
                      memberEditTyping time local.localUser.session.userId guildOrDmId threadRoute local
-@@ -5202,140 +5029,22 @@
+@@ -5202,140 +5029,22 @@ changeUpdate localMsg local =
                              }
  
                  Local_Discord_LoadChannelMessages guildOrDmId pageRequest messagesLoaded ->
@@ -369,7 +370,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Local_SetGuildNotificationLevel guildId notificationLevel ->
                      let
-@@ -5350,28 +5059,10 @@
+@@ -5350,28 +5059,10 @@ changeUpdate localMsg local =
                      }
  
                  Local_SetDiscordGuildNotificationLevel _ guildId notificationLevel ->
@@ -400,7 +401,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Local_SetNotificationMode notificationMode ->
                      let
-@@ -5386,185 +5077,58 @@
+@@ -5386,185 +5077,58 @@ changeUpdate localMsg local =
                      { local | localUser = { localUser | session = { session | notificationMode = notificationMode } } }
  
                  Local_ExpandUserOptionSection section collapseOthers ->
@@ -603,7 +604,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Local_SetUserColor color ->
                      let
-@@ -5575,218 +5139,88 @@
+@@ -5575,218 +5139,88 @@ changeUpdate localMsg local =
                      { local | localUser = { localUser | user = User.setColor color localUser.user } }
  
                  Local_AddCustomEmojisAndStickersToUser customEmojiIds stickerIds ->
@@ -849,7 +850,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
          ServerChange serverChange ->
              case serverChange of
-@@ -5897,286 +5331,22 @@
+@@ -5897,295 +5331,31 @@ changeUpdate localMsg local =
                                  local
  
                  Server_Slack_SendMessage createdAt guildOrDmId threadRoute content attachedFiles maybeThreadStarter ->
@@ -936,7 +937,8 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
 -                                        user : FrontendCurrentUser
 -                                        user =
 -                                            localUser.user
--
++                    local
+ 
 -                                        threadRouteNoReply : ThreadRoute
 -                                        threadRouteNoReply =
 -                                            case threadRouteWithRepliedTo of
@@ -1138,11 +1140,27 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
 -
 -                                Nothing ->
 -                                    local
-+                    local
+-
+-                Server_NewChannel time guildId channelName channelDescription ->
+-                    { local
+-                        | guilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.createChannelFrontend time local.localUser.session.userId channelName channelDescription)
+-                                local.guilds
+-                    }
++                Server_NewChannel time guildId channelName channelDescription ->
++                    { local
++                        | guilds =
++                            SeqDict.updateIfExists
++                                guildId
++                                (LocalState.createChannelFrontend time local.localUser.session.userId channelName channelDescription)
++                                local.guilds
++                    }
  
-                 Server_NewChannel time guildId channelName channelDescription ->
+                 Server_ImportedChannel guildId channelId channel ->
                      { local
-@@ -6227,22 +5397,10 @@
+@@ -6227,22 +5397,10 @@ changeUpdate localMsg local =
                      { local | guilds = SeqDict.remove guildId local.guilds }
  
                  Server_NewInviteLink time userId guildId inviteLinkId ->
@@ -1167,7 +1185,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Server_MemberJoined time userId guildId user ->
                      let
-@@ -6309,150 +5467,40 @@
+@@ -6309,150 +5467,40 @@ changeUpdate localMsg local =
                      memberTyping time userId guildOrDmId threadRoute local
  
                  Server_DiscordGuildMemberTyping time userId guildId channelId threadRoute ->
@@ -1328,7 +1346,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Server_SendEditMessage time userId guildOrDmId threadRoute newContent attachedFiles ->
                      case guildOrDmId of
-@@ -6498,48 +5546,10 @@
+@@ -6498,48 +5546,10 @@ changeUpdate localMsg local =
                              }
  
                  Server_DiscordSendEditGuildMessage time editedBy guildId channelId threadRoute newContent attachedFiles ->
@@ -1379,7 +1397,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Server_MemberEditTyping time userId guildOrDmId messageIndex ->
                      memberEditTyping time userId guildOrDmId messageIndex local
-@@ -6548,31 +5558,13 @@
+@@ -6548,31 +5558,13 @@ changeUpdate localMsg local =
                      deleteMessage guildOrDmId messageIndex local
  
                  Server_DiscordDeleteGuildMessage guildId channelId threadRoute ->
@@ -1414,7 +1432,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Server_SetName userId name ->
                      let
-@@ -6629,7 +5621,7 @@
+@@ -6629,7 +5621,7 @@ changeUpdate localMsg local =
                      }
  
                  Server_PushNotificationsReset publicVapidKey ->
@@ -1423,7 +1441,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Server_SetGuildNotificationLevel guildId notificationLevel ->
                      let
-@@ -6644,43 +5636,13 @@
+@@ -6644,43 +5636,13 @@ changeUpdate localMsg local =
                      }
  
                  Server_SetDiscordGuildNotificationLevel guildId notificationLevel ->
@@ -1470,7 +1488,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Server_NewSession sessionId session ->
                      { local | otherSessions = SeqDict.insert sessionId session local.otherSessions }
-@@ -6729,400 +5691,70 @@
+@@ -6729,400 +5691,70 @@ changeUpdate localMsg local =
                      }
  
                  Server_TextEditor serverChange2 ->
@@ -1825,9 +1843,8 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Server_StartReloadingDiscordUser time discordUserId ->
 -                    startReloadingDiscordUser time discordUserId local
-+                    local
- 
-                 Server_LoadingDiscordChannelChanged userIdToLoadWith maybeLoading ->
+-
+-                Server_LoadingDiscordChannelChanged userIdToLoadWith maybeLoading ->
 -                    case local.adminData of
 -                        IsAdmin adminData ->
 -                            { local
@@ -1846,9 +1863,11 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
 -
 -                        IsAdminButDataNotLoaded ->
 -                            local
--
++                    local
+ 
 -                        IsNotAdmin ->
 -                            local
++                Server_LoadingDiscordChannelChanged userIdToLoadWith maybeLoading ->
 +                    local
  
                  Server_LoadAdminData adminData ->
@@ -1893,7 +1912,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
                  Server_GotGuildMessageEmbed guildId channelId threadRouteWithMessage result ->
                      case LocalState.getGuildAndChannel { guildId = guildId, channelId = channelId } local of
-@@ -7183,480 +5815,124 @@
+@@ -7183,430 +5815,115 @@ changeUpdate localMsg local =
                              local
  
                  Server_GotDiscordGuildMessageEmbed guildId channelId threadRouteWithMessage result ->
@@ -2360,22 +2379,9 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
 +                    local
  
                  Server_SendEncryptedMessage { senderId, sender, sentAt, id, fileHashes, content, threadRoute, repliedToData } ->
--                    handleServerSendDmMessage
--                        id
--                        (frontendDmChannel id local |> addRepliedToData threadRoute repliedToData)
--                        senderId
--                        sender
--                        -- TODO, solve stickers
--                        SeqDict.empty
--                        (\repliedTo ->
--                            Message.encryptedUserTextMessageFrontend sentAt senderId fileHashes content repliedTo
--                        )
--                        (\maybeReplyTo ->
--                            Message.encryptedUserTextMessageFrontend sentAt senderId fileHashes content (Message.maybeToReply maybeReplyTo)
--                        )
--                        threadRoute
--                        local
-+                    local
+                     handleServerSendDmMessage
+@@ -7626,37 +5943,10 @@ changeUpdate localMsg local =
+                         local
  
                  Server_SendEncryptedEditMessage editedAt editedBy id threadRoute fileHashes content ->
 -                    editEncryptedDmMessage
@@ -2414,7 +2420,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
  
  callStartedMessage : Time.Posix -> Id UserId -> Message ChannelMessageId (Id UserId) (Id ChannelId)
  callStartedMessage time startedBy =
-@@ -9585,7 +7861,7 @@
+@@ -9585,7 +7875,7 @@ handlePressedArrowUpInEmptyInput model guildOrDmId threadRoute =
  
                                                      EncryptedUserTextMessage_NoReply data ->
                                                          case
@@ -2423,7 +2429,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
                                                              , local.localUser.session.userId == data.createdBy
                                                              )
                                                          of
-@@ -10239,7 +8515,7 @@
+@@ -10239,7 +8529,7 @@ fileDecryptedMessages decrypted loggedIn =
                                  | decryptedMessages =
                                      List.foldl
                                          (\( bytesHash, result ) dict -> SeqDict.insert bytesHash result dict)
@@ -2432,7 +2438,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
                                          decrypted
                              }
                      }
-@@ -10557,15 +8833,8 @@
+@@ -10557,15 +8847,8 @@ loadedInitHelper startupData emojiData loginData loading =
      )
  
  
@@ -2450,7 +2456,7 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
      { adminData =
          case loginData.adminData of
              IsAdminLoginData adminData ->
-@@ -10592,35 +8861,14 @@
+@@ -10592,35 +8875,14 @@ loginDataToLocalState startupData decrypted peerToPeer encryptionBacklog emojiDa
          , slackUsers = loginData.slackUsers
          , linkedSlackUsers = loginData.linkedSlackUsers
          , slackUsersNeedingAuth = loginData.slackUsersNeedingAuth
@@ -2488,10 +2494,11 @@ diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/Fro
      }
  
  
-diff -ru -x Evergreen at-chat-pristine/src/LocalState.elm atchat-work/src/LocalState.elm
---- a/src/LocalState.elm	2026-12-23 01:18:06.222542609 +0000
-+++ b/src/LocalState.elm	2026-12-23 00:58:28.677771096 +0000
-@@ -275,7 +275,6 @@
+diff --git a/src/LocalState.elm b/src/LocalState.elm
+index 19c73b41..45e3d38c 100644
+--- a/src/LocalState.elm
++++ b/src/LocalState.elm
+@@ -275,7 +275,6 @@ type alias LocalState =
      , otherSessions : SeqDict SessionIdHash FrontendUserSession
      , publicVapidKey : String
      , textEditor : TextEditor.LocalState
@@ -2499,7 +2506,7 @@ diff -ru -x Evergreen at-chat-pristine/src/LocalState.elm atchat-work/src/LocalS
      }
  
  
-@@ -733,7 +732,7 @@
+@@ -733,7 +732,7 @@ threadMentionName threadId channel localUser =
                      localUser.timezone
                      (User.allUsers localUser)
                      SeqDict.empty
@@ -2508,7 +2515,7 @@ diff -ru -x Evergreen at-chat-pristine/src/LocalState.elm atchat-work/src/LocalS
                      message
  
              Nothing ->
-@@ -4370,7 +4369,7 @@
+@@ -4370,7 +4369,7 @@ guildOrDmIdToMessage guildOrDmId threadRoute local =
                                          |> Just
  
                                  EncryptedUserTextMessage data ->
@@ -2517,7 +2524,7 @@ diff -ru -x Evergreen at-chat-pristine/src/LocalState.elm atchat-work/src/LocalS
                                          Just (Ok content) ->
                                              ( { createdAt = data.createdAt
                                                , createdBy = data.createdBy
-@@ -4416,7 +4415,7 @@
+@@ -4416,7 +4415,7 @@ guildOrDmIdToMessage guildOrDmId threadRoute local =
                                          |> Just
  
                                  EncryptedUserTextMessage data ->
@@ -2526,10 +2533,11 @@ diff -ru -x Evergreen at-chat-pristine/src/LocalState.elm atchat-work/src/LocalS
                                          Just (Ok content) ->
                                              ( { createdAt = data.createdAt
                                                , createdBy = data.createdBy
-diff -ru -x Evergreen at-chat-pristine/src/User.elm atchat-work/src/User.elm
---- a/src/User.elm	2026-12-23 01:18:06.234542610 +0000
-+++ b/src/User.elm	2026-12-23 00:58:28.683213401 +0000
-@@ -1005,16 +1005,8 @@
+diff --git a/src/User.elm b/src/User.elm
+index 70956555..8c7dd230 100644
+--- a/src/User.elm
++++ b/src/User.elm
+@@ -1005,16 +1005,8 @@ type alias LocalUser =
      , -- This data is redundant as it already exists in FrontendLoading and FrontendLoaded. We need it here anyway to reduce the number of parameters passed into messageView so lazy rendering is possible.
        timezone : Time.Zone
      , userAgent : UserAgent

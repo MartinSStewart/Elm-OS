@@ -19,6 +19,7 @@ module AtChat.Message exposing
     , addReactionEmojiHelper
     , createdAt
     , editUserTextMessage
+    , encryptedUserTextMessageFrontend
     , maxEmbeds
     , maxReactionEmojis
     , maybeToReply
@@ -128,6 +129,30 @@ type GameType
 maxEmbeds : number
 maxEmbeds =
     10
+
+
+{-| An encrypted message, as both people in the conversation hold it. There are no embeds
+because working them out means reading the message, which nothing outside the two of them
+can do.
+-}
+encryptedUserTextMessageFrontend :
+    Time.Posix
+    -> Id UserId
+    -> SeqSet FileHash
+    -> EncryptedData (MessageContent (Id UserId) (Id ChannelId))
+    -> RepliedTo messageId
+    -> Message messageId (Id UserId) channelId
+encryptedUserTextMessageFrontend createdAt2 createdBy fileHashes contentAndEmbeds repliedTo2 =
+    EncryptedUserTextMessage
+        { content = contentAndEmbeds
+        , fileHashes = fileHashes
+        , createdAt = createdAt2
+        , createdBy = createdBy
+        , reactions = SeqDict.empty
+        , editedAt = Nothing
+        , repliedTo = repliedTo2
+        , drawings = Nothing
+        }
 
 
 userTextMessageFrontend :
