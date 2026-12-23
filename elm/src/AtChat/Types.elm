@@ -32,3 +32,8 @@ type UiId
     | ReactionButton Int Int
       -- An attached picture, by its message and file number.
     | PictureButton Int Int
+    | SearchInput
+      -- A thread in the list: its server, channel and first message.
+    | ThreadListButton Int Int Int
+      -- A thread in a direct message: the other person and its first message.
+    | DmThreadListButton Int Int

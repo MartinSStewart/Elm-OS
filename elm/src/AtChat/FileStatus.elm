@@ -26,6 +26,7 @@ module AtChat.FileStatus exposing
     , fileHashToString
     , hasThumbnailImage
     , imageMaxHeight
+    , pngContent
     , unknownContentType
     )
 
@@ -153,6 +154,11 @@ contentTypeType contentType2 =
 
         Nothing ->
             Other
+
+
+pngContent : ContentType
+pngContent =
+    contentType "image/png"
 
 
 type ContentTypeType

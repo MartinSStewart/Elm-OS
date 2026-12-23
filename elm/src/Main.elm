@@ -4650,6 +4650,9 @@ dragSelect focus mouse position model =
         UiId.AtChat AtChat.Types.EmailInput ->
             dragSelectSingleLine AtChat.formInputStyle focus mouse position model
 
+        UiId.AtChat AtChat.Types.SearchInput ->
+            dragSelectSingleLine (AtChat.searchInputStyle (AtChat.sidebarWidthFor (appUiSize UiId.AtChatApp model))) focus mouse position model
+
         UiId.AtChat AtChat.Types.CodeInput ->
             dragSelectSingleLine AtChat.formInputStyle focus mouse position model
 

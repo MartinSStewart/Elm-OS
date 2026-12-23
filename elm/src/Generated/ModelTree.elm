@@ -929,7 +929,7 @@ args_AsciiCollab_Types_UserId put value i =
 
 
 tree_AtChat_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "pictures", "pictureCounter" ] (field_AtChat_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "search", "pictures", "pictureCounter" ] (field_AtChat_Model put value)
 
 
 field_AtChat_Model put value i =
@@ -977,6 +977,9 @@ field_AtChat_Model put value i =
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastTypingSent = x })) value.lastTypingSent
 
         14 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | search = x })) value.search
+
+        15 ->
             ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "number", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | number = x1 })) value1.number ), ( "state", \() -> tree_AtChat_PictureState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
 
         _ ->
@@ -1093,6 +1096,15 @@ tree_AtChat_Types_UiId put value =
         AtChat.Types.PictureButton _ _ ->
             ModelTree.variant "PictureButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
+        AtChat.Types.SearchInput ->
+            ModelTree.variant "SearchInput" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.ThreadListButton _ _ _ ->
+            ModelTree.variant "ThreadListButton" 3 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.DmThreadListButton _ _ ->
+            ModelTree.variant "DmThreadListButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
 
 args_AtChat_Types_UiId put value i =
     case value of
@@ -1180,6 +1192,28 @@ args_AtChat_Types_UiId put value i =
                 _ ->
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.PictureButton a0 new))) a1
 
+        AtChat.Types.SearchInput ->
+            ModelTree.noChild i
+
+        AtChat.Types.ThreadListButton a0 a1 a2 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ThreadListButton new a1 a2))) a0
+
+                1 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ThreadListButton a0 new a2))) a1
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ThreadListButton a0 a1 new))) a2
+
+        AtChat.Types.DmThreadListButton a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.DmThreadListButton new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.DmThreadListButton a0 new))) a1
+
 
 names_AtChat_Types_UiId =
     [ "EmailInput"
@@ -1198,6 +1232,7 @@ names_AtChat_Types_UiId =
     , "ReplyButton"
     , "EditButton"
     , "DeleteButton"
+    , "SearchInput"
     ]
 
 
@@ -1248,8 +1283,11 @@ choose_AtChat_Types_UiId put i =
         14 ->
             ModelTree.apply put AtChat.Types.EditButton
 
-        _ ->
+        15 ->
             ModelTree.apply put AtChat.Types.DeleteButton
+
+        _ ->
+            ModelTree.apply put AtChat.Types.SearchInput
 
 
 tree_Blogs_Blog put value =

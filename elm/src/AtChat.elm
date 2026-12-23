@@ -22,6 +22,8 @@ module AtChat exposing
     , onSlide
     , onTextInput
     , picturePixels
+    , searchInputStyle
+    , sidebarWidthFor
     , socketId
     , textInputStyle
     , tick
@@ -120,7 +122,10 @@ type alias Model =
       showingSidebar : Bool
     , -- When the server was last told this user is typing.
       lastTypingSent : Int
-    , -- The attached pictures of the conversation that is open, by their addresses.
+    , -- What the list of servers, channels and people is narrowed down to.
+      search : String
+    , -- The attached pictures of the conversation that is open, and the servers' icons, by
+      -- their addresses.
       pictures : SeqDict String { number : Int, state : PictureState }
     , pictureCounter : Int
     }
@@ -229,6 +234,7 @@ init =
     , draft = ""
     , showingSidebar = True
     , lastTypingSent = 0
+    , search = ""
     , pictures = SeqDict.empty
     , pictureCounter = 0
     }
@@ -1681,17 +1687,23 @@ wantedPictures model =
                 fromConversation conversation =
                     AtChat.MessageArray.toList conversation.messages
                         |> List.concatMap (\( _, message ) -> attachedFiles message |> List.filterMap .pictureUrl)
+
+                icons : List String
+                icons =
+                    SeqDict.values (AtChat.Local.model data.local).guilds |> List.filterMap (\guild -> Maybe.map guildIconUrl guild.icon)
             in
-            case opened data of
-                Just (OpenChannel _ conversation) ->
-                    fromConversation conversation
+            icons
+                ++ (case opened data of
+                        Just (OpenChannel _ conversation) ->
+                            fromConversation conversation
 
-                Just (OpenThread _ root conversation) ->
-                    (Maybe.map (\{ message } -> attachedFiles message) root |> Maybe.withDefault [] |> List.filterMap .pictureUrl)
-                        ++ fromConversation conversation
+                        Just (OpenThread _ root conversation) ->
+                            (Maybe.map (\{ message } -> attachedFiles message) root |> Maybe.withDefault [] |> List.filterMap .pictureUrl)
+                                ++ fromConversation conversation
 
-                Nothing ->
-                    []
+                        Nothing ->
+                            []
+                   )
 
         CheckingLogin ->
             []
@@ -1845,6 +1857,15 @@ onClick utcOffsetMinutes event id model =
 
         AtChat.Types.DmButton otherUserId ->
             select (AtChat.Id.GuildOrDmId_Dm { otherUserId = AtChat.Id.fromInt otherUserId }) Nothing model
+
+        AtChat.Types.ThreadListButton guildId channelId threadId ->
+            select
+                (AtChat.Id.GuildOrDmId_Guild { guildId = AtChat.Id.fromInt guildId, channelId = AtChat.Id.fromInt channelId })
+                (Just (AtChat.Id.fromInt threadId))
+                model
+
+        AtChat.Types.DmThreadListButton otherUserId threadId ->
+            select (AtChat.Id.GuildOrDmId_Dm { otherUserId = AtChat.Id.fromInt otherUserId }) (Just (AtChat.Id.fromInt threadId)) model
 
         AtChat.Types.BackButton ->
             case model.state of
@@ -2066,6 +2087,9 @@ onClick utcOffsetMinutes event id model =
         AtChat.Types.MessageInput ->
             ( model, NoOutMsg )
 
+        AtChat.Types.SearchInput ->
+            ( model, NoOutMsg )
+
         AtChat.Types.SidebarViewport ->
             ( model, NoOutMsg )
 
@@ -2142,6 +2166,9 @@ onTextInput event id text model =
         AtChat.Types.MessageInput ->
             wroteInBox event { model | draft = text }
 
+        AtChat.Types.SearchInput ->
+            ( { model | search = text }, NoOutMsg )
+
         AtChat.Types.SubmitButton ->
             ( model, NoOutMsg )
 
@@ -2199,6 +2226,12 @@ onTextInput event id text model =
         AtChat.Types.PictureButton _ _ ->
             ( model, NoOutMsg )
 
+        AtChat.Types.ThreadListButton _ _ _ ->
+            ( model, NoOutMsg )
+
+        AtChat.Types.DmThreadListButton _ _ ->
+            ( model, NoOutMsg )
+
 
 
 -- VIEW
@@ -2229,6 +2262,18 @@ sidebarWidth =
 twoColumnsWidth : Int
 twoColumnsWidth =
     560
+
+
+{-| How wide the list of servers and people is: a column beside the conversation, or the whole
+window when it is narrow.
+-}
+sidebarWidthFor : Coord Units.UiPixels -> Int
+sidebarWidthFor windowSize =
+    if innerWidth windowSize >= twoColumnsWidth then
+        sidebarWidth
+
+    else
+        innerWidth windowSize
 
 
 {-| The login form's boxes (Main reads it to select text with the mouse).
@@ -2428,24 +2473,32 @@ loggedInView windowSize timeZone data model =
     if innerWidth windowSize >= twoColumnsWidth then
         Ui.row
             gap
-            [ sidebarView windowSize sidebarWidth data.selected local
+            [ sidebarView windowSize (sidebarWidthFor windowSize) data model local
             , conversationView windowSize timeZone False data local model
             ]
 
     else if model.showingSidebar || data.selected == Nothing then
-        sidebarView windowSize (innerWidth windowSize) data.selected local
+        sidebarView windowSize (sidebarWidthFor windowSize) data model local
 
     else
         conversationView windowSize timeZone True data local model
 
 
-{-| The servers with their channels, then the direct messages.
+{-| The search box, then the servers with their channels and threads, then the direct messages.
 -}
-sidebarView : Coord Units.UiPixels -> Int -> Maybe AtChat.Id.GuildOrDmId -> AtChat.LocalState.LocalState -> Ui.Element UiId
-sidebarView windowSize width selected local =
+sidebarView : Coord Units.UiPixels -> Int -> LoggedInData -> Model -> AtChat.LocalState.LocalState -> Ui.Element UiId
+sidebarView windowSize width data model local =
     let
-        item : AtChat.Types.UiId -> Bool -> Bool -> String -> Ui.Element UiId
-        item id isSelected bold label =
+        query : String
+        query =
+            String.toLower (String.trim model.search)
+
+        matches : String -> Bool
+        matches text =
+            String.contains query (String.toLower text)
+
+        item : AtChat.Types.UiId -> Bool -> Bool -> Int -> String -> Ui.Element UiId
+        item id isSelected bold indent label =
             let
                 font : Sprite.Font
                 font =
@@ -2455,11 +2508,11 @@ sidebarView windowSize width selected local =
                     else
                         Sprite.Sans Sprite.Regular
             in
-            Ui.customText Sprite.Small [ segment Color.textColor font (Sprite.ellipsis Sprite.Small font (Units.ui (width - 12)) label) ]
-                |> Ui.left (Units.ui (width - 12))
+            Ui.customText Sprite.Small [ segment Color.textColor font (Sprite.ellipsis Sprite.Small font (Units.ui (width - 12 - indent)) label) ]
+                |> Ui.left (Units.ui (width - 12 - indent))
                 |> Ui.customButton
                     { id = UiId.AtChat id
-                    , pad = Ui.padXY 6 2
+                    , pad = { left = 6 + indent, right = 6, top = 2, bottom = 2 }
                     , inFront = []
                     , style =
                         if isSelected then
@@ -2479,54 +2532,254 @@ sidebarView windowSize width selected local =
                 Nothing ->
                     AtChat.MessageArray.length messages > 0
 
+        isThreadUnread : AtChat.Id.GuildOrDmId -> AtChat.Id.Id AtChat.Id.ChannelMessageId -> AtChat.Thread.FrontendThread -> Bool
+        isThreadUnread guildOrDmId threadId thread =
+            case SeqDict.get ( AtChat.Id.GuildOrDmId guildOrDmId, threadId ) local.localUser.user.lastViewedThreadMessage of
+                Just lastViewed ->
+                    AtChat.MessageArray.length thread.messages - 1 > AtChat.Id.toInt lastViewed
+
+                Nothing ->
+                    False
+
+        -- Like the website: threads that are open, unread or had a message in the last week,
+        -- the five newest; every thread that matches a search.
+        threadItems :
+            AtChat.Id.GuildOrDmId
+            -> AtChat.MessageArray.MessageArray AtChat.Id.ChannelMessageId (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)
+            -> SeqDict (AtChat.Id.Id AtChat.Id.ChannelMessageId) AtChat.Thread.FrontendThread
+            -> Bool
+            -> (Int -> AtChat.Types.UiId)
+            -> List (Ui.Element UiId)
+        threadItems guildOrDmId channelMessages threads parentMatches buttonId =
+            SeqDict.toList threads
+                |> List.filterMap
+                    (\( threadId, thread ) ->
+                        let
+                            isSelected : Bool
+                            isSelected =
+                                data.selected == Just guildOrDmId && data.thread == Just threadId
+
+                            unread : Bool
+                            unread =
+                                isThreadUnread guildOrDmId threadId thread
+
+                            lastMessageAt : Int
+                            lastMessageAt =
+                                AtChat.MessageArray.get (AtChat.Id.fromInt (AtChat.MessageArray.length thread.messages - 1)) thread.messages
+                                    |> Maybe.map (\message -> Time.posixToMillis (AtChat.Message.createdAt message))
+                                    |> Maybe.withDefault 0
+
+                            name : String
+                            name =
+                                case AtChat.MessageArray.get threadId channelMessages of
+                                    Just (AtChat.Message.UserTextMessage message) ->
+                                        plainText local (AtChat.List.Nonempty.toList message.content.content)
+
+                                    Just _ ->
+                                        "A thread"
+
+                                    Nothing ->
+                                        "A thread"
+
+                            shown : Bool
+                            shown =
+                                if query == "" then
+                                    isSelected || unread || model.now - lastMessageAt < 7 * 24 * 60 * 60 * 1000
+
+                                else
+                                    parentMatches || matches name
+                        in
+                        if shown then
+                            Just
+                                { order =
+                                    if isSelected then
+                                        0
+
+                                    else
+                                        -lastMessageAt
+                                , view = item (buttonId (AtChat.Id.toInt threadId)) isSelected unread 12 name
+                                }
+
+                        else
+                            Nothing
+                    )
+                |> List.sortBy .order
+                |> (if query == "" then
+                        List.take 5
+
+                    else
+                        identity
+                   )
+                |> List.map .view
+
+        listHeading : String -> Ui.Element UiId
+        listHeading label =
+            Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor label)
+
+        guildIcon : AtChat.LocalState.FrontendGuild -> List (Ui.Element UiId)
+        guildIcon guild =
+            case guild.icon |> Maybe.map guildIconUrl |> Maybe.andThen (\url -> SeqDict.get url model.pictures) of
+                Just { state } ->
+                    case state of
+                        PictureLoaded picture ->
+                            [ fitPicture ( 20, 20 ) (LargeData.get picture) ]
+
+                        PictureLoading ->
+                            []
+
+                        PictureFailed ->
+                            []
+
+                Nothing ->
+                    []
+
         guilds : List (Ui.Element UiId)
         guilds =
             SeqDict.toList local.guilds
                 |> List.concatMap
                     (\( guildId, guild ) ->
-                        Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor (AtChat.GuildName.toString guild.name))
-                            :: List.map
-                                (\( channelId, channel ) ->
-                                    let
-                                        guildOrDmId : AtChat.Id.GuildOrDmId
-                                        guildOrDmId =
-                                            AtChat.Id.GuildOrDmId_Guild { guildId = guildId, channelId = channelId }
-                                    in
-                                    item
-                                        (AtChat.Types.ChannelButton (AtChat.Id.toInt guildId) (AtChat.Id.toInt channelId))
-                                        (selected == Just guildOrDmId)
-                                        (isUnread guildOrDmId channel.messages)
-                                        ("# " ++ AtChat.ChannelName.toString channel.name)
-                                )
-                                (SeqDict.toList guild.channels |> List.filter (\( _, channel ) -> channel.isArchived == Nothing))
+                        let
+                            guildName : String
+                            guildName =
+                                AtChat.GuildName.toString guild.name
+
+                            guildMatches : Bool
+                            guildMatches =
+                                matches guildName
+
+                            channels : List (Ui.Element UiId)
+                            channels =
+                                SeqDict.toList guild.channels
+                                    |> List.filter (\( _, channel ) -> channel.isArchived == Nothing)
+                                    |> List.concatMap
+                                        (\( channelId, channel ) ->
+                                            let
+                                                guildOrDmId : AtChat.Id.GuildOrDmId
+                                                guildOrDmId =
+                                                    AtChat.Id.GuildOrDmId_Guild { guildId = guildId, channelId = channelId }
+
+                                                nameOfChannel : String
+                                                nameOfChannel =
+                                                    AtChat.ChannelName.toString channel.name
+
+                                                channelMatches : Bool
+                                                channelMatches =
+                                                    guildMatches || matches nameOfChannel
+
+                                                threads : List (Ui.Element UiId)
+                                                threads =
+                                                    threadItems
+                                                        guildOrDmId
+                                                        channel.messages
+                                                        channel.threads
+                                                        channelMatches
+                                                        (AtChat.Types.ThreadListButton (AtChat.Id.toInt guildId) (AtChat.Id.toInt channelId))
+                                            in
+                                            if channelMatches || not (List.isEmpty threads) then
+                                                item
+                                                    (AtChat.Types.ChannelButton (AtChat.Id.toInt guildId) (AtChat.Id.toInt channelId))
+                                                    (data.selected == Just guildOrDmId && data.thread == Nothing)
+                                                    (isUnread guildOrDmId channel.messages)
+                                                    0
+                                                    ("# " ++ nameOfChannel)
+                                                    :: threads
+
+                                            else
+                                                []
+                                        )
+                        in
+                        if List.isEmpty channels then
+                            []
+
+                        else
+                            Ui.row 6 (guildIcon guild ++ [ Ui.colorText Color.dimTextColor guildName ])
+                                |> Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill }
+                                |> (\header -> header :: channels)
                     )
 
         dms : List (Ui.Element UiId)
         dms =
-            case SeqDict.toList local.dmChannels of
-                [] ->
-                    []
+            SeqDict.toList local.dmChannels
+                |> List.concatMap
+                    (\( otherUserId, dmChannel ) ->
+                        let
+                            guildOrDmId : AtChat.Id.GuildOrDmId
+                            guildOrDmId =
+                                AtChat.Id.GuildOrDmId_Dm { otherUserId = otherUserId }
 
-                list ->
-                    Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor "Direct messages")
-                        :: List.map
-                            (\( otherUserId, dmChannel ) ->
-                                let
-                                    guildOrDmId : AtChat.Id.GuildOrDmId
-                                    guildOrDmId =
-                                        AtChat.Id.GuildOrDmId_Dm { otherUserId = otherUserId }
-                                in
-                                item
-                                    (AtChat.Types.DmButton (AtChat.Id.toInt otherUserId))
-                                    (selected == Just guildOrDmId)
-                                    (isUnread guildOrDmId dmChannel.messages)
-                                    (userName local otherUserId)
-                            )
-                            list
+                            name : String
+                            name =
+                                userName local otherUserId
+
+                            threads : List (Ui.Element UiId)
+                            threads =
+                                threadItems
+                                    guildOrDmId
+                                    dmChannel.messages
+                                    dmChannel.threads
+                                    (matches name)
+                                    (AtChat.Types.DmThreadListButton (AtChat.Id.toInt otherUserId))
+                        in
+                        if matches name || not (List.isEmpty threads) then
+                            item
+                                (AtChat.Types.DmButton (AtChat.Id.toInt otherUserId))
+                                (data.selected == Just guildOrDmId && data.thread == Nothing)
+                                (isUnread guildOrDmId dmChannel.messages)
+                                0
+                                name
+                                :: threads
+
+                        else
+                            []
+                    )
+                |> (\list ->
+                        if List.isEmpty list then
+                            []
+
+                        else
+                            listHeading "Direct messages" :: list
+                   )
+
+        search : Ui.Element UiId
+        search =
+            Ui.textInput { id = UiId.AtChat AtChat.Types.SearchInput, style = searchInputStyle width, isValid = True }
     in
-    Ui.column 0 (guilds ++ dms)
-        |> Ui.left (Units.ui width)
-        |> Ui.viewport { id = UiId.AtChat AtChat.Types.SidebarViewport, viewportHeight = Units.ui (innerHeight windowSize) }
+    Ui.column
+        gap
+        [ search
+        , (case guilds ++ dms of
+            [] ->
+                [ Ui.colorText Color.dimTextColor "Nothing matches." ]
+
+            list ->
+                list
+          )
+            |> Ui.column 0
+            |> Ui.left (Units.ui width)
+            |> Ui.viewport
+                { id = UiId.AtChat AtChat.Types.SidebarViewport
+                , viewportHeight = Units.ui (innerHeight windowSize - Coord.yRaw (Ui.size search) - gap)
+                }
+        ]
+
+
+{-| The search box above the list, as wide as the list.
+-}
+searchInputStyle : Int -> TextInput.Style
+searchInputStyle width =
+    { font = Sprite.Sans Sprite.Regular
+    , fontSize = Sprite.Small
+    , width = Units.ui width
+    , masked = False
+    }
+
+
+guildIconUrl : AtChat.FileStatus.FileHash -> String
+guildIconUrl hash =
+    "https://at-chat.app/file/"
+        ++ String.fromInt (AtChat.FileStatus.contentTypeToInt AtChat.FileStatus.pngContent)
+        ++ "/"
+        ++ AtChat.FileStatus.fileHashToString hash
 
 
 {-| A message's text without its formatting, on one line, for the snippet above a reply.
