@@ -782,7 +782,7 @@ setupView model =
         , numberBox Lichess.Types.MinutesBox (minutes model /= Err ())
         , Lichess.Board.paragraph Color.dimTextColor "Extra seconds for each move"
         , numberBox Lichess.Types.IncrementBox (increment model /= Err ())
-        , choice Lichess.Types.ToggleWraps model.wraps "Wrap around the sides"
+        , Ui.checkbox { id = UiId.Lichess (Lichess.Types.Computer Lichess.Types.ToggleWraps), isChecked = model.wraps } (Ui.text "Wrap around the sides")
         , Ui.row 6
             [ button Lichess.Types.StartGame "Start"
             , button Lichess.Types.LeaveGame "Back"

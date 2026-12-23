@@ -27,6 +27,7 @@ module Ui exposing
     , center
     , center2
     , centerX
+    , checkbox
     , codeEditor
     , colorSlider
     , colorText
@@ -1838,6 +1839,76 @@ selectableButton data isSelected child =
         , borderAndFillFocus = BorderAndFill { borderWidth = 2, borderColor = Color.focusedUiColor, fillColor = fill }
         }
         child
+
+
+{-| A setting that is on or off: a box, ticked when it is on, and its label to the right.
+Clicking either is a click on `id`, which the app handles as it does a button's. For picking one
+of several choices, use `selectableButton`.
+-}
+checkbox : { id : id, isChecked : Bool } -> Element id -> Element id
+checkbox { id, isChecked } label =
+    let
+        pad : Padding
+        pad =
+            padXY 2 2
+
+        child : Element id
+        child =
+            row 6
+                [ center
+                    { size = Coord.xy checkboxSize (max checkboxSize (Coord.yRaw (sizeHelper label))) }
+                    (checkboxBox isChecked)
+                , label
+                ]
+    in
+    Button
+        { id = id
+        , pad = pad
+        , inFront = []
+        , style = NoBorderOrFill
+        , borderAndFillFocus = BorderOnly { borderWidth = 1, borderColor = Color.focusedUiColor }
+        , borderAndFillHover = FillOnly Color.fillColor3
+        , cachedSize = paddedSize pad child
+        }
+        child
+
+
+checkboxSize : Int
+checkboxSize =
+    16
+
+
+checkboxBox : Bool -> Element id
+checkboxBox isChecked =
+    let
+        boxSize : Coord Units.UiPixels
+        boxSize =
+            Coord.xy checkboxSize checkboxSize
+
+        square : Color -> Int -> List (Sprite.Triangle Units.UiPixels)
+        square color inset =
+            Sprite.rectangle color
+                { topLeft = Coord.origin, bottomRight = boxSize }
+                (Coord.xy inset inset)
+                (Coord.xy (checkboxSize - 2 * inset) (checkboxSize - 2 * inset))
+
+        -- A line of the tick, 3 tall all along. Both go at 45 degrees, as slanted edges
+        -- aren't smoothed.
+        stroke : ( Float, Float ) -> ( Float, Float ) -> List (Sprite.Triangle Units.UiPixels)
+        stroke ( x1, y1 ) ( x2, y2 ) =
+            [ Sprite.triangle Color.white ( x1, y1 ) ( x2, y2 ) ( x2, y2 + 3 )
+            , Sprite.triangle Color.white ( x1, y1 ) ( x2, y2 + 3 ) ( x1, y1 + 3 )
+            ]
+    in
+    Quads
+        { size = boxSize
+        , triangles =
+            if isChecked then
+                square Color.focusedUiColor 0 ++ stroke ( 3, 7 ) ( 6, 10 ) ++ stroke ( 6, 10 ) ( 13, 3 )
+
+            else
+                square Color.outlineColor 0 ++ square Color.fillColor3 2
+        }
 
 
 

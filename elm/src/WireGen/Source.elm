@@ -46,6 +46,7 @@ functions =
         , ( "button", 2 )
         , ( "customButton", 2 )
         , ( "selectableButton", 3 )
+        , ( "checkbox", 2 )
         , ( "row", 2 )
         , ( "column", 2 )
         , ( "el", 2 )
