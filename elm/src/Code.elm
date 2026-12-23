@@ -86,7 +86,6 @@ Commit and push sends the saved modules to GitHub as a commit (Code/GitHub.elm).
 
 import App
 import Array exposing (Array)
-import BuildInfo
 import Bytes exposing (Bytes)
 import CheckedCode
 import Code.Annotate
@@ -127,7 +126,6 @@ import Nonempty exposing (Nonempty(..))
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import Set exposing (Set)
-import SourceCode
 import Sprite
 import TextInput
 import TypeCheck
@@ -484,7 +482,13 @@ saveShown boxStyle uiState model =
                                 { module_ = name
                                 , declaration = ""
                                 , unannotated = False
-                                , step = Code.Types.ActionMessage False ("Not imported, as modules would import each other in a circle: " ++ String.join " → " circle ++ ".")
+                                , step =
+                                    Code.Types.ActionMessage
+                                        False
+                                        ("Not imported, as modules would import each other in a circle: "
+                                            ++ String.join " → " circle
+                                            ++ "."
+                                        )
                                 }
                     }
 
@@ -598,10 +602,16 @@ saveText text model =
 saveModule : String -> String -> Model -> Model
 saveModule name text model =
     if SeqDict.get name model.head.files == Just text then
-        { model | saved = SeqDict.remove name model.saved, removed = List.filter (\other -> other /= name) model.removed }
+        { model
+            | saved = SeqDict.remove name model.saved
+            , removed = List.filter (\other -> other /= name) model.removed
+        }
 
     else
-        { model | saved = SeqDict.insert name text model.saved, removed = List.filter (\other -> other /= name) model.removed }
+        { model
+            | saved = SeqDict.insert name text model.saved
+            , removed = List.filter (\other -> other /= name) model.removed
+        }
 
 
 {-| What the Code app asks of the OS.
@@ -643,7 +653,13 @@ onAppClose _ model =
 {-| A click on one of the app's elements. Takes the pictures Paint and the Vector editor
 saved, and the type check.
 -}
-onClick : List Drawing.Saved -> TypeCheck.TypeCheckCache -> App.Event Code.Types.UiId -> Code.Types.UiId -> Model -> ( Model, OutMsg )
+onClick :
+    List Drawing.Saved
+    -> TypeCheck.TypeCheckCache
+    -> App.Event Code.Types.UiId
+    -> Code.Types.UiId
+    -> Model
+    -> ( Model, OutMsg )
 onClick pictures typeCheck event id model =
     let
         ( code, uiState, effects ) =
@@ -712,7 +728,13 @@ menu, F2 goes to the next problem the type check found (Shift+F2 to the one befo
 Alt+Shift+Left and Right go through the cursor's history, and Alt+Shift+Up and Down
 move the line. The rest go to the text box.
 -}
-textBoxKey : TypeCheck.TypeCheckCache -> CodeEditor.Style -> App.Event Code.Types.UiId -> Keyboard.Key -> Model -> ( Model, OutMsg )
+textBoxKey :
+    TypeCheck.TypeCheckCache
+    -> CodeEditor.Style
+    -> App.Event Code.Types.UiId
+    -> Keyboard.Key
+    -> Model
+    -> ( Model, OutMsg )
 textBoxKey typeCheck boxStyle event key model =
     let
         moved : Maybe Model
@@ -934,7 +956,12 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             ( model, Ui.setFocus (Just (UiId.Code Code.Types.ModuleSearchInput)) uiState, [] )
 
         Code.Types.ModuleButton name ->
-            openModule boxStyle name (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) uiState { model | moduleSearch = Nothing }
+            openModule
+                boxStyle
+                name
+                (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
+                uiState
+                { model | moduleSearch = Nothing }
 
         Code.Types.SaveButton ->
             let
@@ -955,7 +982,9 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
                     , case fixedText editor checked of
                         Just text ->
                             uiState
-                                |> Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle text editor))
+                                |> Ui.insertElement
+                                    (UiId.Code Code.Types.Input)
+                                    (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle text editor))
                                 |> Ui.setFocus (Just (UiId.Code Code.Types.Input))
 
                         Nothing ->
@@ -1007,14 +1036,21 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             -- put that back). While a build is going the host refuses another.
             let
                 ( saved, savedUiState ) =
-                    if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) then
+                    if
+                        model.module_
+                            == Nothing
+                            || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
+                    then
                         ( model, uiState )
 
                     else
                         saveShown boxStyle uiState model
             in
             if List.any Code.Merge.hasConflictMarkers (SeqDict.values (modulesToCommit saved)) then
-                ( { saved | build = Just (Code.Types.BuildFailed "Starting" conflictsLeft), showErrors = True }, savedUiState, [] )
+                ( { saved | build = Just (Code.Types.BuildFailed "Starting" conflictsLeft), showErrors = True }
+                , savedUiState
+                , []
+                )
 
             else if differsFromRunning saved then
                 let
@@ -1053,7 +1089,11 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
         Code.Types.CommitButton ->
             let
                 ( saved, savedUiState ) =
-                    if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) then
+                    if
+                        model.module_
+                            == Nothing
+                            || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
+                    then
                         ( model, uiState )
 
                     else
@@ -1217,7 +1257,11 @@ createApp : CodeEditor.Style -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId
 createApp boxStyle uiState model =
     let
         ( saved, savedUiState ) =
-            if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) then
+            if
+                model.module_
+                    == Nothing
+                    || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
+            then
                 ( model, uiState )
 
             else
@@ -1243,7 +1287,11 @@ createApp boxStyle uiState model =
                         boxStyle
                         app.module_
                         (Ui.getCodeEditor (UiId.Code Code.Types.Input) savedUiState)
-                        (Ui.insertElement (UiId.Code Code.Types.NewAppInput) (Ui.TextInputState TextInput.init) savedUiState)
+                        (Ui.insertElement
+                            (UiId.Code Code.Types.NewAppInput)
+                            (Ui.TextInputState TextInput.init)
+                            savedUiState
+                        )
                         (List.foldl (\( name, text ) acc -> saveModule name text acc) saved app.modules)
             in
             ( { opened
@@ -1256,7 +1304,10 @@ createApp boxStyle uiState model =
                             Code.Types.ActionMessage
                                 True
                                 ("Made the modules "
-                                    ++ namesList (List.map Tuple.first app.modules |> List.filter (String.startsWith app.module_))
+                                    ++ namesList
+                                        (List.map Tuple.first app.modules
+                                            |> List.filter (String.startsWith app.module_)
+                                        )
                                     ++ ", and wired the app up in Main and UiId. Build and run to try it."
                                 )
                         }
@@ -1287,10 +1338,17 @@ newAppView width problem =
                 ([ line Color.dimTextColor "The app's name, such as Stop watch"
                  , Ui.textInput
                     { id = UiId.Code Code.Types.NewAppInput
-                    , style = { font = Sprite.Sans Sprite.Regular, fontSize = Sprite.Small, width = Units.ui 300, masked = False }
+                    , style =
+                        { font = Sprite.Sans Sprite.Regular
+                        , fontSize = Sprite.Small
+                        , width = Units.ui 300
+                        , masked = False
+                        }
                     , isValid = problem == Nothing
                     }
-                 , line Color.dimTextColor "It starts with a text box and a button, in a module of its own, wired up in Main and UiId."
+                 , line
+                    Color.dimTextColor
+                    "It starts with a text box and a button, in a module of its own, wired up in Main and UiId."
                  , Ui.button { id = UiId.Code Code.Types.NewAppCreateButton, pad = Ui.padXY 6 3 } (Ui.text "Create")
                  ]
                     ++ (case problem of
@@ -1598,7 +1656,9 @@ replaceAll : CodeEditor.Style -> CodeEditor.Document.SearchOptions -> Ui.Model U
 replaceAll boxStyle options uiState =
     Ui.insertElement
         (UiId.Code Code.Types.Input)
-        (Ui.CodeEditorState (CodeEditor.replaceMatches boxStyle (inputText Code.Types.ReplaceInput uiState) (searched options uiState)))
+        (Ui.CodeEditorState
+            (CodeEditor.replaceMatches boxStyle (inputText Code.Types.ReplaceInput uiState) (searched options uiState))
+        )
         uiState
 
 
@@ -1710,7 +1770,9 @@ save or delete one.
 changeDrawings : (List Drawing.Entry -> List Drawing.Entry) -> Model -> Model
 changeDrawings change model =
     saveModule drawingsModuleName
-        (Drawing.drawingsModule (change (Drawing.entriesOf (moduleText drawingsModuleName model |> Maybe.withDefault ""))))
+        (Drawing.drawingsModule
+            (change (Drawing.entriesOf (moduleText drawingsModuleName model |> Maybe.withDefault "")))
+        )
         model
 
 
@@ -1728,7 +1790,11 @@ withPictures pictures model =
                 there =
                     Drawing.entriesOf text
             in
-            case List.filter (\picture -> not (List.any (\entry -> entry.function == picture.function) there)) pictures of
+            case
+                List.filter
+                    (\picture -> not (List.any (\entry -> entry.function == picture.function) there))
+                    pictures
+            of
                 [] ->
                     model
 
@@ -1799,7 +1865,13 @@ awaitedCommit : Model -> Maybe String
 awaitedCommit model =
     case model.git.status of
         Code.Types.GitPushed commit _ ->
-            if not (List.isEmpty BuildInfo.base) && commit == model.head.commit && runningCommit model == Just commit then
+            if
+                not (List.isEmpty BuildInfo.base)
+                    && commit
+                    == model.head.commit
+                    && runningCommit model
+                    == Just commit
+            then
                 Just commit
 
             else
@@ -2264,7 +2336,11 @@ stashChanges reason uiState model =
     let
         withBox : Model
         withBox =
-            if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) then
+            if
+                model.module_
+                    == Nothing
+                    || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
+            then
                 model
 
             else
@@ -2273,7 +2349,9 @@ stashChanges reason uiState model =
         saved : SeqDict String String
         saved =
             SeqDict.filter
-                (\name _ -> not (isLocalMigrationModule name || (name == drawingsModuleName && onlyAddsPictures withBox)))
+                (\name _ ->
+                    not (isLocalMigrationModule name || (name == drawingsModuleName && onlyAddsPictures withBox))
+                )
                 withBox.saved
 
         onlyGenerated : Bool
@@ -2300,7 +2378,12 @@ stashChanges reason uiState model =
         { withBox | saved = SeqDict.empty, removed = [] }
 
       else
-        { withBox | saved = SeqDict.empty, removed = [], stashes = stash :: withBox.stashes, nextId = withBox.nextId + 1 }
+        { withBox
+            | saved = SeqDict.empty
+            , removed = []
+            , stashes = stash :: withBox.stashes
+            , nextId = withBox.nextId + 1
+        }
     , uiState
     )
 
@@ -2314,7 +2397,12 @@ reloadOpen ( model, uiState ) =
         Just name ->
             case moduleText name model of
                 Just text ->
-                    ( model, Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText text)) uiState )
+                    ( model
+                    , Ui.insertElement
+                        (UiId.Code Code.Types.Input)
+                        (Ui.CodeEditorState (CodeEditor.withText text))
+                        uiState
+                    )
 
                 Nothing ->
                     ( { model | module_ = Nothing }, uiState )
@@ -2354,7 +2442,9 @@ checkoutCommit sha files uiState model =
                             ++ String.left 7 sha
                             ++ " now, exactly as it was committed."
                             ++ (if List.length stashed.stashes > List.length model.stashes then
-                                    " Your changes are in a stash on " ++ shortCommit model.head.commit ++ ": the Git app shows it, to apply or delete."
+                                    " Your changes are in a stash on "
+                                        ++ shortCommit model.head.commit
+                                        ++ ": the Git app shows it, to apply or delete."
 
                                 else
                                     ""
@@ -2387,7 +2477,11 @@ applyStash id uiState model =
             let
                 withBox : Model
                 withBox =
-                    if model.module_ == Nothing || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) then
+                    if
+                        model.module_
+                            == Nothing
+                            || CodeEditor.isSaved (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState)
+                    then
                         model
 
                     else
@@ -2413,7 +2507,8 @@ applyStash id uiState model =
                 conflicted : List String
                 conflicted =
                     SeqDict.keys stash.saved
-                        |> List.filter (\name -> Maybe.map Code.Merge.hasConflictMarkers (moduleText name merged) == Just True)
+                        |> List.filter
+                            (\name -> Maybe.map Code.Merge.hasConflictMarkers (moduleText name merged) == Just True)
             in
             reloadOpen
                 ( { merged
@@ -2482,7 +2577,11 @@ applyStashOn id files uiState model =
                     | base =
                         SeqDict.keys stash.saved
                             ++ stash.removed
-                            |> List.filterMap (\name -> SeqDict.get (String.replace "." "/" name ++ ".elm") files |> Maybe.map (Tuple.pair name))
+                            |> List.filterMap
+                                (\name ->
+                                    SeqDict.get (String.replace "." "/" name ++ ".elm") files
+                                        |> Maybe.map (Tuple.pair name)
+                                )
                             |> SeqDict.fromList
                     , baseKnown = True
                 }
@@ -2502,7 +2601,9 @@ dropStash id model =
 
 {-| A module's text after merging a stash's change into it: `Nothing` for no module.
 -}
-mergeModule : { base : Maybe String, ours : Maybe String, theirs : Maybe String } -> { text : Maybe String, conflicts : Int }
+mergeModule :
+    { base : Maybe String, ours : Maybe String, theirs : Maybe String }
+    -> { text : Maybe String, conflicts : Int }
 mergeModule texts =
     if texts.theirs == texts.ours || texts.theirs == texts.base then
         { text = texts.ours, conflicts = 0 }
@@ -2548,11 +2649,15 @@ mergeModule texts =
 
             ( Nothing, Just theirs ) ->
                 -- Removed since, changed in the stash.
-                { text = Just (String.join "\n" [ Code.Merge.ours, "=======", theirs, Code.Merge.theirs ]), conflicts = 1 }
+                { text = Just (String.join "\n" [ Code.Merge.ours, "=======", theirs, Code.Merge.theirs ])
+                , conflicts = 1
+                }
 
             ( Just ours, Nothing ) ->
                 -- Changed since, removed in the stash.
-                { text = Just (String.join "\n" [ Code.Merge.ours, ours, "=======", Code.Merge.theirs ]), conflicts = 1 }
+                { text = Just (String.join "\n" [ Code.Merge.ours, ours, "=======", Code.Merge.theirs ])
+                , conflicts = 1
+                }
 
             ( Nothing, Nothing ) ->
                 { text = Nothing, conflicts = 0 }
@@ -2585,7 +2690,10 @@ setModule name text model =
 
         Nothing ->
             if SeqDict.member name model.head.files then
-                { model | saved = SeqDict.remove name model.saved, removed = name :: List.filter (\other -> other /= name) model.removed }
+                { model
+                    | saved = SeqDict.remove name model.saved
+                    , removed = name :: List.filter (\other -> other /= name) model.removed
+                }
 
             else
                 { model | saved = SeqDict.remove name model.saved }
@@ -2658,7 +2766,10 @@ buildToCheck model =
             if step == checkingRules then
                 Just
                     { tree = tree
-                    , modules = List.filter (\name -> not (String.startsWith "Evergreen." name || isWrittenForBuild name)) (buildModuleNames model)
+                    , modules =
+                        List.filter
+                            (\name -> not (String.startsWith "Evergreen." name || isWrittenForBuild name))
+                            (buildModuleNames model)
                     }
 
             else
@@ -2688,7 +2799,14 @@ startCheckedBuild typeCheck model =
                                     )
 
                                 _ ->
-                                    ( buildUpdate (Code.Types.BuildFailed checkingRules (String.join "\n\n\n" (List.map problemText problems))) model, [] )
+                                    ( buildUpdate
+                                        (Code.Types.BuildFailed
+                                            checkingRules
+                                            (String.join "\n\n\n" (List.map problemText problems))
+                                        )
+                                        model
+                                    , []
+                                    )
                         )
             )
 
@@ -2742,7 +2860,13 @@ open is saved first when `editor` has changes that aren't saved, so changing mod
 loses a change. (Only then: a box with no changes of its own may not hold the module, such
 as one emptied by a migration, and saving it would empty the module.)
 -}
-openModule : CodeEditor.Style -> String -> CodeEditor.Model -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
+openModule :
+    CodeEditor.Style
+    -> String
+    -> CodeEditor.Model
+    -> Ui.Model UiId
+    -> Model
+    -> ( Model, Ui.Model UiId, List Effect )
 openModule boxStyle name editor uiState model =
     if model.module_ == Just name then
         ( { model | showErrors = False, committing = False, newApp = Nothing, showModules = False }
@@ -2761,7 +2885,10 @@ openModule boxStyle name editor uiState model =
                     save (CodeEditor.text editor) model
 
             ( opened, openedUiState, effects ) =
-                load name uiState { saved | module_ = Just name, committing = False, newApp = Nothing, showModules = False }
+                load
+                    name
+                    uiState
+                    { saved | module_ = Just name, committing = False, newApp = Nothing, showModules = False }
         in
         ( opened
         , openedUiState
@@ -3270,7 +3397,12 @@ afterEvent : Ui.Model UiId -> Model -> Model
 afterEvent uiState model =
     case ( model.module_, model.lastPlace ) of
         ( Just name, Just last ) ->
-            if last.module_ == name && last.position == (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState).cursorPosition then
+            if
+                last.module_
+                    == name
+                    && last.position
+                    == (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState).cursorPosition
+            then
                 -- Not moved (most events): nothing to work out.
                 model
 
@@ -3393,7 +3525,10 @@ drawingAt uiState model =
         Just word ->
             if
                 String.startsWith "sprite_" word.name
-                    && (String.join "." word.qualifier == drawingsModuleName || (List.isEmpty word.qualifier && model.module_ == Just drawingsModuleName))
+                    && (String.join "." word.qualifier
+                            == drawingsModuleName
+                            || (List.isEmpty word.qualifier && model.module_ == Just drawingsModuleName)
+                       )
             then
                 Just word.name
 
@@ -3542,7 +3677,8 @@ ctrlClickTopLevel windowSize thisModule state word uiState model =
         declarationsOf : String -> List Code.Index.Declaration
         declarationsOf name =
             if name == thisModule then
-                Code.Locals.definitions syntax |> List.map (\definition -> { name = definition.name, start = startOf definition.region })
+                Code.Locals.definitions syntax
+                    |> List.map (\definition -> { name = definition.name, start = startOf definition.region })
 
             else
                 textOf name |> Maybe.map Code.Index.declarations |> Maybe.withDefault []
@@ -3587,7 +3723,10 @@ ctrlClickTopLevel windowSize thisModule state word uiState model =
 
                             else
                                 moduleText name model
-                                    |> Maybe.map (\moduleText_ -> Code.Index.usages target [ { name = name, text = moduleText_ } ])
+                                    |> Maybe.map
+                                        (\moduleText_ ->
+                                            Code.Index.usages target [ { name = name, text = moduleText_ } ]
+                                        )
                                     |> Maybe.withDefault []
                         )
         in
@@ -3849,7 +3988,8 @@ ctrlClickField typeCheck revision thisModule flat parsed place goTo_ model =
                                     Just parsed
 
                                  else
-                                    Compiler.Parse.Module.fromByteString Compiler.Parse.Module.Application ownerFlat |> Result.toMaybe
+                                    Compiler.Parse.Module.fromByteString Compiler.Parse.Module.Application ownerFlat
+                                        |> Result.toMaybe
                                 )
                                     |> Maybe.andThen
                                         (\ownerParsed -> Code.Fields.definitionIn ownerParsed owner.alias site.field)
@@ -3924,7 +4064,10 @@ goToLine windowSize name line uiState model =
             jump
                 -- The text box as it will be with the module open: when none was, it has
                 -- no problems panel yet, and is taller.
-                (style windowSize { model | module_ = Just name, showErrors = False, committing = False, newApp = Nothing })
+                (style
+                    windowSize
+                    { model | module_ = Just name, showErrors = False, committing = False, newApp = Nothing }
+                )
                 { module_ = name
                 , position = Array.get (line - 1) (lineStarts text) |> Maybe.withDefault (String.length text)
                 , line = line - 1
@@ -4252,13 +4395,11 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                       else
                         segment Color.dimTextColor "As committed"
                     , segment Color.dimTextColor
-                        ((if findShown model then
+                        (if findShown model then
                             matchCount input
 
-                          else
+                         else
                             ""
-                         )
-                            ++ "   Ctrl+F finds and replaces"
                         )
                     ]
 
@@ -4459,7 +4600,13 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     { id = UiId.Code Code.Types.CommitViewport, viewportHeight = boxHeight }
                     (Ui.column 8
                         [ commitView boxStyle.width model
-                        , Ui.lazy4 lazyCache commitChanges (Quantity.unwrap boxStyle.width) model.saved model.removed model.head.files
+                        , Ui.lazy4
+                            lazyCache
+                            commitChanges
+                            (Quantity.unwrap boxStyle.width)
+                            model.saved
+                            model.removed
+                            model.head.files
                         ]
                     )
 
@@ -4495,7 +4642,8 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                               else
                                 []
                              )
-                                ++ [ Ui.codeEditor { id = UiId.Code Code.Types.Input, style = boxStyle, underlines = underlines }
+                                ++ [ Ui.codeEditor
+                                        { id = UiId.Code Code.Types.Input, style = boxStyle, underlines = underlines }
                                         |> withActionsMenu boxStyle input moveTarget model
                                         |> withSuggestions boxStyle typeCheck input codeFocused model
                                    ]
@@ -4587,7 +4735,10 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     (if narrow windowSize then
                         Ui.row 6
                             [ Ui.checkbox
-                                { id = UiId.Code Code.Types.ModulesButton, pad = Ui.padXY 6 3, isChecked = modulesShown model }
+                                { id = UiId.Code Code.Types.ModulesButton
+                                , pad = Ui.padXY 6 3
+                                , isChecked = modulesShown model
+                                }
                                 (Ui.text "Modules")
                             , heading
                             ]
@@ -4597,7 +4748,9 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     )
                     (Ui.row 6 buttons)
                 , body
-                , Ui.customText Sprite.Small (fitSegments (Coord.xRaw windowSize - 16) (fileStatus ++ checkStatus ++ buildStatus))
+                , Ui.customText
+                    Sprite.Small
+                    (fitSegments (Coord.xRaw windowSize - 16) (fileStatus ++ checkStatus ++ buildStatus))
                 ]
 
         newAppButton : Ui.Element UiId
@@ -4918,7 +5071,9 @@ goToProblem forward boxStyle typeCheck model uiState =
                 List.filter (\place -> place > cursor) places ++ places |> List.head
 
             else
-                List.filter (\place -> place < cursor) places |> (\before -> List.reverse (places ++ before)) |> List.head
+                List.filter (\place -> place < cursor) places
+                    |> (\before -> List.reverse (places ++ before))
+                    |> List.head
     in
     (case found of
         Just ( problemLine, problemColumn ) ->
@@ -5415,7 +5570,9 @@ commitView width model =
     Ui.column 8
         ([ line Color.textColor
             ("Changed modules: "
-                ++ String.join ", " (SeqDict.keys (modulesToCommit model) ++ List.map (\name -> name ++ " (removed)") model.removed)
+                ++ String.join
+                    ", "
+                    (SeqDict.keys (modulesToCommit model) ++ List.map (\name -> name ++ " (removed)") model.removed)
             )
          , case newPictures model of
             [] ->
@@ -5676,7 +5833,11 @@ actionsKey boxStyle typeCheck key uiState model =
                     case key of
                         Keyboard.ArrowUp ->
                             Just
-                                ( { model | actions = Just { actions | step = Code.Types.ChoosingAction (max 0 (selected - 1)) } }
+                                ( { model
+                                    | actions =
+                                        Just
+                                            { actions | step = Code.Types.ChoosingAction (max 0 (selected - 1)) }
+                                  }
                                 , uiState
                                 )
 
@@ -5688,7 +5849,19 @@ actionsKey boxStyle typeCheck key uiState model =
                                             { actions
                                                 | step =
                                                     Code.Types.ChoosingAction
-                                                        (min (List.length (actionsFor (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) actions) - 1) (selected + 1))
+                                                        (min
+                                                            (List.length
+                                                                (actionsFor
+                                                                    (Ui.getCodeEditor
+                                                                        (UiId.Code Code.Types.Input)
+                                                                        uiState
+                                                                    )
+                                                                    actions
+                                                                )
+                                                                - 1
+                                                            )
+                                                            (selected + 1)
+                                                        )
                                             }
                                   }
                                 , uiState
@@ -5780,7 +5953,13 @@ doDeclarationAction boxStyle typeCheck index uiState model =
 to the text in the box (one to undo), not saved. It needs the check of the text as it is,
 without type errors.
 -}
-annotate : CodeEditor.Style -> TypeCheck.TypeCheckCache -> Code.Types.Actions -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+annotate :
+    CodeEditor.Style
+    -> TypeCheck.TypeCheckCache
+    -> Code.Types.Actions
+    -> Ui.Model UiId
+    -> Model
+    -> ( Model, Ui.Model UiId )
 annotate boxStyle typeCheck actions uiState model =
     let
         editor : CodeEditor.Model
@@ -5862,7 +6041,16 @@ expose boxStyle exposure actions uiState model =
                             others
             in
             if List.isEmpty items then
-                ( { model | actions = Just { actions | step = Code.Types.ActionMessage False "A module has to expose something, so it can't stop exposing its last name." } }
+                ( { model
+                    | actions =
+                        Just
+                            { actions
+                                | step =
+                                    Code.Types.ActionMessage
+                                        False
+                                        "A module has to expose something, so it can't stop exposing its last name."
+                            }
+                  }
                 , uiState
                 )
 
@@ -5870,7 +6058,11 @@ expose boxStyle exposure actions uiState model =
                 ( { model | actions = Nothing }
                 , Ui.insertElement (UiId.Code Code.Types.Input)
                     (Ui.CodeEditorState
-                        (CodeEditor.replaceAll boxStyle (CodeEditor.Header.withExposing items (CodeEditor.text editor)) editor)
+                        (CodeEditor.replaceAll
+                            boxStyle
+                            (CodeEditor.Header.withExposing items (CodeEditor.text editor))
+                            editor
+                        )
                     )
                     (Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState)
                 )
@@ -6195,7 +6387,10 @@ moveTargetKey boxStyle key uiState model =
 
                         pick : Int -> Maybe ( Model, Ui.Model UiId )
                         pick n =
-                            Just ( { model | actions = Just { actions | step = Code.Types.ChoosingModule n others } }, uiState )
+                            Just
+                                ( { model | actions = Just { actions | step = Code.Types.ChoosingModule n others } }
+                                , uiState
+                                )
                     in
                     case key of
                         Keyboard.ArrowUp ->
@@ -6213,7 +6408,10 @@ moveTargetKey boxStyle key uiState model =
                                     Just ( model, uiState )
 
                         Keyboard.Escape ->
-                            Just ( { model | actions = Nothing }, Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState )
+                            Just
+                                ( { model | actions = Nothing }
+                                , Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState
+                                )
 
                         _ ->
                             Nothing
@@ -6359,7 +6557,9 @@ applyChanges boxStyle actions change message uiState model =
                     List.foldl (\( name, text ) acc -> saveModule name text acc) model changed
             in
             ( { withSaved
-                | actions = Just { actions | step = Code.Types.ActionMessage True (message (List.map Tuple.first changed)) }
+                | actions =
+                    Just
+                        { actions | step = Code.Types.ActionMessage True (message (List.map Tuple.first changed)) }
               }
             , case List.filter (\( name, _ ) -> name == actions.module_) changed of
                 ( _, text ) :: _ ->
@@ -6443,7 +6643,10 @@ actionsMenu editor typed actions model =
                     wrapped Color.dimTextColor actions.declaration
                         :: List.indexedMap
                             (\n action ->
-                                option (Code.Types.ActionButton n) (n == selected) (actionLabel editor actions.declaration action)
+                                option
+                                    (Code.Types.ActionButton n)
+                                    (n == selected)
+                                    (actionLabel editor actions.declaration action)
                             )
                             (actionsFor editor actions)
 
@@ -6630,7 +6833,14 @@ resetSuggestion model =
 {-| The code box with the suggestions under the cursor (above it when there isn't room),
 the one Tab picks first. The arrow keys don't touch them.
 -}
-withSuggestions : CodeEditor.Style -> TypeCheck.TypeCheckCache -> CodeEditor.Model -> Bool -> Model -> Ui.Element UiId -> Ui.Element UiId
+withSuggestions :
+    CodeEditor.Style
+    -> TypeCheck.TypeCheckCache
+    -> CodeEditor.Model
+    -> Bool
+    -> Model
+    -> Ui.Element UiId
+    -> Ui.Element UiId
 withSuggestions boxStyle typeCheck input codeFocused model box =
     case suggestions typeCheck codeFocused input model of
         [] ->
@@ -6680,7 +6890,10 @@ suggestionsMenu selected items =
                         , style =
                             if n == selected then
                                 Ui.BorderAndFill
-                                    { borderWidth = 1, borderColor = Color.focusedUiColor, fillColor = Color.highlightColor }
+                                    { borderWidth = 1
+                                    , borderColor = Color.focusedUiColor
+                                    , fillColor = Color.highlightColor
+                                    }
 
                             else
                                 Ui.NoBorderOrFill
