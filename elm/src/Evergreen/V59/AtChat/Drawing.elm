@@ -1,0 +1,54 @@
+module Evergreen.V59.AtChat.Drawing exposing (..)
+
+import Date exposing (Date)
+import Evergreen.V59.AtChat.FileStatus as FileStatus exposing (FileId)
+import Evergreen.V59.AtChat.Id as Id exposing (Id, ThreadRoute, ThreadRouteWithMessage)
+import Evergreen.V59.AtChat.SafeFloat as SafeFloat exposing (SafeFloat)
+import Evergreen.V59.Nonempty exposing (Nonempty(..))
+import SeqDict exposing (SeqDict)
+
+
+type AnchorType
+    = MessageAnchor ThreadRouteWithMessage MessageAnchor
+    | DateDividerAnchor ThreadRoute Date
+
+
+type MessageAnchor
+    = UserIconAnchor
+    | TimestampAnchor
+    | ImageAttachmentAnchor (Id FileId)
+    | EmbedImageAnchor Int
+    | CardAnchor
+
+
+{-| Points are in css pixels, relative to the top left corner of the anchor
+element. Image anchors are an exception: there the points are in the image's
+full resolution coordinate space so that drawings stay aligned when the image
+is scaled down to fit smaller screens.
+-}
+type alias Stroke =
+    { points : Nonempty ( SafeFloat, SafeFloat )
+    }
+
+
+type alias Drawing userId =
+    { finished :
+        List
+            { createdBy : userId
+            , points : Nonempty ( SafeFloat, SafeFloat )
+            }
+    , inProgress : SeqDict userId Stroke
+    , -- Per-user redo stacks, most recently undone stroke first
+      undone : SeqDict userId (List Stroke)
+    }
+
+
+type LocalChange
+    = StartStroke ( SafeFloat, SafeFloat )
+    | ContinueStroke (Nonempty ( SafeFloat, SafeFloat ))
+    | -- Carries the points that weren't sent in a ContinueStroke batch yet.
+      -- They can't be sent as a separate ContinueStroke because two messages
+      -- sent in the same frontend update aren't guaranteed to arrive in order.
+      EndStroke (List ( SafeFloat, SafeFloat ))
+    | UndoStroke
+    | RedoStroke

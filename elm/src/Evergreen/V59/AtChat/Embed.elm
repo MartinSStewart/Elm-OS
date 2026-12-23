@@ -1,0 +1,43 @@
+module Evergreen.V59.AtChat.Embed exposing (..)
+
+import Evergreen.V59.AtChat.CssPixels as CssPixels exposing (CssPixels)
+import Evergreen.V59.AtChat.Effect.Time as Time
+import Evergreen.V59.Coord exposing (Coord)
+
+
+type Embed
+    = EmbedLoading
+    | EmbedLoaded EmbedData
+
+
+type alias EmbedData =
+    { title : Maybe String
+    , image : Maybe EmbedImageData
+    , description : Maybe String
+    , createdAt : Maybe Time.Posix
+    }
+
+
+type alias EmbedImageData =
+    { url : String
+    , imageSize : Coord CssPixels
+    , format : Maybe EmbedImageFormat
+    }
+
+
+type EmbedImageFormat
+    = Png
+    | Jpeg
+    | Gif
+    | WebP
+    | Pnm
+    | Tiff
+    | Tga
+    | Dds
+    | Bmp
+    | Ico
+    | Hdr
+    | OpenExr
+    | Farbfeld
+    | Avif
+    | Qoi
