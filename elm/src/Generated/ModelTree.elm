@@ -10,6 +10,7 @@ unless its module exposes a `modelTree<Type>` that says how to show it.
 
 import AsciiCollab
 import AsciiCollab.Types
+import AtChat.Types
 import Blogs
 import Blogs.Types
 import Bluesky.Api
@@ -924,6 +925,202 @@ args_AsciiCollab_Types_UserId put value i =
     case value of
         AsciiCollab.Types.UserId a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AsciiCollab.Types.UserId new))) a0
+
+
+tree_AtChat_Model put value =
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar" ] (field_AtChat_Model put value)
+
+
+field_AtChat_Model put value i =
+    case i of
+        0 ->
+            ModelTree.opaqueTree "AtChat.Connection" (ModelTree.Put (\x -> ModelTree.apply put { value | connection = x })) value.connection
+
+        1 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | clientId = x })) value.clientId
+
+        2 ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | sessionCookie = x })) value.sessionCookie
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nextSeq = x })) value.nextSeq
+
+        4 ->
+            ModelTree.list (\put1 value1 -> ModelTree.fields [ ( "seq", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | seq = x1 })) value1.seq ), ( "data", \() -> ModelTree.bytes (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | data = x1 })) value1.data ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | unacked = x })) value.unacked
+
+        5 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastSent = x })) value.lastSent
+
+        6 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | now = x })) value.now
+
+        7 ->
+            ModelTree.opaqueTree "AtChat.State" (ModelTree.Put (\x -> ModelTree.apply put { value | state = x })) value.state
+
+        8 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | email = x })) value.email
+
+        9 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | code = x })) value.code
+
+        10 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | name = x })) value.name
+
+        11 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | draft = x })) value.draft
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showingSidebar = x })) value.showingSidebar
+
+
+tree_AtChat_Types_UiId put value =
+    case value of
+        AtChat.Types.EmailInput ->
+            ModelTree.variant "EmailInput" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.CodeInput ->
+            ModelTree.variant "CodeInput" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.NameInput ->
+            ModelTree.variant "NameInput" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.SubmitButton ->
+            ModelTree.variant "SubmitButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.StartOverButton ->
+            ModelTree.variant "StartOverButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.ChannelButton _ _ ->
+            ModelTree.variant "ChannelButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.DmButton _ ->
+            ModelTree.variant "DmButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.BackButton ->
+            ModelTree.variant "BackButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.OlderMessagesButton ->
+            ModelTree.variant "OlderMessagesButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.MessageInput ->
+            ModelTree.variant "MessageInput" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.SendButton ->
+            ModelTree.variant "SendButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.SidebarViewport ->
+            ModelTree.variant "SidebarViewport" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.MessagesViewport ->
+            ModelTree.variant "MessagesViewport" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.MessageLink ->
+            ModelTree.variant "MessageLink" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+
+args_AtChat_Types_UiId put value i =
+    case value of
+        AtChat.Types.EmailInput ->
+            ModelTree.noChild i
+
+        AtChat.Types.CodeInput ->
+            ModelTree.noChild i
+
+        AtChat.Types.NameInput ->
+            ModelTree.noChild i
+
+        AtChat.Types.SubmitButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.StartOverButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.ChannelButton a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ChannelButton new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ChannelButton a0 new))) a1
+
+        AtChat.Types.DmButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.DmButton new))) a0
+
+        AtChat.Types.BackButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.OlderMessagesButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.MessageInput ->
+            ModelTree.noChild i
+
+        AtChat.Types.SendButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.SidebarViewport ->
+            ModelTree.noChild i
+
+        AtChat.Types.MessagesViewport ->
+            ModelTree.noChild i
+
+        AtChat.Types.MessageLink ->
+            ModelTree.noChild i
+
+
+names_AtChat_Types_UiId =
+    [ "EmailInput"
+    , "CodeInput"
+    , "NameInput"
+    , "SubmitButton"
+    , "StartOverButton"
+    , "BackButton"
+    , "OlderMessagesButton"
+    , "MessageInput"
+    , "SendButton"
+    , "SidebarViewport"
+    , "MessagesViewport"
+    , "MessageLink"
+    ]
+
+
+choose_AtChat_Types_UiId put i =
+    case i of
+        0 ->
+            ModelTree.apply put AtChat.Types.EmailInput
+
+        1 ->
+            ModelTree.apply put AtChat.Types.CodeInput
+
+        2 ->
+            ModelTree.apply put AtChat.Types.NameInput
+
+        3 ->
+            ModelTree.apply put AtChat.Types.SubmitButton
+
+        4 ->
+            ModelTree.apply put AtChat.Types.StartOverButton
+
+        5 ->
+            ModelTree.apply put AtChat.Types.BackButton
+
+        6 ->
+            ModelTree.apply put AtChat.Types.OlderMessagesButton
+
+        7 ->
+            ModelTree.apply put AtChat.Types.MessageInput
+
+        8 ->
+            ModelTree.apply put AtChat.Types.SendButton
+
+        9 ->
+            ModelTree.apply put AtChat.Types.SidebarViewport
+
+        10 ->
+            ModelTree.apply put AtChat.Types.MessagesViewport
+
+        _ ->
+            ModelTree.apply put AtChat.Types.MessageLink
 
 
 tree_Blogs_Blog put value =
@@ -7391,7 +7588,7 @@ choose_Lichess_Types_UiId put i =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map", "wikipedia", "music", "spreadsheet", "syncthing" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "history", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "lichess", "bluesky", "blogs", "reddit", "gameBoy", "map", "wikipedia", "music", "spreadsheet", "syncthing", "atChat" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -7630,8 +7827,11 @@ field_Main_Model put value i =
         77 ->
             tree_Spreadsheet_Model (ModelTree.Put (\x -> ModelTree.apply put { value | spreadsheet = x })) value.spreadsheet
 
-        _ ->
+        78 ->
             tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
+
+        _ ->
+            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
 
 
 tree_Map_Marker put value =
@@ -12174,6 +12374,9 @@ tree_UiId_App put value =
         UiId.SyncthingApp ->
             ModelTree.variant "SyncthingApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
+        UiId.AtChatApp ->
+            ModelTree.variant "AtChatApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
+
 
 names_UiId_App =
     [ "AboutApp"
@@ -12206,6 +12409,7 @@ names_UiId_App =
     , "MusicApp"
     , "SpreadsheetApp"
     , "SyncthingApp"
+    , "AtChatApp"
     ]
 
 
@@ -12298,8 +12502,11 @@ choose_UiId_App put i =
         28 ->
             ModelTree.apply put UiId.SpreadsheetApp
 
-        _ ->
+        29 ->
             ModelTree.apply put UiId.SyncthingApp
+
+        _ ->
+            ModelTree.apply put UiId.AtChatApp
 
 
 tree_UiId_UiId put value =
@@ -12429,6 +12636,9 @@ tree_UiId_UiId put value =
 
         UiId.Syncthing _ ->
             ModelTree.variant "Syncthing" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
+
+        UiId.AtChat _ ->
+            ModelTree.variant "AtChat" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.SaveablePicture _ ->
             ModelTree.variant "SaveablePicture" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -12582,6 +12792,9 @@ args_UiId_UiId put value i =
 
         UiId.Syncthing a0 ->
             tree_Syncthing_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Syncthing new))) a0
+
+        UiId.AtChat a0 ->
+            tree_AtChat_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.AtChat new))) a0
 
         UiId.SaveablePicture a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "address", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | address = x1 })) value1.address ), ( "description", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | description = x1 })) value1.description ) ]) (ModelTree.Put (\new -> ModelTree.apply put (UiId.SaveablePicture new))) a0

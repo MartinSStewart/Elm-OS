@@ -53,9 +53,12 @@ config =
     -- can be copied across, so it isn't held to these rules. src/WireGen is tools/wire's
     -- code generators, which the program itself doesn't use (tools/wire/cli runs them).
     -- src/Assets is tools/assets/gen.js's modules for the files in elm/assets.
+    -- src/AtChat is at-chat's own code (its types and local-state logic), copied by
+    -- tools/at-chat/copy.sh and cut down: kept as at-chat writes it, so a new version can be
+    -- copied over it.
     List.map
         (Review.Rule.ignoreErrorsForDirectories
-            [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/" ]
+            [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/", "src/AtChat/" ]
         )
         rules
 

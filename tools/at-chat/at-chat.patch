@@ -1,0 +1,2548 @@
+diff -ru -x Evergreen at-chat-pristine/src/FrontendExtra.elm atchat-work/src/FrontendExtra.elm
+--- a/src/FrontendExtra.elm	2026-12-23 01:18:06.222542609 +0000
++++ b/src/FrontendExtra.elm	2026-12-23 00:58:28.679419531 +0000
+@@ -4133,15 +4133,7 @@
+                     local
+ 
+                 Local_Admin adminChange ->
+-                    case local.adminData of
+-                        IsAdmin adminData ->
+-                            Pages.Admin.updateAdmin changedBy adminChange adminData local
+-
+-                        IsAdminButDataNotLoaded ->
+-                            local
+-
+-                        IsNotAdmin ->
+-                            local
++                    local
+ 
+                 Local_SendMessage createdAt _ guildOrDmId text threadRouteWithRepliedTo attachedFiles emojis ->
+                     case guildOrDmId of
+@@ -4240,99 +4232,7 @@
+                             }
+ 
+                 Local_Discord_SendMessage createdAt _ guildOrDmId text threadRouteWithRepliedTo attachedFiles ->
+-                    case guildOrDmId of
+-                        DiscordGuildOrDmId_Guild { currentUserId, guildId, channelId } ->
+-                            case LocalState.getDiscordGuildAndChannel guildId channelId local of
+-                                Just ( guild, channel ) ->
+-                                    let
+-                                        user =
+-                                            local.localUser.user
+-
+-                                        localUser =
+-                                            local.localUser
+-
+-                                        ( currentlyViewing2, user2 ) =
+-                                            LocalState.ownMessageIsReadFrontend
+-                                                (DiscordGuildOrDmId guildOrDmId)
+-                                                (newMessageThreadRoute (Id.threadRouteWithoutMaybeMessage threadRouteWithRepliedTo) channel)
+-                                                ( localUser.currentlyViewing, user )
+-                                    in
+-                                    { local
+-                                        | discordGuilds =
+-                                            discordGuildSendMessage
+-                                                guildId
+-                                                guild
+-                                                channelId
+-                                                channel
+-                                                threadRouteWithRepliedTo
+-                                                createdAt
+-                                                currentUserId
+-                                                (textToDiscordRichText
+-                                                    text
+-                                                    (MembersAndOwner.membersAndOwner guild.membersAndOwner)
+-                                                    (LocalState.discordGuildChannelMentions localUser guild.channels)
+-                                                    local
+-                                                )
+-                                                attachedFiles
+-                                                local
+-                                        , localUser =
+-                                            { localUser | user = user2, currentlyViewing = currentlyViewing2 }
+-                                    }
+-
+-                                Nothing ->
+-                                    local
+-
+-                        DiscordGuildOrDmId_Dm { currentUserId, channelId } ->
+-                            case SeqDict.get channelId local.discordDmChannels of
+-                                Just dmChannel ->
+-                                    let
+-                                        user =
+-                                            local.localUser.user
+-
+-                                        localUser =
+-                                            local.localUser
+-
+-                                        ( currentlyViewing2, user2 ) =
+-                                            LocalState.ownMessageIsReadFrontend
+-                                                (DiscordGuildOrDmId guildOrDmId)
+-                                                (MessageArray.length dmChannel.messages
+-                                                    |> Id.fromInt
+-                                                    |> NoThreadWithMessage
+-                                                )
+-                                                ( localUser.currentlyViewing, user )
+-                                    in
+-                                    { local
+-                                        | discordDmChannels =
+-                                            SeqDict.insert
+-                                                channelId
+-                                                (case threadRouteWithRepliedTo of
+-                                                    ViewThreadWithMaybeMessage _ _ ->
+-                                                        -- Not supported for a Discord DM channel
+-                                                        dmChannel
+-
+-                                                    NoThreadWithMaybeMessage maybeReplyTo ->
+-                                                        LocalState.createDiscordDmMessageFrontend
+-                                                            (Message.userTextMessageFrontend
+-                                                                createdAt
+-                                                                currentUserId
+-                                                                (textToDiscordRichText
+-                                                                    text
+-                                                                    (NonemptyDict.keys dmChannel.members |> List.Nonempty.toList)
+-                                                                    SeqDict.empty
+-                                                                    local
+-                                                                )
+-                                                                (Message.maybeToReply maybeReplyTo)
+-                                                                attachedFiles
+-                                                            )
+-                                                            dmChannel
+-                                                )
+-                                                local.discordDmChannels
+-                                        , localUser =
+-                                            { localUser | user = user2, currentlyViewing = currentlyViewing2 }
+-                                    }
+-
+-                                Nothing ->
+-                                    local
++                    local
+ 
+                 Local_NewChannel time guildId channelName channelDescription ->
+                     { local
+@@ -4377,41 +4277,13 @@
+                     { local | guilds = SeqDict.remove guildId local.guilds }
+ 
+                 Local_NewInviteLink time guildId inviteLinkId ->
+-                    case inviteLinkId of
+-                        EmptyPlaceholder ->
+-                            local
+-
+-                        FilledInByBackend inviteLinkId2 ->
+-                            { local
+-                                | guilds =
+-                                    SeqDict.updateIfExists
+-                                        guildId
+-                                        (LocalState.addInvite inviteLinkId2 local.localUser.session.userId time)
+-                                        local.guilds
+-                            }
++                    local
+ 
+                 Local_DeleteInviteLink guildId inviteLinkId ->
+-                    { local
+-                        | guilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.removeInvite inviteLinkId)
+-                                local.guilds
+-                    }
++                    local
+ 
+                 Local_BanMember guildId userId ->
+-                    { local
+-                        | guilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild ->
+-                                    { guild
+-                                        | membersAndOwner =
+-                                            MembersAndOwner.removeMember userId guild.membersAndOwner
+-                                    }
+-                                )
+-                                local.guilds
+-                    }
++                    local
+ 
+                 Local_NewGuild time guildName guildIdPlaceholder ->
+                     case guildIdPlaceholder of
+@@ -4462,55 +4334,10 @@
+                     editMessage time local.localUser.session.userId guildOrDmId newContent attachedFiles threadRoute local
+ 
+                 Local_Discord_SendEditGuildMessage time _ currentUserId guildId channelId threadRoute newContent ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild ->
+-                                    LocalState.updateChannel
+-                                        (\channel ->
+-                                            LocalState.editMessageFrontendHelper
+-                                                time
+-                                                currentUserId
+-                                                (textToDiscordRichText
+-                                                    newContent
+-                                                    (MembersAndOwner.membersAndOwner guild.membersAndOwner)
+-                                                    (LocalState.discordGuildChannelMentions local.localUser guild.channels)
+-                                                    local
+-                                                )
+-                                                DoNotChangeAttachments
+-                                                threadRoute
+-                                                channel
+-                                                |> Result.withDefault channel
+-                                        )
+-                                        channelId
+-                                        guild
+-                                )
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Local_Discord_SendEditDmMessage time _ dmData messageId newContent ->
+-                    { local
+-                        | discordDmChannels =
+-                            SeqDict.updateIfExists
+-                                dmData.channelId
+-                                (\dmChannel ->
+-                                    LocalState.editMessageFrontendHelperNoThread
+-                                        time
+-                                        dmData.currentUserId
+-                                        (textToDiscordRichText
+-                                            newContent
+-                                            (NonemptyDict.keys dmChannel.members |> List.Nonempty.toList)
+-                                            SeqDict.empty
+-                                            local
+-                                        )
+-                                        DoNotChangeAttachments
+-                                        messageId
+-                                        dmChannel
+-                                        |> Result.withDefault dmChannel
+-                                )
+-                                local.discordDmChannels
+-                    }
++                    local
+ 
+                 Local_MemberEditTyping time guildOrDmId threadRoute ->
+                     memberEditTyping time local.localUser.session.userId guildOrDmId threadRoute local
+@@ -5202,140 +5029,22 @@
+                             }
+ 
+                 Local_Discord_LoadChannelMessages guildOrDmId pageRequest messagesLoaded ->
+-                    case guildOrDmId of
+-                        DiscordGuildOrDmId_Guild { guildId, channelId } ->
+-                            { local
+-                                | discordGuilds =
+-                                    SeqDict.updateIfExists
+-                                        guildId
+-                                        (LocalState.updateChannel
+-                                            (\channel ->
+-                                                DmChannel.loadPage
+-                                                    (SeqDict.keys channel.threads)
+-                                                    pageRequest
+-                                                    messagesLoaded
+-                                                    channel
+-                                            )
+-                                            channelId
+-                                        )
+-                                        local.discordGuilds
+-                            }
+-
+-                        DiscordGuildOrDmId_Dm data ->
+-                            { local
+-                                | discordDmChannels =
+-                                    SeqDict.updateIfExists
+-                                        data.channelId
+-                                        (DmChannel.loadPage [] pageRequest messagesLoaded)
+-                                        local.discordDmChannels
+-                            }
++                    local
+ 
+                 Local_Slack_LoadChannelMessages guildOrDmId pageRequest messagesLoaded ->
+-                    case guildOrDmId of
+-                        SlackGuildOrDmId_Workspace { teamId, channelId } ->
+-                            { local
+-                                | slackWorkspaces =
+-                                    SeqDict.updateIfExists
+-                                        teamId
+-                                        (LocalState.updateChannel (DmChannel.loadPage [] pageRequest messagesLoaded) channelId)
+-                                        local.slackWorkspaces
+-                            }
+-
+-                        SlackGuildOrDmId_Dm data ->
+-                            { local
+-                                | slackDmChannels =
+-                                    SeqDict.updateIfExists
+-                                        data.channelId
+-                                        (DmChannel.loadPage [] pageRequest messagesLoaded)
+-                                        local.slackDmChannels
+-                            }
++                    local
+ 
+                 Local_Slack_LoadThreadMessages guildOrDmId threadId pageRequest messagesLoaded ->
+-                    let
+-                        loadThreadPage :
+-                            { a | threads : SeqDict (Id ChannelMessageId) SlackFrontendThread }
+-                            -> { a | threads : SeqDict (Id ChannelMessageId) SlackFrontendThread }
+-                        loadThreadPage channel =
+-                            { channel
+-                                | threads =
+-                                    SeqDict.updateIfExists
+-                                        threadId
+-                                        (DmChannel.loadPage [] pageRequest messagesLoaded)
+-                                        channel.threads
+-                            }
+-                    in
+-                    case guildOrDmId of
+-                        SlackGuildOrDmId_Workspace { teamId, channelId } ->
+-                            { local
+-                                | slackWorkspaces =
+-                                    SeqDict.updateIfExists
+-                                        teamId
+-                                        (LocalState.updateChannel loadThreadPage channelId)
+-                                        local.slackWorkspaces
+-                            }
+-
+-                        SlackGuildOrDmId_Dm data ->
+-                            { local | slackDmChannels = SeqDict.updateIfExists data.channelId loadThreadPage local.slackDmChannels }
++                    local
+ 
+                 Local_Slack_SendEditMessage editedAt _ guildOrDmId threadRoute text ->
+-                    slackEditMessage
+-                        editedAt
+-                        (case guildOrDmId of
+-                            SlackGuildOrDmId_Workspace { currentUserId } ->
+-                                currentUserId
+-
+-                            SlackGuildOrDmId_Dm { currentUserId } ->
+-                                currentUserId
+-                        )
+-                        guildOrDmId
+-                        threadRoute
+-                        (RichText.fromNonemptyString
+-                            local.localUser.timezone
+-                            local.localUser.slackUsers
+-                            (LocalState.slackChannelMentions guildOrDmId local)
+-                            text
+-                        )
+-                        local
++                    local
+ 
+                 Local_Slack_SendMessage createdAt _ guildOrDmId threadRoute text attachedFiles ->
+-                    slackSendMessage
+-                        createdAt
+-                        guildOrDmId
+-                        threadRoute
+-                        (RichText.fromNonemptyString
+-                            local.localUser.timezone
+-                            local.localUser.slackUsers
+-                            (LocalState.slackChannelMentions guildOrDmId local)
+-                            text
+-                        )
+-                        attachedFiles
+-                        Nothing
+-                        local
++                    local
+ 
+                 Local_Discord_LoadThreadMessages guildOrDmId threadId pageRequest messagesLoaded ->
+-                    case guildOrDmId of
+-                        DiscordGuildOrDmId_Guild { guildId, channelId } ->
+-                            { local
+-                                | discordGuilds =
+-                                    SeqDict.updateIfExists
+-                                        guildId
+-                                        (LocalState.updateChannel
+-                                            (\channel ->
+-                                                { channel
+-                                                    | threads =
+-                                                        SeqDict.updateIfExists
+-                                                            threadId
+-                                                            (DmChannel.loadPage [] pageRequest messagesLoaded)
+-                                                            channel.threads
+-                                                }
+-                                            )
+-                                            channelId
+-                                        )
+-                                        local.discordGuilds
+-                            }
+-
+-                        DiscordGuildOrDmId_Dm _ ->
+-                            local
++                    local
+ 
+                 Local_SetGuildNotificationLevel guildId notificationLevel ->
+                     let
+@@ -5350,28 +5059,10 @@
+                     }
+ 
+                 Local_SetDiscordGuildNotificationLevel _ guildId notificationLevel ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | user = User.setDiscordGuildNotificationLevel guildId notificationLevel localUser.user
+-                            }
+-                    }
++                    local
+ 
+                 Local_SetSlackWorkspaceNotificationLevel _ teamId notificationLevel ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | user = User.setSlackWorkspaceNotificationLevel teamId notificationLevel localUser.user
+-                            }
+-                    }
++                    local
+ 
+                 Local_SetNotificationMode notificationMode ->
+                     let
+@@ -5386,185 +5077,58 @@
+                     { local | localUser = { localUser | session = { session | notificationMode = notificationMode } } }
+ 
+                 Local_ExpandUserOptionSection section collapseOthers ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | session =
+-                                    UserSession.expandUserOptionSection section collapseOthers localUser.session
+-                            }
+-                    }
++                    local
+ 
+                 Local_CollapseUserOptionSection section ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser | session = UserSession.collapseUserOptionSection section localUser.session }
+-                    }
++                    local
+ 
+                 Local_SetSheepGameQuestions questions ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser | session = UserSession.setSheepGameQuestions questions localUser.session }
+-                    }
++                    local
+ 
+                 Local_SetEmailNotifications emailNotifications ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local | localUser = { localUser | user = User.setEmailNotifications emailNotifications localUser.user } }
++                    local
+ 
+                 Local_SetEmbedVisibility embedVisibility ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local | localUser = { localUser | user = User.setEmbedVisibility embedVisibility localUser.user } }
++                    local
+ 
+                 Local_SetDeletedMessageVisibility deletedMessageVisibility ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local | localUser = { localUser | user = User.setDeletedMessageVisibility deletedMessageVisibility localUser.user } }
++                    local
+ 
+                 Local_ScheduleAccountDeletion deleteAt ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        user : FrontendCurrentUser
+-                        user =
+-                            localUser.user
+-                    in
+-                    { local | localUser = { localUser | user = { user | deleteAccountAt = Just deleteAt } } }
++                    local
+ 
+                 Local_CancelAccountDeletion ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        user : FrontendCurrentUser
+-                        user =
+-                            localUser.user
+-                    in
+-                    { local | localUser = { localUser | user = { user | deleteAccountAt = Nothing } } }
++                    local
+ 
+                 Local_RegisterPushSubscription time pushSubscription ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        session : UserSession
+-                        session =
+-                            localUser.session
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | session =
+-                                    { session
+-                                        | pushSubscription =
+-                                            case pushSubscription of
+-                                                GotSubscribeData subscribeData ->
+-                                                    Subscribed subscribeData time
+-
+-                                                SubscribeJsException jsError ->
+-                                                    SubscriptionJsException jsError time
+-                                    }
+-                            }
+-                    }
++                    local
+ 
+                 Local_TextEditor localChange2 ->
+-                    { local
+-                        | textEditor =
+-                            TextEditor.localChangeUpdate local.localUser.session.userId localChange2 local.textEditor
+-                    }
++                    local
+ 
+                 Local_Slack_UnlinkUser slackUserId ->
+-                    unlinkSlackUser slackUserId local
++                    local
+ 
+                 Local_Slack_ReloadUser _ ->
+                     local
+ 
+                 Local_UnlinkDiscordUser userId ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser | discordUsers = LinkedAndOtherDiscordUsers.unlinkUser userId localUser.discordUsers }
+-                    }
++                    local
+ 
+                 Local_StartReloadingDiscordUser time discordUserId ->
+-                    startReloadingDiscordUser time discordUserId local
++                    local
+ 
+                 Local_LinkSlackAcknowledgementIsChecked isChecked ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        user : FrontendCurrentUser
+-                        user =
+-                            localUser.user
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser | user = { user | linkSlackAcknowledgementIsChecked = isChecked } }
+-                    }
++                    local
+ 
+                 Local_LinkDiscordAcknowledgementIsChecked isChecked ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        user : FrontendCurrentUser
+-                        user =
+-                            localUser.user
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser | user = { user | linkDiscordAcknowledgementIsChecked = isChecked } }
+-                    }
++                    local
+ 
+                 Local_SetDomainWhitelist enable domain ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local | localUser = { localUser | user = User.setDomainWhitelist enable domain localUser.user } }
++                    local
+ 
+                 Local_SetEmojiSkinTone maybeSkinTone ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local | localUser = { localUser | user = User.setEmojiSkinTone maybeSkinTone localUser.user } }
++                    local
+ 
+                 Local_SetUserColor color ->
+                     let
+@@ -5575,218 +5139,88 @@
+                     { local | localUser = { localUser | user = User.setColor color localUser.user } }
+ 
+                 Local_AddCustomEmojisAndStickersToUser customEmojiIds stickerIds ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        user =
+-                            localUser.user
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | user =
+-                                    { user
+-                                        | availableCustomEmojis = SeqSet.union customEmojiIds user.availableCustomEmojis
+-                                        , availableStickers = SeqSet.union stickerIds user.availableStickers
+-                                    }
+-                            }
+-                    }
++                    local
+ 
+                 Local_VoiceChatChange voiceChatChange ->
+-                    case voiceChatChange of
+-                        Call.Local_Leave time ->
+-                            leaveCall time local
+-
+-                        Call.Local_SetRemoteCallData _ ->
+-                            local
+-
+-                        Call.Local_RequestRecording ->
+-                            local
+-
+-                        Call.Local_AnswerRecording _ ->
+-                            local
+-
+-                        Call.Local_CancelRecording ->
+-                            local
++                    local
+ 
+                 Local_Game guildOrDmId gameChange ->
+-                    gameChangeUpdate
+-                        local.localUser.session.userId
+-                        guildOrDmId
+-                        gameChange
+-                        local
++                    local
+ 
+                 Local_Drawing guildOrDmId threadRoute drawingChange ->
+-                    LocalState.drawingHandleChangeFrontend guildOrDmId threadRoute changedBy drawingChange local
++                    local
+ 
+                 Local_SetMuteChannel guildId channelId isMuted ->
+-                    setMuteChannel guildId channelId isMuted local
++                    local
+ 
+                 Local_SetMuteThread guildId channelId threadId isMuted ->
+-                    setMuteThread guildId channelId threadId isMuted local
++                    local
+ 
+                 Local_SetMuteDiscordChannel _ guildId channelId isMuted ->
+-                    setMuteDiscordChannel guildId channelId isMuted local
++                    local
+ 
+                 Local_SetMuteDiscordThread _ guildId channelId threadId isMuted ->
+-                    setMuteDiscordThread guildId channelId threadId isMuted local
++                    local
+ 
+                 Local_SetMuteGuild guildId isMuted ->
+-                    setMuteGuild guildId isMuted local
++                    local
+ 
+                 Local_SetMuteDiscordGuild _ guildId isMuted ->
+-                    setMuteDiscordGuild guildId isMuted local
++                    local
+ 
+                 Local_SetMuteSlackWorkspace _ teamId isMuted ->
+-                    setMuteSlackWorkspace teamId isMuted local
++                    local
+ 
+                 Local_SetMuteSlackChannel _ teamId channelId isMuted ->
+-                    setMuteSlackChannel teamId channelId isMuted local
++                    local
+ 
+                 Local_SetMuteSlackThread _ teamId channelId threadId isMuted ->
+-                    setMuteSlackThread teamId channelId threadId isMuted local
++                    local
+ 
+                 Local_SetMuteDiscordDm _ channelId isMuted ->
+-                    updateMuteSettings (MuteSettings.setMuteDiscordDm channelId isMuted) local
++                    local
+ 
+                 Local_SetMuteSlackDm _ channelId isMuted ->
+-                    updateMuteSettings (MuteSettings.setMuteSlackDm channelId isMuted) local
++                    local
+ 
+                 Local_SetMuteSlackDmThread _ channelId threadId isMuted ->
+-                    updateMuteSettings (MuteSettings.setMuteSlackDmThread channelId threadId isMuted) local
++                    local
+ 
+                 Local_RequestE2ee id ->
+-                    LocalState.setDmE2ee
+-                        id
+-                        (DmChannel.E2eeRequestedBy ( local.localUser.session.userId, local.localUser.session.sessionIdHash ))
+-                        local
++                    local
+ 
+                 Local_DeclineE2eeRequestAsInitiator id ->
+-                    LocalState.setDmE2ee id (DmChannel.E2eeDisabled Nothing) local
++                    local
+ 
+                 Local_DeclineE2eeRequest id ->
+-                    LocalState.setDmE2ee
+-                        id
+-                        (DmChannel.E2eeDeclinedBy local.localUser.session.userId)
+-                        local
++                    local
+ 
+                 Local_SendEncryptedEditMessage createdAt { otherUserId } threadRoute fileHashes content ->
+-                    editEncryptedDmMessage
+-                        createdAt
+-                        local.localUser.session.userId
+-                        otherUserId
+-                        threadRoute
+-                        fileHashes
+-                        content
+-                        local
++                    local
+ 
+                 Local_SendEncryptedMessage createdAt { otherUserId } fileHashes content _ threadRouteWithRepliedTo ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        local2 : LocalState
+-                        local2 =
+-                            addEncryptedDmMessage
+-                                createdAt
+-                                localUser.session.userId
+-                                otherUserId
+-                                fileHashes
+-                                content
+-                                threadRouteWithRepliedTo
+-                                local
+-
+-                        ( currentlyViewing2, user2 ) =
+-                            LocalState.ownMessageIsReadFrontend
+-                                (GuildOrDmId (GuildOrDmId_Dm { otherUserId = otherUserId }))
+-                                (latestMessageThreadRoute
+-                                    (Message.threadRouteWithoutRepliedTo threadRouteWithRepliedTo)
+-                                    (SeqDict.get otherUserId local2.dmChannels
+-                                        |> Maybe.withDefault DmChannel.frontendInit
+-                                    )
+-                                )
+-                                ( localUser.currentlyViewing, localUser.user )
+-                    in
+-                    { local2
+-                        | localUser =
+-                            { localUser | currentlyViewing = currentlyViewing2, user = user2 }
+-                    }
++                    local
+ 
+                 Local_AcceptE2ee id time _ ->
+-                    case SeqDict.get id.otherUserId local.dmChannels of
+-                        Just dmChannel ->
+-                            case dmChannel.e2ee of
+-                                E2eeRequestedBy requestedBy ->
+-                                    LocalState.setDmE2ee
+-                                        id
+-                                        (DmChannel.E2eeEnabled { enabledAt = time, requestedBy = requestedBy })
+-                                        local
+-
+-                                E2eeDisabled _ ->
+-                                    local
+-
+-                                E2eeDeclinedBy _ ->
+-                                    local
+-
+-                                E2eeEnabled _ ->
+-                                    local
+-
+-                        Nothing ->
+-                            local
++                    local
+ 
+                 Local_SetE2eeRisksAccepted isAccepted ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        user : FrontendCurrentUser
+-                        user =
+-                            localUser.user
+-                    in
+-                    { local | localUser = { localUser | user = { user | e2eeRisksAccepted = isAccepted } } }
++                    local
+ 
+                 Local_SetGuildOrder guildOrder ->
+-                    setGuildOrder guildOrder local
++                    local
+ 
+                 Local_EncryptOldMessages { otherUserId } messages ->
+-                    { local
+-                        | dmChannels =
+-                            SeqDict.updateIfExists
+-                                otherUserId
+-                                (encryptOldMessages messages)
+-                                local.dmChannels
+-                    }
++                    local
+ 
+                 Local_DisableE2ee _ _ ->
+                     local
+ 
+                 Local_DecryptOldMessages id time messages ->
+-                    LocalState.setDmE2ee
+-                        id
+-                        (DmChannel.E2eeDisabled (Just ( local.localUser.session.userId, time )))
+-                        { local
+-                            | dmChannels =
+-                                SeqDict.updateIfExists
+-                                    id.otherUserId
+-                                    (decryptOldMessages messages)
+-                                    local.dmChannels
+-                        }
++                    local
+ 
+                 Local_SetPublicKey publicKey _ ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        user : FrontendCurrentUser
+-                        user =
+-                            localUser.user
+-                    in
+-                    { local | localUser = { localUser | user = { user | publicKey = Just publicKey } } }
++                    local
+ 
+         ServerChange serverChange ->
+             case serverChange of
+@@ -5897,286 +5331,22 @@
+                                 local
+ 
+                 Server_Slack_SendMessage createdAt guildOrDmId threadRoute content attachedFiles maybeThreadStarter ->
+-                    slackSendMessage createdAt guildOrDmId threadRoute content attachedFiles maybeThreadStarter local
++                    local
+ 
+                 Server_Slack_EditMessage editedAt editedBy guildOrDmId threadRoute content ->
+-                    slackEditMessage editedAt editedBy guildOrDmId threadRoute content local
++                    local
+ 
+                 Server_Slack_AddReactionEmoji slackUserId guildOrDmId threadRoute emoji ->
+-                    case guildOrDmId of
+-                        SlackGuildOrDmId_Workspace { teamId, channelId } ->
+-                            { local
+-                                | slackWorkspaces =
+-                                    SeqDict.updateIfExists
+-                                        teamId
+-                                        (LocalState.updateChannel (LocalState.addReactionEmojiFrontend emoji slackUserId threadRoute) channelId)
+-                                        local.slackWorkspaces
+-                            }
+-
+-                        SlackGuildOrDmId_Dm { channelId } ->
+-                            { local
+-                                | slackDmChannels =
+-                                    SeqDict.updateIfExists
+-                                        channelId
+-                                        (LocalState.addReactionEmojiFrontend emoji slackUserId threadRoute)
+-                                        local.slackDmChannels
+-                            }
++                    local
+ 
+                 Server_Slack_RemoveReactionEmoji slackUserId guildOrDmId threadRoute emoji ->
+-                    case guildOrDmId of
+-                        SlackGuildOrDmId_Workspace { teamId, channelId } ->
+-                            { local
+-                                | slackWorkspaces =
+-                                    SeqDict.updateIfExists
+-                                        teamId
+-                                        (LocalState.updateChannel (LocalState.removeReactionEmojiFrontend emoji slackUserId threadRoute) channelId)
+-                                        local.slackWorkspaces
+-                            }
+-
+-                        SlackGuildOrDmId_Dm { channelId } ->
+-                            { local
+-                                | slackDmChannels =
+-                                    SeqDict.updateIfExists
+-                                        channelId
+-                                        (LocalState.removeReactionEmojiFrontend emoji slackUserId threadRoute)
+-                                        local.slackDmChannels
+-                            }
++                    local
+ 
+                 Server_Slack_DeleteMessage guildOrDmId threadRoute ->
+-                    case guildOrDmId of
+-                        SlackGuildOrDmId_Workspace { teamId, channelId } ->
+-                            { local
+-                                | slackWorkspaces =
+-                                    SeqDict.updateIfExists
+-                                        teamId
+-                                        (LocalState.updateChannel (LocalState.deleteMessageFrontendHelper threadRoute) channelId)
+-                                        local.slackWorkspaces
+-                            }
+-
+-                        SlackGuildOrDmId_Dm { channelId } ->
+-                            { local
+-                                | slackDmChannels =
+-                                    SeqDict.updateIfExists
+-                                        channelId
+-                                        (LocalState.deleteMessageFrontendHelper threadRoute)
+-                                        local.slackDmChannels
+-                            }
++                    local
+ 
+                 Server_Discord_SendMessage createdAt guildOrDmId createdByUser text threadRouteWithRepliedTo attachedFiles stickers ->
+-                    case guildOrDmId of
+-                        DiscordGuildOrDmId_Guild { currentUserId, guildId, channelId } ->
+-                            case LocalState.getDiscordGuildAndChannel guildId channelId local of
+-                                Just ( guild, channel ) ->
+-                                    let
+-                                        localUser : LocalUser
+-                                        localUser =
+-                                            local.localUser
+-
+-                                        user : FrontendCurrentUser
+-                                        user =
+-                                            localUser.user
+-
+-                                        threadRouteNoReply : ThreadRoute
+-                                        threadRouteNoReply =
+-                                            case threadRouteWithRepliedTo of
+-                                                ViewThreadWithMaybeMessage threadId _ ->
+-                                                    ViewThread threadId
+-
+-                                                NoThreadWithMaybeMessage _ ->
+-                                                    NoThread
+-
+-                                        {- A Discord channel keeps its unread state under the
+-                                           reader's own Discord account, not the account that
+-                                           wrote the message, so the id has to come from what
+-                                           they are looking at rather than from the message.
+-                                        -}
+-                                        readingItNow : Maybe AnyGuildOrDmId
+-                                        readingItNow =
+-                                            case ( localUser.currentlyViewing, threadRouteNoReply ) of
+-                                                ( UserSession.Viewing_DiscordChannel data, NoThread ) ->
+-                                                    if data.id.guildId == guildId && data.id.channelId == channelId then
+-                                                        DiscordGuildOrDmId (DiscordGuildOrDmId_Guild data.id) |> Just
+-
+-                                                    else
+-                                                        Nothing
+-
+-                                                ( UserSession.Viewing_DiscordChannelThread data, ViewThread threadId ) ->
+-                                                    if
+-                                                        data.id.guildId
+-                                                            == guildId
+-                                                            && (data.id.channelId == channelId)
+-                                                            && (data.id.threadId == threadId)
+-                                                    then
+-                                                        DiscordGuildOrDmId
+-                                                            (DiscordGuildOrDmId_Guild
+-                                                                { guildId = data.id.guildId
+-                                                                , channelId = data.id.channelId
+-                                                                , currentUserId = data.id.currentUserId
+-                                                                }
+-                                                            )
+-                                                            |> Just
+-
+-                                                    else
+-                                                        Nothing
+-
+-                                                _ ->
+-                                                    Nothing
+-
+-                                        ( currentlyViewing2, user2 ) =
+-                                            if LinkedAndOtherDiscordUsers.isLinkedUser currentUserId localUser.discordUsers then
+-                                                LocalState.ownMessageIsReadFrontend
+-                                                    (DiscordGuildOrDmId guildOrDmId)
+-                                                    (newMessageThreadRoute (Id.threadRouteWithoutMaybeMessage threadRouteWithRepliedTo) channel)
+-                                                    ( localUser.currentlyViewing, user )
+-
+-                                            else
+-                                                case readingItNow of
+-                                                    Just guildOrDmId2 ->
+-                                                        LocalState.incrementLastViewedMessageFrontend
+-                                                            guildOrDmId2
+-                                                            (newMessageThreadRoute (Id.threadRouteWithoutMaybeMessage threadRouteWithRepliedTo) channel)
+-                                                            ( localUser.currentlyViewing, user )
+-
+-                                                    Nothing ->
+-                                                        ( localUser.currentlyViewing
+-                                                        , if
+-                                                            LocalState.usersMentionedOrRepliedToFrontend
+-                                                                threadRouteWithRepliedTo
+-                                                                text
+-                                                                channel
+-                                                                |> SeqSet.intersect
+-                                                                    (SeqDict.keys (LinkedAndOtherDiscordUsers.linkedUsers localUser.discordUsers)
+-                                                                        |> SeqSet.fromList
+-                                                                    )
+-                                                                |> SeqSet.isEmpty
+-                                                                |> not
+-                                                          then
+-                                                            User.addDiscordDirectMention
+-                                                                guildId
+-                                                                channelId
+-                                                                threadRouteNoReply
+-                                                                user
+-
+-                                                          else
+-                                                            user
+-                                                        )
+-                                    in
+-                                    { local
+-                                        | discordGuilds =
+-                                            discordGuildSendMessage
+-                                                guildId
+-                                                guild
+-                                                channelId
+-                                                channel
+-                                                threadRouteWithRepliedTo
+-                                                createdAt
+-                                                currentUserId
+-                                                text
+-                                                attachedFiles
+-                                                local
+-                                        , localUser =
+-                                            { localUser
+-                                                | user = user2
+-                                                , currentlyViewing = currentlyViewing2
+-                                                , discordUsers =
+-                                                    LinkedAndOtherDiscordUsers.addOtherUser
+-                                                        currentUserId
+-                                                        createdByUser
+-                                                        localUser.discordUsers
+-                                                , stickers = SeqDict.union stickers localUser.stickers
+-                                            }
+-                                    }
+-
+-                                Nothing ->
+-                                    local
+-
+-                        DiscordGuildOrDmId_Dm data ->
+-                            case SeqDict.get data.channelId local.discordDmChannels of
+-                                Just dmChannel ->
+-                                    let
+-                                        localUser : LocalUser
+-                                        localUser =
+-                                            local.localUser
+-
+-                                        user : FrontendCurrentUser
+-                                        user =
+-                                            localUser.user
+-
+-                                        dmChannel2 : DiscordFrontendDmChannel
+-                                        dmChannel2 =
+-                                            LocalState.createDiscordDmMessageFrontend
+-                                                (Message.userTextMessageFrontend
+-                                                    createdAt
+-                                                    data.currentUserId
+-                                                    text
+-                                                    (case threadRouteWithRepliedTo of
+-                                                        NoThreadWithMaybeMessage maybeReplyTo ->
+-                                                            Message.maybeToReply maybeReplyTo
+-
+-                                                        ViewThreadWithMaybeMessage _ _ ->
+-                                                            Message.NoReply
+-                                                    )
+-                                                    attachedFiles
+-                                                )
+-                                                { dmChannel | lastTypedAt = SeqDict.remove data.currentUserId dmChannel.lastTypedAt }
+-
+-                                        {- The reader's own Discord account is the one this DM
+-                                           keeps its unread state under, so the id comes from
+-                                           what they are looking at rather than from the
+-                                           account that wrote the message.
+-                                        -}
+-                                        readingItNow : Maybe AnyGuildOrDmId
+-                                        readingItNow =
+-                                            case localUser.currentlyViewing of
+-                                                UserSession.Viewing_DiscordDm viewingData ->
+-                                                    if viewingData.id.channelId == data.channelId then
+-                                                        DiscordGuildOrDmId (DiscordGuildOrDmId_Dm viewingData.id) |> Just
+-
+-                                                    else
+-                                                        Nothing
+-
+-                                                _ ->
+-                                                    Nothing
+-
+-                                        ( currentlyViewing2, user2 ) =
+-                                            if LinkedAndOtherDiscordUsers.isLinkedUser data.currentUserId localUser.discordUsers then
+-                                                LocalState.ownMessageIsReadFrontend
+-                                                    (DiscordGuildOrDmId guildOrDmId)
+-                                                    (DmChannel.latestFrontendMessageId dmChannel2
+-                                                        |> NoThreadWithMessage
+-                                                    )
+-                                                    ( localUser.currentlyViewing, user )
+-
+-                                            else
+-                                                case readingItNow of
+-                                                    Just guildOrDmId2 ->
+-                                                        LocalState.incrementLastViewedMessageFrontend
+-                                                            guildOrDmId2
+-                                                            (DmChannel.latestFrontendMessageId dmChannel2
+-                                                                |> NoThreadWithMessage
+-                                                            )
+-                                                            ( localUser.currentlyViewing, user )
+-
+-                                                    Nothing ->
+-                                                        ( localUser.currentlyViewing, user )
+-                                    in
+-                                    { local
+-                                        | discordDmChannels = SeqDict.insert data.channelId dmChannel2 local.discordDmChannels
+-                                        , localUser =
+-                                            { localUser
+-                                                | user = user2
+-                                                , currentlyViewing = currentlyViewing2
+-                                                , discordUsers =
+-                                                    LinkedAndOtherDiscordUsers.addOtherUser
+-                                                        data.currentUserId
+-                                                        createdByUser
+-                                                        localUser.discordUsers
+-                                                , stickers = SeqDict.union stickers localUser.stickers
+-                                            }
+-                                    }
+-
+-                                Nothing ->
+-                                    local
++                    local
+ 
+                 Server_NewChannel time guildId channelName channelDescription ->
+                     { local
+@@ -6227,22 +5397,10 @@
+                     { local | guilds = SeqDict.remove guildId local.guilds }
+ 
+                 Server_NewInviteLink time userId guildId inviteLinkId ->
+-                    { local
+-                        | guilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.addInvite inviteLinkId userId time)
+-                                local.guilds
+-                    }
++                    local
+ 
+                 Server_DeleteInviteLink guildId inviteLinkId ->
+-                    { local
+-                        | guilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.removeInvite inviteLinkId)
+-                                local.guilds
+-                    }
++                    local
+ 
+                 Server_MemberJoined time userId guildId user ->
+                     let
+@@ -6309,150 +5467,40 @@
+                     memberTyping time userId guildOrDmId threadRoute local
+ 
+                 Server_DiscordGuildMemberTyping time userId guildId channelId threadRoute ->
+-                    discordGuildMemberTyping time userId guildId channelId threadRoute local
++                    local
+ 
+                 Server_DiscordDmMemberTyping time userId channelId ->
+-                    discordDmMemberTyping time userId channelId local
++                    local
+ 
+                 Server_AddReactionEmoji userId guildOrDmId messageIndex emoji ->
+                     addReactionEmoji userId (GuildOrDmId guildOrDmId) messageIndex emoji local
+ 
+                 Server_CallRecordingStarted guildOrDmId messageId startedAt participants ->
+-                    case guildOrDmId of
+-                        GuildOrDmId_Guild { guildId, channelId } ->
+-                            { local
+-                                | guilds =
+-                                    SeqDict.updateIfExists
+-                                        guildId
+-                                        (LocalState.updateChannel
+-                                            (LocalState.startCallRecordingFrontend messageId startedAt participants)
+-                                            channelId
+-                                        )
+-                                        local.guilds
+-                            }
+-
+-                        GuildOrDmId_Dm { otherUserId } ->
+-                            { local
+-                                | dmChannels =
+-                                    SeqDict.updateIfExists
+-                                        otherUserId
+-                                        (LocalState.startCallRecordingFrontend messageId startedAt participants)
+-                                        local.dmChannels
+-                            }
++                    local
+ 
+                 Server_CallRecordingUploadProgress guildOrDmId messageId file ->
+-                    case guildOrDmId of
+-                        GuildOrDmId_Guild { guildId, channelId } ->
+-                            { local
+-                                | guilds =
+-                                    SeqDict.updateIfExists
+-                                        guildId
+-                                        (LocalState.updateChannel
+-                                            (LocalState.callRecordingUploadProgressFrontend messageId file)
+-                                            channelId
+-                                        )
+-                                        local.guilds
+-                            }
+-
+-                        GuildOrDmId_Dm { otherUserId } ->
+-                            { local
+-                                | dmChannels =
+-                                    SeqDict.updateIfExists
+-                                        otherUserId
+-                                        (LocalState.callRecordingUploadProgressFrontend messageId file)
+-                                        local.dmChannels
+-                            }
++                    local
+ 
+                 Server_CallRecordingUploadFinished guildOrDmId messageId userId ->
+-                    case guildOrDmId of
+-                        GuildOrDmId_Guild { guildId, channelId } ->
+-                            { local
+-                                | guilds =
+-                                    SeqDict.updateIfExists
+-                                        guildId
+-                                        (LocalState.updateChannel
+-                                            (LocalState.finishedUploadingCallRecordingFrontend messageId userId)
+-                                            channelId
+-                                        )
+-                                        local.guilds
+-                            }
+-
+-                        GuildOrDmId_Dm { otherUserId } ->
+-                            { local
+-                                | dmChannels =
+-                                    SeqDict.updateIfExists
+-                                        otherUserId
+-                                        (LocalState.finishedUploadingCallRecordingFrontend messageId userId)
+-                                        local.dmChannels
+-                            }
++                    local
+ 
+                 Server_CallRecordingZipBuilt guildOrDmId messageId zip ->
+-                    case guildOrDmId of
+-                        GuildOrDmId_Guild { guildId, channelId } ->
+-                            { local
+-                                | guilds =
+-                                    SeqDict.updateIfExists
+-                                        guildId
+-                                        (LocalState.updateChannel
+-                                            (LocalState.callRecordingZipBuiltFrontend messageId zip)
+-                                            channelId
+-                                        )
+-                                        local.guilds
+-                            }
+-
+-                        GuildOrDmId_Dm { otherUserId } ->
+-                            { local
+-                                | dmChannels =
+-                                    SeqDict.updateIfExists
+-                                        otherUserId
+-                                        (LocalState.callRecordingZipBuiltFrontend messageId zip)
+-                                        local.dmChannels
+-                            }
++                    local
+ 
+                 Server_RemoveReactionEmoji userId guildOrDmId messageIndex emoji ->
+                     removeReactionEmoji userId (GuildOrDmId guildOrDmId) messageIndex emoji local
+ 
+                 Server_DiscordAddReactionGuildEmoji userId guildId channelId threadRoute emoji ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.updateChannel
+-                                    (LocalState.addReactionEmojiFrontend emoji userId threadRoute)
+-                                    channelId
+-                                )
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordAddReactionDmEmoji userId channelId messageId emoji ->
+-                    { local
+-                        | discordDmChannels =
+-                            SeqDict.updateIfExists
+-                                channelId
+-                                (LocalState.addReactionEmojiFrontendHelper emoji userId messageId)
+-                                local.discordDmChannels
+-                    }
++                    local
+ 
+                 Server_DiscordRemoveReactionGuildEmoji userId guildId channelId threadRoute emoji ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.updateChannel
+-                                    (LocalState.removeReactionEmojiFrontend emoji userId threadRoute)
+-                                    channelId
+-                                )
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordRemoveReactionDmEmoji userId channelId messageId emoji ->
+-                    { local
+-                        | discordDmChannels =
+-                            SeqDict.updateIfExists
+-                                channelId
+-                                (LocalState.removeReactionEmojiFrontendHelper emoji userId messageId)
+-                                local.discordDmChannels
+-                    }
++                    local
+ 
+                 Server_SendEditMessage time userId guildOrDmId threadRoute newContent attachedFiles ->
+                     case guildOrDmId of
+@@ -6498,48 +5546,10 @@
+                             }
+ 
+                 Server_DiscordSendEditGuildMessage time editedBy guildId channelId threadRoute newContent attachedFiles ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild ->
+-                                    LocalState.updateChannel
+-                                        (\channel ->
+-                                            LocalState.editMessageFrontendHelper
+-                                                time
+-                                                editedBy
+-                                                newContent
+-                                                attachedFiles
+-                                                threadRoute
+-                                                channel
+-                                                |> Result.withDefault channel
+-                                        )
+-                                        channelId
+-                                        { guild | lastTypedAt = LocalState.forgetEditTyping editedBy channelId threadRoute guild.lastTypedAt }
+-                                )
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordSendEditDmMessage time data messageId newContent attachedFiles ->
+-                    { local
+-                        | discordDmChannels =
+-                            SeqDict.updateIfExists
+-                                data.channelId
+-                                (\dmChannel ->
+-                                    LocalState.editMessageFrontendHelperNoThread
+-                                        time
+-                                        data.currentUserId
+-                                        newContent
+-                                        attachedFiles
+-                                        messageId
+-                                        { dmChannel
+-                                            | lastTypedAt =
+-                                                LocalState.discordDmForgetEditTyping data.currentUserId messageId dmChannel.lastTypedAt
+-                                        }
+-                                        |> Result.withDefault dmChannel
+-                                )
+-                                local.discordDmChannels
+-                    }
++                    local
+ 
+                 Server_MemberEditTyping time userId guildOrDmId messageIndex ->
+                     memberEditTyping time userId guildOrDmId messageIndex local
+@@ -6548,31 +5558,13 @@
+                     deleteMessage guildOrDmId messageIndex local
+ 
+                 Server_DiscordDeleteGuildMessage guildId channelId threadRoute ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.deleteMessageFrontend channelId threadRoute)
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordForumPostDeleted guildId forumId messageId ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.deleteForumPostFrontend forumId messageId)
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordDeleteDmMessage channelId messageId ->
+-                    { local
+-                        | discordDmChannels =
+-                            SeqDict.updateIfExists
+-                                channelId
+-                                (LocalState.deleteMessageFrontendNoThread messageId)
+-                                local.discordDmChannels
+-                    }
++                    local
+ 
+                 Server_SetName userId name ->
+                     let
+@@ -6629,7 +5621,7 @@
+                     }
+ 
+                 Server_PushNotificationsReset publicVapidKey ->
+-                    { local | publicVapidKey = publicVapidKey }
++                    local
+ 
+                 Server_SetGuildNotificationLevel guildId notificationLevel ->
+                     let
+@@ -6644,43 +5636,13 @@
+                     }
+ 
+                 Server_SetDiscordGuildNotificationLevel guildId notificationLevel ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | user = User.setDiscordGuildNotificationLevel guildId notificationLevel localUser.user
+-                            }
+-                    }
++                    local
+ 
+                 Server_SetSlackWorkspaceNotificationLevel teamId notificationLevel ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | user = User.setSlackWorkspaceNotificationLevel teamId notificationLevel localUser.user
+-                            }
+-                    }
++                    local
+ 
+                 Server_PushNotificationFailed subscribeData error ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        session : UserSession
+-                        session =
+-                            localUser.session
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser | session = { session | pushSubscription = SubscriptionError subscribeData error } }
+-                    }
++                    local
+ 
+                 Server_NewSession sessionId session ->
+                     { local | otherSessions = SeqDict.insert sessionId session local.otherSessions }
+@@ -6729,400 +5691,70 @@
+                     }
+ 
+                 Server_TextEditor serverChange2 ->
+-                    { local | textEditor = TextEditor.changeUpdate serverChange2 local.textEditor }
++                    local
+ 
+                 Server_LinkDiscordUser userId user ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | discordUsers =
+-                                    LinkedAndOtherDiscordUsers.addLinkedUser userId user localUser.discordUsers
+-                            }
+-                    }
++                    local
+ 
+                 Server_Slack_UnlinkUser slackUserId ->
+-                    unlinkSlackUser slackUserId local
++                    local
+ 
+                 Server_Slack_UserLoaded slackUserId user ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local | localUser = { localUser | slackUsers = SeqDict.insert slackUserId user localUser.slackUsers } }
++                    local
+ 
+                 Server_Slack_WorkspaceRenamed teamId name ->
+-                    { local
+-                        | slackWorkspaces =
+-                            SeqDict.updateIfExists teamId (\workspace -> { workspace | name = name }) local.slackWorkspaces
+-                    }
++                    local
+ 
+                 Server_Slack_GotMessageEmbed guildOrDmId threadRouteWithMessage result ->
+-                    let
+-                        addEmbed :
+-                            { a
+-                                | messages : MessageArray ChannelMessageId (Slack.Id Slack.UserId) (Slack.Id Slack.ChannelId)
+-                                , threads : SeqDict (Id ChannelMessageId) SlackFrontendThread
+-                            }
+-                            ->
+-                                { a
+-                                    | messages : MessageArray ChannelMessageId (Slack.Id Slack.UserId) (Slack.Id Slack.ChannelId)
+-                                    , threads : SeqDict (Id ChannelMessageId) SlackFrontendThread
+-                                }
+-                        addEmbed channel =
+-                            case threadRouteWithMessage of
+-                                NoThreadWithMessage messageId ->
+-                                    LocalState.addEmbedFrontend messageId result channel
+-
+-                                ViewThreadWithMessage threadId messageId ->
+-                                    { channel
+-                                        | threads =
+-                                            SeqDict.updateIfExists threadId (LocalState.addEmbedFrontend messageId result) channel.threads
+-                                    }
+-                    in
+-                    case guildOrDmId of
+-                        SlackGuildOrDmId_Workspace { teamId, channelId } ->
+-                            { local
+-                                | slackWorkspaces =
+-                                    SeqDict.updateIfExists teamId (LocalState.updateChannel addEmbed channelId) local.slackWorkspaces
+-                            }
+-
+-                        SlackGuildOrDmId_Dm { channelId } ->
+-                            { local | slackDmChannels = SeqDict.updateIfExists channelId addEmbed local.slackDmChannels }
++                    local
+ 
+                 Server_Slack_NeedsAuthAgain slackUserId ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local | localUser = { localUser | slackUsersNeedingAuth = SeqSet.insert slackUserId localUser.slackUsersNeedingAuth } }
++                    local
+ 
+                 Server_Slack_ChannelRenamed teamId channelId name ->
+-                    { local
+-                        | slackWorkspaces =
+-                            SeqDict.updateIfExists
+-                                teamId
+-                                (\workspace ->
+-                                    { workspace
+-                                        | channels =
+-                                            SeqDict.updateIfExists channelId (\channel -> { channel | name = name }) workspace.channels
+-                                    }
+-                                )
+-                                local.slackWorkspaces
+-                    }
++                    local
+ 
+                 Server_Slack_LinkedUserLoaded slackUserId teamId data ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        existingChannels : SeqDict (Slack.Id Slack.ChannelId) SlackFrontendChannel
+-                        existingChannels =
+-                            case SeqDict.get teamId local.slackWorkspaces of
+-                                Just workspace ->
+-                                    workspace.channels
+-
+-                                Nothing ->
+-                                    SeqDict.empty
+-
+-                        newChannels : List (Slack.Id Slack.ChannelId)
+-                        newChannels =
+-                            case SeqDict.get teamId data.workspaces of
+-                                Just workspace ->
+-                                    SeqDict.keys workspace.channels
+-                                        |> List.filter (\channelId -> not (SeqDict.member channelId existingChannels))
+-
+-                                Nothing ->
+-                                    []
+-
+-                        newDmChannels : List (Slack.Id Slack.DmChannelId)
+-                        newDmChannels =
+-                            if data.markNewDmsAsViewed then
+-                                SeqDict.toList data.dmChannels
+-                                    |> List.filterMap
+-                                        (\( channelId, dmChannel ) ->
+-                                            if dmChannel.teamId == teamId && not (SeqDict.member channelId local.slackDmChannels) then
+-                                                Just channelId
+-
+-                                            else
+-                                                Nothing
+-                                        )
+-
+-                            else
+-                                []
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | linkedSlackUsers = SeqDict.insert slackUserId teamId localUser.linkedSlackUsers
+-                                , slackUsersNeedingAuth = SeqSet.remove slackUserId localUser.slackUsersNeedingAuth
+-                                , slackUsers = SeqDict.union data.users localUser.slackUsers
+-                                , customEmojis = SeqDict.union data.customEmojis localUser.customEmojis
+-                                , user = User.addNewCustomEmojis data.customEmojis localUser.user
+-                            }
+-                        , slackWorkspaces = SeqDict.union data.workspaces local.slackWorkspaces
+-                        , slackDmChannels = SeqDict.union data.dmChannels local.slackDmChannels
+-                    }
+-                        |> markNewSlackConversationsAsViewed slackUserId teamId newChannels newDmChannels
++                    local
+ 
+                 Server_Slack_CustomEmojisLoaded customEmojis ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local | localUser = { localUser | customEmojis = SeqDict.union customEmojis localUser.customEmojis } }
++                    local
+ 
+                 Server_Slack_CustomEmojiAdded teamId customEmojiId customEmoji ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-
+-                        user : FrontendCurrentUser
+-                        user =
+-                            localUser.user
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | customEmojis = SeqDict.insert customEmojiId customEmoji localUser.customEmojis
+-                                , user = { user | availableCustomEmojis = SeqSet.insert customEmojiId user.availableCustomEmojis }
+-                            }
+-                        , slackWorkspaces =
+-                            SeqDict.updateIfExists
+-                                teamId
+-                                (\workspace -> { workspace | customEmojis = SeqSet.insert customEmojiId workspace.customEmojis })
+-                                local.slackWorkspaces
+-                    }
++                    local
+ 
+                 Server_UnlinkDiscordUser userId ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser | discordUsers = LinkedAndOtherDiscordUsers.unlinkUser userId localUser.discordUsers }
+-                    }
++                    local
+ 
+                 Server_DiscordChannelCreated guildId channelId isForum channelName topic permissionOverwrites position parentId ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild ->
+-                                    { guild
+-                                        | channels =
+-                                            SeqDict.update
+-                                                channelId
+-                                                (\maybeChannel ->
+-                                                    case maybeChannel of
+-                                                        Just channel ->
+-                                                            { channel
+-                                                                | name = channelName
+-                                                                , description =
+-                                                                    LocalState.discordTopicToDescription
+-                                                                        topic
+-                                                                        ChannelDescription.empty
+-                                                                , isForum = isForum
+-                                                                , permissionOverwrites = permissionOverwrites
+-                                                                , position = position
+-                                                                , parentId = parentId
+-                                                            }
+-                                                                |> Just
+-
+-                                                        Nothing ->
+-                                                            { name = channelName
+-                                                            , description =
+-                                                                LocalState.discordTopicToDescription
+-                                                                    topic
+-                                                                    ChannelDescription.empty
+-                                                            , isForum = isForum
+-                                                            , messages = MessageArray.empty
+-                                                            , visibleMessages = VisibleMessages.empty
+-                                                            , threads = SeqDict.empty
+-                                                            , dateDividerDrawings = SeqDict.empty
+-                                                            , permissionOverwrites = permissionOverwrites
+-                                                            , position = position
+-                                                            , parentId = parentId
+-                                                            }
+-                                                                |> Just
+-                                                )
+-                                                guild.channels
+-                                    }
+-                                )
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordDmChannelCreated channelId members ->
+-                    { local
+-                        | discordDmChannels =
+-                            SeqDict.update
+-                                channelId
+-                                (\maybeChannel ->
+-                                    case maybeChannel of
+-                                        Just _ ->
+-                                            maybeChannel
+-
+-                                        Nothing ->
+-                                            { messages = MessageArray.empty
+-                                            , visibleMessages = VisibleMessages.empty
+-                                            , lastTypedAt = SeqDict.empty
+-                                            , members = members
+-                                            , dateDividerDrawings = SeqDict.empty
+-                                            }
+-                                                |> Just
+-                                )
+-                                local.discordDmChannels
+-                    }
++                    local
+ 
+                 Server_DiscordDmChannelRecipientRemoved channelId removedUserId ->
+-                    { local
+-                        | discordDmChannels =
+-                            SeqDict.update
+-                                channelId
+-                                (\maybe ->
+-                                    case maybe of
+-                                        Just channel ->
+-                                            case NonemptyDict.remove removedUserId channel.members |> NonemptyDict.fromSeqDict of
+-                                                Just members ->
+-                                                    Just { channel | members = members }
+-
+-                                                Nothing ->
+-                                                    Just channel
+-
+-                                        Nothing ->
+-                                            Nothing
+-                                )
+-                                local.discordDmChannels
+-                    }
++                    local
+ 
+                 Server_DiscordNeedsAuthAgain userId ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | discordUsers =
+-                                    LinkedAndOtherDiscordUsers.updateLinkedUser
+-                                        userId
+-                                        (\user -> { user | needsAuthAgain = True })
+-                                        localUser.discordUsers
+-                            }
+-                    }
++                    local
+ 
+                 Server_DiscordUserLoadingDataIsDone discordUserId result ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    case result of
+-                        Ok data ->
+-                            let
+-                                local2 : LocalState
+-                                local2 =
+-                                    { local
+-                                        | localUser =
+-                                            { localUser
+-                                                | discordUsers =
+-                                                    SeqDict.foldl LinkedAndOtherDiscordUsers.addOtherUser localUser.discordUsers data.discordUsers
+-                                                        |> LinkedAndOtherDiscordUsers.updateLinkedUser
+-                                                            discordUserId
+-                                                            (\user -> { user | isLoadingData = DiscordUserLoadedSuccessfully })
+-                                            }
+-                                        , discordGuilds = SeqDict.foldl SeqDict.insert local.discordGuilds data.discordGuilds
+-                                        , discordDmChannels = SeqDict.foldl SeqDict.insert local.discordDmChannels data.discordDms
+-                                    }
+-                            in
+-                            if data.markEverythingAsViewed then
+-                                markDiscordDataAsViewed discordUserId local2
+-
+-                            else
+-                                local2
+-
+-                        Err time ->
+-                            { local
+-                                | localUser =
+-                                    { localUser
+-                                        | discordUsers =
+-                                            LinkedAndOtherDiscordUsers.updateLinkedUser
+-                                                discordUserId
+-                                                (\user -> { user | isLoadingData = DiscordUserLoadingFailed time })
+-                                                localUser.discordUsers
+-                                    }
+-                            }
++                    local
+ 
+                 Server_StartReloadingDiscordUser time discordUserId ->
+-                    startReloadingDiscordUser time discordUserId local
++                    local
+ 
+                 Server_LoadingDiscordChannelChanged userIdToLoadWith maybeLoading ->
+-                    case local.adminData of
+-                        IsAdmin adminData ->
+-                            { local
+-                                | adminData =
+-                                    { adminData
+-                                        | loadingDiscordChannels =
+-                                            case maybeLoading of
+-                                                Just loading ->
+-                                                    SeqDict.insert userIdToLoadWith loading adminData.loadingDiscordChannels
+-
+-                                                Nothing ->
+-                                                    SeqDict.remove userIdToLoadWith adminData.loadingDiscordChannels
+-                                    }
+-                                        |> IsAdmin
+-                            }
+-
+-                        IsAdminButDataNotLoaded ->
+-                            local
+-
+-                        IsNotAdmin ->
+-                            local
++                    local
+ 
+                 Server_LoadAdminData adminData ->
+-                    { local | adminData = initAdminData adminData |> IsAdmin }
++                    local
+ 
+                 Server_BackupGenerated backup ->
+-                    { local
+-                        | adminData =
+-                            case local.adminData of
+-                                IsAdmin adminData ->
+-                                    IsAdmin { adminData | lastBackup = Just backup }
+-
+-                                IsAdminButDataNotLoaded ->
+-                                    local.adminData
+-
+-                                IsNotAdmin ->
+-                                    local.adminData
+-                    }
++                    local
+ 
+                 Server_NewLog time log ->
+-                    { local
+-                        | adminData =
+-                            case local.adminData of
+-                                IsAdmin adminData ->
+-                                    IsAdmin
+-                                        { adminData
+-                                            | logs =
+-                                                Pagination.addItem
+-                                                    { time = time, log = log }
+-                                                    adminData.logs
+-                                        }
+-
+-                                IsAdminButDataNotLoaded ->
+-                                    local.adminData
+-
+-                                IsNotAdmin ->
+-                                    local.adminData
+-                    }
++                    local
+ 
+                 Server_GotGuildMessageEmbed guildId channelId threadRouteWithMessage result ->
+                     case LocalState.getGuildAndChannel { guildId = guildId, channelId = channelId } local of
+@@ -7183,480 +5815,124 @@
+                             local
+ 
+                 Server_GotDiscordGuildMessageEmbed guildId channelId threadRouteWithMessage result ->
+-                    case LocalState.getDiscordGuildAndChannel guildId channelId local of
+-                        Just ( guild, channel ) ->
+-                            { local
+-                                | discordGuilds =
+-                                    SeqDict.insert
+-                                        guildId
+-                                        { guild
+-                                            | channels =
+-                                                SeqDict.insert
+-                                                    channelId
+-                                                    (case threadRouteWithMessage of
+-                                                        NoThreadWithMessage messageId ->
+-                                                            LocalState.addEmbedFrontend messageId result channel
+-
+-                                                        ViewThreadWithMessage threadId messageId ->
+-                                                            { channel
+-                                                                | threads =
+-                                                                    SeqDict.updateIfExists
+-                                                                        threadId
+-                                                                        (LocalState.addEmbedFrontend messageId result)
+-                                                                        channel.threads
+-                                                            }
+-                                                    )
+-                                                    guild.channels
+-                                        }
+-                                        local.discordGuilds
+-                            }
+-
+-                        Nothing ->
+-                            local
++                    local
+ 
+                 Server_GotDiscordDmMessageEmbed channelId messageId result ->
+-                    case SeqDict.get channelId local.discordDmChannels of
+-                        Just channel ->
+-                            { local
+-                                | discordDmChannels =
+-                                    SeqDict.insert
+-                                        channelId
+-                                        (LocalState.addEmbedFrontend messageId result channel)
+-                                        local.discordDmChannels
+-                            }
+-
+-                        Nothing ->
+-                            local
++                    local
+ 
+                 Server_DiscordGuildJoinedOrCreated discordUserId guildId guild ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.update
+-                                guildId
+-                                (\maybe ->
+-                                    case maybe of
+-                                        Just _ ->
+-                                            maybe
+-
+-                                        Nothing ->
+-                                            Just guild
+-                                )
+-                                local.discordGuilds
+-                        , localUser =
+-                            { localUser
+-                                | user =
+-                                    LocalState.markAllDiscordChannelsAndThreadsAsViewedFrontend
+-                                        discordUserId
+-                                        guildId
+-                                        guild
+-                                        localUser.user
+-                            }
+-                    }
++                    local
+ 
+                 Server_DiscordGuildLeftOrDeleted discordUserId guildId ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.update
+-                                guildId
+-                                (\maybe ->
+-                                    case maybe of
+-                                        Just guild ->
+-                                            case MembersAndOwner.isMember discordUserId guild.membersAndOwner of
+-                                                MembersAndOwner.IsOwner ->
+-                                                    -- The owner of a guild can't leave it, so the
+-                                                    -- guild must have been deleted.
+-                                                    Nothing
+-
+-                                                _ ->
+-                                                    let
+-                                                        guild2 : DiscordFrontendGuild
+-                                                        guild2 =
+-                                                            { guild
+-                                                                | membersAndOwner =
+-                                                                    MembersAndOwner.removeMember
+-                                                                        discordUserId
+-                                                                        guild.membersAndOwner
+-                                                            }
+-                                                    in
+-                                                    if
+-                                                        LocalState.canViewDiscordGuild
+-                                                            (LinkedAndOtherDiscordUsers.linkedUsers local.localUser.discordUsers)
+-                                                            guild2.membersAndOwner
+-                                                    then
+-                                                        Just guild2
+-
+-                                                    else
+-                                                        Nothing
+-
+-                                        Nothing ->
+-                                            Nothing
+-                                )
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordUpdateChannel guildId channelId name topic permissionOverwrites position parentId ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (LocalState.updateChannel
+-                                    (\channel ->
+-                                        { channel
+-                                            | name =
+-                                                case name of
+-                                                    Discord.Included (Just name2) ->
+-                                                        ChannelName.fromStringLossy name2
+-
+-                                                    _ ->
+-                                                        channel.name
+-                                            , description =
+-                                                LocalState.discordTopicToDescription topic channel.description
+-                                            , permissionOverwrites = permissionOverwrites
+-                                            , position = position
+-                                            , parentId = parentId
+-                                        }
+-                                    )
+-                                    channelId
+-                                )
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordChannelDeleted guildId channelId ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild -> { guild | channels = SeqDict.remove channelId guild.channels })
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordUpdateCategory guildId categoryId category ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild -> { guild | categories = SeqDict.insert categoryId category guild.categories })
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordCategoryDeleted guildId categoryId ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild -> { guild | categories = SeqDict.remove categoryId guild.categories })
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordUpdateGuild guildId name icon roles ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild -> { guild | name = name, icon = icon, roles = roles })
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordUpdateRole guildId roleId role ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild -> { guild | roles = SeqDict.insert roleId role guild.roles })
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordUpdateGuildCustomEmojis guildId customEmojis ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild -> { guild | customEmojis = customEmojis })
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_UpdateDiscordMembers guildId members ->
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild -> { guild | membersAndOwner = members })
+-                                local.discordGuilds
+-                    }
++                    local
+ 
+                 Server_DiscordGuildMemberJoined time guildId channelId userJoinedId name color ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | discordGuilds =
+-                            SeqDict.updateIfExists
+-                                guildId
+-                                (\guild ->
+-                                    { guild
+-                                        | membersAndOwner =
+-                                            MembersAndOwner.addMember
+-                                                userJoinedId
+-                                                { joinedAt = Just time, roles = SeqSet.empty }
+-                                                guild.membersAndOwner
+-                                                |> Result.withDefault guild.membersAndOwner
+-                                        , channels =
+-                                            SeqDict.updateIfExists
+-                                                channelId
+-                                                (LocalState.createChannelMessageFrontend
+-                                                    (UserJoinedMessage
+-                                                        time
+-                                                        userJoinedId
+-                                                        SeqDict.empty
+-                                                        Drawing.emptyDrawing
+-                                                    )
+-                                                )
+-                                                guild.channels
+-                                    }
+-                                )
+-                                local.discordGuilds
+-                        , localUser =
+-                            { localUser
+-                                | discordUsers =
+-                                    LinkedAndOtherDiscordUsers.updateOtherUser
+-                                        userJoinedId
+-                                        (\maybe ->
+-                                            case maybe of
+-                                                Just user ->
+-                                                    { user | name = name }
+-
+-                                                Nothing ->
+-                                                    { name = name, icon = Nothing, color = color }
+-                                        )
+-                                        localUser.discordUsers
+-                            }
+-                    }
++                    local
+ 
+                 Server_LinkedDiscordUserStickersLoaded newStickers ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | stickers = SeqDict.union newStickers localUser.stickers
+-                                , user = User.addNewStickers newStickers localUser.user
+-                            }
+-                    }
++                    local
+ 
+                 Server_LinkedDiscordUserCustomEmojisLoaded newCustomEmojis ->
+-                    let
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | customEmojis = SeqDict.union newCustomEmojis localUser.customEmojis
+-                                , user = User.addNewCustomEmojis newCustomEmojis localUser.user
+-                            }
+-                    }
++                    local
+ 
+                 Server_VoiceChatChange voiceChatChange ->
+-                    let
+-                        calls : Call.Local
+-                        calls =
+-                            local.calls
+-                    in
+-                    case voiceChatChange of
+-                        Call.Server_YouJoined time roomId ->
+-                            joinCallHelper
+-                                local.localUser.session.userId
+-                                time
+-                                ((calls.currentRoom == Just roomId) || SeqDict.member roomId calls.voiceChats)
+-                                roomId
+-                                { calls | currentRoom = Just roomId }
+-                                local
+-
+-                        Call.Server_OtherJoined time { roomId, otherClientId } remoteCallData ->
+-                            joinCallHelper
+-                                (Tuple.first otherClientId)
+-                                time
+-                                ((calls.currentRoom == Just roomId) || SeqDict.member roomId calls.voiceChats)
+-                                roomId
+-                                { calls
+-                                    | voiceChats =
+-                                        SeqDictHelper.addToDict
+-                                            roomId
+-                                            otherClientId
+-                                            remoteCallData
+-                                            calls.voiceChats
+-                                }
+-                                local
+-
+-                        Call.Server_Left time connectionId ->
+-                            otherUserLeaveCall time connectionId local
+-
+-                        Call.Server_SetRemoteCallData connectionId remoteCallData ->
+-                            { local
+-                                | calls =
+-                                    { calls
+-                                        | voiceChats =
+-                                            SeqDict.updateIfExists
+-                                                connectionId.roomId
+-                                                (NonemptyDict.insert connectionId.otherClientId remoteCallData)
+-                                                calls.voiceChats
+-                                    }
+-                            }
+-
+-                        Call.Server_RecordingChanged callId maybeStatus ->
+-                            { local
+-                                | calls =
+-                                    { calls
+-                                        | recordings =
+-                                            case maybeStatus of
+-                                                Just status ->
+-                                                    SeqDict.insert callId status calls.recordings
+-
+-                                                Nothing ->
+-                                                    SeqDict.remove callId calls.recordings
+-                                    }
+-                            }
++                    local
+ 
+                 Server_Game changeBy guildOrDmId gameChange ->
+-                    gameChangeUpdate changeBy guildOrDmId gameChange local
++                    local
+ 
+                 Server_Drawing changeBy guildOrDmId threadRoute drawingChange ->
+-                    LocalState.drawingHandleChangeFrontend guildOrDmId threadRoute changeBy drawingChange local
++                    local
+ 
+                 Server_SetMuteChannel guildId channelId isMuted ->
+-                    setMuteChannel guildId channelId isMuted local
++                    local
+ 
+                 Server_SetMuteThread guildId channelId threadId isMuted ->
+-                    setMuteThread guildId channelId threadId isMuted local
++                    local
+ 
+                 Server_SetMuteDiscordChannel guildId channelId isMuted ->
+-                    setMuteDiscordChannel guildId channelId isMuted local
++                    local
+ 
+                 Server_SetMuteDiscordThread guildId channelId threadId isMuted ->
+-                    setMuteDiscordThread guildId channelId threadId isMuted local
++                    local
+ 
+                 Server_SetMuteGuild guildId isMuted ->
+-                    setMuteGuild guildId isMuted local
++                    local
+ 
+                 Server_SetGuildOrder guildOrder ->
+-                    setGuildOrder guildOrder local
++                    local
+ 
+                 Server_SetMuteDiscordGuild guildId isMuted ->
+-                    setMuteDiscordGuild guildId isMuted local
++                    local
+ 
+                 Server_SetMuteSlackWorkspace teamId isMuted ->
+-                    setMuteSlackWorkspace teamId isMuted local
++                    local
+ 
+                 Server_SetMuteSlackChannel teamId channelId isMuted ->
+-                    setMuteSlackChannel teamId channelId isMuted local
++                    local
+ 
+                 Server_SetMuteSlackThread teamId channelId threadId isMuted ->
+-                    setMuteSlackThread teamId channelId threadId isMuted local
++                    local
+ 
+                 Server_SetMuteDiscordDm channelId isMuted ->
+-                    updateMuteSettings (MuteSettings.setMuteDiscordDm channelId isMuted) local
++                    local
+ 
+                 Server_SetMuteSlackDm channelId isMuted ->
+-                    updateMuteSettings (MuteSettings.setMuteSlackDm channelId isMuted) local
++                    local
+ 
+                 Server_SetMuteSlackDmThread channelId threadId isMuted ->
+-                    updateMuteSettings (MuteSettings.setMuteSlackDmThread channelId threadId isMuted) local
++                    local
+ 
+                 Server_E2eeRequested id requestedBy ->
+-                    LocalState.setDmE2ee id (DmChannel.E2eeRequestedBy requestedBy) local
++                    local
+ 
+                 Server_E2eeRequestCancelled id ->
+-                    LocalState.setDmE2ee id (DmChannel.E2eeDisabled Nothing) local
++                    local
+ 
+                 Server_E2eeRequestDeclined id declinedBy ->
+-                    LocalState.setDmE2ee id (DmChannel.E2eeDeclinedBy declinedBy) local
++                    local
+ 
+                 Server_DisableE2ee disabledAt disabledBy id ->
+-                    LocalState.setDmE2ee id (DmChannel.E2eeDisabled (Just ( disabledBy, disabledAt ))) local
++                    local
+ 
+                 Server_SetPublicKey userId publicKey ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | otherUsers =
+-                                    SeqDict.updateIfExists
+-                                        userId
+-                                        (\otherUser -> { otherUser | publicKey = Just publicKey })
+-                                        localUser.otherUsers
+-                            }
+-                    }
++                    local
+ 
+                 Server_E2eeAccepted id time ->
+-                    LocalState.setDmE2ee
+-                        id
+-                        (DmChannel.E2eeEnabled
+-                            { enabledAt = time
+-                            , requestedBy = ( local.localUser.session.userId, local.localUser.session.sessionIdHash )
+-                            }
+-                        )
+-                        local
++                    local
+ 
+                 Server_SendEncryptedMessage { senderId, sender, sentAt, id, fileHashes, content, threadRoute, repliedToData } ->
+-                    handleServerSendDmMessage
+-                        id
+-                        (frontendDmChannel id local |> addRepliedToData threadRoute repliedToData)
+-                        senderId
+-                        sender
+-                        -- TODO, solve stickers
+-                        SeqDict.empty
+-                        (\repliedTo ->
+-                            Message.encryptedUserTextMessageFrontend sentAt senderId fileHashes content repliedTo
+-                        )
+-                        (\maybeReplyTo ->
+-                            Message.encryptedUserTextMessageFrontend sentAt senderId fileHashes content (Message.maybeToReply maybeReplyTo)
+-                        )
+-                        threadRoute
+-                        local
++                    local
+ 
+                 Server_SendEncryptedEditMessage editedAt editedBy id threadRoute fileHashes content ->
+-                    editEncryptedDmMessage
+-                        editedAt
+-                        editedBy
+-                        id.otherUserId
+-                        threadRoute
+-                        fileHashes
+-                        content
+-                        local
++                    local
+ 
+                 Server_DiscordAvatarsLoaded discordUserId discordUser ->
+-                    let
+-                        localUser : LocalUser
+-                        localUser =
+-                            local.localUser
+-                    in
+-                    { local
+-                        | localUser =
+-                            { localUser
+-                                | discordUsers =
+-                                    LinkedAndOtherDiscordUsers.addOtherUser
+-                                        discordUserId
+-                                        discordUser
+-                                        localUser.discordUsers
+-                                        |> LinkedAndOtherDiscordUsers.updateLinkedUser
+-                                            discordUserId
+-                                            (\linkedUser ->
+-                                                { linkedUser | name = discordUser.name, icon = discordUser.icon }
+-                                            )
+-                            }
+-                    }
+-
++                    local
+ 
+ callStartedMessage : Time.Posix -> Id UserId -> Message ChannelMessageId (Id UserId) (Id ChannelId)
+ callStartedMessage time startedBy =
+@@ -9585,7 +7861,7 @@
+ 
+                                                     EncryptedUserTextMessage_NoReply data ->
+                                                         case
+-                                                            ( SeqDict.get (Encryption.hash data.content) local.localUser.decryptedMessages
++                                                            ( SeqDict.get (Encryption.hash data.content) SeqDict.empty
+                                                             , local.localUser.session.userId == data.createdBy
+                                                             )
+                                                         of
+@@ -10239,7 +8515,7 @@
+                                 | decryptedMessages =
+                                     List.foldl
+                                         (\( bytesHash, result ) dict -> SeqDict.insert bytesHash result dict)
+-                                        localUser.decryptedMessages
++                                        SeqDict.empty
+                                         decrypted
+                             }
+                     }
+@@ -10557,15 +8833,8 @@
+     )
+ 
+ 
+-loginDataToLocalState :
+-    Ports.StartupData
+-    -> SeqDict BytesHash (Result () (MessageContent (Id UserId) (Id ChannelId)))
+-    -> PeerToPeer.Model
+-    -> List EncryptedBacklog
+-    -> Maybe CachedEmojiData
+-    -> LoginData
+-    -> LocalState
+-loginDataToLocalState startupData decrypted peerToPeer encryptionBacklog emojiData loginData =
++loginDataToLocalState : Time.Zone -> UserAgent.UserAgent -> LoginData -> LocalState
++loginDataToLocalState timezone userAgent loginData =
+     { adminData =
+         case loginData.adminData of
+             IsAdminLoginData adminData ->
+@@ -10592,35 +8861,14 @@
+         , slackUsers = loginData.slackUsers
+         , linkedSlackUsers = loginData.linkedSlackUsers
+         , slackUsersNeedingAuth = loginData.slackUsersNeedingAuth
+-        , timezone = startupData.timezone
+-        , userAgent = startupData.userAgent
+-        , devicePixelRatio = startupData.devicePixelRatio
+-        , safeAreaInsetTop = startupData.safeAreaInsetTop
+-        , safeAreaInsetBottom = startupData.safeAreaInsetBottom
++        , timezone = timezone
++        , userAgent = userAgent
+         , stickers = loginData.stickers
+         , customEmojis = loginData.customEmojis
+-        , emojiData = emojiData
+-        , peerToPeer = peerToPeer
+-        , decryptedMessages =
+-            List.foldl
+-                (\backlog decrypted2 ->
+-                    case backlog of
+-                        PendingEncryption _ ->
+-                            decrypted2
+-
+-                        MissingKeys conversation ->
+-                            List.foldl
+-                                (\message decrypted3 -> SeqDict.insert (Encryption.hash message) (Err ()) decrypted3)
+-                                decrypted2
+-                                conversation.messages
+-                )
+-                decrypted
+-                encryptionBacklog
+         }
+     , otherSessions = loginData.otherSessions
+     , publicVapidKey = loginData.publicVapidKey
+     , textEditor = loginData.textEditor
+-    , calls = Call.init loginData.voiceChatPeers loginData.callRecordings
+     }
+ 
+ 
+diff -ru -x Evergreen at-chat-pristine/src/LocalState.elm atchat-work/src/LocalState.elm
+--- a/src/LocalState.elm	2026-12-23 01:18:06.222542609 +0000
++++ b/src/LocalState.elm	2026-12-23 00:58:28.677771096 +0000
+@@ -275,7 +275,6 @@
+     , otherSessions : SeqDict SessionIdHash FrontendUserSession
+     , publicVapidKey : String
+     , textEditor : TextEditor.LocalState
+-    , calls : Call.Local
+     }
+ 
+ 
+@@ -733,7 +732,7 @@
+                     localUser.timezone
+                     (User.allUsers localUser)
+                     SeqDict.empty
+-                    localUser.decryptedMessages
++                    SeqDict.empty
+                     message
+ 
+             Nothing ->
+@@ -4370,7 +4369,7 @@
+                                         |> Just
+ 
+                                 EncryptedUserTextMessage data ->
+-                                    case SeqDict.get (Encryption.hash data.content) local.localUser.decryptedMessages of
++                                    case SeqDict.get (Encryption.hash data.content) SeqDict.empty of
+                                         Just (Ok content) ->
+                                             ( { createdAt = data.createdAt
+                                               , createdBy = data.createdBy
+@@ -4416,7 +4415,7 @@
+                                         |> Just
+ 
+                                 EncryptedUserTextMessage data ->
+-                                    case SeqDict.get (Encryption.hash data.content) local.localUser.decryptedMessages of
++                                    case SeqDict.get (Encryption.hash data.content) SeqDict.empty of
+                                         Just (Ok content) ->
+                                             ( { createdAt = data.createdAt
+                                               , createdBy = data.createdBy
+diff -ru -x Evergreen at-chat-pristine/src/User.elm atchat-work/src/User.elm
+--- a/src/User.elm	2026-12-23 01:18:06.234542610 +0000
++++ b/src/User.elm	2026-12-23 00:58:28.683213401 +0000
+@@ -1005,16 +1005,8 @@
+     , -- This data is redundant as it already exists in FrontendLoading and FrontendLoaded. We need it here anyway to reduce the number of parameters passed into messageView so lazy rendering is possible.
+       timezone : Time.Zone
+     , userAgent : UserAgent
+-    , devicePixelRatio : Float
+-    , safeAreaInsetTop : Int
+-    , safeAreaInsetBottom : Int
+     , stickers : SeqDict (Id StickerId) StickerData
+     , customEmojis : SeqDict (Id CustomEmojiId) CustomEmojiData
+-    , emojiData : Maybe Emoji.CachedEmojiData
+-    , decryptedMessages : SeqDict BytesHash (Result () (MessageContent (Id UserId) (Id ChannelId)))
+-    , -- Frontend only, like decryptedMessages. The view of every message with a peer to peer
+-      -- file depends on it.
+-      peerToPeer : PeerToPeer.Model
+     }
+ 
+ 

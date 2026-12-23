@@ -12,6 +12,7 @@ app keeps such types in `<App>/Types.elm`, not in `<App>.elm`.
 -}
 
 import AsciiCollab.Types
+import AtChat.Types
 import Blogs.Types
 import Bluesky.Types
 import Calculator.Types
@@ -87,6 +88,7 @@ type UiId
     | Music Music.Types.UiId
     | Spreadsheet Spreadsheet.Types.UiId
     | Syncthing Syncthing.Types.UiId
+    | AtChat AtChat.Types.UiId
       -- A picture that can be saved, and its Save button, by the address it is shown from
       -- A web picture, which a click zooms, and its Save button (SavedPictures.saveable).
     | SaveablePicture { address : String, description : String }
@@ -134,6 +136,7 @@ type App
     | MusicApp
     | SpreadsheetApp
     | SyncthingApp
+    | AtChatApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

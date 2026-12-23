@@ -20,6 +20,8 @@ import AppList
 import AsciiCollab
 import AsciiCollab.Types
 import Async
+import AtChat
+import AtChat.Types
 import Atlas
 import Audio exposing (Audio)
 import Blogs
@@ -609,6 +611,7 @@ type alias Model =
     , music : Music.Model
     , spreadsheet : Spreadsheet.Model
     , syncthing : Syncthing.Model
+    , atChat : AtChat.Model
     }
 
 
@@ -661,6 +664,7 @@ allApps =
     , UiId.MusicApp
     , UiId.SpreadsheetApp
     , UiId.SyncthingApp
+    , UiId.AtChatApp
     ]
 
 
@@ -762,6 +766,7 @@ init =
     , music = Music.init
     , spreadsheet = Spreadsheet.init
     , syncthing = Syncthing.init
+    , atChat = AtChat.init
     }
 
 
@@ -863,6 +868,9 @@ updateHelp msg model =
                 ( asciiCollab, asciiEffects ) =
                     AsciiCollab.tick (appIsOpen UiId.AsciiCollabApp model) time model.asciiCollab
 
+                ( atChat, atChatEffects ) =
+                    AtChat.tick (appIsOpen UiId.AtChatApp model) time model.atChat
+
                 ( email, emailEffects ) =
                     Email.tick (Time.posixToMillis time) model.email
 
@@ -881,6 +889,7 @@ updateHelp msg model =
                 , time = Just time
                 , midiViewer = MidiViewer.expire time model.midiViewer
                 , asciiCollab = asciiCollab
+                , atChat = atChat
                 , email = email
                 , lichess = lichess
                 , startupSound = StartupSound.at time model.startupSound
@@ -900,6 +909,7 @@ updateHelp msg model =
               }
             , bootEffects
                 ++ asciiEffects
+                ++ atChatEffects
                 ++ emailEffects
                 ++ lichessEffects
                 ++ syncthingEffects
@@ -2062,6 +2072,14 @@ step event unnoted =
                             Nothing ->
                                 ( model, [] )
 
+                    ( UiId.AtChat AtChat.Types.MessageLink, { relativePositionToUi, ui } ) :: _ ->
+                        case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
+                            Just url ->
+                                openInWebViewer url model
+
+                            Nothing ->
+                                ( model, [] )
+
                     ( UiId.Email Email.Types.MessageLink, { relativePositionToUi, ui } ) :: _ ->
                         case Ui.linkAt (Coord.minus relativePositionToUi cursor) ui of
                             Just url ->
@@ -2578,7 +2596,14 @@ step event unnoted =
             ( { model | install = Install.statusUpdate status model.install }, [] )
 
         RandomBytes hex ->
-            AsciiCollab.gotRandomBytes hex model.asciiCollab |> Tuple.mapFirst (\a -> { model | asciiCollab = a })
+            let
+                ( asciiCollab, asciiEffects ) =
+                    AsciiCollab.gotRandomBytes hex model.asciiCollab
+
+                ( atChat, atChatEffects ) =
+                    AtChat.gotRandomBytes hex model.atChat
+            in
+            ( { model | asciiCollab = asciiCollab, atChat = atChat }, asciiEffects ++ atChatEffects )
 
         NetConfig urls ->
             ( { model
@@ -2770,6 +2795,9 @@ click model id =
 
         UiId.Syncthing appId ->
             elementApp (syncthingApp model) Clicked appId model
+
+        UiId.AtChat appId ->
+            elementApp (atChatApp model) Clicked appId model
 
         UiId.SaveablePicture source ->
             clickZoom source model
@@ -2966,6 +2994,9 @@ elementChanged elementEvent id model =
 
         UiId.Syncthing appId ->
             elementApp (syncthingApp model) elementEvent appId model
+
+        UiId.AtChat appId ->
+            elementApp (atChatApp model) elementEvent appId model
 
         UiId.SaveablePicture _ ->
             ( model, [] )
@@ -3261,6 +3292,9 @@ appOf id =
 
         UiId.Syncthing _ ->
             Just UiId.SyncthingApp
+
+        UiId.AtChat _ ->
+            Just UiId.AtChatApp
 
         UiId.SaveablePicture _ ->
             -- Any app's that shows pictures.
@@ -4558,6 +4592,21 @@ dragSelect focus mouse position model =
             dragSelectSingleLine Syncthing.textInputStyle focus mouse position model
 
         UiId.Syncthing _ ->
+            model
+
+        UiId.AtChat AtChat.Types.MessageInput ->
+            dragSelectSingleLine (AtChat.textInputStyle (appUiSize UiId.AtChatApp model)) focus mouse position model
+
+        UiId.AtChat AtChat.Types.EmailInput ->
+            dragSelectSingleLine AtChat.formInputStyle focus mouse position model
+
+        UiId.AtChat AtChat.Types.CodeInput ->
+            dragSelectSingleLine AtChat.formInputStyle focus mouse position model
+
+        UiId.AtChat AtChat.Types.NameInput ->
+            dragSelectSingleLine AtChat.formInputStyle focus mouse position model
+
+        UiId.AtChat _ ->
             model
 
         UiId.SaveablePicture _ ->
@@ -6006,6 +6055,9 @@ signalApp signal app model =
         UiId.SyncthingApp ->
             runSignal (syncthingApp model) signal model
 
+        UiId.AtChatApp ->
+            runSignal (atChatApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -7247,6 +7299,42 @@ syncthingApp _ =
     }
 
 
+atChatApp : Model -> AppWiring AtChat.Model AtChat.Types.UiId AtChat.OutMsg
+atChatApp _ =
+    { app = UiId.AtChatApp
+    , get = .atChat
+    , set = \atChat model -> { model | atChat = atChat }
+    , noOutMsg = AtChat.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                AtChat.NoOutMsg ->
+                    ( model, [] )
+
+                AtChat.Host effects ->
+                    ( model, effects )
+
+                AtChat.HostAndScroll effects ->
+                    ( { model | uiState = Ui.scrollViewportTo (UiId.AtChat AtChat.Types.MessagesViewport) 100000000 model.uiState }
+                    , effects
+                    )
+
+                AtChat.ClearDraft effects ->
+                    showText (UiId.AtChat AtChat.Types.MessageInput) "" model
+                        |> Tuple.mapFirst
+                            (\model2 -> { model2 | uiState = Ui.scrollViewportTo (UiId.AtChat AtChat.Types.MessagesViewport) 100000000 model2.uiState })
+                        |> Tuple.mapSecond (\focusEffects -> focusEffects ++ effects)
+    , handlers =
+        { onAppOpen = AtChat.onAppOpen
+        , onAppClose = AtChat.onAppClose
+        , onClick = AtChat.onClick
+        , onKey = AtChat.onKey
+        , onSlide = AtChat.onSlide
+        , onTextInput = AtChat.onTextInput
+        }
+    }
+
+
 {-| What the OS needs of an app: its name, the sizes its window can be, and a view that takes the
 size of its App.
 -}
@@ -7497,6 +7585,12 @@ appConfig app model =
             { name = "Syncthing"
             , view = \size -> Syncthing.view size model.syncthing
             , sizes = Syncthing.windowSizes
+            }
+
+        UiId.AtChatApp ->
+            { name = "at-chat"
+            , view = \size -> AtChat.view size model.utcOffsetMinutes model.atChat
+            , sizes = AtChat.windowSizes
             }
 
 
@@ -7906,22 +8000,38 @@ httpAnswered msg =
 
 
 {-| What the host says about the WebSockets: they belong to the ascii-collab app
-(AsciiCollab.elm), the only thing that opens one.
+(AsciiCollab.elm) or the at-chat app (AtChat.elm), the only things that open one.
 -}
 webSocketInput : Input -> Model -> ( Model, List Effect )
 webSocketInput input model =
     let
         withAsciiCollab ( asciiCollab, effects ) =
             ( { model | asciiCollab = asciiCollab }, effects )
+
+        withAtChat ( atChat, effects ) =
+            ( { model | atChat = atChat }, effects )
+
+        performAtChat ( atChat, outMsg ) =
+            (atChatApp model).perform outMsg { model | atChat = atChat }
     in
     case input of
         WebSocketsOpen ids ->
-            AsciiCollab.webSocketsOpen ids model.asciiCollab |> withAsciiCollab
+            let
+                ( asciiCollab, asciiEffects ) =
+                    AsciiCollab.webSocketsOpen ids model.asciiCollab
+
+                ( atChat, atChatEffects ) =
+                    AtChat.webSocketsOpen ids model.atChat
+            in
+            ( { model | asciiCollab = asciiCollab, atChat = atChat }, asciiEffects ++ atChatEffects )
 
         WebSocketOpened id headers ->
             if id == AsciiCollab.socketId then
                 AsciiCollab.webSocketOpened (appUiSize UiId.AsciiCollabApp model) headers model.asciiCollab
                     |> withAsciiCollab
+
+            else if id == AtChat.socketId then
+                AtChat.webSocketOpened headers model.atChat |> performAtChat
 
             else
                 ( model, [] )
@@ -7930,12 +8040,18 @@ webSocketInput input model =
             if id == AsciiCollab.socketId then
                 AsciiCollab.webSocketMessage (appUiSize UiId.AsciiCollabApp model) data model.asciiCollab |> withAsciiCollab
 
+            else if id == AtChat.socketId then
+                AtChat.webSocketMessage data model.atChat |> performAtChat
+
             else
                 ( model, [] )
 
         WebSocketClosed id reason ->
             if id == AsciiCollab.socketId then
                 AsciiCollab.webSocketClosed reason model.asciiCollab |> withAsciiCollab
+
+            else if id == AtChat.socketId then
+                AtChat.webSocketClosed reason model.atChat |> withAtChat
 
             else
                 ( model, [] )

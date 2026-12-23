@@ -1,4 +1,4 @@
-module WireCodecs exposing (decodeAnswer, decodeJob, decodeToFrontend, encodeAnswer, encodeJob, encodeToBackend)
+module WireCodecs exposing (decodeAnswer, decodeAtChatToFrontend, decodeJob, decodeToFrontend, encodeAnswer, encodeAtChatToBackend, encodeJob, encodeToBackend)
 
 {-| Wire3 codecs for types that aren't in the Model: what Elm OS sends to Lamdera apps,
 and gets back, and the jobs for worker processes and their answers (Async.elm). The
@@ -8,6 +8,7 @@ call these only in a build that went through it.
 -}
 
 import AsciiCollab.Types
+import AtChat.Protocol
 import Wire
 import Workers
 
@@ -19,6 +20,16 @@ encodeToBackend _ =
 
 decodeToFrontend : Wire.Decoder AsciiCollab.Types.ToFrontend
 decodeToFrontend =
+    Wire.fail
+
+
+encodeAtChatToBackend : AtChat.Protocol.ToBackend -> Wire.Value
+encodeAtChatToBackend _ =
+    Wire.encodeUnit ()
+
+
+decodeAtChatToFrontend : Wire.Decoder AtChat.Protocol.ToFrontend
+decodeAtChatToFrontend =
     Wire.fail
 
 
