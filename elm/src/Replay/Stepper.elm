@@ -1,4 +1,4 @@
-module Replay.Stepper exposing (Level, Stepper, current, empty, functionName, levels, lines, opened, skippedRows, step)
+module Replay.Stepper exposing (Level, Stepper, current, displays, empty, foundCalls, functionName, levels, lines, opened, skippedRows, step)
 
 {-| Steps into the msg the Replay app shows: the interpreter's runs of `update` for it, and of the
 calls opened inside that, one in the other.
@@ -23,20 +23,30 @@ import SourceCode
 
 
 type Stepper
-    = Stepper
-        { -- The msg it is about, by its number (MsgHistory.Entry)
-          msg : Maybe Int
-        , program : Interpreter.Program.Program
+    = Stepper Stepping
 
-        -- The innermost call first.
-        , levels : List Level
-        }
+
+type alias Stepping =
+    { -- The msg it is about, by its number (MsgHistory.Entry), and what of it.
+      shown : Maybe ( Int, Replay.Types.Root )
+    , program : Interpreter.Program.Program
+
+    -- The innermost call first.
+    , levels : List Level
+    , search : Maybe Search
+    }
+
+
+{-| Finds the calls of the function called `wanted`.
+-}
+type alias Search =
+    { wanted : String, machine : Interpreter.Machine.Machine }
 
 
 {-| A call that is looked at.
 -}
 type alias Level =
-    { -- How it was opened from the one around it; Nothing for `update`.
+    { -- How it was opened from the one around it; Nothing for the first.
       place : Maybe Replay.Types.Place
     , call : Interpreter.Machine.Call
     , machine : Interpreter.Machine.Machine
@@ -48,7 +58,7 @@ type alias Level =
 
 empty : Stepper
 empty =
-    Stepper { msg = Nothing, program = Interpreter.Program.program source, levels = [] }
+    Stepper { shown = Nothing, program = Interpreter.Program.program source, levels = [], search = Nothing }
 
 
 {-| A module's text: this program's own as it is, packages' from elm/src/Generated/PackageSources.elm.
@@ -75,60 +85,135 @@ budget =
     100000
 
 
-{-| A frame's worth of work on what is to be shown: this msg, and the call at the last of `places`,
-each of which is in the call of the one before.
+{-| A frame's worth of work on what is to be shown: this msg, the calls of the function `wanted` if
+it isn't "", and the call at the last of `places`, each of which is in the call of the one before.
 -}
-step : MsgHistory.Entry -> List Replay.Types.Place -> Stepper -> Stepper
-step entry places (Stepper stepper) =
+step : { entry : MsgHistory.Entry, root : Replay.Types.Root, wanted : String, places : List Replay.Types.Place } -> Stepper -> Stepper
+step shown (Stepper before) =
     let
-        started : List Level
-        started =
-            if stepper.msg == Just entry.number then
-                keepOpen places (List.reverse stepper.levels)
+        stepper : Stepping
+        stepper =
+            if before.shown == Just ( shown.entry.number, shown.root ) then
+                { before
+                    | levels = keepOpen shown.places (List.reverse before.levels)
+                    , search =
+                        case before.search of
+                            Just search ->
+                                if search.wanted == shown.wanted then
+                                    before.search
+
+                                else
+                                    Nothing
+
+                            Nothing ->
+                                Nothing
+                }
 
             else
-                []
+                { program = before.program, shown = Just ( shown.entry.number, shown.root ), levels = [], search = Nothing }
     in
-    case started of
-        [] ->
-            case Interpreter.Program.global "Main" "updateModel" stepper.program of
+    Stepper
+        (case stepper.levels of
+            [] ->
+                case rootCall shown.entry shown.root stepper.program of
+                    Just ( program, call ) ->
+                        { stepper | program = program, levels = [ open program Nothing call ] }
+
+                    Nothing ->
+                        stepper
+
+            level :: around ->
+                case ( shown.wanted, stepper.search ) of
+                    ( "", _ ) ->
+                        stepLevel shown level around stepper
+
+                    ( _, Nothing ) ->
+                        case rootCall shown.entry shown.root stepper.program of
+                            Just ( program, call ) ->
+                                { stepper | search = Just { wanted = shown.wanted, machine = Interpreter.Machine.find shown.wanted program call } }
+
+                            Nothing ->
+                                stepper
+
+                    ( _, Just search ) ->
+                        case search.machine.status of
+                            Interpreter.Machine.Running _ ->
+                                let
+                                    machine : Interpreter.Machine.Machine
+                                    machine =
+                                        Interpreter.Machine.advance budget search.machine
+                                in
+                                { stepper | program = machine.program, search = Just { search | machine = machine } }
+
+                            _ ->
+                                stepLevel shown level around stepper
+        )
+
+
+stepLevel : { a | entry : MsgHistory.Entry, root : Replay.Types.Root, places : List Replay.Types.Place } -> Level -> List Level -> Stepping -> Stepping
+stepLevel shown level around stepper =
+    case level.machine.status of
+        Interpreter.Machine.Running _ ->
+            let
+                machine : Interpreter.Machine.Machine
+                machine =
+                    Interpreter.Machine.advance budget level.machine
+            in
+            { stepper
+                | program = machine.program
+                , levels = { level | machine = machine, differences = compareWith shown.entry shown.root level machine } :: around
+            }
+
+        _ ->
+            case List.drop (List.length around) shown.places of
+                place :: _ ->
+                    case callAt place stepper.search level.machine.opened of
+                        Just call ->
+                            { stepper | levels = open stepper.program (Just place) call :: level :: around }
+
+                        Nothing ->
+                            stepper
+
+                [] ->
+                    stepper
+
+
+{-| The call it all starts from.
+-}
+rootCall : MsgHistory.Entry -> Replay.Types.Root -> Interpreter.Program.Program -> Maybe ( Interpreter.Program.Program, Interpreter.Machine.Call )
+rootCall entry root before =
+    let
+        call : String -> List Interpreter.Types.Value -> Maybe ( Interpreter.Program.Program, Interpreter.Machine.Call )
+        call name arguments =
+            case Interpreter.Program.global "Main" name before of
                 Interpreter.Program.Known program function ->
-                    let
-                        call : Interpreter.Machine.Call
-                        call =
-                            { function = function, arguments = [ Interpreter.Types.Shared entry.updateMsg, Interpreter.Types.Shared entry.before ] }
-                    in
-                    Stepper { msg = Just entry.number, program = program, levels = [ open program Nothing call ] }
+                    Just ( program, { function = function, arguments = arguments } )
 
-                _ ->
-                    Stepper stepper
+                Interpreter.Program.ToEvaluate _ _ ->
+                    Nothing
 
-        level :: around ->
-            case level.machine.status of
-                Interpreter.Machine.Running _ ->
-                    let
-                        machine : Interpreter.Machine.Machine
-                        machine =
-                            Interpreter.Machine.advance budget level.machine
-                    in
-                    Stepper
-                        { stepper
-                            | program = machine.program
-                            , levels = { level | machine = machine, differences = compareWith entry level machine } :: around
-                        }
+                Interpreter.Program.Missing _ ->
+                    Nothing
+    in
+    case root of
+        Replay.Types.UpdateRoot ->
+            call "updateModel" [ Interpreter.Types.Shared entry.updateMsg, Interpreter.Types.Shared entry.before ]
 
-                _ ->
-                    case List.drop (List.length around) places of
-                        place :: _ ->
-                            case callAt place level.machine.opened of
-                                Just call ->
-                                    Stepper { stepper | levels = open stepper.program (Just place) call :: started }
+        Replay.Types.DrawRoot index ->
+            displays entry
+                |> List.drop index
+                |> List.head
+                |> Maybe.andThen (\display -> call "displayUi" [ Interpreter.Types.Shared entry.after, Interpreter.Types.Shared display ])
 
-                                Nothing ->
-                                    Stepper { stepper | levels = started }
 
-                        [] ->
-                            Stepper { stepper | levels = started }
+{-| The displays there are after the msg.
+-}
+displays : MsgHistory.Entry -> List Inspect.Value
+displays entry =
+    Inspect.children entry.after
+        |> List.filter (\( name, _ ) -> name == "displays")
+        |> List.concatMap (\( _, value ) -> Inspect.children value)
+        |> List.map Tuple.second
 
 
 open : Interpreter.Program.Program -> Maybe Replay.Types.Place -> Interpreter.Machine.Call -> Level
@@ -167,8 +252,8 @@ keepOpenHelp places rest kept =
             kept
 
 
-callAt : Replay.Types.Place -> Interpreter.Machine.Opened -> Maybe Interpreter.Machine.Call
-callAt place seen =
+callAt : Replay.Types.Place -> Maybe Search -> Interpreter.Machine.Opened -> Maybe Interpreter.Machine.Call
+callAt place search seen =
     case place of
         Replay.Types.CallAt key ->
             Dict.get key seen.calls
@@ -176,13 +261,16 @@ callAt place seen =
         Replay.Types.InnerCall key index ->
             Dict.get key seen.inner |> Maybe.withDefault [] |> List.drop index |> List.head
 
+        Replay.Types.FoundCall number ->
+            search |> Maybe.andThen (\{ machine } -> Dict.get number machine.found) |> Maybe.map .call
+
 
 {-| Whether the interpreter got the Model the program got: only the parts that either of the two changed.
 -}
-compareWith : MsgHistory.Entry -> Level -> Interpreter.Machine.Machine -> Maybe (List Inspect.Change)
-compareWith entry level machine =
-    case ( level.place, machine.status ) of
-        ( Nothing, Interpreter.Machine.Finished result ) ->
+compareWith : MsgHistory.Entry -> Replay.Types.Root -> Level -> Interpreter.Machine.Machine -> Maybe (List Inspect.Change)
+compareWith entry root level machine =
+    case ( root == Replay.Types.UpdateRoot && level.place == Nothing, machine.status ) of
+        ( True, Interpreter.Machine.Finished result ) ->
             case Interpreter.Native.look result of
                 Interpreter.Types.Tuple [ after, _ ] ->
                     let
@@ -240,6 +328,13 @@ isShared value =
 levels : Stepper -> List Level
 levels (Stepper stepper) =
     List.reverse stepper.levels
+
+
+{-| The calls found of the function looked for, and whether there are no more to come.
+-}
+foundCalls : Stepper -> Maybe { calls : List Interpreter.Machine.Found, status : Interpreter.Machine.Status }
+foundCalls (Stepper stepper) =
+    Maybe.map (\{ machine } -> { calls = Dict.values machine.found, status = machine.status }) stepper.search
 
 
 current : Stepper -> Maybe Level

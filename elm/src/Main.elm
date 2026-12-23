@@ -5000,6 +5000,9 @@ dragSelect focus mouse position model =
         UiId.AtChat _ ->
             model
 
+        UiId.Replay Replay.Types.SearchInput ->
+            dragSelectSingleLine Replay.searchInputStyle focus mouse position model
+
         UiId.Replay _ ->
             model
 

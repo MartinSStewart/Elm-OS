@@ -4,6 +4,7 @@ module InterpreterTest exposing (suite)
 must give the same Model as the compiled program did.
 -}
 
+import Coord
 import Dict
 import Expect
 import Generated.PackageSources
@@ -16,6 +17,7 @@ import Interpreter.Types
 import Main
 import MsgHistory
 import Replay.Stepper
+import Replay.Types
 import Test exposing (Test)
 
 
@@ -150,12 +152,18 @@ session =
         tap code =
             [ HostMessage.Key code True False, HostMessage.Key code False False ]
     in
-    List.concatMap tap [ 46, 30, 38, 46, 28 ]
+    HostMessage.Displays [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
+        :: List.concatMap tap [ 46, 30, 38, 46, 28 ]
         ++ [ HostMessage.Mouse 60 490, HostMessage.Button 0 True, HostMessage.Button 0 False, HostMessage.Wheel 1 ]
         |> List.foldl (\message model -> Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) model |> Tuple.first) Main.persistConfig.init
         |> .msgHistory
         |> MsgHistory.entries
         |> List.reverse
+
+
+shown : MsgHistory.Entry -> { entry : MsgHistory.Entry, root : Replay.Types.Root, wanted : String, places : List Replay.Types.Place }
+shown entry =
+    { entry = entry, root = Replay.Types.UpdateRoot, wanted = "", places = [] }
 
 
 finish : Int -> MsgHistory.Entry -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
@@ -177,7 +185,7 @@ finish framesLeft entry stepper =
         stepper
 
     else
-        finish (framesLeft - 1) entry (Replay.Stepper.step entry [] stepper)
+        finish (framesLeft - 1) entry (Replay.Stepper.step (shown entry) stepper)
 
 
 differences : Replay.Stepper.Stepper -> Maybe (List (List String))
@@ -210,8 +218,8 @@ openedAnswer declarations =
             { values = Dict.empty, calls = Dict.empty, inner = Dict.empty }
 
 
-calls : Test
-calls =
+steppingIn : Test
+steppingIn =
     Test.describe "calls that can be stepped into"
         [ Test.test "one that is only given its last argument from outside"
             (\_ ->
@@ -233,6 +241,70 @@ calls =
         ]
 
 
+search : Test
+search =
+    Test.test "every call of a function is found, with what it gave"
+        (\_ ->
+            let
+                source : String -> Maybe String
+                source name =
+                    if name == "Test" then
+                        Just (String.join "\n" [ "module Test exposing (..)", "answer n =", "    double (double n)", "", "double n =", "    n * 2" ])
+
+                    else
+                        Generated.PackageSources.source name
+
+                find : String -> List ( List String, Maybe String )
+                find name =
+                    case Interpreter.Program.global "Test" "answer" (Interpreter.Program.program source) of
+                        Interpreter.Program.Known program function ->
+                            Interpreter.Machine.find name program { function = function, arguments = [ Interpreter.Types.Int 3 ] }
+                                |> advanceFar 100
+                                |> .found
+                                |> Dict.values
+                                |> List.map (\{ call, result } -> ( List.map Interpreter.Program.preview call.arguments, Maybe.map Interpreter.Program.preview result ))
+
+                        _ ->
+                            []
+            in
+            ( find "Test.double", find "double", find "ouble" )
+                |> Expect.equal
+                    ( [ ( [ "3" ], Just "6" ), ( [ "6" ], Just "12" ) ]
+                    , [ ( [ "3" ], Just "6" ), ( [ "6" ], Just "12" ) ]
+                    , []
+                    )
+        )
+
+
+drawing : Test
+drawing =
+    Test.test "the drawing after a msg can be run"
+        (\_ ->
+            case List.reverse session of
+                last :: _ ->
+                    let
+                        root : Replay.Types.Root
+                        root =
+                            Replay.Types.DrawRoot 0
+
+                        draw : Int -> Replay.Stepper.Stepper -> Replay.Stepper.Stepper
+                        draw frames stepper =
+                            if frames == 0 then
+                                stepper
+
+                            else
+                                draw (frames - 1) (Replay.Stepper.step { entry = last, root = root, wanted = "Calculator.view", places = [] } stepper)
+                    in
+                    draw 1000 Replay.Stepper.empty
+                        |> Replay.Stepper.foundCalls
+                        |> Maybe.map (\{ calls } -> List.length calls)
+                        |> Expect.equal (Just 1)
+
+                [] ->
+                    Expect.fail "no msgs"
+        )
+
+
 realMsgs : Test
 realMsgs =
     Test.describe "real msgs"
@@ -244,7 +316,7 @@ realMsgs =
                             after : Replay.Stepper.Stepper
                             after =
                                 -- A new msg starts it over.
-                                finish 1000 entry (Replay.Stepper.step entry [] stepper)
+                                finish 1000 entry (Replay.Stepper.step (shown entry) stepper)
                         in
                         ( after, ( Inspect.preview entry.msg, differences after ) :: found )
                     )
@@ -258,7 +330,7 @@ realMsgs =
             (\_ ->
                 case session of
                     first :: _ ->
-                        finish 1000 { first | after = first.before } (Replay.Stepper.step first [] Replay.Stepper.empty)
+                        finish 1000 { first | after = first.before } (Replay.Stepper.step (shown first) Replay.Stepper.empty)
                             |> differences
                             |> Maybe.map List.isEmpty
                             |> Expect.equal (Just False)
@@ -270,7 +342,7 @@ realMsgs =
             (\_ ->
                 case session of
                     first :: _ ->
-                        case finish 1000 first (Replay.Stepper.step first [] Replay.Stepper.empty) |> Replay.Stepper.current of
+                        case finish 1000 first (Replay.Stepper.step (shown first) Replay.Stepper.empty) |> Replay.Stepper.current of
                             Just level ->
                                 Dict.values level.machine.opened.calls
                                     |> List.map Replay.Stepper.functionName
@@ -288,4 +360,4 @@ realMsgs =
 
 suite : Test
 suite =
-    Test.describe "Interpreter" [ programs, calls, realMsgs ]
+    Test.describe "Interpreter" [ programs, steppingIn, search, drawing, realMsgs ]

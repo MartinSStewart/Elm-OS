@@ -9,6 +9,7 @@ module Replay exposing
     , onKey
     , onSlide
     , onTextInput
+    , searchInputStyle
     , view
     , windowSizes
     )
@@ -39,6 +40,7 @@ import Replay.Stepper
 import Replay.Types
 import Set exposing (Set)
 import Sprite
+import TextInput
 import Time
 import Ui
 import UiId exposing (UiId)
@@ -57,12 +59,15 @@ type alias Model =
     -- The values shown open, by their paths.
     , expanded : Set (List Int)
 
-    -- Whether the code that ran for the msg is shown, and the calls stepped into.
-    , isStepping : Bool
+    -- What is stepped into, if the code is shown, and the calls opened in it.
+    , stepping : Maybe Replay.Types.Root
     , places : List Replay.Types.Place
 
     -- The lines whose values are shown.
     , openLines : Set Int
+
+    -- The function whose calls are looked for, as typed.
+    , wanted : String
     , stepper : Replay.Stepper.Stepper
     }
 
@@ -76,7 +81,7 @@ type OutMsg
 
 init : Model
 init =
-    { selected = Nothing, showRoutine = False, expanded = Set.empty, isStepping = False, places = [], openLines = Set.empty, stepper = Replay.Stepper.empty }
+    { selected = Nothing, showRoutine = False, expanded = Set.empty, stepping = Nothing, places = [], openLines = Set.empty, wanted = "", stepper = Replay.Stepper.empty }
 
 
 
@@ -125,11 +130,14 @@ onClick _ id model =
             , NoOutMsg
             )
 
-        Replay.Types.StepButton ->
-            ( { model | isStepping = True } |> goTo [], NoOutMsg )
+        Replay.Types.StepButton root ->
+            ( { model | stepping = Just root } |> goTo [], NoOutMsg )
+
+        Replay.Types.SearchInput ->
+            ( model, NoOutMsg )
 
         Replay.Types.StopSteppingButton ->
-            ( { model | isStepping = False } |> goTo [], NoOutMsg )
+            ( { model | stepping = Nothing } |> goTo [], NoOutMsg )
 
         Replay.Types.LevelButton around ->
             ( goTo (List.take around model.places) model, NoOutMsg )
@@ -161,16 +169,20 @@ goTo places model =
 -}
 frame : MsgHistory -> Model -> Model
 frame history model =
-    if model.isStepping then
-        case Maybe.andThen (\number -> MsgHistory.find number history) model.selected of
-            Just entry ->
-                { model | stepper = Replay.Stepper.step entry model.places model.stepper }
+    case model.stepping of
+        Just root ->
+            case Maybe.andThen (\number -> MsgHistory.find number history) model.selected of
+                Just entry ->
+                    { model
+                        | stepper =
+                            Replay.Stepper.step { entry = entry, root = root, wanted = String.trim model.wanted, places = model.places } model.stepper
+                    }
 
-            Nothing ->
-                model
+                Nothing ->
+                    model
 
-    else
-        model
+        Nothing ->
+            model
 
 
 onKey : App.Event Replay.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )
@@ -186,8 +198,13 @@ onSlide _ _ _ model =
 
 
 onTextInput : App.Event Replay.Types.UiId -> Replay.Types.UiId -> String -> Model -> ( Model, OutMsg )
-onTextInput _ _ _ model =
-    ( model, NoOutMsg )
+onTextInput _ id text model =
+    case id of
+        Replay.Types.SearchInput ->
+            ( { model | wanted = text } |> goTo [], NoOutMsg )
+
+        _ ->
+            ( model, NoOutMsg )
 
 
 
@@ -225,9 +242,10 @@ view history size model =
     in
     App.smallWindow2
         { title = "Replay" }
-        (if model.isStepping && not isRecording then
+        (if model.stepping /= Nothing && not isRecording then
             Ui.columnFromTop 6
-                [ Ui.fixed2 (breadcrumbs (Coord.xRaw size) model)
+                [ Ui.fixed2 searchRow
+                , Ui.fixed2 (breadcrumbs (Coord.xRaw size) model)
                 , Ui.viewport2 (UiId.Replay Replay.Types.DetailsViewport) (Ui.fixed2 (stepping (Coord.xRaw size - 40) model))
                 ]
 
@@ -334,7 +352,7 @@ details history isRecording width model =
                 in
                 Ui.column 0
                     (App.heading "Msg"
-                        :: Ui.button { id = UiId.Replay Replay.Types.StepButton, pad = small } (Ui.text "Step into it")
+                        :: stepButtons entry
                         :: rows width model 0 [ 0 ] "" entry.msg
                         ++ [ App.heading
                                 (case List.length changes of
@@ -359,6 +377,33 @@ details history isRecording width model =
 
             Nothing ->
                 Ui.colorText Color.dimTextColor "Click a msg to look at it."
+
+
+stepButtons : MsgHistory.Entry -> Ui.Element UiId
+stepButtons entry =
+    let
+        displayCount : Int
+        displayCount =
+            List.length (Replay.Stepper.displays entry)
+
+        button : Replay.Types.Root -> String -> Ui.Element UiId
+        button root text =
+            Ui.button { id = UiId.Replay (Replay.Types.StepButton root), pad = small } (Ui.text text)
+    in
+    Ui.row 4
+        (button Replay.Types.UpdateRoot "Step into it"
+            :: List.map
+                (\index ->
+                    button (Replay.Types.DrawRoot index)
+                        (if displayCount == 1 then
+                            "Step into the drawing after it"
+
+                         else
+                            "Drawing of display " ++ String.fromInt (index + 1)
+                        )
+                )
+                (List.range 0 (displayCount - 1))
+        )
 
 
 shownChanges : Int
@@ -472,8 +517,105 @@ callName call =
 
 {-| The function that is looked at, with the values it worked with.
 -}
+searchInputStyle : TextInput.Style
+searchInputStyle =
+    { font = App.sans, fontSize = App.bodySize, width = Units.ui 260, masked = False }
+
+
+searchRow : Ui.Element UiId
+searchRow =
+    Ui.row 6
+        [ Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor "Find the calls of")
+        , Ui.textInput { id = UiId.Replay Replay.Types.SearchInput, style = searchInputStyle, isValid = True }
+        , Ui.el { pad = Ui.padXY 0 3, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor "such as Paint.onClick")
+        ]
+
+
+{-| The calls found of the function that is looked for.
+-}
+foundCalls : Int -> Model -> Ui.Element UiId
+foundCalls width model =
+    case Replay.Stepper.foundCalls model.stepper of
+        Just { calls, status } ->
+            let
+                count : Int
+                count =
+                    List.length calls
+            in
+            Ui.column 2
+                ((case status of
+                    Interpreter.Machine.Running _ ->
+                        Ui.colorText Color.dimTextColor (String.fromInt count ++ " calls so far")
+
+                    Interpreter.Machine.Finished _ ->
+                        Ui.colorText Color.dimTextColor
+                            (if count == 0 then
+                                "It wasn't called."
+
+                             else if count == 1 then
+                                "Called once:"
+
+                             else
+                                "Called " ++ String.fromInt count ++ " times:"
+                            )
+
+                    Interpreter.Machine.Stuck problem ->
+                        Ui.colorText Color.errorColor problem
+                 )
+                    :: List.indexedMap (foundCall width) (List.take shownCalls calls)
+                    ++ (if count > shownCalls then
+                            [ Ui.colorText Color.dimTextColor ("and " ++ String.fromInt (count - shownCalls) ++ " more") ]
+
+                        else
+                            []
+                       )
+                )
+
+        Nothing ->
+            Ui.colorText Color.dimTextColor "Reading the source code..."
+
+
+shownCalls : Int
+shownCalls =
+    100
+
+
+foundCall : Int -> Int -> Interpreter.Machine.Found -> Ui.Element UiId
+foundCall width number { call, result } =
+    let
+        line : String -> Inspect.Value -> Ui.Element UiId
+        line name value =
+            Ui.customText App.bodySize
+                [ segment Color.dimTextColor (name ++ ": ")
+                , segment Color.textColor (shortened (width - 60 - 8 * String.length name) (Inspect.preview value))
+                ]
+    in
+    Ui.button { id = UiId.Replay (Replay.Types.PlaceButton (Replay.Types.FoundCall number)), pad = small }
+        (Ui.column 2
+            (Ui.colorText Color.linkColor (Replay.Stepper.functionName call)
+                :: List.map (\( name, value ) -> line name (Interpreter.Native.toInspect value)) (arguments call)
+                ++ (case result of
+                        Just value ->
+                            [ line "result" (Interpreter.Native.toInspect value) ]
+
+                        Nothing ->
+                            []
+                   )
+            )
+        )
+
+
 stepping : Int -> Model -> Ui.Element UiId
 stepping width model =
+    if String.trim model.wanted /= "" && List.isEmpty model.places then
+        foundCalls width model
+
+    else
+        callShown width model
+
+
+callShown : Int -> Model -> Ui.Element UiId
+callShown width model =
     case Replay.Stepper.current model.stepper of
         Just level ->
             Ui.column 0
@@ -507,6 +649,9 @@ parameterName pattern =
 
         Interpreter.Types.Fields fields ->
             "{ " ++ String.join ", " fields ++ " }"
+
+        Interpreter.Types.Anything ->
+            "_"
 
         _ ->
             "argument"

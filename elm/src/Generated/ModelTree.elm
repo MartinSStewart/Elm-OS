@@ -12018,7 +12018,7 @@ choose_Reddit_Types_UiId put i =
 
 
 tree_Replay_Model put value =
-    ModelTree.record [ "selected", "showRoutine", "expanded", "isStepping", "places", "openLines", "stepper" ] (field_Replay_Model put value)
+    ModelTree.record [ "selected", "showRoutine", "expanded", "stepping", "places", "openLines", "wanted", "stepper" ] (field_Replay_Model put value)
 
 
 field_Replay_Model put value i =
@@ -12033,13 +12033,16 @@ field_Replay_Model put value i =
             ModelTree.set (ModelTree.list ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | expanded = x })) value.expanded
 
         3 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isStepping = x })) value.isStepping
+            ModelTree.maybe tree_Replay_Types_Root (ModelTree.Put (\x -> ModelTree.apply put { value | stepping = x })) value.stepping
 
         4 ->
             ModelTree.list tree_Replay_Types_Place (ModelTree.Put (\x -> ModelTree.apply put { value | places = x })) value.places
 
         5 ->
             ModelTree.set ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | openLines = x })) value.openLines
+
+        6 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | wanted = x })) value.wanted
 
         _ ->
             ModelTree.opaqueTree "Replay.Stepper.Stepper (not saved)" (ModelTree.Put (\x -> ModelTree.apply put { value | stepper = x })) value.stepper
@@ -12057,6 +12060,9 @@ tree_Replay_Types_Place put value =
         Replay.Types.InnerCall _ _ ->
             ModelTree.variant "InnerCall" 2 (args_Replay_Types_Place put value) [] (ModelTree.unchanged put value)
 
+        Replay.Types.FoundCall _ ->
+            ModelTree.variant "FoundCall" 1 (args_Replay_Types_Place put value) [] (ModelTree.unchanged put value)
+
 
 args_Replay_Types_Place put value i =
     case value of
@@ -12070,6 +12076,36 @@ args_Replay_Types_Place put value i =
 
                 _ ->
                     ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.InnerCall a0 new))) a1
+
+        Replay.Types.FoundCall a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.FoundCall new))) a0
+
+
+tree_Replay_Types_Root put value =
+    case value of
+        Replay.Types.UpdateRoot ->
+            ModelTree.variant "UpdateRoot" 0 (args_Replay_Types_Root put value) names_Replay_Types_Root (choose_Replay_Types_Root put)
+
+        Replay.Types.DrawRoot _ ->
+            ModelTree.variant "DrawRoot" 1 (args_Replay_Types_Root put value) names_Replay_Types_Root (choose_Replay_Types_Root put)
+
+
+args_Replay_Types_Root put value i =
+    case value of
+        Replay.Types.UpdateRoot ->
+            ModelTree.noChild i
+
+        Replay.Types.DrawRoot a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.DrawRoot new))) a0
+
+
+names_Replay_Types_Root =
+    [ "UpdateRoot"
+    ]
+
+
+choose_Replay_Types_Root put _ =
+    ModelTree.apply put Replay.Types.UpdateRoot
 
 
 tree_Replay_Types_UiId put value =
@@ -12092,8 +12128,8 @@ tree_Replay_Types_UiId put value =
         Replay.Types.ValueButton _ ->
             ModelTree.variant "ValueButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
 
-        Replay.Types.StepButton ->
-            ModelTree.variant "StepButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+        Replay.Types.StepButton _ ->
+            ModelTree.variant "StepButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
 
         Replay.Types.StopSteppingButton ->
             ModelTree.variant "StopSteppingButton" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
@@ -12106,6 +12142,9 @@ tree_Replay_Types_UiId put value =
 
         Replay.Types.LineButton _ ->
             ModelTree.variant "LineButton" 1 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
+
+        Replay.Types.SearchInput ->
+            ModelTree.variant "SearchInput" 0 (args_Replay_Types_UiId put value) names_Replay_Types_UiId (choose_Replay_Types_UiId put)
 
 
 args_Replay_Types_UiId put value i =
@@ -12128,8 +12167,8 @@ args_Replay_Types_UiId put value i =
         Replay.Types.ValueButton a0 ->
             ModelTree.list ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.ValueButton new))) a0
 
-        Replay.Types.StepButton ->
-            ModelTree.noChild i
+        Replay.Types.StepButton a0 ->
+            tree_Replay_Types_Root (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.StepButton new))) a0
 
         Replay.Types.StopSteppingButton ->
             ModelTree.noChild i
@@ -12143,14 +12182,17 @@ args_Replay_Types_UiId put value i =
         Replay.Types.LineButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Replay.Types.LineButton new))) a0
 
+        Replay.Types.SearchInput ->
+            ModelTree.noChild i
+
 
 names_Replay_Types_UiId =
     [ "MsgsViewport"
     , "ShowRoutineCheckbox"
     , "RecordButton"
     , "DetailsViewport"
-    , "StepButton"
     , "StopSteppingButton"
+    , "SearchInput"
     ]
 
 
@@ -12169,10 +12211,10 @@ choose_Replay_Types_UiId put i =
             ModelTree.apply put Replay.Types.DetailsViewport
 
         4 ->
-            ModelTree.apply put Replay.Types.StepButton
+            ModelTree.apply put Replay.Types.StopSteppingButton
 
         _ ->
-            ModelTree.apply put Replay.Types.StopSteppingButton
+            ModelTree.apply put Replay.Types.SearchInput
 
 
 tree_SavedPictures_Model put value =
