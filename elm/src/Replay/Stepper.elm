@@ -1,4 +1,4 @@
-module Replay.Stepper exposing (Level, Stepper, current, displays, empty, foundCalls, functionName, levels, lines, opened, skippedRows, step)
+module Replay.Stepper exposing (Level, Stepper, current, displays, empty, foundCalls, functionName, levels, lines, opened, skippedRows, startOver, step)
 
 {-| Steps into the msg the Replay app shows: the interpreter's runs of `update` for it, and of the
 calls opened inside that, one in the other.
@@ -59,6 +59,13 @@ type alias Level =
 empty : Stepper
 empty =
     Stepper { shown = Nothing, program = Interpreter.Program.program source, levels = [], search = Nothing }
+
+
+{-| Forgets the msg, but not the modules it has read.
+-}
+startOver : Stepper -> Stepper
+startOver (Stepper stepper) =
+    Stepper { stepper | shown = Nothing, levels = [], search = Nothing }
 
 
 {-| A module's text: this program's own as it is, packages' from elm/src/Generated/PackageSources.elm.
@@ -181,8 +188,19 @@ stepLevel shown level around stepper =
 {-| The call it all starts from.
 -}
 rootCall : MsgHistory.Entry -> Replay.Types.Root -> Interpreter.Program.Program -> Maybe ( Interpreter.Program.Program, Interpreter.Machine.Call )
-rootCall entry root before =
+rootCall entry root start =
     let
+        ( before, model ) =
+            withStartingValues
+                (case root of
+                    Replay.Types.UpdateRoot ->
+                        entry.before
+
+                    Replay.Types.DrawRoot _ ->
+                        entry.after
+                )
+                start
+
         call : String -> List Interpreter.Types.Value -> Maybe ( Interpreter.Program.Program, Interpreter.Machine.Call )
         call name arguments =
             case Interpreter.Program.global "Main" name before of
@@ -197,13 +215,46 @@ rootCall entry root before =
     in
     case root of
         Replay.Types.UpdateRoot ->
-            call "updateModel" [ Interpreter.Types.Shared entry.updateMsg, Interpreter.Types.Shared entry.before ]
+            call "updateModel" [ Interpreter.Types.Shared entry.updateMsg, model ]
 
         Replay.Types.DrawRoot index ->
             displays entry
                 |> List.drop index
                 |> List.head
-                |> Maybe.andThen (\display -> call "displayUi" [ Interpreter.Types.Shared entry.after, Interpreter.Types.Shared display ])
+                |> Maybe.andThen (\display -> call "displayUi" [ model, Interpreter.Types.Shared display ])
+
+
+{-| The fields of the Model that a msg isn't kept with (Main.remember), or that can't be looked into as
+they are never saved, and the name of what they start as. The interpreter gets that instead.
+-}
+startingValues : List { field : String, module_ : String, name : String }
+startingValues =
+    [ { field = "msgHistory", module_ = "MsgHistory", name = "empty" }
+    , { field = "replay", module_ = "Replay", name = "init" }
+    , { field = "typeCheck", module_ = "TypeCheck", name = "emptyCache" }
+    , { field = "lazyCache", module_ = "Ui", name = "noLazyCache" }
+    ]
+
+
+withStartingValues : Inspect.Value -> Interpreter.Program.Program -> ( Interpreter.Program.Program, Interpreter.Types.Value )
+withStartingValues model start =
+    case Interpreter.Native.look (Interpreter.Types.Shared model) of
+        Interpreter.Types.Record fields ->
+            List.foldl
+                (\{ field, module_, name } ( program, found ) ->
+                    case Interpreter.Machine.valueOf module_ name program of
+                        Just ( after, value ) ->
+                            ( after, Dict.insert field value found )
+
+                        Nothing ->
+                            ( program, found )
+                )
+                ( start, fields )
+                startingValues
+                |> Tuple.mapSecond Interpreter.Types.Record
+
+        _ ->
+            ( start, Interpreter.Types.Shared model )
 
 
 {-| The displays there are after the msg.
@@ -296,8 +347,9 @@ compareWith entry root level machine =
                                 |> Maybe.withDefault (Inspect.OpaqueValue "not there")
                     in
                     Dict.keys (Dict.union real interpreted)
+                        |> List.filter (\name -> not (List.any (\starting -> starting.field == name) startingValues))
                         |> List.map (\name -> Inspect.changed name (field name (Interpreter.Types.Shared entry.after)) (field name after))
-                        |> Inspect.refine
+                        |> Inspect.refineAll
                         |> Just
 
                 _ ->

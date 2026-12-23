@@ -10,6 +10,7 @@ module Replay exposing
     , onSlide
     , onTextInput
     , searchInputStyle
+    , snapshotSaved
     , view
     , windowSizes
     )
@@ -183,6 +184,13 @@ frame history model =
 
         Nothing ->
             model
+
+
+{-| Starts stepping over: what was read of the msg may have LargeData that is gone (MsgHistory.snapshotSaved).
+-}
+snapshotSaved : Model -> Model
+snapshotSaved model =
+    { model | stepper = Replay.Stepper.startOver model.stepper }
 
 
 onKey : App.Event Replay.Types.UiId -> App.KeyPress -> Model -> ( Model, OutMsg )

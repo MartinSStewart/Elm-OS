@@ -15,6 +15,8 @@ import Inspect
 import Interpreter.Types
 import Json.Decode
 import Json.Encode
+import LargeData
+import SourceCode
 
 
 {-| Modules that may use kernel code.
@@ -90,8 +92,15 @@ look value =
                 Inspect.ItemsValue _ items ->
                     Interpreter.Types.Array (List.map Interpreter.Types.Shared items |> Array.fromList)
 
-                (Inspect.OpaqueValue _) as opaque ->
-                    Interpreter.Types.Shared opaque
+                (Inspect.OpaqueValue name) as opaque ->
+                    if name == Inspect.codeDeclarations then
+                        Interpreter.Types.Variant "NotBuilt" []
+
+                    else
+                        Interpreter.Types.Shared opaque
+
+                Inspect.LargeDataValue contents ->
+                    Interpreter.Types.Variant "LargeData" [ Interpreter.Types.Shared (Inspect.Lazy contents) ]
 
                 (Inspect.Lazy _) as lazy ->
                     -- `force` gave something else.
@@ -310,6 +319,14 @@ toInspect value =
                         (\days -> Inspect.StringValue (toInt days |> Result.withDefault 0 |> Date.fromRataDie |> Date.toIsoString))
                         arguments
                     )
+
+            else if name == "LargeData" then
+                case arguments of
+                    [ contents ] ->
+                        Inspect.LargeDataValue (\() -> toInspect contents)
+
+                    _ ->
+                        Inspect.VariantValue name (List.map lazily arguments)
 
             else if String.startsWith "Json" name && isJson name then
                 Inspect.OpaqueValue (toJson value |> Json.Encode.encode 0)
@@ -1246,7 +1263,23 @@ jsonFunctions =
 
 others : List Interpreter.Types.Native
 others =
-    [ ofText "Date.fromIsoString"
+    [ one "Elm.Kernel.Shim.largeDataGet"
+        (\value ->
+            case look value of
+                Interpreter.Types.Variant "LargeData" [ contents ] ->
+                    Ok contents
+
+                _ ->
+                    Err "The Model was saved after this msg, so its LargeData can't be read any more"
+        )
+    , one "Elm.Kernel.Shim.largeDataSet" (\value -> Ok (Interpreter.Types.Variant "LargeData" [ value ]))
+    , ofText "Elm.Kernel.Shim.assetBytes"
+        (\key -> Interpreter.Types.Shared (Inspect.Lazy (\() -> Inspect.BytesValue (LargeData.get (LargeData.asset "Interpreter.Native.AssetBytes" Just key)))))
+    , { name = "SourceCode.sourceCode"
+      , arity = 0
+      , run = \_ -> Ok (Interpreter.Types.Shared (Inspect.seqDict (Inspect.Show Inspect.string) (Inspect.Show Inspect.string) SourceCode.sourceCode))
+      }
+    , ofText "Date.fromIsoString"
         (\text ->
             case Date.fromIsoString text of
                 Ok date ->

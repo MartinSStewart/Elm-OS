@@ -138,6 +138,15 @@ programs =
         , gives "arrays and sets" [] "( Array.fromList [ 1, 2, 3 ] |> Array.set 1 9 |> Array.toList, Set.fromList [ 3, 1, 3 ] |> Set.toList )" "( [ 1, 9, 3 ], [ 1, 3 ] )"
         , gives "bytes" [] "Bytes.Encode.unsignedInt16 Bytes.BE 513 |> Bytes.Encode.encode |> Bytes.Decode.decode (Bytes.Decode.unsignedInt16 Bytes.LE)" "Just 258"
         , gives "JSON" [] "Json.Decode.decodeString (Json.Decode.field \"x\" Json.Decode.int) \"{\\\"x\\\":7}\"" "Ok 7"
+        , gives "JSON made of parts"
+            [ "optional field decoder = Json.Decode.maybe (Json.Decode.field field decoder)"
+            , "name = Json.Decode.oneOf [ Json.Decode.string, Json.Decode.field \"name\" Json.Decode.string ]"
+            , "names ="
+            , "    optional \"by\" (Json.Decode.oneOf [ Json.Decode.map List.singleton name, Json.Decode.list name ])"
+            , "        |> Json.Decode.map (\\found -> Maybe.withDefault [] found |> List.map String.trim)"
+            ]
+            "List.map (Json.Decode.decodeString names) [ \"{\\\"by\\\":[\\\"a \\\",{\\\"name\\\":\\\"b\\\"}]}\", \"{}\" ]"
+            "[ Ok [ \"a\", \"b\" ], Ok [] ]"
         , gives "other packages" [] "( Date.fromPosix Time.utc (Time.millisToPosix 1766500000000) |> Date.toIsoString, Hex.toString 255 )" "( \"2025-12-23\", \"ff\" )"
         , gives "a name that isn't there stops it" [] "List.nothing 1" "stuck: The debugger can't run List.nothing"
         ]

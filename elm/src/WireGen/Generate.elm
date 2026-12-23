@@ -7142,7 +7142,6 @@ inspectFn ctx m depth ty =
 
 
 {-| Inspect.elm's function for each of the packages' types; "" for one that isn't looked into.
-LargeData isn't, as reading one from a Model of a while ago can fail: its file may be gone.
 -}
 inspectBuiltins : Dict Key String
 inspectBuiltins =
@@ -7155,7 +7154,7 @@ inspectBuiltins =
         , ( ( "String", "String" ), "Inspect.string" )
         , ( ( "Char", "Char" ), "Inspect.CharValue" )
         , ( ( "Bytes", "Bytes" ), "Inspect.BytesValue" )
-        , ( ( "LargeData", "LargeData" ), "" )
+        , ( ( "LargeData", "LargeData" ), "Inspect.largeData" )
         , ( ( "List", "List" ), "Inspect.list" )
         , ( ( "Array", "Array" ), "Inspect.array" )
         , ( ( "Set", "Set" ), "Inspect.set" )

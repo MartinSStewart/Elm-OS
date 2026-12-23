@@ -1,4 +1,4 @@
-module Interpreter.Machine exposing (Call, Found, Key, Machine, Opened, State, Status(..), advance, call, canOpen, find, keyOf, open)
+module Interpreter.Machine exposing (Call, Found, Key, Machine, Opened, State, Status(..), advance, call, canOpen, find, keyOf, open, valueOf)
 
 {-| Runs Elm code a little at a time. What it is doing is a value, as everything in Elm, so it can
 do some steps for each frame, and the rest of Elm OS keeps running meanwhile.
@@ -173,6 +173,38 @@ open program { function, arguments } =
     , wanted = Nothing
     , found = Dict.empty
     }
+
+
+{-| A top-level value, worked out here and now: for small ones.
+-}
+valueOf : String -> String -> Interpreter.Program.Program -> Maybe ( Interpreter.Program.Program, Interpreter.Types.Value )
+valueOf module_ name program =
+    let
+        go : Int -> Machine -> Maybe ( Interpreter.Program.Program, Interpreter.Types.Value )
+        go times machine =
+            case machine.status of
+                Finished value ->
+                    Just ( machine.program, value )
+
+                Running _ ->
+                    if times == 0 then
+                        Nothing
+
+                    else
+                        go (times - 1) (advance 1000 machine)
+
+                Stuck _ ->
+                    Nothing
+    in
+    go 100
+        { program = program
+        , status = Running (Paused (NeedsGlobal module_ name Done))
+        , steps = 0
+        , opened = nothingSeen
+        , home = Nothing
+        , wanted = Nothing
+        , found = Dict.empty
+        }
 
 
 {-| Whether there is Elm code to look at: not for a kernel function, or one that needs more arguments.

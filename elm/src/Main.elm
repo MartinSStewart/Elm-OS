@@ -1076,7 +1076,13 @@ updateHelp msg model =
             )
 
         SnapshotWritten bytes ->
-            ( { model | lastSnapshot = Just { bytes = bytes, time = model.time } }, [] )
+            ( { model
+                | lastSnapshot = Just { bytes = bytes, time = model.time }
+                , msgHistory = MsgHistory.snapshotSaved model.msgHistory
+                , replay = Replay.snapshotSaved model.replay
+              }
+            , []
+            )
 
         GotInput value ->
             case value of

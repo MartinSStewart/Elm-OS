@@ -1,4 +1,4 @@
-module MsgHistory exposing (Entry, MsgHistory, clear, empty, entries, find, isRecording, record, setRecording)
+module MsgHistory exposing (Entry, MsgHistory, clear, empty, entries, find, isRecording, record, setRecording, snapshotSaved)
 
 {-| The msgs the program got lately, each with the Model from just before it, for the Replay
 app. Nothing is copied: Elm values never change, so a Model kept here shares all but what a msg
@@ -23,6 +23,9 @@ type MsgHistory
         , recent : List Entry
         , recentCount : Int
         , older : List Entry
+
+        -- The msgs before this one came before the last snapshot of the Model was saved.
+        , afterSnapshot : Int
         }
 
 
@@ -47,7 +50,7 @@ type alias Entry =
 
 empty : MsgHistory
 empty =
-    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, older = [] }
+    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, older = [], afterSnapshot = 1 }
 
 
 {-| Twice this many are kept at most: over a minute, with a frame and a mouse move 60 times a second.
@@ -92,11 +95,36 @@ isRecording (MsgHistory history) =
     history.recording
 
 
+{-| A snapshot of the Model was saved: the LargeData that isn't in it is gone (LargeData.afterSnapshot),
+so none in the msgs before it is read any more.
+-}
+snapshotSaved : MsgHistory -> MsgHistory
+snapshotSaved (MsgHistory history) =
+    MsgHistory { history | afterSnapshot = history.nextNumber }
+
+
 {-| Newest first.
 -}
 entries : MsgHistory -> List Entry
 entries (MsgHistory history) =
-    history.recent ++ history.older
+    List.map
+        (\entry ->
+            if entry.number < history.afterSnapshot then
+                { entry
+                    | msg = Inspect.withoutLargeData entry.msg
+                    , updateMsg = Inspect.withoutLargeData entry.updateMsg
+                    , before = Inspect.withoutLargeData entry.before
+                    , after = Inspect.withoutLargeData entry.after
+                    , changes =
+                        \() ->
+                            entry.changes ()
+                                |> List.map (\change -> { change | before = Inspect.withoutLargeData change.before, after = Inspect.withoutLargeData change.after })
+                }
+
+            else
+                entry
+        )
+        (history.recent ++ history.older)
 
 
 find : Int -> MsgHistory -> Maybe Entry
