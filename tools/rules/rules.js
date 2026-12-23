@@ -112,7 +112,7 @@ async function start() {
 async function save() {
   if (!savedFile || broken.size) return;
   const bytes = await ask({ command: 'save' });
-  fs.mkdirSync(require('path').dirname(savedFile), { recursive: true });
+  fs.mkdirSync(path.dirname(savedFile), { recursive: true });
   fs.rmSync(savedFile + '.checker', { force: true });
   fs.writeFileSync(savedFile + '.new', bytes);
   fs.renameSync(savedFile + '.new', savedFile);
