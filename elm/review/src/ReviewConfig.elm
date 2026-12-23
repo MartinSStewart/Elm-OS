@@ -35,6 +35,7 @@ import NoUnused.Modules
 import NoUnused.Parameters
 import NoUnused.Patterns
 import NoUnused.Variables
+import OnlyOwnUiIds
 import QualifiedImports
 import Review.Rule exposing (Rule)
 import ReviewPipelineStyles
@@ -61,6 +62,34 @@ config =
             [ "src/Evergreen/", "src/Generated/", "src/Compiler/", "src/Common/", "src/Data/", "src/Extra/", "src/WireGen/", "src/Assets/", "src/AtChat/" ]
         )
         rules
+        ++ [ onlyOwnUiIds ]
+
+
+{-| Not held to the list of ignored directories, as some are apps' code (src/AtChat). Main
+makes the ids of the system's own elements, and passes every app's around.
+src/Generated/ModelTree.elm, which tools/wire writes, reads and makes any value the Model has.
+-}
+onlyOwnUiIds : Rule
+onlyOwnUiIds =
+    OnlyOwnUiIds.rule
+        [ { moduleName = "DebugInfo"
+          , variants =
+                [ "RetryJobButton"
+                , "StopJobButton"
+                , "TestSoundButton"
+                , "BrightnessDownButton"
+                , "BrightnessUpButton"
+                , "VolumeDownButton"
+                , "VolumeUpButton"
+                , "MuteButton"
+                ]
+          }
+        , { moduleName = "Notifications", variants = [ "NotificationButton" ] }
+        , { moduleName = "PictureZoom", variants = [ "PictureZoomOverlay" ] }
+        , { moduleName = "SavedPictures", variants = [ "SaveablePicture", "SavePictureButton" ] }
+        ]
+        |> Review.Rule.ignoreErrorsForDirectories [ "src/Evergreen/", "src/Generated/", "tests/" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/Main.elm" ]
 
 
 rules : List Rule
