@@ -5,6 +5,7 @@ module Color exposing
     , asciiCollabIconRed
     , asciiCollabLinkColor
     , asciiCollabShade
+    , atChatIconColor
     , black
     , checkerColor
     , chessBlackPieceColor
@@ -782,3 +783,11 @@ asciiCollabLinkColor =
 asciiCollabShade : Color
 asciiCollabShade =
     rgba255 0 0 0 128
+
+
+{-| Behind the initials of an at-chat guild or person without a picture (at-chat's
+secondary gray).
+-}
+atChatIconColor : Color
+atChatIconColor =
+    rgb255 72 68 64

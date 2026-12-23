@@ -2248,9 +2248,35 @@ wantedPictures model =
                     AtChat.MessageArray.toList conversation.messages
                         |> List.concatMap (\( _, message ) -> pictures message)
 
+                local : AtChat.LocalState.LocalState
+                local =
+                    AtChat.Local.model data.local
+
+                -- Guilds', and everyone's this account has a direct message with or sees a
+                -- message of.
                 icons : List ( String, Maybe Bytes )
                 icons =
-                    SeqDict.values (AtChat.Local.model data.local).guilds |> List.filterMap (\guild -> Maybe.map (\icon -> ( guildIconUrl icon, Nothing )) guild.icon)
+                    (List.map .icon (SeqDict.values local.guilds)
+                        ++ List.map (userIcon local) (SeqDict.keys local.dmChannels)
+                        ++ List.map (userIcon local) authors
+                    )
+                        |> List.filterMap (Maybe.map (\icon -> ( guildIconUrl icon, Nothing )))
+
+                authorsOf : Conversation messageId -> List (AtChat.Id.Id AtChat.Id.UserId)
+                authorsOf conversation =
+                    AtChat.MessageArray.toList conversation.messages |> List.filterMap (\( _, message ) -> messageAuthor message)
+
+                authors : List (AtChat.Id.Id AtChat.Id.UserId)
+                authors =
+                    case opened data of
+                        Just (OpenChannel _ conversation) ->
+                            authorsOf conversation
+
+                        Just (OpenThread _ root conversation) ->
+                            (Maybe.andThen (\rootData -> messageAuthor rootData.message) root |> Maybe.map List.singleton |> Maybe.withDefault []) ++ authorsOf conversation
+
+                        Nothing ->
+                            []
             in
             icons
                 ++ (case opened data of
@@ -3131,6 +3157,11 @@ sidebarView windowSize width data model local =
 
         item : AtChat.Types.UiId -> Bool -> Bool -> Int -> String -> Ui.Element UiId
         item id isSelected bold indent label =
+            itemWithIcon id isSelected bold indent [] label
+
+        -- `icon` goes before the label: a person's picture.
+        itemWithIcon : AtChat.Types.UiId -> Bool -> Bool -> Int -> List (Ui.Element UiId) -> String -> Ui.Element UiId
+        itemWithIcon id isSelected bold indent icon label =
             let
                 font : Sprite.Font
                 font =
@@ -3139,8 +3170,12 @@ sidebarView windowSize width data model local =
 
                     else
                         Sprite.Sans Sprite.Regular
+
+                labelWidth : Int
+                labelWidth =
+                    width - 12 - indent - List.sum (List.map (\element -> Coord.xRaw (Ui.size element) + 6) icon)
             in
-            Ui.customText Sprite.Small [ segment Color.textColor font (Sprite.ellipsis Sprite.Small font (Units.ui (width - 12 - indent)) label) ]
+            Ui.row 6 (icon ++ [ Ui.customText Sprite.Small [ segment Color.textColor font (Sprite.ellipsis Sprite.Small font (Units.ui labelWidth) label) ] |> besideIcon icon ])
                 |> Ui.left (Units.ui (width - 12 - indent))
                 |> Ui.customButton
                     { id = UiId.AtChat id
@@ -3248,23 +3283,6 @@ sidebarView windowSize width data model local =
         listHeading label =
             Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill } (Ui.colorText Color.dimTextColor label)
 
-        guildIcon : AtChat.LocalState.FrontendGuild -> List (Ui.Element UiId)
-        guildIcon guild =
-            case guild.icon |> Maybe.map guildIconUrl |> Maybe.andThen (\url -> SeqDict.get url model.pictures) of
-                Just { state } ->
-                    case state of
-                        PictureLoaded picture ->
-                            [ fitPicture ( 20, 20 ) (LargeData.get picture) ]
-
-                        PictureLoading ->
-                            []
-
-                        PictureFailed ->
-                            []
-
-                Nothing ->
-                    []
-
         guilds : List (Ui.Element UiId)
         guilds =
             SeqDict.toList local.guilds
@@ -3324,7 +3342,7 @@ sidebarView windowSize width data model local =
                             []
 
                         else
-                            Ui.row 6 (guildIcon guild ++ [ Ui.colorText Color.dimTextColor guildName ])
+                            Ui.row 6 [ iconView model.pictures listIconSize guild.icon guildName, Ui.colorText Color.dimTextColor guildName |> besideIcon [ Ui.empty ] ]
                                 |> Ui.el { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill }
                                 |> (\header -> header :: channels)
                     )
@@ -3353,11 +3371,12 @@ sidebarView windowSize width data model local =
                                     (AtChat.Types.DmThreadListButton (AtChat.Id.toInt otherUserId))
                         in
                         if matches name || not (List.isEmpty threads) then
-                            item
+                            itemWithIcon
                                 (AtChat.Types.DmButton (AtChat.Id.toInt otherUserId))
                                 (data.selected == Just guildOrDmId && data.thread == Nothing)
                                 (isUnread guildOrDmId dmChannel.messages)
                                 0
+                                [ iconView model.pictures listIconSize (userIcon local otherUserId) name ]
                                 name
                                 :: threads
 
@@ -3404,6 +3423,69 @@ searchInputStyle width =
     , width = Units.ui width
     , masked = False
     }
+
+
+{-| Text halfway down the icon it follows, if any.
+-}
+besideIcon : List (Ui.Element id) -> Ui.Element id -> Ui.Element id
+besideIcon icon text =
+    case icon of
+        [] ->
+            text
+
+        _ :: _ ->
+            Ui.el { pad = Ui.padXY 0 ((listIconSize - Coord.yRaw (Ui.size text)) // 2), style = Ui.NoBorderOrFill } text
+
+
+{-| at-chat's sizes: guild and direct message icons in its guild column are 50 pixels,
+the picture beside a message 40.
+-}
+listIconSize : Int
+listIconSize =
+    50
+
+
+messageIconSize : Int
+messageIconSize =
+    40
+
+
+{-| A guild's or person's picture, or their initials (up to three, as at-chat shows) while
+there is none.
+-}
+iconView : SeqDict String { number : Int, state : PictureState, key : Maybe Bytes } -> Int -> Maybe AtChat.FileStatus.FileHash -> String -> Ui.Element id
+iconView pictures size icon name =
+    let
+        initials : Ui.Element id
+        initials =
+            Ui.elWithSize
+                { size = Coord.xy size size, pad = Ui.noPadding, style = Ui.FillOnly Color.atChatIconColor }
+                (\inner ->
+                    String.replace "-" " " name
+                        |> String.filter (\char -> Char.isAlphaNum char || char == ' ')
+                        |> String.words
+                        |> List.take 3
+                        |> List.map (String.left 1)
+                        |> String.concat
+                        |> String.toUpper
+                        |> Ui.text
+                        |> Ui.center { size = inner }
+                )
+    in
+    case icon |> Maybe.map guildIconUrl |> Maybe.andThen (\url -> SeqDict.get url pictures) of
+        Just { state } ->
+            case state of
+                PictureLoaded picture ->
+                    fitPicture ( size, size ) (LargeData.get picture) |> Ui.center { size = Coord.xy size size }
+
+                PictureLoading ->
+                    initials
+
+                PictureFailed ->
+                    initials
+
+        Nothing ->
+            initials
 
 
 guildIconUrl : AtChat.FileStatus.FileHash -> String
@@ -3491,6 +3573,11 @@ plainText local list =
         list
         |> String.concat
         |> String.replace "\n" " "
+
+
+userIcon : AtChat.LocalState.LocalState -> AtChat.Id.Id AtChat.Id.UserId -> Maybe AtChat.FileStatus.FileHash
+userIcon local userId =
+    SeqDict.get userId (AtChat.User.allUsers local.localUser) |> Maybe.andThen .icon
 
 
 userName : AtChat.LocalState.LocalState -> AtChat.Id.Id AtChat.Id.UserId -> String
@@ -3846,7 +3933,7 @@ messagesView context root conversation =
                 Just { message, repliedTo } ->
                     [ Ui.el
                         { pad = Ui.padXY 0 4, style = Ui.NoBorderOrFill }
-                        (messageBody context Nothing (\replyId -> repliedTo replyId |> Maybe.map (readable context.decrypted)) (readable context.decrypted message))
+                        (withAuthorIcon context message (\narrow -> messageBody narrow Nothing (\replyId -> repliedTo replyId |> Maybe.map (readable context.decrypted)) (readable context.decrypted message)))
                     ]
 
                 Nothing ->
@@ -3948,26 +4035,47 @@ messageView context number lookUp message =
             else
                 []
     in
-    Ui.column
-        2
-        (messageBody context (Just number) lookUp message
-            :: buttons
-            ++ (case threadSize of
-                    Just size ->
-                        [ smallButton
-                            (AtChat.Types.ThreadButton number)
-                            (if size == 1 then
-                                "1 reply in its thread"
+    withAuthorIcon context
+        message
+        (\narrow ->
+            Ui.column 2
+                (messageBody narrow (Just number) lookUp message
+                    :: buttons
+                    ++ (case threadSize of
+                            Just size ->
+                                [ smallButton
+                                    (AtChat.Types.ThreadButton number)
+                                    (if size == 1 then
+                                        "1 reply in its thread"
 
-                             else
-                                String.fromInt size ++ " replies in its thread"
-                            )
-                        ]
+                                     else
+                                        String.fromInt size ++ " replies in its thread"
+                                    )
+                                ]
 
-                    Nothing ->
-                        []
-               )
+                            Nothing ->
+                                []
+                       )
+                )
         )
+
+
+{-| A message with its author's picture to its left, as at-chat shows it: `content` gets the
+context with the width that is left.
+-}
+withAuthorIcon : MessageContext -> AtChat.Message.Message messageId (AtChat.Id.Id AtChat.Id.UserId) channelId -> (MessageContext -> Ui.Element UiId) -> Ui.Element UiId
+withAuthorIcon context message content =
+    let
+        icon : Ui.Element UiId
+        icon =
+            case messageAuthor message of
+                Just userId ->
+                    iconView context.pictures messageIconSize (userIcon context.local userId) (userName context.local userId)
+
+                Nothing ->
+                    Ui.elWithSize { size = Coord.xy messageIconSize 1, pad = Ui.noPadding, style = Ui.NoBorderOrFill } (\_ -> Ui.empty)
+    in
+    Ui.row 8 [ icon, content { context | width = context.width - messageIconSize - 8 } ]
 
 
 {-| Who wrote it and when (a button that shows its buttons, if `number` is given), what it
