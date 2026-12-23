@@ -51,16 +51,16 @@ module AtChat.FileStatus exposing
     , videoMetadataSerializeCodec
     )
 
-import AtChat.Coord as Coord exposing (Coord)
 import AtChat.CssPixels as CssPixels exposing (CssPixels)
 import AtChat.Effect.Http as Http
 import AtChat.Effect.Time as Time
 import AtChat.FileName as FileName exposing (FileName)
-import AtChat.OneToOne as OneToOne exposing (OneToOne)
 import AtChat.SafeFloat as SafeFloat exposing (SafeFloat)
 import AtChat.Serialize as Serialize
 import Bytes exposing (Bytes)
+import Coord exposing (Coord)
 import Duration exposing (Duration)
+import OneToOne exposing (OneToOne)
 import Quantity exposing (Quantity)
 
 

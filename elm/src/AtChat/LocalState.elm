@@ -124,15 +124,10 @@ import AtChat.Game as Game
 import AtChat.GuildName as GuildName exposing (GuildName)
 import AtChat.Id as Id exposing (AnyGuildOrDmId(..), ChannelId, ChannelMessageId, CustomEmojiId, GamePublicId, GuildId, GuildOrDmId(..), Id, InviteLinkId, StickerId, ThreadMessageId, ThreadRoute(..), ThreadRouteWithMaybeMessage(..), ThreadRouteWithMessage(..), UserId, Viewing_ChannelId, Viewing_DmId)
 import AtChat.IdArray as IdArray exposing (IdArray)
-import AtChat.List.Nonempty exposing (Nonempty)
 import AtChat.Log as Log exposing (Log)
-import AtChat.Maybe.Extra
 import AtChat.MembersAndOwner as MembersAndOwner exposing (MembersAndOwner)
 import AtChat.Message as Message exposing (ChangeAttachments, Message(..), MessageContent)
 import AtChat.MessageArray as MessageArray exposing (MessageArray)
-import AtChat.NonemptyDict as NonemptyDict exposing (NonemptyDict)
-import AtChat.NonemptySet as NonemptySet exposing (NonemptySet)
-import AtChat.OneToOne as OneToOne exposing (OneToOne)
 import AtChat.Pagination as Pagination exposing (Pagination)
 import AtChat.PeerToPeer as PeerToPeer
 import AtChat.PersonName as PersonName exposing (PersonName)
@@ -150,6 +145,10 @@ import AtChat.User as User exposing (BackendUser, FrontendCurrentUser, LocalUser
 import AtChat.UserSession as UserSession exposing (ChannelHeaderTab, FrontendUserSession, PreviouslyLastViewedMessage(..), UserSession)
 import AtChat.VisibleMessages as VisibleMessages exposing (VisibleMessages)
 import Date exposing (Date)
+import Nonempty exposing (Nonempty)
+import NonemptyDict exposing (NonemptyDict)
+import NonemptySet exposing (NonemptySet)
+import OneToOne exposing (OneToOne)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 
@@ -1796,7 +1795,7 @@ usersMentionedOrRepliedToFrontend threadRouteWithRepliedTo content channel =
         ViewThreadWithMaybeMessage threadId maybeRepliedTo ->
             (case SeqDict.get threadId channel.threads of
                 Just thread ->
-                    repliedToUserIdFrontend maybeRepliedTo thread |> AtChat.Maybe.Extra.toList
+                    repliedToUserIdFrontend maybeRepliedTo thread |> Maybe.map List.singleton |> Maybe.withDefault []
 
                 Nothing ->
                     []
@@ -1827,7 +1826,7 @@ usersMentionedOrRepliedToFrontend threadRouteWithRepliedTo content channel =
                    )
 
         NoThreadWithMaybeMessage maybeRepliedTo ->
-            repliedToUserIdFrontend maybeRepliedTo channel |> AtChat.Maybe.Extra.toList
+            repliedToUserIdFrontend maybeRepliedTo channel |> Maybe.map List.singleton |> Maybe.withDefault []
     )
         |> List.foldl SeqSet.insert (RichText.mentionsUser content)
 

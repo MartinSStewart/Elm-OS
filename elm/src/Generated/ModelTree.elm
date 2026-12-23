@@ -15,10 +15,8 @@ import AtChat.Embed
 import AtChat.FileName
 import AtChat.FileStatus
 import AtChat.Id
-import AtChat.List.Nonempty
 import AtChat.RichText
 import AtChat.SafeFloat
-import AtChat.String.Nonempty
 import AtChat.TimeInMinutes
 import AtChat.Types
 import AtChat.Url
@@ -60,6 +58,8 @@ import Music.Types
 import Network
 import Network.Types
 import News.Types
+import Nonempty
+import NonemptyString
 import Paint.Types
 import PictureInfo
 import PictureZoom
@@ -1058,10 +1058,6 @@ choose_AtChat_PictureState put i =
             ModelTree.apply put AtChat.PictureFailed
 
 
-tree_AtChat_Coord_Coord put value =
-    ModelTree.tuple2 (ModelTree.quantity ModelTree.int) (ModelTree.quantity ModelTree.int) put value
-
-
 tree_AtChat_Effect_Time_Posix put value =
     ModelTree.posix put value
 
@@ -1122,7 +1118,7 @@ field_AtChat_Embed_EmbedImageData put value i =
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
 
         1 ->
-            tree_AtChat_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | imageSize = x })) value.imageSize
+            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | imageSize = x })) value.imageSize
 
         _ ->
             ModelTree.maybe tree_AtChat_Embed_EmbedImageFormat (ModelTree.Put (\x -> ModelTree.apply put { value | format = x })) value.format
@@ -1252,7 +1248,7 @@ tree_AtChat_FileName_FileName put value =
 args_AtChat_FileName_FileName put value i =
     case value of
         AtChat.FileName.FileName a0 ->
-            tree_AtChat_String_Nonempty_NonemptyString (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileName.FileName new))) a0
+            tree_NonemptyString_NonemptyString (ModelTree.Put (\new -> ModelTree.apply put (AtChat.FileName.FileName new))) a0
 
 
 tree_AtChat_FileStatus_AesPrivateKey put value =
@@ -1396,7 +1392,7 @@ tree_AtChat_FileStatus_ImageMetadata put value =
 field_AtChat_FileStatus_ImageMetadata put value i =
     case i of
         0 ->
-            tree_AtChat_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | imageSize = x })) value.imageSize
+            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | imageSize = x })) value.imageSize
 
         1 ->
             ModelTree.maybe tree_AtChat_FileStatus_Orientation (ModelTree.Put (\x -> ModelTree.apply put { value | orientation = x })) value.orientation
@@ -1581,7 +1577,7 @@ tree_AtChat_FileStatus_VideoMetadata put value =
 field_AtChat_FileStatus_VideoMetadata put value i =
     case i of
         0 ->
-            tree_AtChat_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | videoSize = x })) value.videoSize
+            tree_Coord_Coord (ModelTree.Put (\x -> ModelTree.apply put { value | videoSize = x })) value.videoSize
 
         1 ->
             ModelTree.maybe tree_AtChat_Effect_Time_Posix (ModelTree.Put (\x -> ModelTree.apply put { value | createdAt = x })) value.createdAt
@@ -1614,23 +1610,6 @@ args_AtChat_Id_Id put value i =
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Id.Id new))) a0
 
 
-tree_AtChat_List_Nonempty_Nonempty tree_a put value =
-    case value of
-        AtChat.List.Nonempty.Nonempty _ _ ->
-            ModelTree.variant "Nonempty" 2 (args_AtChat_List_Nonempty_Nonempty tree_a put value) [] (ModelTree.unchanged put value)
-
-
-args_AtChat_List_Nonempty_Nonempty tree_a put value i =
-    case value of
-        AtChat.List.Nonempty.Nonempty a0 a1 ->
-            case i of
-                0 ->
-                    tree_a (ModelTree.Put (\new -> ModelTree.apply put (AtChat.List.Nonempty.Nonempty new a1))) a0
-
-                _ ->
-                    ModelTree.list tree_a (ModelTree.Put (\new -> ModelTree.apply put (AtChat.List.Nonempty.Nonempty a0 new))) a1
-
-
 tree_AtChat_Message_MessageContent tree_userId tree_channelId put value =
     ModelTree.record [ "content", "embeds", "attachedFiles" ] (field_AtChat_Message_MessageContent tree_userId tree_channelId put value)
 
@@ -1638,7 +1617,7 @@ tree_AtChat_Message_MessageContent tree_userId tree_channelId put value =
 field_AtChat_Message_MessageContent tree_userId tree_channelId put value i =
     case i of
         0 ->
-            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\x -> ModelTree.apply put { value | content = x })) value.content
+            tree_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\x -> ModelTree.apply put { value | content = x })) value.content
 
         1 ->
             ModelTree.array tree_AtChat_Embed_Embed (ModelTree.Put (\x -> ModelTree.apply put { value | embeds = x })) value.embeds
@@ -1787,7 +1766,7 @@ tree_AtChat_RichText_Language put value =
 args_AtChat_RichText_Language put value i =
     case value of
         AtChat.RichText.Language a0 ->
-            tree_AtChat_String_Nonempty_NonemptyString (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Language new))) a0
+            tree_NonemptyString_NonemptyString (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Language new))) a0
 
         AtChat.RichText.NoLanguage ->
             ModelTree.noChild i
@@ -1887,19 +1866,19 @@ args_AtChat_RichText_RichText tree_userId tree_channelId put value i =
                     ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.NormalText a0 new))) a1
 
         AtChat.RichText.Bold a0 ->
-            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Bold new))) a0
+            tree_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Bold new))) a0
 
         AtChat.RichText.Italic a0 ->
-            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Italic new))) a0
+            tree_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Italic new))) a0
 
         AtChat.RichText.Underline a0 ->
-            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Underline new))) a0
+            tree_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Underline new))) a0
 
         AtChat.RichText.Strikethrough a0 ->
-            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Strikethrough new))) a0
+            tree_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Strikethrough new))) a0
 
         AtChat.RichText.Spoiler a0 ->
-            tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Spoiler new))) a0
+            tree_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Spoiler new))) a0
 
         AtChat.RichText.BlockQuote a0 a1 ->
             case i of
@@ -1918,7 +1897,7 @@ args_AtChat_RichText_RichText tree_userId tree_channelId put value i =
                     tree_AtChat_RichText_HasLeadingLineBreak (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Heading a0 new a2))) a1
 
                 _ ->
-                    tree_AtChat_List_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Heading a0 a1 new))) a2
+                    tree_Nonempty_Nonempty (tree_AtChat_RichText_RichText tree_userId tree_channelId) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Heading a0 a1 new))) a2
 
         AtChat.RichText.Hyperlink a0 ->
             tree_AtChat_Url_Url (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Hyperlink new))) a0
@@ -1926,7 +1905,7 @@ args_AtChat_RichText_RichText tree_userId tree_channelId put value i =
         AtChat.RichText.MarkdownLink a0 a1 ->
             case i of
                 0 ->
-                    tree_AtChat_String_Nonempty_NonemptyString (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.MarkdownLink new a1))) a0
+                    tree_NonemptyString_NonemptyString (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.MarkdownLink new a1))) a0
 
                 _ ->
                     tree_AtChat_Url_Url (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.MarkdownLink a0 new))) a1
@@ -1965,7 +1944,7 @@ args_AtChat_RichText_RichText tree_userId tree_channelId put value i =
                     tree_AtChat_RichText_HasLeadingLineBreak (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.BulletPoint new a1))) a0
 
                 _ ->
-                    tree_AtChat_List_Nonempty_Nonempty (ModelTree.list (tree_AtChat_RichText_RichText tree_userId tree_channelId)) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.BulletPoint a0 new))) a1
+                    tree_Nonempty_Nonempty (ModelTree.list (tree_AtChat_RichText_RichText tree_userId tree_channelId)) (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.BulletPoint a0 new))) a1
 
         AtChat.RichText.Timestamp a0 ->
             tree_AtChat_TimeInMinutes_TimeInMinutes (ModelTree.Put (\new -> ModelTree.apply put (AtChat.RichText.Timestamp new))) a0
@@ -1981,23 +1960,6 @@ args_AtChat_SafeFloat_SafeFloat put value i =
     case value of
         AtChat.SafeFloat.SafeFloat a0 ->
             ModelTree.float (ModelTree.Put (\new -> ModelTree.apply put (AtChat.SafeFloat.SafeFloat new))) a0
-
-
-tree_AtChat_String_Nonempty_NonemptyString put value =
-    case value of
-        AtChat.String.Nonempty.NonemptyString _ _ ->
-            ModelTree.variant "NonemptyString" 2 (args_AtChat_String_Nonempty_NonemptyString put value) [] (ModelTree.unchanged put value)
-
-
-args_AtChat_String_Nonempty_NonemptyString put value i =
-    case value of
-        AtChat.String.Nonempty.NonemptyString a0 a1 ->
-            case i of
-                0 ->
-                    ModelTree.char (ModelTree.Put (\new -> ModelTree.apply put (AtChat.String.Nonempty.NonemptyString new a1))) a0
-
-                _ ->
-                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (AtChat.String.Nonempty.NonemptyString a0 new))) a1
 
 
 tree_AtChat_TimeInMinutes_TimeInMinutes put value =
@@ -10941,6 +10903,40 @@ names_News_Types_UiId =
 
 choose_News_Types_UiId put _ =
     ModelTree.apply put News.Types.Viewport
+
+
+tree_Nonempty_Nonempty tree_a put value =
+    case value of
+        Nonempty.Nonempty _ _ ->
+            ModelTree.variant "Nonempty" 2 (args_Nonempty_Nonempty tree_a put value) [] (ModelTree.unchanged put value)
+
+
+args_Nonempty_Nonempty tree_a put value i =
+    case value of
+        Nonempty.Nonempty a0 a1 ->
+            case i of
+                0 ->
+                    tree_a (ModelTree.Put (\new -> ModelTree.apply put (Nonempty.Nonempty new a1))) a0
+
+                _ ->
+                    ModelTree.list tree_a (ModelTree.Put (\new -> ModelTree.apply put (Nonempty.Nonempty a0 new))) a1
+
+
+tree_NonemptyString_NonemptyString put value =
+    case value of
+        NonemptyString.NonemptyString _ _ ->
+            ModelTree.variant "NonemptyString" 2 (args_NonemptyString_NonemptyString put value) [] (ModelTree.unchanged put value)
+
+
+args_NonemptyString_NonemptyString put value i =
+    case value of
+        NonemptyString.NonemptyString a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.char (ModelTree.Put (\new -> ModelTree.apply put (NonemptyString.NonemptyString new a1))) a0
+
+                _ ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (NonemptyString.NonemptyString a0 new))) a1
 
 
 tree_Notifications_Model put value =

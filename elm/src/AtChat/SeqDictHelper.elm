@@ -1,6 +1,6 @@
 module AtChat.SeqDictHelper exposing (addToSet)
 
-import AtChat.NonemptySet as NonemptySet exposing (NonemptySet)
+import NonemptySet exposing (NonemptySet)
 import SeqDict exposing (SeqDict)
 
 

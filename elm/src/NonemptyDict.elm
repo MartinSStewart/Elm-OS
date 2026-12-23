@@ -1,54 +1,16 @@
-module AtChat.NonemptyDict exposing
+module NonemptyDict exposing
     ( NonemptyDict(..)
-    , fromList
-    , fromNonemptyList
     , fromSeqDict
-    , get
-    , insert
     , singleton
     , toSeqDict
-    , updateIfExists
     , updateOrInsert
     )
 
-import AtChat.List.Nonempty exposing (Nonempty(..))
+import Nonempty exposing (Nonempty(..))
 import SeqDict exposing (SeqDict)
 
 
-{-| A dictionary mapping unique keys to values.
-
-Insert, remove, and query operations all take _O(log n)_ time.
-
-
-# Dictionaries
-
-@docs NonemptyDict
-
-
-# Build
-
-@docs singleton
-
-
-# Query
-
-@docs member, get, size
-
-
-# Update
-
-@docs updateIfExists
-
-
-# Lists
-
-@docs keys, values, fromNonemptyList, toNonemptyList, toList, fromList
-
-
-# Transform
-
-@docs map, toSeqDict, fromSeqDict
-
+{-| A SeqDict with at least one entry (from at-chat, MIT, by Martin Stewart).
 -}
 type
     NonemptyDict id a
@@ -109,7 +71,7 @@ updateOrInsert targetKey alter dict =
 -}
 fromList : List ( id, v ) -> Maybe (NonemptyDict id v)
 fromList list =
-    AtChat.List.Nonempty.fromList list |> Maybe.map fromNonemptyList
+    Nonempty.fromList list |> Maybe.map fromNonemptyList
 
 
 {-| Convert to a normal SeqDict.
@@ -137,12 +99,12 @@ fromNonemptyList (Nonempty ( id, a ) rest) =
 a collision.
 -}
 insert : id -> v -> NonemptyDict id v -> NonemptyDict id v
-insert id value (NonemptyDict id2 a dict) =
-    if id == id2 then
-        NonemptyDict id2 value dict
+insert id value (NonemptyDict lastId a dict) =
+    if id == lastId then
+        NonemptyDict lastId value dict
 
     else if SeqDict.member id dict then
-        NonemptyDict id2 a (SeqDict.insert id value dict)
+        NonemptyDict lastId a (SeqDict.insert id value dict)
 
     else
-        NonemptyDict id value (SeqDict.insert id2 a dict)
+        NonemptyDict id value (SeqDict.insert lastId a dict)

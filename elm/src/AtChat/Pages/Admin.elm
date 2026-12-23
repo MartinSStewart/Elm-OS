@@ -21,7 +21,6 @@ import AtChat.Effect.Time as Time
 import AtChat.FileStatus as FileStatus exposing (BackendFileData, FileHash)
 import AtChat.Id as Id exposing (GuildId, Id, UserId)
 import AtChat.LocalState as LocalState exposing (AdminData_DeletedGuild, AdminData_DiscordDmChannel, AdminData_DiscordGuild, AdminData_DmChannel, AdminData_Guild, AdminData_SlackDmChannel, AdminData_SlackWorkspace, BackupContents(..), ConnectionData, DiscordUserData_ForAdmin(..), LastBackup, LoadingDiscordChannel(..), LogWithTime, PrivateVapidKey(..), WebsocketClosedEvent(..), WordSpellingGameStatus(..))
-import AtChat.NonemptyDict as NonemptyDict exposing (NonemptyDict)
 import AtChat.Pagination as Pagination exposing (PageId, Pagination)
 import AtChat.Postmark as Postmark
 import AtChat.SessionIdHash as SessionIdHash exposing (SessionIdHash)
@@ -30,6 +29,7 @@ import AtChat.ToBackendLog as ToBackendLog exposing (ToBackendLogData)
 import AtChat.User as User exposing (BackendUser)
 import AtChat.UserSession as UserSession exposing (ToBeFilledInByBackend(..), UserSession)
 import Bytes exposing (Bytes)
+import NonemptyDict exposing (NonemptyDict)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 

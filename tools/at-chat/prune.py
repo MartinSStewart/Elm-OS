@@ -6,6 +6,9 @@ root=sys.argv[1]; out=sys.argv[2]; roots=sys.argv[3:]
 ej=json.load(open(root+'/elm.json'))
 dirs=[root+'/'+d for d in ej['source-directories'] if d.startswith('src') or d.startswith('vendored')]+[d for d in os.environ.get('EXTRA_DIRS','').split(':') if d]
 RENAME={'Types':'AtChat.Protocol'}
+# at-chat modules Elm OS has a module of its own for (SHARED="AtChatModule=ElmOsModule ..."):
+# not copied, and imports of them name Elm OS's instead.
+SHARED=dict(pair.split('=') for pair in os.environ.get('SHARED','').split())
 def newname(m): return RENAME.get(m,'AtChat.'+m)
 def find(m):
     for d in dirs:
@@ -22,6 +25,7 @@ def strip(text):
 mods={}
 def parse(m):
     if m in mods: return mods[m]
+    if m in SHARED: mods[m]=None; return None
     p=find(m)
     if not p: mods[m]=None; return None
     src=open(p).read()
@@ -207,7 +211,7 @@ for m in sorted(keep):
         if not (used_q or used_e): continue
         if mod in keep: mod2=newname(mod)
         elif parse(mod): continue  # internal module but nothing kept?? skip
-        else: mod2=mod
+        else: mod2=SHARED.get(mod,mod)
         line='import '+mod2
         if al: line+=' as '+al
         elif mod2!=mod and '.' not in mod: line+=' as '+mod

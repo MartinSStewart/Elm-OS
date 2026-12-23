@@ -1,11 +1,8 @@
-module AtChat.OneToOne exposing
+module OneToOne exposing
     ( OneToOne(..)
     , empty
     , first
     , fromList
-    , insert
-    , removeFirst
-    , removeSecond
     , second
     )
 

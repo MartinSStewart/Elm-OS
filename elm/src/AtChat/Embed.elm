@@ -6,9 +6,9 @@ module AtChat.Embed exposing
     , empty
     )
 
-import AtChat.Coord as Coord exposing (Coord)
 import AtChat.CssPixels as CssPixels exposing (CssPixels)
 import AtChat.Effect.Time as Time
+import Coord exposing (Coord)
 
 
 type Embed

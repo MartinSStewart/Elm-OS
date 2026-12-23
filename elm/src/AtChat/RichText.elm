@@ -79,21 +79,20 @@ module AtChat.RichText exposing
     , urlCodec
     )
 
-import AtChat.Basics.Extra
 import AtChat.CustomEmoji as CustomEmoji
 import AtChat.Effect.Time as Time
 import AtChat.FileStatus as FileStatus exposing (FileId)
 import AtChat.Id as Id exposing (ChannelMessageId, CustomEmojiId, Id, StickerId)
-import AtChat.List.Nonempty exposing (Nonempty(..))
 import AtChat.MyUi as MyUi
 import AtChat.PersonName as PersonName exposing (PersonName)
 import AtChat.Serialize as Serialize
 import AtChat.Sticker as Sticker
-import AtChat.String.Nonempty exposing (NonemptyString(..))
 import AtChat.TimeInMinutes as TimeInMinutes exposing (TimeInMinutes)
 import AtChat.Url as Url exposing (Protocol(..), Url)
 import Char
 import Dict exposing (Dict)
+import Nonempty exposing (Nonempty(..))
+import NonemptyString exposing (NonemptyString(..))
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Set
@@ -194,7 +193,7 @@ type Language
 
 normalTextFromNonempty : NonemptyString -> RichText userId channelId
 normalTextFromNonempty text =
-    NormalText (AtChat.String.Nonempty.head text) (AtChat.String.Nonempty.tail text)
+    NormalText (NonemptyString.head text) (NonemptyString.tail text)
 
 
 hyperlinks : Nonempty (RichText userId channelId) -> List Url
@@ -233,7 +232,7 @@ hyperlinks nonempty =
                     hyperlinks nonempty2
 
                 BlockQuote _ list ->
-                    AtChat.List.Nonempty.fromList list |> Maybe.map hyperlinks |> Maybe.withDefault []
+                    Nonempty.fromList list |> Maybe.map hyperlinks |> Maybe.withDefault []
 
                 Heading _ _ nonempty2 ->
                     hyperlinks nonempty2
@@ -257,12 +256,12 @@ hyperlinks nonempty =
                     []
 
                 BulletPoint _ items ->
-                    List.concatMap (bulletItemConcatMap hyperlinks) (AtChat.List.Nonempty.toList items)
+                    List.concatMap (bulletItemConcatMap hyperlinks) (Nonempty.toList items)
 
                 Timestamp _ ->
                     []
         )
-        (AtChat.List.Nonempty.toList nonempty)
+        (Nonempty.toList nonempty)
 
 
 blockQuoteToString : HasLeadingLineBreak -> String -> String
@@ -324,7 +323,7 @@ toString timezone emojisForStickersAndAttachments users channels nonempty =
         emojisForStickersAndAttachments
         users
         channels
-        (AtChat.List.Nonempty.toList nonempty)
+        (Nonempty.toList nonempty)
 
 
 toStringHelper : Time.Zone -> (a -> String) -> Bool -> SeqDict userId a -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String } -> List (RichText userId channelId) -> String
@@ -353,27 +352,27 @@ toStringHelper timezone userToString emojisForStickersAndAttachments users chann
 
                 Bold a ->
                     "*"
-                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (AtChat.List.Nonempty.toList a)
+                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a)
                         ++ "*"
 
                 Italic a ->
                     "_"
-                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (AtChat.List.Nonempty.toList a)
+                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a)
                         ++ "_"
 
                 Underline a ->
                     "__"
-                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (AtChat.List.Nonempty.toList a)
+                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a)
                         ++ "__"
 
                 Strikethrough a ->
                     "~~"
-                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (AtChat.List.Nonempty.toList a)
+                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a)
                         ++ "~~"
 
                 Spoiler a ->
                     "||"
-                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (AtChat.List.Nonempty.toList a)
+                        ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a)
                         ++ "||"
 
                 BlockQuote hasLeadingLineBreak a ->
@@ -385,13 +384,13 @@ toStringHelper timezone userToString emojisForStickersAndAttachments users chann
                     headingToString
                         hasLeadingLineBreak
                         level
-                        (toStringHelper timezone userToString emojisForStickersAndAttachments users channels (AtChat.List.Nonempty.toList a))
+                        (toStringHelper timezone userToString emojisForStickersAndAttachments users channels (Nonempty.toList a))
 
                 Hyperlink data ->
                     Url.toString data
 
                 MarkdownLink alias url ->
-                    "[" ++ AtChat.String.Nonempty.toString alias ++ "](" ++ Url.toString url ++ ")"
+                    "[" ++ NonemptyString.toString alias ++ "](" ++ Url.toString url ++ ")"
 
                 InlineCode char rest ->
                     "`" ++ String.cons char rest ++ "`"
@@ -400,7 +399,7 @@ toStringHelper timezone userToString emojisForStickersAndAttachments users chann
                     "```"
                         ++ (case language of
                                 Language unknown ->
-                                    AtChat.String.Nonempty.toString unknown ++ "\n"
+                                    NonemptyString.toString unknown ++ "\n"
 
                                 NoLanguage ->
                                     ""
@@ -436,7 +435,7 @@ toStringHelper timezone userToString emojisForStickersAndAttachments users chann
                         HasLeadingLineBreak ->
                             "\n"
                     )
-                        ++ (AtChat.List.Nonempty.toList items
+                        ++ (Nonempty.toList items
                                 |> List.map
                                     (\item ->
                                         "* " ++ toStringHelper timezone userToString emojisForStickersAndAttachments users channels item
@@ -460,7 +459,7 @@ fromNonemptyString :
 fromNonemptyString timezone users channels string =
     let
         source =
-            AtChat.String.Nonempty.toString string
+            NonemptyString.toString string
 
         ( startIndex, startRevNodes ) =
             case extractBlockQuote source 0 of
@@ -485,7 +484,7 @@ fromNonemptyString timezone users channels string =
         result =
             parseLoop timezone source startIndex users channels [] "" startRevNodes
     in
-    case AtChat.List.Nonempty.fromList result.nodes of
+    case Nonempty.fromList result.nodes of
         Just nonempty ->
             normalize nonempty
 
@@ -495,9 +494,9 @@ fromNonemptyString timezone users channels string =
 
 parseBlockQuoteContent : Time.Zone -> SeqDict userId { a | name : PersonName } -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String } -> String -> List (RichText userId channelId)
 parseBlockQuoteContent timezone users channels content =
-    case parseLoop timezone content 0 users channels [] "" [] |> .nodes |> AtChat.List.Nonempty.fromList of
+    case parseLoop timezone content 0 users channels [] "" [] |> .nodes |> Nonempty.fromList of
         Just nonempty ->
-            normalize nonempty |> AtChat.List.Nonempty.toList
+            normalize nonempty |> Nonempty.toList
 
         Nothing ->
             []
@@ -505,12 +504,12 @@ parseBlockQuoteContent timezone users channels content =
 
 parseHeadingContent : Time.Zone -> SeqDict userId { a | name : PersonName } -> SeqDict ( channelId, Maybe (Id ChannelMessageId) ) { b | name : String } -> NonemptyString -> Nonempty (RichText userId channelId)
 parseHeadingContent timezone users channels content =
-    case parseLoop timezone (AtChat.String.Nonempty.toString content) 0 users channels [] "" [] |> .nodes |> AtChat.List.Nonempty.fromList of
+    case parseLoop timezone (NonemptyString.toString content) 0 users channels [] "" [] |> .nodes |> Nonempty.fromList of
         Just nonempty ->
             normalize nonempty
 
         Nothing ->
-            Nonempty (NormalText (AtChat.String.Nonempty.head content) (AtChat.String.Nonempty.tail content)) []
+            Nonempty (NormalText (NonemptyString.head content) (NonemptyString.tail content)) []
 
 
 extractBlockQuote : String -> Int -> Maybe ( String, Int )
@@ -556,7 +555,7 @@ collectHeadingLine level source contentStart =
         lineEnd =
             findLineEnd source contentStart
     in
-    case String.slice contentStart lineEnd source |> AtChat.String.Nonempty.fromString of
+    case String.slice contentStart lineEnd source |> NonemptyString.fromString of
         Just nonempty ->
             Just ( level, nonempty, lineEnd )
 
@@ -679,7 +678,7 @@ extractBulletPoint matchMarker parseContent source index =
                         (index + markerLen)
                         (String.slice index (index + markerLen) source)
             in
-            case AtChat.List.Nonempty.fromList result.items of
+            case Nonempty.fromList result.items of
                 Just items ->
                     Just { items = items, trailing = result.trailing, endIndex = result.endIndex }
 
@@ -694,9 +693,9 @@ extractBulletPoint matchMarker parseContent source index =
 -}
 bulletRevNodes : RichText userId channelId -> String -> List (RichText userId channelId) -> List (RichText userId channelId)
 bulletRevNodes bulletNode trailing flushed =
-    case AtChat.String.Nonempty.fromString trailing of
+    case NonemptyString.fromString trailing of
         Just t ->
-            NormalText (AtChat.String.Nonempty.head t) (AtChat.String.Nonempty.tail t) :: bulletNode :: flushed
+            NormalText (NonemptyString.head t) (NonemptyString.tail t) :: bulletNode :: flushed
 
         Nothing ->
             bulletNode :: flushed
@@ -706,9 +705,9 @@ bulletRevNodes bulletNode trailing flushed =
 -}
 mapBulletItem : (Nonempty (RichText userId channelId) -> Nonempty (RichText userId channelId)) -> List (RichText userId channelId) -> List (RichText userId channelId)
 mapBulletItem f item =
-    case AtChat.List.Nonempty.fromList item of
+    case Nonempty.fromList item of
         Just nonempty ->
-            f nonempty |> AtChat.List.Nonempty.toList
+            f nonempty |> Nonempty.toList
 
         Nothing ->
             item
@@ -718,7 +717,7 @@ mapBulletItem f item =
 -}
 bulletItemConcatMap : (Nonempty (RichText userId channelId) -> List a) -> List (RichText userId channelId) -> List a
 bulletItemConcatMap f item =
-    case AtChat.List.Nonempty.fromList item of
+    case Nonempty.fromList item of
         Just nonempty ->
             f nonempty
 
@@ -732,42 +731,42 @@ normalize nonempty =
         (\richText nonempty2 ->
             case richText of
                 NormalText char rest ->
-                    case AtChat.List.Nonempty.head nonempty2 of
+                    case Nonempty.head nonempty2 of
                         NormalText previousChar previousRest ->
-                            AtChat.List.Nonempty.replaceHead
+                            Nonempty.replaceHead
                                 (NormalText previousChar (previousRest ++ String.cons char rest))
                                 nonempty2
 
                         _ ->
-                            AtChat.List.Nonempty.cons richText nonempty2
+                            Nonempty.cons richText nonempty2
 
                 Italic a ->
-                    AtChat.List.Nonempty.cons (Italic (normalize a)) nonempty2
+                    Nonempty.cons (Italic (normalize a)) nonempty2
 
                 Bold a ->
-                    AtChat.List.Nonempty.cons (Bold (normalize a)) nonempty2
+                    Nonempty.cons (Bold (normalize a)) nonempty2
 
                 Underline a ->
-                    AtChat.List.Nonempty.cons (Underline (normalize a)) nonempty2
+                    Nonempty.cons (Underline (normalize a)) nonempty2
 
                 UserMention _ ->
-                    AtChat.List.Nonempty.cons richText nonempty2
+                    Nonempty.cons richText nonempty2
 
                 ChannelMention _ _ ->
-                    AtChat.List.Nonempty.cons richText nonempty2
+                    Nonempty.cons richText nonempty2
 
                 Strikethrough a ->
-                    AtChat.List.Nonempty.cons (Strikethrough (normalize a)) nonempty2
+                    Nonempty.cons (Strikethrough (normalize a)) nonempty2
 
                 Spoiler a ->
-                    AtChat.List.Nonempty.cons (Spoiler (normalize a)) nonempty2
+                    Nonempty.cons (Spoiler (normalize a)) nonempty2
 
                 BlockQuote hasLeadingLineBreak list ->
-                    AtChat.List.Nonempty.cons
+                    Nonempty.cons
                         (BlockQuote hasLeadingLineBreak
-                            (case AtChat.List.Nonempty.fromList list of
+                            (case Nonempty.fromList list of
                                 Just a ->
-                                    normalize a |> AtChat.List.Nonempty.toList
+                                    normalize a |> Nonempty.toList
 
                                 Nothing ->
                                     list
@@ -776,42 +775,42 @@ normalize nonempty =
                         nonempty2
 
                 Heading level hasLeadingLineBreak a ->
-                    AtChat.List.Nonempty.cons (Heading level hasLeadingLineBreak (normalize a)) nonempty2
+                    Nonempty.cons (Heading level hasLeadingLineBreak (normalize a)) nonempty2
 
                 Hyperlink data ->
-                    AtChat.List.Nonempty.cons (Hyperlink data) nonempty2
+                    Nonempty.cons (Hyperlink data) nonempty2
 
                 MarkdownLink alias url ->
-                    AtChat.List.Nonempty.cons (MarkdownLink alias url) nonempty2
+                    Nonempty.cons (MarkdownLink alias url) nonempty2
 
                 InlineCode char string ->
-                    AtChat.List.Nonempty.cons (InlineCode char string) nonempty2
+                    Nonempty.cons (InlineCode char string) nonempty2
 
                 CodeBlock language string ->
-                    AtChat.List.Nonempty.cons (CodeBlock language string) nonempty2
+                    Nonempty.cons (CodeBlock language string) nonempty2
 
                 AttachedFile fileId ->
-                    AtChat.List.Nonempty.cons (AttachedFile fileId) nonempty2
+                    Nonempty.cons (AttachedFile fileId) nonempty2
 
                 EscapedChar char ->
-                    AtChat.List.Nonempty.cons (EscapedChar char) nonempty2
+                    Nonempty.cons (EscapedChar char) nonempty2
 
                 Sticker id ->
-                    AtChat.List.Nonempty.cons (Sticker id) nonempty2
+                    Nonempty.cons (Sticker id) nonempty2
 
                 CustomEmoji id ->
-                    AtChat.List.Nonempty.cons (CustomEmoji id) nonempty2
+                    Nonempty.cons (CustomEmoji id) nonempty2
 
                 BulletPoint hasLeadingLineBreak items ->
-                    AtChat.List.Nonempty.cons
-                        (BulletPoint hasLeadingLineBreak (AtChat.List.Nonempty.map (mapBulletItem normalize) items))
+                    Nonempty.cons
+                        (BulletPoint hasLeadingLineBreak (Nonempty.map (mapBulletItem normalize) items))
                         nonempty2
 
                 Timestamp time ->
-                    AtChat.List.Nonempty.cons (Timestamp time) nonempty2
+                    Nonempty.cons (Timestamp time) nonempty2
         )
         (Nonempty
-            (case AtChat.List.Nonempty.head nonempty of
+            (case Nonempty.head nonempty of
                 Italic a ->
                     Italic (normalize a)
 
@@ -839,9 +838,9 @@ normalize nonempty =
                 BlockQuote hasLeadingLineBreak list ->
                     BlockQuote
                         hasLeadingLineBreak
-                        (case AtChat.List.Nonempty.fromList list of
+                        (case Nonempty.fromList list of
                             Just a ->
-                                normalize a |> AtChat.List.Nonempty.toList
+                                normalize a |> Nonempty.toList
 
                             Nothing ->
                                 list
@@ -875,15 +874,15 @@ normalize nonempty =
                     CustomEmoji id
 
                 BulletPoint hasLeadingLineBreak items ->
-                    BulletPoint hasLeadingLineBreak (AtChat.List.Nonempty.map (mapBulletItem normalize) items)
+                    BulletPoint hasLeadingLineBreak (Nonempty.map (mapBulletItem normalize) items)
 
                 Timestamp time ->
                     Timestamp time
             )
             []
         )
-        (AtChat.List.Nonempty.tail nonempty)
-        |> AtChat.List.Nonempty.reverse
+        (Nonempty.tail nonempty)
+        |> Nonempty.reverse
 
 
 type Modifiers
@@ -987,12 +986,12 @@ closeModifier afterSymbol accText revNodes container symbol =
         finalNodes =
             List.reverse flushed
     in
-    case AtChat.List.Nonempty.fromList finalNodes of
+    case Nonempty.fromList finalNodes of
         Just nonempty ->
             { nodes = [ container nonempty ], nextIndex = afterSymbol }
 
         Nothing ->
-            { nodes = [ NormalText (AtChat.String.Nonempty.head symbol) (AtChat.String.Nonempty.tail symbol) ]
+            { nodes = [ NormalText (NonemptyString.head symbol) (NonemptyString.tail symbol) ]
             , nextIndex = afterSymbol
             }
 
@@ -1073,7 +1072,7 @@ parseStickerIdHelper id index source =
                     parseStickerIdHelper (3 + 4 * id) (index + 1) source
 
                 "\n" ->
-                    case ( stringAt (index + 1) source, id <= AtChat.Basics.Extra.maxSafeInteger ) of
+                    case ( stringAt (index + 1) source, id <= 9007199254740991 ) of
                         ( Just "\n", True ) ->
                             ( index + 2, Just (Id.fromInt id) )
 
@@ -1458,7 +1457,7 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                             ( language, codeContent ) =
                                 parseCodeBlockContent content
                         in
-                        case AtChat.String.Nonempty.fromString codeContent of
+                        case NonemptyString.fromString codeContent of
                             Just _ ->
                                 parseLoop timezone source (closeIndex + 3) users channels modifiers "" (CodeBlock language codeContent :: flushText accText revNodes)
 
@@ -1472,9 +1471,9 @@ parseLoop timezone source index users channels modifiers accText revNodes =
                                     content =
                                         String.slice (index + 1) closeIndex source
                                 in
-                                case ( AtChat.String.Nonempty.fromString content, String.contains "\n" content ) of
+                                case ( NonemptyString.fromString content, String.contains "\n" content ) of
                                     ( Just a, False ) ->
-                                        parseLoop timezone source (closeIndex + 1) users channels modifiers "" (InlineCode (AtChat.String.Nonempty.head a) (AtChat.String.Nonempty.tail a) :: flushText accText revNodes)
+                                        parseLoop timezone source (closeIndex + 1) users channels modifiers "" (InlineCode (NonemptyString.head a) (NonemptyString.tail a) :: flushText accText revNodes)
 
                                     _ ->
                                         parseLoop timezone source (index + 1) users channels modifiers (accText ++ "`") revNodes
@@ -1716,7 +1715,7 @@ parseUrlBody startedWithAngleBracket modifierToString modifiers index source =
                     String.length urlBody
 
                 modifierChars =
-                    List.map (\modifier -> modifierToString modifier |> AtChat.String.Nonempty.head) modifiers |> Set.fromList
+                    List.map (\modifier -> modifierToString modifier |> NonemptyString.head) modifiers |> Set.fromList
 
                 ( openParenCount, closeParenCount ) =
                     String.foldl
@@ -1832,7 +1831,7 @@ parseCodeBlockContent text =
                 ( NoLanguage, text )
 
             else
-                case AtChat.String.Nonempty.fromString head of
+                case NonemptyString.fromString head of
                     Just nonempty ->
                         let
                             rest2 =
@@ -1910,7 +1909,7 @@ parseMarkdownLink isDiscord source index =
                                             identity
                                        )
                         in
-                        case ( AtChat.String.Nonempty.fromString alias, Url.fromString urlText ) of
+                        case ( NonemptyString.fromString alias, Url.fromString urlText ) of
                             ( Just nonemptyAlias, Just url ) ->
                                 let
                                     urlNoPath =
@@ -2018,7 +2017,7 @@ mentionsUser nonempty =
 
 mentionsUserHelper : SeqSet userId -> Nonempty (RichText userId channelId) -> SeqSet userId
 mentionsUserHelper set nonempty =
-    AtChat.List.Nonempty.foldl
+    Nonempty.foldl
         (\richText set2 ->
             case richText of
                 NormalText _ _ ->
@@ -2046,7 +2045,7 @@ mentionsUserHelper set nonempty =
                     mentionsUserHelper set2 nonempty2
 
                 BlockQuote _ list ->
-                    AtChat.List.Nonempty.fromList list |> Maybe.map (mentionsUserHelper set2) |> Maybe.withDefault set2
+                    Nonempty.fromList list |> Maybe.map (mentionsUserHelper set2) |> Maybe.withDefault set2
 
                 Heading _ _ nonempty2 ->
                     mentionsUserHelper set2 nonempty2
@@ -2078,7 +2077,7 @@ mentionsUserHelper set nonempty =
                 BulletPoint _ items ->
                     List.foldl
                         (\item set3 ->
-                            case AtChat.List.Nonempty.fromList item of
+                            case Nonempty.fromList item of
                                 Just nonempty3 ->
                                     mentionsUserHelper set3 nonempty3
 
@@ -2086,7 +2085,7 @@ mentionsUserHelper set nonempty =
                                     set3
                         )
                         set2
-                        (AtChat.List.Nonempty.toList items)
+                        (Nonempty.toList items)
 
                 Timestamp _ ->
                     set2
@@ -2223,7 +2222,7 @@ nonemptyCodec a =
     Serialize.customType
         (\nonemptyEncoder value ->
             case value of
-                AtChat.List.Nonempty.Nonempty argA argB ->
+                Nonempty.Nonempty argA argB ->
                     nonemptyEncoder argA argB
         )
         |> Serialize.variant2 Nonempty a (Serialize.list a)
@@ -2303,7 +2302,7 @@ nonemptyStringCodec =
     Serialize.customType
         (\nonemptyStringEncoder value ->
             case value of
-                AtChat.String.Nonempty.NonemptyString argA argB ->
+                NonemptyString.NonemptyString argA argB ->
                     nonemptyStringEncoder argA argB
         )
         |> Serialize.variant2 NonemptyString charCodec Serialize.string

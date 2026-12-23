@@ -6,11 +6,11 @@ module AtChat.Sticker exposing
     , toBase4Helper
     )
 
-import AtChat.Coord as Coord exposing (Coord)
 import AtChat.CssPixels as CssPixels exposing (CssPixels)
 import AtChat.Discord as Discord exposing (StickerFormatType)
 import AtChat.FileStatus as FileStatus exposing (FileHash)
 import AtChat.Id as Id exposing (Id, StickerId)
+import Coord exposing (Coord)
 
 
 type StickerUrl

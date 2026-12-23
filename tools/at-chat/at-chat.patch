@@ -2411,8 +2411,43 @@ index debd135c..9d3929e3 100644
      }
  
  
+diff --git a/src/Go.elm b/src/Go.elm
+index 6b2d7420..6bfdb3c6 100644
+--- a/src/Go.elm
++++ b/src/Go.elm
+@@ -1106,7 +1106,7 @@ type SetupOrGame
+ 
+ joinedUser : Array ActionWithTime -> Maybe (Id UserId)
+ joinedUser array =
+-    List.Extra.findMap
++    (\f list -> List.head (List.filterMap f list))
+         (\action ->
+             case action.change of
+                 Joined userId ->
+diff --git a/src/Id.elm b/src/Id.elm
+index 2a6cf478..b27c39ac 100644
+--- a/src/Id.elm
++++ b/src/Id.elm
+@@ -276,7 +276,7 @@ type Id a
+ 
+ nextId : SeqDict (Id a) b -> Id a
+ nextId dict =
+-    case SeqDict.keys dict |> List.Extra.maximumWith (\(Id a) (Id b) -> compare a b) of
++    case SeqDict.keys dict |> List.sortBy (\(Id a) -> a) |> List.reverse |> List.head of
+         Just (Id value) ->
+             Id (value + 1)
+ 
+@@ -292,7 +292,7 @@ fromInt =
+ w3_validate_Id : Id a -> Result String ()
+ w3_validate_Id (Id id) =
+     -- Make sure ID is under the max safe integer with some margin so that an attacker can't get weird behavior out of the backend
+-    if abs id < Basics.Extra.maxSafeInteger - 10000 then
++    if abs id < 9007199254740991 - 10000 then
+         Ok ()
+ 
+     else
 diff --git a/src/LocalState.elm b/src/LocalState.elm
-index 19c73b41..45e3d38c 100644
+index 19c73b41..654560e6 100644
 --- a/src/LocalState.elm
 +++ b/src/LocalState.elm
 @@ -275,7 +275,6 @@ type alias LocalState =
@@ -2432,6 +2467,73 @@ index 19c73b41..45e3d38c 100644
                      message
  
              Nothing ->
+@@ -1351,7 +1350,7 @@ isDiscordGuildChannelReloading :
+     -> SeqDict (Discord.Id Discord.UserId) (LoadingDiscordChannel a)
+     -> Maybe (LoadingDiscordChannelStep a)
+ isDiscordGuildChannelReloading channelId loadingDiscordChannels =
+-    List.Extra.findMap
++    (\f list -> List.head (List.filterMap f list))
+         (\( _, loading ) ->
+             case loading of
+                 LoadingDiscordGuildChannel _ _ otherChannelId step ->
+@@ -1376,10 +1375,10 @@ discordDmChannelWithUser :
+     -> LocalState
+     -> Maybe ( Discord.Id Discord.UserId, Discord.Id Discord.PrivateChannelId )
+ discordDmChannelWithUser otherUserId local =
+-    List.Extra.findMap
++    (\f list -> List.head (List.filterMap f list))
+         (\( channelId, channel ) ->
+             if NonemptyDict.size channel.members == 2 && NonemptyDict.member otherUserId channel.members then
+-                List.Extra.findMap
++                (\f list -> List.head (List.filterMap f list))
+                     (\currentUserId ->
+                         if currentUserId /= otherUserId && NonemptyDict.member currentUserId channel.members then
+                             Just ( currentUserId, channelId )
+@@ -1400,7 +1399,7 @@ isDiscordDmChannelReloading :
+     -> SeqDict (Discord.Id Discord.UserId) (LoadingDiscordChannel a)
+     -> Maybe (LoadingDiscordChannelStep a)
+ isDiscordDmChannelReloading channelId loadingDiscordChannels =
+-    List.Extra.findMap
++    (\f list -> List.head (List.filterMap f list))
+         (\( _, loading ) ->
+             case loading of
+                 LoadingDiscordGuildChannel _ _ _ _ ->
+@@ -3865,7 +3864,7 @@ usersMentionedOrRepliedToBackend threadRouteWithRepliedTo content members channe
+                 ViewThreadWithMaybeMessage threadId maybeRepliedTo ->
+                     (case SeqDict.get threadId channel.threads of
+                         Just thread ->
+-                            repliedToUserId maybeRepliedTo thread |> Maybe.Extra.toList
++                            repliedToUserId maybeRepliedTo thread |> Maybe.map List.singleton |> Maybe.withDefault []
+ 
+                         Nothing ->
+                             []
+@@ -3894,7 +3893,7 @@ usersMentionedOrRepliedToBackend threadRouteWithRepliedTo content members channe
+                            )
+ 
+                 NoThreadWithMaybeMessage maybeRepliedTo ->
+-                    repliedToUserId maybeRepliedTo channel |> Maybe.Extra.toList
++                    repliedToUserId maybeRepliedTo channel |> Maybe.map List.singleton |> Maybe.withDefault []
+             )
+                 |> List.foldl SeqSet.insert (RichText.mentionsUser content)
+     in
+@@ -3924,7 +3923,7 @@ usersMentionedOrRepliedToFrontend threadRouteWithRepliedTo content channel =
+         ViewThreadWithMaybeMessage threadId maybeRepliedTo ->
+             (case SeqDict.get threadId channel.threads of
+                 Just thread ->
+-                    repliedToUserIdFrontend maybeRepliedTo thread |> Maybe.Extra.toList
++                    repliedToUserIdFrontend maybeRepliedTo thread |> Maybe.map List.singleton |> Maybe.withDefault []
+ 
+                 Nothing ->
+                     []
+@@ -3955,7 +3954,7 @@ usersMentionedOrRepliedToFrontend threadRouteWithRepliedTo content channel =
+                    )
+ 
+         NoThreadWithMaybeMessage maybeRepliedTo ->
+-            repliedToUserIdFrontend maybeRepliedTo channel |> Maybe.Extra.toList
++            repliedToUserIdFrontend maybeRepliedTo channel |> Maybe.map List.singleton |> Maybe.withDefault []
+     )
+         |> List.foldl SeqSet.insert (RichText.mentionsUser content)
+ 
 @@ -4370,7 +4369,7 @@ guildOrDmIdToMessage guildOrDmId threadRoute local =
                                          |> Just
  
@@ -2450,6 +2552,19 @@ index 19c73b41..45e3d38c 100644
                                          Just (Ok content) ->
                                              ( { createdAt = data.createdAt
                                                , createdBy = data.createdBy
+diff --git a/src/RichText.elm b/src/RichText.elm
+index b1ffbb77..7b85770f 100644
+--- a/src/RichText.elm
++++ b/src/RichText.elm
+@@ -2659,7 +2659,7 @@ parseStickerIdHelper id index source =
+                     parseStickerIdHelper (3 + 4 * id) (index + 1) source
+ 
+                 "\n" ->
+-                    case ( stringAt (index + 1) source, id <= Basics.Extra.maxSafeInteger ) of
++                    case ( stringAt (index + 1) source, id <= 9007199254740991 ) of
+                         ( Just "\n", True ) ->
+                             ( index + 2, Just (Id.fromInt id) )
+ 
 diff --git a/src/User.elm b/src/User.elm
 index 70956555..8c7dd230 100644
 --- a/src/User.elm

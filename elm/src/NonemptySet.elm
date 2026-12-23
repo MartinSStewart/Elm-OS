@@ -1,51 +1,16 @@
-module AtChat.NonemptySet exposing
+module NonemptySet exposing
     ( NonemptySet(..)
-    , fromList
-    , fromNonemptyList
     , fromSeqSet
     , insert
     , singleton
     , toSeqSet
     )
 
-import AtChat.List.Nonempty exposing (Nonempty(..))
+import Nonempty exposing (Nonempty(..))
 import SeqSet exposing (SeqSet)
 
 
-{-| A nonempty Set of unique values
-
-Insert, remove, and query operations all take _O(log n)_ time.
-
-
-# Set
-
-@docs NonemptySet
-
-
-# Build
-
-@docs singleton
-
-
-# Query
-
-@docs member, get, size
-
-
-# Update
-
-@docs updateIfExists
-
-
-# Lists
-
-@docs keys, fromNonemptyList, toNonemptyList, toList, fromList
-
-
-# Transform
-
-@docs map, toSeqSet, fromSeqSet, remove
-
+{-| A SeqSet with at least one item (from at-chat, MIT, by Martin Stewart).
 -}
 type
     NonemptySet a
@@ -64,7 +29,7 @@ singleton key =
 -}
 fromList : List id -> Maybe (NonemptySet id)
 fromList list =
-    AtChat.List.Nonempty.fromList list |> Maybe.map fromNonemptyList
+    Nonempty.fromList list |> Maybe.map fromNonemptyList
 
 
 {-| Convert to a normal SeqSet.
@@ -91,12 +56,12 @@ fromNonemptyList (Nonempty id rest) =
 {-| Insert a key value pair into the NonemptySet
 -}
 insert : id -> NonemptySet id -> NonemptySet id
-insert id (NonemptySet id2 set) =
-    if id == id2 then
-        NonemptySet id2 set
+insert id (NonemptySet lastId set) =
+    if id == lastId then
+        NonemptySet lastId set
 
     else if SeqSet.member id set then
-        NonemptySet id2 (SeqSet.insert id set)
+        NonemptySet lastId (SeqSet.insert id set)
 
     else
-        NonemptySet id (SeqSet.insert id2 set)
+        NonemptySet id (SeqSet.insert lastId set)

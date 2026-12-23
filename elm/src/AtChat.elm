@@ -62,18 +62,15 @@ import AtChat.FileStatus
 import AtChat.FrontendExtra
 import AtChat.GuildName
 import AtChat.Id
-import AtChat.List.Nonempty
 import AtChat.Local
 import AtChat.LocalState
 import AtChat.Message
 import AtChat.MessageArray
-import AtChat.NonemptySet
 import AtChat.PersonName
 import AtChat.Protocol
 import AtChat.RichText
 import AtChat.Serialize
 import AtChat.SetViewing
-import AtChat.String.Nonempty
 import AtChat.Thread
 import AtChat.Types
 import AtChat.Url
@@ -94,6 +91,8 @@ import Keyboard
 import LargeData exposing (LargeData)
 import Layout
 import Nonempty exposing (Nonempty(..))
+import NonemptySet exposing (NonemptySet)
+import NonemptyString exposing (NonemptyString)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 import Sprite
@@ -1211,7 +1210,7 @@ sendDraft : Maybe Int -> App.Event AtChat.Types.UiId -> Model -> ( Model, OutMsg
 sendDraft utcOffsetMinutes event model =
     case model.state of
         LoggedIn data ->
-            case Maybe.map2 Tuple.pair (opened data) (AtChat.String.Nonempty.fromString (String.trim model.draft)) of
+            case Maybe.map2 Tuple.pair (opened data) (NonemptyString.fromString (String.trim model.draft)) of
                 Just ( open, text ) ->
                     let
                         time : Time.Posix
@@ -1291,7 +1290,7 @@ composedChange :
     Time.Posix
     -> AtChat.Effect.Time.Zone
     -> AtChat.Id.GuildOrDmId
-    -> AtChat.String.Nonempty.NonemptyString
+    -> NonemptyString
     -> Composing
     -> Conversation messageId
     -> AtChat.Protocol.LocalChange
@@ -1459,7 +1458,7 @@ reactionsOf id data =
 
 reactionList :
     AtChat.Id.Id AtChat.Id.UserId
-    -> SeqDict AtChat.Emoji.EmojiOrCustomEmoji (AtChat.NonemptySet.NonemptySet (AtChat.Id.Id AtChat.Id.UserId))
+    -> SeqDict AtChat.Emoji.EmojiOrCustomEmoji (NonemptySet (AtChat.Id.Id AtChat.Id.UserId))
     -> List ( AtChat.Emoji.EmojiOrCustomEmoji, { count : Int, mine : Bool } )
 reactionList myId reactions =
     SeqDict.toList reactions
@@ -1468,7 +1467,7 @@ reactionList myId reactions =
                 let
                     set : SeqSet (AtChat.Id.Id AtChat.Id.UserId)
                     set =
-                        AtChat.NonemptySet.toSeqSet users
+                        NonemptySet.toSeqSet users
                 in
                 ( emoji, { count = SeqSet.size set, mine = SeqSet.member myId set } )
             )
@@ -2047,14 +2046,14 @@ encryptedChange :
     -> AtChat.LocalState.LocalState
     -> Bytes
     -> AtChat.Id.Id AtChat.Id.UserId
-    -> AtChat.String.Nonempty.NonemptyString
+    -> NonemptyString
     -> Composing
     -> Conversation messageId
     -> Model
     -> ( AtChat.Protocol.LocalChange, Model )
 encryptedChange time timeZone local key otherUserId text composing conversation model =
     let
-        richText : AtChat.List.Nonempty.Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
+        richText : Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId))
         richText =
             AtChat.RichText.fromNonemptyString timeZone (AtChat.User.allUsers local.localUser) (channelNames local) text
 
@@ -2103,7 +2102,7 @@ encryptedChange time timeZone local key otherUserId text composing conversation 
                 { otherUserId = otherUserId }
                 SeqSet.empty
                 encrypted
-                (encryptWith key notificationIv (Bytes.Encode.encode (Bytes.Encode.string (String.left 200 (plainText local (AtChat.List.Nonempty.toList richText))))))
+                (encryptWith key notificationIv (Bytes.Encode.encode (Bytes.Encode.string (String.left 200 (plainText local (Nonempty.toList richText))))))
                 (conversation.replyRoute replyTo)
     in
     ( case composing of
@@ -3240,7 +3239,7 @@ sidebarView windowSize width data model local =
                             name =
                                 case AtChat.MessageArray.get threadId channelMessages of
                                     Just (AtChat.Message.UserTextMessage message) ->
-                                        plainText local (AtChat.List.Nonempty.toList message.content.content)
+                                        plainText local (Nonempty.toList message.content.content)
 
                                     Just _ ->
                                         "A thread"
@@ -3518,16 +3517,16 @@ plainText local list =
                             "#?"
 
                 AtChat.RichText.Bold a ->
-                    plainText local (AtChat.List.Nonempty.toList a)
+                    plainText local (Nonempty.toList a)
 
                 AtChat.RichText.Italic a ->
-                    plainText local (AtChat.List.Nonempty.toList a)
+                    plainText local (Nonempty.toList a)
 
                 AtChat.RichText.Underline a ->
-                    plainText local (AtChat.List.Nonempty.toList a)
+                    plainText local (Nonempty.toList a)
 
                 AtChat.RichText.Strikethrough a ->
-                    plainText local (AtChat.List.Nonempty.toList a)
+                    plainText local (Nonempty.toList a)
 
                 AtChat.RichText.Spoiler _ ->
                     "(spoiler)"
@@ -3536,13 +3535,13 @@ plainText local list =
                     plainText local a ++ " "
 
                 AtChat.RichText.Heading _ _ a ->
-                    plainText local (AtChat.List.Nonempty.toList a) ++ " "
+                    plainText local (Nonempty.toList a) ++ " "
 
                 AtChat.RichText.Hyperlink url ->
                     AtChat.Url.toString url
 
                 AtChat.RichText.MarkdownLink alias _ ->
-                    AtChat.String.Nonempty.toString alias
+                    NonemptyString.toString alias
 
                 AtChat.RichText.InlineCode char rest ->
                     String.cons char rest
@@ -3563,7 +3562,7 @@ plainText local list =
                     "(emoji)"
 
                 AtChat.RichText.BulletPoint _ items ->
-                    AtChat.List.Nonempty.toList items
+                    Nonempty.toList items
                         |> List.map (\item -> plainText local item)
                         |> String.join ", "
 
@@ -4182,7 +4181,7 @@ messageBody context number lookUp message =
                                             Just (AtChat.Message.UserTextMessage replied) ->
                                                 userName local replied.createdBy
                                                     ++ ": "
-                                                    ++ plainText local (AtChat.List.Nonempty.toList replied.content.content)
+                                                    ++ plainText local (Nonempty.toList replied.content.content)
 
                                             Just _ ->
                                                 "a message"
@@ -4207,7 +4206,7 @@ messageBody context number lookUp message =
                        , Ui.customTextWrapped
                             Sprite.Small
                             (Units.ui context.width)
-                            (richTextSegments context.timeZone local plain (AtChat.List.Nonempty.toList data.content.content)
+                            (richTextSegments context.timeZone local plain (Nonempty.toList data.content.content)
                                 ++ (case data.editedAt of
                                         Just _ ->
                                             [ segment Color.dimTextColor (Sprite.Sans Sprite.Regular) " (edited)" ]
@@ -4439,9 +4438,9 @@ richTextSegments :
     -> List Sprite.Segment
 richTextSegments timeZone local style list =
     let
-        inner : TextStyle -> AtChat.List.Nonempty.Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)) -> List Sprite.Segment
+        inner : TextStyle -> Nonempty (AtChat.RichText.RichText (AtChat.Id.Id AtChat.Id.UserId) (AtChat.Id.Id AtChat.Id.ChannelId)) -> List Sprite.Segment
         inner style2 nonempty =
-            richTextSegments timeZone local style2 (AtChat.List.Nonempty.toList nonempty)
+            richTextSegments timeZone local style2 (Nonempty.toList nonempty)
 
         lineBreak : AtChat.RichText.HasLeadingLineBreak -> List Sprite.Segment
         lineBreak hasLeadingLineBreak =
@@ -4491,7 +4490,7 @@ richTextSegments timeZone local style list =
                     [ link (AtChat.Url.toString address) (AtChat.Url.toString address) ]
 
                 AtChat.RichText.MarkdownLink label address ->
-                    [ link (AtChat.String.Nonempty.toString label) (AtChat.Url.toString address) ]
+                    [ link (NonemptyString.toString label) (AtChat.Url.toString address) ]
 
                 AtChat.RichText.InlineCode char rest ->
                     [ { text = String.cons char rest, color = style.color, font = Sprite.Mono, decorations = [], link = Nothing } ]
@@ -4514,7 +4513,7 @@ richTextSegments timeZone local style list =
 
                 AtChat.RichText.BulletPoint hasLeadingLineBreak items ->
                     lineBreak hasLeadingLineBreak
-                        ++ (AtChat.List.Nonempty.toList items
+                        ++ (Nonempty.toList items
                                 |> List.indexedMap
                                     (\index item ->
                                         (if index == 0 then

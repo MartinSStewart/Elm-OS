@@ -15,9 +15,9 @@ import AtChat.Emoji as Emoji exposing (EmojiOrCustomEmoji)
 import AtChat.FileStatus as FileStatus exposing (FileData, FileId)
 import AtChat.Id as Id exposing (ChannelId, Id, QuestionId, UserId)
 import AtChat.IdArray as IdArray exposing (IdArray)
-import AtChat.List.Nonempty exposing (Nonempty)
-import AtChat.NonemptySet as NonemptySet exposing (NonemptySet)
 import AtChat.RichText as RichText exposing (RichText)
+import Nonempty exposing (Nonempty)
+import NonemptySet exposing (NonemptySet)
 import SeqDict exposing (SeqDict)
 
 

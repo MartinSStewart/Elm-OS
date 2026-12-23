@@ -3,7 +3,7 @@ module AtChat.GuildName exposing
     , toString
     )
 
-import AtChat.String.Nonempty exposing (NonemptyString(..))
+import NonemptyString exposing (NonemptyString(..))
 
 
 {-| OpaqueVariants
@@ -14,4 +14,4 @@ type GuildName
 
 toString : GuildName -> String
 toString (GuildName a) =
-    AtChat.String.Nonempty.toString a
+    NonemptyString.toString a

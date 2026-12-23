@@ -1,4 +1,4 @@
-module AtChat.OneOrGreater exposing
+module OneOrGreater exposing
     ( OneOrGreater(..)
     , increment
     , one

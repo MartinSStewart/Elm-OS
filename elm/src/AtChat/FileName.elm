@@ -6,7 +6,7 @@ module AtChat.FileName exposing
     )
 
 import AtChat.Serialize as Serialize
-import AtChat.String.Nonempty exposing (NonemptyString(..))
+import NonemptyString exposing (NonemptyString(..))
 
 
 type FileName
@@ -19,7 +19,7 @@ fromString text =
         String.trim text
             |> String.left 1024
             |> String.filter (\char -> char /= '\n' && char /= '\u{000D}' && char /= '/' && char /= '\\')
-            |> AtChat.String.Nonempty.fromString
+            |> NonemptyString.fromString
     of
         Just nonempty ->
             FileName nonempty
@@ -30,7 +30,7 @@ fromString text =
 
 toString : FileName -> String
 toString (FileName a) =
-    AtChat.String.Nonempty.toString a
+    NonemptyString.toString a
 
 
 codec : Serialize.Codec e FileName

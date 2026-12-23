@@ -5,11 +5,11 @@ module AtChat.CustomEmoji exposing
     , idToString
     )
 
-import AtChat.Coord as Coord exposing (Coord)
 import AtChat.CssPixels as CssPixels exposing (CssPixels)
 import AtChat.FileStatus as FileStatus exposing (FileHash)
 import AtChat.Id as Id exposing (CustomEmojiId, Id)
 import AtChat.Sticker as Sticker
+import Coord exposing (Coord)
 
 
 type CustomEmojiUrl

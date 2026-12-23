@@ -40,8 +40,6 @@ import AtChat.FileStatus as FileStatus exposing (FileHash)
 import AtChat.Id as Id exposing (AnyGuildId, AnyGuildOrDmId(..), ChannelId, ChannelMessageId, CustomEmojiId, DiscordGuildOrDmId(..), GuildId, GuildOrDmId(..), Id, SlackGuildOrDmId(..), StickerId, ThreadMessageId, ThreadRoute(..), ThreadRouteWithMaybeMessage(..), ThreadRouteWithMessage(..), UserId, Viewing_ChannelId, Viewing_DiscordChannelId, Viewing_DmId, Viewing_SlackChannelId)
 import AtChat.LinkedAndOtherDiscordUsers as LinkedAndOtherDiscordUsers exposing (LinkedAndOtherDiscordUsers)
 import AtChat.MuteSettings as MuteSettings
-import AtChat.NonemptyDict as NonemptyDict exposing (NonemptyDict)
-import AtChat.OneOrGreater as OneOrGreater exposing (OneOrGreater)
 import AtChat.Pagination as Pagination exposing (PageId)
 import AtChat.PersonName as PersonName exposing (PersonName)
 import AtChat.RichText as RichText exposing (Domain)
@@ -51,6 +49,8 @@ import AtChat.UserAgent as UserAgent exposing (UserAgent)
 import AtChat.UserColor as UserColor exposing (UserColor)
 import AtChat.UserSession as UserSession exposing (SlackFrontendUser, UserSession)
 import AtChat.X25519 as X25519
+import NonemptyDict exposing (NonemptyDict)
+import OneOrGreater exposing (OneOrGreater)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 

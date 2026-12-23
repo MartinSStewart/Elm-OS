@@ -9,9 +9,9 @@ module AtChat.Drawing exposing
 
 import AtChat.FileStatus as FileStatus exposing (FileId)
 import AtChat.Id as Id exposing (Id, ThreadRoute, ThreadRouteWithMessage)
-import AtChat.List.Nonempty exposing (Nonempty(..))
 import AtChat.SafeFloat as SafeFloat exposing (SafeFloat)
 import Date exposing (Date)
+import Nonempty exposing (Nonempty(..))
 import SeqDict exposing (SeqDict)
 
 

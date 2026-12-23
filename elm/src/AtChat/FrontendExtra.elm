@@ -36,23 +36,23 @@ import AtChat.FileStatus as FileStatus exposing (Attachment, FileHash, FileId)
 import AtChat.Game as Game
 import AtChat.Id as Id exposing (AnyGuildOrDmId(..), ChannelId, ChannelMessageId, DiscordGuildOrDmId(..), GuildId, GuildOrDmId(..), Id, SlackGuildOrDmId(..), StickerId, ThreadMessageId, ThreadRoute(..), ThreadRouteWithMaybeMessage(..), ThreadRouteWithMessage(..), UserId, Viewing_DmId)
 import AtChat.LinkedAndOtherDiscordUsers as LinkedAndOtherDiscordUsers
-import AtChat.List.Nonempty exposing (Nonempty)
 import AtChat.LocalState as LocalState exposing (AdminData, AdminStatus(..), DiscordFrontendGuild, FrontendChannel, FrontendGuild, LocalState, SlackFrontendDmChannel, SlackFrontendWorkspace)
 import AtChat.MembersAndOwner as MembersAndOwner
 import AtChat.Message as Message exposing (ChangeAttachments(..), Message(..), MessageContent, ThreadRouteWithRepliedTo(..))
 import AtChat.MessageArray as MessageArray exposing (MessageArray)
-import AtChat.OneToOne as OneToOne
 import AtChat.Pages.Admin exposing (InitAdminData)
 import AtChat.Protocol as Types exposing (AdminStatusLoginData(..), LocalChange(..), LocalMsg(..), LoginData, RepliedToData(..), ServerChange(..))
 import AtChat.RichText as RichText exposing (RichText)
 import AtChat.SetViewing as SetViewing exposing (SetViewing(..))
 import AtChat.Slack as Slack
 import AtChat.Sticker as Sticker exposing (StickerData)
-import AtChat.String.Nonempty exposing (NonemptyString)
 import AtChat.Thread as Thread exposing (FrontendThread)
 import AtChat.User as User exposing (FrontendCurrentUser, FrontendUser, LocalUser)
 import AtChat.UserAgent as UserAgent
 import AtChat.UserSession as UserSession exposing (ToBeFilledInByBackend(..), UserSession)
+import Nonempty exposing (Nonempty)
+import NonemptyString exposing (NonemptyString)
+import OneToOne
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 

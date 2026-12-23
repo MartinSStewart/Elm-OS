@@ -10,7 +10,7 @@ module AtChat.Slack exposing
     , UserId(..)
     )
 
-import AtChat.List.Nonempty exposing (Nonempty(..))
+import Nonempty exposing (Nonempty(..))
 
 
 {-| OpaqueVariants

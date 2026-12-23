@@ -5,9 +5,9 @@ import AtChat.Effect.Http as Http
 import AtChat.EmailAddress as EmailAddress exposing (EmailAddress)
 import AtChat.Emoji as Emoji exposing (EmojiOrCustomEmoji(..))
 import AtChat.Id as Id exposing (ChannelMessageId, CustomEmojiId, Id, SlackGuildOrDmId(..), StickerId, ThreadRouteWithMaybeMessage, ThreadRouteWithMessage, UserId)
-import AtChat.List.Nonempty exposing (Nonempty)
 import AtChat.Postmark as Postmark
 import AtChat.Slack as Slack
+import Nonempty exposing (Nonempty)
 
 
 type Log

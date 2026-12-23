@@ -58,12 +58,12 @@ import AtChat.Emoji as Emoji exposing (EmojiOrCustomEmoji)
 import AtChat.Encryption as Encryption exposing (EncryptedData)
 import AtChat.FileStatus as FileStatus exposing (Attachment, FileHash, FileId)
 import AtChat.Id as Id exposing (ChannelId, ChannelMessageId, Id, QuestionId, ThreadMessageId, ThreadRoute(..), ThreadRouteWithMaybeMessage(..), UserId)
-import AtChat.List.Nonempty exposing (Nonempty)
-import AtChat.NonemptySet as NonemptySet exposing (NonemptySet)
 import AtChat.RichText as RichText exposing (RichText)
 import AtChat.SeqDictHelper as SeqDictHelper
 import AtChat.Serialize as Serialize
 import AtChat.Url as Url exposing (Url)
+import Nonempty exposing (Nonempty)
+import NonemptySet exposing (NonemptySet)
 import Quantity exposing (Quantity)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
@@ -733,10 +733,10 @@ nonemptyCodec a =
     Serialize.customType
         (\nonemptyEncoder value ->
             case value of
-                AtChat.List.Nonempty.Nonempty argA argB ->
+                Nonempty.Nonempty argA argB ->
                     nonemptyEncoder argA argB
         )
-        |> Serialize.variant2 AtChat.List.Nonempty.Nonempty a (Serialize.list a)
+        |> Serialize.variant2 Nonempty.Nonempty a (Serialize.list a)
         |> Serialize.finishCustomType
 
 

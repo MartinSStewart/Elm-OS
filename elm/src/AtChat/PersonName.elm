@@ -5,7 +5,7 @@ module AtChat.PersonName exposing
     , toString
     )
 
-import AtChat.String.Nonempty exposing (NonemptyString(..))
+import NonemptyString exposing (NonemptyString(..))
 
 
 {-| OpaqueVariants
@@ -21,16 +21,16 @@ maxLength =
 
 fromString : String -> Result String PersonName
 fromString text =
-    case String.trim text |> AtChat.String.Nonempty.fromString of
+    case String.trim text |> NonemptyString.fromString of
         Just nonempty ->
-            if AtChat.String.Nonempty.length nonempty > maxLength then
+            if NonemptyString.length nonempty > maxLength then
                 Err "Too long"
 
-            else if AtChat.String.Nonempty.any (\char -> char == '\n' || char == '\u{000D}' || char == '@') nonempty then
+            else if NonemptyString.any (\char -> char == '\n' || char == '\u{000D}' || char == '@') nonempty then
                 Err "Name can't contain line breaks or @ symbol"
 
             else if
-                AtChat.String.Nonempty.any
+                NonemptyString.any
                     (\char ->
                         (Char.toCode char < 32)
                             || (char == '\u{00A0}')
@@ -52,4 +52,4 @@ fromString text =
 
 toString : PersonName -> String
 toString (PersonName a) =
-    AtChat.String.Nonempty.toString a
+    NonemptyString.toString a

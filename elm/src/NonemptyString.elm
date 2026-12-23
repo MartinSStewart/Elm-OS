@@ -1,4 +1,4 @@
-module AtChat.String.Nonempty exposing
+module NonemptyString exposing
     ( NonemptyString(..)
     , any
     , fromString
@@ -19,15 +19,15 @@ type NonemptyString
 {-| Get the length of a nonempty string.
 -}
 length : NonemptyString -> Int
-length =
-    toString >> String.length
+length nonempty =
+    String.length (toString nonempty)
 
 
 {-| Determine whether _any_ characters pass the test.
 -}
 any : (Char -> Bool) -> NonemptyString -> Bool
-any anyFunc =
-    toString >> String.any anyFunc
+any anyFunc nonempty =
+    String.any anyFunc (toString nonempty)
 
 
 {-| Create a nonempty string from an ordinary string, failing on the empty string.

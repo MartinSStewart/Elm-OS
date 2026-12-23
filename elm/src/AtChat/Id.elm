@@ -39,7 +39,6 @@ module AtChat.Id exposing
     )
 
 import AtChat.Discord as Discord
-import AtChat.List.Extra
 import AtChat.Serialize as Serialize
 import AtChat.Slack as Slack
 import SeqDict exposing (SeqDict)
@@ -234,7 +233,7 @@ type Id a
 
 nextId : SeqDict (Id a) b -> Id a
 nextId dict =
-    case SeqDict.keys dict |> AtChat.List.Extra.maximumWith (\(Id a) (Id b) -> compare a b) of
+    case SeqDict.keys dict |> List.sortBy (\(Id a) -> a) |> List.reverse |> List.head of
         Just (Id value) ->
             Id (value + 1)
 

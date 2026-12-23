@@ -18,10 +18,7 @@ set -euo pipefail
 
 AT_CHAT_COMMIT=d90ef54303c0d09ab7de4d88faccc1c124291024
 # Packages whose code at-chat's code uses, copied in too (as AtChat.<Module>).
-PACKAGES="elmcraft/core-extra 2.2.0
-mgold/elm-nonempty-list 4.2.0
-MartinSStewart/elm-nonempty-string 2.0.0
-MartinSStewart/elm-uint64 2.0.0
+PACKAGES="MartinSStewart/elm-uint64 2.0.0
 elm/url 1.0.0
 lamdera/program-test 3.0.0"
 ROOTS="Types.ToBackend Types.ToFrontend LocalState.LocalState
@@ -42,6 +39,13 @@ NonemptySet.toSeqSet NonemptyDict.toSeqDict Thread.frontendInit
 Message.contentAndEmbedsCodec Serialize.encodeToBytesWithoutVersion Serialize.decodeFromBytesWithoutVersion
 X25519.privateKeyFromString X25519.toPublicKey X25519.sharedSecret X25519.sharedSecretToBytes
 User.privateKeyForAccount"
+# at-chat modules Elm OS has its own module for, used in place of a copy (at-chat's module =
+# Elm OS's): redundant ones, and general ones moved out of elm/src/AtChat for every app to use.
+# Those hold only what some code uses (elm-review's NoUnused), so a new at-chat version
+# that needs more of one fails to compile: add the function to the Elm OS module by hand.
+SHARED="List.Nonempty=Nonempty Coord=Coord
+NonemptyDict=NonemptyDict NonemptySet=NonemptySet OneOrGreater=OneOrGreater OneToOne=OneToOne
+String.Nonempty=NonemptyString"
 HAND_WRITTEN="Types.elm EmailAddress.elm Effect/Time.elm Serialize.elm"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -61,7 +65,7 @@ while read -r name version; do
 done <<< "$PACKAGES"
 
 mkdir -p "$WORK/out" "$WORK/keep"
-(cd "$WORK/at-chat" && EXTRA_DIRS=$EXTRA_DIRS python3 -I "$HERE/prune.py" . "$WORK/out" $ROOTS | tail -1)
+(cd "$WORK/at-chat" && EXTRA_DIRS=$EXTRA_DIRS SHARED=$SHARED python3 -I "$HERE/prune.py" . "$WORK/out" $ROOTS | tail -1)
 
 for f in $HAND_WRITTEN; do
     mkdir -p "$WORK/keep/$(dirname "$f")"

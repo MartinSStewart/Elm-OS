@@ -42,15 +42,12 @@ import AtChat.Id as Id exposing (AnyGuildId, AnyGuildOrDmId, ChannelId, ChannelM
 import AtChat.IdArray as IdArray exposing (IdArray)
 import AtChat.ImageEditor as ImageEditor
 import AtChat.LinkedAndOtherDiscordUsers as LinkedAndOtherDiscordUsers exposing (DiscordFrontendCurrentUser, LinkedAndOtherDiscordUsers)
-import AtChat.List.Nonempty exposing (Nonempty)
 import AtChat.Local as Local exposing (ChangeId)
 import AtChat.LocalState as LocalState exposing (DiscordCategory, DiscordFrontendGuild, DiscordRole, FrontendChannel, FrontendGuild, JoinGuildError, LastBackup, LoadingDiscordChannel, SlackFrontendDmChannel, SlackFrontendWorkspace)
 import AtChat.Log as Log exposing (Log)
 import AtChat.MembersAndOwner as MembersAndOwner exposing (MembersAndOwner)
 import AtChat.Message as Message exposing (CallRecordingFile, CallRecordingZip, ChangeAttachments, Message, MessageContent)
 import AtChat.MuteSettings as MuteSettings exposing (IsMuted)
-import AtChat.NonemptyDict as NonemptyDict exposing (NonemptyDict)
-import AtChat.NonemptySet as NonemptySet exposing (NonemptySet)
 import AtChat.Pages.Admin exposing (AdminChange, InitAdminData)
 import AtChat.Pagination as Pagination exposing (PageId)
 import AtChat.PeerToPeer as PeerToPeer
@@ -62,7 +59,6 @@ import AtChat.SessionIdHash as SessionIdHash exposing (SessionIdHash)
 import AtChat.SetViewing as SetViewing exposing (SetViewing)
 import AtChat.Slack as Slack exposing (SlackData)
 import AtChat.Sticker as Sticker exposing (StickerData)
-import AtChat.String.Nonempty exposing (NonemptyString)
 import AtChat.TextEditor as TextEditor
 import AtChat.TwoFactorAuthentication as TwoFactorAuthentication
 import AtChat.Url as Url exposing (Url)
@@ -73,6 +69,10 @@ import AtChat.UserSession as UserSession exposing (ChannelHeaderTab, DiscordFron
 import AtChat.VisibleMessages as VisibleMessages exposing (PageRequest)
 import AtChat.X25519 as X25519
 import Maybe exposing (Maybe)
+import Nonempty exposing (Nonempty)
+import NonemptyDict exposing (NonemptyDict)
+import NonemptySet exposing (NonemptySet)
+import NonemptyString exposing (NonemptyString)
 import SeqDict exposing (SeqDict)
 import SeqSet exposing (SeqSet)
 

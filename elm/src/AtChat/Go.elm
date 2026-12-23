@@ -42,7 +42,6 @@ module AtChat.Go exposing
 import Array exposing (Array)
 import AtChat.Effect.Time as Time
 import AtChat.Id as Id exposing (Id, UserId)
-import AtChat.List.Extra
 import AtChat.User as User exposing (FrontendUser)
 import Dict exposing (Dict)
 import Duration exposing (Duration)
@@ -711,7 +710,7 @@ gameDeadContext setup model =
 
 joinedUser : Array ActionWithTime -> Maybe (Id UserId)
 joinedUser array =
-    AtChat.List.Extra.findMap
+    (\f list -> List.head (List.filterMap f list))
         (\action ->
             case action.change of
                 Joined userId ->
