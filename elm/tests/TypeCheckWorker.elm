@@ -1,4 +1,4 @@
-module TypeCheckWorker exposing (answerAll, checked, checkedBuild, searchFrame)
+module TypeCheckWorker exposing (answerAll, checked, checkedBuild, searchFrame, shown)
 
 {-| The Code app's type check for the tests, with each job a frame gives done at once, as
 a worker process would (Workers.run), and its answer taken in.
@@ -9,6 +9,7 @@ import Code
 import Code.Fields
 import Effect exposing (Effect)
 import TypeCheck
+import TypeCheck.Changes
 import Ui
 import Workers
 
@@ -49,11 +50,18 @@ answerAll moduleText ( cache, jobs ) =
         jobs
 
 
+{-| A module `B` with this text, in the Code app.
+-}
+shown : Int -> String -> TypeCheck.Shown
+shown revision text =
+    { module_ = "B", revision = revision, text = \() -> text, source = \() -> TypeCheck.Changes.fromText text }
+
+
 {-| Frames (a second apart, so the check doesn't wait) until `shown` is checked: the
 cache, and how many of the frames sent jobs.
 -}
 checked : (String -> Maybe String) -> TypeCheck.Shown -> TypeCheck.TypeCheckCache -> ( TypeCheck.TypeCheckCache, Int )
-checked moduleText shown start =
+checked moduleText module_ start =
     let
         -- With the code rules' errors.
         isDone : Maybe TypeCheck.Check -> Bool
@@ -62,12 +70,9 @@ checked moduleText shown start =
                 Just found ->
                     case found.rules of
                         TypeCheck.RulesDone _ ->
-                            found.revision == shown.revision
+                            found.revision == module_.revision
 
                         TypeCheck.RulesWaiting _ ->
-                            False
-
-                        TypeCheck.OnlyChanges ->
                             False
 
                 Nothing ->
@@ -75,13 +80,13 @@ checked moduleText shown start =
 
         go : Int -> Int -> TypeCheck.TypeCheckCache -> ( TypeCheck.TypeCheckCache, Int )
         go left sending cache =
-            if left <= 0 || isDone (TypeCheck.latest shown.module_ cache) then
+            if left <= 0 || isDone (TypeCheck.latest module_.module_ cache) then
                 ( cache, sending )
 
             else
                 let
                     ( next, jobs ) =
-                        TypeCheck.frame 1000 moduleText (Just shown) cache
+                        TypeCheck.frame 1000 moduleText (Just module_) cache
                 in
                 go (left - 1)
                     (if List.isEmpty jobs then

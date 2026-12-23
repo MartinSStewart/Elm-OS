@@ -14,6 +14,7 @@ module CodeEditor exposing
     , declaresCustomType
     , exposed
     , forgetChanges
+    , headerLines
     , init
     , insertAtLines
     , isSaved
@@ -970,6 +971,18 @@ text changes (see CodeEditor.Declarations).
 declarations : Model -> List CodeEditor.Declarations.Declaration
 declarations model =
     CodeEditor.Declarations.list (CodeEditor.Document.declarations model.document)
+
+
+{-| The lines before the first declaration: the `module` line and the imports.
+-}
+headerLines : Model -> List String
+headerLines model =
+    let
+        count : Int
+        count =
+            declarations model |> List.head |> Maybe.map .firstLine |> Maybe.withDefault (CodeEditor.Document.lineCount model.document)
+    in
+    List.range 0 (count - 1) |> List.filterMap (lineOf model.document)
 
 
 {-| The model with its declarations worked out, or nothing when they already are. They

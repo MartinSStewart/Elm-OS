@@ -97,7 +97,7 @@ suite =
         inferred : Result String (Dict String Code.Annotate.Inferred)
         inferred =
             case
-                TypeCheckWorker.checked (\name -> Dict.get name modules) { module_ = "B", revision = 1, text = \() -> textB } TypeCheck.emptyCache
+                TypeCheckWorker.checked (\name -> Dict.get name modules) (TypeCheckWorker.shown 1 textB) TypeCheck.emptyCache
                     |> Tuple.first
                     |> TypeCheck.latest "B"
             of

@@ -1,4 +1,4 @@
-module Rules.Config exposing (Collected(..), rules)
+module Rules.Config exposing (FromDeclaration(..), FromImports(..), rules)
 
 {-| The code rules Elm OS's own code is held to, and the modules each one leaves out (these are
 the same as elm/review/src/ReviewConfig.elm's).
@@ -9,28 +9,46 @@ import Rules.QualifiedImports
 import Rules.Rule
 
 
-{-| What the rules collect from a module: a variant for each rule.
+{-| What the rules collect from a module's imports: a variant for each rule.
 -}
-type Collected
+type FromImports
+    = OnlyOwnUiIdsImports
+    | QualifiedImportsImports (List Rules.QualifiedImports.FromImport)
+
+
+{-| What they collect from a declaration.
+-}
+type FromDeclaration
     = OnlyOwnUiIds Rules.OnlyOwnUiIds.Collected
-    | QualifiedImports Rules.QualifiedImports.Collected
+    | QualifiedImports Rules.QualifiedImports.FromDeclaration
 
 
 {-| Each rule, with whether it reports errors in a module. It collects from every module, as
 what it finds in one can matter in another.
 -}
-rules : List { rule : Rules.Rule.AnyRule Collected, reportsIn : String -> Bool }
+rules : List { rule : Rules.Rule.AnyRule FromImports FromDeclaration, reportsIn : String -> Bool }
 rules =
     [ { rule =
-            Rules.Rule.lift OnlyOwnUiIds
-                (\collected ->
-                    case collected of
-                        OnlyOwnUiIds one ->
-                            Just one
+            Rules.Rule.lift
+                { wrapImports = \() -> OnlyOwnUiIdsImports
+                , unwrapImports =
+                    \imports ->
+                        case imports of
+                            OnlyOwnUiIdsImports ->
+                                Just ()
 
-                        QualifiedImports _ ->
-                            Nothing
-                )
+                            QualifiedImportsImports _ ->
+                                Nothing
+                , wrapDeclaration = OnlyOwnUiIds
+                , unwrapDeclaration =
+                    \declaration ->
+                        case declaration of
+                            OnlyOwnUiIds one ->
+                                Just one
+
+                            QualifiedImports _ ->
+                                Nothing
+                }
                 (Rules.OnlyOwnUiIds.rule systemIds)
                 |> Rules.Rule.CheckedRule
       , -- Main makes the ids of the system's own elements, and passes every app's around.
@@ -39,15 +57,26 @@ rules =
             \moduleName -> moduleName /= "Main" && not (List.any (isIn moduleName) [ "Evergreen", "Generated" ])
       }
     , { rule =
-            Rules.Rule.lift QualifiedImports
-                (\collected ->
-                    case collected of
-                        OnlyOwnUiIds _ ->
-                            Nothing
+            Rules.Rule.lift
+                { wrapImports = QualifiedImportsImports
+                , unwrapImports =
+                    \imports ->
+                        case imports of
+                            OnlyOwnUiIdsImports ->
+                                Nothing
 
-                        QualifiedImports one ->
-                            Just one
-                )
+                            QualifiedImportsImports one ->
+                                Just one
+                , wrapDeclaration = QualifiedImports
+                , unwrapDeclaration =
+                    \declaration ->
+                        case declaration of
+                            OnlyOwnUiIds _ ->
+                                Nothing
+
+                            QualifiedImports one ->
+                                Just one
+                }
                 Rules.QualifiedImports.rule
                 |> Rules.Rule.CheckedRule
       , reportsIn = \moduleName -> not (List.any (isIn moduleName) notInOurStyle)

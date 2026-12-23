@@ -1,4 +1,4 @@
-module Compiler.Type.Declarations exposing (check)
+module Compiler.Type.Declarations exposing (check, only)
 
 {-| Checks a module's top-level values one at a time, which eco doesn't: it solves a module as
 one constraint. A value's annotation says all that the others need to know about it, so each
@@ -9,7 +9,7 @@ This finds the errors in a few values of a big module much sooner, and solving a
 without sharing type aliases (Solve.run), for all its errors, takes far less than the whole
 module would.
 
-@docs check
+@docs check, only
 
 -}
 
@@ -24,6 +24,7 @@ import Compiler.Type.State.IO as IO
 import Compiler.Type.Type as Type
 import Data.NonEmptyList as NE
 import Dict exposing (Dict)
+import Set exposing (Set)
 
 
 type alias Annotations =
@@ -72,6 +73,43 @@ check wanted (Can.Module module_) =
 
         ( first :: rest, _ ) ->
             Err (NE.Nonempty first rest)
+
+
+{-| The module with only the values `names`, and what its constraint has to go through (`others`)
+for them to use the others by their annotations.
+-}
+only : Set Name -> Can.Module -> { module_ : Can.Module, others : Type.Constraint -> Type.Constraint }
+only names (Can.Module module_) =
+    { module_ = Can.Module { module_ | decls = onlyDecls names module_.decls }
+    , others =
+        groupsOf module_.decls []
+            |> List.concat
+            |> List.filter (\def -> not (Set.member (nameOf def) names))
+            |> List.foldl addAnnotation Dict.empty
+            |> foreign
+    }
+
+
+onlyDecls : Set Name -> Can.Decls -> Can.Decls
+onlyDecls names decls =
+    case decls of
+        Can.Declare def rest ->
+            if Set.member (nameOf def) names then
+                Can.Declare def (onlyDecls names rest)
+
+            else
+                onlyDecls names rest
+
+        Can.DeclareRec def defs rest ->
+            case List.filter (\one -> Set.member (nameOf one) names) (def :: defs) of
+                first :: others ->
+                    Can.DeclareRec first others (onlyDecls names rest)
+
+                [] ->
+                    onlyDecls names rest
+
+        Can.SaveTheEnvironment ->
+            Can.SaveTheEnvironment
 
 
 anything : Can.Annotation Name

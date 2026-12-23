@@ -86,8 +86,8 @@ check job =
         (Rules.Check.typed ifaces text)
 
 
-{-| A module of which only the top level values `names`, and those without an annotation, need
-checking: the others were checked before.
+{-| A module of which only the top level values `names` need checking: the others were checked
+before, and `text` has only their annotations (TypeCheck.Changes).
 -}
 type alias DeclarationsJob =
     { text : String
@@ -96,7 +96,7 @@ type alias DeclarationsJob =
     }
 
 
-{-| As `check`, but without the interface, the fields and what the code rules need.
+{-| As `check`, but of those values only, and without the interface.
 -}
 checkDeclarations : DeclarationsJob -> Checked
 checkDeclarations job =
@@ -104,13 +104,14 @@ checkDeclarations job =
         text : String
         text =
             Formatter.flat job.text
+
+        ifaces : Rules.Check.Interfaces
+        ifaces =
+            interfaces job.imports
     in
     toChecked { text = job.text, imports = job.imports, fields = True }
-        { result = Compiler.Checker.checkDeclarations Compiler.Parse.Module.Application applicationPackage (interfaces job.imports) (Set.fromList job.names) text
-        , fields = []
-        , typed = Nothing
-        }
-        (\_ -> Nothing)
+        (Compiler.Checker.checkDeclarations Compiler.Parse.Module.Application applicationPackage ifaces (Set.fromList job.names) text)
+        (Rules.Check.typed ifaces text)
 
 
 {-| Every interface a check can use: the packages', and those (encoded) of the Elm OS modules it

@@ -1,4 +1,4 @@
-module Rules.Run exposing (Found, Job, collect, run)
+module Rules.Run exposing (Found, Job, checkedAgain, collect, run)
 
 {-| The code rules, as the Code app's worker processes run them (TypeCheck.Run, Workers.elm).
 
@@ -9,7 +9,7 @@ about, so finding the errors takes no module's text but that of one to fix.
 -}
 
 import Bytes exposing (Bytes)
-import Dict
+import Dict exposing (Dict)
 import Rules.Ast
 import Rules.Check
 import Rules.Codecs
@@ -39,12 +39,21 @@ type alias Found =
 
 
 type alias Project =
-    Rules.Project.Project Rules.Config.Collected
+    Rules.Project.Project Rules.Config.FromImports Rules.Config.FromDeclaration
 
 
 collect : Rules.Ast.CheckedModule -> Bytes
 collect tree =
     Rules.Project.collect Rules.Config.rules tree |> Rules.Codecs.encodeCollected |> Wire.toBytes
+
+
+{-| `Rules.Project.checkedAgain`, of what `collect` gave: `Nothing` if either isn't that.
+-}
+checkedAgain : Dict String Int -> Bytes -> Bytes -> Maybe Bytes
+checkedAgain moved changed before =
+    Maybe.map2 (\new old -> Rules.Project.checkedAgain moved new old |> Rules.Codecs.encodeCollected |> Wire.toBytes)
+        (Wire.fromBytes Rules.Codecs.decodeCollected changed)
+        (Wire.fromBytes Rules.Codecs.decodeCollected before)
 
 
 run : Job -> Found

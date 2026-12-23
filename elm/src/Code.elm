@@ -2966,9 +2966,6 @@ fixedText editor checked =
             TypeCheck.RulesWaiting _ ->
                 Nothing
 
-            TypeCheck.OnlyChanges ->
-                Nothing
-
     else
         Nothing
 
@@ -4710,9 +4707,6 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                                     TypeCheck.RulesWaiting _ ->
                                         [ segment Color.dimTextColor "   Checking the code rules..." ]
 
-                                    TypeCheck.OnlyChanges ->
-                                        [ segment Color.dimTextColor "   No problems in what changed, checking the rest..." ]
-
                             1 ->
                                 [ segment Color.errorColor "   1 problem" ]
 
@@ -4991,7 +4985,13 @@ shownFrame isOpen elapsed uiState model typeCheck =
                 ( checked, checkJobs ) =
                     TypeCheck.frame elapsed
                         (\module_ -> moduleText module_ model)
-                        (Just { module_ = name, revision = editor.revision, text = \() -> CodeEditor.text editor })
+                        (Just
+                            { module_ = name
+                            , revision = editor.revision
+                            , text = \() -> CodeEditor.text editor
+                            , source = \() -> { header = CodeEditor.headerLines editor, declarations = CodeEditor.declarations editor }
+                            }
+                        )
                         typeCheck
 
                 target : Maybe Code.Fields.Target

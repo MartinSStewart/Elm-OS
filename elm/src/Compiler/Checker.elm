@@ -17,6 +17,7 @@ import Compiler.IR.Typed.TypeVars as Vars
 import Compiler.Lexer.Primitives as P
 import Compiler.Nitpick.Error as PatternError
 import Compiler.Nitpick.PatternMatches as PatternMatches
+import Compiler.Parse.Declaration as Declaration
 import Compiler.Parse.Error as SyntaxError
 import Compiler.Parse.Module as Parse
 import Compiler.Reporting.Doc as D
@@ -61,49 +62,13 @@ check projectType pkg ifaces text =
     (checkWith Whole projectType pkg ifaces text).result
 
 
-{-| `check`, but of only some top level values, and those without an annotation: the others are
-taken to be what their annotations say. Much faster for a big module, when the others were
-checked before. It finds everything `check` does but a cycle of values that need each other.
+{-| `checkWithTypes`, but of only the top level values `names`: the others are taken to be what
+their annotations say (each needs one), and no interface is made. Much faster for a big module, when
+the others were checked before.
 -}
-checkDeclarations : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> Set Name.Name -> String -> Result
+checkDeclarations : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> Set Name.Name -> String -> WithTypes
 checkDeclarations projectType pkg ifaces names text =
-    (checkWith (Only names) projectType pkg ifaces text).result
-
-
-reduce : Work -> Src.Module -> Src.Module
-reduce work modul =
-    case work of
-        Whole ->
-            modul
-
-        WithFieldsAndTypes ->
-            modul
-
-        Only names ->
-            withoutBodies names modul
-
-
-{-| The module with a hole (Src.BadSyntax) for each value with an annotation that isn't in `names`.
--}
-withoutBodies : Set Name.Name -> Src.Module -> Src.Module
-withoutBodies names (Src.Module data) =
-    Src.Module
-        { data
-            | values =
-                List.map
-                    (\(A.At region (Src.Value value)) ->
-                        A.At region
-                            (Src.Value
-                                (if value.tipe == Nothing || Set.member (A.toValue (Tuple.second value.name)) names then
-                                    value
-
-                                 else
-                                    { value | args = [], body = Tuple.mapSecond (\(A.At bodyRegion _) -> A.At bodyRegion (Src.BadSyntax "")) value.body }
-                                )
-                            )
-                    )
-                    data.values
-        }
+    checkWith (Only names) projectType pkg ifaces text
 
 
 {-| `check`, and also every record field the module names, with its record's type (see
@@ -139,8 +104,8 @@ untyped result =
     { result = result, fields = [], typed = Nothing }
 
 
-{-| What to check: all of the module, also for the fields and types in `WithTypes`, or only these
-values and those without an annotation.
+{-| What to check: all of the module, also for the fields and types in `WithTypes`, or those of only
+these values.
 -}
 type Work
     = Whole
@@ -174,7 +139,7 @@ checkWith work projectType pkg ifaces text =
                     let
                         checked : WithTypes
                         checked =
-                            checkParsed work pkg ifaces text source problems Nothing (reduce work modul)
+                            checkParsed work pkg ifaces text source problems Nothing modul
 
                         result : Result
                         result =
@@ -186,7 +151,7 @@ checkWith work projectType pkg ifaces text =
                     untyped { name = "", imports = [], problems = syntaxProblems, interface = Nothing, annotations = Dict.empty, source = Nothing }
 
         Ok modul ->
-            checkParsed work pkg ifaces text source problems (Result.toMaybe parsed) (reduce work modul)
+            checkParsed work pkg ifaces text source problems (Result.toMaybe parsed) modul
 
 
 checkParsed work pkg ifaces text source problems parsed modul =
@@ -202,12 +167,38 @@ checkParsed work pkg ifaces text source problems parsed modul =
             canonicalizeAndCheck work text source problems base pkg ifaces parsed modul
 
 
+type alias Recorded =
+    { solved : Result.Result (NE.Nonempty TypeError.Error) (Dict Name.Name (Can.Annotation Name.Name))
+    , fields : List FieldSite
+    , typed : Maybe Typed
+    }
+
+
+{-| The module as parsed, with only these values of its declarations.
+-}
+onlyParsed : Set Name.Name -> Parse.Module -> Parse.Module
+onlyParsed names module_ =
+    { module_
+        | decls =
+            List.filter
+                (\( _, declaration ) ->
+                    case declaration of
+                        Declaration.Value _ (A.At _ (Src.Value { name })) ->
+                            Set.member (A.toValue (Tuple.second name)) names
+
+                        _ ->
+                            False
+                )
+                module_.decls
+    }
+
+
 canonicalizeAndCheck work text source problems base pkg ifaces parsed modul =
     case ReportingResult.run (Canonicalize.canonicalize pkg ifaces modul) of
         Err errs ->
             untyped { base | problems = problems (NE.map (CanonicalizeError.toReport source) (OneOrMore.destruct NE.Nonempty errs)) }
 
-        Ok ((Can.Module canData) as canonical) ->
+        Ok canonical ->
             let
                 patterns =
                     case PatternMatches.check canonical of
@@ -217,27 +208,36 @@ canonicalizeAndCheck work text source problems base pkg ifaces parsed modul =
                         Err errs ->
                             problems (NE.map (PatternError.toReport source) errs)
 
+                record : { module_ : Can.Module, others : Type.Constraint -> Type.Constraint } -> Maybe Parse.Module -> Recorded
+                record { module_, others } parsedPart =
+                    let
+                        (Can.Module { decls }) =
+                            module_
+                    in
+                    TypeRecording.constrainRecording module_
+                        |> IO.andThen
+                            (\( constraint, nodeIds ) ->
+                                Solve.runShared (others constraint)
+                                    |> IO.andThen
+                                        (\answer ->
+                                            IO.traverseList (readSite nodeIds.mapping) (sitesOfDecls (Array.fromList (String.lines text)) decls [])
+                                                |> IO.andThen
+                                                    (\found ->
+                                                        readTypes answer parsedPart module_ nodeIds.mapping
+                                                            |> IO.map (\typed -> { solved = answer, fields = List.filterMap identity found, typed = typed })
+                                                    )
+                                        )
+                            )
+                        |> IO.unsafePerformIO
+
+                recorded : Recorded
                 recorded =
                     case work of
                         Only names ->
-                            { solved = Declarations.check (\name -> Set.member name names) canonical, fields = [], typed = Nothing }
+                            record (Declarations.only names canonical) (Maybe.map (onlyParsed names) parsed)
 
                         WithFieldsAndTypes ->
-                            TypeRecording.constrainRecording canonical
-                                |> IO.andThen
-                                    (\( constraint, nodeIds ) ->
-                                        Solve.runShared constraint
-                                            |> IO.andThen
-                                                (\answer ->
-                                                    IO.traverseList (readSite nodeIds.mapping) (sitesOfDecls (Array.fromList (String.lines text)) canData.decls [])
-                                                        |> IO.andThen
-                                                            (\found ->
-                                                                readTypes answer parsed canonical nodeIds.mapping
-                                                                    |> IO.map (\typed -> { solved = answer, fields = List.filterMap identity found, typed = typed })
-                                                            )
-                                                )
-                                    )
-                                |> IO.unsafePerformIO
+                            record { module_ = canonical, others = identity } parsed
 
                         Whole ->
                             { solved = TypeErased.constrain canonical |> IO.andThen Solve.runShared |> IO.unsafePerformIO, fields = [], typed = Nothing }
@@ -264,14 +264,14 @@ canonicalizeAndCheck work text source problems base pkg ifaces parsed modul =
                         let
                             allErrs =
                                 case work of
-                                    Only _ ->
-                                        errs
+                                    Only names ->
+                                        everyError (\name -> Set.member name names) canonical errs
 
                                     Whole ->
-                                        everyError canonical errs
+                                        everyError (\_ -> True) canonical errs
 
                                     WithFieldsAndTypes ->
-                                        everyError canonical errs
+                                        everyError (\_ -> True) canonical errs
                         in
                         { base | problems = problems (NE.map (TypeError.toReport source (Localizer.fromModule modul)) allErrs) ++ patterns }
             , fields = recorded.fields
@@ -282,9 +282,9 @@ canonicalizeAndCheck work text source problems base pkg ifaces parsed modul =
 {-| The type errors of a module that Solve.runShared found some in: it can miss those that are about
 the same type alias as another.
 -}
-everyError : Can.Module -> NE.Nonempty TypeError.Error -> NE.Nonempty TypeError.Error
-everyError canonical found =
-    case Declarations.check (\_ -> True) canonical of
+everyError : (Name.Name -> Bool) -> Can.Module -> NE.Nonempty TypeError.Error -> NE.Nonempty TypeError.Error
+everyError wanted canonical found =
+    case Declarations.check wanted canonical of
         Err errs ->
             errs
 

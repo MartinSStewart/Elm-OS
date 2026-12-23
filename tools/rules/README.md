@@ -30,9 +30,10 @@ elm-review also checks elm/tests, which this doesn't: it has no interfaces for t
 
 ## How a rule works
 
-A rule (elm/src/Rules/Rule.elm) is two functions. `collect` takes one module and gives what the
-rule needs to know about it, and `check` takes what was collected from every module and gives
-the errors. A `ParsedRule` is given the code as written; a `CheckedRule` also the type of
+A rule (elm/src/Rules/Rule.elm) is three functions. `collectImports` takes a module's imports and
+`collectDeclaration` one of its declarations, and they give what the rule needs to know about
+them. `check` takes what was collected from every module and gives the errors. After an edit, the
+Code app only collects from the declarations that were checked again (elm/src/TypeCheck/Changes.elm). A `ParsedRule` is given the code as written; a `CheckedRule` also the type of
 every expression, pattern and annotation, and the module each name comes from (so an alias, an
 exposed name or a type alias can't hide anything from it).
 

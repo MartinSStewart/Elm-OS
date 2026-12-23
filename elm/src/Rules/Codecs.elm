@@ -7,16 +7,15 @@ their place, so call these only in a build that went through it.
 -}
 
 import Rules.Config
+import Rules.Project
 import Wire
 
 
-{-| Each rule's, in the order of Rules.Config.rules.
--}
-encodeCollected : List (Maybe Rules.Config.Collected) -> Wire.Value
+encodeCollected : Rules.Project.Collected Rules.Config.FromImports Rules.Config.FromDeclaration -> Wire.Value
 encodeCollected _ =
     Wire.encodeUnit ()
 
 
-decodeCollected : Wire.Decoder (List (Maybe Rules.Config.Collected))
+decodeCollected : Wire.Decoder (Rules.Project.Collected Rules.Config.FromImports Rules.Config.FromDeclaration)
 decodeCollected =
     Wire.fail

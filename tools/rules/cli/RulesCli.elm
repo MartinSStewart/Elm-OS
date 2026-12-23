@@ -42,7 +42,7 @@ port saveToFile : Bytes -> Cmd msg
 
 
 type alias Model =
-    { project : Rules.Project.Project Rules.Config.Collected
+    { project : Rules.Project.Project Rules.Config.FromImports Rules.Config.FromDeclaration
 
     -- What was found in each module the last time, and in those added now, without the ones that
     -- have type errors, in the order they were added.
@@ -203,7 +203,7 @@ check :
     -> { model : Model, problems : List Rules.Check.Problem, interfaceChanged : Bool }
 check { name, text } model =
     let
-        added : { project : Rules.Project.Project Rules.Config.Collected, problems : List Rules.Check.Problem, interfaceChanged : Bool }
+        added : { project : Rules.Project.Project Rules.Config.FromImports Rules.Config.FromDeclaration, problems : List Rules.Check.Problem, interfaceChanged : Bool }
         added =
             Rules.Project.add text model.project
 

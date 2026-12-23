@@ -55,7 +55,7 @@ builds of uncommitted code.
 -}
 version : Int
 version =
-    4
+    5
 
 
 encodeModules : Modules -> Bytes.Encode.Encoder
