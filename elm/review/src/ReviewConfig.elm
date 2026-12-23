@@ -137,9 +137,14 @@ rules =
     -- the codecs, and UiSource by every view: tools/wire writes those uses. ModelTree's are
     -- for src/Generated/ModelTree.elm, which uses those of the types the Model has now.
     -- Drawing is what draws the pictures saved in Paint and the Vector editor, for code to use (or not). Nonempty and NonemptyArray
-    -- are kept whole, like a package, whichever of their functions are used.
-    , NoUnused.Exports.rule |> Review.Rule.ignoreErrorsForFiles [ "src/Persist.elm", "src/Wire.elm", "src/Pieces.elm", "src/Nonempty.elm", "src/NonemptyArray.elm", "src/UiSource.elm", "src/ModelTree.elm", "src/Drawing.elm" ]
-    , NoUnused.Modules.rule |> Review.Rule.ignoreErrorsForFiles [ "src/UiSource.elm", "src/Nonempty.elm", "src/NonemptyArray.elm" ]
+    -- are kept whole, like a package, whichever of their functions are used. Rules is only used
+    -- by tools/rules, which isn't checked here.
+    , NoUnused.Exports.rule
+        |> Review.Rule.ignoreErrorsForDirectories [ "src/Rules/" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/Persist.elm", "src/Wire.elm", "src/Pieces.elm", "src/Nonempty.elm", "src/NonemptyArray.elm", "src/UiSource.elm", "src/ModelTree.elm", "src/Drawing.elm" ]
+    , NoUnused.Modules.rule
+        |> Review.Rule.ignoreErrorsForDirectories [ "src/Rules/" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/UiSource.elm", "src/Nonempty.elm", "src/NonemptyArray.elm" ]
     , NoUnused.Parameters.rule
         -- Unsafe.unreachable recurses on purpose, to crash with a stack overflow.
         |> Review.Rule.ignoreErrorsForFiles [ "src/Unsafe.elm" ]

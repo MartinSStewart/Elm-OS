@@ -13,4 +13,5 @@ tools/format/eco-stuff/
 tools/new-app/eco-stuff/
 tools/format/elm-stuff/
 tools/typecheck/eco-stuff/
+tools/rules/eco-stuff/
 tools/typecheck/elm-stuff/

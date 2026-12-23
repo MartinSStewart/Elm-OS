@@ -30,6 +30,8 @@
 #   make format     format every Elm source (tools/format); make format-check fails if one isn't formatted
 #   make review     run elm-review on the Elm code (elm/review, compiled with eco; needs npx)
 #   make review-tests  run the tests of the custom review rules
+#   make rules      check Elm OS's own code rules (elm/src/Rules, tools/rules/README.md); make rules-fix
+#                   also applies their fixes
 #   make elm-tests  run the Elm program's unit tests (elm/tests, e.g. the calculator)
 #   make test-wire  test tools/wire, which writes the encoders and decoders for the Model and Msg
 #   make test-tla   check the TLA+ models in tools/tla with TLC (needs java)
@@ -47,7 +49,7 @@
 #   make protocol-tests  test the host's side of the messages between Elm and the host (host/protocol)
 #   make host-tests  /init's unit tests (host/init: touchpad scrolling, error screen text)
 #   make check      the tests that don't boot anything: check-migration, format-check, test-format, test-typecheck,
-#                   test-new-app, review, review-tests,
+#                   rules, test-new-app, review, review-tests,
 #                   elm-tests, test-wire, protocol-tests, host-tests, dev-check (CI runs these, then test
 #                   and test-persist)
 #   make refresh    move the kernel, wpa_supplicant, packages and crates to their newest releases
@@ -153,7 +155,7 @@ PROJECT_LIBS_FIRST := EcoEntryStatic EcoRuntimeStatic ElmKernel_Basics ElmKernel
 PROJECT_LIBS_REST  := $(filter-out $(patsubst %,$(RT)/project/lib%.a,$(PROJECT_LIBS_FIRST) ElmKernel_Utils EcoNativeDriverStatic), \
                         $(wildcard $(RT)/project/*.a))
 
-.PHONY: bench-audio new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
+.PHONY: rules rules-fix bench-audio new-app test-new-app format format-check test-format package-interfaces test-typecheck FORCE eco atlas migration check-migration review review-fix review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests check all run run-cpu paste test test-gpu test-displays clean kernel-src check-deps check-run-deps \
         usb usb-write run-usb test-usb check-usb-deps refresh check-fresh docker test-persist test-switch test-build test-errors test-update test-install run-install release measure-frames \
         dev dev-native dev-check bench
 
@@ -1044,7 +1046,7 @@ bench-audio: $(BUILD)/wire/.done
 # written in Elm (eco's parser and its port of elm-format's printer; it writes what
 # elm-format 0.8.8 writes; see tools/format/README.md). `make migration` formats what it writes.
 
-ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/new-app/cli tools/atlas/src
+ELM_DIRS := elm/src elm/tests elm/bench elm/review/src elm/review/tests tools/wire/cli tools/wire/test tools/format/cli tools/typecheck/cli tools/rules/cli tools/new-app/cli tools/atlas/src
 FORMAT = node tools/format/format.js $(BUILD)/format.js
 
 format: $(BUILD)/format.js
@@ -1088,6 +1090,24 @@ package-interfaces: $(BUILD)/typecheck.js
 test-typecheck: $(BUILD)/typecheck.js
 	$(TYPECHECK) --check
 	@echo "passed: test-typecheck" $(SAY)
+
+# ---- code rules: Elm OS's own, which are to replace elm-review's (elm/src/Rules, see
+# tools/rules/README.md), run in node over elm/src. They use the type checker, so this
+# takes a few minutes.
+
+RULES = node tools/rules/rules.js $(BUILD)/rules.js elm/src
+RULES_SRC := tools/rules/elm.json $(shell find elm/src tools/rules/cli -name "*.elm")
+
+$(BUILD)/rules.js: $(RULES_SRC) $(BUILD)/eco-setting | check-deps
+	@mkdir -p $(BUILD)
+	cd tools/rules && $(ECO) make cli/RulesCli.elm --output=$(abspath $@)
+
+rules: $(BUILD)/rules.js
+	$(RULES)
+	@echo "passed: rules" $(SAY)
+
+rules-fix: $(BUILD)/rules.js
+	$(RULES) --fix
 
 # ---- new apps: the Code app's "New app" button (elm/src/Code/NewApp.elm), run in node.
 
@@ -1162,7 +1182,7 @@ dev-check:
 	@echo "passed: dev-check" $(SAY)
 
 check:
-	+$(MAKE) -j1 check-migration format-check test-format test-typecheck test-new-app review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
+	+$(MAKE) -j1 check-migration format-check test-format test-typecheck rules test-new-app review review-tests elm-tests test-wire test-tla test-largedata protocol-tests host-tests dev-check
 	@echo "make check: all passed" $(SAY)
 
 # The texture atlas as an image. Elm makes it as each program starts (elm/src/Atlas.elm)

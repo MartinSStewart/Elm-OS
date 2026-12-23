@@ -1,7 +1,7 @@
 module Compiler.Lexer.Primitives exposing
     ( Parser(..), PStep(..), State(..), StateData, EolComment
     , pure, map, andThen, oneOf, oneOfWithFallback, loop
-    , Row, Col, getPosition, addLocation, addEnd
+    , Row, Col, getPosition, treeRow, addLocation, addEnd
     , withIndent, withBacksetIndent
     , inContext, specialize
     , fromByteString, fromByteStringWithRows, fromByteStringRecovering, Snippet
@@ -70,7 +70,7 @@ the state instead of being built from the combinators.
 
 # Position Tracking
 
-@docs Row, Col, getPosition, addLocation, addEnd
+@docs Row, Col, getPosition, treeRow, addLocation, addEnd
 
 
 # Indentation
