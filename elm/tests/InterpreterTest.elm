@@ -169,7 +169,7 @@ session =
     in
     HostMessage.Displays [ { id = 33, name = "eDP-1", position = Coord.xy 0 0, size = Coord.xy 1920 1080, sizeMm = ( 0, 0 ) } ]
         :: List.concatMap tap [ 46, 30, 38, 46, 28 ]
-        ++ [ HostMessage.Mouse 60 490, HostMessage.Button 0 True, HostMessage.Button 0 False, HostMessage.Wheel 1 ]
+        ++ [ HostMessage.Mouse 60 490, HostMessage.Button 0 True, HostMessage.Button 0 False, HostMessage.Wheel 1, HostMessage.Gesture 22.5 -140.75 1 ]
         |> List.foldl (\message model -> Main.persistConfig.update (Main.persistConfig.fromHost (Ok message)) model |> Tuple.first) Main.persistConfig.init
         |> .msgHistory
         |> MsgHistory.entries
