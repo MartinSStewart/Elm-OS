@@ -147,6 +147,12 @@ programs =
             ]
             "List.map (Json.Decode.decodeString names) [ \"{\\\"by\\\":[\\\"a \\\",{\\\"name\\\":\\\"b\\\"}]}\", \"{}\" ]"
             "[ Ok [ \"a\", \"b\" ], Ok [] ]"
+        , gives "JSON with eight parts"
+            [ "at index = Json.Decode.index index Json.Decode.int"
+            , "sum a b c d e f g h = [ a, b, c, d, e, f, g, h ]"
+            ]
+            "Json.Decode.decodeString (Json.Decode.map8 sum (at 0) (at 1) (at 2) (at 3) (at 4) (at 5) (at 6) (at 7)) \"[1,2,3,4,5,6,7,8]\""
+            "Ok [ 1, 2, 3, 4, 5, 6, 7, 8 ]"
         , gives "other packages" [] "( Date.fromPosix Time.utc (Time.millisToPosix 1766500000000) |> Date.toIsoString, Hex.toString 255 )" "( \"2025-12-23\", \"ff\" )"
         , gives "a name that isn't there stops it" [] "List.nothing 1" "stuck: The debugger can't run List.nothing"
         ]
