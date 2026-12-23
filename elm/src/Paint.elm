@@ -2,6 +2,7 @@ module Paint exposing
     ( Canvas
     , Model
     , OutMsg(..)
+    , Pictures
     , Saved
     , Stroke
     , chooseColor
@@ -1133,26 +1134,21 @@ canvasPixels model =
     }
 
 
-{-| Makes a saved picture the canvas, which can be undone.
+{-| Makes a saved picture, or one of elm/assets, the canvas, which can be undone.
 -}
 openSaved : Coord Units.UiPixels -> String -> Model -> Model
 openSaved windowSize name model =
-    case List.filter (\saved -> saved.name == name) model.saved of
-        saved :: _ ->
-            case WebP.decode (LargeData.get saved.file) of
-                Just picture ->
-                    let
-                        pixels =
-                            WebP.toPixels picture
-                    in
-                    -- A canvas the picture's own size, so that saving it again doesn't
-                    -- change its size.
-                    openPicture windowSize (chunksFor pixels.width pixels.height) pixels.width pixels.height pixels.pixels model
+    case Drawing.fileNamed Drawing.Painted name model.saved |> Maybe.andThen (\file -> WebP.decode (LargeData.get file)) of
+        Just picture ->
+            let
+                pixels =
+                    WebP.toPixels picture
+            in
+            -- A canvas the picture's own size, so that saving it again doesn't
+            -- change its size.
+            openPicture windowSize (chunksFor pixels.width pixels.height) pixels.width pixels.height pixels.pixels model
 
-                Nothing ->
-                    model
-
-        [] ->
+        Nothing ->
             model
 
 
@@ -1256,6 +1252,10 @@ openPicture windowSize ( across, down ) width height pixels model =
 -}
 type OutMsg
     = NoOutMsg
+      -- Delete was confirmed for the picture with this name.
+    | Deleted String
+      -- Back to the last commit's version of the picture with this name.
+    | Revert String
     | -- Show the place the open picture is used at (in its list of them) in the Code app.
       OpenUsage Int
     | -- The name box says this name (of the picture just opened).
@@ -1294,6 +1294,18 @@ onClick event id modelBefore =
 
         Paint.Types.SavedButton name ->
             ( click event.size id model, ShowName name )
+
+        Paint.Types.DeleteButton name ->
+            ( click event.size id model
+            , if model.deleting == Just name then
+                Deleted name
+
+              else
+                NoOutMsg
+            )
+
+        Paint.Types.RevertButton name ->
+            ( model, Revert name )
 
         Paint.Types.UsageButton index ->
             ( model, OpenUsage index )
@@ -1441,6 +1453,9 @@ onSlide _ id level model =
         Paint.Types.DeleteButton _ ->
             ( model, NoOutMsg )
 
+        Paint.Types.RevertButton _ ->
+            ( model, NoOutMsg )
+
         Paint.Types.UsagesViewport ->
             ( model, NoOutMsg )
 
@@ -1511,6 +1526,10 @@ click windowSize id model =
 
             else
                 { model | deleting = Just name }
+
+        Paint.Types.RevertButton _ ->
+            -- Main goes back.
+            model
 
         Paint.Types.SpriteButton name scale ->
             openSprite windowSize scale name model
@@ -1660,8 +1679,8 @@ title model width =
 space that's left. `mouse` is where the mouse is in the window, if it is over it: the canvas
 shows what the brush would paint there.
 -}
-view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
-view lazyCache windowSize mouse usages model =
+view : Ui.LazyCache UiId -> Coord Units.UiPixels -> Maybe (Coord Units.UiPixels) -> Maybe (Ui.Element UiId) -> Pictures -> Model -> Ui.Element UiId
+view lazyCache windowSize mouse usages pictures model =
     let
         box =
             boxSize windowSize
@@ -1673,7 +1692,7 @@ view lazyCache windowSize mouse usages model =
             , Ui.row gap
                 [ sidebar usages model
                 , if model.picking then
-                    picker lazyCache box model
+                    picker lazyCache box pictures model
 
                   else
                     canvasView box (Maybe.map (Coord.minus boxTopLeft) mouse) model
@@ -2048,45 +2067,85 @@ colorSlider model channel =
         ]
 
 
+{-| The pictures to list (Drawing.listed), and whether code uses the one whose Delete button
+was pressed once.
+-}
+type alias Pictures =
+    { listed : List Drawing.Listed, deletingUsed : Bool }
+
+
 {-| What Load shows in the canvas' place, as big: the saved pictures and the sprites.
 -}
-picker : Ui.LazyCache UiId -> Coord Units.UiPixels -> Model -> Ui.Element UiId
-picker lazyCache box model =
+picker : Ui.LazyCache UiId -> Coord Units.UiPixels -> Pictures -> Model -> Ui.Element UiId
+picker lazyCache box pictures model =
     let
         width =
             Units.ui (Coord.xRaw box)
 
         saved =
-            if List.isEmpty model.saved then
+            if List.isEmpty pictures.listed then
                 [ Ui.text "None yet: Save keeps the canvas here, and code can draw it (Assets.Drawings)" ]
 
             else
-                List.map
-                    (\picture ->
-                        Ui.leftAndRight width
-                            (Ui.button
-                                { id = UiId.Paint (Paint.Types.SavedButton picture.name), pad = Ui.padXY 8 3 }
-                                (Ui.row 8
-                                    [ Ui.lazy2 lazyCache thumbnail ( picture.width, picture.height ) picture.file
-                                    , Ui.column 0
-                                        [ Ui.text picture.name
-                                        , Ui.colorText Color.dimTextColor
-                                            (String.fromInt picture.width ++ " × " ++ String.fromInt picture.height)
-                                        ]
+                List.map row pictures.listed
+
+        row : Drawing.Listed -> Ui.Element UiId
+        row picture =
+            Ui.leftAndRight width
+                (Ui.button
+                    { id = UiId.Paint (Paint.Types.SavedButton picture.name), pad = Ui.padXY 8 3 }
+                    (Ui.row 8
+                        [ Ui.lazy2 lazyCache thumbnail thumbnailSize picture.file
+                        , Ui.column 0
+                            [ Ui.text picture.name
+                            , Ui.colorText Color.dimTextColor
+                                (List.filter (\part -> part /= "")
+                                    [ case picture.size of
+                                        Just ( pictureWidth, pictureHeight ) ->
+                                            String.fromInt pictureWidth ++ " × " ++ String.fromInt pictureHeight
+
+                                        Nothing ->
+                                            ""
+                                    , Drawing.statusText picture.status
                                     ]
+                                    |> String.join ", "
                                 )
-                            )
-                            (Ui.button
-                                { id = UiId.Paint (Paint.Types.DeleteButton picture.name), pad = Ui.padXY 8 3 }
-                                (if model.deleting == Just picture.name then
-                                    Ui.colorText Color.errorColor "Click again to delete"
+                            ]
+                        ]
+                    )
+                )
+                (Ui.row 8
+                    [ case picture.status of
+                        Drawing.Changed { canRevert } ->
+                            if canRevert then
+                                Ui.button
+                                    { id = UiId.Paint (Paint.Types.RevertButton picture.name), pad = Ui.padXY 8 3 }
+                                    (Ui.text "Revert")
+
+                            else
+                                Ui.empty
+
+                        Drawing.Unchanged ->
+                            Ui.empty
+
+                        Drawing.New ->
+                            Ui.empty
+                    , Ui.button
+                        { id = UiId.Paint (Paint.Types.DeleteButton picture.name), pad = Ui.padXY 8 3 }
+                        (if model.deleting == Just picture.name then
+                            Ui.colorText Color.errorColor
+                                (if pictures.deletingUsed then
+                                    "Used in code: click again to delete"
 
                                  else
-                                    Ui.text "Delete"
+                                    "Click again to delete"
                                 )
-                            )
-                    )
-                    model.saved
+
+                         else
+                            Ui.text "Delete"
+                        )
+                    ]
+                )
 
         sprite ( name, spriteTitle ) =
             Ui.leftAndRight width
@@ -2115,33 +2174,32 @@ thumbnailSize =
     Coord.xy 96 60
 
 
-{-| A small saved picture, of this size and in this file, in the middle of `thumbnailSize`. Slow to
+{-| A small saved picture in this file, in the middle of a box this big. Slow to
 make, as the whole file is decoded, so it goes through Ui.lazy2.
 -}
-thumbnail : ( Int, Int ) -> LargeData Bytes -> Ui.Element UiId
-thumbnail ( width, height ) file =
-    let
-        ( maxWidth, maxHeight ) =
-            Coord.toTuple thumbnailSize
-
-        -- Every `step`th pixel, so that the picture is at most twice as big as its thumbnail.
-        step =
-            max 1 (max (width // (2 * maxWidth)) (height // (2 * maxHeight)))
-
-        small =
-            { width = (width + step - 1) // step, height = (height + step - 1) // step }
-
-        scale =
-            min (toFloat maxWidth / toFloat small.width) (toFloat maxHeight / toFloat small.height)
-
-        size =
-            Coord.xy (round (toFloat small.width * scale)) (round (toFloat small.height * scale))
-    in
+thumbnail : Coord Units.UiPixels -> LargeData Bytes -> Ui.Element UiId
+thumbnail box file =
     case WebP.decode (LargeData.get file) of
         Just picture ->
             let
-                pixels =
-                    (WebP.toPixels picture).pixels
+                { width, height, pixels } =
+                    WebP.toPixels picture
+
+                ( maxWidth, maxHeight ) =
+                    Coord.toTuple box
+
+                -- Every `step`th pixel, so that the picture is at most twice as big as its thumbnail.
+                step =
+                    max 1 (max (width // (2 * maxWidth)) (height // (2 * maxHeight)))
+
+                small =
+                    { width = (width + step - 1) // step, height = (height + step - 1) // step }
+
+                scale =
+                    min (toFloat maxWidth / toFloat small.width) (toFloat maxHeight / toFloat small.height)
+
+                size =
+                    Coord.xy (round (toFloat small.width * scale)) (round (toFloat small.height * scale))
 
                 image =
                     Image.fromPixels
@@ -2155,7 +2213,7 @@ thumbnail ( width, height ) file =
                                 )
                         }
             in
-            Ui.center { size = thumbnailSize }
+            Ui.center { size = box }
                 (Ui.inFront
                     [ ( Coord.origin
                       , Ui.triangles { size = size, triangles = Sprite.rectangle (Color.checkerColor True) { topLeft = Coord.origin, bottomRight = size } Coord.origin size }
@@ -2177,7 +2235,7 @@ thumbnail ( width, height ) file =
                 )
 
         Nothing ->
-            Ui.center { size = thumbnailSize } (Ui.text "?")
+            Ui.center { size = box } (Ui.text "?")
 
 
 sizeButton : Model -> ( Int, Int ) -> Ui.Element UiId

@@ -1,4 +1,4 @@
-module DrawingTest exposing (suite)
+module DrawingTest exposing (editorList, suite)
 
 import Array
 import Assets.Drawings
@@ -214,3 +214,55 @@ sprite_cat : LargeData Drawing.Painting
 sprite_cat =
     Drawing.painted "aa-u-0"
 """
+
+
+{-| What the editors list, one picture to a name.
+-}
+editorList : Test
+editorList =
+    let
+        saved : String -> String -> Drawing.Saved
+        saved name file =
+            Drawing.save name { width = 1, height = 1 } (Bytes.Encode.encode (Bytes.Encode.string file))
+
+        entry =
+            Drawing.entryOf Drawing.Vector
+
+        old =
+            saved "My cat" "old"
+
+        new =
+            saved "My cat" "new"
+
+        statuses pictures head =
+            Drawing.listed Drawing.Vector { saved = pictures, elsewhere = [], assets = [], current = head, head = head }
+                |> List.map (\picture -> ( picture.name, picture.status ))
+    in
+    Test.describe "Editors' pictures"
+        [ Test.test "one no commit has is new"
+            (\_ -> statuses [ new ] [] |> Expect.equal [ ( "My cat", Drawing.New ) ])
+        , Test.test "one as committed isn't marked"
+            (\_ -> statuses [ old ] [ entry old ] |> Expect.equal [ ( "My cat", Drawing.Unchanged ) ])
+        , Test.test "saved over, it is changed, and listed once, with the committed copy kept to go back to"
+            (\_ ->
+                statuses (Drawing.keepCommitted Drawing.Vector [ entry old ] [ old ] [ new ]) [ entry old ]
+                    |> Expect.equal [ ( "My cat", Drawing.Changed { canRevert = True } ) ]
+            )
+        , Test.test "a picture no commit has isn't kept when saved over"
+            (\_ -> Drawing.keepCommitted Drawing.Vector [] [ old ] [ new ] |> List.map .key |> Expect.equal [ new.key ])
+        , Test.test "a deleted picture's copy isn't kept"
+            (\_ -> Drawing.keepCommitted Drawing.Vector [ entry old ] [ old ] [] |> List.map .key |> Expect.equal [])
+        , Test.test "a program that has a committed picture built in drops the saved copy, but not an uncommitted one"
+            (\_ ->
+                ( Drawing.uncommitted Drawing.Vector [ entry old ] [ entry old ] [ old ] |> List.map .key
+                , Drawing.uncommitted Drawing.Vector [ entry old ] [] [ old ] |> List.map .key
+                )
+                    |> Expect.equal ( [], [ old.key ] )
+            )
+        , Test.test "an asset is listed unless one is saved under its function name"
+            (\_ ->
+                Drawing.unsavedAssets Drawing.Vector [ entry old ] [ entry old, { kind = Drawing.Vector, function = "sprite_Chess_king", key = "k-u-0" } ]
+                    |> List.map Drawing.assetName
+                    |> Expect.equal [ "Chess king" ]
+            )
+        ]

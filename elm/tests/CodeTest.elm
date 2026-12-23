@@ -1,4 +1,4 @@
-module CodeTest exposing (annotating, checkingOut, history, localNavigation, moduleSearch, navigation, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
+module CodeTest exposing (annotating, checkingOut, committingPictures, history, localNavigation, moduleSearch, navigation, reopening, running, savedImports, sourceLinks, stashing, suite, writeMigration)
 
 import Bytes.Encode
 import Code
@@ -1041,4 +1041,45 @@ sourceLinks =
         [ Test.test "the same text has no different line" (\_ -> Code.firstDifferentLine "a\nb\n" "a\nb\n" |> Expect.equal Nothing)
         , Test.test "the first changed line" (\_ -> Code.firstDifferentLine "a\nb\nc" "a\nx\nc" |> Expect.equal (Just 2))
         , Test.test "a shorter text differs after its last line" (\_ -> Code.firstDifferentLine "a\nb\nc" "a\nb" |> Expect.equal (Just 3))
+        ]
+
+
+{-| A commit takes new pictures only once code uses them, and takes deleted ones out.
+-}
+committingPictures : Test
+committingPictures =
+    let
+        entry : String -> Drawing.Entry
+        entry function =
+            { kind = Drawing.Vector, function = function, key = "a-u-0" }
+
+        start =
+            Code.init
+
+        drawn =
+            Code.changeDrawings (Drawing.withSaved (entry "sprite_new")) start
+
+        using name model =
+            { model | saved = SeqDict.insert "TextInputMultiline" ("module TextInputMultiline exposing (x)\n\nimport Assets.Drawings\n\nx =\n    Assets.Drawings." ++ name ++ "\n") model.saved }
+
+        functions model =
+            SeqDict.get "Assets.Drawings" (Code.modulesToCommit model)
+                |> Maybe.map (\text -> List.map .function (Drawing.entriesOf text))
+
+        inHead =
+            List.map .function (Code.headDrawings start)
+    in
+    Test.describe "Committing pictures"
+        [ Test.test "a new picture no code uses stays here"
+            (\_ -> Code.modulesToCommit drawn |> SeqDict.member "Assets.Drawings" |> Expect.equal False)
+        , Test.test "one that code uses goes in"
+            (\_ -> functions (using "sprite_new" drawn) |> Expect.equal (Just (List.sort ("sprite_new" :: inHead))))
+        , Test.test "a longer name isn't a use"
+            (\_ -> Code.drawingUsed "sprite_new" (using "sprite_newer" drawn) |> Expect.equal False)
+        , Test.test "deleting a committed picture is committed"
+            (\_ ->
+                Code.changeDrawings (List.filter (\other -> other.function /= "sprite_Chess_pawn")) start
+                    |> functions
+                    |> Expect.equal (Just (List.filter ((/=) "sprite_Chess_pawn") inHead |> List.sort))
+            )
         ]

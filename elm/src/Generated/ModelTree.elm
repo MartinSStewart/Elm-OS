@@ -11124,6 +11124,9 @@ tree_Paint_Types_UiId put value =
         Paint.Types.SavedButton _ ->
             ModelTree.variant "SavedButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
+        Paint.Types.RevertButton _ ->
+            ModelTree.variant "RevertButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
+
         Paint.Types.DeleteButton _ ->
             ModelTree.variant "DeleteButton" 1 (args_Paint_Types_UiId put value) names_Paint_Types_UiId (choose_Paint_Types_UiId put)
 
@@ -11206,6 +11209,9 @@ args_Paint_Types_UiId put value i =
 
         Paint.Types.SavedButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.SavedButton new))) a0
+
+        Paint.Types.RevertButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.RevertButton new))) a0
 
         Paint.Types.DeleteButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Paint.Types.DeleteButton new))) a0
@@ -14373,7 +14379,7 @@ field_VectorEditor_Layer put value i =
 
 
 tree_VectorEditor_Model put value =
-    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize", "saved" ] (field_VectorEditor_Model put value)
+    ModelTree.record [ "camera", "zoom", "state", "undoable", "redoable", "mouse", "mouseDownAt", "panning", "placing", "ctrl", "iconSize", "saved", "deleting" ] (field_VectorEditor_Model put value)
 
 
 field_VectorEditor_Model put value i =
@@ -14411,8 +14417,11 @@ field_VectorEditor_Model put value i =
         10 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | iconSize = x })) value.iconSize
 
-        _ ->
+        11 ->
             ModelTree.list tree_Drawing_Saved (ModelTree.Put (\x -> ModelTree.apply put { value | saved = x })) value.saved
+
+        _ ->
+            ModelTree.maybe ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
 
 
 tree_VectorEditor_Node put value =
@@ -14513,6 +14522,9 @@ tree_VectorEditor_Types_UiId put value =
         VectorEditor.Types.DeleteSavedButton _ ->
             ModelTree.variant "DeleteSavedButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
+        VectorEditor.Types.RevertButton _ ->
+            ModelTree.variant "RevertButton" 1 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
+
         VectorEditor.Types.UsagesViewport ->
             ModelTree.variant "UsagesViewport" 0 (args_VectorEditor_Types_UiId put value) names_VectorEditor_Types_UiId (choose_VectorEditor_Types_UiId put)
 
@@ -14575,6 +14587,9 @@ args_VectorEditor_Types_UiId put value i =
 
         VectorEditor.Types.DeleteSavedButton a0 ->
             ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.DeleteSavedButton new))) a0
+
+        VectorEditor.Types.RevertButton a0 ->
+            ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (VectorEditor.Types.RevertButton new))) a0
 
         VectorEditor.Types.UsagesViewport ->
             ModelTree.noChild i

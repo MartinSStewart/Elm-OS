@@ -299,12 +299,21 @@ answer work response git =
                 failed (httpFailure response)
 
 
-{-| A module the new tree hasn't: its file under elm/src, with no blob (GitHub removes it).
+{-| A module the new tree hasn't (its file under elm/src), or another file by its path: with
+no blob, GitHub removes it.
 -}
 removedEntry : String -> Json.Encode.Value
 removedEntry name =
     Json.Encode.object
-        [ ( "path", Json.Encode.string ("elm/src/" ++ String.replace "." "/" name ++ ".elm") )
+        [ ( "path"
+          , Json.Encode.string
+                (if String.contains "/" name then
+                    name
+
+                 else
+                    "elm/src/" ++ String.replace "." "/" name ++ ".elm"
+                )
+          )
         , ( "mode", Json.Encode.string "100644" )
         , ( "type", Json.Encode.string "blob" )
         , ( "sha", Json.Encode.null )

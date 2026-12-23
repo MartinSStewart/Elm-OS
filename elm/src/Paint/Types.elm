@@ -47,6 +47,8 @@ type UiId
     | PicturesViewport
       -- A saved picture, by its name: opens it.
     | SavedButton String
+      -- Goes back to the last commit's version of a changed picture.
+    | RevertButton String
     | DeleteButton String
       -- A place in code where the open picture is used, by its place in the list: shows it in Code.
     | UsagesViewport

@@ -6,6 +6,7 @@ module VectorEditor exposing
     , Node
     , NodeId
     , OutMsg(..)
+    , Pictures
     , endPan
     , init
     , mouseDown
@@ -92,6 +93,8 @@ type alias Model =
     -- The drawings kept with Save (newest first), as files (VectorEditor.Shape), which code
     -- can draw (Drawing.elm).
     , saved : List Drawing.Saved
+    , -- The drawing whose delete button was pressed once: pressing it again deletes it.
+      deleting : Maybe String
     }
 
 
@@ -197,6 +200,7 @@ init =
     , ctrl = False
     , iconSize = 32
     , saved = []
+    , deleting = Nothing
     }
 
 
@@ -362,20 +366,19 @@ nextName n saved =
         "Drawing " ++ String.fromInt n
 
 
-{-| Makes a saved drawing the one being edited, which can be undone.
+{-| Makes a saved drawing, or one of elm/assets, the one being edited, which can be undone.
 -}
 openSaved : String -> Model -> Model
 openSaved name model =
     let
         layers : Maybe (List Layer)
         layers =
-            List.filter (\saved -> saved.name == name) model.saved
-                |> List.head
+            Drawing.fileNamed Drawing.Vector name model.saved
                 |> Maybe.andThen
-                    (\saved ->
+                    (\file ->
                         let
                             bytes =
-                                LargeData.get saved.file
+                                LargeData.get file
                         in
                         Bytes.Decode.decode (Bytes.Decode.string (Bytes.width bytes)) bytes
                     )
@@ -1117,6 +1120,10 @@ mirror model =
 -}
 type OutMsg
     = NoOutMsg
+      -- Delete was confirmed for the drawing with this name.
+    | Deleted String
+      -- Back to the last commit's version of the drawing with this name.
+    | Revert String
     | -- Show the place the open picture is used at (in its list of them) in the Code app.
       OpenUsage Int
     | -- The name box says this name (of the picture just opened).
@@ -1139,8 +1146,29 @@ onAppClose _ model =
 the name box, which Ui keeps.
 -}
 onClick : App.Event VectorEditor.Types.UiId -> VectorEditor.Types.UiId -> Model -> ( Model, OutMsg )
-onClick event id model =
+onClick event id modelBefore =
+    let
+        -- A click on anything else takes back the first press of a delete button.
+        model =
+            if Maybe.map VectorEditor.Types.DeleteSavedButton modelBefore.deleting == Just id then
+                modelBefore
+
+            else
+                { modelBefore | deleting = Nothing }
+    in
     case id of
+        VectorEditor.Types.DeleteSavedButton name ->
+            ( click id model
+            , if model.deleting == Just name then
+                Deleted name
+
+              else
+                NoOutMsg
+            )
+
+        VectorEditor.Types.RevertButton name ->
+            ( model, Revert name )
+
         VectorEditor.Types.SaveButton ->
             ( save (Ui.getTextInput nameId event |> .current |> .text) model, NoOutMsg )
 
@@ -1244,7 +1272,15 @@ click id model =
             openSaved name model
 
         VectorEditor.Types.DeleteSavedButton name ->
-            { model | saved = List.filter (\saved -> saved.name /= name) model.saved }
+            if model.deleting == Just name then
+                { model | saved = List.filter (\saved -> saved.name /= name) model.saved, deleting = Nothing }
+
+            else
+                { model | deleting = Just name }
+
+        VectorEditor.Types.RevertButton _ ->
+            -- Main goes back.
+            model
 
         VectorEditor.Types.LayerButton layerId ->
             let
@@ -1322,14 +1358,14 @@ boxSize windowSize =
         (max 1 (Coord.yRaw windowSize - 16 - Coord.yRaw (Ui.size (title 1000)) - gap))
 
 
-view : Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
-view windowSize usages model =
+view : Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Pictures -> Model -> Ui.Element UiId
+view windowSize usages pictures model =
     Ui.el
         { pad = Ui.padXY 8 8, style = Ui.windowBorderAndFill }
         (Ui.column gap
             [ title (Coord.xRaw windowSize - 16)
             , Ui.row gap
-                [ sidebar windowSize usages model
+                [ sidebar windowSize usages pictures model
                 , canvasView windowSize model
                 ]
             ]
@@ -1341,8 +1377,8 @@ layersHeight =
     120
 
 
-sidebar : Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Model -> Ui.Element UiId
-sidebar windowSize usages model =
+sidebar : Coord Units.UiPixels -> Maybe (Ui.Element UiId) -> Pictures -> Model -> Ui.Element UiId
+sidebar windowSize usages pictures model =
     let
         ( currentId, _ ) =
             getLayer model.state
@@ -1401,7 +1437,7 @@ sidebar windowSize usages model =
                         { id = UiId.VectorEditor VectorEditor.Types.MirrorButton, pad = Ui.padXY 8 3 }
                         (Ui.text "Mirror selected points")
                    , Ui.text "Saved drawings"
-                   , savedList model
+                   , savedList pictures model
                    ]
                 ++ (case usages of
                         Just box ->
@@ -1416,28 +1452,64 @@ sidebar windowSize usages model =
 
 savedHeight : Int
 savedHeight =
-    90
+    160
 
 
-{-| The saved drawings: a click opens one.
+{-| The pictures to list (Drawing.listed), and whether code uses the one whose delete button
+was pressed once.
 -}
-savedList : Model -> Ui.Element UiId
-savedList model =
+type alias Pictures =
+    { listed : List Drawing.Listed, deletingUsed : Bool }
+
+
+{-| The saved drawings and those of elm/assets: a click opens one.
+-}
+savedList : Pictures -> Model -> Ui.Element UiId
+savedList pictures model =
+    let
+        row : Drawing.Listed -> Ui.Element UiId
+        row picture =
+            Ui.column 2
+                [ Ui.row 4
+                    [ Ui.button { id = UiId.VectorEditor (VectorEditor.Types.SavedButton picture.name), pad = Ui.padXY 8 3 } (Ui.text (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui (sidebarWidth - 60)) picture.name))
+                    , Ui.button { id = UiId.VectorEditor (VectorEditor.Types.DeleteSavedButton picture.name), pad = Ui.padXY 6 3 } (Ui.text "×")
+                    ]
+                , if model.deleting == Just picture.name then
+                    Ui.colorText Color.errorColor
+                        (if pictures.deletingUsed then
+                            "Used in code: × again to delete"
+
+                         else
+                            "× again to delete"
+                        )
+
+                  else
+                    case picture.status of
+                        Drawing.Unchanged ->
+                            Ui.empty
+
+                        Drawing.New ->
+                            Ui.colorText Color.dimTextColor (Drawing.statusText picture.status)
+
+                        Drawing.Changed { canRevert } ->
+                            Ui.row 4
+                                [ Ui.colorText Color.dimTextColor (Drawing.statusText picture.status)
+                                , if canRevert then
+                                    Ui.button { id = UiId.VectorEditor (VectorEditor.Types.RevertButton picture.name), pad = Ui.padXY 6 1 } (Ui.text "Revert")
+
+                                  else
+                                    Ui.empty
+                                ]
+                ]
+    in
     Ui.viewport
         { id = UiId.VectorEditor VectorEditor.Types.SavedViewport, viewportHeight = Units.ui savedHeight }
         (Ui.column 4
-            (if List.isEmpty model.saved then
+            (if List.isEmpty pictures.listed then
                 [ Ui.colorText Color.dimTextColor "None saved yet" ]
 
              else
-                List.map
-                    (\saved ->
-                        Ui.row 4
-                            [ Ui.button { id = UiId.VectorEditor (VectorEditor.Types.SavedButton saved.name), pad = Ui.padXY 8 3 } (Ui.text (Sprite.ellipsis Sprite.Small (Sprite.Sans Sprite.Regular) (Units.ui (sidebarWidth - 60)) saved.name))
-                            , Ui.button { id = UiId.VectorEditor (VectorEditor.Types.DeleteSavedButton saved.name), pad = Ui.padXY 6 3 } (Ui.text "×")
-                            ]
-                    )
-                    model.saved
+                List.map row pictures.listed
             )
         )
 

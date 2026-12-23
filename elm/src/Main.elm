@@ -2729,10 +2729,24 @@ step event unnoted =
                 ( started, codeUiState ) =
                     Code.programStarted info.build model.uiState model.code
 
+                -- Pictures that are committed and in this build are in elm/assets now.
+                paint =
+                    model.paint
+
+                vectorEditor =
+                    model.vectorEditor
+
+                kept : Model
+                kept =
+                    { model
+                        | paint = { paint | saved = Drawing.uncommitted Drawing.Painted Drawing.builtIn (Code.headDrawings started) paint.saved }
+                        , vectorEditor = { vectorEditor | saved = Drawing.uncommitted Drawing.Vector Drawing.builtIn (Code.headDrawings started) vectorEditor.saved }
+                    }
+
                 code =
-                    Code.withPictures (drawingEntries model) started
+                    Code.withPictures (drawingEntries kept) started
             in
-            ( { model
+            ( { kept
                 | system = Just info
                 , code = code
                 , uiState = Code.reloadShown codeUiState code
@@ -4512,13 +4526,14 @@ saved it), which then list where code uses it. Nothing if neither has it saved.
 openDrawing : String -> Model -> Maybe ( Model, List Effect )
 openDrawing function model =
     let
-        named : List { a | name : String } -> Maybe String
-        named saved =
-            List.filter (\picture -> Drawing.identifier picture.name == function) saved
+        named : Drawing.Kind -> Maybe String
+        named kind =
+            listedDrawings kind model
+                |> List.filter (\picture -> Drawing.identifier picture.name == function)
                 |> List.head
                 |> Maybe.map .name
     in
-    case ( named model.paint.saved, named model.vectorEditor.saved ) of
+    case ( named Drawing.Painted, named Drawing.Vector ) of
         ( Just name, _ ) ->
             let
                 ( opened, openEffects ) =
@@ -4608,23 +4623,125 @@ a saved picture puts its name there, and so does Save), if there is one.
 shownDrawing : Drawing.Kind -> Model -> Maybe String
 shownDrawing kind model =
     let
-        ( nameId, saved ) =
+        nameId : UiId
+        nameId =
             case kind of
                 Drawing.Painted ->
-                    ( UiId.Paint Paint.Types.NameInput, List.map .name model.paint.saved )
+                    UiId.Paint Paint.Types.NameInput
 
                 Drawing.Vector ->
-                    ( UiId.VectorEditor VectorEditor.Types.NameInput, List.map .name model.vectorEditor.saved )
+                    UiId.VectorEditor VectorEditor.Types.NameInput
 
         typed : String
         typed =
             String.trim (Ui.getTextInput nameId model.uiState |> .current |> .text)
     in
-    if List.member typed saved then
+    if List.any (\picture -> picture.name == typed) (listedDrawings kind model) then
         Just typed
 
     else
         Nothing
+
+
+{-| The pictures an editor of this kind lists.
+-}
+listedDrawings : Drawing.Kind -> Model -> List Drawing.Listed
+listedDrawings kind model =
+    let
+        ( saved, elsewhere ) =
+            case kind of
+                Drawing.Painted ->
+                    ( model.paint.saved, model.vectorEditor.saved )
+
+                Drawing.Vector ->
+                    ( model.vectorEditor.saved, model.paint.saved )
+    in
+    Drawing.listed kind
+        { saved = saved
+        , elsewhere = elsewhere
+        , assets = Drawing.builtIn
+        , current = Code.currentDrawings model.code
+        , head = Code.headDrawings model.code
+        }
+
+
+{-| What an editor's view needs of the pictures: `deleting` is the one whose delete button was
+pressed once.
+-}
+editorPictures : Drawing.Kind -> Maybe String -> Model -> { listed : List Drawing.Listed, deletingUsed : Bool }
+editorPictures kind deleting model =
+    { listed = listedDrawings kind model
+    , deletingUsed =
+        case deleting of
+            Just name ->
+                Code.drawingUsed (Drawing.identifier name) model.code
+
+            Nothing ->
+                False
+    }
+
+
+{-| An editor deleted the picture with this name: Assets.Drawings has it no longer, so the next
+commit takes its file out of elm/assets. (A picture of the same function name that the other
+editor saved takes its place.)
+-}
+deletedDrawing : String -> Model -> Model
+deletedDrawing name model =
+    let
+        function : String
+        function =
+            Drawing.identifier name
+    in
+    showDrawings
+        (\entries ->
+            List.take 1 (List.filter (\entry -> entry.function == function) (drawingEntries model))
+                ++ List.filter (\entry -> entry.function /= function) entries
+        )
+        model
+
+
+{-| Goes back to the picture as the last commit has it.
+-}
+revertDrawing : String -> Model -> Model
+revertDrawing name model =
+    let
+        function : String
+        function =
+            Drawing.identifier name
+    in
+    case List.filter (\entry -> entry.function == function) (Code.headDrawings model.code) of
+        committed :: _ ->
+            let
+                keep : List Drawing.Saved -> List Drawing.Saved
+                keep =
+                    List.filter (\saved -> Drawing.identifier saved.name /= function || saved.key == committed.key)
+
+                paint =
+                    model.paint
+
+                vectorEditor =
+                    model.vectorEditor
+            in
+            showDrawings (Drawing.withSaved committed)
+                { model
+                    | paint = { paint | saved = keep paint.saved }
+                    , vectorEditor = { vectorEditor | saved = keep vectorEditor.saved }
+                }
+
+        [] ->
+            model
+
+
+{-| Changes the pictures of Assets.Drawings, and shows it again if the Code app is open on it.
+-}
+showDrawings : (List Drawing.Entry -> List Drawing.Entry) -> Model -> Model
+showDrawings change model =
+    let
+        code : Code.Model
+        code =
+            Code.changeDrawings change model.code
+    in
+    { model | code = code, uiState = Code.reloadShown model.uiState code }
 
 
 {-| What an editor of this kind lists: where code uses the picture it has open.
@@ -4639,8 +4756,8 @@ shownUsages kind model =
 -}
 drawingEntries : Model -> List Drawing.Entry
 drawingEntries model =
-    List.map (Drawing.entryOf Drawing.Painted) model.paint.saved
-        ++ List.map (Drawing.entryOf Drawing.Vector) model.vectorEditor.saved
+    List.map (Drawing.entryOf Drawing.Painted) (Drawing.firstByName model.paint.saved)
+        ++ List.map (Drawing.entryOf Drawing.Vector) (Drawing.firstByName model.vectorEditor.saved)
 
 
 {-| After Paint or the Vector editor saved or deleted pictures (`before` to `after`): the
@@ -4667,12 +4784,8 @@ drawingsChanged kind before after model =
                 List.foldr (\saved -> Drawing.withSaved (Drawing.entryOf kind saved))
                     (List.foldl Drawing.without entries removed)
                     added
-
-            code : Code.Model
-            code =
-                Code.changeDrawings change model.code
         in
-        { model | code = code, uiState = Code.reloadShown model.uiState code }
+        showDrawings change model
 
 
 {-| The mouse dragging in a one-line text box with this style: it selects.
@@ -7172,13 +7285,24 @@ paintApp _ =
                 _ ->
                     Nothing
     , get = .paint
-    , set = \paint model -> drawingsChanged Drawing.Painted model.paint.saved paint.saved { model | paint = paint }
+    , set =
+        \paint model ->
+            drawingsChanged Drawing.Painted
+                model.paint.saved
+                paint.saved
+                { model | paint = { paint | saved = Drawing.keepCommitted Drawing.Painted (Code.headDrawings model.code) model.paint.saved paint.saved } }
     , noOutMsg = Paint.NoOutMsg
     , perform =
         \outMsg model ->
             case outMsg of
                 Paint.NoOutMsg ->
                     ( model, [] )
+
+                Paint.Deleted name ->
+                    ( deletedDrawing name model, [] )
+
+                Paint.Revert name ->
+                    ( revertDrawing name model, [] )
 
                 Paint.OpenUsage index ->
                     openUsage Drawing.Painted index model
@@ -7215,13 +7339,22 @@ vectorEditorApp _ =
     , get = .vectorEditor
     , set =
         \vectorEditor model ->
-            drawingsChanged Drawing.Vector model.vectorEditor.saved vectorEditor.saved { model | vectorEditor = vectorEditor }
+            drawingsChanged Drawing.Vector
+                model.vectorEditor.saved
+                vectorEditor.saved
+                { model | vectorEditor = { vectorEditor | saved = Drawing.keepCommitted Drawing.Vector (Code.headDrawings model.code) model.vectorEditor.saved vectorEditor.saved } }
     , noOutMsg = VectorEditor.NoOutMsg
     , perform =
         \outMsg model ->
             case outMsg of
                 VectorEditor.NoOutMsg ->
                     ( model, [] )
+
+                VectorEditor.Deleted name ->
+                    ( deletedDrawing name model, [] )
+
+                VectorEditor.Revert name ->
+                    ( revertDrawing name model, [] )
 
                 VectorEditor.OpenUsage index ->
                     openUsage Drawing.Vector index model
@@ -8377,13 +8510,14 @@ appConfig app model =
                             mouseInWindow UiId.PaintApp model
                         )
                         (shownUsages Drawing.Painted model)
+                        (editorPictures Drawing.Painted model.paint.deleting model)
                         model.paint
             , sizes = Paint.windowSizes
             }
 
         UiId.VectorEditorApp ->
             { name = "Vector editor"
-            , view = \size -> VectorEditor.view size (shownUsages Drawing.Vector model) model.vectorEditor
+            , view = \size -> VectorEditor.view size (shownUsages Drawing.Vector model) (editorPictures Drawing.Vector model.vectorEditor.deleting model) model.vectorEditor
             , sizes = VectorEditor.windowSizes
             }
 

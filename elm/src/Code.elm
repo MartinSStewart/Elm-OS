@@ -11,17 +11,20 @@ module Code exposing
     , checkoutCommit
     , committed
     , ctrlClick
+    , currentDrawings
     , cursorBack
     , cursorForward
     , doAction
     , drawingAt
     , drawingUsages
+    , drawingUsed
     , dropStash
     , filesOf
     , firstDifferentLine
     , githubToken
     , goToLine
     , goToUsage
+    , headDrawings
     , httpResponse
     , init
     , keyTyped
@@ -1689,7 +1692,13 @@ push pictures uiState model =
         ( model, uiState, [] )
 
     else if SeqDict.isEmpty modules && List.isEmpty model.removed then
-        refuse "No module has saved changes."
+        refuse
+            (if List.isEmpty (unusedPictures model) then
+                "No module has saved changes."
+
+             else
+                "Nothing to commit: a new picture goes in once code uses it."
+            )
 
     else if List.any Code.Merge.hasConflictMarkers (SeqDict.values modules) then
         refuse conflictsLeft
@@ -1708,7 +1717,7 @@ push pictures uiState model =
                 , base = model.head.commit
                 , branch = model.head.branch
                 , modules = modules
-                , removed = model.removed
+                , removed = model.removed ++ removedPictures model
                 , files = pictureFiles pictures modules
                 }
                 model.git
@@ -1740,24 +1749,112 @@ pictureFiles pictures modules =
             []
 
 
-{-| The files of the pictures the saved Assets.Drawings has that the head commit's hasn't, for the
-commit view.
+{-| The files of the pictures a commit would add to elm/assets, for the commit view.
 -}
 newPictures : Model -> List String
 newPictures model =
     case SeqDict.get drawingsModuleName model.saved of
-        Just text ->
+        Just _ ->
             let
-                built : List Drawing.Entry
-                built =
-                    Drawing.entriesOf (SeqDict.get drawingsModuleName model.head.files |> Maybe.withDefault "")
+                there : List Drawing.Entry
+                there =
+                    headDrawings model
             in
-            Drawing.entriesOf text
-                |> List.filter (\entry -> not (List.member entry built))
+            committedDrawings model
+                |> List.filter (\entry -> not (List.member entry there))
                 |> List.map Drawing.assetPath
 
         Nothing ->
             []
+
+
+{-| The pictures Assets.Drawings has in the Code app, and in its head commit.
+-}
+currentDrawings : Model -> List Drawing.Entry
+currentDrawings model =
+    Drawing.entriesOf (moduleText drawingsModuleName model |> Maybe.withDefault "")
+
+
+headDrawings : Model -> List Drawing.Entry
+headDrawings model =
+    Drawing.entriesOf (SeqDict.get drawingsModuleName model.head.files |> Maybe.withDefault "")
+
+
+{-| The pictures a commit has in Assets.Drawings: those the head has already, and of the new
+ones only those code uses. The rest stay saved here.
+-}
+committedDrawings : Model -> List Drawing.Entry
+committedDrawings model =
+    let
+        there : List Drawing.Entry
+        there =
+            headDrawings model
+    in
+    List.filter
+        (\entry -> List.any (\other -> other.function == entry.function) there || drawingUsed entry.function model)
+        (currentDrawings model)
+
+
+{-| The names of the pictures a commit leaves out, as code doesn't use them.
+-}
+unusedPictures : Model -> List String
+unusedPictures model =
+    let
+        committedOnes : List Drawing.Entry
+        committedOnes =
+            committedDrawings model
+    in
+    currentDrawings model
+        |> List.filter (\entry -> not (List.member entry committedOnes))
+        |> List.map .function
+
+
+{-| The files a commit takes out of elm/assets: those of pictures deleted since the head, or
+saved again by the other editor.
+-}
+removedPictures : Model -> List String
+removedPictures model =
+    case SeqDict.get drawingsModuleName model.saved of
+        Just _ ->
+            let
+                stay : List String
+                stay =
+                    List.map Drawing.assetPath (committedDrawings model)
+            in
+            headDrawings model
+                |> List.map Drawing.assetPath
+                |> List.filter (\path -> not (List.member path stay))
+
+        Nothing ->
+            []
+
+
+{-| Whether some module has `Assets.Drawings.name`. A plain search, as the views ask: imports
+have no aliases or exposed values (elm-review), so every use is written so.
+-}
+drawingUsed : String -> Model -> Bool
+drawingUsed name model =
+    let
+        written : String
+        written =
+            drawingsModuleName ++ "." ++ name
+
+        uses : String -> Bool
+        uses text =
+            String.indexes written text
+                |> List.any
+                    (\index ->
+                        String.slice (index + String.length written) (index + String.length written + 1) text
+                            |> String.all (\char -> not (Char.isAlphaNum char || char == '_'))
+                    )
+    in
+    List.any
+        (\other ->
+            shownModule other
+                && (other /= drawingsModuleName)
+                && (moduleText other model |> Maybe.map uses |> Maybe.withDefault False)
+        )
+        (moduleNames model)
 
 
 drawingsModuleName : String
@@ -1825,11 +1922,34 @@ onlyAddsPictures model =
 
 
 {-| The saved modules a commit has: all but a build's own migration from other Model types
-(`isLocalMigrationModule`), which is only for this computer's Model.
+(`isLocalMigrationModule`), which is only for this computer's Model. Assets.Drawings has only
+the pictures that go in (`committedDrawings`).
 -}
 modulesToCommit : Model -> SeqDict String String
 modulesToCommit model =
-    SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) model.saved
+    let
+        modules : SeqDict String String
+        modules =
+            SeqDict.filter (\name _ -> not (isLocalMigrationModule name)) model.saved
+    in
+    case SeqDict.get drawingsModuleName modules of
+        Just text ->
+            let
+                committedOnes : List Drawing.Entry
+                committedOnes =
+                    committedDrawings model
+            in
+            if List.length committedOnes == List.length (Drawing.entriesOf text) then
+                modules
+
+            else if List.sortBy .function committedOnes == List.sortBy .function (headDrawings model) then
+                SeqDict.remove drawingsModuleName modules
+
+            else
+                SeqDict.insert drawingsModuleName (Drawing.drawingsModule committedOnes) modules
+
+        Nothing ->
+            modules
 
 
 noCommitToStartFrom : String
@@ -5596,6 +5716,18 @@ commitView width model =
 
             paths ->
                 line Color.textColor ("Pictures added to assets: " ++ String.join ", " paths)
+         , case removedPictures model of
+            [] ->
+                Ui.empty
+
+            paths ->
+                line Color.textColor ("Pictures removed from assets: " ++ String.join ", " paths)
+         , case unusedPictures model of
+            [] ->
+                Ui.empty
+
+            names ->
+                line Color.dimTextColor ("Left out, as code doesn't use them: " ++ String.join ", " names)
          , where_
          , line Color.dimTextColor "GitHub token (a fine-grained one that can only write the contents of Elm-OS)"
          , input Code.Types.TokenInput False
