@@ -3,7 +3,7 @@ module VideoFile exposing
     , id, turns, colors, startingAt, picturesUntil, Picture
     )
 
-{-| A video file (an MP4 with H.264 video) that is decoded as it plays. Show it with `Ui.video`, at any moment of it,
+{-| A video file (an MP4 with H.264 video) that is decoded as it plays. Show it with `Sprite.video`, at any moment of it,
 and play its sound with `Audio.fromFile`.
 
 `fromBytes` reads what is where in the file, once. Keep the VideoFile in the Model: its bytes are

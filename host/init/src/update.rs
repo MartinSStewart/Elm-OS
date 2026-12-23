@@ -40,9 +40,10 @@ use std::time::Duration;
 
 use crate::{build, elm, persist, programs};
 
-/// The largest program the host takes (unzipped). Hosts before this one stop at 64 MiB,
-/// so a bigger build reaches a computer only once its USB stick is flashed again.
-const MAX_PROGRAM: u64 = 256 << 20;
+/// The largest program the host takes (unzipped): only so that a wrong download can't fill the
+/// memory, so raise it when the program comes near. Hosts from before 2026-12-23 stop at 256 MiB, and
+/// a bigger build reaches their computers only once the USB stick is flashed again.
+const MAX_PROGRAM: u64 = 512 << 20;
 
 /// Starts the thread, once, if updates are on.
 pub fn start() {

@@ -75,6 +75,7 @@ import LargeData
 import Layout
 import MediaViewer
 import MediaViewer.Types
+import MediaViewer.Videos
 import MidiViewer
 import MidiViewer.Songs
 import MidiViewer.Types
@@ -122,8 +123,6 @@ import VectorEditor
 import VectorEditor.Types
 import VideoFile exposing (VideoFile)
 import VideoStream
-import Videos
-import Videos.Types
 import Weather
 import Weather.Types
 import WebViewer
@@ -619,7 +618,6 @@ type alias Model =
     , spreadsheet : Spreadsheet.Model
     , syncthing : Syncthing.Model
     , atChat : AtChat.Model
-    , videos : Videos.Model
     }
 
 
@@ -673,7 +671,6 @@ allApps =
     , UiId.SpreadsheetApp
     , UiId.SyncthingApp
     , UiId.AtChatApp
-    , UiId.VideosApp
     ]
 
 
@@ -777,7 +774,6 @@ init =
     , spreadsheet = Spreadsheet.init
     , syncthing = Syncthing.init
     , atChat = AtChat.init
-    , videos = Videos.init
     }
 
 
@@ -1684,8 +1680,24 @@ step event unnoted =
                                 Nothing ->
                                     model.frameIntervals
                         , uiState =
-                            Ui.onAnimationFrame elapsedTime (uiMouse model) model.uiState
-                        , mediaViewer = MediaViewer.onFrame (Just posix) model.media model.mediaViewer
+                            (if model.uiState.focus == Just (UiId.MediaViewer MediaViewer.Types.AddressInput) && not model.mediaViewer.videos.isOpen then
+                                -- The panel the box is in went away, as the video came: keys are for the video now.
+                                Ui.setFocus Nothing model.uiState
+
+                             else
+                                model.uiState
+                            )
+                                |> Ui.onAnimationFrame elapsedTime (uiMouse model)
+                        , mediaViewer =
+                            if appIsOpen UiId.MediaViewerApp model then
+                                MediaViewer.onFrame (Just posix) model.media model.mediaViewer
+                                    |> MediaViewer.refit
+                                        (Display.uiScale (displayOf UiId.MediaViewerApp model))
+                                        (appUiSize UiId.MediaViewerApp model)
+                                        model.media
+
+                            else
+                                model.mediaViewer
                         , notifications = Notifications.onFrame elapsedTime model.notifications
                         , pictureZoom = PictureZoom.onFrame (Duration.inMilliseconds elapsedTime) model.pictureZoom
                         , gameBoy =
@@ -1810,7 +1822,26 @@ step event unnoted =
                             ( { model | music = Music.gotHttpRequest model.time request result model.music }, [] )
 
                         VideoRequest number ->
-                            ( { model | videos = Videos.gotHttpRequest number result model.videos }, [] )
+                            let
+                                mediaViewer : MediaViewer.Model
+                                mediaViewer =
+                                    model.mediaViewer
+
+                                ( videos, maybeVideo ) =
+                                    MediaViewer.Videos.gotHttpRequest number result mediaViewer.videos
+
+                                model2 : Model
+                                model2 =
+                                    { model | mediaViewer = { mediaViewer | videos = videos } }
+                            in
+                            ( case maybeVideo of
+                                Just video ->
+                                    addMedia (MediaViewer.Video video) model2
+
+                                Nothing ->
+                                    model2
+                            , []
+                            )
 
                         WebViewerRequest request ->
                             let
@@ -2902,9 +2933,6 @@ click model id =
         UiId.AtChat appId ->
             elementApp (atChatApp model) Clicked appId model
 
-        UiId.Videos appId ->
-            elementApp (videosApp model) Clicked appId model
-
         UiId.SaveablePicture source ->
             clickZoom source model
 
@@ -3103,9 +3131,6 @@ elementChanged elementEvent id model =
 
         UiId.AtChat appId ->
             elementApp (atChatApp model) elementEvent appId model
-
-        UiId.Videos appId ->
-            elementApp (videosApp model) elementEvent appId model
 
         UiId.SaveablePicture _ ->
             ( model, [] )
@@ -3405,9 +3430,6 @@ appOf id =
         UiId.AtChat _ ->
             Just UiId.AtChatApp
 
-        UiId.Videos _ ->
-            Just UiId.VideosApp
-
         UiId.SaveablePicture _ ->
             -- Any app's that shows pictures.
             Nothing
@@ -3472,7 +3494,7 @@ shiftIsForCode model =
 
 
 {-| A link that is not to Hacker News opens in the website viewer, which opens if it
-isn't already. One to a video opens in the Videos app (WebViewer.OpenVideo).
+isn't already. One to a video opens in the Media viewer (WebViewer.OpenVideo).
 -}
 openInWebViewer : String -> Model -> ( Model, List Effect )
 openInWebViewer url model =
@@ -3521,12 +3543,19 @@ performWebViewer outMsg model =
         WebViewer.OpenVideo url ->
             let
                 ( opened, effects ) =
-                    ensureOpen UiId.VideosApp model
+                    ensureOpen UiId.MediaViewerApp model
 
-                ( videos, videosOut ) =
-                    Videos.add url opened.videos
+                ( mediaViewer, viewerOut ) =
+                    MediaViewer.openVideo
+                        (Display.uiScale (displayOf UiId.MediaViewerApp opened))
+                        (appUiSize UiId.MediaViewerApp opened)
+                        opened.time
+                        opened.media
+                        url
+                        opened.mediaViewer
             in
-            (videosApp opened).perform videosOut { opened | videos = videos } |> Tuple.mapSecond (\more -> effects ++ more)
+            (mediaViewerApp opened).perform viewerOut { opened | mediaViewer = mediaViewer }
+                |> Tuple.mapSecond (\more -> effects ++ more)
 
 
 {-| The Save button on a picture (SavedPictures.saveable). Once it is saved, the button shows it
@@ -3543,6 +3572,9 @@ clickSave source model =
 
                 MediaViewer.Recording _ ->
                     False
+
+                MediaViewer.Video _ ->
+                    False
     in
     case List.indexedMap Tuple.pair model.media |> List.filter isIt of
         ( index, _ ) :: _ ->
@@ -3555,6 +3587,7 @@ clickSave source model =
                     MediaViewer.selectItem
                         (Display.uiScale (displayOf UiId.MediaViewerApp opened))
                         (appUiSize UiId.MediaViewerApp opened)
+                        opened.time
                         opened.media
                         index
                         opened.mediaViewer
@@ -4654,6 +4687,9 @@ dragSelect focus mouse position model =
         UiId.AsciiCollab _ ->
             model
 
+        UiId.MediaViewer MediaViewer.Types.AddressInput ->
+            dragSelectSingleLine MediaViewer.Videos.textInputStyle focus mouse position model
+
         UiId.MediaViewer _ ->
             model
 
@@ -4787,12 +4823,6 @@ dragSelect focus mouse position model =
             dragSelectSingleLine AtChat.privateKeyInputStyle focus mouse position model
 
         UiId.AtChat _ ->
-            model
-
-        UiId.Videos Videos.Types.AddressInput ->
-            dragSelectSingleLine Videos.textInputStyle focus mouse position model
-
-        UiId.Videos _ ->
             model
 
         UiId.SaveablePicture _ ->
@@ -6246,9 +6276,6 @@ signalApp signal app model =
         UiId.AtChatApp ->
             runSignal (atChatApp model) signal model
 
-        UiId.VideosApp ->
-            runSignal (videosApp model) signal model
-
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -6984,10 +7011,29 @@ mediaViewerApp model =
                                 Just (MediaViewer.Recording _) ->
                                     model2.savedPictures
 
+                                Just (MediaViewer.Video _) ->
+                                    model2.savedPictures
+
                                 Nothing ->
                                     model2.savedPictures
                       }
                     , []
+                    )
+
+                MediaViewer.Download number url ->
+                    ( model2
+                    , [ Effect.Http
+                            { id = httpRequestIdToString (VideoRequest number)
+                            , method = "GET"
+                            , url = url
+                            , headers = []
+                            , body = Effect.noBody
+
+                            -- A film can take long on slow wifi.
+                            , timeoutMs = Just (Duration.hours 2)
+                            , maxBytes = Just (1024 * 1024 * 1024)
+                            }
+                      ]
                     )
 
                 MediaViewer.ShowOnMap saved { lat, lon } ->
@@ -7009,6 +7055,7 @@ mediaViewerApp model =
                                     MediaViewer.selectItem
                                         (Display.uiScale (displayOf UiId.MediaViewerApp withMap))
                                         (appUiSize UiId.MediaViewerApp withMap)
+                                        withMap.time
                                         withMap.media
                                         index
                                         withMap.mediaViewer
@@ -7025,7 +7072,7 @@ mediaViewerApp model =
                     )
     , handlers =
         { onAppOpen = MediaViewer.onAppOpen (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.media
-        , onAppClose = MediaViewer.onAppClose
+        , onAppClose = MediaViewer.onAppClose model.media
         , onClick = MediaViewer.onClick (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.media
         , onKey = MediaViewer.onKey (Display.uiScale (displayOf UiId.MediaViewerApp model)) model.media
         , onSlide = MediaViewer.onSlide model.media
@@ -7621,9 +7668,9 @@ syncthingAction action model =
                             ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
 
                 Syncthing.Video ->
-                    case Videos.addFile { url = file.address, name = file.name } bytes model.videos of
-                        Ok videos ->
-                            ( { model | videos = videos }, [] )
+                    case MediaViewer.Videos.fromFile { url = file.address, name = file.name } bytes of
+                        Ok video ->
+                            ( removeVideo file.address model |> addMedia (MediaViewer.Video video), [] )
 
                         Err reason ->
                             ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
@@ -7657,7 +7704,7 @@ syncthingAction action model =
                     ( { model | music = Music.removeFile model.time file.address model.music }, [] )
 
                 Syncthing.Video ->
-                    ( { model | videos = Videos.removeFile file.address model.videos }, [] )
+                    ( removeVideo file.address model, [] )
 
                 Syncthing.Picture ->
                     ( removePicture file.address model, [] )
@@ -7693,9 +7740,8 @@ syncthingAction action model =
 -}
 removePicture : String -> Model -> Model
 removePicture address model =
-    let
-        isIt : ( Int, MediaViewer.Item ) -> Bool
-        isIt ( _, item ) =
+    removeMedia
+        (\item ->
             case item of
                 MediaViewer.SavedPicture saved ->
                     saved.shownAt == address
@@ -7703,13 +7749,38 @@ removePicture address model =
                 MediaViewer.Recording _ ->
                     False
 
-        cancelled : Model
-        cancelled =
-            { model | savedPictures = SavedPictures.cancel address model.savedPictures }
-    in
-    case List.indexedMap Tuple.pair model.media |> List.filter isIt of
+                MediaViewer.Video _ ->
+                    False
+        )
+        { model | savedPictures = SavedPictures.cancel address model.savedPictures }
+
+
+{-| The same for the video with this address.
+-}
+removeVideo : String -> Model -> Model
+removeVideo address model =
+    removeMedia
+        (\item ->
+            case item of
+                MediaViewer.Video video ->
+                    video.url == address
+
+                MediaViewer.Recording _ ->
+                    False
+
+                MediaViewer.SavedPicture _ ->
+                    False
+        )
+        model
+
+
+{-| Takes the first item like this out of the Media viewer.
+-}
+removeMedia : (MediaViewer.Item -> Bool) -> Model -> Model
+removeMedia isIt model =
+    case List.indexedMap Tuple.pair model.media |> List.filter (\( _, item ) -> isIt item) of
         ( index, _ ) :: _ ->
-            { cancelled
+            { model
                 | media = List.take index model.media ++ List.drop (index + 1) model.media
                 , mediaViewer =
                     MediaViewer.itemRemoved
@@ -7722,7 +7793,7 @@ removePicture address model =
             }
 
         [] ->
-            cancelled
+            model
 
 
 syncthingApp : Model -> AppWiring Syncthing.Model Syncthing.Types.UiId Syncthing.OutMsg
@@ -7806,52 +7877,6 @@ atChatApp main_ =
         , onKey = AtChat.onKey main_.utcOffsetMinutes
         , onSlide = AtChat.onSlide
         , onTextInput = AtChat.onTextInput
-        }
-    }
-
-
-videosApp : Model -> AppWiring Videos.Model Videos.Types.UiId Videos.OutMsg
-videosApp _ =
-    { app = UiId.VideosApp
-    , ownId =
-        \uiId ->
-            case uiId of
-                UiId.Videos appId ->
-                    Just appId
-
-                _ ->
-                    Nothing
-    , get = .videos
-    , set = \videos model -> { model | videos = videos }
-    , noOutMsg = Videos.NoOutMsg
-    , perform =
-        \outMsg model ->
-            case outMsg of
-                Videos.NoOutMsg ->
-                    ( model, [] )
-
-                Videos.Get number url ->
-                    ( model
-                    , [ Effect.Http
-                            { id = httpRequestIdToString (VideoRequest number)
-                            , method = "GET"
-                            , url = url
-                            , headers = []
-                            , body = Effect.noBody
-
-                            -- A film can take long on slow wifi.
-                            , timeoutMs = Just (Duration.hours 2)
-                            , maxBytes = Just (1024 * 1024 * 1024)
-                            }
-                      ]
-                    )
-    , handlers =
-        { onAppOpen = Videos.onAppOpen
-        , onAppClose = Videos.onAppClose
-        , onClick = Videos.onClick
-        , onKey = Videos.onKey
-        , onSlide = Videos.onSlide
-        , onTextInput = Videos.onTextInput
         }
     }
 
@@ -8183,12 +8208,6 @@ appConfig app model =
             , sizes = AtChat.windowSizes
             }
 
-        UiId.VideosApp ->
-            { name = "Videos"
-            , view = \size -> Videos.view model.time size model.videos
-            , sizes = Videos.windowSizes
-            }
-
 
 {-| The program. The Model is kept on the data disk and comes back after a restart
 (Persist.elm). Its `main` is in build/wire/src/ElmOs.elm, which tools/wire writes along
@@ -8360,11 +8379,11 @@ draw msg beforeDraw =
             ( beforeDraw, [] )
 
 
-{-| The videos that `Ui.video` can show: those of every app that has any.
+{-| The videos that `Sprite.video` can show: those of every app that has any.
 -}
 videoFiles : Model -> List VideoFile
 videoFiles model =
-    Videos.files model.videos
+    MediaViewer.videoFiles model.media
 
 
 {-| What should be playing (Persist.elm sends it to the audio process).
@@ -8387,7 +8406,7 @@ audio model =
             Audio.silence
         , WebViewer.audio model.webViewer
         , Music.audio model.music
-        , Videos.audio model.videos
+        , MediaViewer.audio model.media model.mediaViewer
         , GameBoy.audio model.gameBoy
         ]
         |> SoundVolume.apply model.volume
@@ -8490,6 +8509,9 @@ testFacts model uis =
                             Just (Json.Encode.int (Time.posixToMillis (NonemptyArray.head (LargeData.get shot).frames).time))
 
                         MediaViewer.SavedPicture _ ->
+                            Nothing
+
+                        MediaViewer.Video _ ->
                             Nothing
                 )
                 model.media

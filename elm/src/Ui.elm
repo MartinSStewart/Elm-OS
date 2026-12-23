@@ -117,7 +117,6 @@ module Ui exposing
     , triangles
     , typeKey
     , updateElement
-    , video
     , view
     , viewport
     , viewport2
@@ -165,7 +164,6 @@ import TextInput
 import TextInputMultiline
 import Time
 import Units
-import VideoFile exposing (VideoFile)
 
 
 type alias RowColumn =
@@ -2289,15 +2287,6 @@ the chunks in sight are drawn, however big the image is.
 image : { size : Coord Units.UiPixels, scale : Float, image : Image, sampling : Sprite.Sampling } -> Element id
 image data =
     Picture data
-
-
-{-| A video's picture at a moment, filling this size (VideoFile.size has the video's own). To play it, show a later
-moment each frame, and play its sound from the same one (VideoFile.audio). The file has to be one of
-`Main.videoFiles`.
--}
-video : Coord Units.UiPixels -> Duration -> VideoFile -> Element id
-video videoSize time file =
-    Quads { size = videoSize, triangles = Sprite.video file time videoSize }
 
 
 {-| Put a child somewhere in an area of the given size. `fx` and `fy` go from 0 (left, top) to 2 (right, bottom).

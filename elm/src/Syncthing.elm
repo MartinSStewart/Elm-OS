@@ -37,7 +37,7 @@ module Syncthing exposing
 
 {-| The Syncthing app: gets files from the folders that your other devices share with Syncthing
 (<https://syncthing.net>), and gives them to the apps that can use them, as Elm OS has no files of
-its own: songs to Music, videos to Videos, pictures to the Media viewer, games to the Game Boy, and text to the
+its own: songs to Music, videos and pictures to the Media viewer, games to the Game Boy, and text to the
 Text editor when you ask. Main does the giving (`Action`).
 
 It is a Syncthing device like the others, with its own id, that only receives: the messages in
@@ -2040,7 +2040,7 @@ appOf kind =
             "Music"
 
         Video ->
-            "Videos"
+            "Media viewer"
 
         Picture ->
             "Media viewer"

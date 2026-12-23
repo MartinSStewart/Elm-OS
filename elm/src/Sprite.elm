@@ -866,7 +866,9 @@ fromImageTexture ( left, top ) (Triangle t) =
         }
 
 
-{-| A video's picture at a moment, filling a rectangle at 0, 0.
+{-| A video's picture at a moment, filling a rectangle at 0, 0 (VideoFile.size has the video's own size). To play it, show
+a later moment each frame, and play its sound from the same one (VideoFile.audio). The file has to be one of
+`Main.videoFiles`.
 -}
 video : VideoFile -> Duration -> Coord units -> List (Triangle units)
 video file time size =

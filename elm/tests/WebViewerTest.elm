@@ -240,7 +240,7 @@ suite =
                         |> (\left -> ( playingFrom left, left |> pressAt 7000 WebViewer.Types.BackButton |> pressAt 8000 WebViewer.Types.PlayButton |> playingFrom ))
                         |> Expect.equal ( [], [ ( 8000, 400 ) ] )
                 )
-            , Test.test "the address of a video goes to the Videos app, and the page stays"
+            , Test.test "the address of a video goes to the Media viewer, and the page stays"
                 (\_ ->
                     soundPage
                         |> WebViewer.go Nothing "https://a.example/film.mp4"

@@ -1,6 +1,6 @@
 module VideoStream exposing (VideoStreams, noStreams, place)
 
-{-| The videos on the screen (`Ui.video`). Each frame, `place` works out which ones it shows and
+{-| The videos on the screen (`Sprite.video`). Each frame, `place` works out which ones it shows and
 where each is, and sends the host the compressed pictures that are needed next, about a second ahead, so that they are
 decoded in time (host/init/src/video.rs).
 

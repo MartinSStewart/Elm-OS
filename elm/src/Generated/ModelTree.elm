@@ -75,7 +75,6 @@ import TicTacToe.Types
 import Ui
 import UiId
 import VectorEditor.Types
-import Videos.Types
 import Weather
 import Weather.Types
 import WebViewer
@@ -8872,7 +8871,7 @@ choose_Layout_Slot put _ =
 
 
 tree_Main_Model put value =
-    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat", "videos" ] (field_Main_Model put value)
+    ModelTree.record [ "displays", "appDisplays", "windowSlots", "mouse", "colorIndex", "pressed", "renderer", "stats", "lastFrame", "frameIntervals", "frames", "frameTimings", "lazyCache", "imageCache", "videoStreams", "typeCheck", "typeCheckSaved", "shift", "ctrl", "alt", "capsLock", "lastPressedKeys", "clipboard", "selectingText", "network", "weather", "lastSnapshot", "time", "utcOffsetMinutes", "geoUrl", "weatherUrl", "system", "sleeps", "bootInfo", "brightness", "volume", "news", "hackerNews", "email", "webViewer", "asciiCollab", "calculator", "ticTacToe", "paint", "vectorEditor", "confirmPower", "code", "upgradingTo", "reflashNeeded", "notifications", "uiState", "showUiBorders", "uiSourceMap", "mediaViewer", "install", "git", "modelViewer", "midiViewer", "screenCapture", "media", "savedPictures", "pictureZoom", "testFacts", "testSoundAt", "startupSound", "asyncJobs", "outOfMemory", "memoryLow", "storage", "showAppList", "chess", "bluesky", "blogs", "reddit", "gameBoy", "worldMap", "wikipedia", "music", "spreadsheet", "syncthing", "atChat" ] (field_Main_Model put value)
 
 
 field_Main_Model put value i =
@@ -9117,11 +9116,8 @@ field_Main_Model put value i =
         79 ->
             tree_Syncthing_Model (ModelTree.Put (\x -> ModelTree.apply put { value | syncthing = x })) value.syncthing
 
-        80 ->
-            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
-
         _ ->
-            tree_Videos_Model (ModelTree.Put (\x -> ModelTree.apply put { value | videos = x })) value.videos
+            tree_AtChat_Model (ModelTree.Put (\x -> ModelTree.apply put { value | atChat = x })) value.atChat
 
 
 tree_MediaViewer_Item put value =
@@ -9132,6 +9128,9 @@ tree_MediaViewer_Item put value =
         MediaViewer.SavedPicture _ ->
             ModelTree.variant "SavedPicture" 1 (args_MediaViewer_Item put value) [] (ModelTree.unchanged put value)
 
+        MediaViewer.Video _ ->
+            ModelTree.variant "Video" 1 (args_MediaViewer_Item put value) [] (ModelTree.unchanged put value)
+
 
 args_MediaViewer_Item put value i =
     case value of
@@ -9141,9 +9140,12 @@ args_MediaViewer_Item put value i =
         MediaViewer.SavedPicture a0 ->
             tree_SavedPictures_SavedPicture (ModelTree.Put (\new -> ModelTree.apply put (MediaViewer.SavedPicture new))) a0
 
+        MediaViewer.Video a0 ->
+            tree_MediaViewer_Videos_Video (ModelTree.Put (\new -> ModelTree.apply put (MediaViewer.Video new))) a0
+
 
 tree_MediaViewer_Model put value =
-    ModelTree.record [ "selected", "zoom", "offset", "dragging", "deleting", "position", "playingSince" ] (field_MediaViewer_Model put value)
+    ModelTree.record [ "selected", "zoom", "offset", "isFit", "dragging", "deleting", "position", "playingSince", "leftOff", "videos" ] (field_MediaViewer_Model put value)
 
 
 field_MediaViewer_Model put value i =
@@ -9158,16 +9160,25 @@ field_MediaViewer_Model put value i =
             ModelTree.tuple2 ModelTree.float ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | offset = x })) value.offset
 
         3 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dragging = x })) value.dragging
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isFit = x })) value.isFit
 
         4 ->
-            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | dragging = x })) value.dragging
 
         5 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | deleting = x })) value.deleting
+
+        6 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
 
-        _ ->
+        7 ->
             ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | playingSince = x })) value.playingSince
+
+        8 ->
+            ModelTree.seqDict ModelTree.int ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | leftOff = x })) value.leftOff
+
+        _ ->
+            tree_MediaViewer_Videos_Model (ModelTree.Put (\x -> ModelTree.apply put { value | videos = x })) value.videos
 
 
 tree_MediaViewer_Types_UiId put value =
@@ -9208,6 +9219,18 @@ tree_MediaViewer_Types_UiId put value =
         MediaViewer.Types.MapButton ->
             ModelTree.variant "MapButton" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
 
+        MediaViewer.Types.AddVideoButton ->
+            ModelTree.variant "AddVideoButton" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.AddressInput ->
+            ModelTree.variant "AddressInput" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.AddButton ->
+            ModelTree.variant "AddButton" 0 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
+        MediaViewer.Types.FilmButton _ ->
+            ModelTree.variant "FilmButton" 1 (args_MediaViewer_Types_UiId put value) names_MediaViewer_Types_UiId (choose_MediaViewer_Types_UiId put)
+
 
 args_MediaViewer_Types_UiId put value i =
     case value of
@@ -9247,6 +9270,18 @@ args_MediaViewer_Types_UiId put value i =
         MediaViewer.Types.MapButton ->
             ModelTree.noChild i
 
+        MediaViewer.Types.AddVideoButton ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.AddressInput ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.AddButton ->
+            ModelTree.noChild i
+
+        MediaViewer.Types.FilmButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (MediaViewer.Types.FilmButton new))) a0
+
 
 names_MediaViewer_Types_UiId =
     [ "PreviewList"
@@ -9260,6 +9295,9 @@ names_MediaViewer_Types_UiId =
     , "SeekBar"
     , "DetailsViewport"
     , "MapButton"
+    , "AddVideoButton"
+    , "AddressInput"
+    , "AddButton"
     ]
 
 
@@ -9295,8 +9333,71 @@ choose_MediaViewer_Types_UiId put i =
         9 ->
             ModelTree.apply put MediaViewer.Types.DetailsViewport
 
-        _ ->
+        10 ->
             ModelTree.apply put MediaViewer.Types.MapButton
+
+        11 ->
+            ModelTree.apply put MediaViewer.Types.AddVideoButton
+
+        12 ->
+            ModelTree.apply put MediaViewer.Types.AddressInput
+
+        _ ->
+            ModelTree.apply put MediaViewer.Types.AddButton
+
+
+tree_MediaViewer_Videos_Download put value =
+    ModelTree.record [ "number", "title", "url" ] (field_MediaViewer_Videos_Download put value)
+
+
+field_MediaViewer_Videos_Download put value i =
+    case i of
+        0 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+
+tree_MediaViewer_Videos_Model put value =
+    ModelTree.record [ "isOpen", "address", "downloads", "requests", "error" ] (field_MediaViewer_Videos_Model put value)
+
+
+field_MediaViewer_Videos_Model put value i =
+    case i of
+        0 ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | isOpen = x })) value.isOpen
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
+
+        2 ->
+            ModelTree.list tree_MediaViewer_Videos_Download (ModelTree.Put (\x -> ModelTree.apply put { value | downloads = x })) value.downloads
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requests = x })) value.requests
+
+        _ ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
+
+
+tree_MediaViewer_Videos_Video put value =
+    ModelTree.record [ "title", "url", "file" ] (field_MediaViewer_Videos_Video put value)
+
+
+field_MediaViewer_Videos_Video put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
+
+        1 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
+
+        _ ->
+            ModelTree.opaqueTree "VideoFile.VideoFile" (ModelTree.Put (\x -> ModelTree.apply put { value | file = x })) value.file
 
 
 tree_MidiViewer_Browser put value =
@@ -13412,9 +13513,6 @@ tree_UiId_App put value =
         UiId.AtChatApp ->
             ModelTree.variant "AtChatApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
 
-        UiId.VideosApp ->
-            ModelTree.variant "VideosApp" 0 ModelTree.noChild names_UiId_App (choose_UiId_App put)
-
 
 names_UiId_App =
     [ "AboutApp"
@@ -13448,7 +13546,6 @@ names_UiId_App =
     , "SpreadsheetApp"
     , "SyncthingApp"
     , "AtChatApp"
-    , "VideosApp"
     ]
 
 
@@ -13544,11 +13641,8 @@ choose_UiId_App put i =
         29 ->
             ModelTree.apply put UiId.SyncthingApp
 
-        30 ->
-            ModelTree.apply put UiId.AtChatApp
-
         _ ->
-            ModelTree.apply put UiId.VideosApp
+            ModelTree.apply put UiId.AtChatApp
 
 
 tree_UiId_UiId put value =
@@ -13681,9 +13775,6 @@ tree_UiId_UiId put value =
 
         UiId.AtChat _ ->
             ModelTree.variant "AtChat" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
-
-        UiId.Videos _ ->
-            ModelTree.variant "Videos" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
 
         UiId.SaveablePicture _ ->
             ModelTree.variant "SaveablePicture" 1 (args_UiId_UiId put value) names_UiId_UiId (choose_UiId_UiId put)
@@ -13840,9 +13931,6 @@ args_UiId_UiId put value i =
 
         UiId.AtChat a0 ->
             tree_AtChat_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.AtChat new))) a0
-
-        UiId.Videos a0 ->
-            tree_Videos_Types_UiId (ModelTree.Put (\new -> ModelTree.apply put (UiId.Videos new))) a0
 
         UiId.SaveablePicture a0 ->
             (\put1 value1 -> ModelTree.fields [ ( "address", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | address = x1 })) value1.address ), ( "description", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | description = x1 })) value1.description ) ]) (ModelTree.Put (\new -> ModelTree.apply put (UiId.SaveablePicture new))) a0
@@ -14221,189 +14309,6 @@ choose_VectorEditor_Types_UiId put i =
 
         _ ->
             ModelTree.apply put VectorEditor.Types.UsagesViewport
-
-
-tree_Videos_Download put value =
-    ModelTree.record [ "number", "title", "url" ] (field_Videos_Download put value)
-
-
-field_Videos_Download put value i =
-    case i of
-        0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | number = x })) value.number
-
-        1 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
-
-        _ ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
-
-
-tree_Videos_Model put value =
-    ModelTree.record [ "videos", "watching", "address", "downloads", "requests", "error", "removing" ] (field_Videos_Model put value)
-
-
-field_Videos_Model put value i =
-    case i of
-        0 ->
-            ModelTree.list tree_Videos_Video (ModelTree.Put (\x -> ModelTree.apply put { value | videos = x })) value.videos
-
-        1 ->
-            ModelTree.maybe tree_Videos_Watching (ModelTree.Put (\x -> ModelTree.apply put { value | watching = x })) value.watching
-
-        2 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | address = x })) value.address
-
-        3 ->
-            ModelTree.list tree_Videos_Download (ModelTree.Put (\x -> ModelTree.apply put { value | downloads = x })) value.downloads
-
-        4 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | requests = x })) value.requests
-
-        5 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | error = x })) value.error
-
-        _ ->
-            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | removing = x })) value.removing
-
-
-tree_Videos_Video put value =
-    ModelTree.record [ "id", "title", "url", "file", "position" ] (field_Videos_Video put value)
-
-
-field_Videos_Video put value i =
-    case i of
-        0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
-
-        1 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | title = x })) value.title
-
-        2 ->
-            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | url = x })) value.url
-
-        3 ->
-            ModelTree.opaqueTree "VideoFile.VideoFile" (ModelTree.Put (\x -> ModelTree.apply put { value | file = x })) value.file
-
-        _ ->
-            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
-
-
-tree_Videos_Watching put value =
-    ModelTree.record [ "id", "position", "since" ] (field_Videos_Watching put value)
-
-
-field_Videos_Watching put value i =
-    case i of
-        0 ->
-            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | id = x })) value.id
-
-        1 ->
-            ModelTree.quantity ModelTree.float (ModelTree.Put (\x -> ModelTree.apply put { value | position = x })) value.position
-
-        _ ->
-            ModelTree.maybe ModelTree.posix (ModelTree.Put (\x -> ModelTree.apply put { value | since = x })) value.since
-
-
-tree_Videos_Types_UiId put value =
-    case value of
-        Videos.Types.AddressInput ->
-            ModelTree.variant "AddressInput" 0 (args_Videos_Types_UiId put value) names_Videos_Types_UiId (choose_Videos_Types_UiId put)
-
-        Videos.Types.AddButton ->
-            ModelTree.variant "AddButton" 0 (args_Videos_Types_UiId put value) names_Videos_Types_UiId (choose_Videos_Types_UiId put)
-
-        Videos.Types.LibraryViewport ->
-            ModelTree.variant "LibraryViewport" 0 (args_Videos_Types_UiId put value) names_Videos_Types_UiId (choose_Videos_Types_UiId put)
-
-        Videos.Types.VideoButton _ ->
-            ModelTree.variant "VideoButton" 1 (args_Videos_Types_UiId put value) names_Videos_Types_UiId (choose_Videos_Types_UiId put)
-
-        Videos.Types.RemoveButton _ ->
-            ModelTree.variant "RemoveButton" 1 (args_Videos_Types_UiId put value) names_Videos_Types_UiId (choose_Videos_Types_UiId put)
-
-        Videos.Types.FilmButton _ ->
-            ModelTree.variant "FilmButton" 1 (args_Videos_Types_UiId put value) names_Videos_Types_UiId (choose_Videos_Types_UiId put)
-
-        Videos.Types.BackButton ->
-            ModelTree.variant "BackButton" 0 (args_Videos_Types_UiId put value) names_Videos_Types_UiId (choose_Videos_Types_UiId put)
-
-        Videos.Types.PlayButton ->
-            ModelTree.variant "PlayButton" 0 (args_Videos_Types_UiId put value) names_Videos_Types_UiId (choose_Videos_Types_UiId put)
-
-        Videos.Types.SeekBar ->
-            ModelTree.variant "SeekBar" 0 (args_Videos_Types_UiId put value) names_Videos_Types_UiId (choose_Videos_Types_UiId put)
-
-        Videos.Types.Picture ->
-            ModelTree.variant "Picture" 0 (args_Videos_Types_UiId put value) names_Videos_Types_UiId (choose_Videos_Types_UiId put)
-
-
-args_Videos_Types_UiId put value i =
-    case value of
-        Videos.Types.AddressInput ->
-            ModelTree.noChild i
-
-        Videos.Types.AddButton ->
-            ModelTree.noChild i
-
-        Videos.Types.LibraryViewport ->
-            ModelTree.noChild i
-
-        Videos.Types.VideoButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Videos.Types.VideoButton new))) a0
-
-        Videos.Types.RemoveButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Videos.Types.RemoveButton new))) a0
-
-        Videos.Types.FilmButton a0 ->
-            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Videos.Types.FilmButton new))) a0
-
-        Videos.Types.BackButton ->
-            ModelTree.noChild i
-
-        Videos.Types.PlayButton ->
-            ModelTree.noChild i
-
-        Videos.Types.SeekBar ->
-            ModelTree.noChild i
-
-        Videos.Types.Picture ->
-            ModelTree.noChild i
-
-
-names_Videos_Types_UiId =
-    [ "AddressInput"
-    , "AddButton"
-    , "LibraryViewport"
-    , "BackButton"
-    , "PlayButton"
-    , "SeekBar"
-    , "Picture"
-    ]
-
-
-choose_Videos_Types_UiId put i =
-    case i of
-        0 ->
-            ModelTree.apply put Videos.Types.AddressInput
-
-        1 ->
-            ModelTree.apply put Videos.Types.AddButton
-
-        2 ->
-            ModelTree.apply put Videos.Types.LibraryViewport
-
-        3 ->
-            ModelTree.apply put Videos.Types.BackButton
-
-        4 ->
-            ModelTree.apply put Videos.Types.PlayButton
-
-        5 ->
-            ModelTree.apply put Videos.Types.SeekBar
-
-        _ ->
-            ModelTree.apply put Videos.Types.Picture
 
 
 tree_Weather_Day put value =
