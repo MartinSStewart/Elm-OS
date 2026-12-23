@@ -63,6 +63,8 @@ type UiId
     | MoveTargetButton String
       -- The box the new name is typed in, to rename it.
     | RenameInput
+      -- The box for the type to write a migration function for (WritingMigration).
+    | MigrationTypeInput
       -- Under the list of modules: shows the pane that makes a new app (Code.NewApp), with
       -- the box for its name.
     | NewAppButton
@@ -92,6 +94,10 @@ type ActionsStep
     | ChoosingModule Int (List String)
       -- Renaming it: the new name is typed in RenameInput.
     | Renaming
+      -- In the migration made here: writing the function for a type, whose name (or old and
+      -- new name) is typed in MigrationTypeInput. What was wrong with the last one, and the old
+      -- and new names that could have been meant, which ActionButtons pick.
+    | WritingMigration String (List ( String, String ))
       -- How it went, until the next key or click.
     | ActionMessage Bool String
 

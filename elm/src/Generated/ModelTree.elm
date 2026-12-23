@@ -5148,6 +5148,9 @@ tree_Code_Types_ActionsStep put value =
         Code.Types.Renaming ->
             ModelTree.variant "Renaming" 0 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
+        Code.Types.WritingMigration _ _ ->
+            ModelTree.variant "WritingMigration" 2 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
+
         Code.Types.ActionMessage _ _ ->
             ModelTree.variant "ActionMessage" 2 (args_Code_Types_ActionsStep put value) names_Code_Types_ActionsStep (choose_Code_Types_ActionsStep put)
 
@@ -5167,6 +5170,14 @@ args_Code_Types_ActionsStep put value i =
 
         Code.Types.Renaming ->
             ModelTree.noChild i
+
+        Code.Types.WritingMigration a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.string (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.WritingMigration new a1))) a0
+
+                _ ->
+                    ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.string) (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.WritingMigration a0 new))) a1
 
         Code.Types.ActionMessage a0 a1 ->
             case i of
@@ -5559,6 +5570,9 @@ tree_Code_Types_UiId put value =
         Code.Types.RenameInput ->
             ModelTree.variant "RenameInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
+        Code.Types.MigrationTypeInput ->
+            ModelTree.variant "MigrationTypeInput" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
         Code.Types.NewAppButton ->
             ModelTree.variant "NewAppButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
@@ -5691,6 +5705,9 @@ args_Code_Types_UiId put value i =
         Code.Types.RenameInput ->
             ModelTree.noChild i
 
+        Code.Types.MigrationTypeInput ->
+            ModelTree.noChild i
+
         Code.Types.NewAppButton ->
             ModelTree.noChild i
 
@@ -5742,6 +5759,7 @@ names_Code_Types_UiId =
     , "FixButton"
     , "MoveTargetInput"
     , "RenameInput"
+    , "MigrationTypeInput"
     , "NewAppButton"
     , "NewAppViewport"
     , "NewAppInput"
@@ -5855,15 +5873,18 @@ choose_Code_Types_UiId put i =
             ModelTree.apply put Code.Types.RenameInput
 
         34 ->
-            ModelTree.apply put Code.Types.NewAppButton
+            ModelTree.apply put Code.Types.MigrationTypeInput
 
         35 ->
-            ModelTree.apply put Code.Types.NewAppViewport
+            ModelTree.apply put Code.Types.NewAppButton
 
         36 ->
-            ModelTree.apply put Code.Types.NewAppInput
+            ModelTree.apply put Code.Types.NewAppViewport
 
         37 ->
+            ModelTree.apply put Code.Types.NewAppInput
+
+        38 ->
             ModelTree.apply put Code.Types.NewAppCreateButton
 
         _ ->

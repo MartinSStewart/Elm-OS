@@ -1,4 +1,4 @@
-module CodeTest exposing (annotating, checkingOut, history, localNavigation, moduleSearch, navigation, reopening, running, sourceLinks, stashing, suite)
+module CodeTest exposing (annotating, checkingOut, history, localNavigation, moduleSearch, navigation, reopening, running, sourceLinks, stashing, suite, writeMigration)
 
 import Bytes.Encode
 import Code
@@ -778,6 +778,97 @@ annotating =
         ]
 
 
+{-| Alt+Enter in the migration made here: writing the function for a type (WireGen.Generate.migrationOf).
+-}
+writeMigration : Test
+writeMigration =
+    let
+        window =
+            Coord.xy 1920 1035
+
+        text =
+            "module Evergreen.Migrate.Local exposing (model)\n\nimport Evergreen.Local.Main\nimport Evergreen.LocalNew.Main\n\n\nmodel : Evergreen.Local.Main.Model -> Evergreen.LocalNew.Main.Model\nmodel old =\n    { states = Evergreen.LocalNew.Main.States (List.map migrate_Things_State old.states), kind = Unimplemented }\n"
+
+        start =
+            Code.init
+                |> (\init ->
+                        { init
+                            | saved =
+                                SeqDict.fromList
+                                    [ ( "Evergreen.Migrate.Local", text )
+                                    , ( "Evergreen.Local.Main", "module Evergreen.Local.Main exposing (..)\n\nimport Evergreen.Local.History.Types\nimport Evergreen.Local.Things\n\n\ntype alias Model =\n    { states : List Evergreen.Local.Things.State, kind : Evergreen.Local.History.Types.Kind }\n" )
+                                    , ( "Evergreen.LocalNew.Main", "module Evergreen.LocalNew.Main exposing (..)\n\nimport Evergreen.LocalNew.Git.Types\nimport Evergreen.LocalNew.Things\n\n\ntype alias Model =\n    { states : States, kind : Evergreen.LocalNew.Git.Types.Kind }\n\n\ntype States\n    = States (List Evergreen.LocalNew.Things.State)\n" )
+                                    , ( "Evergreen.Local.Things", "module Evergreen.Local.Things exposing (..)\n\n\ntype State\n    = On Int\n    | Off\n" )
+                                    , ( "Evergreen.LocalNew.Things", "module Evergreen.LocalNew.Things exposing (..)\n\n\ntype State\n    = On Int\n    | Off\n    | Broken\n" )
+                                    , ( "Evergreen.Local.History.Types", "module Evergreen.Local.History.Types exposing (..)\n\n\ntype Kind\n    = Old\n    | New\n" )
+                                    , ( "Evergreen.LocalNew.Git.Types", "module Evergreen.LocalNew.Git.Types exposing (..)\n\n\ntype Kind\n    = Old\n    | New\n" )
+                                    ]
+                            , module_ = Just "Evergreen.Migrate.Local"
+                        }
+                   )
+
+        -- The cursor on migrate_Things_State.
+        cursor =
+            (String.indexes "migrate_Things" text |> List.head |> Maybe.withDefault 0) + 3
+
+        uiState =
+            Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText text |> CodeEditor.select (Code.style window start) cursor cursor)) Ui.init
+
+        style =
+            Code.style window start
+
+        -- The last action in the menu (after Move, Rename and Stop exposing), which shows the box.
+        ( asked, askedUi ) =
+            Code.doAction style TypeCheck.emptyCache 3 uiState (Code.openActions uiState start)
+
+        typed name =
+            Ui.insertElement (UiId.Code Code.Types.MigrationTypeInput)
+                (Ui.TextInputState { current = { text = name, cursorPosition = 0, cursorSize = 0 }, undoHistory = [], redoHistory = [], lastClick = Nothing })
+                askedUi
+
+        enter ui =
+            Code.migrationTypeKey style Keyboard.Enter ui asked |> Maybe.withDefault ( asked, ui )
+
+        boxText ui =
+            CodeEditor.text (Ui.getCodeEditor (UiId.Code Code.Types.Input) ui)
+    in
+    Test.describe "Write a type's migration function"
+        [ Test.test "for the migration function the cursor is on, at the end"
+            (\_ ->
+                boxText (Tuple.second (enter askedUi))
+                    |> String.endsWith "\n\n\nmigrate_Things_State : Evergreen.Local.Things.State -> Evergreen.LocalNew.Things.State\nmigrate_Things_State old =\n    case old of\n        Evergreen.Local.Things.On w3_x0 ->\n            Evergreen.LocalNew.Things.On w3_x0\n\n        Evergreen.Local.Things.Off ->\n            Evergreen.LocalNew.Things.Off\n"
+                    |> Expect.equal True
+            )
+        , Test.test "with the imports it needs"
+            (\_ ->
+                String.contains "\nimport Evergreen.Local.Main\nimport Evergreen.Local.Things\nimport Evergreen.LocalNew.Main\nimport Evergreen.LocalNew.Things\n\n\nmodel :" (boxText (Tuple.second (enter askedUi)))
+                    |> Expect.equal True
+            )
+        , Test.test "a type only the new build has: the old ones of the same structure are offered"
+            (\_ ->
+                (Tuple.first (enter (typed "Git.Kind"))).actions
+                    |> Maybe.map .step
+                    |> Expect.equal
+                        (Just
+                            (Code.Types.WritingMigration
+                                "Git.Types.Kind isn't in the old version. If it had another name there, give that first, then Git.Types.Kind. With the same structure there:"
+                                [ ( "History.Types.Kind", "Git.Types.Kind" ) ]
+                            )
+                        )
+            )
+        , Test.test "and picking one writes it"
+            (\_ ->
+                let
+                    ( offered, offeredUi ) =
+                        enter (typed "Git.Kind")
+                in
+                boxText (Tuple.second (Code.doAction style TypeCheck.emptyCache 0 offeredUi offered))
+                    |> String.contains "\nmigrate_Git_Types_Kind : Evergreen.Local.History.Types.Kind -> Evergreen.LocalNew.Git.Types.Kind\n"
+                    |> Expect.equal True
+            )
+        ]
+
+
 moduleSearch : Test
 moduleSearch =
     let
@@ -790,6 +881,13 @@ moduleSearch =
     Test.describe "Module search"
         [ Test.test "emi finds Evergreen.Migrate.Local"
             (\_ -> List.member "Evergreen.Migrate.Local" (results "emi") |> Expect.equal True)
+        , Test.test "but not the frozen versions or their migrations"
+            (\_ ->
+                Code.moduleSearchResults "Evergreen"
+                    (Code.filesOf { model | saved = SeqDict.fromList [ ( "Evergreen.V58.Main", "" ), ( "Evergreen.Migrate.V58", "" ), ( "Evergreen.Local.Main", "" ) ] })
+                    |> List.filter (String.startsWith "Evergreen.")
+                    |> Expect.equal []
+            )
         , Test.test "the best match comes first"
             (\_ -> List.head (results "ui") |> Expect.equal (Just "Ui"))
         , Test.test "nothing matches letters that aren't in order"

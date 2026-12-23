@@ -1,4 +1,4 @@
-module WireGen.Generate exposing (Options, Parsed, SourceFile, freeze, freezeLocal, generate, isLocalCopyPath, isLocalPath, placeholder)
+module WireGen.Generate exposing (Options, Parsed, SourceFile, freeze, freezeLocal, generate, isLocalCopyPath, isLocalPath, migrationOf, placeholder)
 
 {-| Writes encoders and decoders for the types the Model is made of (the Msg isn't saved:
 the host logs its own messages, see elm/src/Persist.elm),
@@ -5022,7 +5022,7 @@ freezeWith original givenVersion _ modules modelKey _ _ =
             Freeze.freeze version
                 program
                 earlier
-                { modules = rootModules, names = modelKey :: unsavedRoots, always = [ Tuple.first modelKey ], startingValues = writesMigration || List.any (.source >> hasHoles) rootModules }
+                { modules = rootModules, names = modelKey :: unsavedRoots, always = [ Tuple.first modelKey ], startingValues = writesMigration || List.any (.source >> isUnfinished defs modelKey) rootModules }
 
         migration =
             if writesMigration then
@@ -5132,7 +5132,7 @@ freezeLocal options running program =
                                 withModules options
                                     Dict.empty
                                     programFiles
-                                    (\_ _ modelKey _ _ ->
+                                    (\_ programModules modelKey _ _ ->
                                         let
                                             rootModules =
                                                 Dict.get localMigrationModule programOriginal.modules
@@ -5144,7 +5144,7 @@ freezeLocal options running program =
                                             , Freeze.freezeLocalNew
                                                 (programSources programOriginal.modules)
                                                 (List.map toFreezeSource (Dict.values localParsed.modules))
-                                                { modules = rootModules, names = modelKey :: unsavedRootsOf programOriginal.modules, always = [ Tuple.first modelKey ], startingValues = List.isEmpty existingMigration || List.any (.source >> hasHoles) rootModules }
+                                                { modules = rootModules, names = modelKey :: unsavedRootsOf programOriginal.modules, always = [ Tuple.first modelKey ], startingValues = List.isEmpty existingMigration || List.any (.source >> isUnfinished (allDefs programModules) modelKey) rootModules }
                                             )
                                     )
                                     |> Tuple.second
@@ -5186,7 +5186,7 @@ localMigrationFile defs used modelKey newHomes newApps =
             , old = 0
             , new = 0
             , newLabel = "the new build"
-            , oldHome = \m -> "Evergreen.Local." ++ m
+            , oldKey = localKey
             , newHome = \m -> Dict.get m newHomes |> Maybe.withDefault ("Evergreen.LocalNew." ++ m)
             , newApps = newApps
             }
@@ -5427,10 +5427,13 @@ type alias Mig =
     -- build" for a migration made on the computer (`localMigrationFile`).
     , newLabel : String
 
-    -- Where each module's types are in the old version and the new one: its own
-    -- copy (Evergreen.V<n>.Ui) or an earlier version's that it shares (see Freeze.elm).
-    , oldHome : String -> String
+    -- Where each module's types are in the new version: its own copy (Evergreen.V<n>.Ui)
+    -- or an earlier version's that it shares (see Freeze.elm).
     , newHome : String -> String
+
+    -- The old version's type that each new one (by its current name) comes from: the one of
+    -- the same name, unless it was renamed (`migrationOf`).
+    , oldKey : Key -> Key
 
     -- The modules that are new and whose `Model` starts as their `init`, as an app's
     -- does: a new field holding one gets that instead of a hole.
@@ -5452,7 +5455,7 @@ migrationFile defs used modelKey old newHomes =
             , old = old
             , new = old + 1
             , newLabel = "version " ++ String.fromInt (old + 1)
-            , oldHome = \m -> Dict.get m oldHomes |> Maybe.withDefault (frozenModuleName old m)
+            , oldKey = homeKey (\m -> Dict.get m oldHomes |> Maybe.withDefault (frozenModuleName old m))
             , newHome = \m -> Dict.get m newHomes |> Maybe.withDefault (frozenModuleName (old + 1) m)
             , newApps = Set.empty
             }
@@ -5560,6 +5563,524 @@ largeDataMigrations defs used modelKey body =
         |> List.filter (\name -> String.contains ("\n" ++ name ++ " :") ("\n" ++ body))
 
 
+{-| Why `migrationOf` added nothing, and the types (old name, new name) to give it instead, if
+one of those is what was meant: the ones with the same structure, or else of the same name.
+-}
+type alias MigrationProblem =
+    { text : String, renames : List ( String, String ) }
+
+
+{-| `make migration <type>` and the Code app's "Write a migration function": a migration
+being written (`migration`, Evergreen.Migrate.V<n> or Evergreen.Migrate.Local) with the
+function for one of the Model's types added at its end, with those for the types in it that
+the migration doesn't have yet and the imports they need, and the names of the functions
+added. For a type that the migration as first written had no use for, as what holds it
+changed into something else.
+
+`types` is the type's name, as the program has it (`Ui.ElementState`, or only
+`ElementState` where that says which), or its old name and its new one, for a type that was
+renamed or moved. The other types of a module that was renamed are then found under their old
+names too: History.Types.UiId becoming Git.Types.UiId says that Git.* was History.*. So is a
+type in them that went to any other module, with its name and structure as they were. Given one
+name that only one version has, `MigrationProblem` has the pairs that could have been meant.
+
+The types are those the two frozen versions' Models are made of, so only their modules are
+parsed.
+
+-}
+migrationOf : { migration : String, model : String, types : List String } -> List SourceFile -> Result MigrationProblem { path : String, source : String, added : List String }
+migrationOf { migration, model, types } files =
+    let
+        byPath =
+            files |> List.map (\f -> ( f.path, f )) |> Dict.fromList
+
+        path =
+            modulePath migration
+    in
+    case ( Dict.get path byPath, frozenModels migration, splitName model ) of
+        ( Nothing, _, _ ) ->
+            Err { text = "there is no migration " ++ migration ++ " to add to.", renames = [] }
+
+        ( _, Nothing, _ ) ->
+            Err { text = migration ++ " isn't a migration.", renames = [] }
+
+        ( _, _, Nothing ) ->
+            Err { text = model ++ " isn't a type's name.", renames = [] }
+
+        ( Just file, Just toFrozen, Just modelKey ) ->
+            let
+                oldModel =
+                    Tuple.mapFirst toFrozen.old modelKey
+
+                newModel =
+                    Tuple.mapFirst toFrozen.new modelKey
+            in
+            parseImported byPath [ Tuple.first oldModel, Tuple.first newModel ] Dict.empty
+                |> Result.andThen
+                    (\parsed ->
+                        parseModulesWith parsed "" (List.map (\( filePath, ( source, _ ) ) -> { path = filePath, source = source }) (Dict.toList parsed))
+                            |> Result.mapError (String.join "\n")
+                    )
+                |> Result.mapError (\text -> { text = text, renames = [] })
+                |> Result.andThen
+                    (\{ modules } ->
+                        let
+                            frozen =
+                                allDefs modules
+                        in
+                        if not (Dict.member oldModel frozen) then
+                            Err { text = "there is no type " ++ keyName oldModel ++ ".", renames = [] }
+
+                        else if not (Dict.member newModel frozen) then
+                            Err { text = "there is no type " ++ keyName newModel ++ ".", renames = [] }
+
+                        else
+                            addMigrationFunctions { oldModel = oldModel, newModel = newModel, newLabel = toFrozen.newLabel } frozen types file
+                    )
+
+
+addMigrationFunctions : { oldModel : Key, newModel : Key, newLabel : String } -> Dict Key Def -> List String -> SourceFile -> Result MigrationProblem { path : String, source : String, added : List String }
+addMigrationFunctions { oldModel, newModel, newLabel } frozen types file =
+    let
+        frozenUsed =
+            usedParams frozen
+
+        -- Each type the version's Model is made of, by its name in the program.
+        typesOf : Key -> Dict Key Key
+        typesOf root =
+            reach frozen frozenUsed [ ( root, keyName root ) ] Set.empty []
+                |> Tuple.first
+                |> Set.toList
+                |> List.map (\key -> ( Tuple.mapFirst unfreezeAny key, key ))
+                |> Dict.fromList
+
+        olds =
+            typesOf oldModel
+
+        news =
+            typesOf newModel
+
+        -- A version's types under the program's own names, as `Mig` has the new version's.
+        unfrozen : Dict Key Key -> Dict Key Def
+        unfrozen version =
+            Dict.toList version
+                |> List.filterMap
+                    (\( ( moduleName, name ), key ) ->
+                        Dict.get key frozen
+                            |> Maybe.map (\def -> ( ( moduleName, name ), { def | moduleName = moduleName, body = mapBody unfreezeTy def.body } ))
+                    )
+                |> Dict.fromList
+
+        current =
+            unfrozen news
+
+        defs =
+            Dict.union current frozen
+
+        newHomes =
+            news |> Dict.toList |> List.map (\( ( m, _ ), ( home, _ ) ) -> ( m, home )) |> Dict.fromList
+
+        written =
+            functionNames file.source
+
+        write ( oldRoot, newRoot ) =
+            let
+                renamedModule =
+                    moduleRename (Tuple.first oldRoot) (Tuple.first newRoot)
+
+                oldKey key =
+                    if key == newRoot then
+                        Dict.get oldRoot olds |> Maybe.withDefault oldRoot
+
+                    else
+                        case Dict.get key olds of
+                            Just old ->
+                                old
+
+                            Nothing ->
+                                case Dict.get (Tuple.mapFirst renamedModule key) olds of
+                                    Just old ->
+                                        old
+
+                                    Nothing ->
+                                        Dict.get key moved |> Maybe.withDefault key
+
+                mig =
+                    { defs = defs
+                    , used = Dict.union (Dict.map (\_ home -> Dict.get home frozenUsed |> Maybe.withDefault []) news) frozenUsed
+                    , old = 0
+                    , new = 0
+                    , newLabel = newLabel
+                    , newHome = \m -> Dict.get m newHomes |> Maybe.withDefault m
+                    , oldKey = oldKey
+                    , newApps = Set.empty
+                    }
+
+                done =
+                    news |> Dict.keys |> List.filter (\key -> Set.member (migrateName key) written) |> Set.fromList
+            in
+            case ( Set.member newRoot done, bothVersions mig newRoot ) of
+                ( True, _ ) ->
+                    plain (migrateName newRoot ++ " is in the migration already.")
+
+                ( False, Nothing ) ->
+                    plain (keyName oldRoot ++ " and " ++ keyName newRoot ++ " don't have as many type variables, so there's no telling which is which: write " ++ migrateName newRoot ++ " by hand.")
+
+                ( False, Just ( _, newDef ) ) ->
+                    if List.isEmpty newDef.generics && Just (oldKey newRoot) == Dict.get newRoot news then
+                        plain (keyName newRoot ++ " didn't change: both versions have " ++ keyName (oldKey newRoot) ++ ", so pass it on as it is.")
+
+                    else
+                        let
+                            body =
+                                String.join "\n\n\n" (migrationFunctions mig [ newRoot ] done [])
+                        in
+                        Ok
+                            { path = file.path
+                            , source =
+                                addImports (importsIn body (List.map Tuple.first (Dict.keys frozen) ++ packageModules)) file.source
+                                    |> String.trimRight
+                                    |> (\source -> source ++ "\n\n\n" ++ body ++ "\n")
+                            , added = functionNames body |> Set.toList
+                            }
+
+        structures : Dict Key Key -> Key -> String
+        structures version =
+            let
+                versionDefs =
+                    unfrozen version
+            in
+            rootStructure versionDefs (usedParams versionDefs)
+
+        oldStructure =
+            structures olds
+
+        newStructure =
+            structures news
+
+        gone =
+            Dict.diff olds news
+
+        -- The old version's type for each new one that only went to another module.
+        moved : Dict Key Key
+        moved =
+            Dict.diff news olds
+                |> Dict.keys
+                |> List.filterMap
+                    (\key ->
+                        case Dict.toList gone |> List.filter (\( other, _ ) -> Tuple.second other == Tuple.second key && oldStructure other == newStructure key) of
+                            [ ( _, home ) ] ->
+                                Just ( key, home )
+
+                            _ ->
+                                Nothing
+                    )
+                |> Dict.fromList
+
+        plain text =
+            Err { text = text, renames = [] }
+
+        -- The types of `candidates` that `key` may be another name of: those with the same
+        -- structure, or else of the same name.
+        alike : Key -> String -> (Key -> String) -> List Key -> { how : String, found : List Key }
+        alike key wanted structureOf candidates =
+            case List.filter (\other -> structureOf other == wanted) candidates of
+                [] ->
+                    case List.filter (\other -> Tuple.second other == Tuple.second key) candidates of
+                        [] ->
+                            { how = "", found = [] }
+
+                        found ->
+                            { how = " No type has the same structure, but some have the same name:", found = found }
+
+                found ->
+                    { how = " With the same structure there:", found = found }
+    in
+    (case types of
+        [ name ] ->
+            case ( findType name olds, findType name news ) of
+                ( _, Several found ) ->
+                    plain (severalTypes name found)
+
+                ( _, One new ) ->
+                    if Dict.member new olds then
+                        Ok ( new, new )
+
+                    else
+                        let
+                            { how, found } =
+                                alike new (newStructure new) oldStructure (Dict.keys gone)
+                        in
+                        Err
+                            { text = keyName new ++ " isn't in the old version. If it had another name there, give that first, then " ++ keyName new ++ "." ++ how
+                            , renames = List.map (\old -> ( keyName old, keyName new )) found
+                            }
+
+                ( One old, None ) ->
+                    let
+                        { how, found } =
+                            alike old (oldStructure old) newStructure (Dict.keys (Dict.diff news olds))
+                    in
+                    Err
+                        { text = keyName old ++ " isn't in " ++ newLabel ++ ". If it has another name there, give that after it." ++ how
+                        , renames = List.map (\new -> ( keyName old, keyName new )) found
+                        }
+
+                ( Several _, None ) ->
+                    plain (name ++ " isn't in " ++ newLabel ++ ".")
+
+                ( None, None ) ->
+                    plain ("the Model has no type " ++ name ++ ", in the old version or the new one.")
+
+        [ oldName, newName ] ->
+            Result.map2 Tuple.pair
+                (oneType "the old version" oldName olds)
+                (oneType newLabel newName news)
+                |> Result.mapError (\text -> { text = text, renames = [] })
+
+        _ ->
+            plain "give one type's name, or a type's old name and its new one."
+    )
+        |> Result.andThen write
+
+
+type Found
+    = None
+    | One Key
+    | Several (List Key)
+
+
+{-| The type `name` means: in full, the name of its migration function, or with only the end
+or the start of its module's name, or none of it (`History.UiId` finds History.Types.UiId).
+-}
+findType : String -> Dict Key a -> Found
+findType name types =
+    let
+        keys =
+            Dict.keys types
+
+        ( moduleName, typeName ) =
+            splitName name |> Maybe.map (Tuple.mapFirst unfreezeAny) |> Maybe.withDefault ( "", name )
+
+        near ( m, n ) =
+            (n == typeName)
+                && (moduleName == "" || String.startsWith (moduleName ++ ".") m || String.endsWith ("." ++ moduleName) m)
+    in
+    case List.filter (\key -> key == ( moduleName, typeName ) || migrateName key == name) keys of
+        exact :: _ ->
+            One exact
+
+        [] ->
+            case List.filter near keys of
+                [] ->
+                    None
+
+                [ only ] ->
+                    One only
+
+                several ->
+                    Several several
+
+
+oneType : String -> String -> Dict Key a -> Result String Key
+oneType version name types =
+    case findType name types of
+        One key ->
+            Ok key
+
+        None ->
+            Err ("the Model of " ++ version ++ " has no type " ++ name ++ ".")
+
+        Several found ->
+            Err (severalTypes name found)
+
+
+severalTypes : String -> List Key -> String
+severalTypes name found =
+    name ++ " could be any of " ++ String.join ", " (List.map keyName found) ++ "."
+
+
+{-| Given a type's old module and its new one, what a new module was called before: for
+History.Types and Git.Types, Git.Graph was History.Graph. Modules that aren't under the new
+name keep theirs.
+-}
+moduleRename : String -> String -> String -> String
+moduleRename old new =
+    let
+        strip o n =
+            case ( o, n ) of
+                ( lastO :: ((_ :: _) as restO), lastN :: ((_ :: _) as restN) ) ->
+                    if lastO == lastN then
+                        strip restO restN
+
+                    else
+                        ( o, n )
+
+                _ ->
+                    ( o, n )
+
+        ( oldStart, newStart ) =
+            strip (List.reverse (String.split "." old)) (List.reverse (String.split "." new))
+                |> Tuple.mapBoth (List.reverse >> String.join ".") (List.reverse >> String.join ".")
+    in
+    \moduleName ->
+        if moduleName == newStart || String.startsWith (newStart ++ ".") moduleName then
+            oldStart ++ String.dropLeft (String.length newStart) moduleName
+
+        else
+            moduleName
+
+
+{-| The names of the `migrate_` functions a migration has. Read from its lines, so it needn't
+parse: it is being written.
+-}
+functionNames : String -> Set String
+functionNames source =
+    String.lines source
+        |> List.filter (String.startsWith "migrate_")
+        |> List.filterMap (String.words >> List.head)
+        |> Set.fromList
+
+
+{-| Adds the imports a module doesn't have yet, each before the first one that comes after
+it by name.
+-}
+addImports : List String -> String -> String
+addImports wanted source =
+    let
+        imported line =
+            if String.startsWith "import " line then
+                String.words line |> List.drop 1 |> List.head
+
+            else
+                Nothing
+
+        lines =
+            String.lines source
+
+        have =
+            lines |> List.filter (\line -> not (String.contains " as " line)) |> List.filterMap imported |> Set.fromList
+
+        -- `left` are the imports still to add, in order.
+        go left remaining out =
+            case ( left, remaining ) of
+                ( [], _ ) ->
+                    List.reverse out ++ remaining
+
+                ( _, [] ) ->
+                    List.reverse out
+
+                ( next :: others, line :: rest ) ->
+                    case imported line of
+                        Just name ->
+                            if next < name then
+                                go others remaining (("import " ++ next) :: out)
+
+                            else
+                                go left rest (line :: out)
+
+                        Nothing ->
+                            -- The first line after the imports that starts something else.
+                            if String.startsWith "import " (List.head out |> Maybe.withDefault "") && not (String.startsWith " " line) then
+                                if List.any (\later -> imported later /= Nothing) rest then
+                                    go left rest (line :: out)
+
+                                else
+                                    List.reverse out ++ List.map (\m -> "import " ++ m) left ++ remaining
+
+                            else
+                                go left rest (line :: out)
+    in
+    String.join "\n" (go (List.filter (\m -> not (Set.member m have)) wanted) lines [])
+
+
+{-| The two versions a migration is between: the names each has for a module of its own.
+-}
+frozenModels : String -> Maybe { old : String -> String, new : String -> String, newLabel : String }
+frozenModels migration =
+    if migration == localMigrationModule then
+        Just { old = \m -> "Evergreen.Local." ++ m, new = \m -> "Evergreen.LocalNew." ++ m, newLabel = "the new build" }
+
+    else if String.startsWith "Evergreen.Migrate.V" migration then
+        String.toInt (String.dropLeft (String.length "Evergreen.Migrate.V") migration)
+            |> Maybe.map
+                (\version ->
+                    { old = frozenModuleName (version - 1), new = frozenModuleName version, newLabel = "version " ++ String.fromInt version }
+                )
+
+    else
+        Nothing
+
+
+{-| Parses modules, and those they import, by path. Imports of packages are passed over.
+-}
+parseImported : Dict String SourceFile -> List String -> Parsed -> Result String Parsed
+parseImported byPath queue parsed =
+    case queue of
+        [] ->
+            Ok parsed
+
+        moduleName :: rest ->
+            case ( Dict.member (modulePath moduleName) parsed, Dict.get (modulePath moduleName) byPath ) of
+                ( False, Just sourceFile ) ->
+                    case parseFile sourceFile of
+                        Err problem ->
+                            Err problem
+
+                        Ok ( _, file ) ->
+                            parseImported byPath
+                                (List.map (Syntax.value >> .moduleName >> Syntax.value >> String.join ".") file.imports ++ rest)
+                                (Dict.insert sourceFile.path ( sourceFile.source, file ) parsed)
+
+                _ ->
+                    parseImported byPath rest parsed
+
+
+modulePath : String -> String
+modulePath moduleName =
+    String.replace "." "/" moduleName ++ ".elm"
+
+
+mapBody : (Ty -> Ty) -> Body -> Body
+mapBody f body =
+    case body of
+        Custom variants ->
+            Custom (List.map (Tuple.mapSecond (List.map f)) variants)
+
+        Alias ty ->
+            Alias (f ty)
+
+
+{-| A frozen version's type with the program's own names for the types in it.
+-}
+unfreezeTy : Ty -> Ty
+unfreezeTy ty =
+    case ty of
+        TNamed key args ->
+            TNamed (Tuple.mapFirst unfreezeAny key) (List.map unfreezeTy args)
+
+        TTuple items ->
+            TTuple (List.map unfreezeTy items)
+
+        TRecord fields ->
+            TRecord (List.map (Tuple.mapSecond unfreezeTy) fields)
+
+        TVar _ ->
+            ty
+
+        TUnit ->
+            ty
+
+        TFunction ->
+            ty
+
+        TExtensibleRecord ->
+            ty
+
+        TUnknown _ ->
+            ty
+
+
 migrateName : Key -> String
 migrateName ( moduleName, name ) =
     "migrate_" ++ String.replace "." "_" moduleName ++ "_" ++ name
@@ -5591,7 +6112,7 @@ migrationFunctions mig queue done out =
 bothVersions : Mig -> Key -> Maybe ( Def, Def )
 bothVersions mig key =
     Maybe.map2 Tuple.pair
-        (Dict.get (homeKey mig.oldHome key) mig.defs)
+        (Dict.get (mig.oldKey key) mig.defs)
         (Dict.get key mig.defs)
         |> Maybe.andThen
             (\( o, n ) ->
@@ -5624,7 +6145,7 @@ migrationFunction mig key =
                     { mig = mig, oldVars = oldVars }
 
                 oldType =
-                    String.join " " (keyName (homeKey mig.oldHome key) :: List.map (\g -> "old_" ++ g) newDef.generics)
+                    String.join " " (keyName (mig.oldKey key) :: List.map (\g -> "old_" ++ g) newDef.generics)
 
                 newType =
                     String.join " " (keyName (homeKey mig.newHome key) :: List.map (\g -> "new_" ++ g) newDef.generics)
@@ -5666,7 +6187,7 @@ migrationFunction mig key =
                                                     List.indexedMap (\i _ -> "w3_x" ++ String.fromInt i) oldArgs
 
                                                 pattern =
-                                                    String.join " " ((mig.oldHome (Tuple.first key) ++ "." ++ ctor) :: vars)
+                                                    String.join " " ((Tuple.first (mig.oldKey key) ++ "." ++ ctor) :: vars)
                                             in
                                             case List.filter (\( c, _ ) -> c == ctor) newVariants of
                                                 [ ( _, newArgs ) ] ->
@@ -5745,11 +6266,28 @@ balanced s =
 
 
 {-| Whether a migration's text still has a `hole` to fill in. (Its comments name the
-word too, so the word alone isn't one.)
+word too, so the word alone isn't one.) The formatter puts the comment on a line of its own.
 -}
 hasHoles : String -> Bool
 hasHoles migration =
-    String.contains "Unimplemented {-" migration
+    String.split "Unimplemented" migration
+        |> List.drop 1
+        |> List.any (\after -> String.startsWith "{-" (String.trimLeft after))
+
+
+{-| Whether a migration is still being written: it has holes, or it gives no value to a field
+the Model has (one added since the migration was first written, for a new app, say).
+-}
+isUnfinished : Dict Key Def -> Key -> String -> Bool
+isUnfinished defs modelKey migration =
+    hasHoles migration
+        || (case Dict.get modelKey defs |> Maybe.map .body of
+                Just (Alias (TRecord fields)) ->
+                    List.any (\( field, _ ) -> not (String.contains (" " ++ field ++ " =") migration)) fields
+
+                _ ->
+                    False
+           )
 
 
 hole : String -> String
@@ -5981,13 +6519,10 @@ convNamed env depth ( oldKey, oldArgs ) ( newKey, newArgs ) value =
     let
         mig =
             env.mig
-
-        unfrozenOld =
-            Tuple.mapFirst unfreezeAny oldKey
     in
     if Dict.member newKey mig.defs && not (isFrozen (Tuple.first newKey)) then
         -- One of the user's types: its function, when it's in both versions.
-        if unfrozenOld == newKey && bothVersions mig newKey /= Nothing then
+        if mig.oldKey newKey == oldKey && bothVersions mig newKey /= Nothing then
             let
                 flags =
                     Dict.get newKey mig.used |> Maybe.withDefault (List.map (\_ -> True) newArgs)

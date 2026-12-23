@@ -13,6 +13,7 @@ module Code exposing
     , ctrlClick
     , cursorBack
     , cursorForward
+    , doAction
     , drawingAt
     , drawingUsages
     , dropStash
@@ -26,6 +27,7 @@ module Code exposing
     , keyTyped
     , localTypes
     , migrationNeeded
+    , migrationTypeKey
     , moduleSearchResults
     , moduleSearchText
     , moduleText
@@ -133,6 +135,7 @@ import TypeCheck.Run
 import Ui
 import UiId exposing (UiId)
 import Units
+import WireGen.Generate
 import Workers
 
 
@@ -689,6 +692,9 @@ onKey typeCheck event press model =
     else if focused Code.Types.RenameInput then
         handled (renameKey boxStyle press.key (uiModel event) model)
 
+    else if focused Code.Types.MigrationTypeInput then
+        handled (migrationTypeKey boxStyle press.key (uiModel event) model)
+
     else if focused Code.Types.NewAppInput && press.key == Keyboard.Enter then
         handled (Just (createApp boxStyle (uiModel event) model))
 
@@ -832,6 +838,9 @@ click pictures id boxStyle typeCheck uiState model =
                     True
 
                 Code.Types.RenameInput ->
+                    True
+
+                Code.Types.MigrationTypeInput ->
                     True
 
                 _ ->
@@ -1160,6 +1169,9 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             ( model, uiState, [] )
 
         Code.Types.RenameInput ->
+            ( model, uiState, [] )
+
+        Code.Types.MigrationTypeInput ->
             ( model, uiState, [] )
 
         Code.Types.MoveTargetButton target ->
@@ -2857,7 +2869,7 @@ modulesListRow name model =
                 [] ->
                     0
     in
-    rowIn (moduleNameTree (moduleNames model)) (String.split "." name)
+    rowIn (moduleNameTree (List.filter shownModule (moduleNames model))) (String.split "." name)
 
 
 {-| Whether the list of modules, or the search over them, shows over the code in a narrow
@@ -5182,7 +5194,7 @@ modulesListRowHeight =
 
 modulesList : Maybe String -> Code.Types.Files -> Ui.Element UiId
 modulesList open files =
-    modulesListHelper [] open files.saved (moduleNameTree (moduleNamesOf files))
+    modulesListHelper [] open files.saved (moduleNameTree (List.filter shownModule (moduleNamesOf files)))
         |> Ui.el { pad = { left = 8, right = 0, top = 8, bottom = 8 }, style = Ui.NoBorderOrFill }
 
 
@@ -5484,6 +5496,8 @@ type Action
       -- Exposing it from its module, with its variants (a custom type's) or without.
     | Expose Bool
     | Unexpose
+      -- Adding the function for a type to the migration made here.
+    | WriteMigration
 
 
 {-| What the menu offers to do with a declaration, in order (ActionButton's numbers): a type
@@ -5498,6 +5512,12 @@ actionsFor editor actions =
         [ Move, Rename ]
     )
         ++ exposeActions editor actions.declaration
+        ++ (if actions.module_ == localMigration then
+                [ WriteMigration ]
+
+            else
+                []
+           )
 
 
 {-| What can change about how the module exposes `name` (nothing while it exposes
@@ -5556,6 +5576,9 @@ actionLabel editor declaration action =
 
         Rename ->
             "Rename " ++ declaration ++ "…"
+
+        WriteMigration ->
+            "Write a type's migration function…"
 
 
 {-| Whether the module exposes custom type `name` with its variants.
@@ -5685,6 +5708,9 @@ actionsKey boxStyle typeCheck key uiState model =
                 Code.Types.Renaming ->
                     Nothing
 
+                Code.Types.WritingMigration _ _ ->
+                    Nothing
+
                 Code.Types.ActionMessage _ _ ->
                     case key of
                         Keyboard.Enter ->
@@ -5700,10 +5726,26 @@ actionsKey boxStyle typeCheck key uiState model =
             Nothing
 
 
-{-| The menu's action `index` (actionsFor).
+{-| The menu's button `index`: an action (actionsFor), or a type's old and new name to write its
+migration function for.
 -}
 doAction : CodeEditor.Style -> TypeCheck.TypeCheckCache -> Int -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
 doAction boxStyle typeCheck index uiState model =
+    case shownActions model of
+        Just actions ->
+            case migrationRename index actions of
+                Just types ->
+                    runMigration boxStyle types actions uiState model
+
+                Nothing ->
+                    doDeclarationAction boxStyle typeCheck index uiState model
+
+        Nothing ->
+            ( model, uiState )
+
+
+doDeclarationAction : CodeEditor.Style -> TypeCheck.TypeCheckCache -> Int -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+doDeclarationAction boxStyle typeCheck index uiState model =
     case shownActions model of
         Just actions ->
             case List.drop index (actionsFor (Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState) actions) |> List.head of
@@ -5721,6 +5763,9 @@ doAction boxStyle typeCheck index uiState model =
 
                 Just Rename ->
                     startRename actions uiState model
+
+                Just WriteMigration ->
+                    startMigration actions uiState model
 
                 Nothing ->
                     ( model, uiState )
@@ -5911,6 +5956,123 @@ runRename boxStyle actions uiState model =
         model
 
 
+{-| "Write a type's migration function": a box for the type's name, with the name of the
+migration function the cursor is on, if it is on one.
+-}
+startMigration : Code.Types.Actions -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+startMigration actions uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+
+        name : String
+        name =
+            case Code.Index.wordAt editor.cursorPosition (CodeEditor.text editor) of
+                Just word ->
+                    if String.startsWith "migrate_" word.name then
+                        word.name
+
+                    else
+                        ""
+
+                Nothing ->
+                    ""
+    in
+    ( { model | actions = Just { actions | step = Code.Types.WritingMigration "" [] } }
+    , uiState
+        |> Ui.insertElement
+            (UiId.Code Code.Types.MigrationTypeInput)
+            (Ui.TextInputState
+                { current = { text = name, cursorPosition = String.length name, cursorSize = -(String.length name) }
+                , undoHistory = []
+                , redoHistory = []
+                , lastClick = Nothing
+                }
+            )
+        |> Ui.setFocus (Just (UiId.Code Code.Types.MigrationTypeInput))
+    )
+
+
+{-| A key in the box for the type to write a migration function for, before the box gets it:
+Enter writes it, Escape closes the menu. Nothing for the others, which type in the box.
+-}
+migrationTypeKey : CodeEditor.Style -> Keyboard.Key -> Ui.Model UiId -> Model -> Maybe ( Model, Ui.Model UiId )
+migrationTypeKey boxStyle key uiState model =
+    case shownActions model of
+        Just actions ->
+            case key of
+                Keyboard.Enter ->
+                    Just (runMigration boxStyle (String.words (inputText Code.Types.MigrationTypeInput uiState)) actions uiState model)
+
+                Keyboard.Escape ->
+                    Just ( { model | actions = Nothing }, Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState )
+
+                _ ->
+                    Nothing
+
+        Nothing ->
+            Just ( model, Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState )
+
+
+{-| The old and new name on the menu's button `index`, while it offers those.
+-}
+migrationRename : Int -> Code.Types.Actions -> Maybe (List String)
+migrationRename index actions =
+    case actions.step of
+        Code.Types.WritingMigration _ renames ->
+            List.drop index renames |> List.head |> Maybe.map (\( old, new ) -> [ old, new ])
+
+        Code.Types.ChoosingAction _ ->
+            Nothing
+
+        Code.Types.ChoosingModule _ _ ->
+            Nothing
+
+        Code.Types.Renaming ->
+            Nothing
+
+        Code.Types.ActionMessage _ _ ->
+            Nothing
+
+
+{-| Adds the migration function for a type (its name, or its old and new one) to the migration
+made here, as `make migration <type>` does (WireGen.Generate.migrationOf). When that can't be
+done the box stays, with why, to type another name in or pick one it could have been.
+-}
+runMigration : CodeEditor.Style -> List String -> Code.Types.Actions -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+runMigration boxStyle types actions uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+
+        file : String -> String -> WireGen.Generate.SourceFile
+        file name text =
+            { path = String.replace "." "/" name ++ ".elm", source = text }
+
+        files : List WireGen.Generate.SourceFile
+        files =
+            file actions.module_ (CodeEditor.text editor)
+                :: (moduleNames model
+                        |> List.filter isLocalCopy
+                        |> List.filterMap (\name -> moduleText name model |> Maybe.map (file name))
+                   )
+    in
+    case WireGen.Generate.migrationOf { migration = actions.module_, model = "Main.Model", types = types } files of
+        Ok { source, added } ->
+            applyChanges
+                boxStyle
+                actions
+                (\_ -> Ok [ ( actions.module_, source ) ])
+                (\_ -> "Added " ++ namesList (shortList added) ++ " at the end.")
+                uiState
+                model
+
+        Err { text, renames } ->
+            ( { model | actions = Just { actions | step = Code.Types.WritingMigration text renames } }, uiState )
+
+
 {-| "Move to another module": asks which module, offering the module's own name and a dot
 to go on typing.
 -}
@@ -6061,6 +6223,9 @@ moveTargetKey boxStyle key uiState model =
                 Code.Types.Renaming ->
                     Nothing
 
+                Code.Types.WritingMigration _ _ ->
+                    Nothing
+
                 Code.Types.ActionMessage _ _ ->
                     Nothing
 
@@ -6083,6 +6248,9 @@ moveTargetTyped model =
                     model
 
                 Code.Types.Renaming ->
+                    model
+
+                Code.Types.WritingMigration _ _ ->
                     model
 
                 Code.Types.ActionMessage _ _ ->
@@ -6111,6 +6279,9 @@ runMove boxStyle target uiState model =
                             []
 
                         Code.Types.Renaming ->
+                            []
+
+                        Code.Types.WritingMigration _ _ ->
                             []
 
                         Code.Types.ActionMessage _ _ ->
@@ -6319,6 +6490,24 @@ actionsMenu editor typed actions model =
                         }
                     , wrapped Color.dimTextColor "Enter renames it here and in every module that uses it."
                     ]
+
+                Code.Types.WritingMigration problem renames ->
+                    [ wrapped Color.dimTextColor "Write the migration function for the type"
+                    , Ui.textInput
+                        { id = UiId.Code Code.Types.MigrationTypeInput
+                        , style = { font = Sprite.Mono, fontSize = Sprite.Small, width = width, masked = False }
+                        , isValid = problem == ""
+                        }
+                    ]
+                        ++ (if problem == "" then
+                                [ wrapped Color.dimTextColor "Such as Ui.ElementState. For a type that was renamed or moved, its old name and then its new one." ]
+
+                            else
+                                [ wrapped Color.errorColor problem ]
+                           )
+                        ++ List.indexedMap
+                            (\n ( old, new ) -> option (Code.Types.ActionButton n) False (old ++ " to " ++ new))
+                            renames
 
                 Code.Types.ActionMessage succeeded text ->
                     [ wrapped

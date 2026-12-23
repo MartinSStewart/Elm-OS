@@ -44,6 +44,8 @@
 #   make migration  after changing the Model's types: freeze the program as the next version
 #                   (elm/src/Evergreen/V<n>) and write the migration to fill in (Evergreen/Migrate);
 #                   again after filling it in, to copy the code it calls
+#   make migration <type>  add the function for one type to that migration
+#                   (make migration <old name> <new name> if it was renamed)
 #   make check-migration  fail if the Model's types changed with no migration (make check,
 #                   make release and make usb run it; make and make run only warn)
 #   make protocol-tests  test the host's side of the messages between Elm and the host (host/protocol)
@@ -372,7 +374,8 @@ endef
 # it needs someone to fill it in. The migration can call any of the copied code, such as
 # Evergreen.V<n>.HackerNews.init, and goes on compiling whatever happens to the code later.
 # Only what's needed is copied: the Model's types and what the migration uses, and, while
-# the migration still says `Unimplemented` anywhere, the starting values of the types that
+# the migration still says `Unimplemented` anywhere or gives a field of the Model no value,
+# the starting values of the types that
 # changed or are new (an app's `init : Model`), ready for it to use. So run
 # `make migration` again after writing the migration: while the newest version isn't
 # committed, it's copied again from the code as it is now, with what the migration uses
@@ -386,7 +389,26 @@ endef
 # deleted on its own while a newer one may import it. Versions are never deleted: devices'
 # data must always carry over (there was a `make migration-reset`, removed 2026-12-12), and
 # LargeData files of an old version are read through that version's codecs and migrations.
+#
+# `make migration Ui.ElementState` adds the function for one type (and for the types in it) to
+# the migration being written, if that hasn't got it: what holds the type changed into something
+# else, say, so nothing in the migration as first written used it. For a type that was renamed
+# or moved, give both names, the old one first: `make migration History.Types.UiId Git.Types.UiId`.
+# With only one, it lists the types it could have been, by their structure.
+MIGRATION_TYPES := $(if $(filter migration,$(firstword $(MAKECMDGOALS))),$(wordlist 2,99,$(MAKECMDGOALS)))
+ifneq ($(MIGRATION_TYPES),)
+.PHONY: $(MIGRATION_TYPES)
+$(MIGRATION_TYPES): migration ; @:
+endif
 migration: $(BUILD)/wire-tool $(BUILD)/format.js
+ifneq ($(MIGRATION_TYPES),)
+	@latest=$$(tools/latest-version.sh); \
+	if [ -z "$$latest" ] || [ -z "$$(git status --porcelain -- elm/src/Evergreen/V$$latest)" ]; then \
+	  echo "There's no migration being written (version $$latest is committed): run make migration first."; exit 1; \
+	fi; \
+	$(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --version "$$latest" --migration-of "$(MIGRATION_TYPES)" && \
+	$(FORMAT) --yes "elm/src/Evergreen/Migrate/V$$latest.elm"
+else
 	@latest=$$(tools/latest-version.sh); \
 	if [ -n "$$latest" ] && [ -n "$$(git status --porcelain -- elm/src/Evergreen/V$$latest)" ]; then \
 	  echo "Version $$latest isn't committed: copying it again from the code as it is now (Migrate/V$$latest.elm stays as it is)."; \
@@ -396,6 +418,7 @@ migration: $(BUILD)/wire-tool $(BUILD)/format.js
 	  $(BUILD)/wire-tool --src elm/src --out $(BUILD)/wire/src $(WIRE_FLAGS) --freeze yes; \
 	fi
 	$(FORMAT) --yes elm/src/Evergreen
+endif
 
 # Until then, `make` (and so `make run` and `make test`) still builds, with a warning: a
 # draft build, whose Model is called version n + 1 and is read from version n's as it
@@ -498,9 +521,23 @@ test-wire: $(BUILD)/wire-tool | check-deps
 	grep -q "^one : " $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
 	! grep -q "^leaf : \|^hidden : " $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
 	cd $(BUILD)/wire-freeze-test && $(ECO) make src/Evergreen/Migrate/V2.elm --output=/dev/null
+	# `make migration <type>`: a function taken out of the migration is written again as it
+	# was, and a type that's the same in both versions needs none.
+	cp $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm $(BUILD)/wire-freeze-test/migration
+	sed -i '/^migrate_Nest_Inner_Inner :/,$$d' $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
+	$(WIRE_FREEZE_TEST) --version 2 --migration-of Nest.Inner.Inner
+	cmp $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm $(BUILD)/wire-freeze-test/migration
+	! $(WIRE_FREEZE_TEST) --version 2 --migration-of Nest.Leaf.Leaf
+	mv $(BUILD)/wire-freeze-test/migration $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	# Freezing version 2 again keeps it while the migration has a hole to fill in.
 	cp $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm $(BUILD)/wire-freeze-test/migration
-	sed -i 's/leaf = old.leaf/leaf = Unimplemented {- a hole -}/' $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
+	# (The formatter puts the hole's comment on a line of its own.)
+	sed -i 's/leaf = old.leaf/leaf = Unimplemented\n\n    {- a hole -}/' $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
+	rm -r $(BUILD)/wire-freeze-test/src/Evergreen/V2
+	$(WIRE_FREEZE_TEST) --version 2
+	grep -q "^start : Inner" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
+	# And while it gives a field of the Model no value, as one added since it was written.
+	sed -i '/leaf = Unimplemented/,/a hole/d' $(BUILD)/wire-freeze-test/src/Evergreen/Migrate/V2.elm
 	rm -r $(BUILD)/wire-freeze-test/src/Evergreen/V2
 	$(WIRE_FREEZE_TEST) --version 2
 	grep -q "^start : Inner" $(BUILD)/wire-freeze-test/src/Evergreen/V2/Nest/Inner.elm
