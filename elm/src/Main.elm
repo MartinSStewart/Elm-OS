@@ -1328,6 +1328,35 @@ step event unnoted =
                         Err error ->
                             ( { model | map = Map.gotTile tile (Err error) model.map }, [ asyncBug id error ] )
 
+                Just (AtChatJob number) ->
+                    case result of
+                        Ok (Workers.PictureDecoded decoded) ->
+                            let
+                                ( atChat, outMsg ) =
+                                    AtChat.gotPicture number decoded model.atChat
+                            in
+                            (atChatApp model).perform outMsg { model | atChat = atChat }
+
+                        Ok (Workers.SelfTestDone _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.ChessMoved _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.StudiedPicture _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Err error ->
+                            let
+                                ( atChat, outMsg ) =
+                                    AtChat.gotPicture number (Err error) model.atChat
+                            in
+                            (atChatApp model).perform outMsg { model | atChat = atChat }
+                                |> Tuple.mapSecond ((::) (asyncBug id error))
+
                 Just (BlueskyJob picture) ->
                     case result of
                         Ok (Workers.PictureDecoded decoded) ->
@@ -1753,6 +1782,13 @@ step event unnoted =
                             ( { model | bluesky = bluesky }
                             , List.map blueskyEffect effects
                             )
+
+                        AtChatPictureRequest number ->
+                            let
+                                ( atChat, outMsg ) =
+                                    AtChat.gotPictureResponse number result model.atChat
+                            in
+                            (atChatApp model).perform outMsg { model | atChat = atChat }
 
                         ZoomPictureRequest number ->
                             let
@@ -3754,6 +3790,7 @@ type AsyncRequestId
     | MapJob Map.RequestId
       -- A picture the Bluesky app fetched, to decode.
     | BlueskyJob Bluesky.RequestId
+    | AtChatJob Int
       -- A picture the Reddit app fetched, to decode.
     | RedditJob Reddit.RequestId
       -- A game's picture in the Game Boy app, to decode.
@@ -3788,6 +3825,9 @@ asyncRequestIdToString request =
 
         BlueskyJob picture ->
             "async_bluesky_" ++ Bluesky.requestIdToString picture
+
+        AtChatJob number ->
+            "async_atchat_" ++ String.fromInt number
 
         RedditJob picture ->
             "async_reddit_" ++ Reddit.requestIdToString picture
@@ -3835,6 +3875,9 @@ stringToAsyncRequestId string =
 
         "async" :: "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyJob
+
+        [ "async", "atchat", number ] ->
+            String.toInt number |> Maybe.map AtChatJob
 
         "async" :: "reddit" :: rest ->
             Reddit.stringToRequestId rest |> Maybe.map RedditJob
@@ -3899,6 +3942,7 @@ type HttpRequestId
     | HackerNewsRequest HackerNews.HttpRequestId
     | WebViewerRequest WebViewer.RequestId
     | BlueskyRequest Bluesky.RequestId
+    | AtChatPictureRequest Int
     | MapRequest Map.RequestId
     | RedditRequest Reddit.RequestId
     | BlogsRequest Blogs.RequestId
@@ -3948,6 +3992,9 @@ httpRequestIdToString request =
 
         BlueskyRequest request2 ->
             "bluesky_" ++ Bluesky.requestIdToString request2
+
+        AtChatPictureRequest number ->
+            "atchat_picture_" ++ String.fromInt number
 
         RedditRequest request2 ->
             "reddit_" ++ Reddit.requestIdToString request2
@@ -4015,6 +4062,9 @@ stringToHttpRequestId string =
 
         "bluesky" :: rest ->
             Bluesky.stringToRequestId rest |> Maybe.map BlueskyRequest
+
+        [ "atchat", "picture", number ] ->
+            String.toInt number |> Maybe.map AtChatPictureRequest
 
         "map" :: rest ->
             Map.stringToRequestId rest |> Maybe.map MapRequest
@@ -7300,7 +7350,7 @@ syncthingApp _ =
 
 
 atChatApp : Model -> AppWiring AtChat.Model AtChat.Types.UiId AtChat.OutMsg
-atChatApp _ =
+atChatApp main_ =
     { app = UiId.AtChatApp
     , get = .atChat
     , set = \atChat model -> { model | atChat = atChat }
@@ -7311,28 +7361,97 @@ atChatApp _ =
                 AtChat.NoOutMsg ->
                     ( model, [] )
 
-                AtChat.Host effects ->
-                    ( model, effects )
+                AtChat.Do actions ->
+                    let
+                        ( withDraft, draftEffects ) =
+                            case actions.setDraft of
+                                Just text ->
+                                    showText (UiId.AtChat AtChat.Types.MessageInput) text model
 
-                AtChat.HostAndScroll effects ->
-                    ( { model | uiState = Ui.scrollViewportTo (UiId.AtChat AtChat.Types.MessagesViewport) 100000000 model.uiState }
-                    , effects
+                                Nothing ->
+                                    ( model, [] )
+
+                        ( opened, linkEffects ) =
+                            case actions.openLink of
+                                Just url ->
+                                    openInWebViewer url withDraft
+
+                                Nothing ->
+                                    ( withDraft, [] )
+                    in
+                    ( { opened | uiState = atChatScroll actions.scroll opened }
+                    , actions.effects ++ List.map atChatRequest actions.requests ++ draftEffects ++ linkEffects
                     )
-
-                AtChat.ClearDraft effects ->
-                    showText (UiId.AtChat AtChat.Types.MessageInput) "" model
-                        |> Tuple.mapFirst
-                            (\model2 -> { model2 | uiState = Ui.scrollViewportTo (UiId.AtChat AtChat.Types.MessagesViewport) 100000000 model2.uiState })
-                        |> Tuple.mapSecond (\focusEffects -> focusEffects ++ effects)
     , handlers =
         { onAppOpen = AtChat.onAppOpen
         , onAppClose = AtChat.onAppClose
-        , onClick = AtChat.onClick
-        , onKey = AtChat.onKey
+        , onClick = AtChat.onClick main_.utcOffsetMinutes
+        , onKey = AtChat.onKey main_.utcOffsetMinutes
         , onSlide = AtChat.onSlide
         , onTextInput = AtChat.onTextInput
         }
     }
+
+
+{-| Where the at-chat app's conversation is scrolled to after a change: the model before the
+change is drawn too, to see how its height changed.
+-}
+atChatScroll : AtChat.Scroll -> Model -> Ui.Model UiId
+atChatScroll scroll model =
+    let
+        viewportId : UiId
+        viewportId =
+            UiId.AtChat AtChat.Types.MessagesViewport
+
+        scrollOf : AtChat.Model -> Maybe { scrolled : Float, maxScroll : Float }
+        scrollOf atChat =
+            Ui.viewportScroll viewportId (AtChat.view (appUiSize UiId.AtChatApp model) model.utcOffsetMinutes atChat) model.uiState
+
+        toBottom : Ui.Model UiId
+        toBottom =
+            case scrollOf model.atChat of
+                Just after ->
+                    Ui.scrollViewportTo viewportId (ceiling after.maxScroll) model.uiState
+
+                Nothing ->
+                    model.uiState
+    in
+    case scroll of
+        AtChat.NoScroll ->
+            model.uiState
+
+        AtChat.ScrollToBottom ->
+            toBottom
+
+        AtChat.FollowNewMessages before ->
+            case scrollOf before of
+                Just { scrolled, maxScroll } ->
+                    if scrolled >= maxScroll - 8 then
+                        toBottom
+
+                    else
+                        model.uiState
+
+                Nothing ->
+                    model.uiState
+
+        AtChat.KeepNewestInPlace before ->
+            case ( scrollOf before, scrollOf model.atChat ) of
+                ( Just old, Just new ) ->
+                    Ui.scrollViewportTo viewportId (round (old.scrolled + new.maxScroll - old.maxScroll)) model.uiState
+
+                _ ->
+                    model.uiState
+
+
+atChatRequest : AtChat.Request -> Effect
+atChatRequest request =
+    case request of
+        AtChat.FetchPicture number url ->
+            httpGet (AtChatPictureRequest number) url
+
+        AtChat.DecodePicture number body ->
+            Async.run (asyncRequestIdToString (AtChatJob number)) (Workers.DecodePicture AtChat.picturePixels body)
 
 
 {-| What the OS needs of an app: its name, the sizes its window can be, and a view that takes the

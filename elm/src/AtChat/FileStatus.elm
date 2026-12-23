@@ -3,6 +3,7 @@ module AtChat.FileStatus exposing
     , Attachment(..)
     , BackendFileData
     , ContentType(..)
+    , ContentTypeType(..)
     , EncryptedThumbnail(..)
     , ExposureTime
     , FileData
@@ -18,8 +19,13 @@ module AtChat.FileStatus exposing
     , PeerToPeerId(..)
     , VideoMetadata
     , contentType
+    , contentTypeToInt
+    , contentTypeType
     , contentTypes
     , fileHash
+    , fileHashToString
+    , hasThumbnailImage
+    , imageMaxHeight
     , unknownContentType
     )
 
@@ -113,15 +119,73 @@ type FileHash
     = FileHash String
 
 
+hasThumbnailImage : Coord units -> Bool
+hasThumbnailImage imageSize =
+    Coord.yRaw imageSize > imageMaxHeight || Coord.xRaw imageSize > imageMaxHeight * 3
+
+
+imageMaxHeight : number
+imageMaxHeight =
+    600
+
+
+contentTypeType : ContentType -> ContentTypeType
+contentTypeType contentType2 =
+    case OneToOne.second contentType2 contentTypes of
+        Just text ->
+            if String.startsWith "image/" text then
+                Image
+
+            else if String.startsWith "text/" text then
+                Text
+
+            else if String.startsWith "video/" text then
+                Video
+
+            else if String.startsWith "audio/" text then
+                Audio
+
+            else if String.startsWith "application/" text then
+                Application
+
+            else
+                Other
+
+        Nothing ->
+            Other
+
+
+type ContentTypeType
+    = Text
+    | Image
+    | Video
+    | Audio
+    | Application
+    | Other
+
+
 fileHash : String -> FileHash
 fileHash =
     FileHash
+
+
+fileHashToString : FileHash -> String
+fileHashToString (FileHash a) =
+    a
 
 
 {-| OpaqueVariants
 -}
 type ContentType
     = ContentType Int
+
+
+{-| What a content type looks like in a file url. Anything that writes one down, such as a
+channel export, needs to be able to read it back.
+-}
+contentTypeToInt : ContentType -> Int
+contentTypeToInt (ContentType a) =
+    a
 
 
 contentType : String -> ContentType

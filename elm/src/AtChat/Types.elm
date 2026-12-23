@@ -1,6 +1,7 @@
 module AtChat.Types exposing (UiId(..))
 
-{-| The at-chat app's elements.
+{-| The at-chat app's elements. Messages are named by their number in the conversation that is
+open (a channel, a DM or a thread).
 -}
 
 
@@ -16,6 +17,18 @@ type UiId
     | OlderMessagesButton
     | MessageInput
     | SendButton
+    | CancelButton
     | SidebarViewport
     | MessagesViewport
     | MessageLink
+      -- A message's name and time: shows its buttons.
+    | MessageButton Int
+    | ReplyButton
+    | ThreadButton Int
+    | EditButton
+    | DeleteButton
+    | QuickReaction Int
+      -- A message's reaction, by its place in the message's list of them.
+    | ReactionButton Int Int
+      -- An attached picture, by its message and file number.
+    | PictureButton Int Int

@@ -10,6 +10,7 @@ unless its module exposes a `modelTree<Type>` that says how to show it.
 
 import AsciiCollab
 import AsciiCollab.Types
+import AtChat
 import AtChat.Types
 import Blogs
 import Blogs.Types
@@ -928,7 +929,7 @@ args_AsciiCollab_Types_UserId put value i =
 
 
 tree_AtChat_Model put value =
-    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar" ] (field_AtChat_Model put value)
+    ModelTree.record [ "connection", "clientId", "sessionCookie", "nextSeq", "unacked", "lastSent", "now", "state", "email", "code", "name", "draft", "showingSidebar", "lastTypingSent", "pictures", "pictureCounter" ] (field_AtChat_Model put value)
 
 
 field_AtChat_Model put value i =
@@ -969,8 +970,56 @@ field_AtChat_Model put value i =
         11 ->
             ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | draft = x })) value.draft
 
-        _ ->
+        12 ->
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | showingSidebar = x })) value.showingSidebar
+
+        13 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | lastTypingSent = x })) value.lastTypingSent
+
+        14 ->
+            ModelTree.seqDict ModelTree.string (\put1 value1 -> ModelTree.fields [ ( "number", \() -> ModelTree.int (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | number = x1 })) value1.number ), ( "state", \() -> tree_AtChat_PictureState (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | state = x1 })) value1.state ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | pictures = x })) value.pictures
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | pictureCounter = x })) value.pictureCounter
+
+
+tree_AtChat_PictureState put value =
+    case value of
+        AtChat.PictureLoading ->
+            ModelTree.variant "PictureLoading" 0 (args_AtChat_PictureState put value) names_AtChat_PictureState (choose_AtChat_PictureState put)
+
+        AtChat.PictureLoaded _ ->
+            ModelTree.variant "PictureLoaded" 1 (args_AtChat_PictureState put value) names_AtChat_PictureState (choose_AtChat_PictureState put)
+
+        AtChat.PictureFailed ->
+            ModelTree.variant "PictureFailed" 0 (args_AtChat_PictureState put value) names_AtChat_PictureState (choose_AtChat_PictureState put)
+
+
+args_AtChat_PictureState put value i =
+    case value of
+        AtChat.PictureLoading ->
+            ModelTree.noChild i
+
+        AtChat.PictureLoaded a0 ->
+            ModelTree.largeData tree_WebViewer_Picture_Picture (ModelTree.Put (\new -> ModelTree.apply put (AtChat.PictureLoaded new))) a0
+
+        AtChat.PictureFailed ->
+            ModelTree.noChild i
+
+
+names_AtChat_PictureState =
+    [ "PictureLoading"
+    , "PictureFailed"
+    ]
+
+
+choose_AtChat_PictureState put i =
+    case i of
+        0 ->
+            ModelTree.apply put AtChat.PictureLoading
+
+        _ ->
+            ModelTree.apply put AtChat.PictureFailed
 
 
 tree_AtChat_Types_UiId put value =
@@ -1008,6 +1057,9 @@ tree_AtChat_Types_UiId put value =
         AtChat.Types.SendButton ->
             ModelTree.variant "SendButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
+        AtChat.Types.CancelButton ->
+            ModelTree.variant "CancelButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
         AtChat.Types.SidebarViewport ->
             ModelTree.variant "SidebarViewport" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
@@ -1016,6 +1068,30 @@ tree_AtChat_Types_UiId put value =
 
         AtChat.Types.MessageLink ->
             ModelTree.variant "MessageLink" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.MessageButton _ ->
+            ModelTree.variant "MessageButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.ReplyButton ->
+            ModelTree.variant "ReplyButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.ThreadButton _ ->
+            ModelTree.variant "ThreadButton" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.EditButton ->
+            ModelTree.variant "EditButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.DeleteButton ->
+            ModelTree.variant "DeleteButton" 0 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.QuickReaction _ ->
+            ModelTree.variant "QuickReaction" 1 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.ReactionButton _ _ ->
+            ModelTree.variant "ReactionButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
+
+        AtChat.Types.PictureButton _ _ ->
+            ModelTree.variant "PictureButton" 2 (args_AtChat_Types_UiId put value) names_AtChat_Types_UiId (choose_AtChat_Types_UiId put)
 
 
 args_AtChat_Types_UiId put value i =
@@ -1058,6 +1134,9 @@ args_AtChat_Types_UiId put value i =
         AtChat.Types.SendButton ->
             ModelTree.noChild i
 
+        AtChat.Types.CancelButton ->
+            ModelTree.noChild i
+
         AtChat.Types.SidebarViewport ->
             ModelTree.noChild i
 
@@ -1066,6 +1145,40 @@ args_AtChat_Types_UiId put value i =
 
         AtChat.Types.MessageLink ->
             ModelTree.noChild i
+
+        AtChat.Types.MessageButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.MessageButton new))) a0
+
+        AtChat.Types.ReplyButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.ThreadButton a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ThreadButton new))) a0
+
+        AtChat.Types.EditButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.DeleteButton ->
+            ModelTree.noChild i
+
+        AtChat.Types.QuickReaction a0 ->
+            ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.QuickReaction new))) a0
+
+        AtChat.Types.ReactionButton a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ReactionButton new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.ReactionButton a0 new))) a1
+
+        AtChat.Types.PictureButton a0 a1 ->
+            case i of
+                0 ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.PictureButton new a1))) a0
+
+                _ ->
+                    ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (AtChat.Types.PictureButton a0 new))) a1
 
 
 names_AtChat_Types_UiId =
@@ -1078,9 +1191,13 @@ names_AtChat_Types_UiId =
     , "OlderMessagesButton"
     , "MessageInput"
     , "SendButton"
+    , "CancelButton"
     , "SidebarViewport"
     , "MessagesViewport"
     , "MessageLink"
+    , "ReplyButton"
+    , "EditButton"
+    , "DeleteButton"
     ]
 
 
@@ -1114,13 +1231,25 @@ choose_AtChat_Types_UiId put i =
             ModelTree.apply put AtChat.Types.SendButton
 
         9 ->
-            ModelTree.apply put AtChat.Types.SidebarViewport
+            ModelTree.apply put AtChat.Types.CancelButton
 
         10 ->
+            ModelTree.apply put AtChat.Types.SidebarViewport
+
+        11 ->
             ModelTree.apply put AtChat.Types.MessagesViewport
 
-        _ ->
+        12 ->
             ModelTree.apply put AtChat.Types.MessageLink
+
+        13 ->
+            ModelTree.apply put AtChat.Types.ReplyButton
+
+        14 ->
+            ModelTree.apply put AtChat.Types.EditButton
+
+        _ ->
+            ModelTree.apply put AtChat.Types.DeleteButton
 
 
 tree_Blogs_Blog put value =

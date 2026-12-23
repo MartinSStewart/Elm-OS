@@ -118,6 +118,7 @@ module Ui exposing
     , view
     , viewport
     , viewport2
+    , viewportScroll
     , windowBorderAndFill
     , withOutlineColor
     )
@@ -826,6 +827,23 @@ scrollViewportTo id pixels model =
             Units.ui (negate (toFloat (max 0 pixels)))
     in
     insertElement id (ViewportState { viewportModel | offset = offset, target = offset, momentum = 0 }) model
+
+
+{-| How far the viewport `id` in `element` is scrolled down from the top of its content, and
+how far down it can scroll, in UI pixels. For apps whose content grows while it is shown (a
+chat): compare it before and after to keep the same part in view, or to stay at the bottom.
+-}
+viewportScroll : id -> Element id -> Model id -> Maybe { scrolled : Float, maxScroll : Float }
+viewportScroll id element model =
+    case findElement id element of
+        Just (Viewport data child) ->
+            Just
+                { scrolled = negate (Quantity.unwrap (shownViewport data child model).offset)
+                , maxScroll = Quantity.unwrap (maxScroll data.viewportHeight (sizeHelper child))
+                }
+
+        _ ->
+            Nothing
 
 
 {-| A viewport's state, its offset kept inside its content as it is now: content that got

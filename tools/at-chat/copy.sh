@@ -34,7 +34,11 @@ PersonName.toString PersonName.fromString GuildName.toString ChannelName.toStrin
 String.Nonempty.fromString String.Nonempty.toString
 MessageArray.toList MessageArray.length
 Url.toString DmChannel.frontendInit CustomEmoji.idToString
-VisibleMessages.PageBefore UserSession.PreviouslyLastViewedMessage"
+VisibleMessages.PageBefore UserSession.PreviouslyLastViewedMessage
+LocalState.previouslyLastViewedThreadMessage
+FileStatus.contentTypeType FileStatus.contentTypeToInt FileStatus.fileHashToString
+FileStatus.hasThumbnailImage FileName.toString
+NonemptySet.toSeqSet NonemptyDict.toSeqDict Thread.frontendInit"
 HAND_WRITTEN="Types.elm EmailAddress.elm Effect/Time.elm"
 
 HERE=$(cd "$(dirname "$0")" && pwd)

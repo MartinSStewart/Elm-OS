@@ -89,6 +89,7 @@ module AtChat.LocalState exposing
     , onlyNewMessageIsUnread
     , ownMessageIsReadFrontend
     , previouslyLastViewedMessage
+    , previouslyLastViewedThreadMessage
     , removeReactionEmojiFrontend
     , removeReactionEmojiFrontendHelper
     , repliedToUserIdFrontend
@@ -1773,5 +1774,16 @@ divider belongs above everything rather than nowhere.
 previouslyLastViewedMessage : AnyGuildOrDmId -> LocalState -> PreviouslyLastViewedMessage ChannelMessageId
 previouslyLastViewedMessage guildOrDmId local =
     SeqDict.get guildOrDmId local.localUser.user.lastViewedMessage
+        |> Maybe.withDefault (Id.fromInt -1)
+        |> PreviouslyLastViewedMessage
+
+
+previouslyLastViewedThreadMessage :
+    AnyGuildOrDmId
+    -> Id ChannelMessageId
+    -> LocalState
+    -> PreviouslyLastViewedMessage ThreadMessageId
+previouslyLastViewedThreadMessage guildOrDmId threadId local =
+    SeqDict.get ( guildOrDmId, threadId ) local.localUser.user.lastViewedThreadMessage
         |> Maybe.withDefault (Id.fromInt -1)
         |> PreviouslyLastViewedMessage

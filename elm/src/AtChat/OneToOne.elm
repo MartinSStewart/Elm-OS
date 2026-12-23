@@ -6,6 +6,7 @@ module AtChat.OneToOne exposing
     , insert
     , removeFirst
     , removeSecond
+    , second
     )
 
 import SeqDict exposing (SeqDict)
@@ -122,6 +123,23 @@ is not found, return `Nothing`.
 first : keyB -> OneToOne a keyB -> Maybe a
 first b (OneToOne _ secondToFirst) =
     SeqDict.get b secondToFirst
+
+
+{-| Extract the second value associated with a first value. If the first value
+is not found, return `Nothing`.
+
+    animalNamesToNumbers : OneToOne String Int
+    animalNamesToNumbers =
+        fromList [ ( "Tom", 1 ), ( "Jerry", 2 ) ]
+
+    second "Tom" animalNamesToNumbers --> Just 1
+    second "Jerry" animalNamesToNumbers --> Just 2
+    second "Quacker" animalNamesToNumbers --> Nothing
+
+-}
+second : keyA -> OneToOne keyA b -> Maybe b
+second a (OneToOne firstToSecond _) =
+    SeqDict.get a firstToSecond
 
 
 {-| Convert an association list into a one-to-one mapping.
