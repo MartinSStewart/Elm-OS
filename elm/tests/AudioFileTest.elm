@@ -6,6 +6,7 @@ import AudioMix
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
+import ClipMp4
 import Duration
 import Expect
 import LargeData
@@ -43,6 +44,12 @@ suite =
                     |> Result.map AudioFile.duration
                     |> Expect.err
             )
+        , Test.test "the AAC sound of an MP4 file plays with the samples ffmpeg decodes it to"
+            (\_ ->
+                AudioFile.fromBytes (LargeData.set ClipMp4.bytes)
+                    |> Result.map (\file -> playAt 16000 0 15001 file |> pick [ 1500, 1501, 1510, 5000, 9001, 15000 ])
+                    |> expectNear [ 3883, 3811, -654, 36, -725, 73 ]
+            )
         ]
 
 
@@ -50,7 +57,12 @@ suite =
 audio process plays it: the description goes there as bytes.
 -}
 play : Float -> Int -> AudioFile -> List Int
-play startMs count file =
+play =
+    playAt 8000
+
+
+playAt : Int -> Float -> Int -> AudioFile -> List Int
+playAt sampleRate startMs count file =
     let
         ( voices, _ ) =
             Audio.voices
@@ -64,7 +76,7 @@ play startMs count file =
         Just graph ->
             AudioMix.init
                 |> AudioMix.setGraph graph []
-                |> AudioMix.mix { startMs = 1800000000000, frames = count, sampleRate = 8000 }
+                |> AudioMix.mix { startMs = 1800000000000, frames = count, sampleRate = sampleRate }
                 |> Tuple.first
                 |> Bytes.Decode.decode (Bytes.Decode.loop ( count, [] ) leftSamples)
                 |> Maybe.withDefault []

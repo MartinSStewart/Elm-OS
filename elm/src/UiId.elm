@@ -40,6 +40,7 @@ import Spreadsheet.Types
 import Syncthing.Types
 import TicTacToe.Types
 import VectorEditor.Types
+import Videos.Types
 import Weather.Types
 import WebViewer.Types
 import Wikipedia.Types
@@ -91,6 +92,7 @@ type UiId
     | Spreadsheet Spreadsheet.Types.UiId
     | Syncthing Syncthing.Types.UiId
     | AtChat AtChat.Types.UiId
+    | Videos Videos.Types.UiId
       -- A picture that can be saved, and its Save button, by the address it is shown from
       -- A web picture, which a click zooms, and its Save button (SavedPictures.saveable).
     | SaveablePicture { address : String, description : String }
@@ -139,6 +141,7 @@ type App
     | SpreadsheetApp
     | SyncthingApp
     | AtChatApp
+    | VideosApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

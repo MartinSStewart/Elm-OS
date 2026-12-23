@@ -10,7 +10,7 @@
 # it can't run commands it is given.
 set -eu
 root=$1
-allowed='/init /usr/lib/elmos/elm /usr/bin/elmos-gpu /usr/sbin/wpa_supplicant'
+allowed='/init /usr/lib/elmos/elm /usr/bin/elmos-gpu /usr/bin/elmos-video /usr/sbin/wpa_supplicant'
 bad=$(
   cd "$root"
   find . -type f | sed 's|^\.||' | while read -r f; do

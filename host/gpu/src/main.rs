@@ -17,7 +17,9 @@
 //!   stdin  <- frames: first the writes into the textures since the last frame (u32
 //!             count, then for each u32 texture, 0 the atlas or 1 the image texture,
 //!             left, top, width, height and that many pixels, a byte each in the atlas
-//!             and RGBA in the image texture: common/src/images.rs), then the scenes
+//!             and RGBA in the image texture: common/src/images.rs), then the picture each
+//!             video shows (u32 count, then common/src/video.rs Shown; the pictures themselves
+//!             are in memory shared with /init), then the scenes
 //!             (init/src/gpu.rs):
 //!             each triangle a Tri (common/src/atlas.rs), with x, y, u, v for each
 //!             corner, an 0xRRGGBBAA colour as Elm sends them, its flags (bilinear,
@@ -45,6 +47,7 @@ use common::atlas::{Tri, ATLAS_H, ATLAS_W};
 use common::images::{Texture, IMAGES_H, IMAGES_W};
 use common::cursor::{Picture, PLANE as CURSOR_PLANE};
 use common::drm;
+use common::video::{Colors, Shared, Shown};
 use ffi::*;
 use std::collections::HashMap;
 use std::ffi::{c_void, CStr, CString};
@@ -154,6 +157,157 @@ void main() {
 }
 ";
 
+/// For the triangles that show a video (`Tri::VIDEO`): v_uv goes from 0 to 1 across and down
+/// the picture. Its planes are textures of their own, blended bilinearly by the GPU.
+const VIDEO_FS: &str = "#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D luma;
+uniform sampler2D cb;
+uniform sampler2D cr;
+uniform float black;
+uniform float y_factor;
+uniform vec4 factors; // Cr in red, Cb in green, Cr in green, Cb in blue
+varying vec2 v_uv;
+varying vec4 v_col;
+void main() {
+    float y = (texture2D(luma, v_uv).r - black) * y_factor;
+    float b = texture2D(cb, v_uv).r - 128.0 / 255.0;
+    float r = texture2D(cr, v_uv).r - 128.0 / 255.0;
+    gl_FragColor = v_col * vec4(clamp(vec3(y + factors.x * r, y + factors.y * b + factors.z * r, y + factors.w * b), 0.0, 1.0), 1.0);
+}
+";
+
+/// The program with this fragment shader, its attributes where `Vertex`'s fields are.
+unsafe fn link(fragment: &str) -> GLuint {
+    let prog = glCreateProgram();
+    glAttachShader(prog, compile(GL_VERTEX_SHADER, VS));
+    glAttachShader(prog, compile(GL_FRAGMENT_SHADER, fragment));
+    for (i, name) in [c"pos", c"uv", c"col", c"lin", c"tile"].iter().enumerate() {
+        glBindAttribLocation(prog, i as GLuint, name.as_ptr());
+    }
+    glLinkProgram(prog);
+    prog
+}
+
+/// The textures with a video's picture: Y, Cb and Cr.
+struct VideoTextures {
+    planes: [GLuint; 3],
+    /// What is in them.
+    shown: Shown,
+}
+
+/// The program that draws videos, and the picture of each that is on the screen.
+struct VideoDrawer {
+    program: GLuint,
+    screen: GLint,
+    black: GLint,
+    y_factor: GLint,
+    factors: GLint,
+    /// By the video's place in the frame's list.
+    videos: Vec<VideoTextures>,
+    /// The memory of each video that is in `videos`, by `Shown::memory`.
+    memory: HashMap<u32, Shared>,
+}
+
+impl VideoDrawer {
+    unsafe fn new() -> VideoDrawer {
+        let program = link(VIDEO_FS);
+        glUseProgram(program);
+        for (i, name) in [c"luma", c"cb", c"cr"].iter().enumerate() {
+            glUniform1i(glGetUniformLocation(program, name.as_ptr()), VIDEO_UNIT as i32 + i as i32);
+        }
+        let place = |name: &CStr| glGetUniformLocation(program, name.as_ptr());
+        VideoDrawer {
+            program,
+            screen: place(c"screen"),
+            black: place(c"black"),
+            y_factor: place(c"y_factor"),
+            factors: place(c"factors"),
+            videos: Vec::new(),
+            memory: HashMap::new(),
+        }
+    }
+
+    /// Copies the pictures of this frame's videos that aren't in their textures yet.
+    unsafe fn update(&mut self, shown: &[Shown]) {
+        while self.videos.len() < shown.len() {
+            let mut planes = [0; 3];
+            glGenTextures(3, planes.as_mut_ptr());
+            for (i, &plane) in planes.iter().enumerate() {
+                glActiveTexture(GL_TEXTURE0 + VIDEO_UNIT + i as GLenum);
+                glBindTexture(GL_TEXTURE_2D, plane);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            }
+            self.videos.push(VideoTextures { planes, shown: Shown::default() });
+        }
+        for gone in self.videos.drain(shown.len()..) {
+            glDeleteTextures(3, gone.planes.as_ptr());
+        }
+        self.memory.retain(|memory, _| shown.iter().any(|s| s.memory == *memory));
+        for (video, &new) in self.videos.iter_mut().zip(shown) {
+            let old = video.shown;
+            video.shown = new;
+            if !new.is_valid() || (new.memory, new.stamp) == (old.memory, old.stamp) {
+                continue;
+            }
+            if !self.memory.contains_key(&new.memory) {
+                // /init's descriptor, opened again as ours.
+                let path = format!("/proc/{}/fd/{}", libc::getppid(), new.fd);
+                match File::open(&path).ok().and_then(|f| Shared::map(f.as_raw_fd(), false)) {
+                    Some(shared) => {
+                        self.memory.insert(new.memory, shared);
+                    }
+                    None => {
+                        // Closed since, or so it should be.
+                        eprintln!("[gpu] couldn't open a video's pictures ({path})");
+                        video.shown = Shown::default();
+                        continue;
+                    }
+                }
+            }
+            let (w, h) = (new.w as usize, new.h as usize);
+            let chroma = (w / 2) * (h / 2);
+            let picture = self.memory[&new.memory].slot(new.slot as usize, w * h + 2 * chroma);
+            let same_size = (old.w, old.h) == (new.w, new.h);
+            for (i, (w, h, at)) in [(w, h, 0), (w / 2, h / 2, w * h), (w / 2, h / 2, w * h + chroma)].into_iter().enumerate() {
+                glActiveTexture(GL_TEXTURE0 + VIDEO_UNIT + i as GLenum);
+                glBindTexture(GL_TEXTURE_2D, video.planes[i]);
+                let (w, h, data) = (w as i32, h as i32, picture[at..].as_ptr() as *const c_void);
+                if same_size {
+                    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_LUMINANCE, GL_UNSIGNED_BYTE, data);
+                } else {
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_LUMINANCE as i32, w, h, 0, GL_LUMINANCE, GL_UNSIGNED_BYTE, data);
+                }
+            }
+        }
+        glActiveTexture(GL_TEXTURE0);
+    }
+
+    /// Makes this video what triangles are drawn with. False if it has no picture.
+    unsafe fn select(&self, index: usize, width: u32, height: u32) -> bool {
+        let Some(video) = self.videos.get(index).filter(|v| v.shown.is_valid()) else { return false };
+        for (i, &plane) in video.planes.iter().enumerate() {
+            glActiveTexture(GL_TEXTURE0 + VIDEO_UNIT + i as GLenum);
+            glBindTexture(GL_TEXTURE_2D, plane);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glUseProgram(self.program);
+        glUniform2f(self.screen, width as f32, height as f32);
+        let colors: Colors = video.shown.colors;
+        let [y, a, b, c, d] = colors.factors();
+        glUniform1f(self.black, colors.black());
+        glUniform1f(self.y_factor, y);
+        glUniform4f(self.factors, a, b, c, d);
+        true
+    }
+}
+
 unsafe fn compile(kind: GLenum, src: &str) -> GLuint {
     let s = glCreateShader(kind);
     let c = CString::new(src).unwrap();
@@ -169,6 +323,9 @@ unsafe fn compile(kind: GLenum, src: &str) -> GLuint {
     }
     s
 }
+
+/// The texture units of a video's planes: this one and the two after it.
+const VIDEO_UNIT: GLenum = 2;
 
 unsafe fn gl_string(name: GLenum) -> String {
     let p = glGetString(name);
@@ -383,10 +540,11 @@ fn read_u32(input: &mut File) -> Option<u32> {
 }
 
 /// Reads one frame from /init: the writes into the textures, which it makes right away
-/// (the atlas is bound to unit 0, the image texture to unit 1), then the number of scenes, and for
+/// (the atlas is bound to unit 0, the image texture to unit 1), then the number of videos and what each
+/// shows, then the number of scenes, and for
 /// each the display's connector id, a count, and that many triangles. None when /init
 /// is gone.
-fn read_frame(input: &mut File, scenes: &mut Vec<(u32, Vec<Tri>)>, pixels: &mut Vec<u8>) -> Option<()> {
+fn read_frame(input: &mut File, scenes: &mut Vec<(u32, Vec<Tri>)>, videos: &mut Vec<Shown>, pixels: &mut Vec<u8>) -> Option<()> {
     let writes = read_u32(input)?;
     for _ in 0..writes {
         let texture = Texture::from_id(read_u32(input)?).unwrap_or_else(|| die("write into no texture"));
@@ -418,6 +576,16 @@ fn read_frame(input: &mut File, scenes: &mut Vec<(u32, Vec<Tri>)>, pixels: &mut 
             );
             glActiveTexture(GL_TEXTURE0);
         }
+    }
+    let count = read_u32(input)? as usize;
+    if count > 256 {
+        die("absurd video count");
+    }
+    videos.clear();
+    for _ in 0..count {
+        let mut shown = [0u8; Shown::BYTES];
+        input.read_exact(&mut shown).ok()?;
+        videos.push(Shown::from_bytes(&shown));
     }
     let count = read_u32(input)? as usize;
     if count > 64 {
@@ -606,13 +774,8 @@ fn main() {
             die("no GPU driver, only software GL");
         }
 
-        let prog = glCreateProgram();
-        glAttachShader(prog, compile(GL_VERTEX_SHADER, VS));
-        glAttachShader(prog, compile(GL_FRAGMENT_SHADER, FS));
-        for (i, name) in [c"pos", c"uv", c"col", c"lin", c"tile"].iter().enumerate() {
-            glBindAttribLocation(prog, i as GLuint, name.as_ptr());
-        }
-        glLinkProgram(prog);
+        let mut video_drawer = VideoDrawer::new();
+        let prog = link(FS);
         glUseProgram(prog);
         let screen_uniform = glGetUniformLocation(prog, c"screen".as_ptr());
         glUniform1i(glGetUniformLocation(prog, c"atlas".as_ptr()), 0);
@@ -801,11 +964,15 @@ fn main() {
         // SAFETY: /init's pipe is our stdin.
         let mut input = File::from_raw_fd(0);
         let mut scenes: Vec<(u32, Vec<Tri>)> = Vec::new();
+        let mut videos: Vec<Shown> = Vec::new();
         let mut verts: Vec<Vertex> = Vec::new();
+        // Vertices drawn one after another with the same program: which video they show (None for
+        // the atlas and the image texture), and where they end in `verts`.
+        let mut runs: Vec<(Option<usize>, usize)> = Vec::new();
         let mut pixels: Vec<u8> = Vec::new();
         let mut stdout = std::io::stdout();
         'frames: loop {
-            if read_frame(&mut input, &mut scenes, &mut pixels).is_none() {
+            if read_frame(&mut input, &mut scenes, &mut videos, &mut pixels).is_none() {
                 break; // /init went away
             }
             // Frames can arrive faster than the screen refreshes (a touchpad reports
@@ -813,7 +980,7 @@ fn main() {
             // Draw only the newest, or the backlog in the pipe makes the screen lag.
             // Each frame skipped is reported as "d", so /init knows it is done with it.
             while has_more(&input) {
-                if read_frame(&mut input, &mut scenes, &mut pixels).is_none() {
+                if read_frame(&mut input, &mut scenes, &mut videos, &mut pixels).is_none() {
                     break 'frames;
                 }
                 let _ = writeln!(stdout, "d");
@@ -822,11 +989,13 @@ fn main() {
             // Each display in turn; a display with no scene is drawn black. The flips
             // all go in before we wait for any, so the displays change together.
             timer.begin();
+            video_drawer.update(&videos);
             let mut gpu_ns = -1;
             let mut pending = 0;
             let mut next_bos = Vec::with_capacity(heads.len());
             for (i, head) in heads.iter().enumerate() {
                 verts.clear();
+                runs.clear();
                 for (_, tris) in scenes.iter().filter(|(d, _)| *d == head.out.connector) {
                     for t in tris {
                         let rgba = t.rgba.to_be_bytes();
@@ -841,10 +1010,15 @@ fn main() {
                                 tile: t.tile.map(|n| n as f32),
                             });
                         }
+                        match runs.last_mut() {
+                            Some((video, end)) if *video == t.video() => *end = verts.len(),
+                            _ => runs.push((t.video(), verts.len())),
+                        }
                     }
                 }
                 eglMakeCurrent(dpy, head.surf, head.surf, ctx);
                 glViewport(0, 0, head.out.w() as i32, head.out.h() as i32);
+                glUseProgram(prog);
                 glUniform2f(screen_uniform, head.out.w() as f32, head.out.h() as f32);
                 glClear(GL_COLOR_BUFFER_BIT);
                 glBufferData(
@@ -853,7 +1027,20 @@ fn main() {
                     verts.as_ptr() as *const c_void,
                     GL_STREAM_DRAW,
                 );
-                glDrawArrays(GL_TRIANGLES, 0, verts.len() as i32);
+                let mut start = 0;
+                for &(video, end) in &runs {
+                    let ready = match video {
+                        Some(index) => video_drawer.select(index, head.out.w(), head.out.h()),
+                        None => {
+                            glUseProgram(prog);
+                            true
+                        }
+                    };
+                    if ready {
+                        glDrawArrays(GL_TRIANGLES, start as i32, (end - start) as i32);
+                    }
+                    start = end;
+                }
                 if i + 1 == heads.len() {
                     gpu_ns = timer.end();
                 }

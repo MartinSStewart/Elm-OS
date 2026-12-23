@@ -348,6 +348,7 @@ request id dates =
             [ ( "User-Agent", "ElmOS/0.1 (https://github.com/MartinSStewart/Elm-OS)" ) ]
         , body = Effect.noBody
         , timeoutMs = Just (Duration.seconds 30)
+        , maxBytes = Nothing
         }
 
 

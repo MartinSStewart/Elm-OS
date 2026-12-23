@@ -41,7 +41,7 @@ sends. Pictures are PNG, JPEG and WebP (Png.elm, Jpeg.elm, WebP.elm), fetched on
 address once, however often the page shows it), decoded in a worker process
 (Workers.elm), as that takes a while, and kept as LargeData.
 
-A link to an MP3 file gets a player: the file stays on the disk, and the audio process
+A link to an MP3 or M4A file gets a player (one to a video opens in the Videos app): the file stays on the disk, and the audio process
 decodes it as it plays (AudioFile.elm).
 
 -}
@@ -67,6 +67,7 @@ import Time
 import Ui
 import UiId exposing (UiId)
 import Units
+import VideoFile
 import WebViewer.Page
 import WebViewer.Picture
 import WebViewer.Types
@@ -185,6 +186,8 @@ type OutMsg
       Load RequestId String
     | -- Put this address in the box.
       ShowAddress String
+    | -- Show the video at this address in the Videos app.
+      OpenVideo String
 
 
 onAppOpen : App.Event WebViewer.Types.UiId -> Model -> ( Model, OutMsg )
@@ -511,7 +514,11 @@ go : Maybe Time.Posix -> String -> Model -> ( Model, OutMsg )
 go now typed model =
     case normaliseUrl typed of
         Just url ->
-            load url { model | back = remember now model model.back, forward = [] }
+            if VideoFile.isVideoAddress url then
+                ( model, OpenVideo url )
+
+            else
+                load url { model | back = remember now model model.back, forward = [] }
 
         Nothing ->
             ( model, NoOutMsg )

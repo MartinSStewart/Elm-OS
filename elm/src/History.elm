@@ -411,6 +411,7 @@ commitsRequest token id count start =
         , headers = githubHeaders token
         , body = Effect.noBody
         , timeoutMs = Just (Duration.seconds 30)
+        , maxBytes = Nothing
         }
 
 
@@ -499,6 +500,7 @@ fetchDetail token sha model =
             , headers = githubHeaders token
             , body = Effect.noBody
             , timeoutMs = Just (Duration.seconds 30)
+            , maxBytes = Nothing
             }
       ]
     )
@@ -588,6 +590,7 @@ fetchBases request model =
                     , headers = []
                     , body = Effect.noBody
                     , timeoutMs = Just (Duration.seconds 30)
+                    , maxBytes = Nothing
                     }
             )
             request.uncommitted
@@ -674,6 +677,7 @@ startCheckout token forStash sha model =
             , headers = githubHeaders token
             , body = Effect.noBody
             , timeoutMs = Just (Duration.seconds 30)
+            , maxBytes = Nothing
             }
       ]
     )
@@ -760,6 +764,7 @@ askFiles checkout model =
                 , headers = []
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)
+                , maxBytes = Nothing
                 }
         )
         asked

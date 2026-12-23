@@ -23,8 +23,8 @@ Not read: layers 1 and 2, and "free format" files, whose headers don't say their
 -}
 
 import Array exposing (Array)
+import Bits
 import Bitwise
-import ByteWords
 import Bytes exposing (Bytes)
 import Bytes.Decode
 import Bytes.Encode
@@ -698,7 +698,7 @@ next read (Decoder decoder) =
 
                         side : SideInfo
                         side =
-                            readSideInfo header (bitWords found.side)
+                            readSideInfo header (Bits.bitWords found.side)
 
                         start : Int
                         start =
@@ -706,7 +706,7 @@ next read (Decoder decoder) =
 
                         words : FlatArray Int
                         words =
-                            bitWords all
+                            Bits.bitWords all
 
                         spectra : List ( Spectrum, Spectrum )
                         spectra =
@@ -778,39 +778,6 @@ number i array =
     FlatArray.get i array |> Maybe.withDefault 0
 
 
-{-| Bytes as 16-bit words, the first byte the high one, for `peek`.
--}
-bitWords : Bytes -> FlatArray Int
-bitWords bytes =
-    let
-        words : FlatArray Int
-        words =
-            ByteWords.fromBytes bytes
-    in
-    FlatArray.initialize (2 * FlatArray.length words)
-        (\i ->
-            let
-                word : Int
-                word =
-                    Bitwise.shiftRightZfBy (16 * Bitwise.and i 1) (at (Bitwise.shiftRightBy 1 i) words)
-            in
-            256 * Bitwise.and 255 word + Bitwise.and 255 (Bitwise.shiftRightZfBy 8 word)
-        )
-
-
-{-| `n` bits (at most 16) from this bit on, the first the highest.
--}
-peek : FlatArray Int -> Int -> Int -> Int
-peek words pos n =
-    let
-        k : Int
-        k =
-            Bitwise.shiftRightBy 4 pos
-    in
-    Bitwise.and (Bitwise.shiftLeftBy n 1 - 1)
-        (Bitwise.shiftRightZfBy (32 - Bitwise.and pos 15 - n) (at k words * 65536 + at (k + 1) words))
-
-
 
 -- SIDE INFORMATION
 
@@ -875,17 +842,17 @@ readSideInfo header words =
                 let
                     first : Part
                     first =
-                        part (partsAt + 59 * header.channels * i) (i * peek words shareAt 4)
+                        part (partsAt + 59 * header.channels * i) (i * Bits.peek words shareAt 4)
                 in
                 ( first
                 , if mono then
                     first
 
                   else
-                    part (partsAt + 59 * (2 * i + 1)) (i * peek words (shareAt + 4) 4)
+                    part (partsAt + 59 * (2 * i + 1)) (i * Bits.peek words (shareAt + 4) 4)
                 )
         in
-        { mainDataBegin = peek words 0 9, granules = [ granule 0, granule 1 ] }
+        { mainDataBegin = Bits.peek words 0 9, granules = [ granule 0, granule 1 ] }
 
     else
         let
@@ -897,7 +864,7 @@ readSideInfo header words =
             first =
                 part partsAt 0
         in
-        { mainDataBegin = peek words 0 8
+        { mainDataBegin = Bits.peek words 0 8
         , granules =
             [ ( first
               , if mono then
@@ -928,19 +895,19 @@ readPart header words pos shared =
 
         switched : Bool
         switched =
-            peek words rest 1 == 1
+            Bits.peek words rest 1 == 1
 
         blockType : Int
         blockType =
             if switched then
-                peek words (rest + 1) 2
+                Bits.peek words (rest + 1) 2
 
             else
                 0
 
         mixed : Bool
         mixed =
-            switched && blockType == 2 && peek words (rest + 3) 1 == 1
+            switched && blockType == 2 && Bits.peek words (rest + 3) 1 == 1
 
         end : Int
         end =
@@ -948,7 +915,7 @@ readPart header words pos shared =
 
         ( preflag, endFlags ) =
             if header.version == 1 then
-                ( peek words end 1 == 1, end + 1 )
+                ( Bits.peek words end 1 == 1, end + 1 )
 
             else
                 ( False, end )
@@ -957,18 +924,18 @@ readPart header words pos shared =
         regionStart band =
             List.sum (List.take band (bandWidths header.rate longBands))
     in
-    { bits = peek words pos 12
-    , bigValues = peek words (pos + 12) 9
-    , globalGain = peek words (pos + 21) 8
-    , scaleFactorCompress = peek words (pos + 29) compressBits
+    { bits = Bits.peek words pos 12
+    , bigValues = Bits.peek words (pos + 12) 9
+    , globalGain = Bits.peek words (pos + 21) 8
+    , scaleFactorCompress = Bits.peek words (pos + 29) compressBits
     , blockType = blockType
     , mixed = mixed
     , tables =
         if switched then
-            ( peek words (rest + 4) 5, peek words (rest + 9) 5, 0 )
+            ( Bits.peek words (rest + 4) 5, Bits.peek words (rest + 9) 5, 0 )
 
         else
-            ( peek words (rest + 1) 5, peek words (rest + 6) 5, peek words (rest + 11) 5 )
+            ( Bits.peek words (rest + 1) 5, Bits.peek words (rest + 6) 5, Bits.peek words (rest + 11) 5 )
     , regions =
         if switched then
             ( if header.rate == 8 then
@@ -990,18 +957,18 @@ readPart header words pos shared =
             let
                 first : Int
                 first =
-                    peek words (rest + 16) 4 + 1
+                    Bits.peek words (rest + 16) 4 + 1
             in
-            ( regionStart first, regionStart (first + peek words (rest + 20) 3 + 1) )
+            ( regionStart first, regionStart (first + Bits.peek words (rest + 20) 3 + 1) )
     , subblockGain =
         if switched then
-            ( peek words (rest + 14) 3, peek words (rest + 17) 3, peek words (rest + 20) 3 )
+            ( Bits.peek words (rest + 14) 3, Bits.peek words (rest + 17) 3, Bits.peek words (rest + 20) 3 )
 
         else
             ( 0, 0, 0 )
     , preflag = preflag
-    , scaleFactorStep = 2 + 2 * peek words endFlags 1
-    , countTable = peek words (endFlags + 1) 1
+    , scaleFactorStep = 2 + 2 * Bits.peek words endFlags 1
+    , countTable = Bits.peek words (endFlags + 1) 1
     , shared = shared
     }
 
@@ -1128,7 +1095,7 @@ readScaleFactors header intensityRight part words before pos =
                     else
                         read (( count - 1, bits ) :: rest)
                             (place + bits)
-                            (peek words place bits :: factors)
+                            (Bits.peek words place bits :: factors)
                             ((Bitwise.shiftLeftBy bits 1 - 1) :: largest)
 
                 [] ->
@@ -1416,7 +1383,7 @@ type alias Lines =
 
 {-| The big values, two lines to a code, up to line `end`.
 -}
-readPairs : FlatArray Int -> CodeTable -> Int -> Int -> Lines -> Lines
+readPairs : FlatArray Int -> Bits.CodeTable -> Int -> Int -> Lines -> Lines
 readPairs words table escape end state =
     if state.index >= end then
         state
@@ -1437,7 +1404,7 @@ readPairs words table escape end state =
         let
             entry : Int
             entry =
-                lookUp words table state.pos
+                Bits.lookUp words table state.pos
 
             firstAt : Int
             firstAt =
@@ -1445,11 +1412,11 @@ readPairs words table escape end state =
 
             first : Int
             first =
-                Bitwise.shiftRightBy 9 entry
+                Bitwise.shiftRightBy 10 entry
 
             second : Int
             second =
-                Bitwise.and 15 (Bitwise.shiftRightBy 5 entry)
+                Bitwise.and 31 (Bitwise.shiftRightBy 5 entry)
 
             secondAt : Int
             secondAt =
@@ -1493,12 +1460,12 @@ readValue words escape value pos gain =
             size : Float
             size =
                 if value == 15 && escape > 0 then
-                    gain * toFloat (15 + peek words pos escape) ^ (4 / 3)
+                    gain * toFloat (15 + Bits.peek words pos escape) ^ (4 / 3)
 
                 else
                     gain * number value powers
         in
-        if peek words (valueEnd escape value pos - 1) 1 == 1 then
+        if Bits.peek words (valueEnd escape value pos - 1) 1 == 1 then
             -size
 
         else
@@ -1521,10 +1488,10 @@ readQuads words countTable end state =
         entry : Int
         entry =
             if countTable == 1 then
-                4 + 32 * (15 - peek words state.pos 4)
+                4 + 32 * (15 - Bits.peek words state.pos 4)
 
             else
-                at (peek words state.pos 6) quadCodes
+                at (Bits.peek words state.pos 6) quadCodes
 
         value : Int
         value =
@@ -1559,7 +1526,7 @@ readQuads words countTable end state =
                         , index = ready.index + 1
                         , left = ready.left - 1
                         , lines =
-                            (if peek words ready.pos 1 == 1 then
+                            (if Bits.peek words ready.pos 1 == 1 then
                                 -ready.gain
 
                              else
@@ -2943,118 +2910,9 @@ halfWindow =
 -- CODES
 
 
-{-| A table of Huffman codes. The codes, as 19-bit numbers (filled up with zeros at the end),
-in order in `starts`; for each, `length + 32 * value` in `entries`; and in `fast`, for each
-9 bits, the entry of the code they start with, or 0 when it is longer.
--}
-type alias CodeTable =
-    { starts : FlatArray Int, entries : FlatArray Int, fast : FlatArray Int }
-
-
-longestCode : Int
-longestCode =
-    19
-
-
-fastBits : Int
-fastBits =
-    9
-
-
-lookUp : FlatArray Int -> CodeTable -> Int -> Int
-lookUp words table pos =
-    let
-        fast : Int
-        fast =
-            at (peek words pos fastBits) table.fast
-    in
-    if fast > 0 then
-        fast
-
-    else
-        at (findCode table.starts (1024 * peek words pos fastBits + peek words (pos + fastBits) 10) 0 (FlatArray.length table.starts)) table.entries
-
-
-{-| The last code (from `low` up to before `high`) not after this one.
--}
-findCode : FlatArray Int -> Int -> Int -> Int -> Int
-findCode starts code low high =
-    if high - low <= 1 then
-        low
-
-    else
-        let
-            middle : Int
-            middle =
-                (low + high) // 2
-        in
-        if at middle starts <= code then
-            findCode starts code middle high
-
-        else
-            findCode starts code low middle
-
-
-{-| The codes `text` has: for each, in order, its length (a digit in base 32) and its value
-(two in base 16). Every bit string starts with one of a table's codes, so the lengths alone
-give the codes.
--}
-makeTable : String -> CodeTable
-makeTable text =
-    let
-        digit : Char -> Int
-        digit char =
-            if Char.isDigit char then
-                Char.toCode char - 48
-
-            else
-                Char.toCode char - 87
-
-        go : List Char -> Int -> List Int -> List Int -> ( List Int, List Int )
-        go chars start starts entries =
-            case chars of
-                length :: high :: low :: rest ->
-                    go rest
-                        (start + Bitwise.shiftLeftBy (longestCode - digit length) 1)
-                        (start :: starts)
-                        ((digit length + 32 * (16 * digit high + digit low)) :: entries)
-
-                _ ->
-                    ( List.reverse starts, List.reverse entries )
-
-        ( allStarts, allEntries ) =
-            go (String.toList text) 0 [] []
-
-        startArray : FlatArray Int
-        startArray =
-            FlatArray.fromList allStarts
-
-        entryArray : FlatArray Int
-        entryArray =
-            FlatArray.fromList allEntries
-    in
-    { starts = startArray
-    , entries = entryArray
-    , fast =
-        FlatArray.initialize (2 ^ fastBits)
-            (\bits ->
-                let
-                    entry : Int
-                    entry =
-                        at (findCode startArray (1024 * bits) 0 (FlatArray.length startArray)) entryArray
-                in
-                if Bitwise.and 31 entry <= fastBits then
-                    entry
-
-                else
-                    0
-            )
-    }
-
-
 {-| The table of codes a part's table number means: those from 16 on share two.
 -}
-codeTable : Int -> CodeTable
+codeTable : Int -> Bits.CodeTable
 codeTable index =
     Dict.get
         (if index >= 24 then
@@ -3067,7 +2925,7 @@ codeTable index =
             index
         )
         codeTables
-        |> Maybe.withDefault { starts = FlatArray.empty, entries = FlatArray.empty, fast = FlatArray.empty }
+        |> Maybe.withDefault Bits.noCodes
 
 
 {-| How many more bits a value of 15 has in this table.
@@ -3087,17 +2945,17 @@ escapes =
 quadCodes : FlatArray Int
 quadCodes =
     let
-        table : CodeTable
+        table : Bits.CodeTable
         table =
-            makeTable "60b60f60d60e60760550950650350a50c402401404408100"
+            Bits.makeTable "60b60f60d60e60760550950650350a50c402401404408100"
     in
-    FlatArray.initialize 64 (\bits -> at (findCode table.starts (8192 * bits) 0 16) table.entries)
+    FlatArray.initialize 64 (\bits -> at (Bits.findCode table.starts (8192 * bits) 0 16) table.entries)
 
 
-{-| The standard's tables (its table 3-B.7) of the codes of two values, as `makeTable` reads
+{-| The standard's tables (its table 3-B.7) of the codes of two values, as `Bits.makeTable` reads
 them: the first digit of a value is the first of the two.
 -}
-codeTables : Dict Int CodeTable
+codeTables : Dict Int Bits.CodeTable
 codeTables =
     [ ( 1
       , "311301210100"
@@ -3179,5 +3037,5 @@ codeTables =
             ++ "853844825852815905950751834843724742733714741804840723732613631703730622512521602620411401410400"
       )
     ]
-        |> List.map (Tuple.mapSecond makeTable)
+        |> List.map (Tuple.mapSecond Bits.makeTable)
         |> Dict.fromList

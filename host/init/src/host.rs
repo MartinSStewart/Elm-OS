@@ -37,6 +37,7 @@ use crate::sys::{self, now};
 use crate::files::{self, Request};
 use crate::tls_socket;
 use crate::udp;
+use crate::video::Videos;
 use crate::websocket;
 use common::raster;
 
@@ -105,6 +106,8 @@ struct Host {
     images: Vec<u8>,
     /// The texture atlas (common/src/atlas.rs), the same way.
     atlas: Vec<u8>,
+    /// The videos on the screen, and the picture each shows.
+    videos: Videos,
     /// The GPU renderer's atlas is the error screen's (atlas::for_error_screen), not
     /// Elm's, since it last drew one.
     gpu_has_error_atlas: bool,
@@ -224,7 +227,7 @@ impl Host {
                 // Elm's writes wait in `atlas` until the error screen is gone.
                 self.texture_writes.retain(|w| w.texture != Texture::Atlas);
             }
-            if g.send_frame(&self.texture_writes, scenes) {
+            if g.send_frame(&self.texture_writes, self.videos.shown(), scenes) {
                 self.texture_writes.clear();
                 return;
             }
@@ -242,7 +245,8 @@ impl Host {
         }
         if let Renderer::Cpu(d) = &mut self.renderer {
             let atlas: &[u8] = if error_screen { atlas::for_error_screen() } else { &self.atlas };
-            let textures = raster::Textures { atlas, images: &self.images };
+            let videos = self.videos.pictures();
+            let textures = raster::Textures { atlas, images: &self.images, videos: &videos };
             for i in 0..d.outputs.len() {
                 let o = &mut d.outputs[i];
                 o.back.fill(0);
@@ -495,6 +499,8 @@ impl Host {
                 }
                 FromElm::Connected(program) => {
                     self.program = program;
+                    // It sends the videos it shows from their start (VideoStream.elm).
+                    self.videos = Videos::default();
                     if self.elm_started_at.is_none() && program == 1 {
                         self.elm_started_at = Some(now());
                         crate::audio::warm_up(elm::build());
@@ -589,6 +595,10 @@ impl Host {
                     tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
                 }
                 Effect::UdpListen { port } => udp::listen(port),
+                Effect::ShowVideos { videos } => {
+                    self.videos.show(&videos);
+                }
+                Effect::VideoData { video, restart, pictures } => self.videos.data(video, restart, pictures),
                 Effect::WriteTexture { texture, left, top, width, pixels } => {
                     let texture = match texture {
                         protocol::Texture::Atlas => Texture::Atlas,
@@ -744,6 +754,7 @@ pub fn run() -> ! {
         first_frame_at: None,
         program: 0,
         images: Texture::Images.empty(),
+        videos: Videos::default(),
         atlas: Texture::Atlas.empty(),
         gpu_has_error_atlas: false,
         texture_writes: Vec::new(),

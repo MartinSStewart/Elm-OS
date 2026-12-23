@@ -74,7 +74,7 @@ pub fn solid() -> [f32; 2] {
 pub struct Tri {
     pub p: [[f32; 4]; 3],
     pub rgba: u32,
-    /// `LINEAR`, `IMAGE` and `CLAMP`, or'd together.
+    /// `LINEAR`, `IMAGE`, `CLAMP` and `VIDEO`, or'd together.
     pub flags: u32,
     /// Left, top, width, height of the texture rectangle that u, v wrap round into, so
     /// the triangle shows it repeated; width 0 for none (`RenderTriangle::tile`).
@@ -90,11 +90,20 @@ impl Tri {
     pub const IMAGE: u32 = 2;
     /// Clamp u, v into the tile rather than wrapping them round.
     pub const CLAMP: u32 = 4;
+    /// Show a video's picture (video.rs): u, v go from 0 to 1 across and down it, and the
+    /// tile's left is which of the frame's videos.
+    pub const VIDEO: u32 = 8;
 
     /// What Elm sent.
-    pub fn from_render(p: [[f32; 4]; 3], rgba: u32, linear: bool, image: bool, clamp: bool, tile: [u16; 4]) -> Tri {
-        let flags = (linear as u32) * Tri::LINEAR | (image as u32) * Tri::IMAGE | (clamp as u32) * Tri::CLAMP;
-        Tri { p, rgba, flags, tile }
+    pub fn from_render(t: &protocol::RenderTriangle) -> Tri {
+        let flag = |on: u32, flag: u32| if on != 0 { flag } else { 0 };
+        let flags = flag(t.linear, Tri::LINEAR) | flag(t.image, Tri::IMAGE) | flag(t.clamp, Tri::CLAMP) | flag(t.video, Tri::VIDEO);
+        Tri { p: t.corners, rgba: t.rgba, flags, tile: t.tile }
+    }
+
+    /// Which of the frame's videos it shows, if it shows one.
+    pub fn video(&self) -> Option<usize> {
+        (self.flags & Tri::VIDEO != 0).then_some(self.tile[0] as usize)
     }
 
     pub fn as_bytes(tris: &[Tri]) -> &[u8] {

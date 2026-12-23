@@ -4,6 +4,7 @@ port module Effect exposing
     , HttpRequest
     , HttpResponse
     , PowerAction(..)
+    , ShownVideo
     , Texture(..)
     , badBody
     , bodyToString
@@ -50,6 +51,7 @@ import Pieces
 import Postcard
 import Sprite
 import Units
+import VideoFile
 import Wire
 import WireCodecs
 import Workers
@@ -180,6 +182,20 @@ type Effect
       -- The UDP packets to this port, broadcasts too, come as HostMessage.UdpPacket until
       -- the computer restarts. Asking again changes nothing.
     | UdpListen Int
+      -- The videos that the triangles of the Render after this show (Sprite.asVideo's number is a place in this list),
+      -- each at a moment of it. Sent before each frame that has any, and once without any after the last; a video that
+      -- isn't in it any more is closed. VideoStream.elm sends both of these.
+    | ShowVideos (List ShownVideo)
+      -- The next pictures of a video, in the order they are decoded in, some time before they are shown. With
+      -- `restart`, they aren't the ones after those sent before, but start with one that can be decoded on its own.
+    | VideoData { video : Int, restart : Bool, pictures : List VideoFile.Picture }
+
+
+{-| A video on the screen: `VideoData`'s number for it, the moment it shows, and which numbers its colours are
+(VideoFile.colors).
+-}
+type alias ShownVideo =
+    { video : Int, time : Duration, bt709 : Bool, fullRange : Bool }
 
 
 {-| The textures triangles sample (Sprite.elm), which Elm fills with WriteTexture.
@@ -209,6 +225,9 @@ type alias HttpRequest =
     , headers : List ( String, String )
     , body : Bytes
     , timeoutMs : Maybe Duration
+    , -- The longest answer to take, for a download of more than 16 MiB (a longer one is an error); 16 MiB
+      -- when it isn't said.
+      maxBytes : Maybe Int
     }
 
 
@@ -382,6 +401,7 @@ encode effect =
                     request.headers
                 , Postcard.bytes request.body
                 , Postcard.maybe (\a -> Duration.inMilliseconds a |> Postcard.float64) request.timeoutMs
+                , Postcard.maybe Postcard.unsigned request.maxBytes
                 ]
 
         ListDir path ->
@@ -541,6 +561,40 @@ encode effect =
 
         UdpListen portNumber ->
             Postcard.variant 40 [ Postcard.unsigned portNumber ]
+
+        ShowVideos videos ->
+            Postcard.variant 41
+                [ Postcard.list
+                    (\shown ->
+                        Bytes.Encode.sequence
+                            [ Postcard.unsigned shown.video
+                            , Postcard.float64 (Duration.inMilliseconds shown.time)
+                            , encodeBool shown.bt709
+                            , encodeBool shown.fullRange
+                            ]
+                    )
+                    videos
+                ]
+
+        VideoData { video, restart, pictures } ->
+            Postcard.variant 42
+                [ Postcard.unsigned video
+                , encodeBool restart
+                , Postcard.list
+                    (\{ time, data } -> Bytes.Encode.sequence [ Postcard.float64 (Duration.inMilliseconds time), Postcard.bytes data ])
+                    pictures
+                ]
+
+
+encodeBool : Bool -> Bytes.Encode.Encoder
+encodeBool bool =
+    Bytes.Encode.unsignedInt8
+        (if bool then
+            1
+
+         else
+            0
+        )
 
 
 encodeTexture : Texture -> Bytes.Encode.Encoder

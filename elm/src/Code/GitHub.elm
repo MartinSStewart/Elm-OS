@@ -73,6 +73,7 @@ containsCheck token commit =
                )
     , body = Effect.noBody
     , timeoutMs = Just (Duration.seconds 30)
+    , maxBytes = Nothing
     }
 
 
@@ -426,6 +427,7 @@ request work method path body =
             Nothing ->
                 Effect.noBody
     , timeoutMs = Just (Duration.seconds 30)
+    , maxBytes = Nothing
     }
 
 

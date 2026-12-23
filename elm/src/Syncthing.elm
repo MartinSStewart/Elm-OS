@@ -37,7 +37,7 @@ module Syncthing exposing
 
 {-| The Syncthing app: gets files from the folders that your other devices share with Syncthing
 (<https://syncthing.net>), and gives them to the apps that can use them, as Elm OS has no files of
-its own: songs to Music, pictures to the Media viewer, games to the Game Boy, and text to the
+its own: songs to Music, videos to Videos, pictures to the Media viewer, games to the Game Boy, and text to the
 Text editor when you ask. Main does the giving (`Action`).
 
 It is a Syncthing device like the others, with its own id, that only receives: the messages in
@@ -185,6 +185,7 @@ type FileState
 -}
 type Kind
     = Song
+    | Video
     | Picture
     | Game
     | Text
@@ -262,8 +263,11 @@ kindOf path =
     if String.startsWith "." (fileName path) then
         Nothing
 
-    else if is [ ".mp3" ] then
+    else if is [ ".mp3", ".m4a" ] then
         Just Song
+
+    else if is [ ".mp4", ".m4v", ".mov" ] then
+        Just Video
 
     else if is [ ".jpg", ".jpeg", ".png" ] then
         Just Picture
@@ -285,6 +289,9 @@ maxSize kind =
     case kind of
         Song ->
             64 * mebibyte
+
+        Video ->
+            256 * mebibyte
 
         Picture ->
             64 * mebibyte
@@ -2037,6 +2044,9 @@ appOf kind =
     case kind of
         Song ->
             "Music"
+
+        Video ->
+            "Videos"
 
         Picture ->
             "Media viewer"

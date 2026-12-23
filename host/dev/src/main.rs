@@ -70,6 +70,9 @@ mod stats;
 mod workers;
 #[path = "../../init/src/midi.rs"]
 mod midi;
+#[path = "../../init/src/video.rs"]
+#[allow(dead_code)] // shown: for elmos-gpu
+mod video;
 
 mod elm;
 mod fake;
@@ -194,6 +197,7 @@ struct Runner {
     /// Elm wrote them.
     atlas: Vec<u8>,
     images: Vec<u8>,
+    videos: video::Videos,
     data: PathBuf,
     /// The last snapshot's.
     pieces: common::pieces::Pieces,
@@ -453,7 +457,7 @@ impl Runner {
                     }
                     match protocol::read_render(bytes) {
                         Some(tris) => {
-                            screen.scene = Some(tris.into_iter().map(|t| Tri::from_render(t.corners, t.rgba, t.linear != 0, t.image != 0, t.clamp != 0, t.tile)).collect())
+                            screen.scene = Some(tris.iter().map(Tri::from_render).collect())
                         }
                         None => log!("dev", "couldn't read Elm's scene: {} bytes", bytes.len()),
                     }
@@ -500,6 +504,13 @@ impl Runner {
                 tls_socket::open_peer(id, host, port, tls_socket::Peer { certificate, key, protocol })
             }
             Effect::UdpListen { port } => udp::listen(port),
+            Effect::ShowVideos { videos } => {
+                // The scene after this one can have the same triangles.
+                if self.videos.show(&videos) {
+                    self.shown.clear();
+                }
+            }
+            Effect::VideoData { video, restart, pictures } => self.videos.data(video, restart, pictures),
             Effect::WriteTexture { texture, left, top, width, pixels } => {
                 let texture = match texture {
                     protocol::Texture::Atlas => Texture::Atlas,
@@ -660,7 +671,8 @@ impl Runner {
             return;
         }
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(16) as u32;
-        let textures = raster::Textures { atlas: &self.atlas, images: &self.images };
+        let videos = self.videos.pictures();
+        let textures = raster::Textures { atlas: &self.atlas, images: &self.images, videos: &videos };
         for screen in &mut self.screens {
             let Some(tris) = screen.scene.take() else { continue };
             // In bands, a thread each: one thread is too slow for a big window.
@@ -981,6 +993,7 @@ fn main() {
         screens: Vec::new(),
         atlas: Texture::Atlas.empty(),
         images: Texture::Images.empty(),
+        videos: video::Videos::default(),
         data,
         pieces: common::pieces::Pieces::default(),
         run_dir,

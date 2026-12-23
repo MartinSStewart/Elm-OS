@@ -122,6 +122,10 @@ import UiId exposing (UiId)
 import Units
 import VectorEditor
 import VectorEditor.Types
+import VideoFile exposing (VideoFile)
+import VideoStream
+import Videos
+import Videos.Types
 import Weather
 import Weather.Types
 import WebViewer
@@ -514,6 +518,8 @@ type alias Model =
     , -- Where the image chunks on screen are in the image texture: never saved (tools/wire
       -- saves it as empty).
       imageCache : ImageCache
+    , -- The videos on screen, and what the host has of them: never saved (tools/wire saves it as empty).
+      videoStreams : VideoStream.VideoStreams
     , -- The Code app's type check: never saved (tools/wire saves it as empty)...
       typeCheck : TypeCheck.TypeCheckCache
     , -- ...but what it found is (TypeCheck.toSave), for after a restart or a switch.
@@ -612,6 +618,7 @@ type alias Model =
     , spreadsheet : Spreadsheet.Model
     , syncthing : Syncthing.Model
     , atChat : AtChat.Model
+    , videos : Videos.Model
     }
 
 
@@ -665,6 +672,7 @@ allApps =
     , UiId.SpreadsheetApp
     , UiId.SyncthingApp
     , UiId.AtChatApp
+    , UiId.VideosApp
     ]
 
 
@@ -694,6 +702,7 @@ init =
     , frames = 0
     , lazyCache = Ui.noLazyCache
     , imageCache = ImageCache.empty
+    , videoStreams = VideoStream.noStreams
     , typeCheck = TypeCheck.emptyCache
     , typeCheckSaved = Bytes.Encode.encode (Bytes.Encode.sequence [])
     , shift = False
@@ -767,6 +776,7 @@ init =
     , spreadsheet = Spreadsheet.init
     , syncthing = Syncthing.init
     , atChat = AtChat.init
+    , videos = Videos.init
     }
 
 
@@ -1744,6 +1754,9 @@ step event unnoted =
 
                         MusicRequest request ->
                             ( { model | music = Music.gotHttpRequest model.time request result model.music }, [] )
+
+                        VideoRequest number ->
+                            ( { model | videos = Videos.gotHttpRequest number result model.videos }, [] )
 
                         WebViewerRequest request ->
                             let
@@ -2835,6 +2848,9 @@ click model id =
         UiId.AtChat appId ->
             elementApp (atChatApp model) Clicked appId model
 
+        UiId.Videos appId ->
+            elementApp (videosApp model) Clicked appId model
+
         UiId.SaveablePicture source ->
             clickZoom source model
 
@@ -3033,6 +3049,9 @@ elementChanged elementEvent id model =
 
         UiId.AtChat appId ->
             elementApp (atChatApp model) elementEvent appId model
+
+        UiId.Videos appId ->
+            elementApp (videosApp model) elementEvent appId model
 
         UiId.SaveablePicture _ ->
             ( model, [] )
@@ -3332,6 +3351,9 @@ appOf id =
         UiId.AtChat _ ->
             Just UiId.AtChatApp
 
+        UiId.Videos _ ->
+            Just UiId.VideosApp
+
         UiId.SaveablePicture _ ->
             -- Any app's that shows pictures.
             Nothing
@@ -3376,13 +3398,17 @@ appIsOpen app model =
 
 
 {-| A link that is not to Hacker News opens in the website viewer, which opens if it
-isn't already.
+isn't already. One to a video opens in the Videos app (WebViewer.OpenVideo).
 -}
 openInWebViewer : String -> Model -> ( Model, List Effect )
 openInWebViewer url model =
     let
         ( opened, openEffects ) =
-            ensureOpen UiId.WebViewerApp model
+            if VideoFile.isVideoAddress url then
+                ( model, [] )
+
+            else
+                ensureOpen UiId.WebViewerApp model
 
         ( webViewer, outMsg ) =
             WebViewer.go model.time url opened.webViewer
@@ -3417,6 +3443,16 @@ performWebViewer outMsg model =
 
         WebViewer.ShowAddress url ->
             ( showAddress url, [] )
+
+        WebViewer.OpenVideo url ->
+            let
+                ( opened, effects ) =
+                    ensureOpen UiId.VideosApp model
+
+                ( videos, videosOut ) =
+                    Videos.add url opened.videos
+            in
+            (videosApp opened).perform videosOut { opened | videos = videos } |> Tuple.mapSecond (\more -> effects ++ more)
 
 
 {-| The Save button on a picture (SavedPictures.saveable). Once it is saved, the button shows it
@@ -3496,6 +3532,7 @@ pictureZoomEffect effect =
 
                 -- A full-size photo is several MB, which takes a while on slow wifi.
                 , timeoutMs = Just (Duration.minutes 2)
+                , maxBytes = Nothing
                 }
 
         PictureZoom.Decode number body ->
@@ -3515,6 +3552,7 @@ savedPicturesEffect effect =
 
                 -- A full-size photo is several MB, which takes a while on slow wifi.
                 , timeoutMs = Just (Duration.minutes 2)
+                , maxBytes = Nothing
                 }
 
         SavedPictures.Study number body ->
@@ -3532,6 +3570,7 @@ redditEffect effect =
                 , headers = headers
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)
+                , maxBytes = Nothing
                 }
 
         Reddit.Decode request maxSize body ->
@@ -3555,6 +3594,7 @@ mapEffect effect =
                 , headers = [ ( "User-Agent", Map.Api.userAgent ) ]
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)
+                , maxBytes = Nothing
                 }
 
         Map.Decode request body ->
@@ -3615,6 +3655,7 @@ blogsEffect effect =
                 , headers = [ ( "Content-Type", "application/json" ) ]
                 , body = Bytes.Encode.encode (Bytes.Encode.string body)
                 , timeoutMs = Just (Duration.seconds 30)
+                , maxBytes = Nothing
                 }
 
         Blogs.Decode request body ->
@@ -3647,6 +3688,7 @@ wikipediaEffect effect =
                     [ ( "User-Agent", SavedPictures.userAgent ) ]
                 , body = Effect.noBody
                 , timeoutMs = Just (Duration.seconds 30)
+                , maxBytes = Nothing
                 }
 
         Wikipedia.Decode request body ->
@@ -3932,6 +3974,7 @@ httpGet id url =
         , headers = []
         , body = Effect.noBody
         , timeoutMs = Just (Duration.seconds 30)
+        , maxBytes = Nothing
         }
 
 
@@ -3953,6 +3996,7 @@ type HttpRequestId
     | SavePictureRequest Int
     | GameBoyRequest GameBoy.RequestId
     | MusicRequest Music.RequestId
+    | VideoRequest Int
       -- The Code app's commits (Code.GitHub.requestId).
     | CodeRequest Int
       -- Whether the deployed builds have the commit the Code app pushed (Code.GitHub.containsCheck).
@@ -4016,6 +4060,9 @@ httpRequestIdToString request =
 
         MusicRequest request2 ->
             "music_" ++ Music.requestIdToString request2
+
+        VideoRequest number ->
+            "video_" ++ String.fromInt number
 
         CodeRequest n ->
             Code.GitHub.requestId n
@@ -4083,6 +4130,9 @@ stringToHttpRequestId string =
 
         [ "music", rest ] ->
             Music.stringToRequestId rest |> Maybe.map MusicRequest
+
+        [ "video", number ] ->
+            String.toInt number |> Maybe.map VideoRequest
 
         "blogs" :: rest ->
             Blogs.stringToRequestId rest |> Maybe.map BlogsRequest
@@ -4663,6 +4713,12 @@ dragSelect focus mouse position model =
             dragSelectSingleLine AtChat.privateKeyInputStyle focus mouse position model
 
         UiId.AtChat _ ->
+            model
+
+        UiId.Videos Videos.Types.AddressInput ->
+            dragSelectSingleLine Videos.textInputStyle focus mouse position model
+
+        UiId.Videos _ ->
             model
 
         UiId.SaveablePicture _ ->
@@ -6116,6 +6172,9 @@ signalApp signal app model =
         UiId.AtChatApp ->
             runSignal (atChatApp model) signal model
 
+        UiId.VideosApp ->
+            runSignal (videosApp model) signal model
+
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
 runSignal wiring signal model =
@@ -7344,6 +7403,7 @@ musicGet request url =
 
         -- A song is up to 16 MB, which takes a while on slow wifi.
         , timeoutMs = Just (Duration.minutes 5)
+        , maxBytes = Nothing
         }
 
 
@@ -7486,6 +7546,14 @@ syncthingAction action model =
                         Err reason ->
                             ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
 
+                Syncthing.Video ->
+                    case Videos.addFile { url = file.address, name = file.name } bytes model.videos of
+                        Ok videos ->
+                            ( { model | videos = videos }, [] )
+
+                        Err reason ->
+                            ( { model | syncthing = Syncthing.rejected file reason model.syncthing }, [] )
+
                 Syncthing.Picture ->
                     let
                         without : Model
@@ -7513,6 +7581,9 @@ syncthingAction action model =
             case kind of
                 Syncthing.Song ->
                     ( { model | music = Music.removeFile model.time file.address model.music }, [] )
+
+                Syncthing.Video ->
+                    ( { model | videos = Videos.removeFile file.address model.videos }, [] )
 
                 Syncthing.Picture ->
                     ( removePicture file.address model, [] )
@@ -7661,6 +7732,52 @@ atChatApp main_ =
         , onKey = AtChat.onKey main_.utcOffsetMinutes
         , onSlide = AtChat.onSlide
         , onTextInput = AtChat.onTextInput
+        }
+    }
+
+
+videosApp : Model -> AppWiring Videos.Model Videos.Types.UiId Videos.OutMsg
+videosApp _ =
+    { app = UiId.VideosApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Videos appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
+    , get = .videos
+    , set = \videos model -> { model | videos = videos }
+    , noOutMsg = Videos.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Videos.NoOutMsg ->
+                    ( model, [] )
+
+                Videos.Get number url ->
+                    ( model
+                    , [ Effect.Http
+                            { id = httpRequestIdToString (VideoRequest number)
+                            , method = "GET"
+                            , url = url
+                            , headers = []
+                            , body = Effect.noBody
+
+                            -- A film can take long on slow wifi.
+                            , timeoutMs = Just (Duration.hours 2)
+                            , maxBytes = Just (1024 * 1024 * 1024)
+                            }
+                      ]
+                    )
+    , handlers =
+        { onAppOpen = Videos.onAppOpen
+        , onAppClose = Videos.onAppClose
+        , onClick = Videos.onClick
+        , onKey = Videos.onKey
+        , onSlide = Videos.onSlide
+        , onTextInput = Videos.onTextInput
         }
     }
 
@@ -7992,6 +8109,12 @@ appConfig app model =
             , sizes = AtChat.windowSizes
             }
 
+        UiId.VideosApp ->
+            { name = "Videos"
+            , view = \size -> Videos.view model.time size model.videos
+            , sizes = Videos.windowSizes
+            }
+
 
 {-| The program. The Model is kept on the data disk and comes back after a restart
 (Persist.elm). Its `main` is in build/wire/src/ElmOs.elm, which tools/wire writes along
@@ -8117,6 +8240,10 @@ draw msg beforeDraw =
                 ( imageCache, placed, imageWrites ) =
                     ImageCache.place model.imageCache (List.map .triangles scenes)
 
+                -- The same for videos, and their next pictures.
+                ( videoStreams, withVideos, videoEffects ) =
+                    VideoStream.place (videoFiles model) model.videoStreams placed
+
                 ( facts, factLogs ) =
                     case model.testFacts of
                         Just written ->
@@ -8136,13 +8263,15 @@ draw msg beforeDraw =
                 | typeCheck = unfaded.typeCheck
                 , lazyCache = Ui.lazyCache (List.map Tuple.second uis)
                 , imageCache = imageCache
+                , videoStreams = videoStreams
                 , testFacts = facts
               }
             , Effect.SetCursor
                 { image = Cursor.image (uiScale model) cursor, color = cursorColor model, scale = uiScale model }
                 :: imageWrites
+                ++ videoEffects
                 ++ Effect.Render
-                    (\() -> List.map2 (\scene triangles -> { scene | triangles = triangles }) scenes placed)
+                    (\() -> List.map2 (\scene triangles -> { scene | triangles = triangles }) scenes withVideos)
                 :: factLogs
                 ++ typeCheckJobs
             )
@@ -8155,6 +8284,13 @@ draw msg beforeDraw =
 
         SnapshotWritten _ ->
             ( beforeDraw, [] )
+
+
+{-| The videos that `Ui.video` can show: those of every app that has any.
+-}
+videoFiles : Model -> List VideoFile
+videoFiles model =
+    Videos.files model.videos
 
 
 {-| What should be playing (Persist.elm sends it to the audio process).
@@ -8177,6 +8313,7 @@ audio model =
             Audio.silence
         , WebViewer.audio model.webViewer
         , Music.audio model.music
+        , Videos.audio model.videos
         , GameBoy.audio model.gameBoy
         ]
         |> SoundVolume.apply model.volume

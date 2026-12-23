@@ -15,7 +15,7 @@
 //! Bodies both ways are bytes, as they are on the wire: nothing here reads them as text.
 
 use protocol::{Body, HttpFailure, ToElm};
-use std::io::Write;
+use std::io::{Read, Seek, Write};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -23,7 +23,8 @@ use crate::elm;
 
 pub use protocol::HttpRequest as Request;
 
-/// Responses bigger than this fail rather than fill the memory.
+/// Responses bigger than this fail rather than fill the memory, unless the request says it
+/// takes longer ones (`HttpRequest::max_bytes`): those go to the disk as they come.
 const MAX_BODY: u64 = 16 << 20;
 
 fn agent() -> &'static ureq::Agent {
@@ -43,7 +44,7 @@ enum Failure {
     Network(String),
 }
 
-fn run(req: &Request) -> Result<(u16, Vec<u8>), Failure> {
+fn run(req: &Request) -> Result<(u16, Body, u64), Failure> {
     let mut builder = ureq::http::Request::builder()
         .method(req.method.as_str())
         .uri(req.url.as_str());
@@ -67,16 +68,27 @@ fn run(req: &Request) -> Result<(u16, Vec<u8>), Failure> {
         e => Failure::Network(e.to_string()),
     })?;
     let status = response.status().as_u16();
-    let body = response
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY)
-        .read_to_vec()
-        .map_err(|e| match e {
-            ureq::Error::Timeout(_) => Failure::Timeout,
-            e => Failure::Network(e.to_string()),
-        })?;
-    Ok((status, body))
+    let failed = |e| match e {
+        ureq::Error::Timeout(_) => Failure::Timeout,
+        e => Failure::Network(e.to_string()),
+    };
+    let long = req.max_bytes.filter(|&most| most > MAX_BODY);
+    if let Some((dir, most)) = crate::large_data_dir().zip(long) {
+        let mut body = response.body_mut().with_config().limit(most).reader();
+        let mut start = Vec::new();
+        // An error from the reader is ureq's own, wrapped.
+        let failed = |e: std::io::Error| failed(ureq::Error::from(e));
+        (&mut body).take(MAX_BODY).read_to_end(&mut start).map_err(failed)?;
+        if (start.len() as u64) < MAX_BODY {
+            let len = start.len() as u64;
+            return Ok((status, stored(start), len));
+        }
+        let (key, len) = store_long(&dir, &start, &mut body).map_err(failed)?;
+        return Ok((status, Body::Stored { key }, len));
+    }
+    let body = response.body_mut().with_config().limit(MAX_BODY).read_to_vec().map_err(failed)?;
+    let len = body.len() as u64;
+    Ok((status, stored(body), len))
 }
 
 pub fn request(req: Request) {
@@ -85,16 +97,16 @@ pub fn request(req: Request) {
         .name("http".into())
         .spawn(move || {
             let msg = match run(&req) {
-                Ok((status, body)) => {
+                Ok((status, body, len)) => {
                     log!(
                         "http",
                         "{} {} -> {} ({} bytes)",
                         req.method,
                         req.url,
                         status,
-                        body.len()
+                        len
                     );
-                    ToElm::HttpResponse { id: req.id.clone(), status, body: stored(body) }
+                    ToElm::HttpResponse { id: req.id.clone(), status, body }
                 }
                 Err(f) => {
                     let (error, message) = match f {
@@ -154,8 +166,52 @@ fn store(dir: &std::path::Path, body: &[u8]) -> std::io::Result<String> {
     Ok(format!("{sha}-h-0"))
 }
 
+/// The same as `store` for a body too long to have in memory: `start`, then the `rest`. Gives its
+/// length too.
+fn store_long(dir: &std::path::Path, start: &[u8], rest: &mut impl Read) -> std::io::Result<(String, u64)> {
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    std::fs::create_dir_all(dir)?;
+    let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".tmp-http-long-{}-{n}", std::process::id()));
+    let result = write_long(dir, &tmp, start, rest);
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+fn write_long(dir: &std::path::Path, tmp: &std::path::Path, start: &[u8], rest: &mut impl Read) -> std::io::Result<(String, u64)> {
+    let mut f = std::fs::File::options().read(true).write(true).create(true).truncate(true).open(tmp)?;
+    // The length goes first, and isn't known yet; any this long is written in 5 bytes.
+    f.write_all(&[0; 5])?;
+    f.write_all(start)?;
+    let len = start.len() as u64 + std::io::copy(rest, &mut f)?;
+    let head = wire_length(len as usize);
+    if head.len() != 5 || 2 * len > u32::MAX as u64 {
+        return Err(std::io::Error::other(format!("{len} bytes can't be kept")));
+    }
+    f.rewind()?;
+    f.write_all(&head)?;
+    f.rewind()?;
+    let mut sha = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        sha.update(&buf[..n]);
+    }
+    let sha: String = sha.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(tmp, dir.join(&sha))?;
+    std::fs::File::open(dir)?.sync_all()?;
+    Ok((format!("{sha}-h-0"), len))
+}
+
 /// A length as Wire.elm's encodeInt writes it (Lamdera's Int: zigzagged, then 1 to 5
-/// bytes); bodies are at most MAX_BODY bytes, so never past 32 bits.
+/// bytes); bodies are at most 2 GiB (`write_long` checks), so never past 32 bits.
 fn wire_length(len: usize) -> Vec<u8> {
     let n = 2 * len as u64;
     if n <= 215 {
@@ -173,6 +229,20 @@ fn wire_length(len: usize) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    /// A long body's file is the one `store` would write.
+    #[test]
+    fn long_bodies() {
+        let dir = std::env::temp_dir().join(format!("elmos-http-test-{}", std::process::id()));
+        let body: Vec<u8> = (0..9_000_000u32).map(|i| (i * 7 / 3) as u8).collect();
+        let (key, len) = super::store_long(&dir, &body[..100], &mut &body[100..]).unwrap();
+        assert_eq!(len, body.len() as u64);
+        let written = std::fs::read(dir.join(key.trim_end_matches("-h-0"))).unwrap();
+        assert_eq!(super::store(&dir, &body).unwrap(), key);
+        assert!(written[..5] == super::wire_length(body.len()) && written[5..] == body);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn wire_lengths() {
         assert_eq!(super::wire_length(0), vec![0]);

@@ -595,13 +595,13 @@ release: check-migration
 	+$(MAKE) $(BUILD)/elm $(BUILD)/host-version
 	tools/release.sh
 
-# The host is Rust (host/): /init, and elmos-gpu.
+# The host is Rust (host/): /init, elmos-gpu and elmos-video.
 # Both build for musl and x86-64-v3 (AVX2), like eco's output. ring (rustls's
 # crypto) has some C and
 # assembly, which cargo compiles with musl-gcc.
 CARGO       ?= cargo
 RUST_TARGET := x86_64-unknown-linux-musl
-HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu -name '*.rs' -o -name '*.js' -o -name Cargo.toml)
+HOST_SRC    := host/Cargo.toml host/Cargo.lock $(shell find host/common host/protocol host/init host/link host/gpu host/video -name '*.rs' -o -name '*.js' -o -name Cargo.toml)
 # Paths to this checkout and to cargo's crate sources end up in panic messages and in
 # ring's C code; map them to fixed names so the output doesn't depend on where they are.
 CARGO_HOME_DIR := $(or $(CARGO_HOME),$(HOME)/.cargo)
@@ -616,6 +616,12 @@ $(BUILD)/init: $(HOST_SRC) | check-deps
 	$(CARGO_BUILD) -p elmos-host --target-dir $(abspath $(BUILD)/cargo-init) \
 	  --config 'target.$(RUST_TARGET).rustflags=["-Ctarget-cpu=x86-64-v3",$(RUST_REMAP)]'
 	strip -o $@ $(BUILD)/cargo-init/$(RUST_TARGET)/release/elmos-init
+
+# Decodes videos, a process each, for /init (host/video).
+$(BUILD)/elmos-video: $(HOST_SRC) | check-deps
+	$(CARGO_BUILD) -p elmos-video --target-dir $(abspath $(BUILD)/cargo-video) \
+	  --config 'target.$(RUST_TARGET).rustflags=["-Ctarget-cpu=x86-64-v3",$(RUST_REMAP)]'
+	strip -o $@ $(BUILD)/cargo-video/$(RUST_TARGET)/release/elmos-video
 
 $(BUILD)/libelmos_link.a: $(HOST_SRC) | check-deps
 	$(CARGO_BUILD) -p elmos-link --target-dir $(abspath $(BUILD)/cargo-link) \
@@ -735,7 +741,7 @@ $(BUILD)/wpa_supplicant $(BUILD)/hostapd: $(BUILD)/%: $(BUILD)/src/%-$(HOSTAP_VE
 	  $(MAKE) -C $(BUILD)/hostap-$*/$* $*
 	strip -o $@ $(BUILD)/hostap-$*/$*/$*
 
-INITRAMFS_DEPS := $(BUILD)/init $(BUILD)/elm $(BUILD)/wpa_supplicant $(if $(filter 1,$(GPU)),$(BUILD)/elmos-gpu $(BUILD)/llvm-stub/.done)
+INITRAMFS_DEPS := $(BUILD)/init $(BUILD)/elmos-video $(BUILD)/elm $(BUILD)/wpa_supplicant $(if $(filter 1,$(GPU)),$(BUILD)/elmos-gpu $(BUILD)/llvm-stub/.done)
 
 # Rebuild the initramfs when GPU= changes.
 $(BUILD)/gpu-setting: FORCE
@@ -782,8 +788,9 @@ $(BUILD)/initramfs.cpio: $(INITRAMFS_DEPS) $(BUILD)/licenses/.done tools/copy-li
 	cp $(BUILD)/wire/src/model-shape $(BUILD)/rootfs/etc/elmos/model-shape
 	cp $(BUILD)/wire/src/model-structure $(BUILD)/rootfs/etc/elmos/model-structure
 	cp $(BUILD)/wire/src/version-structures $(BUILD)/rootfs/etc/elmos/version-structures
-ifeq ($(GPU),1)
 	mkdir -p $(BUILD)/rootfs/usr/bin
+	cp $(BUILD)/elmos-video $(BUILD)/rootfs/usr/bin/
+ifeq ($(GPU),1)
 	cp $(BUILD)/elmos-gpu $(BUILD)/rootfs/usr/bin/
 	STUB_DIR=$(BUILD)/llvm-stub tools/copy-libs.sh $(ALPINE)/root $(BUILD)/rootfs $(BUILD)/elmos-gpu
 endif
@@ -990,7 +997,8 @@ $(BUILD)/elm.js: $(BUILD)/wire/.done $(BUILD)/eco-setting | check-deps
 
 # For this computer, not Elm OS: no musl target, and the window library is dynamic.
 $(BUILD)/elmos-dev: $(DEV_SRC)
-	cd host && $(CARGO) build --release --locked -p elmos-dev --target-dir $(abspath $(BUILD)/cargo-dev)
+	cd host && $(CARGO) build --release --locked -p elmos-dev -p elmos-video --target-dir $(abspath $(BUILD)/cargo-dev)
+	cp $(BUILD)/cargo-dev/release/elmos-video $(BUILD)/elmos-video-dev
 	cp $(BUILD)/cargo-dev/release/elmos-dev $@
 
 # The program's assets (elm/assets) are where `make` made them.
@@ -1171,7 +1179,7 @@ protocol-tests:
 # The unit tests of /init and of what it shares with the dev runner (host/common: the
 # CPU rasteriser), on the build machine (they need nothing of eco's or musl's).
 host-tests:
-	$(CARGO) test -q --locked --manifest-path host/Cargo.toml -p elmos-host -p common --target-dir $(abspath $(BUILD)/cargo-tools)
+	$(CARGO) test -q --locked --manifest-path host/Cargo.toml -p elmos-host -p common -p elmos-video --target-dir $(abspath $(BUILD)/cargo-tools)
 	@echo "passed: host-tests" $(SAY)
 
 # One after the other: they share npx's and eco's caches.

@@ -8,6 +8,7 @@ module Sprite exposing
     , Style(..)
     , Tile
     , Triangle
+    , asVideo
     , asciiChar
     , asciiIndex
     , atlasRectangle
@@ -37,6 +38,8 @@ module Sprite exposing
     , textSize
     , toDevice
     , triangle
+    , video
+    , videoIn
     , wholeSprite
     , withoutSpecks
     , wrap
@@ -83,6 +86,7 @@ import Bytes.Encode
 import Color exposing (Color)
 import Coord exposing (Coord)
 import Dict exposing (Dict)
+import Duration exposing (Duration)
 import Emoji
 import FlatArray exposing (FlatArray)
 import Image exposing (Image)
@@ -90,6 +94,7 @@ import NotoSans
 import Quantity exposing (Quantity(..))
 import Sprites
 import Units
+import VideoFile exposing (VideoFile)
 
 
 {-| A corner of a triangle: where it is (in the triangle's units) and where it samples the atlas (atlas pixels).
@@ -128,6 +133,10 @@ type UvSpace
     | InChunk Image.Chunk
       -- The same, of a chunk of an emoji's picture.
     | InEmoji Emoji.Part
+      -- The picture of a video (VideoFile.id) at a moment, whatever its size: 0 to 1 across and down.
+      -- VideoStream.place has the host decode it, and turns this into which of the frame's videos it is.
+    | InVideo { video : Int, time : Duration }
+    | InPlacedVideo Int
 
 
 {-| The triangle sampling atlas pixels, from the sprite's picture for this UI scale if
@@ -146,6 +155,12 @@ inAtlas scale (Triangle t) =
             Triangle t
 
         InEmoji _ ->
+            Triangle t
+
+        InVideo _ ->
+            Triangle t
+
+        InPlacedVideo _ ->
             Triangle t
 
         InSprite name ->
@@ -191,7 +206,7 @@ fromSprite name =
 {-| A rectangle of the atlas, in atlas pixels, that a triangle repeats: its u, v can go
 past the rectangle, and wrap round into it, so the triangle shows it tiled over and
 over (a pattern, as in `dotGrid`). Each pixel wraps on its own, so even `Linear`
-sampling repeats seamlessly. Width and height are at most 32767.
+sampling repeats seamlessly. The width is at most 32767, and the height 8191.
 -}
 type alias Tile =
     { left : Int, top : Int, width : Int, height : Int }
@@ -215,7 +230,7 @@ read\_render): x, y, u, v of each corner as 32-bit floats, then as unsigned 32-b
 integers the colour (0xRRGGBBAA), the tile's left + top \* 2^16, and its width +
 height \* 2^16 + 2^30 + 2^29 if it samples the image texture (`InImage`, whose u, v clamp
 into the tile rather than wrap round) + 2^31 if `Linear`; all little-endian. No tile is
-all 0s.
+all 0s. A triangle showing a video has 2^15 in place of the size, and which video as `left`.
 -}
 encoder : Triangle Units.DevicePixels -> Bytes.Encode.Encoder
 encoder (Triangle t) =
@@ -242,7 +257,30 @@ encoder (Triangle t) =
         , f t.c.u
         , f t.c.v
         , Bytes.Encode.unsignedInt32 Bytes.LE (Color.toInt t.color)
-        , Bytes.Encode.unsignedInt32 Bytes.LE (tile.left + tile.top * 65536)
+        , Bytes.Encode.unsignedInt32 Bytes.LE
+            (case t.uvSpace of
+                InPlacedVideo index ->
+                    index
+
+                InVideo _ ->
+                    -- Never sent: VideoStream.place turns these into InPlacedVideo.
+                    0
+
+                InImage ->
+                    tile.left + tile.top * 65536
+
+                InChunk _ ->
+                    tile.left + tile.top * 65536
+
+                InEmoji _ ->
+                    tile.left + tile.top * 65536
+
+                AtlasPixels ->
+                    tile.left + tile.top * 65536
+
+                InSprite _ ->
+                    tile.left + tile.top * 65536
+            )
         , Bytes.Encode.unsignedInt32 Bytes.LE
             (tile.width
                 + tile.height
@@ -273,6 +311,12 @@ encoder (Triangle t) =
 
                     InSprite _ ->
                         0
+
+                    InVideo _ ->
+                        32768
+
+                    InPlacedVideo _ ->
+                        32768
                   )
             )
         ]
@@ -761,6 +805,12 @@ triangleColorAt scale ( x, y ) (Triangle t) =
             InImage ->
                 Nothing
 
+            InVideo _ ->
+                Nothing
+
+            InPlacedVideo _ ->
+                Nothing
+
 
 {-| What a triangle can show that needs a place in the image texture.
 -}
@@ -790,6 +840,12 @@ colorPicture (Triangle t) =
         InImage ->
             Nothing
 
+        InVideo _ ->
+            Nothing
+
+        InPlacedVideo _ ->
+            Nothing
+
 
 {-| A triangle showing an image chunk (or an emoji's), showing it from the image texture, where the
 chunk's top left pixel is at the given place.
@@ -808,6 +864,67 @@ fromImageTexture ( left, top ) (Triangle t) =
             , tile = Maybe.map (\tile -> { tile | left = tile.left + left, top = tile.top + top }) t.tile
             , uvSpace = InImage
         }
+
+
+{-| A video's picture at a moment, filling a rectangle at 0, 0.
+-}
+video : VideoFile -> Duration -> Coord units -> List (Triangle units)
+video file time size =
+    let
+        ( width, height ) =
+            Coord.toTuple size
+
+        -- Turned pictures show another corner at each corner.
+        turn : Vertex -> Vertex
+        turn v =
+            case VideoFile.turns file of
+                1 ->
+                    { v | u = v.v, v = 1 - v.u }
+
+                2 ->
+                    { v | u = 1 - v.u, v = 1 - v.v }
+
+                3 ->
+                    { v | u = 1 - v.v, v = v.u }
+
+                _ ->
+                    v
+    in
+    sprite Color.white ( 0, 0 ) ( width, height ) ( 0, 0 ) ( 1, 1 )
+        |> mapCorners turn
+        |> List.map (\(Triangle t) -> Triangle { t | uvSpace = InVideo { video = VideoFile.id file, time = time }, sampling = Linear })
+
+
+{-| The video a triangle shows, if it has yet to be told which of the frame's videos that is (`asVideo`).
+-}
+videoIn : Triangle a -> Maybe { video : Int, time : Duration }
+videoIn (Triangle t) =
+    case t.uvSpace of
+        InVideo found ->
+            Just found
+
+        InPlacedVideo _ ->
+            Nothing
+
+        InChunk _ ->
+            Nothing
+
+        InEmoji _ ->
+            Nothing
+
+        AtlasPixels ->
+            Nothing
+
+        InSprite _ ->
+            Nothing
+
+        InImage ->
+            Nothing
+
+
+asVideo : Int -> Triangle a -> Triangle a
+asVideo index (Triangle t) =
+    Triangle { t | uvSpace = InPlacedVideo index }
 
 
 rectangle : Color -> Bounds units -> Coord units -> Coord units -> List (Triangle units)

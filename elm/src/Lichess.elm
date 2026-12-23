@@ -938,6 +938,7 @@ httpRequest tag method path form token =
                 Nothing ->
                     Effect.noBody
         , timeoutMs = Just (Duration.seconds 20)
+        , maxBytes = Nothing
         }
 
 
