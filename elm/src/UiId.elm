@@ -35,6 +35,7 @@ import Network.Types
 import News.Types
 import Paint.Types
 import Reddit.Types
+import Replay.Types
 import Spreadsheet.Types
 import Syncthing.Types
 import TicTacToe.Types
@@ -91,6 +92,7 @@ type UiId
     | Spreadsheet Spreadsheet.Types.UiId
     | Syncthing Syncthing.Types.UiId
     | AtChat AtChat.Types.UiId
+    | Replay Replay.Types.UiId
       -- A picture that can be saved, and its Save button, by the address it is shown from
       -- A web picture, which a click zooms, and its Save button (SavedPictures.saveable).
     | SaveablePicture { address : String, description : String }
@@ -139,6 +141,7 @@ type App
     | SpreadsheetApp
     | SyncthingApp
     | AtChatApp
+    | ReplayApp
 
 
 {-| The keys of the `Ui.lazy` elements. The code generator (elm/src/WireGen/Lazy.elm)

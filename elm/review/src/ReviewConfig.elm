@@ -139,6 +139,7 @@ rules =
     , NoUnused.CustomTypeConstructors.rule []
         |> Review.Rule.ignoreErrorsForFiles
             [ "src/Sprite.elm"
+            , "src/Inspect.elm"
             , "src/AsciiCollab/Types.elm"
             , "src/UiId.elm"
             ]
@@ -161,7 +162,7 @@ rules =
     -- by tools/rules, which isn't checked here.
     , NoUnused.Exports.rule
         |> Review.Rule.ignoreErrorsForDirectories [ "src/Rules/" ]
-        |> Review.Rule.ignoreErrorsForFiles [ "src/Persist.elm", "src/Wire.elm", "src/Pieces.elm", "src/Nonempty.elm", "src/NonemptyArray.elm", "src/UiSource.elm", "src/ModelTree.elm", "src/Drawing.elm" ]
+        |> Review.Rule.ignoreErrorsForFiles [ "src/Persist.elm", "src/Wire.elm", "src/Pieces.elm", "src/Nonempty.elm", "src/NonemptyArray.elm", "src/UiSource.elm", "src/ModelTree.elm", "src/Drawing.elm", "src/Inspect.elm" ]
     , NoUnused.Modules.rule
         |> Review.Rule.ignoreErrorsForDirectories [ "src/Rules/" ]
         |> Review.Rule.ignoreErrorsForFiles [ "src/UiSource.elm", "src/Nonempty.elm", "src/NonemptyArray.elm" ]

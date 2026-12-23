@@ -1,0 +1,99 @@
+module MsgHistory exposing (Entry, MsgHistory, clear, empty, entries, find, isRecording, record, setRecording)
+
+{-| The msgs the program got lately, each with the Model from just before it, for the Replay
+app. Nothing is copied: Elm values never change, so a Model kept here shares all but what a msg
+changed with the ones after it. 8,400 msgs in a minute, 3,600 of them frames, took 13 MB.
+
+It is part of the Model but never saved (tools/wire saves it as empty), and starts empty after
+a restart.
+
+-}
+
+import Inspect
+import Time
+
+
+type MsgHistory
+    = MsgHistory
+        { recording : Bool
+        , nextNumber : Int
+
+        -- Newest first. When `recent` is full it becomes `older`, whose msgs are forgotten, so
+        -- a msg doesn't cost going through the list.
+        , recent : List Entry
+        , recentCount : Int
+        , older : List Entry
+        }
+
+
+type alias Entry =
+    { number : Int
+    , time : Maybe Time.Posix
+
+    -- One of the many that come while nothing much happens: a frame, a mouse move...
+    , isRoutine : Bool
+    , msg : Inspect.Value
+
+    -- What the msg doesn't say in words: which key a key code is.
+    , note : String
+    , changes : () -> List Inspect.Change
+    }
+
+
+empty : MsgHistory
+empty =
+    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, older = [] }
+
+
+{-| Twice this many are kept at most: over a minute, with a frame and a mouse move 60 times a second.
+-}
+halfFull : Int
+halfFull =
+    5000
+
+
+record : { time : Maybe Time.Posix, isRoutine : Bool, msg : Inspect.Value, note : String, changes : () -> List Inspect.Change } -> MsgHistory -> MsgHistory
+record new ((MsgHistory history) as unchanged) =
+    if history.recording then
+        let
+            entry : Entry
+            entry =
+                { number = history.nextNumber, time = new.time, isRoutine = new.isRoutine, msg = new.msg, note = new.note, changes = new.changes }
+        in
+        if history.recentCount >= halfFull then
+            MsgHistory { history | nextNumber = history.nextNumber + 1, recent = [ entry ], recentCount = 1, older = history.recent }
+
+        else
+            MsgHistory { history | nextNumber = history.nextNumber + 1, recent = entry :: history.recent, recentCount = history.recentCount + 1 }
+
+    else
+        unchanged
+
+
+{-| Forgets every msg, to give back the memory.
+-}
+clear : MsgHistory -> MsgHistory
+clear (MsgHistory history) =
+    MsgHistory { history | recent = [], recentCount = 0, older = [] }
+
+
+setRecording : Bool -> MsgHistory -> MsgHistory
+setRecording recording (MsgHistory history) =
+    MsgHistory { history | recording = recording }
+
+
+isRecording : MsgHistory -> Bool
+isRecording (MsgHistory history) =
+    history.recording
+
+
+{-| Newest first.
+-}
+entries : MsgHistory -> List Entry
+entries (MsgHistory history) =
+    history.recent ++ history.older
+
+
+find : Int -> MsgHistory -> Maybe Entry
+find number history =
+    entries history |> List.filter (\entry -> entry.number == number) |> List.head

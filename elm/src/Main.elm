@@ -66,6 +66,7 @@ import HackerNews
 import HackerNews.Types
 import HostMessage
 import ImageCache exposing (ImageCache)
+import Inspect
 import Install
 import Install.Types
 import Json.Decode
@@ -82,6 +83,7 @@ import MidiViewer.Types
 import ModelTree
 import ModelViewer
 import ModelViewer.Types
+import MsgHistory exposing (MsgHistory)
 import Music
 import Music.Types
 import Network exposing (Network)
@@ -98,6 +100,8 @@ import PictureZoom
 import Quantity exposing (Quantity)
 import Reddit
 import Reddit.Types
+import Replay
+import Replay.Types
 import SavedPictures
 import Scroll
 import SeqDict exposing (SeqDict)
@@ -618,6 +622,9 @@ type alias Model =
     , spreadsheet : Spreadsheet.Model
     , syncthing : Syncthing.Model
     , atChat : AtChat.Model
+    , replay : Replay.Model
+    , -- The last msgs, for the Replay app: never saved (tools/wire saves it as empty).
+      msgHistory : MsgHistory
     }
 
 
@@ -671,6 +678,7 @@ allApps =
     , UiId.SpreadsheetApp
     , UiId.SyncthingApp
     , UiId.AtChatApp
+    , UiId.ReplayApp
     ]
 
 
@@ -774,6 +782,8 @@ init =
     , spreadsheet = Spreadsheet.init
     , syncthing = Syncthing.init
     , atChat = AtChat.init
+    , replay = Replay.init
+    , msgHistory = MsgHistory.empty
     }
 
 
@@ -793,6 +803,122 @@ frameTimingWindow =
 
 update : Msg -> Model -> ( Model, List Effect )
 update msg model =
+    let
+        ( updated, effects ) =
+            updateModel msg model
+    in
+    ( { updated | msgHistory = remember msg model updated }, effects )
+
+
+{-| The msgs so far, for the Replay app, with `msg`, which made `after` of `before`. What the Models
+keep only for drawing is left out, as are the msgs before them: each would keep all those before it
+in memory. A frame that is slow to replay changes too much to keep one of each.
+-}
+remember : Msg -> Model -> Model -> MsgHistory
+remember msg before after =
+    if after.memoryLow then
+        MsgHistory.clear after.msgHistory
+
+    else if MsgHistory.isRecording before.msgHistory && not (isSlowToReplay msg before) then
+        let
+            kept : Model -> Model
+            kept model =
+                { model | msgHistory = MsgHistory.empty, lazyCache = Ui.noLazyCache }
+
+            keptBefore : Model
+            keptBefore =
+                kept before
+
+            keptAfter : Model
+            keptAfter =
+                kept after
+        in
+        MsgHistory.record
+            { time = before.time
+            , isRoutine = isRoutine msg
+            , msg = Inspect.Lazy (\() -> inspectMsg msg |> withoutWrapper)
+            , note =
+                case msg of
+                    GotInput (Ok (Key code _ _)) ->
+                        Inspect.preview (inspectKey (Keyboard.fromCode { shift = before.shift, capsLock = before.capsLock } code))
+
+                    _ ->
+                        ""
+            , changes = \() -> modelChanges keptBefore keptAfter
+            }
+            after.msgHistory
+
+    else
+        after.msgHistory
+
+
+{-| Written by tools/wire.
+-}
+inspectMsg : Msg -> Inspect.Value
+inspectMsg =
+    Inspect.byWire
+
+
+{-| Written by tools/wire.
+-}
+inspectKey : Keyboard.Key -> Inspect.Value
+inspectKey =
+    Inspect.byWire
+
+
+{-| Written by tools/wire.
+-}
+modelChanges : Model -> Model -> List Inspect.Change
+modelChanges =
+    Inspect.changesByWire
+
+
+{-| `Key 30 True False` rather than `GotInput (Ok (Key 30 True False))`.
+-}
+withoutWrapper : Inspect.Value -> Inspect.Value
+withoutWrapper msg =
+    case msg of
+        Inspect.VariantValue "GotInput" [ input ] ->
+            case Inspect.force input of
+                Inspect.VariantValue "Ok" [ event ] ->
+                    event
+
+                _ ->
+                    msg
+
+        _ ->
+            msg
+
+
+{-| A msg that comes many times while nothing much happens, which the Replay app hides at first.
+-}
+isRoutine : Msg -> Bool
+isRoutine msg =
+    case msg of
+        GotInput (Ok (Frame _ _)) ->
+            True
+
+        GotInput (Ok (Mouse _ _)) ->
+            True
+
+        GotInput (Ok (Stats _ _)) ->
+            True
+
+        GotInput (Ok (BootInfo _)) ->
+            True
+
+        GotInput _ ->
+            False
+
+        Tick _ ->
+            True
+
+        SnapshotWritten _ ->
+            True
+
+
+updateModel : Msg -> Model -> ( Model, List Effect )
+updateModel msg model =
     let
         ( handled, handledEffects ) =
             updateHelp msg model
@@ -2933,6 +3059,9 @@ click model id =
         UiId.AtChat appId ->
             elementApp (atChatApp model) Clicked appId model
 
+        UiId.Replay appId ->
+            elementApp (replayApp model) Clicked appId model
+
         UiId.SaveablePicture source ->
             clickZoom source model
 
@@ -3131,6 +3260,9 @@ elementChanged elementEvent id model =
 
         UiId.AtChat appId ->
             elementApp (atChatApp model) elementEvent appId model
+
+        UiId.Replay appId ->
+            elementApp (replayApp model) elementEvent appId model
 
         UiId.SaveablePicture _ ->
             ( model, [] )
@@ -3429,6 +3561,9 @@ appOf id =
 
         UiId.AtChat _ ->
             Just UiId.AtChatApp
+
+        UiId.Replay _ ->
+            Just UiId.ReplayApp
 
         UiId.SaveablePicture _ ->
             -- Any app's that shows pictures.
@@ -4823,6 +4958,9 @@ dragSelect focus mouse position model =
             dragSelectSingleLine AtChat.privateKeyInputStyle focus mouse position model
 
         UiId.AtChat _ ->
+            model
+
+        UiId.Replay _ ->
             model
 
         UiId.SaveablePicture _ ->
@@ -6275,6 +6413,9 @@ signalApp signal app model =
 
         UiId.AtChatApp ->
             runSignal (atChatApp model) signal model
+
+        UiId.ReplayApp ->
+            runSignal (replayApp model) signal model
 
 
 runSignal : AppWiring appModel id outMsg -> AppSignal -> Model -> ( Model, List Effect )
@@ -7881,6 +8022,39 @@ atChatApp main_ =
     }
 
 
+replayApp : Model -> AppWiring Replay.Model Replay.Types.UiId Replay.OutMsg
+replayApp _ =
+    { app = UiId.ReplayApp
+    , ownId =
+        \uiId ->
+            case uiId of
+                UiId.Replay appId ->
+                    Just appId
+
+                _ ->
+                    Nothing
+    , get = .replay
+    , set = \replay model -> { model | replay = replay }
+    , noOutMsg = Replay.NoOutMsg
+    , perform =
+        \outMsg model ->
+            case outMsg of
+                Replay.NoOutMsg ->
+                    ( model, [] )
+
+                Replay.SetRecording recording ->
+                    ( { model | msgHistory = MsgHistory.setRecording recording model.msgHistory }, [] )
+    , handlers =
+        { onAppOpen = Replay.onAppOpen
+        , onAppClose = Replay.onAppClose
+        , onClick = Replay.onClick
+        , onKey = Replay.onKey
+        , onSlide = Replay.onSlide
+        , onTextInput = Replay.onTextInput
+        }
+    }
+
+
 {-| Where the at-chat app's conversation is scrolled to after a change: the model before the
 change is drawn too, to see how its height changed.
 -}
@@ -8206,6 +8380,12 @@ appConfig app model =
             { name = "at-chat"
             , view = \size -> AtChat.view size model.utcOffsetMinutes model.atChat
             , sizes = AtChat.windowSizes
+            }
+
+        UiId.ReplayApp ->
+            { name = "Replay"
+            , view = \size -> Replay.view model.msgHistory size model.replay
+            , sizes = Replay.windowSizes
             }
 
 
