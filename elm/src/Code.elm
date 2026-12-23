@@ -102,7 +102,9 @@ import Code.Merge
 import Code.Move
 import Code.NewApp
 import Code.Suggest
+import Code.Tree
 import Code.Types
+import Code.Undo
 import CodeEditor
 import CodeEditor.Declarations
 import CodeEditor.Document
@@ -214,6 +216,14 @@ type alias Model =
 
     -- Which of the autocomplete's suggestions Tab takes (from 0), moved by Ctrl+Up and Down.
     , suggestion : Int
+
+    -- What there is to undo in the modules that aren't open, by name, and the changes to
+    -- several modules that are steps of those histories, by id. Going to other code forgets both.
+    , histories : SeqDict String CodeEditor.History
+    , shared : SeqDict Int Code.Undo.Shared
+
+    -- Undoing this change would lose others, as the message by the cursor says: Ctrl+Z again does it.
+    , confirmUndo : Maybe Int
     }
 
 
@@ -244,6 +254,9 @@ init =
     , usages = Nothing
     , actions = Nothing
     , suggestion = 0
+    , histories = SeqDict.empty
+    , shared = SeqDict.empty
+    , confirmUndo = Nothing
     }
 
 
@@ -699,7 +712,7 @@ onKey typeCheck event press model =
                     ( model, NoOutMsg )
     in
     if focused Code.Types.Input then
-        case actionsKey boxStyle typeCheck press.key (uiModel event) model of
+        case oneOf (undoKey boxStyle event press.key model) (\() -> actionsKey boxStyle typeCheck press.key (uiModel event) model) of
             Just ( code, uiState ) ->
                 ( code, Changed uiState [] )
 
@@ -726,6 +739,249 @@ onKey typeCheck event press model =
 
     else
         ( model, NoOutMsg )
+
+
+oneOf : Maybe a -> (() -> Maybe a) -> Maybe a
+oneOf first second =
+    case first of
+        Just _ ->
+            first
+
+        Nothing ->
+            second ()
+
+
+{-| Ctrl+Z, and Ctrl+Y or Ctrl+Shift+Z, where the next step of the open module is a part of a change
+to several modules (a rename or a move): undoes or redoes it in all of them.
+-}
+undoKey : CodeEditor.Style -> App.Event Code.Types.UiId -> Keyboard.Key -> Model -> Maybe ( Model, Ui.Model UiId )
+undoKey boxStyle event key model =
+    let
+        uiState : Ui.Model UiId
+        uiState =
+            uiModel event
+
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+
+        shared : Bool -> Maybe Int -> Maybe ( Int, Code.Undo.Shared )
+        shared undone maybeId =
+            Maybe.andThen (\id -> SeqDict.get id model.shared |> Maybe.map (Tuple.pair id)) maybeId
+                |> Maybe.andThen
+                    (\( id, change ) ->
+                        if change.undone == undone then
+                            Just ( id, change )
+
+                        else
+                            Nothing
+                    )
+    in
+    case ( event.ctrl, model.module_ ) of
+        ( True, Just open ) ->
+            if key == Keyboard.Character "z" then
+                shared False (CodeEditor.sharedToUndo editor)
+                    |> Maybe.map (\( id, change ) -> undoShared boxStyle open id change uiState model)
+
+            else if key == Keyboard.Character "y" || key == Keyboard.Character "Z" then
+                shared True (CodeEditor.sharedToRedo editor)
+                    |> Maybe.map (\( id, change ) -> redoShared boxStyle open id change uiState model)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| Undoes a change to several modules (Code.Undo). `open` is the module it is undone in.
+-}
+undoShared : CodeEditor.Style -> String -> Int -> Code.Undo.Shared -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+undoShared boxStyle open id shared uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+
+        confirmed : Bool
+        confirmed =
+            model.confirmUndo == Just id && shownActions model /= Nothing
+
+        change : String
+        change =
+            Code.Undo.describe shared.change
+    in
+    case
+        Code.Undo.undo { losing = confirmed } id shared (allTexts open editor model) (\name -> editorIn open editor name model)
+    of
+        Code.Undo.Undone editors ->
+            { model | shared = SeqDict.insert id { shared | undone = True } model.shared, confirmUndo = Nothing }
+                |> withEditors boxStyle open editors uiState
+                |> Tuple.mapFirst (say open True ("Undid " ++ change ++ hereAndIn open (SeqDict.keys editors)))
+
+        Code.Undo.WouldLose names ->
+            ( { model | confirmUndo = Just id }
+                |> say open
+                    False
+                    ("Undoing "
+                        ++ change
+                        ++ " would lose what changed in the same place since, in "
+                        ++ namesList names
+                        ++ ". Ctrl+Z again undoes it anyway."
+                    )
+            , uiState
+            )
+
+        Code.Undo.Impossible problem ->
+            ( say open False ("Undoing " ++ change ++ " didn't work. " ++ problem) model, uiState )
+
+
+{-| Does an undone change to several modules again, on the code as it is now.
+-}
+redoShared : CodeEditor.Style -> String -> Int -> Code.Undo.Shared -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+redoShared boxStyle open id shared uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+
+        change : String
+        change =
+            Code.Undo.describe shared.change
+    in
+    case changeTexts shared.change (allTexts open editor model) of
+        Ok changed ->
+            { model
+                | shared = SeqDict.insert id { shared | modules = List.map Tuple.first changed, undone = False } model.shared
+                , confirmUndo = Nothing
+            }
+                |> withEditors boxStyle open (changedEditors open editor id changed model) uiState
+                |> Tuple.mapFirst (say open True ("Redid " ++ change ++ hereAndIn open (List.map Tuple.first changed)))
+
+        Err problem ->
+            ( say open False ("Redoing " ++ change ++ " didn't work. " ++ problem) model, uiState )
+
+
+{-| Does a change to several modules: the texts that change.
+-}
+changeTexts : Code.Undo.Change -> List ( String, String ) -> Result String (List ( String, String ))
+changeTexts change modules =
+    case change of
+        Code.Undo.Renamed { module_, from, to } ->
+            Code.Tree.renameTexts { module_ = module_, name = from, newName = to } modules
+
+        Code.Undo.Moved { name, from, to } ->
+            Code.Move.move { from = from, name = name, to = to } modules
+
+
+{-| Every module's text, the open one's as its text box has it.
+-}
+allTexts : String -> CodeEditor.Model -> Model -> List ( String, String )
+allTexts open editor model =
+    List.filterMap
+        (\name ->
+            if name == open then
+                Just ( name, CodeEditor.text editor )
+
+            else
+                moduleText name model |> Maybe.map (Tuple.pair name)
+        )
+        (moduleNames model)
+
+
+editorIn : String -> CodeEditor.Model -> String -> Model -> Maybe CodeEditor.Model
+editorIn open editor name model =
+    if name == open then
+        Just editor
+
+    else
+        closedEditor name model
+
+
+{-| The changed modules with their new texts, each a step of the change `id` to undo.
+-}
+changedEditors : String -> CodeEditor.Model -> Int -> List ( String, String ) -> Model -> SeqDict String CodeEditor.Model
+changedEditors open editor id changed model =
+    List.map
+        (\( name, text ) ->
+            let
+                before : CodeEditor.Model
+                before =
+                    -- A module the change makes has no text yet.
+                    editorIn open editor name model |> Maybe.withDefault (CodeEditor.withText "")
+            in
+            ( name
+            , if CodeEditor.sharedToRedo before == Just id && CodeEditor.text (CodeEditor.redo before) == text then
+                CodeEditor.redo before
+
+              else
+                CodeEditor.replaceShared id text before
+            )
+        )
+        changed
+        |> SeqDict.fromList
+
+
+{-| Saves the modules as these editors have them, and shows the open one's. One without text is a
+module made by a change that is undone: it goes, and if it is the open one, so does its box.
+-}
+withEditors : CodeEditor.Style -> String -> SeqDict String CodeEditor.Model -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
+withEditors boxStyle open editors uiState model =
+    SeqDict.foldl
+        (\name editor ( code, ui ) ->
+            let
+                text : String
+                text =
+                    CodeEditor.text editor
+            in
+            if text == "" then
+                ( { code
+                    | saved = SeqDict.remove name code.saved
+                    , histories = SeqDict.remove name code.histories
+                    , module_ =
+                        if name == open then
+                            Nothing
+
+                        else
+                            code.module_
+                  }
+                , ui
+                )
+
+            else if name == open then
+                ( saveModule name text code
+                , Ui.insertElement
+                    (UiId.Code Code.Types.Input)
+                    (Ui.CodeEditorState (CodeEditor.scrollToCursor boxStyle editor |> CodeEditor.markSaved))
+                    ui
+                )
+
+            else
+                ( saveModule name text { code | histories = SeqDict.insert name (CodeEditor.history editor) code.histories }, ui )
+        )
+        ( model, uiState )
+        editors
+
+
+{-| A message by the cursor, until the next key or click.
+-}
+say : String -> Bool -> String -> Model -> Model
+say open succeeded message model =
+    { model
+        | actions = Just { module_ = open, declaration = "", unannotated = False, step = Code.Types.ActionMessage succeeded message }
+    }
+
+
+{-| ", here and in A and B." after what was done to these modules.
+-}
+hereAndIn : String -> List String -> String
+hereAndIn open names =
+    case List.filter (\name -> name /= open) names of
+        [] ->
+            "."
+
+        others ->
+            ", here and in " ++ namesList others ++ "."
 
 
 {-| A key for the code (with the Alt+Enter menu closed): Ctrl+Up and Down pick a
@@ -2506,12 +2762,14 @@ stashChanges reason uiState model =
             }
     in
     ( if onlyGenerated then
-        { withBox | saved = SeqDict.empty, removed = [] }
+        { withBox | saved = SeqDict.empty, removed = [], histories = SeqDict.empty, shared = SeqDict.empty }
 
       else
         { withBox
             | saved = SeqDict.empty
             , removed = []
+            , histories = SeqDict.empty
+            , shared = SeqDict.empty
             , stashes = stash :: withBox.stashes
             , nextId = withBox.nextId + 1
         }
@@ -3009,11 +3267,13 @@ openModule boxStyle name editor uiState model =
         let
             saved : Model
             saved =
-                if model.module_ == Nothing || CodeEditor.isSaved editor then
+                (if model.module_ == Nothing || CodeEditor.isSaved editor then
                     model
 
-                else
+                 else
                     save (CodeEditor.text editor) model
+                )
+                    |> keepHistory editor
 
             ( opened, openedUiState, effects ) =
                 load
@@ -3027,6 +3287,50 @@ openModule boxStyle name editor uiState model =
             |> showInModulesList boxStyle name opened
         , effects
         )
+
+
+{-| Keeps what there is to undo in the open module, for when it is opened again.
+-}
+keepHistory : CodeEditor.Model -> Model -> Model
+keepHistory editor model =
+    case model.module_ of
+        Just name ->
+            case moduleText name model of
+                Just text ->
+                    if List.isEmpty editor.undoHistory && List.isEmpty editor.redoHistory then
+                        { model | histories = SeqDict.remove name model.histories }
+
+                    else
+                        { model
+                            | histories = SeqDict.insert name (CodeEditor.history (CodeEditor.replaceDifferences text editor)) model.histories
+                        }
+
+                Nothing ->
+                    model
+
+        Nothing ->
+            model
+
+
+{-| A module's text as saved, with what there is to undo in it, if it hasn't been changed
+otherwise since (by applying a stash, say).
+-}
+closedEditor : String -> Model -> Maybe CodeEditor.Model
+closedEditor name model =
+    moduleText name model
+        |> Maybe.map
+            (\text ->
+                case SeqDict.get name model.histories of
+                    Just history ->
+                        if history.text == text then
+                            CodeEditor.withHistory history
+
+                        else
+                            CodeEditor.withText text
+
+                    Nothing ->
+                        CodeEditor.withText text
+            )
 
 
 {-| Puts the cursor where it was when the module was last left, as far as the cursor's
@@ -4328,10 +4632,10 @@ goTo boxStyle target uiState model =
 -}
 load : String -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId, List Effect )
 load name uiState model =
-    case moduleText name model of
-        Just text ->
+    case closedEditor name model of
+        Just editor ->
             ( { model | showErrors = False }
-            , Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.withText text)) uiState
+            , Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState editor) uiState
                 |> Ui.setFocus (Just (UiId.Code Code.Types.Input))
             , []
             )
@@ -6265,7 +6569,7 @@ renameKey boxStyle key uiState model =
             Just ( model, Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState )
 
 
-{-| Renames the menu's declaration to what is typed (Code.Move.rename), in every module
+{-| Renames the menu's declaration to what is typed (Code.Tree), in every module
 that uses it, saving them all. As with a move, the open module's new text shows in the box.
 -}
 runRename : CodeEditor.Style -> Code.Types.Actions -> Ui.Model UiId -> Model -> ( Model, Ui.Model UiId )
@@ -6275,25 +6579,11 @@ runRename boxStyle actions uiState model =
         newName =
             String.trim (inputText Code.Types.RenameInput uiState)
     in
-    applyChanges
+    runShared
         boxStyle
         actions
-        (\modules ->
-            Code.Move.rename { module_ = actions.module_, name = actions.declaration, newName = newName } modules
-        )
-        (\changed ->
-            "Renamed "
-                ++ actions.declaration
-                ++ " to "
-                ++ newName
-                ++ (case List.filter (\name -> name /= actions.module_) changed of
-                        [] ->
-                            "."
-
-                        others ->
-                            ", here and in " ++ namesList others ++ "."
-                   )
-        )
+        (Code.Undo.Renamed { module_ = actions.module_, from = actions.declaration, to = newName })
+        (\changed -> "Renamed " ++ actions.declaration ++ " to " ++ newName ++ hereAndIn actions.module_ changed)
         uiState
         model
 
@@ -6635,10 +6925,10 @@ runMove boxStyle target uiState model =
                         Code.Types.ActionMessage _ _ ->
                             []
             in
-            applyChanges
+            runShared
                 boxStyle
                 actions
-                (\modules -> Code.Move.move { from = actions.module_, name = actions.declaration, to = target } modules)
+                (Code.Undo.Moved { name = actions.declaration, from = actions.module_, to = target })
                 (\changed ->
                     let
                         alsoChanged : List String
@@ -6661,6 +6951,46 @@ runMove boxStyle target uiState model =
 
         Nothing ->
             ( model, uiState )
+
+
+{-| Makes a change to several modules (a rename or a move), which any of them can undo in all.
+The menu then says how it went (`message`, given the names of the changed modules).
+-}
+runShared :
+    CodeEditor.Style
+    -> Code.Types.Actions
+    -> Code.Undo.Change
+    -> (List String -> String)
+    -> Ui.Model UiId
+    -> Model
+    -> ( Model, Ui.Model UiId )
+runShared boxStyle actions change message uiState model =
+    let
+        editor : CodeEditor.Model
+        editor =
+            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+
+        focused : Ui.Model UiId
+        focused =
+            Ui.setFocus (Just (UiId.Code Code.Types.Input)) uiState
+    in
+    case changeTexts change (allTexts actions.module_ editor model) of
+        Ok changed ->
+            let
+                names : List String
+                names =
+                    List.map Tuple.first changed
+            in
+            { model
+                | nextId = model.nextId + 1
+                , shared = SeqDict.insert model.nextId { change = change, modules = names, undone = False } model.shared
+                , confirmUndo = Nothing
+                , actions = Just { actions | step = Code.Types.ActionMessage True (message names) }
+            }
+                |> withEditors boxStyle actions.module_ (changedEditors actions.module_ editor model.nextId changed model) focused
+
+        Err problem ->
+            ( { model | actions = Just { actions | step = Code.Types.ActionMessage False problem } }, focused )
 
 
 {-| Runs a change of many modules (`change`, given every module with its text: the open one

@@ -236,7 +236,7 @@ withoutTypes =
 
 untype : Rules.Ast.Mapper Rules.Ast.Region Rules.Ast.Typed Rules.Ast.Region ()
 untype =
-    { region = identity, info = \_ -> (), reference = \_ _ reference -> reference, expr = \_ -> Nothing }
+    { region = identity, info = \_ _ -> (), reference = \_ _ reference -> reference, expr = \_ -> Nothing }
 
 
 {-| What a rule found, with its fix ready to apply to a module that is checked again.

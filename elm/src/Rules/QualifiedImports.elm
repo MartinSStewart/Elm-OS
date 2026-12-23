@@ -402,7 +402,7 @@ fix module_ =
         renamed : Rules.Ast.NewModule
         renamed =
             Rules.Ast.mapModule
-                { region = \_ -> (), info = \_ -> (), reference = qualify module_.name, expr = \_ -> Nothing }
+                { region = \_ -> (), info = \_ _ -> (), reference = qualify module_.name, expr = \_ -> Nothing }
                 module_
     in
     { renamed

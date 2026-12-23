@@ -33,6 +33,7 @@ import Chess.Rules
 import Chess.Sounds
 import Chess.Types
 import Code.Types
+import Code.Undo
 import DebugInfo.Types
 import Editor.Types
 import Effect
@@ -5020,7 +5021,7 @@ choose_Chess_Types_UiId put i =
 
 
 tree_Code_Model put value =
-    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "newApp", "finding", "findOptions", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggestion" ] (field_Code_Model put value)
+    ModelTree.record [ "head", "module_", "saved", "removed", "stashes", "nextId", "program", "asked", "build", "showErrors", "committing", "git", "newApp", "finding", "findOptions", "back", "forward", "lastPlace", "moduleSearch", "showModules", "lastShift", "lastKey", "usages", "actions", "suggestion", "histories", "shared", "confirmUndo" ] (field_Code_Model put value)
 
 
 field_Code_Model put value i =
@@ -5097,8 +5098,17 @@ field_Code_Model put value i =
         23 ->
             ModelTree.maybe tree_Code_Types_Actions (ModelTree.Put (\x -> ModelTree.apply put { value | actions = x })) value.actions
 
-        _ ->
+        24 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | suggestion = x })) value.suggestion
+
+        25 ->
+            ModelTree.seqDict ModelTree.string tree_CodeEditor_History (ModelTree.Put (\x -> ModelTree.apply put { value | histories = x })) value.histories
+
+        26 ->
+            ModelTree.seqDict ModelTree.int tree_Code_Undo_Shared (ModelTree.Put (\x -> ModelTree.apply put { value | shared = x })) value.shared
+
+        _ ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | confirmUndo = x })) value.confirmUndo
 
 
 tree_Code_Annotate_Inferred put value =
@@ -5947,6 +5957,40 @@ field_Code_Types_UsageList put value i =
             ModelTree.list tree_Code_Index_Usage (ModelTree.Put (\x -> ModelTree.apply put { value | found = x })) value.found
 
 
+tree_Code_Undo_Change put value =
+    case value of
+        Code.Undo.Renamed _ ->
+            ModelTree.variant "Renamed" 1 (args_Code_Undo_Change put value) [] (ModelTree.unchanged put value)
+
+        Code.Undo.Moved _ ->
+            ModelTree.variant "Moved" 1 (args_Code_Undo_Change put value) [] (ModelTree.unchanged put value)
+
+
+args_Code_Undo_Change put value i =
+    case value of
+        Code.Undo.Renamed a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "module_", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | module_ = x1 })) value1.module_ ), ( "from", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | from = x1 })) value1.from ), ( "to", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | to = x1 })) value1.to ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Code.Undo.Renamed new))) a0
+
+        Code.Undo.Moved a0 ->
+            (\put1 value1 -> ModelTree.fields [ ( "name", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | name = x1 })) value1.name ), ( "from", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | from = x1 })) value1.from ), ( "to", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | to = x1 })) value1.to ) ]) (ModelTree.Put (\new -> ModelTree.apply put (Code.Undo.Moved new))) a0
+
+
+tree_Code_Undo_Shared put value =
+    ModelTree.record [ "change", "modules", "undone" ] (field_Code_Undo_Shared put value)
+
+
+field_Code_Undo_Shared put value i =
+    case i of
+        0 ->
+            tree_Code_Undo_Change (ModelTree.Put (\x -> ModelTree.apply put { value | change = x })) value.change
+
+        1 ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | modules = x })) value.modules
+
+        _ ->
+            ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | undone = x })) value.undone
+
+
 tree_CodeEditor_Change put value =
     ModelTree.record [ "at", "removed", "inserted" ] (field_CodeEditor_Change put value)
 
@@ -5977,6 +6021,28 @@ field_CodeEditor_Changes put value i =
 
         _ ->
             ModelTree.list (ModelTree.tuple2 ModelTree.int ModelTree.int) (ModelTree.Put (\x -> ModelTree.apply put { value | ranges = x })) value.ranges
+
+
+tree_CodeEditor_History put value =
+    ModelTree.record [ "text", "undoHistory", "redoHistory", "revision", "nextRevision" ] (field_CodeEditor_History put value)
+
+
+field_CodeEditor_History put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        1 ->
+            ModelTree.list tree_CodeEditor_Step (ModelTree.Put (\x -> ModelTree.apply put { value | undoHistory = x })) value.undoHistory
+
+        2 ->
+            ModelTree.list tree_CodeEditor_Step (ModelTree.Put (\x -> ModelTree.apply put { value | redoHistory = x })) value.redoHistory
+
+        3 ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revision = x })) value.revision
+
+        _ ->
+            ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | nextRevision = x })) value.nextRevision
 
 
 tree_CodeEditor_Model put value =
@@ -6054,7 +6120,7 @@ field_CodeEditor_Selection put value i =
 
 
 tree_CodeEditor_Step put value =
-    ModelTree.record [ "changes", "before", "after", "revisionBefore", "revisionAfter", "time" ] (field_CodeEditor_Step put value)
+    ModelTree.record [ "changes", "before", "after", "revisionBefore", "revisionAfter", "time", "shared" ] (field_CodeEditor_Step put value)
 
 
 field_CodeEditor_Step put value i =
@@ -6074,8 +6140,11 @@ field_CodeEditor_Step put value i =
         4 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | revisionAfter = x })) value.revisionAfter
 
-        _ ->
+        5 ->
             ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | time = x })) value.time
+
+        _ ->
+            ModelTree.maybe ModelTree.int (ModelTree.Put (\x -> ModelTree.apply put { value | shared = x })) value.shared
 
 
 tree_CodeEditor_Style put value =

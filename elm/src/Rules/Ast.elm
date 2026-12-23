@@ -33,6 +33,7 @@ module Rules.Ast exposing
     , TypeField
     , Typed
     , UseKind(..)
+    , boundNames
     , call
     , declarationName
     , declarationNames
@@ -398,7 +399,7 @@ uncheckModule =
 
 toNew : Mapper region info () ()
 toNew =
-    { region = \_ -> (), info = \_ -> (), reference = \_ _ reference -> reference, expr = \_ -> Nothing }
+    { region = \_ -> (), info = \_ _ -> (), reference = \_ _ reference -> reference, expr = \_ -> Nothing }
 
 
 {-| A declaration as new code, with each expression `change` gives something for replaced by
@@ -414,11 +415,12 @@ replace change =
 
 
 {-| How to change a tree: its regions, its infos and every name in it (the names of values,
-constructors and types), and any expression to replace as a whole.
+constructors and types), and any expression to replace as a whole. `info` also gets the name
+its node uses, if it is one that uses a name.
 -}
 type alias Mapper region info region2 info2 =
     { region : region -> region2
-    , info : info -> info2
+    , info : Maybe ( UseKind, Reference ) -> info -> info2
     , reference : UseKind -> info -> Reference -> Reference
     , expr : Expr region info -> Maybe (Expr region2 info2)
     }
@@ -553,7 +555,16 @@ mapExpr mapper ((Expr data) as whole) =
         Nothing ->
             Expr
                 { region = mapper.region data.region
-                , info = mapper.info data.info
+                , info =
+                    mapper.info
+                        (case data.node of
+                            Name reference ->
+                                Just ( ValueUse, reference )
+
+                            _ ->
+                                Nothing
+                        )
+                        data.info
                 , comments = data.comments
                 , node = mapExprNode mapper data.info data.node
                 }
@@ -686,7 +697,16 @@ mapPattern mapper (Pattern data) =
     in
     Pattern
         { region = mapper.region data.region
-        , info = mapper.info data.info
+        , info =
+            mapper.info
+                (case data.node of
+                    ConstructorPattern reference _ ->
+                        Just ( PatternUse, reference )
+
+                    _ ->
+                        Nothing
+                )
+                data.info
         , comments = data.comments
         , node =
             case data.node of
@@ -753,7 +773,16 @@ mapAnnotation mapper (Annotation data) =
     in
     Annotation
         { region = mapper.region data.region
-        , info = mapper.info data.info
+        , info =
+            mapper.info
+                (case data.node of
+                    NamedType _ reference _ ->
+                        Just ( TypeUse, reference )
+
+                    _ ->
+                        Nothing
+                )
+                data.info
         , comments = data.comments
         , node =
             case data.node of
@@ -825,6 +854,53 @@ type alias NameUse region info =
 declarationNames : Declaration region info -> List (NameUse region info)
 declarationNames declaration =
     declarationParts declaration [] |> List.filterMap partName
+
+
+{-| The names a declaration's arguments, patterns and `let`s give, and the fields its patterns take.
+-}
+boundNames : Declaration region info -> List String
+boundNames declaration =
+    declarationParts declaration []
+        |> List.concatMap
+            (\part ->
+                case part of
+                    ExprPart (Expr data) ->
+                        case data.node of
+                            Let definitions _ ->
+                                List.filterMap
+                                    (\definition ->
+                                        case definition of
+                                            LetDefinition let_ ->
+                                                Just let_.definition.name
+
+                                            LetDestructuring _ ->
+                                                Nothing
+
+                                            UnparsedLet _ ->
+                                                Nothing
+                                    )
+                                    definitions
+
+                            _ ->
+                                []
+
+                    PatternPart (Pattern data) ->
+                        case data.node of
+                            VariablePattern name ->
+                                [ name ]
+
+                            RecordPattern fields _ ->
+                                List.map .name fields
+
+                            AsPattern _ name ->
+                                [ name.name ]
+
+                            _ ->
+                                []
+
+                    AnnotationPart _ ->
+                        []
+            )
 
 
 {-| Every expression in a declaration, the ones inside others too.

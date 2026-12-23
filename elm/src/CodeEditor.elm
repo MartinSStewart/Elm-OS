@@ -1,11 +1,13 @@
 module CodeEditor exposing
     ( Change
     , Changes
+    , History
     , Model
     , Selection
     , Step
     , Style
     , Underlines
+    , WithoutShared(..)
     , caretPosition
     , chunkEdit
     , completeBeforeCursor
@@ -14,7 +16,9 @@ module CodeEditor exposing
     , declaresCustomType
     , exposed
     , forgetChanges
+    , hasShared
     , headerLines
+    , history
     , init
     , insertAtLines
     , isSaved
@@ -32,22 +36,31 @@ module CodeEditor exposing
     , overScrollbar
     , paste
     , previousMatch
+    , redo
     , replaceAll
+    , replaceDifferences
     , replaceMatches
     , replaceRanges
+    , replaceShared
     , sameSearch
     , scroll
+    , scrollToCursor
     , search
     , select
     , selectCentered
     , selectedText
+    , sharedToRedo
+    , sharedToUndo
     , size
     , syncChanges
     , text
     , textBeforeCursor
+    , undo
     , view
     , withDeclarations
+    , withHistory
     , withText
+    , withoutShared
     )
 
 {-| The Code app's text box: Elm code in the pixel font, coloured by ElmSyntax.elm, with
@@ -210,7 +223,8 @@ noUnderlines =
 
 
 {-| One thing to undo: its changes (made in order), the cursor before and after, and the
-versions of the text before and after.
+versions of the text before and after. `shared` is the id of the change it is a part of, if
+that changed other texts too (`replaceShared`).
 -}
 type alias Step =
     { changes : List Change
@@ -219,6 +233,7 @@ type alias Step =
     , revisionBefore : Int
     , revisionAfter : Int
     , time : Int
+    , shared : Maybe Int
     }
 
 
@@ -420,6 +435,7 @@ changeHelper ranges after model =
             , revisionBefore = model.revision
             , revisionAfter = model.nextRevision
             , time = 0
+            , shared = Nothing
             }
     in
     { model
@@ -468,6 +484,7 @@ chunkEdit time before after =
                             , revisionBefore = previous.revisionBefore
                             , revisionAfter = newStep.revisionAfter
                             , time = now
+                            , shared = Nothing
                             }
                                 :: rest
                     }
@@ -728,6 +745,411 @@ replaceAll style string model =
                 change [ ( 0, CodeEditor.Document.length model.document, string ) ] { cursorPosition = cursor, cursorSize = 0 } model
         in
         scrollToCursor style changed
+
+
+
+-- CHANGES SHARED WITH OTHER TEXTS
+
+
+{-| What a box needs to go on where it was with a text that is saved: the text, and what there
+is to undo and redo.
+-}
+type alias History =
+    { text : String, undoHistory : List Step, redoHistory : List Step, revision : Int, nextRevision : Int }
+
+
+history : Model -> History
+history model =
+    { text = text model
+    , undoHistory = model.undoHistory
+    , redoHistory = model.redoHistory
+    , revision = model.revision
+    , nextRevision = model.nextRevision
+    }
+
+
+withHistory : History -> Model
+withHistory saved =
+    let
+        model : Model
+        model =
+            withText saved.text
+    in
+    { model
+        | undoHistory = saved.undoHistory
+        , redoHistory = saved.redoHistory
+        , revision = saved.revision
+        , nextRevision = saved.nextRevision
+        , savedRevision = saved.revision
+    }
+
+
+{-| Makes the text `string`, as this text's part of the change `id` to several texts: one step to
+undo, of only the parts of lines that differ.
+-}
+replaceShared : Int -> String -> Model -> Model
+replaceShared id string model =
+    let
+        changed : Model
+        changed =
+            replaceDifferences string model
+    in
+    { changed
+        | undoHistory =
+            case changed.undoHistory of
+                step :: rest ->
+                    if changed.nextRevision == model.nextRevision then
+                        changed.undoHistory
+
+                    else
+                        { step | shared = Just id } :: rest
+
+                [] ->
+                    []
+    }
+
+
+{-| Makes the text `string` by changing only what differs, as one step to undo.
+-}
+replaceDifferences : String -> Model -> Model
+replaceDifferences string model =
+    changeAround (differences (text model) string) model
+
+
+{-| The changed ranges between two texts (as `change` takes them), each within lines that differ.
+-}
+differences : String -> String -> List ( Int, Int, String )
+differences before after =
+    let
+        flush : { at : Int, removed : List String, added : List String, found : List ( Int, Int, String ) } -> List ( Int, Int, String )
+        flush state =
+            if List.isEmpty state.removed && List.isEmpty state.added then
+                state.found
+
+            else
+                let
+                    removed : List String
+                    removed =
+                        List.reverse state.removed
+
+                    added : List String
+                    added =
+                        List.reverse state.added
+
+                    from : Int
+                    from =
+                        state.at - String.length (String.concat removed)
+                in
+                if List.length removed == List.length added then
+                    -- Each line became the one in its place, as in a rename.
+                    List.map2 Tuple.pair removed added
+                        |> List.foldl
+                            (\( old, new ) ( at, found ) -> ( at + String.length old, withoutCommonEnds at old new :: found ))
+                            ( from, state.found )
+                        |> Tuple.second
+
+                else
+                    withoutCommonEnds from (String.concat removed) (String.concat added) :: state.found
+    in
+    -- Every line with the line break after it, one after the last line too (`withinText`).
+    Git.Diff.lineOps (String.lines before) (String.lines after)
+        |> List.foldl
+            (\op state ->
+                case op of
+                    Git.Diff.Same line ->
+                        { at = state.at + String.length line + 1, removed = [], added = [], found = flush state }
+
+                    Git.Diff.Removed line ->
+                        { state | at = state.at + String.length line + 1, removed = (line ++ "\n") :: state.removed }
+
+                    Git.Diff.Added line ->
+                        { state | added = (line ++ "\n") :: state.added }
+
+                    Git.Diff.Skipped ->
+                        state
+            )
+            { at = 0, removed = [], added = [], found = [] }
+        |> flush
+        |> List.reverse
+        |> List.map (withinText (String.length before))
+
+
+{-| `differences` has a line break after the text's last line, which the text doesn't have: a range that
+gets to it takes the line break before instead.
+-}
+withinText : Int -> ( Int, Int, String ) -> ( Int, Int, String )
+withinText length ( from, to, inserted ) =
+    if to <= length then
+        ( from, to, inserted )
+
+    else if inserted == "" then
+        ( from - 1, to - 1, "" )
+
+    else
+        ( from - 1, to - 1, "\n" ++ String.dropRight 1 inserted )
+
+
+{-| The range from `at` that makes `removed` into `added`, without what they start and end with in common.
+-}
+withoutCommonEnds : Int -> String -> String -> ( Int, Int, String )
+withoutCommonEnds at removed added =
+    let
+        shorter : Int
+        shorter =
+            min (String.length removed) (String.length added)
+
+        start : Int
+        start =
+            sameLength shorter (String.toList removed) (String.toList added)
+
+        end : Int
+        end =
+            sameLength (shorter - start) (List.reverse (String.toList removed)) (List.reverse (String.toList added))
+    in
+    ( at + start, at + String.length removed - end, String.slice start (String.length added - end) added )
+
+
+{-| How many of the first characters (at most `limit`) of two are the same.
+-}
+sameLength : Int -> List Char -> List Char -> Int
+sameLength limit a b =
+    sameLengthHelp 0 limit a b
+
+
+sameLengthHelp : Int -> Int -> List Char -> List Char -> Int
+sameLengthHelp count limit a b =
+    case ( a, b ) of
+        ( first :: restA, second :: restB ) ->
+            if count < limit && first == second then
+                sameLengthHelp (count + 1) limit restA restB
+
+            else
+                count
+
+        _ ->
+            count
+
+
+{-| The change to several texts that undo would take back next, if that is one.
+-}
+sharedToUndo : Model -> Maybe Int
+sharedToUndo model =
+    List.head model.undoHistory |> Maybe.andThen .shared
+
+
+sharedToRedo : Model -> Maybe Int
+sharedToRedo model =
+    List.head model.redoHistory |> Maybe.andThen .shared
+
+
+hasShared : Int -> Model -> Bool
+hasShared id model =
+    List.any (\step -> step.shared == Just id) model.undoHistory
+
+
+type WithoutShared
+    = -- The text without that change, but with those since.
+      WithoutShared Model
+      -- Something since changed the same text: that part as it was before the change, right after it, and
+      -- as it is now, for a merge.
+    | ChangedSince { before : String, after : String }
+
+
+{-| Undoes this text's part of the change `id`, keeping what changed since, which can still be undone.
+-}
+withoutShared : Int -> Model -> WithoutShared
+withoutShared id model =
+    case splitAtShared id [] model.undoHistory of
+        Just ( [], _, _ ) ->
+            WithoutShared (undo model)
+
+        Just ( later, shared, older ) ->
+            case List.foldl moveStep (Just ( inverse shared.changes, [], model.nextRevision )) later of
+                Just ( ranges, steps, nextRevision ) ->
+                    let
+                        moved : Int -> Int
+                        moved =
+                            movedBy ranges
+
+                        cursor : Int
+                        cursor =
+                            moved model.cursorPosition
+                    in
+                    WithoutShared
+                        { model
+                            | document = List.foldr (\range -> CodeEditor.Document.replace range.from range.to range.text) model.document ranges
+                            , cursorPosition = cursor
+                            , cursorSize = moved (model.cursorPosition + model.cursorSize) - cursor
+                            , undoHistory = linkRevisions shared.revisionBefore steps ++ older
+                            , redoHistory = []
+                            , revision = nextRevision - 1
+                            , nextRevision = nextRevision
+                            , goalX = Nothing
+                        }
+
+                Nothing ->
+                    let
+                        after : CodeEditor.Document.Document
+                        after =
+                            List.foldr (\step -> unapply step.changes) model.document later
+                    in
+                    ChangedSince
+                        { before = CodeEditor.Document.toString (unapply shared.changes after)
+                        , after = CodeEditor.Document.toString after
+                        }
+
+        Nothing ->
+            WithoutShared model
+
+
+{-| The steps since the one of the change `id`, oldest first, that one, and those before it (newest first).
+-}
+splitAtShared : Int -> List Step -> List Step -> Maybe ( List Step, Step, List Step )
+splitAtShared id later steps =
+    case steps of
+        step :: rest ->
+            if step.shared == Just id then
+                Just ( later, step, rest )
+
+            else
+                splitAtShared id (step :: later) rest
+
+        [] ->
+            Nothing
+
+
+{-| A part of a text to replace with `text`: several are in order, don't overlap, and are all
+where they say in the text before any of them is replaced.
+-}
+type alias Range =
+    { from : Int, to : Int, text : String }
+
+
+{-| What undoes a step's changes, which `change` makes from the last one back.
+-}
+inverse : List Change -> List Range
+inverse changes =
+    List.sortBy .at changes
+        |> List.foldl
+            (\made ( moved, ranges ) ->
+                let
+                    from : Int
+                    from =
+                        made.at + moved
+                in
+                ( moved + String.length made.inserted - String.length made.removed
+                , { from = from, to = from + String.length made.inserted, text = made.removed } :: ranges
+                )
+            )
+            ( 0, [] )
+        |> Tuple.second
+        |> List.reverse
+
+
+{-| Where a place in a text is once the ranges are replaced.
+-}
+movedBy : List Range -> Int -> Int
+movedBy ranges index =
+    List.foldl
+        (\range moved ->
+            if index >= range.to then
+                moved + String.length range.text - (range.to - range.from)
+
+            else
+                moved - max 0 (index - range.from)
+        )
+        index
+        ranges
+
+
+{-| A step as it is made to the text with the ranges replaced, and the ranges as they are after
+it. `Nothing` if it changes the same text as one of them.
+-}
+moveStep : Step -> Maybe ( List Range, List Step, Int ) -> Maybe ( List Range, List Step, Int )
+moveStep step =
+    Maybe.andThen
+        (\( ranges, steps, nextRevision ) ->
+            List.foldl moveChange (Just ( ranges, [] )) step.changes
+                |> Maybe.map
+                    (\( after, changes ) ->
+                        ( after
+                        , { step
+                            | changes = List.reverse changes
+                            , before = movedSelection ranges step.before
+                            , after = movedSelection after step.after
+                            , revisionAfter = nextRevision
+                          }
+                            :: steps
+                        , nextRevision + 1
+                        )
+                    )
+        )
+
+
+movedSelection : List Range -> Selection -> Selection
+movedSelection ranges selection =
+    let
+        cursor : Int
+        cursor =
+            movedBy ranges selection.cursorPosition
+    in
+    { cursorPosition = cursor, cursorSize = movedBy ranges (selection.cursorPosition + selection.cursorSize) - cursor }
+
+
+moveChange : Change -> Maybe ( List Range, List Change ) -> Maybe ( List Range, List Change )
+moveChange made =
+    Maybe.andThen
+        (\( ranges, changes ) ->
+            let
+                end : Int
+                end =
+                    made.at + String.length made.removed
+
+                longer : Int
+                longer =
+                    String.length made.inserted - String.length made.removed
+            in
+            if List.any (\range -> made.at < range.to && end > range.from || (made.at == end && made.at > range.from && made.at < range.to)) ranges then
+                Nothing
+
+            else
+                Just
+                    ( List.map
+                        (\range ->
+                            if range.from >= end then
+                                { range | from = range.from + longer, to = range.to + longer }
+
+                            else
+                                range
+                        )
+                        ranges
+                    , { made
+                        | at =
+                            List.foldl
+                                (\range at ->
+                                    if range.to <= made.at && range.from < end then
+                                        at + String.length range.text - (range.to - range.from)
+
+                                    else
+                                        at
+                                )
+                                made.at
+                                ranges
+                      }
+                        :: changes
+                    )
+        )
+
+
+{-| Steps (newest first) with each starting at the version the one before it left.
+-}
+linkRevisions : Int -> List Step -> List Step
+linkRevisions first steps =
+    List.foldr
+        (\step ( revision, linked ) -> ( step.revisionAfter, { step | revisionBefore = revision } :: linked ))
+        ( first, [] )
+        steps
+        |> Tuple.second
 
 
 
