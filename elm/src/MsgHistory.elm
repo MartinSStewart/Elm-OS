@@ -18,10 +18,12 @@ type MsgHistory
         { recording : Bool
         , nextNumber : Int
 
-        -- Newest first. When `recent` is full it becomes `older`, whose msgs are forgotten, so
-        -- a msg doesn't cost going through the list.
+        -- Newest first. When `recent` is full, or a minute old, it becomes `older`, whose msgs
+        -- are forgotten, so a msg doesn't cost going through the list. By age too, as a Model can
+        -- hold much that no later one has, and few msgs come while nothing happens.
         , recent : List Entry
         , recentCount : Int
+        , recentSince : Maybe Time.Posix
         , older : List Entry
 
         -- The msgs before this one came before the last snapshot of the Model was saved.
@@ -50,7 +52,7 @@ type alias Entry =
 
 empty : MsgHistory
 empty =
-    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, older = [], afterSnapshot = 1 }
+    MsgHistory { recording = True, nextNumber = 1, recent = [], recentCount = 0, recentSince = Nothing, older = [], afterSnapshot = 1 }
 
 
 {-| Twice this many are kept at most: over a minute, with a frame and a mouse move 60 times a second.
@@ -58,6 +60,15 @@ empty =
 halfFull : Int
 halfFull =
     5000
+
+
+{-| Whether msgs that began at `since` are a minute old: no msg is kept for longer than about two.
+Also when the clock was set back.
+-}
+isOld : Maybe Time.Posix -> Maybe Time.Posix -> Bool
+isOld since now =
+    Maybe.map2 (\from to -> abs (Time.posixToMillis to - Time.posixToMillis from) >= 60000) since now
+        |> Maybe.withDefault False
 
 
 record : { time : Maybe Time.Posix, isRoutine : Bool, msg : Inspect.Value, note : String, changes : () -> List Inspect.Change, updateMsg : Inspect.Value, before : Inspect.Value, after : Inspect.Value } -> MsgHistory -> MsgHistory
@@ -68,11 +79,22 @@ record new ((MsgHistory history) as unchanged) =
             entry =
                 { number = history.nextNumber, time = new.time, isRoutine = new.isRoutine, msg = new.msg, note = new.note, changes = new.changes, updateMsg = new.updateMsg, before = new.before, after = new.after }
         in
-        if history.recentCount >= halfFull then
-            MsgHistory { history | nextNumber = history.nextNumber + 1, recent = [ entry ], recentCount = 1, older = history.recent }
+        if history.recentCount >= halfFull || isOld history.recentSince new.time then
+            MsgHistory { history | nextNumber = history.nextNumber + 1, recent = [ entry ], recentCount = 1, recentSince = new.time, older = history.recent }
 
         else
-            MsgHistory { history | nextNumber = history.nextNumber + 1, recent = entry :: history.recent, recentCount = history.recentCount + 1 }
+            MsgHistory
+                { history
+                    | nextNumber = history.nextNumber + 1
+                    , recent = entry :: history.recent
+                    , recentCount = history.recentCount + 1
+                    , recentSince =
+                        if history.recentSince == Nothing then
+                            new.time
+
+                        else
+                            history.recentSince
+                }
 
     else
         unchanged
@@ -82,7 +104,7 @@ record new ((MsgHistory history) as unchanged) =
 -}
 clear : MsgHistory -> MsgHistory
 clear (MsgHistory history) =
-    MsgHistory { history | recent = [], recentCount = 0, older = [] }
+    MsgHistory { history | recent = [], recentCount = 0, recentSince = Nothing, older = [] }
 
 
 setRecording : Bool -> MsgHistory -> MsgHistory

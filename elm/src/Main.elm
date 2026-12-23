@@ -816,14 +816,15 @@ update msg model =
 
 {-| The msgs so far, for the Replay app, with `msg`, which made `after` of `before`. What the Models
 keep only for drawing is left out, as are the msgs before them: each would keep all those before it
-in memory. A frame that is slow to replay changes too much to keep one of each.
+in memory. While a Game Boy game runs, the Model holds all of the Game Boy and its picture, new
+each frame (about 300 KB), so then only msgs like keys and clicks are kept, not frames and mouse moves.
 -}
 remember : Msg -> Model -> Model -> MsgHistory
 remember msg before after =
     if after.memoryLow then
         MsgHistory.clear after.msgHistory
 
-    else if MsgHistory.isRecording before.msgHistory && not (isSlowToReplay msg before) then
+    else if MsgHistory.isRecording before.msgHistory && not (isRoutine msg && isGameRunning before) then
         let
             kept : Model -> Model
             kept model =
@@ -8697,6 +8698,7 @@ persistConfig =
     , webSocketsOpen = \ids -> GotInput (Ok (WebSocketsOpen ids))
     , draw = draw
     , isSlowToReplay = isSlowToReplay
+    , isMemoryLow = .memoryLow
     , snapshotWritten = SnapshotWritten
     }
 
@@ -8707,10 +8709,15 @@ isSlowToReplay : Msg -> Model -> Bool
 isSlowToReplay msg model =
     case msg of
         GotInput (Ok (Frame _ _)) ->
-            appIsOpen UiId.GameBoyApp model && GameBoy.isRunning model.gameBoy
+            isGameRunning model
 
         _ ->
             False
+
+
+isGameRunning : Model -> Bool
+isGameRunning model =
+    appIsOpen UiId.GameBoyApp model && GameBoy.isRunning model.gameBoy
 
 
 {-| The frame the host asks for with a Frame message: what each display shows, with
