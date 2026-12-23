@@ -1,4 +1,4 @@
-module TypeCheck.Run exposing (Checked, Job, Problem, RulesChecked, RulesJob, applicationPackage, check, checkRules, empty, interfaces, textHash)
+module TypeCheck.Run exposing (Checked, DeclarationsJob, Job, Problem, RulesChecked, RulesJob, applicationPackage, check, checkDeclarations, checkRules, empty, interfaces, textHash)
 
 {-| One module's type check, as a worker process runs it (Workers.elm): the job carries
 the module's text and the interfaces of the Elm OS modules it imports, encoded, and the
@@ -22,6 +22,7 @@ import Formatter
 import Rules.Ast
 import Rules.Check
 import Rules.Run
+import Set
 import TypeCheck.Packages
 
 
@@ -83,6 +84,33 @@ check job =
     toChecked job
         (Compiler.Checker.checkWithTypes Compiler.Parse.Module.Application applicationPackage ifaces text)
         (Rules.Check.typed ifaces text)
+
+
+{-| A module of which only the top level values `names`, and those without an annotation, need
+checking: the others were checked before.
+-}
+type alias DeclarationsJob =
+    { text : String
+    , imports : List ( String, Bytes )
+    , names : List String
+    }
+
+
+{-| As `check`, but without the interface, the fields and what the code rules need.
+-}
+checkDeclarations : DeclarationsJob -> Checked
+checkDeclarations job =
+    let
+        text : String
+        text =
+            Formatter.flat job.text
+    in
+    toChecked { text = job.text, imports = job.imports, fields = True }
+        { result = Compiler.Checker.checkDeclarations Compiler.Parse.Module.Application applicationPackage (interfaces job.imports) (Set.fromList job.names) text
+        , fields = []
+        , typed = Nothing
+        }
+        (\_ -> Nothing)
 
 
 {-| Every interface a check can use: the packages', and those (encoded) of the Elm OS modules it

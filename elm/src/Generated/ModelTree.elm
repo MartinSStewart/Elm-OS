@@ -13380,6 +13380,22 @@ choose_TicTacToe_Types_UiId put i =
             ModelTree.apply put TicTacToe.Types.Panel
 
 
+tree_TypeCheck_Run_DeclarationsJob put value =
+    ModelTree.record [ "text", "imports", "names" ] (field_TypeCheck_Run_DeclarationsJob put value)
+
+
+field_TypeCheck_Run_DeclarationsJob put value i =
+    case i of
+        0 ->
+            ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | text = x })) value.text
+
+        1 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.bytes) (ModelTree.Put (\x -> ModelTree.apply put { value | imports = x })) value.imports
+
+        _ ->
+            ModelTree.list ModelTree.string (ModelTree.Put (\x -> ModelTree.apply put { value | names = x })) value.names
+
+
 tree_TypeCheck_Run_Job put value =
     ModelTree.record [ "text", "imports", "fields" ] (field_TypeCheck_Run_Job put value)
 
@@ -15449,6 +15465,9 @@ tree_Workers_Job put value =
         Workers.TypeCheck _ ->
             ModelTree.variant "TypeCheck" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.TypeCheckDeclarations _ ->
+            ModelTree.variant "TypeCheckDeclarations" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
         Workers.TypeCheckRules _ ->
             ModelTree.variant "TypeCheckRules" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
@@ -15472,6 +15491,9 @@ args_Workers_Job put value i =
 
         Workers.TypeCheck a0 ->
             tree_TypeCheck_Run_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheck new))) a0
+
+        Workers.TypeCheckDeclarations a0 ->
+            tree_TypeCheck_Run_DeclarationsJob (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheckDeclarations new))) a0
 
         Workers.TypeCheckRules a0 ->
             tree_TypeCheck_Run_RulesJob (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheckRules new))) a0

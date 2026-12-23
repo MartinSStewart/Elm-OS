@@ -1,4 +1,4 @@
-module TypeCheckTest exposing (beforeBuild, codeRules, saving, sharedAliases, suite)
+module TypeCheckTest exposing (beforeBuild, changes, codeRules, saving, sharedAliases, suite)
 
 import Bytes exposing (Bytes)
 import Bytes.Encode
@@ -14,6 +14,7 @@ import LargeData
 import SeqDict
 import Test exposing (Test)
 import TypeCheck
+import TypeCheck.Changes
 import TypeCheck.Packages
 import TypeCheck.Run
 import TypeCheck.Saved
@@ -225,6 +226,63 @@ sendsAfter newA =
                     |> TypeCheckWorker.checked (moduleText newA) shownB
                     |> Tuple.second
             )
+
+
+{-| Checking only the top level values that changed (TypeCheck.Changes, TypeCheck.OnlyChanges).
+-}
+changes : Test
+changes =
+    let
+        before : String
+        before =
+            "module B exposing (b, c)\n\nimport Dict\n\n\n{-| B.\n-}\nb : Int\nb =\n    c + 1\n\n\nc : Int\nc =\n    d\n\n\nd =\n    2\n"
+
+        changed : String -> String -> Maybe (List String)
+        changed from to =
+            TypeCheck.Changes.values before (String.replace from to before)
+
+        -- The problems found, and whether only the changes are checked yet, after some frames
+        -- half a second apart that started from `before` checked.
+        after : Int -> String -> Maybe ( List ( String, Int ), Bool )
+        after frames text =
+            List.foldl
+                (\_ cache ->
+                    TypeCheck.frame 500 (\_ -> Nothing) (Just { module_ = "B", revision = 2, text = \() -> text }) cache
+                        |> TypeCheckWorker.answerAll (\_ -> Nothing)
+                )
+                (TypeCheckWorker.checked (\_ -> Nothing) { module_ = "B", revision = 1, text = \() -> before } TypeCheck.emptyCache |> Tuple.first)
+                (List.range 1 frames)
+                |> TypeCheck.latest "B"
+                |> Maybe.andThen
+                    (\found ->
+                        if found.revision == 2 then
+                            Just ( List.map (\problem -> ( problem.title, problem.startLine )) found.problems, found.rules == TypeCheck.OnlyChanges )
+
+                        else
+                            Nothing
+                    )
+
+        wrong : String
+        wrong =
+            String.replace "c + 1" "c ++ \"\"" before
+    in
+    Test.describe "changes"
+        [ Test.test "a value's code" (\_ -> changed "c + 1" "c + 2" |> Expect.equal (Just [ "b" ]))
+        , Test.test "a new value" (\_ -> changed "d =\n    2" "d =\n    2\n\n\ne : Int\ne =\n    3" |> Expect.equal (Just [ "e" ]))
+        , Test.test "a comment" (\_ -> changed "| B." "| It's B." |> Expect.equal (Just []))
+        , Test.test "an annotation" (\_ -> changed "c : Int" "c : Float" |> Expect.equal Nothing)
+        , Test.test "an import" (\_ -> changed "import Dict" "import Set" |> Expect.equal Nothing)
+        , Test.test "a value that is gone" (\_ -> changed "d =\n    2" "" |> Expect.equal Nothing)
+        , Test.test "an error in a changed value is found first" (\_ -> after 2 wrong |> Expect.equal (Just ( [ ( "TYPE MISMATCH", 10 ) ], True )))
+        , Test.test "and is the same once the module is checked" (\_ -> after 5 wrong |> Expect.equal (Just ( [ ( "TYPE MISMATCH", 10 ) ], False )))
+        , Test.test "an error in a value without an annotation that another uses"
+            (\_ ->
+                -- c's use of it is only found with the module.
+                [ after 2, after 5 ]
+                    |> List.map (\check -> check (String.replace "d =\n    2" "d =\n    \"2\"" before))
+                    |> Expect.equal [ Just ( [], True ), Just ( [ ( "TYPE MISMATCH", 15 ) ], False ) ]
+            )
+        ]
 
 
 {-| The code rules' errors (Rules.Config) in the module shown, and its text with them fixed.

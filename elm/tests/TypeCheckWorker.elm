@@ -67,6 +67,9 @@ checked moduleText shown start =
                         TypeCheck.RulesWaiting _ ->
                             False
 
+                        TypeCheck.OnlyChanges ->
+                            False
+
                 Nothing ->
                     False
 

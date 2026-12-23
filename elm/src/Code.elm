@@ -2846,6 +2846,9 @@ fixedText editor checked =
             TypeCheck.RulesWaiting _ ->
                 Nothing
 
+            TypeCheck.OnlyChanges ->
+                Nothing
+
     else
         Nothing
 
@@ -4587,6 +4590,9 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                                     TypeCheck.RulesWaiting _ ->
                                         [ segment Color.dimTextColor "   Checking the code rules..." ]
 
+                                    TypeCheck.OnlyChanges ->
+                                        [ segment Color.dimTextColor "   No problems in what changed, checking the rest..." ]
+
                             1 ->
                                 [ segment Color.errorColor "   1 problem" ]
 
@@ -4873,7 +4879,7 @@ shownFrame isOpen elapsed uiState model typeCheck =
                     fieldSearch model
             in
             -- After the module shown is checked.
-            if target == Nothing || Maybe.map .revision (TypeCheck.latest name checked) == Just editor.revision then
+            if target == Nothing || TypeCheck.isChecked name editor.revision checked then
                 TypeCheck.searchFrame (searchText uiState model)
                     (moduleNames model |> List.filter shownModule)
                     target
