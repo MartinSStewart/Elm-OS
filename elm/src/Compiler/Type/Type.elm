@@ -7,7 +7,7 @@ module Compiler.Type.Type exposing
     , mkFlexVar, mkFlexNumber, nameToFlex, nameToRigid
     , unnamedFlexVar, unnamedFlexSuper
     , noRank, outermostRank, noMark, nextMark
-    , toAnnotation, toErrorType, toCanTypes
+    , toAnnotation, toErrorType
     )
 
 {-| Constraint generation and the solver need one vocabulary for what must be
@@ -87,7 +87,7 @@ And the collecting walk stamps every class it visits with a fixed mark that it
 never takes off, so a later conversion's collecting walk skips those classes and
 does not see their names.
 
-@docs toAnnotation, toErrorType, toCanTypes
+@docs toAnnotation, toErrorType, toCanTypeBatch
 
 -}
 
@@ -497,16 +497,6 @@ toAnnotation variable =
                             )
                     )
             )
-
-
-{-| The type of each of several variables, each with its key, after solving. They are converted
-in one naming scope, so a type variable has the same name in all of them, and what they
-share is converted once.
--}
-toCanTypes : List ( key, Variable ) -> IO (List ( key, Can.Type Name ))
-toCanTypes variables =
-    IO.withFreshNames (makeNameState Dict.empty)
-        (IO.traverseList (\( key, variable ) -> variableToCanType variable |> IO.map (Tuple.pair key)) variables)
 
 
 {-| Returns `nameState` with each name of `names` taken.

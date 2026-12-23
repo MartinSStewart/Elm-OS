@@ -6,6 +6,7 @@ module Compiler.Type.State.IO exposing
     , NameState, getNames, putNames, withFreshNames
     , NodeIdState, getNodeIds, modifyNodeIds, withNodeIds
     , classifySorted, pointKey, unionSortedAsc
+    , later
     )
 
 {-| The type checker and the monomorphization solver are imperative algorithms
@@ -85,6 +86,14 @@ state.
 unsafePerformIO : IO a -> a
 unsafePerformIO ioA =
     Tuple.second (ioA emptyState)
+
+
+{-| `f` as a plain function, each call of it run on the state as it is at this step, for
+answers that are only worked out when asked for. What a call changes is lost.
+-}
+later : (a -> IO b) -> IO (a -> b)
+later f state =
+    ( state, \a -> Tuple.second (f a state) )
 
 
 {-| A state with an empty point store, no vectors, the empty name state, and the

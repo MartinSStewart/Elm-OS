@@ -851,20 +851,36 @@ checkingOut =
         , Test.test "Build and run builds the commit's text"
             (\_ ->
                 let
-                    ( _, _, effects ) =
-                        clickCode Code.Types.BuildButton uiState checkedOut
+                    effects =
+                        clickBuild uiState checkedOut
                 in
                 builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )
         , Test.test "even if the box wasn't reloaded, an unedited box isn't saved over the commit's text"
             (\_ ->
                 let
-                    ( _, _, effects ) =
-                        clickCode Code.Types.BuildButton boxBefore checkedOut
+                    effects =
+                        clickBuild boxBefore checkedOut
                 in
                 builtColorText effects |> List.map (String.contains "added : Int") |> Expect.equal [ True ]
             )
         ]
+
+
+{-| A click on Build and run, and the effects of the build once its modules are checked. Only
+Color is among them, as checking them all takes minutes here.
+-}
+clickBuild : Ui.Model UiId -> Code.Model -> List Effect
+clickBuild uiState model =
+    let
+        head : Code.Types.Head
+        head =
+            model.head
+
+        ( clicked, _, _ ) =
+            clickCode Code.Types.BuildButton uiState { model | head = { head | files = SeqDict.filter (\name _ -> name == "Color") head.files } }
+    in
+    TypeCheckWorker.checkedBuild clicked |> Maybe.map Tuple.second |> Maybe.withDefault []
 
 
 {-| A click in the Code app: its Model, the UI's state and the effects after it.

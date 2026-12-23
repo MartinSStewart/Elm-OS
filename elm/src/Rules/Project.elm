@@ -1,4 +1,4 @@
-module Rules.Project exposing (Project, Report, RuleIn, add, empty, fix, reports)
+module Rules.Project exposing (Project, Report, RuleIn, add, addCollected, collect, empty, fix, reports)
 
 {-| Runs the code rules (Rules.Rule) over a project's modules, and applies their fixes.
 
@@ -68,19 +68,7 @@ add text (Project project) =
                         | interfaces = Dict.insert tree.name interface project.interfaces
                         , modules =
                             Dict.insert tree.name
-                                { text = text
-                                , collected =
-                                    List.map
-                                        (\{ rule } ->
-                                            case rule of
-                                                Rules.Rule.ParsedRule { collect } ->
-                                                    Just (collect (withoutTypes tree))
-
-                                                Rules.Rule.CheckedRule { collect } ->
-                                                    Just (collect tree)
-                                        )
-                                        project.rules
-                                }
+                                { text = text, collected = collect project.rules tree }
                                 project.modules
                     }
             , problems = []
@@ -100,8 +88,8 @@ add text (Project project) =
                                             List.map
                                                 (\{ rule } ->
                                                     case rule of
-                                                        Rules.Rule.ParsedRule { collect } ->
-                                                            Just (collect tree)
+                                                        Rules.Rule.ParsedRule parsedRule ->
+                                                            Just (parsedRule.collect tree)
 
                                                         Rules.Rule.CheckedRule _ ->
                                                             Nothing
@@ -116,6 +104,30 @@ add text (Project project) =
             , problems = problems
             , interfaceChanged = False
             }
+
+
+{-| What each rule collects from a module, in the rules' order.
+-}
+collect : List (RuleIn collected) -> Rules.Ast.CheckedModule -> List (Maybe collected)
+collect rules tree =
+    List.map
+        (\{ rule } ->
+            case rule of
+                Rules.Rule.ParsedRule parsedRule ->
+                    Just (parsedRule.collect (withoutTypes tree))
+
+                Rules.Rule.CheckedRule checkedRule ->
+                    Just (checkedRule.collect tree)
+        )
+        rules
+
+
+{-| Adds a module by what `collect` gave for it before. Its errors are found, but it can't be
+fixed until its text is added.
+-}
+addCollected : String -> List (Maybe collected) -> Project collected -> Project collected
+addCollected name collected (Project project) =
+    Project { project | modules = Dict.insert name { text = "", collected = collected } project.modules }
 
 
 withoutTypes : Rules.Ast.CheckedModule -> Rules.Ast.ParsedModule

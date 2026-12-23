@@ -1,7 +1,7 @@
-module Rules.Check exposing (Interfaces, Problem, check, parse)
+module Rules.Check exposing (Interfaces, Problem, check, parse, typed)
 
 {-| Makes the trees the code rules read: parsed only, or with the types eco's type checker
-finds (Compiler.Checker does the same check without keeping them).
+finds (Compiler.Checker.checkWithTypes).
 
 eco's checker works on a tree of its own (Compiler.IR.Canonical), where the parentheses,
 comments and layout are gone, so its types are matched to the source by region and kind of
@@ -9,11 +9,9 @@ node. Any node left without a type is an error here, so a rule never misses one.
 
 -}
 
-import Array
 import Compiler.Canonicalize.Environment
 import Compiler.Canonicalize.Environment.Foreign
 import Compiler.Canonicalize.LocalEnvironment
-import Compiler.Canonicalize.Module
 import Compiler.Canonicalize.Type
 import Compiler.Checker
 import Compiler.Core.Annotation
@@ -26,10 +24,6 @@ import Compiler.Lexer.Primitives
 import Compiler.Parse.Error
 import Compiler.Parse.Module
 import Compiler.Reporting.Result
-import Compiler.Type.Constrain.Typed.Module
-import Compiler.Type.Solve
-import Compiler.Type.State.IO
-import Compiler.Type.Type
 import Data.Map
 import Dict exposing (Dict)
 import Rules.Ast
@@ -61,9 +55,9 @@ parseSource text =
 
 {-| The module's problems, for a text that doesn't parse or check.
 -}
-problems : Interfaces -> String -> List Problem
-problems interfaces text =
-    case (Compiler.Checker.check projectType package interfaces text).problems of
+problems : Compiler.Checker.Result -> List Problem
+problems result =
+    case result.problems of
         [] ->
             [ { title = "NO TYPES", region = Compiler.Core.Annotation.one, message = "The type checker finds no problem here, but the code rules couldn't get its types." } ]
 
@@ -85,7 +79,7 @@ parse text =
                 )
 
         Err _ ->
-            Err (problems Dict.empty text)
+            Err (problems (Compiler.Checker.check projectType package Dict.empty text))
 
 
 {-| `text` (in one piece: Formatter.flat) as a tree with types, and its interface, given those
@@ -94,71 +88,40 @@ of the modules it imports.
 check : Interfaces -> String -> Result (List Problem) ( Rules.Ast.CheckedModule, Compiler.IR.Canonical.Interface.Interface )
 check interfaces text =
     let
-        parsed : Result Compiler.Parse.Error.Module Compiler.Parse.Module.Module
-        parsed =
-            parseSource text
+        checked : Compiler.Checker.WithTypes
+        checked =
+            Compiler.Checker.checkWithTypes projectType package interfaces text
     in
-    case ( parsed, Compiler.Parse.Module.checkParsed projectType parsed ) of
-        ( Ok module_, Ok source ) ->
-            if importsKnown interfaces source then
-                case checkSource interfaces text module_ source of
-                    Just checked ->
-                        Ok checked
-
-                    Nothing ->
-                        Err (problems interfaces text)
-
-            else
-                Err (problems interfaces text)
+    case ( typed interfaces text checked, checked.result.interface ) of
+        ( Just tree, Just interface ) ->
+            Ok ( tree, interface )
 
         _ ->
-            Err (problems interfaces text)
+            Err (problems checked.result)
 
 
-{-| eco's canonicalizer needs an interface for each import.
+{-| The tree with types, from what the type checker found in `text` with `interfaces`: nothing
+if it isn't right.
 -}
-importsKnown : Interfaces -> Compiler.IR.Source.Module -> Bool
-importsKnown interfaces (Compiler.IR.Source.Module source) =
-    List.all (\import_ -> Dict.member (Compiler.IR.Source.getImportName import_) interfaces) source.imports
-
-
-checkSource :
-    Interfaces
-    -> String
-    -> Compiler.Parse.Module.Module
-    -> Compiler.IR.Source.Module
-    -> Maybe ( Rules.Ast.CheckedModule, Compiler.IR.Canonical.Interface.Interface )
-checkSource interfaces text module_ ((Compiler.IR.Source.Module sourceData) as source) =
-    case
-        ( Compiler.Reporting.Result.run (Compiler.Canonicalize.Module.canonicalize package interfaces source)
-        , Compiler.Reporting.Result.run
-            (Compiler.Canonicalize.Environment.Foreign.createInitialEnv (Compiler.Elm.ModuleName.Canonical package (Compiler.IR.Source.getName source)) interfaces sourceData.imports
-                |> Compiler.Reporting.Result.andThen (Compiler.Canonicalize.LocalEnvironment.add source)
-            )
-        )
-    of
-        ( Ok ((Compiler.IR.Canonical.Module canonicalData) as canonical), Ok ( env, _, _ ) ) ->
+typed : Interfaces -> String -> Compiler.Checker.WithTypes -> Maybe Rules.Ast.CheckedModule
+typed interfaces text checked =
+    case ( checked.typed, checked.result.source ) of
+        ( Just found, Just ((Compiler.IR.Source.Module sourceData) as source) ) ->
             let
-                ( solved, types ) =
-                    Compiler.Type.Constrain.Typed.Module.constrainRecording canonical
-                        |> Compiler.Type.State.IO.andThen
-                            (\( constraint, nodeIds ) ->
-                                Compiler.Type.Solve.run constraint
-                                    |> Compiler.Type.State.IO.andThen
-                                        (\answer ->
-                                            Array.toIndexedList nodeIds.mapping
-                                                |> List.filterMap (\( id, variable ) -> Maybe.map (Tuple.pair id) variable)
-                                                |> Compiler.Type.Type.toCanTypes
-                                                |> Compiler.Type.State.IO.map (\found -> ( answer, Dict.fromList found ))
-                                        )
-                            )
-                        |> Compiler.Type.State.IO.unsafePerformIO
+                (Compiler.IR.Canonical.Module canonicalData) =
+                    found.canonical
             in
-            case solved of
-                Ok annotations ->
-                    typedModule env (addDecls canonicalData.decls { exprs = Dict.empty, patterns = Dict.empty, types = types }) text module_
-                        |> Maybe.map
-                            (\tree -> ( tree, Compiler.IR.Canonical.Interface.fromModule package canonical annotations ))
+            case
+                Compiler.Reporting.Result.run
+                    (Compiler.Canonicalize.Environment.Foreign.createInitialEnv canonicalData.name interfaces sourceData.imports
+                        |> Compiler.Reporting.Result.andThen (Compiler.Canonicalize.LocalEnvironment.add source)
+                    )
+            of
+                Ok ( env, _, _ ) ->
+                    typedModule env
+                        (addDecls canonicalData.decls { exprs = Dict.empty, patterns = Dict.empty, typeOf = found.typeOf })
+                        text
+                        found.parsed
 
                 Err _ ->
                     Nothing
@@ -175,17 +138,17 @@ typedModule env nodes text module_ =
             Rules.FromSource.convert
                 { expr = \kind region -> Dict.get ( exprKind kind, regionKey region ) nodes.exprs
                 , pattern = \kind region -> Dict.get ( patternKind kind, regionKey region ) nodes.patterns
-                , annotation = Maybe.map (\tipe -> { tipe = tipe, origin = typeOrigin tipe })
+                , annotation = Maybe.map (\tipe -> { tipe = \() -> tipe, origin = typeOrigin tipe })
                 , resolve = \tipe -> Compiler.Canonicalize.Type.canonicalize env tipe |> Compiler.Reporting.Result.run |> Result.toMaybe
                 }
                 text
                 module_
     in
-    if List.all (\declaration -> List.all (\info -> info /= Nothing) (Rules.Ast.infos declaration)) tree.declarations then
+    if List.all (\declaration -> List.all isTyped (Rules.Ast.infos declaration)) tree.declarations then
         Just
             (Rules.Ast.mapModule
                 { region = identity
-                , info = Maybe.withDefault { tipe = Compiler.IR.Canonical.TUnit, origin = Rules.Ast.Local }
+                , info = Maybe.withDefault { tipe = \() -> Compiler.IR.Canonical.TUnit, origin = Rules.Ast.Local }
                 , reference = \_ _ reference -> reference
                 , expr = \_ -> Nothing
                 }
@@ -194,6 +157,16 @@ typedModule env nodes text module_ =
 
     else
         Nothing
+
+
+isTyped : Maybe Rules.Ast.Typed -> Bool
+isTyped info =
+    case info of
+        Just _ ->
+            True
+
+        Nothing ->
+            False
 
 
 typeOrigin : Compiler.IR.Canonical.Type String -> Rules.Ast.Origin
@@ -227,7 +200,7 @@ type alias Nodes =
     , patterns : Dict Key Rules.Ast.Typed
 
     -- By eco's number for the node.
-    , types : Dict Int (Compiler.IR.Canonical.Type String)
+    , typeOf : Int -> Maybe (() -> Compiler.IR.Canonical.Type String)
     }
 
 
@@ -351,7 +324,7 @@ patternKind kind =
 
 addExprNode : Rules.FromSource.ExprKind -> Rules.Ast.Origin -> Compiler.Core.Annotation.Region -> Int -> Nodes -> Nodes
 addExprNode kind origin region id nodes =
-    case Dict.get id nodes.types of
+    case nodes.typeOf id of
         Just tipe ->
             -- A `let` with several groups of definitions is a node for each, all with the type of
             -- its body.
@@ -363,7 +336,7 @@ addExprNode kind origin region id nodes =
 
 addPatternNode : Rules.FromSource.PatternKind -> Rules.Ast.Origin -> Compiler.Core.Annotation.Region -> Int -> Nodes -> Nodes
 addPatternNode kind origin region id nodes =
-    case Dict.get id nodes.types of
+    case nodes.typeOf id of
         Just tipe ->
             { nodes
                 | patterns =

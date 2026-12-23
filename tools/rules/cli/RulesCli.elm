@@ -11,7 +11,7 @@ import Rules.Check
 import Rules.Config
 import Rules.Project
 import Set
-import TypeCheck.Run
+import TypeCheck.Packages
 
 
 port toElm : (Json.Decode.Value -> msg) -> Sub msg
@@ -33,7 +33,7 @@ type Command
 main : Program () Model Json.Decode.Value
 main =
     Platform.worker
-        { init = \() -> ( Rules.Project.empty Rules.Config.rules TypeCheck.Run.packageInterfaces, Cmd.none )
+        { init = \() -> ( Rules.Project.empty Rules.Config.rules TypeCheck.Packages.interfaces, Cmd.none )
         , update = update
         , subscriptions = \_ -> toElm identity
         }

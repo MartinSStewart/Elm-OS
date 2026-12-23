@@ -27,6 +27,8 @@ type Job
       SelfTest (List Int)
       -- The Code app's type check of one module (TypeCheck.elm).
     | TypeCheck TypeCheck.Run.Job
+      -- The code rules (Rules.Config), over what they collected from modules (TypeCheck.elm).
+    | TypeCheckRules TypeCheck.Run.RulesJob
       -- A picture an app fetched (a PNG, JPEG or WebP file), to decode and shrink to at most
       -- this many pixels across and down: the HTTP body's handle, so the bytes stay in
       -- their file rather than in the Model.
@@ -45,6 +47,7 @@ type Job
 type Answer
     = SelfTestDone { count : Int, sum : Int }
     | TypeChecked TypeCheck.Run.Checked
+    | TypeCheckedRules TypeCheck.Run.RulesChecked
     | PictureDecoded (Result String WebViewer.Picture.Picture)
     | StudiedPicture (Result String WebViewer.Picture.Studied)
     | ChessMoved (Maybe Lichess.Chess.Move)
@@ -58,6 +61,9 @@ run job =
 
         TypeCheck check ->
             TypeChecked (TypeCheck.Run.check check)
+
+        TypeCheckRules rules ->
+            TypeCheckedRules (TypeCheck.Run.checkRules rules)
 
         DecodePicture limit body ->
             PictureDecoded (WebViewer.Picture.decode limit (LargeData.get body))

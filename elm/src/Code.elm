@@ -39,9 +39,11 @@ module Code exposing
     , openActions
     , programStarted
     , reloadShown
+    , rulesAnswer
     , runningCommit
     , save
     , shiftPressed
+    , startCheckedBuild
     , stashBaseCommit
     , style
     , syncChanges
@@ -122,6 +124,7 @@ import SourceCode
 import Sprite
 import TextInput
 import TypeCheck
+import TypeCheck.Packages
 import TypeCheck.Run
 import Ui
 import UiId exposing (UiId)
@@ -514,7 +517,7 @@ isn't a package's.
 -}
 packageNames : String -> Maybe (List String)
 packageNames module_ =
-    TypeCheck.Run.packageInterfaces
+    TypeCheck.Packages.interfaces
         |> Dict.get module_
         |> Maybe.map
             (\(Compiler.IR.Canonical.Interface.Interface data) ->
@@ -924,6 +927,29 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
             in
             ( saved, newUiState, [] )
 
+        Code.Types.FixButton ->
+            case model.module_ |> Maybe.andThen (\name -> TypeCheck.latest name typeCheck) of
+                Just checked ->
+                    let
+                        editor : CodeEditor.Model
+                        editor =
+                            Ui.getCodeEditor (UiId.Code Code.Types.Input) uiState
+                    in
+                    ( model
+                    , case fixedText editor checked of
+                        Just text ->
+                            uiState
+                                |> Ui.insertElement (UiId.Code Code.Types.Input) (Ui.CodeEditorState (CodeEditor.replaceAll boxStyle text editor))
+                                |> Ui.setFocus (Just (UiId.Code Code.Types.Input))
+
+                        Nothing ->
+                            uiState
+                    , []
+                    )
+
+                Nothing ->
+                    ( model, uiState, [] )
+
         Code.Types.RevertButton ->
             case model.module_ of
                 Just name ->
@@ -981,13 +1007,14 @@ onClickHelp pictures id boxStyle typeCheck uiState model =
                         treeId saved
                 in
                 ( { saved
-                    | build = Just (Code.Types.BuildRunning "Starting")
+                    | build = Just (Code.Types.BuildRunning checkingRules)
                     , showErrors = False
                     , asked = tree :: List.take 4 saved.asked
                     , nextId = saved.nextId + 1
                   }
                 , savedUiState
-                , [ Effect.Build { modules = buildModules tree saved, running = runningModules } ]
+                , -- `startCheckedBuild` starts it once every module is checked.
+                  []
                 )
 
             else
@@ -2531,7 +2558,7 @@ programStartedHelp build model =
                 { model | build = Nothing }
 
         Just (Code.Types.BuildRunning step) ->
-            if step == goingBack then
+            if step == goingBack || (step == checkingRules && List.isEmpty model.asked) then
                 { model | build = Nothing }
 
             else
@@ -2558,6 +2585,88 @@ buildRunning model =
 
         Nothing ->
             False
+
+
+{-| The step a build is at here, before the host gets it: every module is checked, with the code
+rules (TypeCheck.buildFrame).
+-}
+checkingRules : String
+checkingRules =
+    "Checking the code rules"
+
+
+{-| The build waiting for its modules to be checked: its `treeId`, and the modules. Not the
+frozen ones, which are as they were, and nothing else imports.
+-}
+buildToCheck : Model -> Maybe { tree : String, modules : List String }
+buildToCheck model =
+    case ( model.build, model.asked ) of
+        ( Just (Code.Types.BuildRunning step), tree :: _ ) ->
+            if step == checkingRules then
+                Just
+                    { tree = tree
+                    , modules = List.filter (\name -> not (String.startsWith "Evergreen." name || isWrittenForBuild name)) (buildModuleNames model)
+                    }
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The build waiting for its modules to be checked goes to the host once they are and have no
+problems; with problems it fails, and they show. In `update`, on a frame (`Nothing`: there is
+nothing to do): replaying the log it does nothing, as the checks aren't saved in it, so a
+build whose start was lost in a restart is checked, and started, again.
+-}
+startCheckedBuild : TypeCheck.TypeCheckCache -> Model -> Maybe ( Model, List Effect )
+startCheckedBuild typeCheck model =
+    buildToCheck model
+        |> Maybe.andThen
+            (\{ tree, modules } ->
+                TypeCheck.buildVerdict (\name -> moduleText name model) tree modules typeCheck
+                    |> Maybe.map
+                        (\problems ->
+                            case problems of
+                                [] ->
+                                    ( { model | build = Just (Code.Types.BuildRunning "Starting") }
+                                    , [ Effect.Build { modules = buildModules tree model, running = runningModules } ]
+                                    )
+
+                                _ ->
+                                    ( buildUpdate (Code.Types.BuildFailed checkingRules (String.join "\n\n\n" (List.map problemText problems))) model, [] )
+                        )
+            )
+
+
+problemText : ( String, TypeCheck.Problem ) -> String
+problemText ( name, problem ) =
+    "-- "
+        ++ problem.title
+        ++ " -- "
+        ++ name
+        ++ ", line "
+        ++ String.fromInt problem.startLine
+        ++ "\n\n"
+        ++ problem.message
+
+
+{-| The module's text with the code rules' errors fixed, if the last check is of the text as it
+is, and found any it can fix.
+-}
+fixedText : CodeEditor.Model -> TypeCheck.Check -> Maybe String
+fixedText editor checked =
+    if checked.revision == editor.revision then
+        case checked.rules of
+            TypeCheck.RulesDone fixed ->
+                fixed
+
+            TypeCheck.RulesWaiting _ ->
+                Nothing
+
+    else
+        Nothing
 
 
 {-| What the host said about the build. Errors show at once.
@@ -3998,6 +4107,19 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     if step == goingBack then
                         [ segment Color.textColor ("   " ++ goingBack ++ "...") ]
 
+                    else if step == checkingRules then
+                        [ segment Color.textColor
+                            ("   Before the build: checking the code rules"
+                                ++ (case TypeCheck.buildProgress typeCheck of
+                                        Just { done, total } ->
+                                            " (" ++ String.fromInt done ++ " of " ++ String.fromInt total ++ " modules)"
+
+                                        Nothing ->
+                                            "..."
+                                   )
+                            )
+                        ]
+
                     else
                         [ segment Color.textColor ("   Building: " ++ step ++ "...") ]
 
@@ -4067,6 +4189,12 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                      else
                         []
                     )
+                        ++ (if Maybe.andThen (fixedText input) checked /= Nothing then
+                                [ button Code.Types.FixButton "Fix code rules" ]
+
+                            else
+                                []
+                           )
                         ++ (if differsFromBuilt name model then
                                 [ button Code.Types.RevertButton
                                     (if SeqDict.member name model.head.files then
@@ -4133,7 +4261,12 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
                     else
                         case List.length result.problems of
                             0 ->
-                                [ segment Color.successColor "   No problems" ]
+                                case result.rules of
+                                    TypeCheck.RulesDone _ ->
+                                        [ segment Color.successColor "   No problems" ]
+
+                                    TypeCheck.RulesWaiting _ ->
+                                        [ segment Color.dimTextColor "   Checking the code rules..." ]
 
                             1 ->
                                 [ segment Color.errorColor "   1 problem" ]
@@ -4337,7 +4470,8 @@ view lazyCache windowSize input moveTarget searchTyped running switchingTo codeF
 {-| A frame (from Main's `draw`, `elapsed` milliseconds after the last): the type check
 of the module shown goes further, once its text has stayed the same for a moment
 (TypeCheck.frame), starting from what was `saved` (TypeCheck.restore), and so does a look
-for a field's uses. Only while the Code app is open on a module's code. Gives the jobs
+for a field's uses. Only while the Code app is open on a module's code. So does the check of
+every module before a build, open or not. Gives the jobs
 for workers to start (Async.run), each with its id. `isOpen`: the Code app is open.
 -}
 typeCheckFrame :
@@ -4349,6 +4483,40 @@ typeCheckFrame :
     -> TypeCheck.TypeCheckCache
     -> ( TypeCheck.TypeCheckCache, List ( String, Workers.Job ) )
 typeCheckFrame isOpen elapsed saved uiState model typeCheck =
+    let
+        toBuild : Maybe { tree : String, modules : List String }
+        toBuild =
+            buildToCheck model
+
+        ( shownChecked, shownJobs ) =
+            if toBuild == Nothing then
+                shownFrame isOpen elapsed uiState model (restored ())
+
+            else
+                -- No look for a field's uses meanwhile: it checks the module shown as it is in
+                -- the text box, the build as saved.
+                shownFrame isOpen elapsed uiState { model | usages = Nothing } (restored ())
+
+        restored : () -> TypeCheck.TypeCheckCache
+        restored () =
+            if toBuild /= Nothing || (isOpen && problemsShown model) then
+                TypeCheck.restore (\module_ -> moduleText module_ model) saved typeCheck
+
+            else
+                typeCheck
+    in
+    TypeCheck.buildFrame (\module_ -> moduleText module_ model) toBuild shownChecked
+        |> Tuple.mapSecond (\buildJobs -> shownJobs ++ buildJobs)
+
+
+shownFrame :
+    Bool
+    -> Float
+    -> Ui.Model UiId
+    -> Model
+    -> TypeCheck.TypeCheckCache
+    -> ( TypeCheck.TypeCheckCache, List ( String, Workers.Job ) )
+shownFrame isOpen elapsed uiState model typeCheck =
     case ( isOpen && problemsShown model, model.module_ ) of
         ( True, Just name ) ->
             let
@@ -4360,7 +4528,7 @@ typeCheckFrame isOpen elapsed saved uiState model typeCheck =
                     TypeCheck.frame elapsed
                         (\module_ -> moduleText module_ model)
                         (Just { module_ = name, revision = editor.revision, text = \() -> CodeEditor.text editor })
-                        (TypeCheck.restore (\module_ -> moduleText module_ model) saved typeCheck)
+                        typeCheck
 
                 target : Maybe Code.Fields.Target
                 target =
@@ -4403,7 +4571,18 @@ typeCheckAnswer :
     -> TypeCheck.TypeCheckCache
     -> TypeCheck.TypeCheckCache
 typeCheckAnswer id result uiState model typeCheck =
-    TypeCheck.answer (searchText uiState model) id result typeCheck
+    TypeCheck.answer
+        (\module_ text -> searchText uiState model module_ == Just text || moduleText module_ model == Just text)
+        id
+        result
+        typeCheck
+
+
+{-| A worker's answer to a job with the code rules (`typeCheckFrame`'s), with that id.
+-}
+rulesAnswer : String -> Result String TypeCheck.Run.RulesChecked -> TypeCheck.TypeCheckCache -> TypeCheck.TypeCheckCache
+rulesAnswer =
+    TypeCheck.rulesAnswer
 
 
 {-| The field whose uses the usages panel shows, if it shows a field's: its `name` is the

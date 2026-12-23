@@ -98,10 +98,11 @@ type alias Region =
 
 
 {-| A node's type, and where its name comes from, if it is one. The type of a type (in an
-annotation) is the type it names, with its aliases filled in.
+annotation) is the type it names, with its aliases filled in. `tipe ()` works it out: that takes a
+while for a big record such as Main's Model, so only ask where a rule needs it.
 -}
 type alias Typed =
-    { tipe : Compiler.IR.Canonical.Type String, origin : Origin }
+    { tipe : () -> Compiler.IR.Canonical.Type String, origin : Origin }
 
 
 type Origin

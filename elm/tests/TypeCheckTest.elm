@@ -1,7 +1,11 @@
-module TypeCheckTest exposing (saving, suite)
+module TypeCheckTest exposing (beforeBuild, codeRules, saving, suite)
 
+import Code
+import Code.Types
 import Dict
+import Effect
 import Expect
+import SeqDict
 import Test exposing (Test)
 import TypeCheck
 import TypeCheckWorker
@@ -120,8 +124,8 @@ saving =
                         in
                         frames changedA restored
                             |> Tuple.second
-                            -- A, then B.
-                            |> Expect.equal 2
+                            -- A, then B, then the code rules.
+                            |> Expect.equal 3
 
                     Nothing ->
                         Expect.fail "nothing saved"
@@ -134,10 +138,119 @@ saving =
                             |> TypeCheck.forgetResults
                             |> frames sameA
                             |> Tuple.second
-                            -- B alone.
-                            |> Expect.equal 1
+                            -- B alone, then the code rules.
+                            |> Expect.equal 2
 
                     Nothing ->
                         Expect.fail "nothing saved"
+            )
+        ]
+
+
+{-| The code rules' errors (Rules.Config) in the module shown, and its text with them fixed.
+-}
+codeRules : Test
+codeRules =
+    let
+        check : List ( String, String ) -> String -> Maybe ( List ( String, Int ), TypeCheck.RulesCheck )
+        check modules text =
+            TypeCheckWorker.checked (\name -> Dict.get name (Dict.fromList modules)) { module_ = "B", revision = 1, text = \() -> text } TypeCheck.emptyCache
+                |> Tuple.first
+                |> TypeCheck.latest "B"
+                |> Maybe.map (\found -> ( List.map (\problem -> ( problem.title, problem.startLine )) found.problems, found.rules ))
+    in
+    Test.describe "code rules"
+        [ Test.test "an import with an alias, and the fix"
+            (\_ ->
+                check [] "module B exposing (b)\n\nimport Dict as D\n\n\nb =\n    D.empty\n"
+                    |> Expect.equal
+                        (Just
+                            ( [ ( "QualifiedImports", 3 ) ]
+                            , TypeCheck.RulesDone (Just "module B exposing (b)\n\nimport Dict\n\n\nb =\n    Dict.empty\n")
+                            )
+                        )
+            )
+        , Test.test "another app's id, made through two modules"
+            (\_ ->
+                check otherAppsId "module B exposing (b)\n\nimport Middle\n\n\nb =\n    Middle.c\n"
+                    |> Expect.equal (Just ( [ ( "OnlyOwnUiIds", 7 ) ], TypeCheck.RulesDone Nothing ))
+            )
+        ]
+
+
+otherAppsId : List ( String, String )
+otherAppsId =
+    [ ( "Code.Types", "module Code.Types exposing (UiId(..))\n\n\ntype UiId\n    = Button\n" )
+    , ( "UiId", "module UiId exposing (UiId(..))\n\nimport Code.Types\n\n\ntype UiId\n    = Code Code.Types.UiId\n" )
+    , ( "Code", "module Code exposing (a)\n\nimport Code.Types\nimport UiId\n\n\na =\n    UiId.Code Code.Types.Button\n" )
+    , ( "Middle", "module Middle exposing (c)\n\nimport Code\n\n\nc =\n    Code.a\n" )
+    ]
+
+
+{-| Build and run waits for every module to be checked with the code rules, and is refused if one
+has an error, in a module that didn't change too.
+-}
+beforeBuild : Test
+beforeBuild =
+    let
+        init : Code.Model
+        init =
+            Code.init
+
+        head : Code.Types.Head
+        head =
+            init.head
+
+        build : List ( String, String ) -> Maybe ( Maybe Code.Types.BuildStatus, List String )
+        build texts =
+            TypeCheckWorker.checkedBuild
+                { init
+                    | head = { head | files = SeqDict.fromList texts }
+                    , asked = [ "tree-1" ]
+                    , build = Just (Code.Types.BuildRunning "Checking the code rules")
+                }
+                |> Maybe.map
+                    (\( model, effects ) ->
+                        ( model.build
+                        , List.concatMap
+                            (\effect ->
+                                case effect of
+                                    Effect.Build { modules } ->
+                                        List.map Tuple.first modules
+
+                                    _ ->
+                                        [ "another effect" ]
+                            )
+                            effects
+                        )
+                    )
+
+        failure : List ( String, String ) -> Maybe (List String)
+        failure modules =
+            build modules
+                |> Maybe.andThen
+                    (\( status, effects ) ->
+                        case status of
+                            Just (Code.Types.BuildFailed _ why) ->
+                                Just (List.filter (String.startsWith "-- ") (String.lines why) ++ effects)
+
+                            _ ->
+                                Nothing
+                    )
+    in
+    Test.describe "before a build"
+        [ Test.test "modules without problems are built"
+            (\_ ->
+                build [ ( "A", "module A exposing (a)\n\n\na =\n    1\n" ), ( "B", "module B exposing (b)\n\nimport A\n\n\nb =\n    A.a\n" ) ]
+                    |> Expect.equal (Just ( Just (Code.Types.BuildRunning "Starting"), [ "BuildInfo.elm", "A.elm", "B.elm" ] ))
+            )
+        , Test.test "errors in any module stop the build"
+            (\_ ->
+                failure otherAppsId |> Expect.equal (Just [ "-- OnlyOwnUiIds -- Middle, line 7" ])
+            )
+        , Test.test "so does a type error, reported only where it is"
+            (\_ ->
+                failure [ ( "A", "module A exposing (a)\n\n\na : Int\na =\n    \"\"\n" ), ( "B", "module B exposing (b)\n\nimport A\n\n\nb =\n    A.a\n" ) ]
+                    |> Expect.equal (Just [ "-- TYPE MISMATCH -- A, line 6" ])
             )
         ]

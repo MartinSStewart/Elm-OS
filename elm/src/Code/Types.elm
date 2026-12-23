@@ -51,6 +51,8 @@ type UiId
     | ProblemsViewport
       -- What the panel says of a problem: a click goes to the next one.
     | NextProblem
+      -- Puts in the text with the code rules' errors fixed (TypeCheck.RulesDone).
+    | FixButton
       -- The Alt+Enter menu by the cursor: an action in it (by its place in the list), the
       -- box the module to move to is typed in, and one of the modules it lists.
     | ActionButton Int

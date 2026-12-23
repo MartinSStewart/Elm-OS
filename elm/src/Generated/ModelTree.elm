@@ -4371,6 +4371,9 @@ tree_Code_Types_UiId put value =
         Code.Types.NextProblem ->
             ModelTree.variant "NextProblem" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
+        Code.Types.FixButton ->
+            ModelTree.variant "FixButton" 0 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
+
         Code.Types.ActionButton _ ->
             ModelTree.variant "ActionButton" 1 (args_Code_Types_UiId put value) names_Code_Types_UiId (choose_Code_Types_UiId put)
 
@@ -4494,6 +4497,9 @@ args_Code_Types_UiId put value i =
         Code.Types.NextProblem ->
             ModelTree.noChild i
 
+        Code.Types.FixButton ->
+            ModelTree.noChild i
+
         Code.Types.ActionButton a0 ->
             ModelTree.int (ModelTree.Put (\new -> ModelTree.apply put (Code.Types.ActionButton new))) a0
 
@@ -4552,6 +4558,7 @@ names_Code_Types_UiId =
     , "UsagesCloseButton"
     , "ProblemsViewport"
     , "NextProblem"
+    , "FixButton"
     , "MoveTargetInput"
     , "RenameInput"
     , "NewAppButton"
@@ -4652,21 +4659,24 @@ choose_Code_Types_UiId put i =
             ModelTree.apply put Code.Types.NextProblem
 
         29 ->
-            ModelTree.apply put Code.Types.MoveTargetInput
+            ModelTree.apply put Code.Types.FixButton
 
         30 ->
-            ModelTree.apply put Code.Types.RenameInput
+            ModelTree.apply put Code.Types.MoveTargetInput
 
         31 ->
-            ModelTree.apply put Code.Types.NewAppButton
+            ModelTree.apply put Code.Types.RenameInput
 
         32 ->
-            ModelTree.apply put Code.Types.NewAppViewport
+            ModelTree.apply put Code.Types.NewAppButton
 
         33 ->
-            ModelTree.apply put Code.Types.NewAppInput
+            ModelTree.apply put Code.Types.NewAppViewport
 
         34 ->
+            ModelTree.apply put Code.Types.NewAppInput
+
+        35 ->
             ModelTree.apply put Code.Types.NewAppCreateButton
 
         _ ->
@@ -13222,6 +13232,19 @@ field_TypeCheck_Run_Job put value i =
             ModelTree.bool (ModelTree.Put (\x -> ModelTree.apply put { value | fields = x })) value.fields
 
 
+tree_TypeCheck_Run_RulesJob put value =
+    ModelTree.record [ "collected", "shown" ] (field_TypeCheck_Run_RulesJob put value)
+
+
+field_TypeCheck_Run_RulesJob put value i =
+    case i of
+        0 ->
+            ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.bytes) (ModelTree.Put (\x -> ModelTree.apply put { value | collected = x })) value.collected
+
+        _ ->
+            ModelTree.maybe (\put1 value1 -> ModelTree.fields [ ( "module_", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | module_ = x1 })) value1.module_ ), ( "text", \() -> ModelTree.string (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | text = x1 })) value1.text ), ( "imports", \() -> ModelTree.list (ModelTree.tuple2 ModelTree.string ModelTree.bytes) (ModelTree.Put (\x1 -> ModelTree.apply put1 { value1 | imports = x1 })) value1.imports ) ]) (ModelTree.Put (\x -> ModelTree.apply put { value | shown = x })) value.shown
+
+
 tree_Ui_ElementCompact put value =
     case value of
         Ui.CompactTextInput _ ->
@@ -15435,6 +15458,9 @@ tree_Workers_Job put value =
         Workers.TypeCheck _ ->
             ModelTree.variant "TypeCheck" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
+        Workers.TypeCheckRules _ ->
+            ModelTree.variant "TypeCheckRules" 1 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
+
         Workers.DecodePicture _ _ ->
             ModelTree.variant "DecodePicture" 2 (args_Workers_Job put value) [] (ModelTree.unchanged put value)
 
@@ -15455,6 +15481,9 @@ args_Workers_Job put value i =
 
         Workers.TypeCheck a0 ->
             tree_TypeCheck_Run_Job (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheck new))) a0
+
+        Workers.TypeCheckRules a0 ->
+            tree_TypeCheck_Run_RulesJob (ModelTree.Put (\new -> ModelTree.apply put (Workers.TypeCheckRules new))) a0
 
         Workers.DecodePicture a0 a1 ->
             case i of

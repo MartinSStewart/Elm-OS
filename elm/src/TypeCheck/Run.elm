@@ -1,4 +1,4 @@
-module TypeCheck.Run exposing (Checked, Job, Problem, applicationPackage, check, decodeInterface, packageInterfaces, textHash)
+module TypeCheck.Run exposing (Checked, Job, Problem, RulesChecked, RulesJob, applicationPackage, check, checkRules, decodeInterface, empty, textHash)
 
 {-| One module's type check, as a worker process runs it (Workers.elm): the job carries
 the module's text and the interfaces of the Elm OS modules it imports, encoded, and the
@@ -16,14 +16,16 @@ import Compiler.Core.Annotation
 import Compiler.IR.Canonical.Interface
 import Compiler.Parse.Module
 import Dict exposing (Dict)
-import Extra.Base64
 import Formatter
-import Generated.PackageInterfaces
+import Rules.Ast
+import Rules.Check
+import Rules.Run
+import TypeCheck.Packages
 
 
 {-| A module to check: its text, and each Elm OS module it imports with its interface
 (Checker.encodeInterface). `fields`: also find the record fields it names, with their
-records' types (Checker.checkWithFields), and the annotations its top level values without
+records' types (Checker.checkWithTypes), and the annotations its top level values without
 one would get.
 -}
 type alias Job =
@@ -35,7 +37,8 @@ type alias Job =
 
 {-| What the check found: the text's `textHash` (so an answer can be told apart from one
 for another text), the module's interface (encoded; empty when it has problems), the
-modules it imports, its problems, and with `fields` the annotations and the fields.
+modules it imports, its problems, and with `fields` the annotations and the fields. `collected` is what the code rules need to know
+about the module (Rules.Run.collect; empty when it has problems).
 -}
 type alias Checked =
     { hash : Int
@@ -44,6 +47,7 @@ type alias Checked =
     , problems : List Problem
     , inferred : Dict String Code.Annotate.Inferred
     , fields : List Compiler.Checker.FieldSite
+    , collected : Bytes
     }
 
 
@@ -69,45 +73,116 @@ check job =
         text =
             Formatter.flat job.text
 
-        ifaces : Dict String Compiler.IR.Canonical.Interface.Interface
+        ifaces : Rules.Check.Interfaces
         ifaces =
-            List.foldl
-                (\( name, encoded ) acc ->
-                    case decodeInterface encoded of
-                        Just interface ->
-                            Dict.insert name interface acc
-
-                        Nothing ->
-                            acc
-                )
-                packageInterfaces
-                job.imports
-
-        ( result, fields ) =
-            if job.fields then
-                Compiler.Checker.checkWithFields Compiler.Parse.Module.Application applicationPackage ifaces text
-
-            else
-                ( Compiler.Checker.check Compiler.Parse.Module.Application applicationPackage ifaces text, [] )
+            interfaces job.imports
     in
+    toChecked job
+        (Compiler.Checker.checkWithTypes Compiler.Parse.Module.Application applicationPackage ifaces text)
+        (Rules.Check.typed ifaces text)
+
+
+interfaces : List ( String, Bytes ) -> Rules.Check.Interfaces
+interfaces imports =
+    List.foldl
+        (\( name, encoded ) acc ->
+            case decodeInterface encoded of
+                Just interface ->
+                    Dict.insert name interface acc
+
+                Nothing ->
+                    acc
+        )
+        TypeCheck.Packages.interfaces
+        imports
+
+
+toChecked : Job -> Compiler.Checker.WithTypes -> (Compiler.Checker.WithTypes -> Maybe Rules.Ast.CheckedModule) -> Checked
+toChecked job checked toTree =
     { hash = textHash job.text
     , interface =
-        case result.interface of
+        case checked.result.interface of
             Just interface ->
                 Bytes.Encode.encode (Compiler.Checker.encodeInterface interface)
 
             Nothing ->
-                Bytes.Encode.encode (Bytes.Encode.sequence [])
-    , imports = result.imports
-    , problems = List.map toProblem result.problems
+                empty
+    , imports = checked.result.imports
+    , problems = List.map toProblem checked.result.problems
     , inferred =
-        case ( job.fields, result.source ) of
-            ( True, Just source ) ->
-                Code.Annotate.inferred source result.annotations
+        if job.fields then
+            Maybe.map (\source -> Code.Annotate.inferred source checked.result.annotations) checked.result.source |> Maybe.withDefault Dict.empty
 
-            _ ->
-                Dict.empty
-    , fields = fields
+        else
+            Dict.empty
+    , fields =
+        if job.fields then
+            checked.fields
+
+        else
+            []
+    , collected =
+        if List.isEmpty checked.result.problems then
+            toTree checked |> Maybe.map Rules.Run.collect |> Maybe.withDefault empty
+
+        else
+            empty
+    }
+
+
+empty : Bytes
+empty =
+    Bytes.Encode.encode (Bytes.Encode.sequence [])
+
+
+{-| The code rules (Rules.Config), over what they `collected` from modules: the errors in
+the module `shown`, with its text and the interfaces of the modules it imports as in a `Job`,
+or in all of them.
+-}
+type alias RulesJob =
+    { collected : List ( String, Bytes )
+    , shown : Maybe { module_ : String, text : String, imports : List ( String, Bytes ) }
+    }
+
+
+{-| The errors, each with its module, and the module shown's text with those fixed that can be.
+-}
+type alias RulesChecked =
+    { problems : List ( String, Problem )
+    , fixed : Maybe String
+    }
+
+
+checkRules : RulesJob -> RulesChecked
+checkRules job =
+    let
+        found : Rules.Run.Found
+        found =
+            Rules.Run.run
+                { modules = job.collected
+                , shown =
+                    Maybe.map
+                        (\{ module_, text, imports } ->
+                            { module_ = module_, text = Formatter.flat text, interfaces = interfaces imports }
+                        )
+                        job.shown
+                }
+    in
+    { problems =
+        List.map
+            (\{ module_, rule, region, message } ->
+                ( module_
+                , { title = rule
+                  , startLine = region.start.row
+                  , startColumn = region.start.column
+                  , endLine = region.end.row
+                  , endColumn = region.end.column
+                  , message = message
+                  }
+                )
+            )
+            found.errors
+    , fixed = found.fixed
     }
 
 
@@ -127,21 +202,6 @@ decodeInterface encoded =
 applicationPackage : ( String, String )
 applicationPackage =
     Compiler.Checker.packageName "author" "project"
-
-
-packageInterfaces : Dict String Compiler.IR.Canonical.Interface.Interface
-packageInterfaces =
-    List.foldl
-        (\( module_, encoded ) acc ->
-            case Bytes.Decode.decode Compiler.Checker.decodeInterface (Extra.Base64.toBytes encoded) of
-                Just interface ->
-                    Dict.insert module_ interface acc
-
-                Nothing ->
-                    acc
-        )
-        Dict.empty
-        Generated.PackageInterfaces.interfaces
 
 
 toProblem : Compiler.Checker.Problem -> Problem

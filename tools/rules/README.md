@@ -2,7 +2,17 @@
 
 The rules in elm/src/Rules check Elm OS's code, and can fix it. They are to replace
 elm-review's, one at a time, and are written in plain Elm that needs nothing outside Elm OS, so
-the Code app and builds made on the device can use them too (they don't yet).
+they run on the device too:
+
+- The Code app shows the rules' errors in the module it shows with its other problems, once it
+  has no type errors. "Fix code rules" puts in the text with those fixed that can be.
+- "Build and run" first checks every module, and builds only if there are no errors.
+
+(elm/src/TypeCheck.elm; the work is done in worker processes by `Rules.Run`, which keeps what the
+rules collected from each module, so only changed modules, and those that import them, are looked
+at again.)
+
+This folder runs them in node, for `make`:
 
     make rules      check every module in elm/src, but the frozen ones in Evergreen
     make rules-fix  apply the fixes first
@@ -37,3 +47,8 @@ elm/src/Rules/Ast.elm has the tree the rules read. It is one tree with two type 
 (eco's type checker's, matched by region and kind of node; a node left without one is an error),
 and `Rules.ToSource` prints it through the formatter. Where code can be laid out on one line
 or on several, the node says which (`Layout`).
+
+## Adding a rule
+
+Write it in elm/src/Rules, and add it to elm/src/Rules/Config.elm with a variant of `Collected`.
+What it collects can't hold functions: tools/wire writes its encoder (Rules.Codecs).

@@ -1,5 +1,7 @@
 module RulesTest exposing (fixes, onlyOwnUiIds, qualifiedImports)
 
+import Compiler.Elm.ModuleName
+import Compiler.IR.Canonical
 import Expect
 import Rules.Ast
 import Rules.Check
@@ -8,7 +10,7 @@ import Rules.Project
 import Rules.QualifiedImports
 import Rules.Rule
 import Test exposing (Test)
-import TypeCheck.Run
+import TypeCheck.Packages
 
 
 {-| The code rules (elm/src/Rules), on small projects. The first two suites have the same cases
@@ -257,6 +259,24 @@ fixes =
                             }
                         )
             )
+        , Test.test "each node has its type, with its type variables named as in the declaration's annotation"
+            (\() ->
+                let
+                    variable : Compiler.IR.Canonical.Type String
+                    variable =
+                        Compiler.IR.Canonical.TVar "item"
+                in
+                Rules.Check.check TypeCheck.Packages.interfaces (moduleText "A exposing (a)" [] "a : item -> List item\na x =\n    [ x ]")
+                    |> Result.map
+                        (\( tree, _ ) ->
+                            List.concatMap Rules.Ast.infos tree.declarations
+                                |> List.map (\info -> info.tipe ())
+                                |> List.filter (\tipe -> tipe == variable || tipe == Compiler.IR.Canonical.TType Compiler.Elm.ModuleName.list "List" [ variable ])
+                                |> List.length
+                        )
+                    -- In the annotation `item`, `item` and `List item`, then `x`, `x` and `[ x ]`.
+                    |> Expect.equal (Ok 6)
+            )
         , Test.test "a rule that needs no types works in a module with a type error, but fixes nothing there"
             (\() ->
                 let
@@ -352,7 +372,7 @@ addAll rule modules =
             in
             ( problems ++ List.map .title added.problems, added.project )
         )
-        ( [], Rules.Project.empty [ { rule = rule, reportsIn = \_ -> True } ] TypeCheck.Run.packageInterfaces )
+        ( [], Rules.Project.empty [ { rule = rule, reportsIn = \_ -> True } ] TypeCheck.Packages.interfaces )
         modules
 
 

@@ -117,6 +117,7 @@ import TicTacToe
 import TicTacToe.Types
 import Time
 import TypeCheck
+import TypeCheck.Run
 import Ui
 import UiId exposing (UiId)
 import Units
@@ -1216,6 +1217,9 @@ step event unnoted =
                                         Ok (Workers.TypeChecked _) ->
                                             Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
 
+                                        Ok (Workers.TypeCheckedRules _) ->
+                                            Json.Encode.object [ ( "error", Json.Encode.string "a type check's answer" ) ]
+
                                         Ok (Workers.PictureDecoded _) ->
                                             Json.Encode.object [ ( "error", Json.Encode.string "a picture's answer" ) ]
 
@@ -1233,31 +1237,34 @@ step event unnoted =
                     )
 
                 Just (TypeCheckJob job) ->
+                    let
+                        typeChecked : Result String TypeCheck.Run.Checked -> TypeCheck.TypeCheckCache
+                        typeChecked checked =
+                            Code.typeCheckAnswer job checked model.uiState model.code model.typeCheck
+                    in
                     ( { model
                         | typeCheck =
-                            Code.typeCheckAnswer job
-                                (case result of
-                                    Ok (Workers.TypeChecked checked) ->
-                                        Ok checked
+                            case result of
+                                Ok (Workers.TypeChecked checked) ->
+                                    typeChecked (Ok checked)
 
-                                    Ok (Workers.SelfTestDone _) ->
-                                        Err "the answer wasn't a type check's"
+                                Ok (Workers.TypeCheckedRules checked) ->
+                                    Code.rulesAnswer job (Ok checked) model.typeCheck
 
-                                    Ok (Workers.PictureDecoded _) ->
-                                        Err "the answer wasn't a type check's"
+                                Ok (Workers.SelfTestDone _) ->
+                                    typeChecked (Err "the answer wasn't a type check's")
 
-                                    Ok (Workers.ChessMoved _) ->
-                                        Err "the answer wasn't a type check's"
+                                Ok (Workers.PictureDecoded _) ->
+                                    typeChecked (Err "the answer wasn't a type check's")
 
-                                    Ok (Workers.StudiedPicture _) ->
-                                        Err "the answer wasn't a type check's"
+                                Ok (Workers.ChessMoved _) ->
+                                    typeChecked (Err "the answer wasn't a type check's")
 
-                                    Err error ->
-                                        Err error
-                                )
-                                model.uiState
-                                model.code
-                                model.typeCheck
+                                Ok (Workers.StudiedPicture _) ->
+                                    typeChecked (Err "the answer wasn't a type check's")
+
+                                Err error ->
+                                    typeChecked (Err error)
                       }
                     , []
                     )
@@ -1271,6 +1278,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeCheckedRules _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
@@ -1309,6 +1319,9 @@ step event unnoted =
                         Ok (Workers.TypeChecked _) ->
                             wrongAnswer
 
+                        Ok (Workers.TypeCheckedRules _) ->
+                            wrongAnswer
+
                         Ok (Workers.ChessMoved _) ->
                             wrongAnswer
 
@@ -1327,6 +1340,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeCheckedRules _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
@@ -1351,6 +1367,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeCheckedRules _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
@@ -1378,6 +1397,9 @@ step event unnoted =
                         Ok (Workers.TypeChecked _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.TypeCheckedRules _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
@@ -1401,6 +1423,9 @@ step event unnoted =
                         Ok (Workers.TypeChecked _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.TypeCheckedRules _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
@@ -1419,6 +1444,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a chess move" ] )
 
                         Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a chess move" ] )
+
+                        Ok (Workers.TypeCheckedRules _) ->
                             ( model, [ asyncBug id "the answer wasn't a chess move" ] )
 
                         Ok (Workers.PictureDecoded _) ->
@@ -1442,6 +1470,9 @@ step event unnoted =
                                     ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                                 Ok (Workers.TypeChecked _) ->
+                                    ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                                Ok (Workers.TypeCheckedRules _) ->
                                     ( model.pictureZoom, [ asyncBug id "the answer wasn't a picture's" ] )
 
                                 Ok (Workers.StudiedPicture _) ->
@@ -1503,6 +1534,9 @@ step event unnoted =
                         Ok (Workers.TypeChecked _) ->
                             ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
 
+                        Ok (Workers.TypeCheckedRules _) ->
+                            ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
+
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a saved picture's" ] )
 
@@ -1523,6 +1557,9 @@ step event unnoted =
                         Ok (Workers.TypeChecked _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
+                        Ok (Workers.TypeCheckedRules _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
                         Ok (Workers.ChessMoved _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
@@ -1541,6 +1578,9 @@ step event unnoted =
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.TypeChecked _) ->
+                            ( model, [ asyncBug id "the answer wasn't a picture's" ] )
+
+                        Ok (Workers.TypeCheckedRules _) ->
                             ( model, [ asyncBug id "the answer wasn't a picture's" ] )
 
                         Ok (Workers.ChessMoved _) ->
@@ -1658,7 +1698,21 @@ step event unnoted =
                     }
             in
             -- `draw` draws it, unless the message is being replayed.
-            ( captureFrame next, lichessEffects )
+            case Code.startCheckedBuild next.typeCheck next.code of
+                Just ( code, buildEffects ) ->
+                    let
+                        ( shown, openEffects ) =
+                            if List.isEmpty buildEffects then
+                                -- It has problems: they show at once.
+                                ensureOpen UiId.CodeApp { next | code = code }
+
+                            else
+                                ( { next | code = code }, [] )
+                    in
+                    ( captureFrame shown, lichessEffects ++ buildEffects ++ openEffects )
+
+                Nothing ->
+                    ( captureFrame next, lichessEffects )
 
         HttpResponse id result ->
             case stringToHttpRequestId id of

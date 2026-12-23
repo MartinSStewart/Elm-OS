@@ -1,4 +1,4 @@
-module Compiler.Checker exposing (FieldSite, Problem, RecordType, Result, check, checkWithFields, decodeInterface, encodeInterface, fieldSites, packageName)
+module Compiler.Checker exposing (FieldSite, Problem, RecordType, Result, Typed, WithTypes, check, checkWithTypes, decodeInterface, encodeInterface, fieldSites, packageName)
 
 import Array exposing (Array)
 import Bytes.Decode
@@ -14,6 +14,7 @@ import Compiler.IR.Canonical as Can
 import Compiler.IR.Canonical.Interface as I
 import Compiler.IR.Source as Src
 import Compiler.IR.Typed.TypeVars as Vars
+import Compiler.Lexer.Primitives as P
 import Compiler.Nitpick.Error as PatternError
 import Compiler.Nitpick.PatternMatches as PatternMatches
 import Compiler.Parse.Error as SyntaxError
@@ -28,6 +29,7 @@ import Compiler.Type.Constrain.Typed.Module as TypeRecording
 import Compiler.Type.Error as TypeError
 import Compiler.Type.Solve as Solve
 import Compiler.Type.State.IO as IO exposing (IO)
+import Compiler.Type.Type as Type
 import Compiler.Type.UnionFind as UnionFind
 import Data.Map as DMap
 import Data.NonEmptyList as NE
@@ -54,18 +56,43 @@ type alias Result =
 
 check : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> Result
 check projectType pkg ifaces text =
-    Tuple.first (checkWith False projectType pkg ifaces text)
+    (checkWith False projectType pkg ifaces text).result
 
 
 {-| `check`, and also every record field the module names, with its record's type (see
-`fieldSites`): one check, a little slower than `check`, for the module the Code app shows.
+`fieldSites`), and what `Rules.Check` makes its tree with types from.
 -}
-checkWithFields : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> ( Result, List FieldSite )
-checkWithFields =
+type alias WithTypes =
+    { result : Result
+    , fields : List FieldSite
+
+    -- For a module that parses and whose types are right.
+    , typed : Maybe Typed
+    }
+
+
+{-| The module as parsed, with its layout, and as the type checker takes it, with the type of
+each node by the node's id. A type is only worked out when asked for: doing that for all of
+Main.elm takes half as long as its type check, as each has the whole Model written out.
+-}
+type alias Typed =
+    { parsed : Parse.Module
+    , canonical : Can.Module
+    , typeOf : Int -> Maybe (() -> Can.Type Name.Name)
+    }
+
+
+checkWithTypes : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> WithTypes
+checkWithTypes =
     checkWith True
 
 
-checkWith : Bool -> Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> ( Result, List FieldSite )
+untyped : Result -> WithTypes
+untyped result =
+    { result = result, fields = [], typed = Nothing }
+
+
+checkWith : Bool -> Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> WithTypes
 checkWith recording projectType pkg ifaces text =
     let
         source =
@@ -73,8 +100,12 @@ checkWith recording projectType pkg ifaces text =
 
         problems reports =
             List.map toProblem (NE.toList reports)
+
+        parsed : Result.Result SyntaxError.Module Parse.Module
+        parsed =
+            P.fromByteStringWithRows (Parse.chompModule projectType) SyntaxError.ModuleBadEnd text
     in
-    case Parse.fromByteString projectType text of
+    case Parse.checkParsed projectType parsed of
         Err err ->
             let
                 syntaxProblems =
@@ -84,33 +115,41 @@ checkWith recording projectType pkg ifaces text =
             -- so that the problems elsewhere still show while code is being typed.
             case Parse.fromByteStringRecovering projectType text of
                 Ok modul ->
-                    checkParsed recording pkg ifaces text source problems modul
-                        |> Tuple.mapFirst (\result -> { result | problems = syntaxProblems ++ result.problems })
+                    let
+                        checked : WithTypes
+                        checked =
+                            checkParsed recording pkg ifaces text source problems Nothing modul
+
+                        result : Result
+                        result =
+                            checked.result
+                    in
+                    { checked | result = { result | problems = syntaxProblems ++ result.problems } }
 
                 Err _ ->
-                    ( { name = "", imports = [], problems = syntaxProblems, interface = Nothing, annotations = Dict.empty, source = Nothing }, [] )
+                    untyped { name = "", imports = [], problems = syntaxProblems, interface = Nothing, annotations = Dict.empty, source = Nothing }
 
         Ok modul ->
-            checkParsed recording pkg ifaces text source problems modul
+            checkParsed recording pkg ifaces text source problems (Result.toMaybe parsed) modul
 
 
-checkParsed recording pkg ifaces text source problems modul =
+checkParsed recording pkg ifaces text source problems parsed modul =
     let
         base =
             { name = Src.getName modul, imports = List.map Src.getImportName (srcImports modul), problems = [], interface = Nothing, annotations = Dict.empty, source = Just modul }
     in
     case missingImports ifaces modul of
         first :: others ->
-            ( { base | problems = problems (NE.map (ImportError.toReport source) (NE.Nonempty first others)) }, [] )
+            untyped { base | problems = problems (NE.map (ImportError.toReport source) (NE.Nonempty first others)) }
 
         [] ->
-            canonicalizeAndCheck recording text source problems base pkg ifaces modul
+            canonicalizeAndCheck recording text source problems base pkg ifaces parsed modul
 
 
-canonicalizeAndCheck recording text source problems base pkg ifaces modul =
+canonicalizeAndCheck recording text source problems base pkg ifaces parsed modul =
     case ReportingResult.run (Canonicalize.canonicalize pkg ifaces modul) of
         Err errs ->
-            ( { base | problems = problems (NE.map (CanonicalizeError.toReport source) (OneOrMore.destruct NE.Nonempty errs)) }, [] )
+            untyped { base | problems = problems (NE.map (CanonicalizeError.toReport source) (OneOrMore.destruct NE.Nonempty errs)) }
 
         Ok ((Can.Module canData) as canonical) ->
             let
@@ -122,7 +161,7 @@ canonicalizeAndCheck recording text source problems base pkg ifaces modul =
                         Err errs ->
                             problems (NE.map (PatternError.toReport source) errs)
 
-                ( solved, sites ) =
+                recorded =
                     if recording then
                         TypeRecording.constrainRecording canonical
                             |> IO.andThen
@@ -131,20 +170,58 @@ canonicalizeAndCheck recording text source problems base pkg ifaces modul =
                                         |> IO.andThen
                                             (\answer ->
                                                 IO.traverseList (readSite nodeIds.mapping) (sitesOfDecls (Array.fromList (String.lines text)) canData.decls [])
-                                                    |> IO.map (\found -> ( answer, List.filterMap identity found ))
+                                                    |> IO.andThen
+                                                        (\found ->
+                                                            readTypes answer parsed canonical nodeIds.mapping
+                                                                |> IO.map (\typed -> { solved = answer, fields = List.filterMap identity found, typed = typed })
+                                                        )
                                             )
                                 )
                             |> IO.unsafePerformIO
 
                     else
-                        ( TypeErased.constrain canonical |> IO.andThen Solve.run |> IO.unsafePerformIO, [] )
+                        { solved = TypeErased.constrain canonical |> IO.andThen Solve.run |> IO.unsafePerformIO, fields = [], typed = Nothing }
             in
-            case solved of
-                Ok annotations ->
-                    ( { base | problems = patterns, interface = Just (I.fromModule pkg canonical annotations), annotations = annotations }, sites )
+            { result =
+                case recorded.solved of
+                    Ok annotations ->
+                        { base | problems = patterns, interface = Just (I.fromModule pkg canonical annotations), annotations = annotations }
 
-                Err errs ->
-                    ( { base | problems = problems (NE.map (TypeError.toReport source (Localizer.fromModule modul)) errs) ++ patterns }, sites )
+                    Err errs ->
+                        { base | problems = problems (NE.map (TypeError.toReport source (Localizer.fromModule modul)) errs) ++ patterns }
+            , fields = recorded.fields
+            , typed = recorded.typed
+            }
+
+
+readTypes : Result.Result error answer -> Maybe Parse.Module -> Can.Module -> Array (Maybe Vars.Variable) -> IO (Maybe Typed)
+readTypes solved parsed canonical mapping =
+    case ( solved, parsed ) of
+        ( Ok _, Just module_ ) ->
+            IO.later Type.toAnnotation
+                |> IO.map
+                    (\toType ->
+                        Just
+                            { parsed = module_
+                            , canonical = canonical
+                            , typeOf =
+                                \id ->
+                                    Array.get id mapping
+                                        |> Maybe.andThen identity
+                                        |> Maybe.map (\variable () -> annotationType (toType variable))
+                            }
+                    )
+
+        ( Err _, _ ) ->
+            IO.pure Nothing
+
+        ( Ok _, Nothing ) ->
+            IO.pure Nothing
+
+
+annotationType : Can.Annotation Name.Name -> Can.Type Name.Name
+annotationType (Can.Forall _ tipe) =
+    tipe
 
 
 {-| The imports `ifaces` has no interface for, as Builder.Build reports them (kernel
@@ -223,14 +300,14 @@ type alias RecordType =
 
 
 {-| Every record field named in the module whose text is `text`, with its record's type.
-This checks the module as `check` does (see `checkWithFields`), keeping which type variable
+This checks the module as `check` does (see `checkWithTypes`), keeping which type variable
 stands for each expression and pattern. None
 if the module doesn't get as far as its types being checked (a syntax error, a name that
 isn't defined...); a type error elsewhere doesn't stop it.
 -}
 fieldSites : Parse.ProjectType -> Pkg.Name -> Dict ModuleName.Raw I.Interface -> String -> List FieldSite
 fieldSites projectType pkg ifaces text =
-    Tuple.second (checkWith True projectType pkg ifaces text)
+    (checkWith True projectType pkg ifaces text).fields
 
 
 {-| A field where it is in the code, and the node whose type is its record's (or, for `.name`,

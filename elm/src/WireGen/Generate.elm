@@ -648,7 +648,7 @@ generateWith options modules modelKey msgKey configKey =
                     (\( m, stub ) ->
                         (walk defs used (m.name ++ "." ++ stub.name) stub.ty ( [], [] ) |> Tuple.second)
                             ++ (if stub.kind == Unknown then
-                                    [ m.name ++ "." ++ stub.name ++ ": a function in " ++ codecsModule ++ " must be a `T -> Wire.Value` or a `Wire.Decoder T`" ]
+                                    [ m.name ++ "." ++ stub.name ++ ": a function in " ++ m.name ++ " must be a `T -> Wire.Value` or a `Wire.Decoder T`" ]
 
                                 else
                                     []
@@ -785,7 +785,7 @@ generateFiles options modules defs used modelKey msgKey configKey versions local
                 |> Dict.values
                 |> List.map
                     (\m ->
-                        if m.name == codecsModule then
+                        if List.member m.name codecsModules then
                             { path = m.path, source = writeStubs lamderaCtx m (List.filterMap (\( sm, stub ) -> ifSame sm m stub) stubs) }
 
                         else
@@ -2927,15 +2927,15 @@ leadsTo graph to from =
 -- CODECS FOR OTHER CODE
 
 
-{-| The module whose functions are codecs for types other than the Model: what a
+{-| The modules whose functions are codecs for types other than the Model: what a
 program sends to a server and gets back, say. In elm/src each is a placeholder that
 compiles (any body will do, such as `Wire.fail`); tools/wire writes the real codec in
 its place, from its type: a `T -> Wire.Value` encodes a `T`, and a `Wire.Decoder T`
 decodes one. So other code calls them as `WireCodecs.name` and gets Wire3.
 -}
-codecsModule : String
-codecsModule =
-    "WireCodecs"
+codecsModules : List String
+codecsModules =
+    [ "WireCodecs", "Rules.Codecs" ]
 
 
 type StubKind
@@ -2950,32 +2950,31 @@ type alias Stub =
 
 codecStubs : Dict String Module -> List ( Module, Stub )
 codecStubs modules =
-    case Dict.get codecsModule modules of
-        Nothing ->
-            []
+    List.filterMap (\name -> Dict.get name modules) codecsModules
+        |> List.concatMap
+            (\m ->
+                m.file.declarations
+                    |> List.filterMap
+                        (\decl ->
+                            case Syntax.value decl of
+                                FunctionDeclaration f ->
+                                    f.signature
+                                        |> Maybe.map
+                                            (\sig ->
+                                                let
+                                                    name =
+                                                        Syntax.value (Syntax.value sig).name
 
-        Just m ->
-            m.file.declarations
-                |> List.filterMap
-                    (\decl ->
-                        case Syntax.value decl of
-                            FunctionDeclaration f ->
-                                f.signature
-                                    |> Maybe.map
-                                        (\sig ->
-                                            let
-                                                name =
-                                                    Syntax.value (Syntax.value sig).name
+                                                    annotation =
+                                                        Syntax.value (Syntax.value sig).typeAnnotation
+                                                in
+                                                ( m, stubOf m name annotation )
+                                            )
 
-                                                annotation =
-                                                    Syntax.value (Syntax.value sig).typeAnnotation
-                                            in
-                                            ( m, stubOf m name annotation )
-                                        )
-
-                            _ ->
-                                Nothing
-                    )
+                                _ ->
+                                    Nothing
+                        )
+            )
 
 
 stubOf : Module -> String -> TypeAnnotation -> Stub
